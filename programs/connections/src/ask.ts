@@ -37,6 +37,10 @@ export const READS: Readonly<Record<string, {readonly cites: string; readonly sa
 		cites: "docs/login.md",
 		says: "The web app's own login notes still say a session lasts a day; it is an hour now.",
 	},
+	Tickets: {
+		cites: "#4410, #4415",
+		says: "Nine HubSpot tickets since Nov 2 mention sign-in, from four companies.",
+	},
 };
 
 export const Source = Schema.Struct({

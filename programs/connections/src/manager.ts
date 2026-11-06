@@ -9,11 +9,12 @@ import {Clock, Context, Effect, Layer, Schema, type Stream, SubscriptionRef} fro
 //   yield* m.signIn("linear", "owner")
 //   yield* m.grant({tool: "linear", reach: {_tag: "team", team: "Platform"}, for: "ask", by: "owner", via: "key"})
 //   (yield* m.now)[0]
-//   // {tool: "linear", as: "owner", at: 1793955600000, grants: [{id: "g2", reach: {_tag: "team", ...}, sees: "project", ...}]}
+//   // {tool: "linear", as: "owner", at: 1793955600000, declined: null, grants: [{id: "g2", reach: {_tag: "team", ...}, sees: "project", ...}]}
+//   yield* m.decline("hubspot", "owner", "click")   // "Not for me": ask offers HubSpot no more (K8)
 //
 // Picking is granting (K2): `grant` takes the thing picked, and there is no second yes or no.
 
-/** The tools a person can connect. Only Linear and GitHub have a fake to pick from. */
+/** The tools a person can connect. Linear, GitHub and HubSpot have a fake to pick from. */
 export const ToolName = Schema.Literals(["linear", "github", "slack", "drive", "hubspot"]);
 export type ToolName = typeof ToolName.Type;
 
@@ -21,10 +22,12 @@ export type ToolName = typeof ToolName.Type;
 export const Via = Schema.Literals(["key", "click"]);
 export type Via = typeof Via.Type;
 
-/** What one grant may read: a Linear team, or one folder of a GitHub repository. */
+/** What one grant may read: a Linear team, one folder of a GitHub repository, or a HubSpot object. */
 export const Reach = Schema.TaggedUnion({
 	team: {team: Schema.String},
 	folder: {repo: Schema.String, path: Schema.String},
+	/** HubSpot's word: an object is one kind of CRM record, as Tickets or Contacts. */
+	object: {object: Schema.String},
 });
 export type Reach = typeof Reach.Type;
 
@@ -53,12 +56,21 @@ export const Grant = Schema.Struct({
 });
 export type Grant = typeof Grant.Type;
 
+/**
+ * "Not for me" (K8): the person said no to a program's offer to connect this tool. Who, when on the
+ * referee's clock, and how the press came. Kept when the tool is connected or disconnected later:
+ * it is a fact about what was said, and an offer reads it only while the tool is not connected.
+ */
+const Declined = Schema.Struct({by: Schema.String, at: Schema.Finite, via: Via});
+
 /** One tool: signed in `as` someone since `at`, or not connected (`as: null`), with its grants. */
 export const Connection = Schema.Struct({
 	tool: ToolName,
 	as: Schema.NullOr(Schema.String),
 	at: Schema.NullOr(Schema.Finite),
 	grants: Schema.Array(Grant),
+	/** Not null: no program offers to connect this tool again (K8). The fake has one person. */
+	declined: Schema.NullOr(Declined),
 });
 export type Connection = typeof Connection.Type;
 
@@ -83,13 +95,14 @@ export const TOOLS = {
 	github: {name: "GitHub", reads: "files", only: "Read only. Nothing is written to GitHub."},
 	slack: {name: "Slack", reads: "messages", only: "Read only."},
 	drive: {name: "Google Drive", reads: "documents", only: "Read only."},
-	hubspot: {name: "HubSpot", reads: "records", only: "Read only."},
+	hubspot: {name: "HubSpot", reads: "records", only: "Read only. Nothing is written to HubSpot."},
 } as const satisfies Record<ToolName, {name: string; reads: string; only: string}>;
 
 /**
- * The fake's places: two Linear teams, two GitHub repositories with their folders. Made up.
- * Platform is a public team and acme/docs is readable by everyone at acme; Support is a private
- * team and acme/web a private repository, so both of K5's cases show.
+ * The fake's places: two Linear teams, two GitHub repositories with their folders, two HubSpot
+ * objects. Made up. Platform is a public team, acme/docs is readable by everyone at acme and
+ * HubSpot's Tickets are shared with every user; Support is a private team, acme/web a private
+ * repository and Contacts are owned by the person, so both of K5's cases show for each tool.
  */
 export const PLACES = {
 	linear: [
@@ -163,16 +176,34 @@ export const PLACES = {
 	],
 	slack: [],
 	drive: [],
-	hubspot: [],
+	hubspot: [
+		{
+			name: "Tickets",
+			detail: "86 tickets",
+			sees: "project",
+			reach: {_tag: "object", object: "Tickets"},
+			inside: [],
+		},
+		{
+			name: "Contacts",
+			detail: "1,204 contacts",
+			sees: "me",
+			reach: {_tag: "object", object: "Contacts"},
+			inside: [],
+		},
+	],
 } as const satisfies Record<ToolName, readonly Place[]>;
 
 function folder(repo: string, path: string): Reach {
 	return {_tag: "folder", repo, path};
 }
 
-/** A grant's reach in words: `Platform` or `acme/docs/docs/`. */
-export const reachName = (reach: Reach) =>
-	reach._tag === "team" ? reach.team : `${reach.repo}/${reach.path}`;
+/** A grant's reach in words: `Platform`, `acme/docs/docs/` or `Tickets`. */
+export const reachName = Reach.match({
+	team: (r) => r.team,
+	folder: (r) => `${r.repo}/${r.path}`,
+	object: (r) => r.object,
+});
 
 /** Do two reaches name the same place? */
 export const sameReach = (a: Reach, b: Reach) => reachName(a) === reachName(b) && a._tag === b._tag;
@@ -197,6 +228,8 @@ export class ConnectionManager extends Context.Service<
 		/** Picking is granting. A place already granted for the same program is left as it is. */
 		readonly grant: (granting: Granting) => Effect.Effect<void>;
 		readonly revoke: (id: string) => Effect.Effect<void>;
+		/** "Not for me" (K8): no program offers to connect this tool again. Said once, kept. */
+		readonly decline: (tool: ToolName, by: string, via: Via) => Effect.Effect<void>;
 		/** Ends every grant of the tool and the sign-in. A real one would revoke at the provider (K7). */
 		readonly disconnect: (tool: ToolName) => Effect.Effect<void>;
 	}
@@ -204,7 +237,7 @@ export class ConnectionManager extends Context.Service<
 
 /** The made-up start: GitHub signed in, with acme/docs's docs/ granted to ask; nothing else. */
 export const SEED: Connections = [
-	{tool: "linear", as: null, at: null, grants: []},
+	{tool: "linear", as: null, at: null, grants: [], declined: null},
 	{
 		tool: "github",
 		as: "owner",
@@ -221,10 +254,11 @@ export const SEED: Connections = [
 				via: "click",
 			},
 		],
+		declined: null,
 	},
-	{tool: "slack", as: null, at: null, grants: []},
-	{tool: "drive", as: null, at: null, grants: []},
-	{tool: "hubspot", as: null, at: null, grants: []},
+	{tool: "slack", as: null, at: null, grants: [], declined: null},
+	{tool: "drive", as: null, at: null, grants: [], declined: null},
+	{tool: "hubspot", as: null, at: null, grants: [], declined: null},
 ];
 
 /** The fake, on one SubscriptionRef: every program handed it sees the same connections. */
@@ -257,6 +291,11 @@ export const makeFake = (seed: Connections = SEED) =>
 				SubscriptionRef.update(ref, (all) =>
 					all.map((c) => ({...c, grants: c.grants.filter((g) => g.id !== id)})),
 				),
+			decline: (tool, by, via) =>
+				Effect.gen(function* () {
+					const at = yield* Clock.currentTimeMillis;
+					yield* on(tool, (c) => (c.declined === null ? {...c, declined: {by, at, via}} : c));
+				}),
 			disconnect: (tool) => on(tool, (c) => ({...c, as: null, at: null, grants: []})),
 		});
 	});

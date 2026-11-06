@@ -1,19 +1,22 @@
 import type {WindowProps} from "@kampus/fabrika-old";
-import {Button} from "@manti-ui/react";
-import {type ReactNode, useRef} from "react";
+import {Button, Input} from "@manti-ui/react";
+import {type FormEvent, type ReactNode, type RefObject, useRef} from "react";
 import type {ask} from "./ask-in-place.ts";
 import {type Commands, KeysLine, onKeys, useFocusHome} from "./kit.tsx";
 
-// Design 2's ask window. The question, the answer from what ask may read, and in a missing
-// source's own place, one Connect. Connect opens a sheet in this tile only: it replaces the answer
-// and "Reads from", the question stays above it, inert (layers L4). Under the answer, "Reads from"
-// lists each source with who sees it and a Disconnect (K7, for this program).
+// Design 2's ask window. The question, a field to ask another, the answer from what ask may read,
+// and, only when the question links a tool ask cannot read yet, that tool's one offer: Connect or
+// Not for me (K8). Connect opens a sheet in this tile only: it replaces the answer and "Reads
+// from", the question stays above it, inert (layers L4). Under the answer, "Reads from" lists each
+// source with who sees it and a Disconnect (K7, for this program).
 
 type View = WindowProps<typeof ask>["view"];
 type Send = WindowProps<typeof ask>["send"];
 type Sheet = NonNullable<View["sheet"]>;
 type Places = Extract<Sheet, {_tag: "places"}>;
 type Tools = Extract<Sheet, {_tag: "tools"}>;
+type Offer = Extract<View["parts"][number], {_tag: "offer"}>;
+type Via = "key" | "click";
 
 const domId = (prefix: string, row: string) => `${prefix}-${row.replace(/[^a-z0-9]/gi, "-")}`;
 
@@ -22,6 +25,7 @@ function Frame(props: {
 	readonly question: string;
 	readonly under: boolean;
 	readonly commands: Commands;
+	readonly field?: ReactNode;
 	readonly children: ReactNode;
 }) {
 	return (
@@ -30,6 +34,7 @@ function Frame(props: {
 			<div className="cx-page">
 				<header className="cx-head ai-head" inert={props.under}>
 					<h1 className="cx-title">{props.question}</h1>
+					{props.field}
 				</header>
 				{props.children}
 			</div>
@@ -38,25 +43,107 @@ function Frame(props: {
 	);
 }
 
+/**
+ * The field to ask another question. Its draft is the field's own until ↵ or Ask sends it, so a
+ * key typed is never a round trip. Keys typed here stay here; `Esc` leaves for the list.
+ */
+function AskField(props: {
+	readonly field: RefObject<HTMLInputElement | null>;
+	readonly home: RefObject<HTMLElement | null>;
+	readonly send: Send;
+}) {
+	const submit = (e: FormEvent) => {
+		e.preventDefault();
+		const text = props.field.current?.value.trim() ?? "";
+		if (text === "") return;
+		props.send({type: "ask", value: {text}});
+		if (props.field.current !== null) props.field.current.value = "";
+	};
+	return (
+		<form className="ai-ask" aria-label="ask a question" onSubmit={submit}>
+			<Input
+				ref={props.field}
+				size="sm"
+				fullWidth
+				aria-label="question"
+				placeholder="Ask another question, or paste a link"
+				maxLength={500}
+				spellCheck={false}
+				autoComplete="off"
+				data-back="question"
+				onKeyDown={(e) => {
+					e.stopPropagation();
+					if (e.key === "Escape") props.home.current?.focus();
+				}}
+			/>
+			<Button type="submit" variant="secondary" size="sm">
+				Ask
+			</Button>
+		</form>
+	);
+}
+
+/** One offer (K8): the tool by name and what connecting gives, in words, then its two acts. */
+function OfferRow(props: {
+	readonly offer: Offer;
+	readonly connect: () => void;
+	readonly decline: () => void;
+}) {
+	const {offer} = props;
+	const line = `ai-offer-${offer.tool}`;
+	return (
+		<div className="ak-missing ai-offer" role="group" aria-labelledby={line}>
+			<p id={line}>{offer.line}</p>
+			<span className="ai-offer-acts">
+				<Button
+					variant="tertiary"
+					size="sm"
+					className="cx-act"
+					data-back={`connect:${offer.tool}`}
+					trailingIcon={<span aria-hidden="true">›</span>}
+					onClick={props.connect}
+				>
+					{offer.act}
+				</Button>
+				<Button
+					variant="tertiary"
+					size="sm"
+					className="cx-act"
+					aria-label={`Not for me: ${offer.name}`}
+					onClick={props.decline}
+				>
+					Not for me
+				</Button>
+			</span>
+		</div>
+	);
+}
+
 /** The answer and "Reads from": what shows while no sheet is open. */
 function Page({view, send}: {readonly view: View; readonly send: Send}) {
 	const home = useRef<HTMLDivElement>(null);
+	const field = useRef<HTMLInputElement>(null);
 	useFocusHome(home, view.back);
-	const missing = view.parts.find((p) => p._tag === "missing");
+	const offer = view.parts.find((p): p is Offer => p._tag === "offer");
 	const at = view.sources.find((x) => x.id === view.selected);
-	const connect = (tool: string | null, opener: "keys" | "answer" | "add", via: "key" | "click") =>
-		send({
-			type: "connect",
-			value: {tool: tool === "linear" || tool === "github" ? tool : null, opener, via},
-		});
-	const disconnect = (id: string, via: "key" | "click") =>
-		send({type: "disconnect", value: {source: id, via}});
+	const connect = (tool: Offer["tool"] | null, opener: "keys" | "answer" | "add", via: Via) =>
+		send({type: "connect", value: {tool, opener, via}});
+	const decline = (tool: Offer["tool"], via: Via) => send({type: "decline", value: {tool, via}});
+	const disconnect = (id: string, via: Via) => send({type: "disconnect", value: {source: id, via}});
 	const commands = {
+		ask: {keys: ["/"], word: "ask", run: () => field.current?.focus()},
 		connect: {
 			keys: ["c"],
-			word: missing?._tag === "missing" ? missing.act.toLowerCase() : "connect",
-			can: missing !== undefined,
-			run: () => missing && connect(missing.tool, "keys", "key"),
+			word: offer === undefined ? "connect" : offer.act.toLowerCase(),
+			can: offer !== undefined,
+			run: () => offer && connect(offer.tool, "keys", "key"),
+		},
+		decline: {
+			keys: ["n"],
+			word: "not for me",
+			can: offer !== undefined,
+			// By key, focus stays where it is: the list keeps it.
+			run: () => offer && decline(offer.tool, "key"),
 		},
 		add: {keys: ["a"], word: "add source", run: () => connect(null, "keys", "key")},
 		down: {
@@ -81,26 +168,26 @@ function Page({view, send}: {readonly view: View; readonly send: Send}) {
 	// The first read of a tool is where focus goes back to after a grant made from its Connect.
 	const firstOf = new Set<string>();
 	return (
-		<Frame question={view.question} under={false} commands={commands}>
+		<Frame
+			question={view.question}
+			under={false}
+			commands={commands}
+			field={<AskField field={field} home={home} send={send} />}
+		>
 			<div className="ak-answer" aria-label="answer">
 				{view.parts.map((p) => {
-					if (p._tag === "missing")
+					if (p._tag === "offer")
 						return (
-							<div key={`missing:${p.tool}`} className="ak-missing">
-								<p>
-									{p.name} would show here. {p.line}
-								</p>
-								<Button
-									variant="tertiary"
-									size="sm"
-									className="cx-act"
-									data-back={`connect:${p.tool}`}
-									trailingIcon={<span aria-hidden="true">›</span>}
-									onClick={() => connect(p.tool, "answer", "click")}
-								>
-									{p.act}
-								</Button>
-							</div>
+							<OfferRow
+								key={`offer:${p.tool}`}
+								offer={p}
+								connect={() => connect(p.tool, "answer", "click")}
+								decline={() => {
+									decline(p.tool, "click");
+									// The button goes with its offer: focus goes back to the question asked.
+									field.current?.focus();
+								}}
+							/>
 						);
 					const first = !firstOf.has(p.tool);
 					firstOf.add(p.tool);
@@ -292,7 +379,7 @@ function PickList(props: {
 			? {title: "Add a source", sub: "Which tool should ask read from?", crumb: null}
 			: sheet.repo === null
 				? {
-						title: sheet.tool === "linear" ? "Pick a Linear team" : "Pick a GitHub repository",
+						title: sheet.title,
 						sub: `Signed in as ${sheet.as}. Picking it lets ask read it. ${sheet.only}`,
 						crumb: null,
 					}

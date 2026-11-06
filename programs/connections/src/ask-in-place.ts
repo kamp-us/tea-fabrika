@@ -22,18 +22,109 @@ import {
 //
 //   tsh> ask
 //
-// One program. Where ask lacks access, the place the data would be says so, with Connect. Connect
-// opens a sheet in ask's own tile (layers L4: a sheet belongs to one tile, `Esc` peels it, focus
-// goes back to the opener). The sheet signs in (a stand-in) and lists what to pick, each with who
-// will see what is read (K5). Picking grants (K2): the sheet closes, focus goes back to where
-// Connect was, and the answer fills in place. "Reads from", under the answer, is the see and undo
-// place (K7), for this program only.
+// One program. Ask at the moment, list in one place (K8): ask offers to connect a tool only when
+// the question needs it, and nothing for the rest. In this round the moment is plain to see: the
+// question holds a link from a tool ask can read but this person has not connected. The offer
+// says which tool and what connecting gives, with Connect and "Not for me". Connect opens a sheet
+// in ask's own tile (layers L4: a sheet belongs to one tile, `Esc` peels it, focus goes back to
+// the opener). Picking grants (K2): the sheet closes and the answer fills in place. "Not for me"
+// hides that tool's offers for this person from then on. "Reads from", under the answer, is the
+// see and undo place (K7) for this program; design 1's `connections` lists every tool.
 //
+//   /            the question field: type, ↵ asks
+//                "What does https://linear.app/acme/issue/SUP-12 say?"   one offer: Linear's
 //   c            Connect Linear: the sheet opens on the stand-in sign-in
-//   ↵            Continue as owner: Linear's teams, Platform (public) and Support (private)
-//   j ↵          pick Support: the sheet closes; the answer cites SUP-41, "only you see this"
+//   ↵  j ↵       Continue as owner, then pick Support: the answer cites SUP-41, "only you see this"
+//   n            Not for me on the offer shown: ask offers that tool no more
 //   a            add a source: the sheet asks which tool first
 //   d            disconnect the source selected under "Reads from"
+
+/** The tools this design reads: each has a fake to pick from, and a link ask knows. */
+const ReadTool = Schema.Literals(["linear", "github", "hubspot"]);
+type ReadTool = typeof ReadTool.Type;
+const READ_TOOLS = ReadTool.literals;
+const isRead = (t: ToolName): t is ReadTool => READ_TOOLS.some((r) => r === t);
+
+/** What each tool reads and how its words go: one row per tool, so no `if` on a tool's name. */
+const WHAT = {
+	linear: {
+		name: "Linear issues",
+		unit: "issue",
+		kind: "Linear team",
+		pick: "Pick a team",
+		title: "Pick a Linear team",
+		open: "A public team",
+		shut: "A private team",
+		host: "linear.app",
+		link: "a Linear issue",
+	},
+	github: {
+		name: "GitHub docs",
+		unit: "file",
+		kind: "GitHub folder",
+		pick: "Pick a folder",
+		title: "Pick a GitHub repository",
+		open: "Open to the company",
+		shut: "Private",
+		host: "github.com",
+		link: "a GitHub file",
+	},
+	hubspot: {
+		name: "HubSpot records",
+		unit: "record",
+		kind: "HubSpot object",
+		pick: "Pick an object",
+		title: "Pick a HubSpot object",
+		open: "Shared with every user",
+		shut: "Owned by you",
+		host: "app.hubspot.com",
+		link: "a HubSpot record",
+	},
+} as const satisfies Record<
+	ReadTool,
+	{
+		name: string;
+		unit: string;
+		kind: string;
+		pick: string;
+		title: string;
+		open: string;
+		shut: string;
+		/** The host a link from this tool has. A subdomain of it counts too. */
+		host: string;
+		link: string;
+	}
+>;
+
+/**
+ * The tools a question links, each once, in the order its first link comes. Parsed once, when the
+ * question is asked. A plain question links nothing: guessing a tool from words needs a
+ * classifier, which this round leaves out.
+ */
+export const linksIn = (text: string): readonly ReadTool[] => {
+	const hosts = (text.match(/https?:\/\/\S+/g) ?? []).map((u) =>
+		URL.canParse(u) ? new URL(u).hostname : "",
+	);
+	const tools = hosts.flatMap((h) =>
+		READ_TOOLS.filter((t) => h === WHAT[t].host || h.endsWith(`.${WHAT[t].host}`)),
+	);
+	return [...new Set(tools)];
+};
+
+/** Why ask cannot read a linked tool: not signed in, or signed in with nothing picked. */
+type Gap = "connect" | "pick";
+
+/** What an offer says and offers, by its gap: one row per gap. */
+const GAPS = {
+	connect: (t: ReadTool) => ({
+		line: `Connect ${TOOLS[t].name} to let ask read the ${TOOLS[t].reads} you pick.`,
+		act: `Connect ${TOOLS[t].name}`,
+	}),
+	pick: (t: ReadTool) => ({
+		line: `${TOOLS[t].name} is connected, but ask reads nothing in it yet.`,
+		act: WHAT[t].pick,
+	}),
+} as const satisfies Record<Gap, (t: ReadTool) => {line: string; act: string}>;
 
 /** Where Connect was pressed: focus goes back there (APG dialog; layers L4). */
 const Opener = Schema.Literals(["keys", "answer", "add"]);
@@ -50,8 +141,12 @@ const Sheet = Schema.Struct({
 });
 type Sheet = typeof Sheet.Type;
 
+/** The question asked last, and the tools its links name, parsed when it was asked. */
+const Asked = Schema.Struct({text: Schema.String, links: Schema.Array(ReadTool)});
+
 const Model = Schema.Struct({
 	conns: ConnectionsSchema,
+	asked: Asked,
 	sheet: Schema.NullOr(Sheet),
 	/** The source selected under "Reads from": a grant's id. */
 	selected: Schema.String,
@@ -60,15 +155,6 @@ const Model = Schema.Struct({
 	back: Schema.NullOr(Schema.String),
 });
 type Model = typeof Model.Type;
-
-/** The tools this design reads: Linear and GitHub have a fake to pick from. */
-const READ_TOOLS = ["linear", "github"] as const;
-const WHAT = {
-	linear: {name: "Linear issues", unit: "issue", pick: "Pick a team", kind: "Linear team"},
-	github: {name: "GitHub docs", unit: "file", pick: "Pick a folder", kind: "GitHub folder"},
-} as const;
-type ReadTool = (typeof READ_TOOLS)[number];
-const isRead = (t: ToolName): t is ReadTool => t === "linear" || t === "github";
 
 /** What a reader is told about who sees a read: the source's own line (K5). */
 const seesLine = (sees: Sees, unit: string) =>
@@ -85,7 +171,8 @@ export const Part = Schema.TaggedUnion({
 		cites: Schema.Array(Schema.String),
 		sees: Sees,
 	},
-	missing: {tool: ToolName, name: Schema.String, line: Schema.String, act: Schema.String},
+	/** The one offer the moment needs (K8): which tool, what connecting gives, and what to press. */
+	offer: {tool: ReadTool, name: Schema.String, line: Schema.String, act: Schema.String},
 });
 export type Part = typeof Part.Type;
 
@@ -113,6 +200,8 @@ export const SheetShown = Schema.TaggedUnion({
 	places: {
 		tool: ToolName,
 		name: Schema.String,
+		/** The sheet's title at the tool's top: "Pick a Linear team". */
+		title: Schema.String,
 		as: Schema.String,
 		repo: Schema.NullOr(Schema.String),
 		rows: Schema.Array(Row),
@@ -124,6 +213,7 @@ export type SheetShown = typeof SheetShown.Type;
 
 export const Shown = Schema.Struct({
 	question: Schema.String,
+	/** The offers first, then what each granted place says. */
 	parts: Schema.Array(Part),
 	sources: Schema.Array(Source),
 	selected: Schema.String,
@@ -140,33 +230,35 @@ const mine = (conns: Connections, tool: ToolName): readonly Grant[] => {
 	return c === undefined || c.as === null ? [] : c.grants.filter((g) => g.for === "ask");
 };
 
-/** The answer, tool by tool: what each granted place says, or where a source is missing. */
-const partsOf = (conns: Connections): readonly Part[] =>
-	READ_TOOLS.flatMap((tool): Part[] => {
-		const c = conns.find((x) => x.tool === tool);
-		const grants = mine(conns, tool);
-		const w = WHAT[tool];
-		if (c === undefined || c.as === null)
-			return [
-				{
-					_tag: "missing",
-					tool,
-					name: w.name,
-					line: `${TOOLS[tool].name} is not connected.`,
-					act: `Connect ${TOOLS[tool].name}`,
-				},
-			];
-		if (grants.length === 0)
-			return [
-				{
-					_tag: "missing",
-					tool,
-					name: w.name,
-					line: `Nothing picked for ask in ${TOOLS[tool].name}.`,
-					act: w.pick,
-				},
-			];
-		return grants.map((g): Part => {
+/** Why ask cannot read a tool, or null: it reads some of it. */
+const gapOf = (conns: Connections, tool: ReadTool): Gap | null => {
+	const c = conns.find((x) => x.tool === tool);
+	if (c === undefined || c.as === null) return "connect";
+	return mine(conns, tool).length === 0 ? "pick" : null;
+};
+
+/** The offers the question asks for (K8): a linked tool ask cannot read, and not declined. */
+const offersOf = (conns: Connections, links: readonly ReadTool[]): readonly Part[] =>
+	links.flatMap((tool): Part[] => {
+		const gap = gapOf(conns, tool);
+		const declined = conns.find((x) => x.tool === tool)?.declined ?? null;
+		if (gap === null || declined !== null) return [];
+		const said = GAPS[gap](tool);
+		return [
+			{
+				_tag: "offer",
+				tool,
+				name: TOOLS[tool].name,
+				line: `Your question links ${WHAT[tool].link}. ${said.line}`,
+				act: said.act,
+			},
+		];
+	});
+
+/** What each granted place says, tool by tool. A tool with nothing granted says nothing. */
+const readsOf = (conns: Connections): readonly Part[] =>
+	READ_TOOLS.flatMap((tool) =>
+		mine(conns, tool).map((g): Part => {
 			const place = reachName(g.reach);
 			const r = READS[place];
 			return {
@@ -178,8 +270,8 @@ const partsOf = (conns: Connections): readonly Part[] =>
 				cites: r === undefined ? [] : r.cites.split(", "),
 				sees: g.sees,
 			};
-		});
-	});
+		}),
+	);
 
 /** "Reads from": every grant ask has, with what it reaches and who sees it. */
 const sourcesOf = (conns: Connections): readonly Source[] =>
@@ -199,32 +291,31 @@ const placesOf = (tool: ToolName, repo: string | null): readonly Place[] => {
 };
 
 /** A place's line in the sheet: its size, then who will see what is read, before it is picked. */
-const placeLine = (tool: ToolName, p: Place) => {
+const placeLine = (tool: ReadTool, p: Place) => {
 	if (p.reach === null)
 		return `${p.detail}. ${p.sees === "project" ? "Everyone at acme can read it" : "A private repository"}`;
-	const open = tool === "linear" ? "A public team" : "Open to the company";
-	const shut = tool === "linear" ? "A private team" : "Private";
 	return p.sees === "project"
-		? `${p.detail}. ${open}: the project will see what ask reads`
-		: `${p.detail}. ${shut}: only you will see it`;
+		? `${p.detail}. ${WHAT[tool].open}: the project will see what ask reads`
+		: `${p.detail}. ${WHAT[tool].shut}: only you will see it`;
 };
 
 const rowsOf = (conns: Connections, sheet: Sheet): readonly Row[] => {
-	if (sheet.tool === null)
-		return READ_TOOLS.map((tool) => {
-			const c = conns.find((x) => x.tool === tool);
+	const tool = sheet.tool;
+	if (tool === null || !isRead(tool))
+		return READ_TOOLS.map((t) => {
+			const c = conns.find((x) => x.tool === t);
+			const reads = `${TOOLS[t].reads[0]?.toUpperCase()}${TOOLS[t].reads.slice(1)}`;
 			return {
-				id: tool,
-				name: TOOLS[tool].name,
+				id: t,
+				name: TOOLS[t].name,
 				line:
 					c === undefined || c.as === null
-						? `${TOOLS[tool].reads[0]?.toUpperCase()}${TOOLS[tool].reads.slice(1)}. Not connected`
-						: `${TOOLS[tool].reads[0]?.toUpperCase()}${TOOLS[tool].reads.slice(1)}. Signed in as ${c.as}`,
+						? `${reads}. Not connected`
+						: `${reads}. Signed in as ${c.as}`,
 				opens: true,
-				granted: mine(conns, tool).length > 0,
+				granted: mine(conns, t).length > 0,
 			};
 		});
-	const tool = sheet.tool;
 	const has = (reach: Place["reach"]) =>
 		reach !== null && mine(conns, tool).some((g) => sameReach(g.reach, reach));
 	return placesOf(tool, sheet.repo).map((p) => ({
@@ -241,14 +332,17 @@ const cursorOf = (rows: readonly Row[], cursor: string) =>
 
 const sheetOf = (conns: Connections, sheet: Sheet): SheetShown => {
 	const rows = rowsOf(conns, sheet);
-	if (sheet.tool === null) return {_tag: "tools", rows, cursor: cursorOf(rows, sheet.cursor)};
-	const words = TOOLS[sheet.tool];
-	const as = conns.find((c) => c.tool === sheet.tool)?.as ?? null;
-	if (as === null) return {_tag: "signIn", tool: sheet.tool, name: words.name, only: words.only};
+	const tool = sheet.tool;
+	if (tool === null || !isRead(tool))
+		return {_tag: "tools", rows, cursor: cursorOf(rows, sheet.cursor)};
+	const words = TOOLS[tool];
+	const as = conns.find((c) => c.tool === tool)?.as ?? null;
+	if (as === null) return {_tag: "signIn", tool, name: words.name, only: words.only};
 	return {
 		_tag: "places",
-		tool: sheet.tool,
+		tool,
 		name: words.name,
+		title: WHAT[tool].title,
 		as,
 		repo: sheet.repo,
 		rows,
@@ -262,8 +356,8 @@ export const shownOf = (s: Model): Shown => {
 	const sheet = s.sheet;
 	const deeper = sheet !== null && (sheet.repo !== null || (sheet.chose && sheet.tool !== null));
 	return {
-		question: QUESTION,
-		parts: partsOf(s.conns),
+		question: s.asked.text,
+		parts: [...offersOf(s.conns, s.asked.links), ...readsOf(s.conns)],
 		sources,
 		selected: sources.some((x) => x.id === s.selected) ? s.selected : (sources[0]?.id ?? ""),
 		said: s.said,
@@ -275,6 +369,7 @@ export const shownOf = (s: Model): Shown => {
 
 type Msg =
 	| {readonly type: "seen"; readonly conns: Connections}
+	| {readonly type: "asked"; readonly text: string}
 	| {readonly type: "open"; readonly tool: ToolName | null; readonly opener: Opener}
 	| {readonly type: "close"; readonly back: string | null; readonly select: string | null}
 	| {readonly type: "tool"; readonly tool: ToolName}
@@ -296,11 +391,19 @@ const asker = defineMachine({
 	types: {model: {} as Model, msg: {} as Msg, ctx: undefined},
 	cmds: [],
 	init: (loaded): Step => [
-		loaded ?? {conns: [], sheet: null, selected: "", said: null, back: null},
+		loaded ?? {
+			conns: [],
+			asked: {text: QUESTION, links: []},
+			sheet: null,
+			selected: "",
+			said: null,
+			back: null,
+		},
 		[],
 	],
 	update: {
 		seen: (s, m): Step => [{...s, conns: m.conns}, []],
+		asked: (s, m): Step => [{...s, asked: {text: m.text, links: linksIn(m.text)}, said: null}, []],
 		open: (s, m): Step => [
 			{
 				...s,
@@ -362,11 +465,20 @@ const backTo = (opener: Opener, tool: ToolName | null, granted: boolean) => {
 export const ask = defineProgram({
 	name: "ask",
 	description:
-		"One question, answered from the Linear issues and repository docs it was granted. Where access is missing it says so in place, and Connect opens a sheet in ask's own tile: sign in, pick, and the answer fills in. Reads from lists each source, who sees it, and Disconnect. A design study (design 2), on a fake. It has a window.",
+		"One question, answered from the Linear issues, repository docs and HubSpot records it was granted. A link in the question from a tool it cannot read yet brings one offer, Connect or Not for me, and nothing for the rest; Connect opens a sheet in ask's own tile: sign in, pick, and the answer fills in. Reads from lists each source, who sees it, and Disconnect. A design study (design 2), on a fake. It has a window.",
 	inputs: {
+		ask: input(
+			Schema.Struct({text: Schema.String}),
+			"Ask a question. A link in it from a tool ask cannot read yet brings that tool's offer.",
+		),
 		connect: input(
 			Schema.Struct({tool: Schema.NullOr(ToolName), opener: Opener, via: Via}),
 			"Open the sheet: on one tool, or (null) asking which tool first.",
+		),
+		decline: input(
+			Schema.Struct({tool: ToolName, via: Via}),
+			"Not for me: ask offers this tool no more, for this person. A person only.",
+			{personOnly: true},
 		),
 		signIn: input(
 			Schema.Struct({tool: ToolName, via: Via}),
@@ -456,14 +568,24 @@ export const ask = defineProgram({
 					yield* manager.revoke(id);
 					yield* tell({type: "said", text: `ask no longer reads ${source.name}.`});
 				});
+			const decline = (tool: ToolName, via: Via) =>
+				Effect.gen(function* () {
+					yield* manager.decline(tool, WHO, via);
+					yield* tell({
+						type: "said",
+						text: `ask will not offer ${TOOLS[tool].name} again. Connections lists every tool.`,
+					});
+				});
 			yield* serve(
 				{
+					ask: (q) => tell({type: "asked", text: q.text}),
 					connect: (c) =>
 						tell({
 							type: "open",
 							tool: c.tool !== null && isRead(c.tool) ? c.tool : null,
 							opener: c.opener,
 						}),
+					decline: (d) => decline(d.tool, d.via),
 					signIn: (v) => manager.signIn(v.tool, WHO),
 					press: (p) => press(p.row, p.via),
 					move: (m) => tell({type: "move", delta: m.delta}),
