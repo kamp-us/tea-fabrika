@@ -30,6 +30,7 @@
 		"@stryker-mutator/instrumenter": "catalog:",
 		"@stryker-mutator/vitest-runner": "catalog:",
 		"@tea-fabrika/compare": "workspace:*",
+		"@tea-fabrika/connections": "workspace:*",
 		"@tea-fabrika/counter": "workspace:*",
 		"@tea-fabrika/experiment": "workspace:*",
 		"@tea-fabrika/experiments": "workspace:*",

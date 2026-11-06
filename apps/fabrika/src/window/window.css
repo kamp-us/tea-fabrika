@@ -4085,3 +4085,243 @@ main.program:has(> .view) {
 		display: none;
 	}
 }
+
+/*
+ * The connectors study, design 1 (programs/connections): connections, pick and ask. One column of
+ * the app's sans type, as a Linear settings page is: a title, a line under it, then rows. Two text
+ * steps only: slate 12 for names and the answer, the low step for the rest. A selected row is a
+ * full-row fill, never a bar at one side. No box around a list: the tile already draws an edge.
+ */
+.cx {
+	display: flex;
+	flex-direction: column;
+	background: var(--surface);
+	color: var(--text-faint);
+	font: 400 var(--fs-body) / 1.45 var(--font);
+	font-feature-settings: "cv11", "ss01";
+	-webkit-font-smoothing: antialiased;
+}
+
+.cx *,
+.cx *::before,
+.cx *::after {
+	box-sizing: border-box;
+}
+
+.cx-page {
+	flex: 1 0 auto;
+	width: 100%;
+	max-width: 640px;
+	margin: 0 auto;
+	padding: var(--s-5) var(--s-6) var(--s-3);
+	outline: none;
+}
+
+.cx-head {
+	margin-bottom: var(--s-4);
+}
+
+.cx-title {
+	margin: 0;
+	color: var(--text-primary);
+	font: 600 var(--fs-head) / 1.4 var(--font);
+}
+
+.cx-sub {
+	margin: var(--s-1) 0 0;
+}
+
+.cx-list {
+	outline: none;
+}
+
+.cx ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.cx-row {
+	display: flex;
+	align-items: center;
+	gap: var(--s-3);
+	min-height: var(--row-2h);
+	margin: 0 calc(-1 * var(--s-3));
+	padding: var(--s-1) var(--s-3);
+	border-radius: var(--r);
+	cursor: pointer;
+}
+
+.cx-row:hover {
+	background: var(--row-hi);
+}
+
+.cx-list .cx-row[aria-selected="true"]:not(.pk-row),
+.cx-list .pk-row[data-cursor="true"] {
+	background: var(--row-on);
+}
+
+.cx-grant {
+	padding-left: calc(var(--s-3) + var(--s-6));
+}
+
+.cx-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.cx-name {
+	color: var(--text-primary);
+	font-weight: 500;
+}
+
+/* A row's line wraps in a narrow tile: cut short, "2 gra..." said nothing. */
+.cx-line {
+	overflow-wrap: anywhere;
+}
+
+/*
+ * A row's one action is words, as Linear's "Connect" is: no fill of its own, since the row's fill
+ * already marks it. Manti's Button, with its soft ground taken off.
+ */
+.cx .cx-act {
+	flex: none;
+	padding-inline: var(--s-1);
+	background: transparent;
+	color: var(--text-faint);
+}
+
+.cx .cx-act:hover {
+	background: transparent;
+	color: var(--text-primary);
+}
+
+/* The row's one action shows on the row selected or under the pointer, so a list at rest has none. */
+.cx-row .cx-act {
+	visibility: hidden;
+}
+
+.cx-row:hover .cx-act,
+.cx-row[aria-selected="true"] .cx-act {
+	visibility: visible;
+}
+
+.cx-group {
+	margin: var(--s-5) 0 var(--s-1);
+	color: var(--text-faint);
+	font: 500 var(--fs-small) / 1.4 var(--font);
+}
+
+.cx-said {
+	min-height: 19px;
+	margin: var(--s-3) 0 0;
+	color: var(--text-primary);
+}
+
+.cx-note {
+	margin: var(--s-2) 0 0;
+}
+
+.cx-empty {
+	margin: 0;
+}
+
+.cx-keys {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	gap: var(--s-1) var(--s-4);
+	width: 100%;
+	max-width: 640px;
+	margin: 0 auto;
+	padding: var(--s-2) var(--s-6) var(--s-3);
+	font-size: var(--fs-small);
+}
+
+.cx-key {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s-1);
+}
+
+.pk-mark {
+	flex: none;
+	width: 16px;
+	color: var(--text-primary);
+	text-align: center;
+}
+
+.pk-opens {
+	flex: none;
+	font-size: var(--fs-head);
+}
+
+.pk-up {
+	margin: 0 0 var(--s-1);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--text-faint);
+	font: inherit;
+	cursor: pointer;
+}
+
+.pk-up:hover {
+	color: var(--text-primary);
+}
+
+.pk-go {
+	margin: var(--s-4) 0 var(--s-3);
+}
+
+.ak-answer {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s-3);
+	color: var(--text-primary);
+	font-size: var(--fs-prose);
+	line-height: 1.6;
+}
+
+.ak-answer p {
+	margin: 0;
+}
+
+/* One cite never breaks at its hyphen: SUP-41 stays whole. */
+.ak-cite {
+	margin-right: 0.35em;
+	color: var(--text-faint);
+	font-size: var(--fs-small);
+	white-space: nowrap;
+}
+
+.ak-cite:not(:last-child)::after {
+	content: ",";
+}
+
+/* Where a source is missing: its place in the answer, in the low step, and one Connect. No box. */
+.ak-missing {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--s-1) var(--s-3);
+	color: var(--text-faint);
+}
+
+.ak-missing .cx-act {
+	margin-inline-start: calc(-1 * var(--s-1));
+}
+
+.ak-sources li {
+	display: flex;
+	gap: var(--s-3);
+	padding: var(--s-1) 0;
+}
+
+.ak-sources .cx-name {
+	flex: none;
+	width: 112px;
+}

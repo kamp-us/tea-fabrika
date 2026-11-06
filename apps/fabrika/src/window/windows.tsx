@@ -1,4 +1,10 @@
 import type {AnyProgram, View, WindowProps} from "@kampus/fabrika-old";
+import {connections} from "@tea-fabrika/connections";
+import {ask} from "@tea-fabrika/connections/ask";
+import {AskWindow} from "@tea-fabrika/connections/ask/window";
+import {pick} from "@tea-fabrika/connections/pick";
+import {PickWindow} from "@tea-fabrika/connections/pick/window";
+import {ConnectionsWindow} from "@tea-fabrika/connections/window";
 import {counter} from "@tea-fabrika/counter";
 import {CounterWindow} from "@tea-fabrika/counter/window";
 import {map} from "@tea-fabrika/map";
@@ -56,4 +62,7 @@ export const WINDOWS: ReadonlyMap<string, Known> = new Map([
 	known(map, MapWindow),
 	known(trace, TraceWindow),
 	known(markdown, MarkdownWindow),
+	known(connections, ConnectionsWindow),
+	known(pick, PickWindow),
+	known(ask, AskWindow),
 ]);
