@@ -38,3 +38,36 @@ The teams Platform and Support and their issue counts, the repositories `acme/do
 `acme/web` and their folders and file counts, the login name `owner`, the question, the answer's
 sentences and its cites (SUP-41, SUP-44, SUP-47, PLA-208, `docs/sign-in.md`), and the seed: GitHub
 signed in with `acme/docs/docs/` granted to `ask`.
+
+## Design 2: connect in context, inside the program that reads
+
+```sh
+ask
+```
+
+One program. No connections program in the main flow. On this branch the app runs design 2's
+`ask` (`src/ask-in-place.ts`, `src/ask-in-place-window.tsx`); design 1's `ask` stays in the
+package, unregistered.
+
+- Where ask lacks access, the place the data would be says so, with one Connect: "Linear issues
+  would show here. Linear is not connected." Signed in with nothing picked, it says "Pick a team".
+- Connect opens a sheet in ask's own tile (layers L4: a sheet belongs to one tile). It replaces
+  the answer and "Reads from"; the question stays above it, inert. Not signed in: the stand-in
+  sign-in, which says it is one. Then the places, each with who will see what is read.
+- Picking is granting (K2). The sheet closes, focus goes back to where Connect was pressed (the
+  answer's new text when Connect is gone, the list when it was a key), and the answer fills in.
+- A read keeps the source's own visibility (K5). Platform (a public team) and `acme/docs` (open to
+  the company) say "The project sees what ask reads." Support (private) and `acme/web` (private)
+  say "Only you see it. Share one issue to show the project.", and their cites end with "Only you
+  see this". The manager copies `sees` from the place (`seesOf`); the program never says it.
+- "Reads from", under the answer, is the see and undo place (K7) for this one program: each source,
+  what it reaches, who sees it, and Disconnect. "Add source" opens the same sheet, asking which tool
+  first.
+
+| State | Keys | Mouse |
+|---|---|---|
+| answer | `c` connect the first missing source, `a` add source, `j` `k` move under Reads from, `d` disconnect, `q` quit | Connect, Add source, a source row selects, Disconnect on the row selected or hovered |
+| sheet | ↵ or Space pick or open, `j` `k` move, Esc back a step or cancel; ↵ on the sign-in | a row picks or opens, Cancel or Back, the tool's name goes back |
+
+Made up for design 2, beyond the list above: which places are public and which private, the read
+from `acme/web/docs/` (`docs/login.md` and its sentence), and every line on the sheet.

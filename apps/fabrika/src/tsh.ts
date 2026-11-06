@@ -23,7 +23,8 @@ import {experimentsOnLedger} from "@kampus/pipeline/experiments/experiments";
 import {ticketsOnLedger} from "@kampus/pipeline/tickets/tickets";
 import {compare} from "@tea-fabrika/compare";
 import {connections} from "@tea-fabrika/connections";
-import {ask} from "@tea-fabrika/connections/ask";
+// Design 2 of the study: ask connects in place. Design 1's ask (`./ask`) stays in the package.
+import {ask} from "@tea-fabrika/connections/ask-in-place";
 import {ConnectionManager, makeFake} from "@tea-fabrika/connections/manager";
 import {pick} from "@tea-fabrika/connections/pick";
 import {counter} from "@tea-fabrika/counter";

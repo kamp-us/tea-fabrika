@@ -19,8 +19,8 @@ import {
 //   connect {tool: "linear"}   sent down the pipe as want: connections selects Linear, pick opens it
 //   (Support picked in pick)   the answer now cites SUP-41, SUP-44 and SUP-47
 
-/** The made-up reads: what each granted place gives the answer. */
-const READS: Readonly<Record<string, {readonly cites: string; readonly says: string}>> = {
+/** The made-up reads: what each granted place gives the answer. Design 2's ask reads them too. */
+export const READS: Readonly<Record<string, {readonly cites: string; readonly says: string}>> = {
 	Support: {
 		cites: "SUP-41, SUP-44, SUP-47",
 		says: "Six Support issues since Nov 2 are about sign-in, against one the week before.",
@@ -32,6 +32,10 @@ const READS: Readonly<Record<string, {readonly cites: string; readonly says: str
 	"acme/docs/docs/": {
 		cites: "docs/sign-in.md",
 		says: "The sign-in guide still shows the old session screen.",
+	},
+	"acme/web/docs/": {
+		cites: "docs/login.md",
+		says: "The web app's own login notes still say a session lasts a day; it is an hour now.",
 	},
 };
 
@@ -51,7 +55,7 @@ export const Shown = Schema.Struct({
 });
 export type Shown = typeof Shown.Type;
 
-const QUESTION = "Why did sign-in tickets grow last week?";
+export const QUESTION = "Why did sign-in tickets grow last week?";
 
 /** The answer and its sources, from the connections: only Linear and GitHub feed this one. */
 export const shownOf = (conns: Connections): Shown => {

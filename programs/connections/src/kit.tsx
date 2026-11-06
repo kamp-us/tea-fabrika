@@ -62,8 +62,10 @@ export function KeysLine({commands}: {readonly commands: Commands}) {
 /**
  * The tile's focus lands on the app's `main[data-view]`, not inside the window. When it does,
  * hand it to `home`, the window's own place for keys, so a key works after `C-b h` with no click.
+ * `back` (design 2): on coming in, the element marked `data-back` with that name takes it first,
+ * so a sheet that closes hands focus back to where it was opened.
  */
-export const useFocusHome = (home: RefObject<HTMLElement | null>) => {
+export const useFocusHome = (home: RefObject<HTMLElement | null>, back: string | null = null) => {
 	useEffect(() => {
 		const view = home.current?.closest<HTMLElement>("[data-view]");
 		if (view === null || view === undefined) return;
@@ -80,7 +82,10 @@ export const useFocusHome = (home: RefObject<HTMLElement | null>) => {
 			active === view ||
 			active === document.body ||
 			(active !== null && tile?.contains(active) === true && !view.contains(active));
-		if (lost && tile?.getAttribute("aria-current") === "true") home.current?.focus();
+		if (lost && tile?.getAttribute("aria-current") === "true") {
+			const first = back === null ? null : view.querySelector<HTMLElement>(`[data-back="${back}"]`);
+			(first ?? home.current)?.focus();
+		}
 		return () => view.removeEventListener("focus", take);
-	}, [home]);
+	}, [home, back]);
 };

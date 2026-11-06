@@ -11,7 +11,9 @@
 		"./pick": "./src/pick.ts",
 		"./pick/window": "./src/pick-window.tsx",
 		"./ask": "./src/ask.ts",
-		"./ask/window": "./src/ask-window.tsx"
+		"./ask/window": "./src/ask-window.tsx",
+		"./ask-in-place": "./src/ask-in-place.ts",
+		"./ask-in-place/window": "./src/ask-in-place-window.tsx"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit -p ."

@@ -9,7 +9,7 @@ import {Clock, Context, Effect, Layer, Schema, type Stream, SubscriptionRef} fro
 //   yield* m.signIn("linear", "owner")
 //   yield* m.grant({tool: "linear", reach: {_tag: "team", team: "Platform"}, for: "ask", by: "owner", via: "key"})
 //   (yield* m.now)[0]
-//   // {tool: "linear", as: "owner", at: 1793955600000, grants: [{id: "g2", reach: {_tag: "team", ...}, sees: "me", ...}]}
+//   // {tool: "linear", as: "owner", at: 1793955600000, grants: [{id: "g2", reach: {_tag: "team", ...}, sees: "project", ...}]}
 //
 // Picking is granting (K2): `grant` takes the thing picked, and there is no second yes or no.
 
@@ -29,8 +29,16 @@ export const Reach = Schema.TaggedUnion({
 export type Reach = typeof Reach.Type;
 
 /**
- * One grant. `for` is the program that may read; `sees` who sees what it reads: `me`, only the
- * person whose login it is, until they share it (K5). `by` and `at` are who granted it and when,
+ * Who sees what a grant reads: the source's own line (K5). `project`: the place is open to the
+ * whole company in the source (a public Linear team, a repository everyone can read), so what is
+ * read may land in the project. `me`: private there, so it lands only in the person's own space.
+ */
+export const Sees = Schema.Literals(["project", "me"]);
+export type Sees = typeof Sees.Type;
+
+/**
+ * One grant. `for` is the program that may read; `sees` who sees what it reads, copied from the
+ * place by the manager, never told by the program (K5). `by` and `at` are who granted it and when,
  * on the referee's clock; `via` is how the press came.
  */
 export const Grant = Schema.Struct({
@@ -38,7 +46,7 @@ export const Grant = Schema.Struct({
 	tool: ToolName,
 	reach: Reach,
 	for: Schema.String,
-	sees: Schema.Literal("me"),
+	sees: Sees,
 	by: Schema.String,
 	at: Schema.Finite,
 	via: Via,
@@ -57,10 +65,14 @@ export type Connection = typeof Connection.Type;
 export const Connections = Schema.Array(Connection);
 export type Connections = typeof Connections.Type;
 
-/** A place a person can pick: one that grants (`reach`), or one that holds more (`inside`). */
+/**
+ * A place a person can pick: one that grants (`reach`), or one that holds more (`inside`). `sees`
+ * is the source's own visibility: a repository's folders keep their repository's.
+ */
 export interface Place {
 	readonly name: string;
 	readonly detail: string;
+	readonly sees: Sees;
 	readonly reach: Reach | null;
 	readonly inside: readonly Place[];
 }
@@ -74,30 +86,78 @@ export const TOOLS = {
 	hubspot: {name: "HubSpot", reads: "records", only: "Read only."},
 } as const satisfies Record<ToolName, {name: string; reads: string; only: string}>;
 
-/** The fake's places: two Linear teams, two GitHub repositories with their folders. Made up. */
+/**
+ * The fake's places: two Linear teams, two GitHub repositories with their folders. Made up.
+ * Platform is a public team and acme/docs is readable by everyone at acme; Support is a private
+ * team and acme/web a private repository, so both of K5's cases show.
+ */
 export const PLACES = {
 	linear: [
-		{name: "Platform", detail: "42 issues", reach: {_tag: "team", team: "Platform"}, inside: []},
-		{name: "Support", detail: "17 issues", reach: {_tag: "team", team: "Support"}, inside: []},
+		{
+			name: "Platform",
+			detail: "42 issues",
+			sees: "project",
+			reach: {_tag: "team", team: "Platform"},
+			inside: [],
+		},
+		{
+			name: "Support",
+			detail: "17 issues",
+			sees: "me",
+			reach: {_tag: "team", team: "Support"},
+			inside: [],
+		},
 	],
 	github: [
 		{
 			name: "acme/docs",
 			detail: "3 folders",
+			sees: "project",
 			reach: null,
 			inside: [
-				{name: "docs/", detail: "18 files", reach: folder("acme/docs", "docs/"), inside: []},
-				{name: "guides/", detail: "6 files", reach: folder("acme/docs", "guides/"), inside: []},
-				{name: "adr/", detail: "11 files", reach: folder("acme/docs", "adr/"), inside: []},
+				{
+					name: "docs/",
+					detail: "18 files",
+					sees: "project",
+					reach: folder("acme/docs", "docs/"),
+					inside: [],
+				},
+				{
+					name: "guides/",
+					detail: "6 files",
+					sees: "project",
+					reach: folder("acme/docs", "guides/"),
+					inside: [],
+				},
+				{
+					name: "adr/",
+					detail: "11 files",
+					sees: "project",
+					reach: folder("acme/docs", "adr/"),
+					inside: [],
+				},
 			],
 		},
 		{
 			name: "acme/web",
 			detail: "2 folders",
+			sees: "me",
 			reach: null,
 			inside: [
-				{name: "docs/", detail: "4 files", reach: folder("acme/web", "docs/"), inside: []},
-				{name: "src/", detail: "212 files", reach: folder("acme/web", "src/"), inside: []},
+				{
+					name: "docs/",
+					detail: "4 files",
+					sees: "me",
+					reach: folder("acme/web", "docs/"),
+					inside: [],
+				},
+				{
+					name: "src/",
+					detail: "212 files",
+					sees: "me",
+					reach: folder("acme/web", "src/"),
+					inside: [],
+				},
 			],
 		},
 	],
@@ -116,6 +176,12 @@ export const reachName = (reach: Reach) =>
 
 /** Do two reaches name the same place? */
 export const sameReach = (a: Reach, b: Reach) => reachName(a) === reachName(b) && a._tag === b._tag;
+
+/** Who sees what a reach reads, from its place. A place the fake does not know is private. */
+export const seesOf = (tool: ToolName, reach: Reach): Sees => {
+	const all = (PLACES[tool] as readonly Place[]).flatMap((p) => [p, ...p.inside]);
+	return all.find((p) => p.reach !== null && sameReach(p.reach, reach))?.sees ?? "me";
+};
 
 /** What a grant is told: the rest is the manager's to fill. */
 export type Granting = Omit<Grant, "id" | "at" | "sees">;
@@ -149,7 +215,7 @@ export const SEED: Connections = [
 				tool: "github",
 				reach: folder("acme/docs", "docs/"),
 				for: "ask",
-				sees: "me",
+				sees: "project",
 				by: "owner",
 				at: 1793900000000,
 				via: "click",
@@ -184,7 +250,7 @@ export const makeFake = (seed: Connections = SEED) =>
 					yield* on(g.tool, (c) =>
 						c.as === null || c.grants.some((h) => h.for === g.for && sameReach(h.reach, g.reach))
 							? c
-							: {...c, grants: [...c.grants, {...g, id, at, sees: "me"}]},
+							: {...c, grants: [...c.grants, {...g, id, at, sees: seesOf(g.tool, g.reach)}]},
 					);
 				}),
 			revoke: (id) =>

@@ -4325,3 +4325,72 @@ main.program:has(> .view) {
 	flex: none;
 	width: 112px;
 }
+
+/*
+ * The connectors study, design 2 (programs/connections, ask-in-place): ask connects in place.
+ * The same column and two text steps as design 1. While the sheet is open, the question above it
+ * stays, inert, in the low step: the sheet is ask's own layer, on this tile only (layers L4). One
+ * hairline parts them; no box, since the tile already draws the edge.
+ */
+.ai-head[inert] .cx-title {
+	color: var(--text-faint);
+}
+
+.ai-read:focus {
+	outline: none;
+}
+
+.ai-read:focus-visible {
+	border-radius: var(--r-sm);
+	outline: 2px solid var(--focus);
+	outline-offset: 4px;
+}
+
+/* A read from a private place says so after its cites, in the low step. */
+.ai-mine {
+	color: var(--text-faint);
+	font-size: var(--fs-small);
+	white-space: nowrap;
+}
+
+.ai-from-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--s-3);
+	margin: var(--s-5) 0 var(--s-1);
+}
+
+.ai-from-head .cx-group {
+	margin: 0;
+}
+
+.ai-sheet {
+	padding-top: var(--s-4);
+	border-top: 1px solid var(--border-faint);
+}
+
+.ai-sheet-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--s-3);
+	margin-bottom: var(--s-4);
+}
+
+.ai-sheet-title {
+	margin: 0;
+	color: var(--text-primary);
+	font: 600 var(--fs-head) / 1.4 var(--font);
+}
+
+.ai-pick[aria-disabled="true"] {
+	cursor: default;
+}
+
+/* In a half-height tile the page scrolls: the keys line stays at the tile's foot, not under the fold. */
+.ai > .cx-keys {
+	position: sticky;
+	bottom: 0;
+	background: var(--surface);
+}

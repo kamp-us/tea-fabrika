@@ -40,4 +40,29 @@ describe("the fake ConnectionManager", () => {
 		expect(conns.find((c) => c.tool === "github")).toMatchObject({as: null, grants: []});
 		expect(rowsOf(conns).filter((r) => r._tag === "grant")).toEqual([]);
 	});
+
+	it("a grant keeps its place's own visibility (K5): public lands in the project, private with me", async () => {
+		const sees = await Effect.runPromise(
+			Effect.gen(function* () {
+				const m = yield* makeFake();
+				yield* m.signIn("linear", "owner");
+				for (const t of ["Platform", "Support"])
+					yield* m.grant({tool: "linear", reach: team(t), for: "ask", by: "owner", via: "key"});
+				yield* m.grant({
+					tool: "github",
+					reach: {_tag: "folder", repo: "acme/web", path: "docs/"},
+					for: "ask",
+					by: "owner",
+					via: "key",
+				});
+				return (yield* m.now).flatMap((c) => c.grants.map((g) => [g.id, g.sees]));
+			}),
+		);
+		expect(Object.fromEntries(sees)).toEqual({
+			g1: "project",
+			g2: "project",
+			g3: "me",
+			g4: "me",
+		});
+	});
 });
