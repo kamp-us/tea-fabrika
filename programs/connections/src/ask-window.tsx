@@ -2,23 +2,26 @@ import type {WindowProps} from "@kampus/fabrika-old";
 import {Button} from "@manti-ui/react";
 import {useRef} from "react";
 import type {ask} from "./ask.ts";
-import {type Commands, KeysLine, onKeys, useFocusHome} from "./kit.tsx";
+import {type Commands, copyLine, KeysLine, onKeys, TypedLine, useFocusHome} from "./kit.tsx";
 
 // The ask window: the question, the answer from what it may read, and, where a source is missing,
-// a line in the answer's own place that says what would be there, with one Connect.
+// a line in the answer's own place that says what would be there, the line that connects it, and
+// Copy line. Each paragraph read from a private place says only you see it (K5).
 
 export function AskWindow({view, send}: WindowProps<typeof ask>) {
 	const home = useRef<HTMLElement>(null);
 	useFocusHome(home);
-	const missing = view.sources.find((s) => !s.read);
-	const connect = (via: "key" | "click") =>
-		missing && send({type: "connect", value: {tool: missing.tool, via}});
+	const missing = view.sources.filter((s) => !s.read && s.fix !== null);
+	const copy = (line: string, via: "key" | "click") => {
+		if (copyLine(line)) send({type: "copied", value: {line, via}});
+	};
+	const first = missing[0]?.fix ?? null;
 	const commands = {
-		connect: {
-			keys: ["c"],
-			word: `connect ${missing?.tool === "github" ? "GitHub" : "Linear"}`,
-			can: missing !== undefined,
-			run: () => connect("key"),
+		copy: {
+			keys: ["y"],
+			word: "copy line",
+			can: first !== null,
+			run: () => first !== null && copy(first, "key"),
 		},
 		quit: {keys: ["q"], word: "quit", run: () => send({type: "quit", value: null})},
 	} satisfies Commands;
@@ -28,7 +31,7 @@ export function AskWindow({view, send}: WindowProps<typeof ask>) {
 				ref={home}
 				className="cx-page"
 				aria-label="answer"
-				// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the answer takes the window's keys: c and q.
+				// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the answer takes the window's keys: y and q.
 				tabIndex={0}
 				onKeyDown={onKeys(commands)}
 			>
@@ -39,32 +42,41 @@ export function AskWindow({view, send}: WindowProps<typeof ask>) {
 					{view.answer.map((a) => (
 						<p key={a.cites}>
 							{a.says}{" "}
-							{a.cites.split(", ").map((c) => (
-								<span key={c} className="ak-cite">
-									{c}
-								</span>
-							))}
+							<span className="ak-cites">
+								{a.cites.split(", ").map((c) => (
+									<span key={c} className="ak-cite">
+										{c}
+									</span>
+								))}
+							</span>
+							{a.sees === "me" ? <span className="ak-only">· Only you see this</span> : null}
 						</p>
 					))}
-					{view.sources
-						.filter((s) => !s.read)
-						.map((s) => (
-							<div key={s.tool} className="ak-missing">
-								<p>
-									{s.name} would show here. {s.line}.
-								</p>
+					{missing.map((s) => (
+						<div key={s.tool} className="ak-missing">
+							<p>
+								{s.name} would show here. {s.line}. Run:
+							</p>
+							<div className="ak-fix">
+								<TypedLine line={s.fix ?? ""} />
 								<Button
 									variant="tertiary"
 									size="sm"
 									className="cx-act"
 									tabIndex={-1}
-									trailingIcon={<span aria-hidden="true">›</span>}
-									onClick={() => send({type: "connect", value: {tool: s.tool, via: "click"}})}
+									onClick={() => {
+										copy(s.fix ?? "", "click");
+										home.current?.focus();
+									}}
 								>
-									Connect {s.tool === "linear" ? "Linear" : "GitHub"}
+									Copy line
 								</Button>
 							</div>
-						))}
+						</div>
+					))}
+				</div>
+				<div className="cx-said" role="status">
+					{view.said === null ? null : <p>{view.said}</p>}
 				</div>
 				<h2 className="cx-group">Read from</h2>
 				<ul className="ak-sources">

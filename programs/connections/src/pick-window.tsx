@@ -1,51 +1,32 @@
 import type {WindowProps} from "@kampus/fabrika-old";
-import {Button} from "@manti-ui/react";
 import {useRef} from "react";
-import {type Commands, KeysLine, onKeys, useFocusHome} from "./kit.tsx";
+import {type Commands, copyLine, KeysLine, onKeys, TypedLine, useFocusHome} from "./kit.tsx";
+import {SEES_WORDS} from "./manager.ts";
 import type {pick} from "./pick.ts";
 
-// The pick window: the stand-in sign-in, then the places to pick, each row a check. Picking a row
-// is the grant: no second yes or no (K2). Under the list, in words, who sees what is read (K5).
+// The pick window: the places to pick, each row a check. Picking a row is the grant: no second yes
+// or no (K2). Under the list, for the row the cursor is on, who will see what ask reads from it
+// (K5), and after a press, what it did and the line that does the same, which `y` copies.
 
 type Send = WindowProps<typeof pick>["send"];
 type Places = Extract<WindowProps<typeof pick>["view"], {_tag: "places"}>;
 
 const domId = (row: string) => `pk-${row.replace(/[^a-z0-9]/gi, "-")}`;
 
-function SignIn(props: {
-	readonly tool: Places["tool"];
-	readonly name: string;
-	readonly only: string;
-	readonly send: Send;
+/** What the last press did, and its line: sans words, then the line as typed. */
+export function Said(props: {
+	readonly said: {readonly text: string; readonly line: string | null} | null;
 }) {
-	const home = useRef<HTMLButtonElement>(null);
-	useFocusHome(home);
-	const go = (via: "key" | "click") => props.send({type: "signIn", value: {tool: props.tool, via}});
+	const {said} = props;
 	return (
-		<section className="cx" aria-label="pick">
-			<div className="cx-page">
-				<header className="cx-head">
-					<h1 className="cx-title">Connect {props.name}</h1>
-					<p className="cx-sub">
-						Sign in with your own {props.name} account. Then pick what ask may read. {props.only}
-					</p>
-				</header>
-				<div className="pk-go">
-					<Button ref={home} variant="primary" size="md" onClick={() => go("click")}>
-						Continue as owner
-					</Button>
-				</div>
-				<p className="cx-note">
-					A stand-in: nothing leaves this computer. A real build opens {props.name}'s own sign-in
-					page in your browser.
-				</p>
-			</div>
-			<KeysLine
-				commands={{
-					go: {keys: ["Enter"], word: "continue", run: () => go("key")},
-				}}
-			/>
-		</section>
+		<div className="cx-said" role="status">
+			{said === null ? null : (
+				<>
+					<p>{said.text}</p>
+					{said.line === null ? null : <TypedLine line={said.line} />}
+				</>
+			)}
+		</div>
 	);
 }
 
@@ -54,6 +35,7 @@ function PlaceList({view, send}: {readonly view: Places; readonly send: Send}) {
 	useFocusHome(home);
 	const row = view.rows.find((r) => r.id === view.cursor);
 	const press = (id: string, via: "key" | "click") => send({type: "press", value: {row: id, via}});
+	const line = view.said?.line ?? null;
 	const commands = {
 		pick: {
 			keys: [" ", "Enter"],
@@ -72,6 +54,15 @@ function PlaceList({view, send}: {readonly view: Places; readonly send: Send}) {
 			can: view.repo !== null,
 			run: () => send({type: "back", value: {via: "key"}}),
 		},
+		copy: {
+			keys: ["y"],
+			word: "copy line",
+			can: line !== null,
+			run: () => {
+				if (line === null) return;
+				if (copyLine(line)) send({type: "copied", value: {line, via: "key"}});
+			},
+		},
 		quit: {keys: ["q"], word: "quit", run: () => send({type: "quit", value: null})},
 	} satisfies Commands;
 	const where = view.repo ?? view.name;
@@ -89,7 +80,9 @@ function PlaceList({view, send}: {readonly view: Places; readonly send: Send}) {
 						</button>
 					)}
 					<h1 className="cx-title">{where}</h1>
-					<p className="cx-sub">Pick what ask may read. Signed in as {view.as}.</p>
+					<p className="cx-sub">
+						Pick what ask may read. Signed in as {view.as}. {view.only}
+					</p>
 				</header>
 				<div
 					ref={home}
@@ -101,49 +94,73 @@ function PlaceList({view, send}: {readonly view: Places; readonly send: Send}) {
 					tabIndex={0}
 					onKeyDown={onKeys(commands)}
 				>
-					<div role="group" aria-label={where}>
-						{view.rows.map((r) => (
-							// oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- APG listbox with aria-activedescendant: focus and keys stay on the listbox, an option takes only the pointer.
-							<div
-								key={r.id}
-								id={domId(r.id)}
-								role="option"
-								aria-selected={r.granted}
-								data-cursor={r.id === view.cursor}
-								className="cx-row pk-row"
-								onClick={() => press(r.id, "click")}
-							>
-								<span className="pk-mark" aria-hidden="true">
-									{r.opens ? "" : r.granted ? "✓" : ""}
+					{view.rows.map((r) => (
+						// oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- APG listbox with aria-activedescendant: focus and keys stay on the listbox, an option takes only the pointer.
+						<div
+							key={r.id}
+							id={domId(r.id)}
+							role="option"
+							aria-selected={r.granted}
+							data-cursor={r.id === view.cursor}
+							className="cx-row pk-row"
+							onClick={() => press(r.id, "click")}
+						>
+							<span className="pk-mark" aria-hidden="true">
+								{!r.opens && r.granted ? "✓" : ""}
+							</span>
+							<span className="cx-text">
+								<span className="cx-name">{r.name}</span>
+								<span className="cx-line">{r.detail}</span>
+							</span>
+							{r.opens ? (
+								<span className="pk-opens" aria-hidden="true">
+									›
 								</span>
-								<span className="cx-text">
-									<span className="cx-name">{r.name}</span>
-									<span className="cx-line">
-										{r.opens
-											? r.granted
-												? `${r.detail}. Some picked`
-												: r.detail
-											: r.granted
-												? `${r.detail}. Picked`
-												: r.detail}
-									</span>
-								</span>
-								{r.opens ? (
-									<span className="pk-opens" aria-hidden="true">
-										›
-									</span>
-								) : null}
-							</div>
-						))}
-					</div>
+							) : null}
+						</div>
+					))}
 				</div>
-				<p className="cx-said" role="status">
-					{view.said ?? ""}
-				</p>
-				<p className="cx-note">
-					Only you see what ask reads with your login, until you share it. {view.only}
-				</p>
+				{row === undefined || row.opens ? null : (
+					<p className="cx-note">
+						{SEES_WORDS[row.sees]} from {row.full}.
+						{row.sees === "me" ? " Share one item to show the project." : ""}
+					</p>
+				)}
+				<Said said={view.said} />
 			</div>
+			<KeysLine commands={commands} />
+		</section>
+	);
+}
+
+/** Nothing to pick yet: the line that brings an account here. */
+function Waiting(props: {
+	readonly title: string;
+	readonly text: string;
+	readonly line: string;
+	readonly send: Send;
+}) {
+	const home = useRef<HTMLElement>(null);
+	useFocusHome(home);
+	const commands = {
+		quit: {keys: ["q"], word: "quit", run: () => props.send({type: "quit", value: null})},
+	} satisfies Commands;
+	return (
+		<section className="cx" aria-label="pick">
+			<article
+				ref={home}
+				className="cx-page"
+				aria-label="pick"
+				// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the page takes the window's one key: q.
+				tabIndex={0}
+				onKeyDown={onKeys(commands)}
+			>
+				<header className="cx-head">
+					<h1 className="cx-title">{props.title}</h1>
+					<p className="cx-sub">{props.text}</p>
+				</header>
+				<TypedLine line={props.line} />
+			</article>
 			<KeysLine commands={commands} />
 		</section>
 	);
@@ -153,28 +170,30 @@ export function PickWindow({view, send}: WindowProps<typeof pick>) {
 	switch (view._tag) {
 		case "empty":
 			return (
-				<section className="cx" aria-label="pick">
-					<div className="cx-page">
-						<p className="cx-empty">Choose a tool in connections. It opens here.</p>
-					</div>
-				</section>
+				<Waiting
+					title="Waiting for an account"
+					text="pick shows the places of the account connect sends down the pipe, as in:"
+					line={view.line}
+					send={send}
+				/>
 			);
 		case "none":
 			return (
-				<section className="cx" aria-label="pick">
-					<div className="cx-page">
-						<header className="cx-head">
-							<h1 className="cx-title">{view.name}</h1>
-						</header>
-						<p className="cx-empty">
-							This study has no fake {view.name}, so there is nothing to pick yet.
-						</p>
-					</div>
-				</section>
+				<Waiting
+					title={view.name}
+					text={`This study has no fake ${view.name}, so there is nothing to pick yet.`}
+					line="grants"
+					send={send}
+				/>
 			);
 		case "signIn":
 			return (
-				<SignIn key={view.tool} tool={view.tool} name={view.name} only={view.only} send={send} />
+				<Waiting
+					title={`${view.name} is not connected`}
+					text="Sign in first, then the places show here. Run:"
+					line={view.line}
+					send={send}
+				/>
 			);
 		case "places":
 			return <PlaceList key={`${view.tool}/${view.repo ?? ""}`} view={view} send={send} />;

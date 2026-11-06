@@ -4087,7 +4087,8 @@ main.program:has(> .view) {
 }
 
 /*
- * The connectors study, design 1 (programs/connections): connections, pick and ask. One column of
+ * The connectors study, design 3 (programs/connections): connect, pick, grants and ask, each a
+ * program on the line, built on design 1's look. One column of
  * the app's sans type, as a Linear settings page is: a title, a line under it, then rows. Two text
  * steps only: slate 12 for names and the answer, the low step for the rest. A selected row is a
  * full-row fill, never a bar at one side. No box around a list: the tile already draws an edge.
@@ -4215,9 +4216,39 @@ main.program:has(> .view) {
 }
 
 .cx-said {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s-1);
 	min-height: 19px;
 	margin: var(--s-3) 0 0;
 	color: var(--text-primary);
+}
+
+.cx-said p {
+	margin: 0;
+}
+
+/* Nothing said: no gap held for it. It stays in the page, so a screen reader hears what comes. */
+.cx-said:empty {
+	min-height: 0;
+	margin: 0;
+}
+
+/*
+ * A line a person could type in tsh: the one mono thing in these windows, since it is what a person
+ * types. tsh's own prompt before it, in the low step, says where it goes; the prompt is drawn, not
+ * text, so a selection or a copy holds only the line. No box: the mono face is the cue.
+ */
+.cx-typed {
+	display: block;
+	color: var(--text-primary);
+	font: 400 var(--fs-small) / 1.5 var(--mono);
+	overflow-wrap: anywhere;
+}
+
+.cx-typed::before {
+	content: "tsh$ ";
+	color: var(--text-faint);
 }
 
 .cx-note {
@@ -4301,18 +4332,44 @@ main.program:has(> .view) {
 	content: ",";
 }
 
-/* Where a source is missing: its place in the answer, in the low step, and one Connect. No box. */
-.ak-missing {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--s-1) var(--s-3);
+/* A paragraph read from a private place: who sees it, after its cites, in the low step. */
+.ak-only {
 	color: var(--text-faint);
+	font-size: var(--fs-small);
+	white-space: nowrap;
 }
 
-.ak-missing .cx-act {
-	margin-inline-start: calc(-1 * var(--s-1));
+/*
+ * Where a source is missing: its place in the answer, in the low step, then the line that connects
+ * it and Copy line beside it. No box.
+ */
+.ak-missing {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s-1);
+	color: var(--text-faint);
+	font-size: var(--fs-body);
+}
+
+.ak-missing p {
+	margin: 0;
+}
+
+.ak-fix {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 var(--s-3);
+}
+
+.ak-fix .cx-typed {
+	display: inline;
+}
+
+.gr-none {
+	display: flex;
+	flex-direction: column;
+	gap: var(--s-1);
 }
 
 .ak-sources li {
