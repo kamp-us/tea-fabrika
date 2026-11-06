@@ -3,13 +3,13 @@
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",
-	"description": "A design study, never shipped: what a person has connected (Linear, GitHub), what each grant may read, and who sees it. Three programs: connections, pick and ask, on one fake ConnectionManager. No network, no login, no token.",
+	"description": "A design study, never shipped: what each installed program may read (Linear, GitHub), and who sees it. Design 4: installed, reads and ask, on one fake ConnectionManager. No network, no login, no token.",
 	"exports": {
-		".": "./src/index.ts",
+		".": "./src/installed.ts",
 		"./manager": "./src/manager.ts",
-		"./window": "./src/window.tsx",
-		"./pick": "./src/pick.ts",
-		"./pick/window": "./src/pick-window.tsx",
+		"./window": "./src/installed-window.tsx",
+		"./reads": "./src/reads.ts",
+		"./reads/window": "./src/reads-window.tsx",
 		"./ask": "./src/ask.ts",
 		"./ask/window": "./src/ask-window.tsx"
 	},

@@ -22,10 +22,10 @@ import {LineAnswer, LineAsk, LineRefused} from "@kampus/fabrika-old/mcp";
 import {experimentsOnLedger} from "@kampus/pipeline/experiments/experiments";
 import {ticketsOnLedger} from "@kampus/pipeline/tickets/tickets";
 import {compare} from "@tea-fabrika/compare";
-import {connections} from "@tea-fabrika/connections";
+import {installed} from "@tea-fabrika/connections";
 import {ask} from "@tea-fabrika/connections/ask";
 import {ConnectionManager, makeFake} from "@tea-fabrika/connections/manager";
-import {pick} from "@tea-fabrika/connections/pick";
+import {reads} from "@tea-fabrika/connections/reads";
 import {counter} from "@tea-fabrika/counter";
 import {experiment} from "@tea-fabrika/experiment";
 import {experiments} from "@tea-fabrika/experiments";
@@ -257,7 +257,7 @@ export const RESET = "\x1bc";
  */
 /**
  * The connectors study's one fake (programs/connections): made once for the host, so every tile's
- * connections, pick and ask see the same grants. A design branch only.
+ * installed, reads and ask see the same grants. A design branch only.
  */
 const connectionsFake = Layer.succeed(ConnectionManager, Effect.runSync(makeFake()));
 
@@ -293,8 +293,8 @@ export const appPrograms = (
 		listed(experiment, read),
 		listed(compare, read),
 		listed(markdown, Layer.empty),
-		listed(connections, connectionsFake),
-		listed(pick, connectionsFake),
+		listed(installed, connectionsFake),
+		listed(reads, connectionsFake),
 		listed(ask, connectionsFake),
 	];
 };

@@ -5,20 +5,23 @@ import type {ask} from "./ask.ts";
 import {type Commands, KeysLine, onKeys, useFocusHome} from "./kit.tsx";
 
 // The ask window: the question, the answer from what it may read, and, where a source is missing,
-// a line in the answer's own place that says what would be there, with one Connect.
+// a line in the answer's own place that says what would be there, with one way to add it: r, or
+// the button, opens ask's own reads in the tile `ask | reads` set beside it.
+
+const TOOL = {linear: "Linear", github: "GitHub"} as const;
 
 export function AskWindow({view, send}: WindowProps<typeof ask>) {
 	const home = useRef<HTMLElement>(null);
 	useFocusHome(home);
 	const missing = view.sources.find((s) => !s.read);
-	const connect = (via: "key" | "click") =>
-		missing && send({type: "connect", value: {tool: missing.tool, via}});
+	const open = (tool: "linear" | "github", via: "key" | "click") =>
+		send({type: "open", value: {tool, via}});
 	const commands = {
-		connect: {
-			keys: ["c"],
-			word: `connect ${missing?.tool === "github" ? "GitHub" : "Linear"}`,
+		open: {
+			keys: ["r"],
+			word: `add ${missing === undefined ? "" : TOOL[missing.tool]} in reads`,
 			can: missing !== undefined,
-			run: () => connect("key"),
+			run: () => missing && open(missing.tool, "key"),
 		},
 		quit: {keys: ["q"], word: "quit", run: () => send({type: "quit", value: null})},
 	} satisfies Commands;
@@ -28,7 +31,7 @@ export function AskWindow({view, send}: WindowProps<typeof ask>) {
 				ref={home}
 				className="cx-page"
 				aria-label="answer"
-				// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the answer takes the window's keys: c and q.
+				// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the answer takes the window's keys: r and q.
 				tabIndex={0}
 				onKeyDown={onKeys(commands)}
 			>
@@ -44,6 +47,7 @@ export function AskWindow({view, send}: WindowProps<typeof ask>) {
 									{c}
 								</span>
 							))}
+							{a.mine ? <span className="ak-mine">Only you see this line</span> : null}
 						</p>
 					))}
 					{view.sources
@@ -59,9 +63,9 @@ export function AskWindow({view, send}: WindowProps<typeof ask>) {
 									className="cx-act"
 									tabIndex={-1}
 									trailingIcon={<span aria-hidden="true">›</span>}
-									onClick={() => send({type: "connect", value: {tool: s.tool, via: "click"}})}
+									onClick={() => open(s.tool, "click")}
 								>
-									Connect {s.tool === "linear" ? "Linear" : "GitHub"}
+									Add {TOOL[s.tool]} to ask's reads
 								</Button>
 							</div>
 						))}
@@ -71,7 +75,7 @@ export function AskWindow({view, send}: WindowProps<typeof ask>) {
 					{view.sources.map((s) => (
 						<li key={s.tool}>
 							<span className="cx-name">{s.name}</span>
-							<span className="cx-line">{s.line}</span>
+							<span className="cx-line">{s.read ? s.line : "Nothing yet"}</span>
 						</li>
 					))}
 				</ul>

@@ -7,17 +7,20 @@ import {
 	type Connections,
 	Connections as ConnectionsSchema,
 	reachName,
+	TOOLS,
 	ToolName,
 	Via,
 } from "./manager.ts";
+import {Show} from "./reads.ts";
 
 // The program that reads: one question, answered from what it was granted. Kept small, since the
-// study is about connecting, not answering. The answer is made up, from the fake's places.
+// study is about granting, not answering. The answer is made up, from the fake's places.
 //
-//   tsh> ask | connections | pick
-//   ask: Linear not connected: "Linear issues would show here", and Connect Linear (c)
-//   connect {tool: "linear"}   sent down the pipe as want: connections selects Linear, pick opens it
-//   (Support picked in pick)   the answer now cites SUP-41, SUP-44 and SUP-47
+//   tsh> ask | reads
+//   ask: Linear not read: "Linear issues would show here", and r, Add Linear to ask's reads
+//   open {tool: "linear"}   sent down the pipe as show: reads opens ask, adding Linear
+//   (Support picked in reads)   the answer now cites SUP-41, SUP-44 and SUP-47, and says only you
+//                               see that line, since Support is a private team (K5)
 
 /** The made-up reads: what each granted place gives the answer. */
 const READS: Readonly<Record<string, {readonly cites: string; readonly says: string}>> = {
@@ -38,7 +41,7 @@ const READS: Readonly<Record<string, {readonly cites: string; readonly says: str
 export const Source = Schema.Struct({
 	tool: ToolName,
 	name: Schema.String,
-	/** What is read, or why nothing is: "Not connected", "Nothing picked". */
+	/** What is read, or why nothing is: "ask may read no Linear team yet". */
 	line: Schema.String,
 	read: Schema.Boolean,
 });
@@ -46,7 +49,10 @@ export type Source = typeof Source.Type;
 
 export const Shown = Schema.Struct({
 	question: Schema.String,
-	answer: Schema.Array(Schema.Struct({says: Schema.String, cites: Schema.String})),
+	/** `mine`: read from a private source, so only the person sees this line (K5). */
+	answer: Schema.Array(
+		Schema.Struct({says: Schema.String, cites: Schema.String, mine: Schema.Boolean}),
+	),
 	sources: Schema.Array(Source),
 });
 export type Shown = typeof Shown.Type;
@@ -59,17 +65,19 @@ export const shownOf = (conns: Connections): Shown => {
 		const c = conns.find((x) => x.tool === tool);
 		const name = tool === "linear" ? "Linear issues" : "GitHub docs";
 		const mine = (c?.grants ?? []).filter((g) => g.for === "ask");
-		if (c === undefined || c.as === null) return {tool, name, line: "Not connected", read: false};
 		if (mine.length === 0)
-			return {tool, name, line: "Connected. Nothing picked for ask", read: false};
+			return {
+				tool,
+				name,
+				line: `ask may read no ${TOOLS[tool].name} ${TOOLS[tool].place} yet`,
+				read: false,
+			};
 		return {tool, name, line: mine.map((g) => reachName(g.reach)).join(", "), read: true};
 	});
-	const granted = conns.flatMap((c) =>
-		c.as === null ? [] : c.grants.filter((g) => g.for === "ask").map((g) => reachName(g.reach)),
-	);
-	const answer = granted.flatMap((place) => {
-		const r = READS[place];
-		return r === undefined ? [] : [r];
+	const granted = conns.flatMap((c) => c.grants.filter((g) => g.for === "ask"));
+	const answer = granted.flatMap((g) => {
+		const r = READS[reachName(g.reach)];
+		return r === undefined ? [] : [{...r, mine: g.sees === "me"}];
 	});
 	return {question: QUESTION, answer, sources};
 };
@@ -93,13 +101,13 @@ const options = {ctx: undefined};
 export const ask = defineProgram({
 	name: "ask",
 	description:
-		"One question, answered from the Linear issues and repository docs it was granted. Where access is missing it says so in place, with Connect: sent on as the tool wanted, so `ask | connections | pick` opens it. A design study, on a fake. It has a window.",
+		"One question, answered from the Linear issues and repository docs it may read. Where a source is missing it says so in place, with a key that opens ask's own reads, adding that tool: `ask | reads`. A design study, on a fake. It has a window.",
 	inputs: {
-		connect: input(Schema.Struct({tool: ToolName, via: Via}), "Connect: send the tool on."),
+		open: input(Schema.Struct({tool: ToolName, via: Via}), "Open ask's reads, adding this tool."),
 		quit: input(Schema.Null, "The window quits."),
 	},
 	outputs: {
-		want: output(Schema.Struct({tool: ToolName}), "The tool ask needs: what connections selects."),
+		show: output(Show, "ask, with the tool to add: what reads opens."),
 	},
 	machines: {
 		asker: kind({
@@ -121,7 +129,10 @@ export const ask = defineProgram({
 				runtime.dispatch({type: "seen", conns}).pipe(Effect.orDie),
 			).pipe(Effect.forkScoped);
 			yield* serve(
-				{connect: (c) => send("want", {tool: c.tool}), quit: () => end},
+				{
+					open: (o) => send("show", {_tag: "program", program: "ask", tool: o.tool}),
+					quit: () => end,
+				},
 				{until: ["quit"]},
 			);
 		}).pipe(Effect.scoped),

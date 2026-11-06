@@ -1,25 +1,35 @@
 import {Clock, Context, Effect, Layer, Schema, type Stream, SubscriptionRef} from "effect";
 
-// The one door every connections program goes through: what the person has connected, what each
-// grant may read, and who sees it. A fake only: no network, no login, no token. The "sign in" is
-// a stand-in that records who signed in and nothing else (K4: a real login lives in the person's
-// own store, read as Redacted on the line that sends it, and never reaches this shape).
+// The one door every program of this study goes through: which tools the person is signed in to,
+// and what each installed program may read. A fake only: no network, no login, no token. The
+// "sign in" is a stand-in that records who signed in and nothing else (K4: a real login lives in
+// the person's own store, read as Redacted on the line that sends it, and never reaches this shape).
 //
 //   const m = yield* ConnectionManager
 //   yield* m.signIn("linear", "owner")
-//   yield* m.grant({tool: "linear", reach: {_tag: "team", team: "Platform"}, for: "ask", by: "owner", via: "key"})
-//   (yield* m.now)[0]
-//   // {tool: "linear", as: "owner", at: 1793955600000, grants: [{id: "g2", reach: {_tag: "team", ...}, sees: "me", ...}]}
+//   yield* m.grant({tool: "linear", reach: {_tag: "team", team: "Support"}, for: "ask", by: "owner", via: "key"})
+//   (yield* m.now)[0].grants[0]
+//   // {id: "g3", for: "ask", reach: {_tag: "team", team: "Support"}, sees: "me", last: null, ...}
 //
-// Picking is granting (K2): `grant` takes the thing picked, and there is no second yes or no.
+// Design 4: a grant is always for one program (`for`), as an Android permission is for one app.
+// Picking is granting (K2). A read keeps the source's own visibility (K5): `sees` comes from the
+// place picked, never from the person picking.
 
 /** The tools a person can connect. Only Linear and GitHub have a fake to pick from. */
-export const ToolName = Schema.Literals(["linear", "github", "slack", "drive", "hubspot"]);
+export const ToolName = Schema.Literals(["linear", "github"]);
 export type ToolName = typeof ToolName.Type;
 
 /** How a press reached the program: a key or a click. Recorded on every grant, read by nothing yet. */
 export const Via = Schema.Literals(["key", "click"]);
 export type Via = typeof Via.Type;
+
+/**
+ * Who sees what a grant reads, kept from the source (K5): `project`, the place is open to the
+ * whole company there (a public Linear team, a repository everyone in acme reads); `me`, it is
+ * private there, so what is read lands only in the person's own space.
+ */
+export const Sees = Schema.Literals(["project", "me"]);
+export type Sees = typeof Sees.Type;
 
 /** What one grant may read: a Linear team, or one folder of a GitHub repository. */
 export const Reach = Schema.TaggedUnion({
@@ -29,23 +39,24 @@ export const Reach = Schema.TaggedUnion({
 export type Reach = typeof Reach.Type;
 
 /**
- * One grant. `for` is the program that may read; `sees` who sees what it reads: `me`, only the
- * person whose login it is, until they share it (K5). `by` and `at` are who granted it and when,
- * on the referee's clock; `via` is how the press came.
+ * One grant: `for` is the one program that may read it. `by` and `at` are who granted it and when,
+ * on the referee's clock; `via` is how the press came; `last` is when the program last read it
+ * (`null`: not yet).
  */
 export const Grant = Schema.Struct({
 	id: Schema.String,
 	tool: ToolName,
 	reach: Reach,
 	for: Schema.String,
-	sees: Schema.Literal("me"),
+	sees: Sees,
 	by: Schema.String,
 	at: Schema.Finite,
 	via: Via,
+	last: Schema.NullOr(Schema.Finite),
 });
 export type Grant = typeof Grant.Type;
 
-/** One tool: signed in `as` someone since `at`, or not connected (`as: null`), with its grants. */
+/** One tool: signed in `as` someone since `at`, or not (`as: null`), with every program's grants. */
 export const Connection = Schema.Struct({
 	tool: ToolName,
 	as: Schema.NullOr(Schema.String),
@@ -57,54 +68,106 @@ export type Connection = typeof Connection.Type;
 export const Connections = Schema.Array(Connection);
 export type Connections = typeof Connections.Type;
 
-/** A place a person can pick: one that grants (`reach`), or one that holds more (`inside`). */
+/** A place a person can pick: one that grants (`reach`, with who sees it), or one that holds more. */
 export interface Place {
 	readonly name: string;
 	readonly detail: string;
 	readonly reach: Reach | null;
+	/** Who sees what is read from it, as the source has it. On a repository, what its folders keep. */
+	readonly sees: Sees;
 	readonly inside: readonly Place[];
 }
 
 /** A tool's words, as its rows say them. */
 export const TOOLS = {
-	linear: {name: "Linear", reads: "issues", only: "Read only. Nothing is written to Linear."},
-	github: {name: "GitHub", reads: "files", only: "Read only. Nothing is written to GitHub."},
-	slack: {name: "Slack", reads: "messages", only: "Read only."},
-	drive: {name: "Google Drive", reads: "documents", only: "Read only."},
-	hubspot: {name: "HubSpot", reads: "records", only: "Read only."},
-} as const satisfies Record<ToolName, {name: string; reads: string; only: string}>;
+	linear: {
+		name: "Linear",
+		place: "team",
+		reads: "issues from one team",
+		only: "Read only. Nothing is written to Linear.",
+	},
+	github: {
+		name: "GitHub",
+		place: "folder",
+		reads: "files from one folder",
+		only: "Read only. Nothing is written to GitHub.",
+	},
+} as const satisfies Record<ToolName, {name: string; place: string; reads: string; only: string}>;
 
-/** The fake's places: two Linear teams, two GitHub repositories with their folders. Made up. */
+/** Who sees it, in words: what every row and status line says of a grant (K5). */
+export const SEES = {
+	project: {source: "open to the company", who: "The project sees what it reads."},
+	me: {source: "private", who: "Only you see it. Share one item to show the project."},
+} as const satisfies Record<Sees, {source: string; who: string}>;
+
+/**
+ * The fake's places: two Linear teams, two GitHub repositories with their folders. Made up.
+ * Platform is a public team and Support a private one; everyone in acme reads acme/docs, and
+ * acme/web is private.
+ */
 export const PLACES = {
 	linear: [
-		{name: "Platform", detail: "42 issues", reach: {_tag: "team", team: "Platform"}, inside: []},
-		{name: "Support", detail: "17 issues", reach: {_tag: "team", team: "Support"}, inside: []},
+		{name: "Platform", detail: "42 issues", reach: team("Platform"), sees: "project", inside: []},
+		{name: "Support", detail: "17 issues", reach: team("Support"), sees: "me", inside: []},
 	],
 	github: [
 		{
 			name: "acme/docs",
 			detail: "3 folders",
 			reach: null,
+			sees: "project",
 			inside: [
-				{name: "docs/", detail: "18 files", reach: folder("acme/docs", "docs/"), inside: []},
-				{name: "guides/", detail: "6 files", reach: folder("acme/docs", "guides/"), inside: []},
-				{name: "adr/", detail: "11 files", reach: folder("acme/docs", "adr/"), inside: []},
+				{
+					name: "docs/",
+					detail: "18 files",
+					reach: folder("acme/docs", "docs/"),
+					sees: "project",
+					inside: [],
+				},
+				{
+					name: "guides/",
+					detail: "6 files",
+					reach: folder("acme/docs", "guides/"),
+					sees: "project",
+					inside: [],
+				},
+				{
+					name: "adr/",
+					detail: "11 files",
+					reach: folder("acme/docs", "adr/"),
+					sees: "project",
+					inside: [],
+				},
 			],
 		},
 		{
 			name: "acme/web",
 			detail: "2 folders",
 			reach: null,
+			sees: "me",
 			inside: [
-				{name: "docs/", detail: "4 files", reach: folder("acme/web", "docs/"), inside: []},
-				{name: "src/", detail: "212 files", reach: folder("acme/web", "src/"), inside: []},
+				{
+					name: "docs/",
+					detail: "4 files",
+					reach: folder("acme/web", "docs/"),
+					sees: "me",
+					inside: [],
+				},
+				{
+					name: "src/",
+					detail: "212 files",
+					reach: folder("acme/web", "src/"),
+					sees: "me",
+					inside: [],
+				},
 			],
 		},
 	],
-	slack: [],
-	drive: [],
-	hubspot: [],
 } as const satisfies Record<ToolName, readonly Place[]>;
+
+function team(name: string): Reach {
+	return {_tag: "team", team: name};
+}
 
 function folder(repo: string, path: string): Reach {
 	return {_tag: "folder", repo, path};
@@ -115,10 +178,33 @@ export const reachName = (reach: Reach) =>
 	reach._tag === "team" ? reach.team : `${reach.repo}/${reach.path}`;
 
 /** Do two reaches name the same place? */
-export const sameReach = (a: Reach, b: Reach) => reachName(a) === reachName(b) && a._tag === b._tag;
+export const sameReach = (a: Reach, b: Reach) => a._tag === b._tag && reachName(a) === reachName(b);
+
+/** Who sees what is read from a place: the source's own line, looked up in the fake's places. */
+export const seesOf = (tool: ToolName, reach: Reach): Sees => {
+	const all = (PLACES[tool] as readonly Place[]).flatMap((p) => [p, ...p.inside]);
+	return all.find((p) => p.reach !== null && sameReach(p.reach, reach))?.sees ?? "me";
+};
+
+/**
+ * An installed program: its name, what it does, and the tools it asks to read (an Android app's
+ * manifest). The host's own list in a real build; made up here, past ask and tracker.
+ */
+export interface Program {
+	readonly name: string;
+	readonly does: string;
+	readonly wants: readonly ToolName[];
+}
+
+export const PROGRAMS: readonly Program[] = [
+	{name: "ask", does: "Answers a question from issues and docs.", wants: ["linear", "github"]},
+	{name: "tracker", does: "Lists the tickets on this project.", wants: ["github"]},
+	{name: "notes", does: "Keeps your notes on this computer.", wants: []},
+	{name: "clock", does: "Shows the time where each teammate is.", wants: []},
+];
 
 /** What a grant is told: the rest is the manager's to fill. */
-export type Granting = Omit<Grant, "id" | "at" | "sees">;
+export type Granting = Omit<Grant, "id" | "at" | "sees" | "last">;
 
 export class ConnectionManager extends Context.Service<
 	ConnectionManager,
@@ -128,15 +214,21 @@ export class ConnectionManager extends Context.Service<
 		readonly changes: Stream.Stream<Connections>;
 		/** The stand-in sign-in: records who, and when. Nothing is asked of a provider. */
 		readonly signIn: (tool: ToolName, as: string) => Effect.Effect<void>;
-		/** Picking is granting. A place already granted for the same program is left as it is. */
+		/** Picking is granting. A place already granted to the same program is left as it is. */
 		readonly grant: (granting: Granting) => Effect.Effect<void>;
 		readonly revoke: (id: string) => Effect.Effect<void>;
-		/** Ends every grant of the tool and the sign-in. A real one would revoke at the provider (K7). */
+		/** Ends the sign-in and every grant made with it. A real one would revoke at the provider (K7). */
 		readonly disconnect: (tool: ToolName) => Effect.Effect<void>;
 	}
 >()("@tea-fabrika/connections/ConnectionManager") {}
 
-/** The made-up start: GitHub signed in, with acme/docs's docs/ granted to ask; nothing else. */
+/** Nov 6 2026, 07:00 UTC: the made-up "last read" of the seed's grants. */
+const LAST = 1793948400000;
+
+/**
+ * The made-up start: GitHub signed in, ask reads acme/docs's docs/ (the project sees it) and
+ * tracker reads acme/web's src/ (only you see it). Linear is not signed in.
+ */
 export const SEED: Connections = [
 	{tool: "linear", as: null, at: null, grants: []},
 	{
@@ -149,19 +241,28 @@ export const SEED: Connections = [
 				tool: "github",
 				reach: folder("acme/docs", "docs/"),
 				for: "ask",
-				sees: "me",
+				sees: "project",
 				by: "owner",
 				at: 1793900000000,
 				via: "click",
+				last: LAST,
+			},
+			{
+				id: "g2",
+				tool: "github",
+				reach: folder("acme/web", "src/"),
+				for: "tracker",
+				sees: "me",
+				by: "owner",
+				at: 1793900000000,
+				via: "key",
+				last: LAST,
 			},
 		],
 	},
-	{tool: "slack", as: null, at: null, grants: []},
-	{tool: "drive", as: null, at: null, grants: []},
-	{tool: "hubspot", as: null, at: null, grants: []},
 ];
 
-/** The fake, on one SubscriptionRef: every program handed it sees the same connections. */
+/** The fake, on one SubscriptionRef: every program handed it sees the same grants. */
 export const makeFake = (seed: Connections = SEED) =>
 	Effect.gen(function* () {
 		const ref = yield* SubscriptionRef.make(seed);
@@ -181,10 +282,11 @@ export const makeFake = (seed: Connections = SEED) =>
 					const at = yield* Clock.currentTimeMillis;
 					n += 1;
 					const id = `g${n}`;
+					const sees = seesOf(g.tool, g.reach);
 					yield* on(g.tool, (c) =>
 						c.as === null || c.grants.some((h) => h.for === g.for && sameReach(h.reach, g.reach))
 							? c
-							: {...c, grants: [...c.grants, {...g, id, at, sees: "me"}]},
+							: {...c, grants: [...c.grants, {...g, id, at, sees, last: null}]},
 					);
 				}),
 			revoke: (id) =>

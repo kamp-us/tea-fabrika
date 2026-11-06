@@ -4087,7 +4087,7 @@ main.program:has(> .view) {
 }
 
 /*
- * The connectors study, design 1 (programs/connections): connections, pick and ask. One column of
+ * The connectors study (programs/connections), design 4 on design 1: installed, reads and ask. One column of
  * the app's sans type, as a Linear settings page is: a title, a line under it, then rows. Two text
  * steps only: slate 12 for names and the answer, the low step for the rest. A selected row is a
  * full-row fill, never a bar at one side. No box around a list: the tile already draws an edge.
@@ -4238,6 +4238,10 @@ main.program:has(> .view) {
 	margin: 0 auto;
 	padding: var(--s-2) var(--s-6) var(--s-3);
 	font-size: var(--fs-small);
+	/* A short tile scrolls: its keys stay at the bottom edge, on the tile's own ground. */
+	position: sticky;
+	bottom: 0;
+	background: var(--surface);
 }
 
 .cx-key {
@@ -4297,7 +4301,7 @@ main.program:has(> .view) {
 	white-space: nowrap;
 }
 
-.ak-cite:not(:last-child)::after {
+.ak-cite:has(+ .ak-cite)::after {
 	content: ",";
 }
 
@@ -4324,4 +4328,40 @@ main.program:has(> .view) {
 .ak-sources .cx-name {
 	flex: none;
 	width: 112px;
+}
+
+/*
+ * Design 4 (installed, reads): the same column. "Add a source" is the list's last row, led by a
+ * plus in the low step, its words in the low step until the row is selected or hovered.
+ */
+.cx-group.rd-first {
+	margin-top: 0;
+}
+
+/* The plus sits in the name's own line, so "Add a source" lines up with the sources above it. */
+.rd-plus {
+	margin-right: var(--s-2);
+	color: var(--text-faint);
+}
+
+.rd-add .cx-name {
+	color: var(--text-faint);
+}
+
+.rd-add:hover .cx-name,
+.rd-add[aria-selected="true"] .cx-name,
+.rd-add:hover .rd-plus,
+.rd-add[aria-selected="true"] .rd-plus {
+	color: var(--text-primary);
+}
+
+/* A line read from a private source says so after its cites: in the low step, never a color alone. */
+.ak-mine {
+	color: var(--text-faint);
+	font-size: var(--fs-small);
+	white-space: nowrap;
+}
+
+.ak-mine::before {
+	content: "· ";
 }
