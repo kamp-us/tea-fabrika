@@ -179,6 +179,25 @@ const AccessDenied = Schema.TaggedStruct("access.denied", {tool: Tool});
 
 - **What it means.** The person picks the real thing: a Linear team, a repository and folder. The
   pick is the grant, written on the ledger. No second yes or no box.
+- **What a resource is, per tool.** The smallest thing the tool itself can lock. Anything narrower
+  is a filter only our connector applies, and the note says so rather than letting it look locked.
+
+  ```text
+  tool     resource       who holds the limit
+  linear   a team         Linear, if the key is an API key limited to the team; with OAuth, only our
+                          connector, since "read" is "Read access for the user's account"
+  github   a repository   GitHub, through the app's "Only select repositories"
+  github   a folder       only our connector: GitHub's permissions stop at the repository
+  ```
+
+  Linear: an API key can be limited "to specific teams in your workspace"
+  ([Linear, API and webhooks](https://linear.app/docs/api-and-webhooks)), and an OAuth token's
+  scopes are `read`, `write` and narrower writes, none per team
+  ([Linear, OAuth 2.0](https://linear.app/developers/oauth-2-0-authentication)). GitHub: "the user
+  or organization owner who installed the app can decide what repositories the app can access"
+  ([GitHub, deciding when to build a GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/deciding-when-to-build-a-github-app)),
+  with no path. All read 2026-11-07. An organization is never a resource: it is GitHub's "All
+  repositories", wider than any job here.
 - **Why.** Sandstorm: "there is no need for a separate security question" [c1]. Yee: "The single
   act of selecting the file should convey both the identity of the chosen file and the authority to
   read it" [c3]. Ours: "Whether a client may do something is a grant, on the ledger."
@@ -190,7 +209,9 @@ const AccessDenied = Schema.TaggedStruct("access.denied", {tool: Tool});
   (4.1.3).
 - **What holds it.** A law: no `access.granted` without a `picked` Msg from a person's own client.
 - **The doubt.** No daily tool grants per program inside one app; only Sandstorm does. And a whole
-  Linear team may be too wide a pick to mean much. A week of use settles it.
+  Linear team may be too wide a pick to mean much. A week of use settles it. Whether a grant should
+  record who holds its limit (Linear, GitHub or our connector) is open: the code that knows it today
+  can change, and the entries written before would not say.
 - **Cost.** One picker per tool, drawing that tool's places.
 - **Today's example breaks it.** What it reads is a constant, the same for every person
   (`programs/tracker/src/github.ts:37-41`).
