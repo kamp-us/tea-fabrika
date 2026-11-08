@@ -10,7 +10,7 @@ decided, each named:
   2026-10-24, [programs run in a box](./programs-run-in-a-box.md)). In `next/`, **a program never
   gets a stub for its power;** the wiring holds one table, `{chaos: Nemesis}` (Tier 1, approved
   2026-11-01, [Tier 1's detail](../plan/tier-1-detail.md)).
-- **"May" is a grant on the ledger;** a capability only says "can" (decided 2026-10-31,
+- **A permission is a grant on the ledger;** a capability only says what a host can do (decided 2026-10-31,
   [brain, hands, window, agent](./brain-hands-window-agent.md)).
 - **A secret is `Redacted` to the one line that sends it, and a state holds a secret's name**
   (decided 2026-10-26 and 2026-10-28, [secrets are redacted](./secrets-are-redacted.md)).
@@ -102,9 +102,10 @@ focus               back on the answer, where Connect was; status: "Connected to
 
 ```text
 the same, typed: the `@` line, in fabsh
-fabsh$ @linear what is open in this cycle?   no linear yet: the `@` starts the summon and says so,
-                                              as `@claude` does with no claude (shared tiles)
-the summon                                   sign-in and picker as above; then the letter is delivered
+fabsh$ @linear what is open in this cycle?   refused: "No one is called linear. summon linear from
+                                              linear connects Linear." Nothing starts (A5, OTP)
+fabsh$ summon linear from linear             sign-in and picker as above; linear is a name now
+fabsh$ @linear what is open in this cycle?   a letter to linear's mailbox, in the background
 fabsh$ @scout why is SUP-12 stuck? @linear    scout answers, with a handle to linear (A4)
 ```
 
@@ -335,16 +336,20 @@ const offers = (m: Answer) =>
 		// "https://linear.app/acme/issue/SUP-12" -> "linear"; {_tag: "not_connected", tool: "linear"}
 		.filter((t) => wired(t) && !summoned(m.person, t) && !declined(m.person, t));
 // Twenty tools wired, no link, every letter answered: offers is empty, and the screen shows none.
-// A typed `@linear …` with no linear is not an offer: the `@` starts the summon and says so.
+// A typed `@linear …` with no linear is not an offer either: an unknown name is refused, and
+// the refusal names the summon. Only `summon linear from linear` makes the name.
 ```
 
 - **What it means.** The agent's answer offers to connect only the one tool the moment needs. It
   shows where the answer lands: under Cmd-K's Ask row, or in a room where the agent was mentioned.
-  Three moments count: a pasted link from a tool nobody has summoned for this person; the agent's
+  Two moments count: a pasted link from a tool nobody has summoned for this person, and the agent's
   own letter, chosen from a plain question, to a connector nobody summoned, coming back
-  `not_connected`; or the person typing `@linear …` with no linear, where the `@` starts the
-  summon and says so, as `@claude` does with no claude
-  ([shared tiles](./shared-tiles.md), decided 2026-11-05). Every other tool stays out of sight.
+  `not_connected`. A person who types `@linear …` with no linear gets a refusal, not an offer:
+  "No one is called linear. summon linear from linear connects Linear." A name exists only once
+  it is summoned, as `Name ! Msg` fails on an unknown name in OTP and IRC answers 401 "No such
+  nick" ([the `@` line](./summon-guidelines.md)). `@claude` starting claude is the one exception
+  canon names ([shared tiles](./shared-tiles.md)); a connector's summon is a sign-in and a pick,
+  too much to start from a typo. Every other tool stays out of sight.
   "Not for me" hides that tool's offers for that person. Every tool, summoned or not, sits in K7's
   one list, where a person can connect ahead with `summon linear from linear`.
 - **Why.** Notion, with dozens of apps: "The first time that you paste a link from one of these
@@ -443,12 +448,12 @@ an alias. That part follows the `@` line. Open is who may send that name a lette
 ```ts
 // A: any agent the same person summoned. The Ask row's default agent reaches linear from a plain
 // question. Lean, 55%.
-const mayWrite = (from: Name, to: Name) => owner(from) === owner(to);
+const allowed = (from: Name, to: Name) => owner(from) === owner(to);
 ```
 
 ```ts
 // B: only an agent handed the name on the line, `@scout … @linear` (A4), for that turn.
-const mayWrite = (from: Name, to: Name, line: At) => line.targets.includes(to);
+const allowed = (from: Name, to: Name, line: At) => line.targets.includes(to);
 ```
 
 - **A, why.** The Ask row asks the default agent with no `@` at all (pickers, Q5). Under B, "what
@@ -594,6 +599,9 @@ grant is felt at all with one reader.
 - K8 first said "there is no `@linear`: Q4 gives `@` to people and agents", and the wiring table
   gave `LinearIssues` to the agent program. **Wrong as of 2026-11-07:** the `@` line made a
   connector a name with its own mailbox, so the connector holds the read and agents write to it.
+- K8 then said a typed `@linear` with no linear starts the summon, as `@claude` does. **Wrong as of
+  2026-11-07,** the owner asking on the walk whether a name is known before it is summoned: it is
+  not. An unknown name is refused, and the refusal names `summon linear from linear`.
 
 ## What it costs
 
