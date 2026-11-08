@@ -53,11 +53,11 @@ const From = Schema.Literals(["linear", "github"]); // Slack, Google Drive, HubS
 // K1: one narrow read service per job, and its fake written first.
 class LinearIssues extends Context.Service<
 	LinearIssues,
-	{readonly list: (team: TeamId) => Effect.Effect<ReadonlyArray<Issue>, SourceError>}
+	{readonly list: (team: TeamId) => Effect.Effect<ReadonlyArray<Issue>, ConnectorError>}
 >()("@kampus/libfabrika/LinearIssues") {}
 class RepoFiles extends Context.Service<
 	RepoFiles,
-	{readonly read: (path: RepoPath) => Effect.Effect<FileText, SourceError>}
+	{readonly read: (path: RepoPath) => Effect.Effect<FileText, ConnectorError>}
 >()("@kampus/libfabrika/RepoFiles") {}
 const linearIssuesOf = (issues: ReadonlyArray<Issue>) =>
 	Layer.succeed(LinearIssues, {list: (team) => Effect.succeed(issues.filter((i) => i.team === team))});
@@ -67,16 +67,16 @@ const linearIssuesOf = (issues: ReadonlyArray<Issue>) =>
 const reads = {"connector/linear": [LinearIssues], "connector/github": [RepoFiles], tracker: [RepoFiles]} as const;
 // K8: a letter to a connector nobody summoned fails in words, so the agent learns a key is
 // missing and never sees one.
-type SourceError = {_tag: "not_connected"; tool: Tool} | {_tag: "unreachable"; tool: Tool};
+type ConnectorError = {_tag: "unauthenticated"; tool: Tool} | {_tag: "unavailable"; tool: Tool};
 
 // K2 and K5: a pick writes the grant on the ledger, with the source's own visibility.
 const AccessGranted = Schema.TaggedStruct("access.granted", {
 	id: GrantId,
 	name: Schema.String, // "linear": the connector's name; the grant rides on it, as permissions on an alias
 	tool: Schema.Literals(["linear", "github"]),
-	place: Schema.String, // "team:SUP", "repo:acme/web/docs/"
+	resource: Schema.String, // "team:SUP", "repo:acme/web/docs/": OAuth's resource (RFC 8707)
 	visibility: Schema.Literals(["public", "private"]), // the source's word, copied at the pick
-	login: SecretName, // the name of the person's login in their own store, never the login
+	token: SecretName, // the name of the person's OAuth token in their own store, never the token
 	saw: Hash, // the hash of what the picker showed, as `saw` means on an answer to an ask
 });
 // The entry's own by (who picked), arrivedAt (the referee's clock) and sentAt (theirs) come with it.
@@ -85,14 +85,14 @@ const AccessGranted = Schema.TaggedStruct("access.granted", {
 ```text
 one ask, one connect and pick, traced: nobody has summoned linear yet
 Cmd-K, Ask row      "what did support say about the export bug?" and Enter; typing ran nothing (Q5)
-the agent           sends a letter to linear; the brain answers not_connected linear
-the answer          streams under the Ask row: "Linear is not connected." [Connect] [Not for me]
+the agent           sends a letter to linear; the brain answers unauthenticated linear
+the answer          streams under the Ask row: "Linear is not connected." [Connect] [Don't ask again]
 Connect             runs `summon linear from linear` (one commands row, G7); a press opens Linear's
                     own sign-in in the person's browser (WCAG 3.2.5)
 browser returns     the token goes to the person's own store as "linear"; no box and no window sees it
 the picker          Platform, public: "The project sees what linear reads."
                     Support, private: "Only you see it. Share one issue to show the project."
-Space on Support    one entry: access.granted {name: "linear", place: "team:SUP", visibility: "private"}
+Space on Support    one entry: access.granted {name: "linear", resource: "team:SUP", visibility: "private"}
                     and linear joins the person's one list of names, beside their agents
 the agent asks      a letter to linear again; the table says connector/linear may read; the brain calls Linear
 the answer          lands in your DM with the agent; each cite says "Only you see this"
@@ -126,18 +126,18 @@ fabsh$ @scout why is SUP-12 stuck? @linear    scout answers, with a handle to li
 // A sketch, next/. Not typechecked. Effect Schema writes `_tag`; tags follow the ledger's spelling.
 const Tool = Schema.Literals(["linear", "github"]); // Slack, Google Drive, HubSpot later
 const Visibility = Schema.Literals(["public", "private"]);
-const AccessGranted = Schema.TaggedStruct("access.granted", {id: GrantId, name: Schema.String, tool: Tool, place: Schema.String, visibility: Visibility, login: SecretName, saw: Hash});
+const AccessGranted = Schema.TaggedStruct("access.granted", {id: GrantId, name: Schema.String, tool: Tool, resource: Schema.String, visibility: Visibility, token: SecretName, saw: Hash});
 const AccessRevoked = Schema.TaggedStruct("access.revoked", {grant: GrantId, saw: Hash, provider: Schema.Literals(["revoked", "none", "failed"])});
 const AccessRead = Schema.TaggedStruct("access.read", {grant: GrantId, asked: Schema.String, count: Schema.Number});
-const AccessFailed = Schema.TaggedStruct("access.failed", {grant: GrantId, why: Schema.Literals(["expired", "revoked_upstream", "unreachable"])});
-// K8: "Not for me" on an offer, written in the person's own object, so only they stop seeing it.
-const AccessDeclined = Schema.TaggedStruct("access.declined", {tool: Tool});
+const AccessFailed = Schema.TaggedStruct("access.failed", {grant: GrantId, why: Schema.Literals(["expired", "revoked_upstream", "unavailable"])});
+// K8: "Don't ask again" on an offer, written in the person's own object, so only they stop seeing it.
+const AccessDenied = Schema.TaggedStruct("access.denied", {tool: Tool});
 // And on every entry a program writes, filled by the library, never the program's author:
 //   tainted: boolean  (true when the run that wrote it had read text from outside)
 ```
 
 - **Two places, two facts.** The wiring table is code: which program may ever ask for which
-  service. The pick is a fact: which place a person lets it read. Neither stands in for the other.
+  service. The pick is a fact: which resource a person lets it read. Neither stands in for the other.
 - **`visibility`** is GitHub's own field name for a repository and Linear's word for a team's
   privacy. It is copied at the pick, since it can change in the source later.
 - **`tainted`** is the industry's word from taint tracking (Perl's taint mode): this writer had read
@@ -145,7 +145,7 @@ const AccessDeclined = Schema.TaggedStruct("access.declined", {tool: Tool});
 - **`granted` is taken.** Tier 1's door writes `granted` for a let-in window key. This is a
   different kind of grant, so it gets its own tag, `access.granted`.
 - **How it was checked:** not compiled. The four design branches typed a fake `ConnectionManager`
-  in today's version with the same fields (`sees` copied from the place, never from the person),
+  in today's version with the same fields (`sees` copied from the resource, never from the person),
   which is the nearest check.
 
 ## The 8 principles
@@ -330,11 +330,11 @@ const AccessDeclined = Schema.TaggedStruct("access.declined", {tool: Tool});
 
 ```ts
 // A sketch, next/. The offers are worked out from the model, never stored.
-// Two moments ask for a tool: a pasted link, and a read that came back not_connected.
+// Two moments ask for a tool: a pasted link, and a read that came back unauthenticated.
 const offers = (m: Answer) =>
 	unique([...links(m.question).map(toolOf), ...m.refused.map((e) => e.tool)])
-		// "https://linear.app/acme/issue/SUP-12" -> "linear"; {_tag: "not_connected", tool: "linear"}
-		.filter((t) => wired(t) && !summoned(m.person, t) && !declined(m.person, t));
+		// "https://linear.app/acme/issue/SUP-12" -> "linear"; {_tag: "unauthenticated", tool: "linear"}
+		.filter((t) => wired(t) && !summoned(m.person, t) && !denied(m.person, t));
 // Twenty tools wired, no link, every letter answered: offers is empty, and the screen shows none.
 // A typed `@linear …` with no linear is not an offer either: an unknown name is refused, and
 // the refusal names the summon. Only `summon linear from linear` makes the name.
@@ -344,13 +344,13 @@ const offers = (m: Answer) =>
   shows where the answer lands: under Cmd-K's Ask row, or in a room where the agent was mentioned.
   Two moments count: a pasted link from a tool nobody has summoned for this person, and the agent's
   own letter, chosen from a plain question, to a connector nobody summoned, coming back
-  `not_connected`. A person who types `@linear …` with no linear gets a refusal, not an offer:
+  `unauthenticated`. A person who types `@linear …` with no linear gets a refusal, not an offer:
   "No one is called linear. summon linear from linear connects Linear." A name exists only once
   it is summoned, as `Name ! Msg` fails on an unknown name in OTP and IRC answers 401 "No such
   nick" ([the `@` line](./summon-guidelines.md)). `@claude` starting claude is the one exception
   canon names ([shared tiles](./shared-tiles.md)); a connector's summon is a sign-in and a pick,
   too much to start from a typo. Every other tool stays out of sight.
-  "Not for me" hides that tool's offers for that person. Every tool, summoned or not, sits in K7's
+  "Don't ask again" hides that tool's offers for that person. Every tool, summoned or not, sits in K7's
   one list, where a person can connect ahead with `summon linear from linear`.
 - **Why.** Notion, with dozens of apps: "The first time that you paste a link from one of these
   platforms, you'll see a button that asks you to connect to the app." and "You can connect
@@ -368,22 +368,22 @@ const offers = (m: Answer) =>
   tsh words", [program guidelines](./program-guidelines.md), G7). Its word is the `@` line's own:
   `summon linear from linear`.
 - **Elm.** `offers` is a view of the model, worked out in `view`, never a field to keep in step. A
-  `not_connected` comes back from the read's Cmd as a Msg, like any failure.
+  `unauthenticated` comes back from the read's Cmd as a Msg, like any failure.
 - **Accessibility.** The offer comes in the answer's end message ("Scout answered. Linear is not
   connected."), as pickers' two polite messages do (Q5), without moving focus (4.1.3, 3.2.2). It
-  names the tool and what connecting gives in words (1.4.1). "Not for me" is a real button beside
+  names the tool and what connecting gives in words (1.4.1). "Don't ask again" is a real button beside
   Connect.
 - **What holds it.** A law: with three tools wired, no link and no refused letter, zero offers; a
-  Linear link or a `not_connected` letter to linear, one offer, Linear's; after "Not for me" on
+  Linear link or a `unauthenticated` letter to linear, one offer, Linear's; after "Don't ask again" on
   Linear, none for Linear and still one for GitHub. The brain, not the agent, writes
-  `not_connected`, so the agent learns a key is missing and never sees one (K3).
+  `unauthenticated`, so the agent learns a key is missing and never sees one (K3).
 - **The doubt.** The agent picks the tool from each one's description, and two can fit: "what did
   support say?" could be Linear or HubSpot. A wrong pick shows an offer nobody needed. Settle:
   count, in `field/`, how often an offer from a plain question is turned down. And an offer the
   person neither takes nor turns down comes back on the next question that needs the tool; see
   [an offer nobody answered](#an-offer-nobody-answered).
 - **Cost.** One worked-out list, one error case on every read service, and one fact,
-  `access.declined`. A plain question costs an agent turn, which the Ask row already pays.
+  `access.denied`. A plain question costs an agent turn, which the Ask row already pays.
 - **Today's example has no offer at all.** The tracker reads its constant and never says what is
   missing.
 
@@ -469,13 +469,13 @@ const allowed = (from: Name, to: Name, line: At) => line.targets.includes(to);
 ### An offer nobody answered
 
 ```ts
-// A: it comes back on every question that needs the tool, until Connect or "Not for me".
-const show = (t: Tool) => !summoned(person, t) && !declined(person, t);
+// A: it comes back on every question that needs the tool, until Connect or "Don't ask again".
+const show = (t: Tool) => !summoned(person, t) && !denied(person, t);
 ```
 
 ```ts
 // B: shown once; ignored, it goes quiet until the person opens connections. Lean, 60%.
-const show = (t: Tool) => !summoned(person, t) && !declined(person, t) && !offeredBefore(person, t);
+const show = (t: Tool) => !summoned(person, t) && !denied(person, t) && !offeredBefore(person, t);
 ```
 
 - **A, why.** The person who missed it gets it again, at a moment that needs it.
@@ -521,7 +521,7 @@ installed | reads                     # d4: per program, what it may read
   d3's typed line too. The real pick is where connect lives: one list (d1), in place (d2) or per
   program (d4).
 - **d2, round 2, after K8:** with three tools wired, the `ask` tile showed no offer until a link from an
-  unconnected tool was pasted, and then only that tool's, with "Not for me" beside Connect.
+  unconnected tool was pasted, and then only that tool's, with "Don't ask again" beside Connect.
 - **d2 moves to the Ask row (2026-11-07).** Rounds 1 and 2 were built in an `ask` tile of our own,
   in today's app. Pickers made Cmd-K's Ask row the place to ask (Q5), so the `ask` program is
   dropped and the offer shows in the answer under that row, or in a room. Today's palette has no
@@ -542,8 +542,8 @@ Data shape first: what fact is lost forever if it is not recorded now?
 - **Each revoke,** `access.revoked`, with whether the provider ended it too.
 - **Each read,** `access.read`: which grant, what was asked, how many came back, and the referee's
   time. It is written where the answer landed, so a private read's record stays private.
-- **Each failure,** `access.failed`: expired, revoked upstream, or unreachable.
-- **Each "Not for me",** `access.declined`, in the person's own object. Without it, an offer the
+- **Each failure,** `access.failed`: expired, revoked upstream, or unavailable.
+- **Each "Don't ask again",** `access.denied`, in the person's own object. Without it, an offer the
   person turned down comes back, and nobody can count how often offers are turned down.
 - **`tainted` on every entry a program writes,** filled by the library. Which runs read outside
   text is gone once the run ends, so this cannot be rebuilt later.
