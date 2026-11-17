@@ -3,6 +3,12 @@
 **Proposed 2026-11-14.** From [experiment 294](../../experiments/294-modules-guidelines.md). There
 is no Design canvas: this area has no screen, so its shapes are code blocks.
 
+This page still needs the owner's yes. The machine's export name, the proposed naming-check
+boundary and whether lint checks generated indexes remain open in the experiment. Existing
+decisions still apply: a rule code can check gets a check, with Effect's shipped checks first,
+then our lint rules; review holds only judgment ([0408](../../.decisions/0408-skills-keep-only-judgment.md),
+[0114](../../.decisions/0114-effects-team-as-the-builder.md)). No proposal here waives that order.
+
 How a module file in `next/` is named, what it exports, how other code reads it, and how an index
 file is written. A **module file** is one `.ts` file with one concept, as in Effect's source and
 [0032](../../.decisions/0032-libraries-take-effects-file-layout.md). A folder of libfabrika is also
@@ -98,7 +104,9 @@ D1Client.layer(...);
   export const layer = (sql: Sql, caller: { readonly reader: string }): Layer.Layer<Ledger, never, Doorbell> =>
   ```
 
-- **Held by:** review and the builder's model file (M7). `make` is decided in
+- **Held by:** review and the builder's model file (M7) for judgment. Mechanically checkable
+  naming rules follow 0408 and 0114; the experiment's proposed split is not approved by this page.
+  `make` is decided in
   [0029](../../.decisions/0029-format-and-names-follow-effect.md), and `layer` in a sibling file in
   [0095](../../.decisions/0095-a-service-file-holds-only-its-contract.md), with no static member on
   a service class. A span keeps its `<piece>.<verb>` name
@@ -155,12 +163,14 @@ D1Client.layer(...);
 
 ## M6: index files are generated
 
-- **Kind:** none of law, lint or taste: a program writes the file.
+- **Kind:** proposed generation mechanism; check coverage remains an owner call.
 - **Means:** a package's `index.ts` holds one `export * as X from "./X.ts"` line per public module
   file, under a `// @barrel` comment, with its doc block. A generator writes it inside
-  `pnpm format`, so nobody edits it by hand and no CI check is needed. It copies `@stability` and no
-  `@since`, prints our format, and leaves out every platform module. `@kampus/vitest`'s root stays
-  hand-written.
+  `pnpm format`, so nobody edits it by hand. Whether it lives in the formatter, where lint's
+  `--check` sees it, or runs as a separate format step with no CI check remains the owner's choice
+  in the experiment. Until libfabrika's first release it copies neither `@since` nor `@stability`
+  (0118, 0574). It prints our format and leaves
+  out every platform module. `@kampus/vitest`'s root stays hand-written.
 - **Why:** Effect's guide: "Some `index.ts` sections marked with `@barrel` are generated. Do not edit
   those sections manually; update their source modules and run `pnpm codegen`"
   ([`.agents/AGENTS.md`](https://github.com/Effect-TS/effect/blob/main/.agents/AGENTS.md), lines
@@ -179,7 +189,8 @@ D1Client.layer(...);
 - **Held by:** a generated file, not built yet. The namespace index is decided in
   [0023](../../.decisions/0023-next-follows-effects-code-style.md) and
   [0032](../../.decisions/0032-libraries-take-effects-file-layout.md); no `@since` in
-  [0118](../../.decisions/0118-no-since-tag-before-a-release.md); our format in
+  [0118](../../.decisions/0118-no-since-tag-before-a-release.md), no `@stability` in
+  [0574](../../.decisions/0574-no-stability-tag-and-unstable-api-is-an-error.md); our format in
   [0039](../../.decisions/0039-keep-semicolons-and-es5-commas.md).
 - **Breaks today:** six of seven `index.ts` files are hand-written with named exports. The top one
   mixes both shapes at `next/packages/libfabrika/src/index.ts:47-48`: `export * as ProgramClient`

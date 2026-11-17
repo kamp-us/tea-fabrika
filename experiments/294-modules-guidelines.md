@@ -1,10 +1,15 @@
 ---
 date: "2026-11-14"
 scripts: "none committed; two small Node scripts in the session's scratch folder counted export and import lines with regexes, over next/ at a633cc446 and over the installed effect@4.1.2; each regex is written below"
-summary: "`next/`; $0. How should a module file in next/ be named, what does it export, how is it read and how is its index file written? Effect, Elm, Go and Erlang/OTP agree: the reader always sees the module's name, so an export never says it again. Effect holds that by review and by copying the code nearby, and generates its index files. next/ is half way: 0 make<Module>, but 16 camelCase copies of a module's name, 10 xLayer or XLive names, 516 named imports of our own modules against 134 namespace imports, and 6 of 7 index files hand-written in mixed shapes. Seven principles, most held by review; one open clash with 0408 and 0114."
+summary: "`next/`; $0. How should a module file in next/ be named, what does it export, how is it read and how is its index file written? Effect, Elm, Go and Erlang/OTP agree: the reader always sees the module's name, so an export never says it again. Effect holds that by review and by copying the code nearby, and generates its index files. next/ is half way: 0 make<Module>, but 16 camelCase copies of a module's name, 10 xLayer or XLive names, 516 named imports of our own modules against 134 namespace imports, and 6 of 7 index files hand-written in mixed shapes. Seven proposed principles; 0408 and 0114 still govern mechanical checks, with the naming-check boundary and generator checks left for the owner."
 ---
 
 # 294. How should a module file in `next/` be named, what should it export, and how should its index file be written?
+
+**Correction after 0574.** A proposed generator copies neither `@since` nor `@stability` until
+libfabrika's first release. The counts and upstream reads below remain the dated study, not new
+measurements. The guideline page remains proposed. The naming-check boundary, machine export
+name and whether lint checks generated indexes still need the owner's choices and page approval.
 
 Read on 2026-11-14, on `origin/main` at `a633cc446`. It is about `next/`, the new version, only.
 Today's version was not read. **This is reading, not a measurement,** apart from two small count
@@ -139,8 +144,10 @@ Kept differences from Effect the page must not undo:
 - **[0252](../.decisions/0252-effect-fn-for-exported-effects.md):** a span is `<piece>.<verb>` with
   a lowercase piece, where Effect writes `"Database.query"`. Renaming `verifySshsig` to
   `Sshsig.verify` keeps the span `transport.verify...` in 0252's form; the page names no span.
-- **[0118](../.decisions/0118-no-since-tag-before-a-release.md):** no `@since` before a release.
-  Effect's generator fails a module with no `@since` `[e5]`, so ours copies `@stability` only.
+- **[0118](../.decisions/0118-no-since-tag-before-a-release.md) and
+  [0574](../.decisions/0574-no-stability-tag-and-unstable-api-is-an-error.md):** no `@since` or
+  `@stability` before libfabrika's first release. Effect's generator fails a module with no
+  `@since` `[e5]`; ours must preserve our two tag exclusions.
 - **[0039](../.decisions/0039-keep-semicolons-and-es5-commas.md):** semicolons and trailing commas.
   A generated index is printed in our format; Effect's own lines are quoted in theirs.
 - **[0046](../.decisions/0046-one-tea-machine-per-file.md):** one tea machine per file. Its examples
@@ -328,10 +335,12 @@ part: 0032 says "Callers write `Ledger.make(...)` and `Ledger.Ledger`". Elm warn
 and no check judges its shape. It is held by **a generated file**. Effect's way `[e5]` `[e6]`
 `[e7]`: a `// @barrel` comment in `index.ts` marks the generated part, and a generator writes one
 `export * as X from "./X.ts"` line per module file with its doc block. Ours runs inside
-`pnpm format`, so a forgotten run is fixed by the command everyone already runs, and there is no
-CI check, as Effect has none.
+`pnpm format`, so a forgotten run is fixed by the command everyone already runs. The original
+lean adds no CI check, as Effect has none; whether lint checks the generated output remains the
+owner's open choice below, not an exemption from 0408 or 0114.
 
-- **What it must keep.** No `@since` (0118): it copies `@stability` only. Our format (0039). No
+- **What it must keep.** Neither `@since` nor `@stability` before libfabrika's first release
+  (0118, 0574). Our format (0039). No
   platform module at the top level (0032), which the comment's glob says. `@kampus/vitest`'s root
   stays hand-written (0538).
 - **Elm and OTP** have no barrel at all; a reader imports each module by its own name. The barrel is
@@ -367,10 +376,11 @@ Effect's library shape; it is close to `@effect/vitest`'s root shape on purpose 
 kept difference, not a model to avoid. Elm or OTP: no answer; this is how a team works, not a
 language rule. Cost: one line each in the plan, build and review skills, written in the build plan.
 
-### The open call: 0408 and 0114 against "held by review"
+### The open call: which naming checks, under 0408 and 0114
 
-This direction holds names by a prompt and review, with no new lint rule. Two decisions read the
-other way, and the owner picks:
+The study's original direction held names by a prompt and review, with no new lint rule. Existing
+decisions govern what can stay in prose; the owner still chooses the proposed naming-check
+boundary, not whether these decisions apply:
 
 - [0408](../.decisions/0408-skills-keep-only-judgment.md) says "A rule that code could check
   becomes a check, then leaves."
@@ -396,17 +406,18 @@ Cost: a rule of ours that Effect does not have, its tests, and a false-alarm mea
 (AGENTS.md's 0% to block). The camelCase copy would need disable lines with reasons for the
 one-verb modules, which is judgment written as exceptions.
 
-**Reading B: these stay judgment, held by review.** 0408 is about what a skill's prose holds. The
-part of a name that matters is whether it reads well after the module (`Text.grant` against
+**Reading B: the parts that need judgment stay held by review.** 0408 is about what a skill's prose
+holds. The part of a name that matters is whether it reads well after the module (`Text.grant` against
 `grantText`), and no syntax rule judges that. Effect holds every naming habit this way, with zero
 `make<Module>` across 408 modules and no check `[e4]`. Cost: experiment 282 found that prose-held
 rules leak: five of the Effect guidelines were broken again by files added in 15 commits.
+This reading cannot leave a mechanically checkable rule to prose alone under 0408 and 0114.
 
 **Lean, 60%, for a split:** a check for the three exact shapes with no judgment in them
 (`make<Module>`, `<module>Layer`, `<Module>Live`, 0 to 10 hits), and review for the camelCase copy
 and for every other name. The doubt is the brief this experiment was run under, which asked for no
-new rule. What would settle it: the owner's reading of 0408's "could check", and whether a rule
-with today's 10 hits in one folder is worth its tests.
+new rule. That brief does not set aside 0408 or 0114. What would settle the proposed split is the
+owner's choice of the naming rules and their check coverage, with the judgment cases kept apart.
 
 ### Smaller calls
 
