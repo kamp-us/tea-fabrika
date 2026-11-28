@@ -190,6 +190,18 @@ console.log("[00:00:00.000] INFO (#2): #7 closed c0 a closed ticket");
 
     writeFileSync(join(bin, "tickets"), `#!${process.execPath}\n${tickets}`, { mode: 0o755 });
     this.env.STEPCOMMIT_TICKETS = join(bin, "tickets");
+
+    // The linter stands as a stub, as the signer does: it records the paths it was given in its own file, and T_LINT=fail makes it print one finding and exit 1.
+    // One test below runs the repo's real one.
+    const lint = String.raw`
+const fs=require("node:fs");
+fs.appendFileSync(process.env.T321_LINT_CALLS,JSON.stringify(process.argv.slice(2))+"\n");
+if(process.env.T_LINT==="fail"){console.log("src/owned.ts:1:1 eslint(no-debugger) fixture finding");console.log("oxlint: 1 blocking, 0 advice");process.exit(1);}
+`;
+
+    writeFileSync(join(bin, "lint"), `#!${process.execPath}\n${lint}`, { mode: 0o755 });
+    this.env.STEPCOMMIT_LINTER = join(bin, "lint");
+    this.env.T321_LINT_CALLS = join(this.dir, "lint-calls");
     symlinkSync(join(root, "node_modules/.bin/oxfmt"), join(bin, "oxfmt"));
     this.git("init", "-q", "-b", "fabrikalfa/one", `--separate-git-dir=${join(this.dir, "gitdata")}`);
     put(join(this.dir, "gitdata/info/exclude"), "node_modules/\n");
@@ -295,6 +307,16 @@ console.log("[00:00:00.000] INFO (#2): #7 closed c0 a closed ticket");
 
   compareCalls(): string[][] {
     return this.calls().filter((call) => call[0] === "gh" && call.includes("--paginate"));
+  }
+
+  /** The paths each run of the stub linter was given. */
+  linted(): string[][] {
+    return existsSync(join(this.dir, "lint-calls"))
+      ? readFileSync(join(this.dir, "lint-calls"), "utf8")
+          .trim()
+          .split("\n")
+          .map((s) => JSON.parse(s))
+      : [];
   }
 
   asked(): boolean {
@@ -1712,6 +1734,120 @@ describe("a commit that names a .ts file runs its package's typecheck, as CI doe
         expect(got.code, got.text).toBe(code);
       });
     }
+  });
+});
+
+describe("a commit lints the files it commits, as CI does, today's tooling", () => {
+  // Plant: drop the lint step. The repo's own linter runs here, with the repo's own config, so a fabrika rule's finding is the real one.
+  it("scenario: the repo's linter refuses a committed file with a finding and prints it; a clean file commits, and a dirty file left out of the commit is not read", () => {
+    for (const [path, text, code] of [
+      ["src/owned.ts", "debugger;\n", 9],
+      ["src/owned.ts", 'export const value = "after";\n', 0],
+    ] satisfies Array<[string, string, number]>) {
+      withRepo(
+        [
+          ["src/owned.ts", "build"],
+          ["src/foreign.ts", "build"],
+        ],
+        (r) => {
+          delete r.env.STEPCOMMIT_LINTER;
+          symlinkSync(join(root, "oxlint-plugins"), join(r.repo, "oxlint-plugins"));
+          r.changed("src/foreign.ts", "debugger;\n");
+          r.changed(path, text);
+          const got = r.commit("build", [path], true);
+          expect(got.code, got.text).toBe(code);
+
+          if (code === 9) {
+            expect(got.text).toContain("no-debugger");
+            expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
+            expect(r.git("diff", "--cached", "--name-only").trim()).toBe("");
+          }
+        },
+      );
+    }
+  });
+
+  // Plant: pass the stub every staged path, or the whole repo, or skip the check for a step.
+  it("scenario: the linter reads the committed JS and TS paths and nothing else, for every step, and a finding commits nothing", () => {
+    for (const step of ["tests", "build", "lead"] satisfies Step[]) {
+      withRepo(
+        [
+          ["src/owned.ts", step],
+          ["src/notes.md", step],
+          ["src/old.ts", step],
+        ],
+        (r) => {
+          r.changed("src/owned.ts");
+          r.changed("src/notes.md", "notes\n");
+          rmSync(join(r.repo, "src/old.ts"));
+          const got = r.commit(step, ["src/owned.ts", "src/notes.md", "src/old.ts"], true);
+          expect(got.code, got.text).toBe(0);
+          expect(r.linted()).toEqual([["src/owned.ts"]]);
+        },
+      );
+    }
+
+    withRepo([["src/owned.ts", "build"]], (r) => {
+      r.env.T_LINT = "fail";
+      r.changed("src/owned.ts");
+      const got = r.commit("build", ["src/owned.ts"], true);
+      expect(got.code, got.text).toBe(9);
+      expect(got.text).toContain("fixture finding");
+      expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
+      expect(r.git("diff", "--cached", "--name-only").trim()).toBe("");
+      expect(r.signs()).toEqual([]);
+    });
+  });
+});
+
+describe("a deleted path named on the command line commits, staged already or not, today's tooling", () => {
+  // Plant: refuse every staged change before looking at the names, or add the named path a second time.
+  it("scenario: a deletion commits whether it was staged by git rm first or left for the script to stage, alone or with another path", () => {
+    for (const staged of [false, true]) {
+      for (const also of [false, true]) {
+        withRepo(
+          [
+            ["src/old.ts", "build"],
+            ["src/owned.ts", "build"],
+          ],
+          (r) => {
+            if (staged) {
+              r.git("rm", "-q", "src/old.ts");
+            } else {
+              rmSync(join(r.repo, "src/old.ts"));
+            }
+
+            if (also) {
+              r.changed("src/owned.ts");
+            }
+
+            const got = r.commit("build", also ? ["src/old.ts", "src/owned.ts"] : ["src/old.ts"], true);
+            expect(got.code, `${staged} ${also}: ${got.text}`).toBe(0);
+            expect(r.git("show", "--name-status", "--format=", "HEAD").trim().split("\n").sort()).toEqual(
+              [...(also ? ["M\tsrc/owned.ts"] : []), "D\tsrc/old.ts"].sort(),
+            );
+            expect(r.git("status", "--porcelain").trim()).toBe("");
+          },
+        );
+      }
+    }
+  });
+
+  // Plant: let any staged deletion through.
+  it("scenario: a staged deletion the commit does not name still refuses with exit 4, and nothing is committed", () => {
+    withRepo(
+      [
+        ["src/old.ts", "build"],
+        ["src/owned.ts", "build"],
+      ],
+      (r) => {
+        r.git("rm", "-q", "src/old.ts");
+        r.changed("src/owned.ts");
+        const got = r.commit("build", ["src/owned.ts"], true);
+        expect(got.code, got.text).toBe(4);
+        expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
+      },
+    );
   });
 });
 

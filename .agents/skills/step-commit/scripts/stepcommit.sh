@@ -57,15 +57,6 @@ if owes and not os.environ.get("STEPCOMMIT_BOX") and not re.search(r"^[ \t]*plan
     refuse("a tests commit needs its plant record in the body: pass --body-file <file> holding one line per new law, 'Plant: <law title>: <what you broke>: <the failure's first line>', and the reach table when the plan has a Generators section", 7)
 def git(*args, **kw):
     return subprocess.run(["git", *args], capture_output=True, **kw)
-# A merge in progress (a step ending a merge of origin/main) leaves the merged branch's files staged;
-# the commit that ends it is the step's own, so those files are read below, not refused here.
-merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
-if not merging and git("diff", "--cached", "--quiet").returncode:
-    refuse("the index already holds staged changes; commit only your own paths", 4)
-# Two empty links on one tree repeat a `from` and the commits check reads the chain as broken, and a rewrite is
-# never allowed, so the second one is refused here. All of a step's Survivor: lines go in one empty commit.
-if empty and git("diff", "--quiet", "HEAD~1", "HEAD").returncode == 0:
-    refuse("the last commit is already empty; two empty commits in a row break the chain. Put every Survivor: line in one", 4)
 root = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.decode().strip())
 named = []
 for p in paths:
@@ -80,6 +71,19 @@ for p in paths:
     named.append(n)
 def staged_names(*against):
     return [p for p in git("diff", "--cached", "--name-only", "--no-renames", "-z", *against).stdout.decode().split("\0") if p]
+# A merge in progress (a step ending a merge of origin/main) leaves the merged branch's files staged;
+# the commit that ends it is the step's own, so those files are read below, not refused here.
+merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
+# A path the step names that an agent already staged as a deletion (a `git rm`) is the step's own change, so it is
+# no occupied index; any other staged change is. `git add` cannot stage it again: the path is gone from disk and index.
+gone = {p for p in git("diff", "--cached", "--name-only", "--diff-filter=D", "--no-renames", "-z").stdout.decode().split("\0") if p}
+already = [p for p in named if p in gone]
+if not merging and [p for p in staged_names() if p not in already]:
+    refuse("the index already holds staged changes; commit only your own paths", 4)
+# Two empty links on one tree repeat a `from` and the commits check reads the chain as broken, and a rewrite is
+# never allowed, so the second one is refused here. All of a step's Survivor: lines go in one empty commit.
+if empty and git("diff", "--quiet", "HEAD~1", "HEAD").returncode == 0:
+    refuse("the last commit is already empty; two empty commits in a row break the chain. Put every Survivor: line in one", 4)
 # The staged paths a merge brought, unchanged: staged against HEAD, and not different from the merged
 # branch. The merge owns them, not the step, so owners and formatting do not read them. Any other staged
 # path the step does not name (a stray, or a conflict left unresolved) is the occupied index of before.
@@ -325,7 +329,8 @@ for n in named:
     for t in tracked:
         if t != n and t.lower() == n.lower() and t not in named:
             if git("--literal-pathspecs", "rm", "--cached", "-q", "--", t).returncode: refuse("case rename could not be staged: " + t)
-added = git("--literal-pathspecs", "add", "--", *named) if named else None
+to_add = [n for n in named if n not in already]
+added = git("--literal-pathspecs", "add", "--", *to_add) if to_add else None
 if added is not None and added.returncode: refuse("named path could not be staged")
 # --no-renames lists both sides as add/delete, including a removed exam path.
 staged = [p for p in staged_names() if p not in brought]
@@ -360,6 +365,23 @@ try:
                 refuse("not_formatted: staged files need formatting")
             if formatted.returncode:
                 refuse(f"formatter_failed: installed formatter exited {formatted.returncode}", 2)
+    # CI's lint job runs oxlint with the repo's .oxlintrc.json, and a rule such as fabrika/law-shape can fail a commit that
+    # passes format and typecheck, which costs a CI round. Run the repo's own per-path lint (oxlint-plugins/lint.ts, the
+    # one `pnpm lint` and `pnpm format` run: it prints every finding, and fails on all of them but advice and the
+    # ledgers' waivers) on the committed files only, never the whole repo. A path run takes about a second. It reads
+    # the working tree, which for a named path is the staged file. STEPCOMMIT_LINTER names another command (a test's stub).
+    lintable = [p for p in staged if re.search(r"\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)\Z", p) and (root / p).is_file()]
+    if lintable:
+        linter = os.environ["STEPCOMMIT_LINTER"].split() if os.environ.get("STEPCOMMIT_LINTER") else ["node", str(root / "oxlint-plugins/lint.ts")]
+        try:
+            linted = subprocess.run([*linter, *lintable], cwd=root, capture_output=True, text=True)
+        except OSError:
+            refuse("lint_failed: the linter could not start", 2)
+        said = linted.stdout + linted.stderr
+        # Every file named is one the config ignores (a fixtures/ folder, vendor/): oxlint finds nothing to read, and nothing is wrong.
+        if linted.returncode and "No files found to lint" not in said:
+            print(said, file=sys.stderr, end="" if said.endswith("\n") else "\n")
+            refuse("lint_failed: the staged files have lint findings above; CI would fail them. Fix them, then commit again", 9)
     # CI's typecheck job runs `typecheck` in every workspace package (scripts/typecheck.ts CHECK); a commit
     # that passes lint and tests can still fail it. Run that same script, with CHECK's incremental flags,
     # in each package that owns a committed .ts file, so the package list stays the packages' own
