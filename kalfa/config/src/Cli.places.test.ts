@@ -12,6 +12,8 @@
 //   and one fixed hint for its reason. Nothing private rides along.
 // - The message stays today's text, made from `fault`, `place` and `closing`.
 // - A running version that is not a version stops the program: a defect, no `SettingsError`.
+// - A value a file holds with no key of its own (a table written by dotted keys, an array of tables) has no line to name, so the
+//   place built for its origin holds none; the start reads it and ends well.
 //
 // Every law is a property over generated cases (Cli.places.test-support.ts): each builds one case for each class it lists
 // from the drawn seeds, and fails when a class was not reached. The places, the sentences, the codes and the hints a case
@@ -21,7 +23,7 @@ import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
 import { runsFor } from "@kampus/vitest";
-import { Effect, Exit, Option, Schema } from "effect";
+import { ConfigProvider, Effect, Exit, Option, Schema } from "effect";
 import {
   BAD_IDS,
   badPlaces,
@@ -38,7 +40,8 @@ import {
   UNPLACED_IDS,
 } from "./Cli.places.test-support.ts";
 import { refusal } from "./Cli.refusals.test-support.ts";
-import { SettingGroup } from "./index.ts";
+import { Setting, SettingGroup } from "./index.ts";
+import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 
 const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
 
@@ -306,3 +309,50 @@ it.effect.prop(
     }),
   check,
 );
+
+// ---------------------------------------------------------------------------------------------
+// P12, a value with no key of its own in its file starts the program
+// ---------------------------------------------------------------------------------------------
+
+// A setting's origin names the line its key starts on, and it names line 0 when the file has no key at that exact path: a table written
+// by dotted keys (`a.b.k = 1` holds `a`, `a.b` and `a.b.k` but is read as the value of `a.b`) or an array of tables. A place holds a line
+// of 1 or more, so a place built from that origin with `line` as it stands refuses to be made.
+// Plants: build the file place with the origin's line as it stands (no `line > 0` check): each of the three starts ends in a defect, red.
+const SPANLESS = [
+  ["a table written by dotted keys", Schema.Struct({ k: Schema.Number }), "a.b.k = 1", { k: 1 }],
+  [
+    "a record written by dotted keys",
+    Schema.Record(Schema.String, Schema.Number),
+    "a.b.x = 1\na.b.y = 2.5",
+    { x: 1, y: 2.5 },
+  ],
+  ["an array of tables", Schema.Array(Schema.Struct({ k: Schema.String })), "[[a.b]]\nk = 'x'", [{ k: "x" }]],
+] as const;
+
+for (const [name, schema, text, value] of SPANLESS) {
+  it.effect(
+    `P12 a value with no key of its own in its file starts the program: ${name} is read, and its origin is its file`,
+    () =>
+      Effect.gen(function* () {
+        const setting = Setting.make("a.b", schema).pipe(Setting.withDescription("A setting."));
+        const group = SettingGroup.make("aa", setting);
+
+        const read = yield* Effect.gen(function* () {
+          const values = yield* group;
+          const origins = yield* SettingGroup.origins(group);
+
+          return { values, origins };
+        }).pipe(
+          Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: "/work" })),
+          Effect.provide(MemoryFiles.layer({ files: { "/work/.aa/aa.toml": `${text}\n` } })),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))),
+        );
+
+        expect(Object.values(read.values), "the value the file holds").toStrictEqual([value]);
+        expect(
+          Object.values(read.origins).map((origin) => origin._tag),
+          "it came from the file",
+        ).toStrictEqual(["file"]);
+      }),
+  );
+}
