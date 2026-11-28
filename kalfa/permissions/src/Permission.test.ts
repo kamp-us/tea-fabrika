@@ -19,6 +19,7 @@ import {
   failureFrom,
   failures,
   goodReference,
+  listedFacts,
   type Loose,
   MESSAGES,
   oracle,
@@ -261,6 +262,36 @@ it.effect.prop(
           }
         }
       }).pipe(Effect.provide(memory(made.model, made.facts)));
+    }),
+  check(300),
+);
+
+// X1. Plant: leave the subject-type test out of the walk's relation branch: the check of a subject whose type the relation does not list passes, red.
+it.effect.prop(
+  "X1 foreign store: a store seeded under another model cannot make a check pass for a subject whose type the relation does not list",
+  { draw: checkTextures },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const made = checkCase(draw);
+      const other = made.foreign;
+      let refused = 0;
+
+      yield* Effect.gen(function* () {
+        for (const probe of made.probes) {
+          const holds = oracle(other.types, listedFacts(other.types, made.facts), probe);
+
+          // A check the store's own model passes and this one must not: the plain walk over the facts as they stand, kept apart from the model's lists.
+          refused += oracle(other.types, made.facts, probe) && !holds ? 1 : 0;
+
+          const exit = yield* classFor(other.model, probe.objectType, probe.permission)
+            .check(probe.subject, probe.object)
+            .pipe(Effect.exit);
+
+          expect(Exit.isSuccess(exit), `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`).toBe(holds);
+        }
+      }).pipe(Effect.provide(memory(made.model, made.facts)));
+
+      expect(refused, "every draw holds a check that only the store's own model passes").toBeGreaterThan(0);
     }),
   check(300),
 );

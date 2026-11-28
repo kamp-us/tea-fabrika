@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
-import { Array as Arr, Schema } from "effect";
+import { Array as Arr, Predicate, Schema } from "effect";
 import * as Permissions from "./index.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -79,7 +79,7 @@ const APP_WORDS = [
 ];
 
 // P2. Plant: write a `project` type in a doc example in `Model.ts`; write `RelationshipsUnreachable` in a comment of `index.ts`; declare an error class with the tag
-// `Unreachable` in `Errors.ts`; export `mint` or `sealed` from the root; leave `Permission` out of the root.
+// `Unreachable` in `Errors.ts`; export `mint` or `sealed` from the root; export `Proof` or `Reference` as a whole module (`export * as Proof`); leave `Permission` out of the root.
 it("P2 scenario: the package names no app's words and no forbidden error name, declares no error tagged Unreachable, and its root exports its names and nothing else", () => {
   // scenario: the package's source files at head; no generated input says what a file says.
   const files = sources();
@@ -112,10 +112,21 @@ it("P2 scenario: the package names no app's words and no forbidden error name, d
   const named = ["Denied", "Model", "Permission", "PermissionsUnavailable", "Relation", "RelationshipStore"];
   // `Proof` and `Reference` are types; a package may make either a namespace of values too, and no other name is let in.
   const mayBe = [...named, "Proof", "Reference"].toSorted();
+  const inside = [part("mi", "nt"), part("sea", "led"), "check", part("isRefe", "rence"), part("refu", "sal")];
 
   expect(exported, "the root exports every name the plan gives it").toEqual(expect.arrayContaining(named));
   expect(
     exported.filter((name) => !mayBe.includes(name)),
     "and no other: not `mint`, `sealed`, `holds` or any name of the inside",
   ).toEqual([]);
+
+  // A namespace that is a value at the root, such as a whole module exported as a name, carries the inside of its file with it: `Proof` as `export * as Proof` would give `mint` and `sealed`.
+  for (const [name, value] of Object.entries(Permissions)) {
+    if (Predicate.isObject(value)) {
+      expect(
+        Object.keys(value).filter((key) => inside.includes(key)),
+        `${name} holds no name of the inside`,
+      ).toEqual([]);
+    }
+  }
 });

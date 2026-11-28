@@ -163,6 +163,7 @@ const specifier = (glob: string): string => {
 const Names = {
   message: Schema.optional(Schema.String),
   importNames: Schema.optional(Schema.Array(Schema.String)),
+  allowImportNames: Schema.optional(Schema.Array(Schema.String)),
   allowTypeImports: Schema.optional(Schema.Boolean),
 };
 
@@ -188,8 +189,8 @@ const readEntry = Schema.decodeUnknownExit(Entry, { onExcessProperty: "error" })
 
 /**
  * Every ban an entry sets. A `!` glob lets a path back in, so it is no ban. A `paths` item may be a plain string (a name). Known keys only: the options
- * `paths` and `patterns`; a path's `name`, `message`, `importNames` and `allowTypeImports`; a pattern's `group`, `message`, `importNames` and
- * `allowTypeImports`. Any other key (`regex`, `importNamePattern`, `allowImportNames`, `caseSensitive`, ...) throws, naming `where`, so a ban the check
+ * `paths` and `patterns`; a path's `name`, `message`, `importNames`, `allowImportNames` and `allowTypeImports`; a pattern's `group`, `message`, `importNames`, `allowImportNames` and
+ * `allowTypeImports`. Any other key (`regex`, `importNamePattern`, `caseSensitive`, ...) throws, naming `where`, so a ban the check
  * cannot read is never skipped.
  */
 const readBans = (entry: unknown, where = "an entry"): ReadonlyArray<Ban> => {
@@ -205,11 +206,17 @@ const readBans = (entry: unknown, where = "an entry"): ReadonlyArray<Ban> => {
 
   const bans = (
     globs: ReadonlyArray<string>,
-    item: { readonly importNames?: ReadonlyArray<string> | undefined; readonly allowTypeImports?: boolean | undefined },
+    item: {
+      readonly importNames?: ReadonlyArray<string> | undefined;
+      readonly allowImportNames?: ReadonlyArray<string> | undefined;
+      readonly allowTypeImports?: boolean | undefined;
+    },
     sample: boolean,
   ): ReadonlyArray<Ban> => {
     const names = item.importNames ?? [];
     const types = item.allowTypeImports !== true;
+    // `allowImportNames` bans the whole module but those names: the planted import is the whole module, and the key says which names the ban lets through.
+    const allowed = item.allowImportNames === undefined ? "" : `#except:${item.allowImportNames.join(",")}`;
 
     return Arr.flatMap(
       globs.filter((glob) => !glob.startsWith("!")),
@@ -217,7 +224,7 @@ const readBans = (entry: unknown, where = "an entry"): ReadonlyArray<Ban> => {
         const sampled = sample ? specifier(glob) : glob;
 
         return names.length === 0
-          ? [{ key: glob, specifier: sampled, name: null, types }]
+          ? [{ key: `${glob}${allowed}`, specifier: sampled, name: null, types }]
           : Arr.map(names, (name) => ({ key: `${glob}#${name}`, specifier: sampled, name, types }));
       },
     );
@@ -715,7 +722,7 @@ describe("the readers", () => {
     }
   });
 
-  // Plant, run once each: skipped unknown keys in `readBans`; let a `patterns` item's unknown key through.
+  // Plant, run once each: skipped unknown keys in `readBans`; let a `patterns` item's unknown key through; read `allowImportNames` as `importNames` (the `kept` line is red).
   it("pinned: B5, readBans reads each known key, and throws on any other", () => {
     const entry = [
       "error",
@@ -724,6 +731,7 @@ describe("the readers", () => {
           "plain",
           { name: "named", message: "m", importNames: ["a", "b"] },
           { name: "wide", allowTypeImports: true },
+          { name: "kept", allowImportNames: ["a", "b"] },
         ],
         patterns: [
           { group: ["m/**", "!n/**"], message: "m" },
@@ -738,6 +746,7 @@ describe("the readers", () => {
       ["named#a", "named", "a", true],
       ["named#b", "named", "b", true],
       ["wide", "wide", null, false],
+      ["kept#except:a,b", "kept", null, true],
       ["m/**", "m/x", null, true],
       ["q/[A-Z]*", "q/Ax", null, true],
       ["@o/[!o]*#z", "@o/xx", "z", false],

@@ -122,13 +122,15 @@ it("K3 type: permission of on: `permission` typed as another type's permission, 
 const checkTypes = () => {
   const checked = MayEdit.check("reader:ann", "book:dune");
 
-  expectTypeOf<Effect.Success<typeof checked>>().toEqualTypeOf<Proof<MayEdit>>();
+  expectTypeOf<Effect.Success<typeof checked>>().toEqualTypeOf<Proof<MayEdit, "t2092/types/MayEdit">>();
   expectTypeOf<Effect.Error<typeof checked>>().toEqualTypeOf<Denied | PermissionsUnavailable>();
   expectTypeOf<Effect.Services<typeof checked>>().toEqualTypeOf<RelationshipStore>();
 
-  // Each class has a proof of its own.
-  expectTypeOf<Effect.Success<ReturnType<typeof MayRead.check>>>().toEqualTypeOf<Proof<MayRead>>();
-  expectTypeOf<Effect.Success<ReturnType<typeof MayRead.check>>>().not.toEqualTypeOf<Proof<MayEdit>>();
+  // Each class has a proof of its own, and the proof names the class's id as well as its class.
+  expectTypeOf<Effect.Success<ReturnType<typeof MayRead.check>>>().toEqualTypeOf<
+    Proof<MayRead, "t2092/types/MayRead">
+  >();
+  expectTypeOf<Effect.Success<ReturnType<typeof MayRead.check>>>().not.toExtend<Proof<MayEdit>>();
 };
 
 it("C1 type: check type: a check is an Effect of the class's own proof that fails Denied or PermissionsUnavailable and needs the RelationshipStore, with no annotation", () => {
@@ -161,7 +163,7 @@ const guardTypes = () => {
   expectTypeOf<Effect.Services<typeof wrong>>().toEqualTypeOf<MayEdit | RelationshipStore>();
 
   // A check's proof, provided, removes the class too, and adds nothing.
-  const provided = (proof: Proof<MayEdit>) => step.pipe(MayEdit.provide(proof));
+  const provided = (proof: Proof<MayEdit, "t2092/types/MayEdit">) => step.pipe(MayEdit.provide(proof));
 
   expectTypeOf<Effect.Services<ReturnType<typeof provided>>>().toEqualTypeOf<never>();
 
@@ -173,4 +175,37 @@ const guardTypes = () => {
 it("G1 type: guard types: a step that needs a proof does not compile until its guard is piped on, its own guard and a check's proof remove the class, and another permission's guard does not", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(guardTypes).toBeFunction();
+});
+
+// H1. Plant: give `Proof` no id (`Proof<P>` only, and the slot typed `Proof<Self>`): the upgrade lines compile, red.
+const upgradeTypes = () => {
+  // A class that names another as its `Self` is the known hole: its proof is of the other's class, and only the id tells them apart.
+  class Viewing extends Permission<MayEdit>()("t/viewing", { model: library, on: "book", permission: "read" }) {}
+
+  const rename = Effect.gen(function* () {
+    const proof = yield* MayEdit;
+
+    return proof.object;
+  });
+
+  type Viewer = Effect.Success<ReturnType<typeof Viewing.check>>;
+
+  type Editor = Effect.Success<ReturnType<typeof MayEdit.check>>;
+
+  // A viewer's proof is no editor's: the slot of MayEdit takes the proof of MayEdit's own id and no other, without a cast.
+  expectTypeOf<Viewer>().not.toExtend<Editor>();
+  expectTypeOf<Editor>().toExtend<Effect.Success<typeof MayEdit>>();
+
+  const own = (proof: Editor) => Effect.provideService(rename, MayEdit, proof);
+  // @ts-expect-error a proof made by another class does not fit the slot of MayEdit
+  const upgrade = (proof: Viewer) => Effect.provideService(rename, MayEdit, proof);
+  // @ts-expect-error nor does MayEdit's own provide take it
+  const provided = (proof: Viewer) => rename.pipe(MayEdit.provide(proof));
+
+  expectTypeOf([own, upgrade, provided]).toBeArray();
+};
+
+it("H1 type: upgrade: a proof made by a class that names another as its Self does not fit the other's slot, with provideService or with provide, and no cast", () => {
+  // These compile-time laws need tsc, which the lead runs after the build.
+  expectTypeOf(upgradeTypes).toBeFunction();
 });

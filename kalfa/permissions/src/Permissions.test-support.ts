@@ -92,6 +92,8 @@ interface RelationSpec {
 interface PermissionSpec {
   readonly name: string;
   readonly names: ReadonlyArray<string>;
+  /** A rule of a kind the package does not know, for the mistake that declares one. A rule with no kind is a union. */
+  readonly kind?: string;
 }
 
 /** One `.type` call, as plain data: the same data holds a valid declaration and one with a mistake in it. */
@@ -283,7 +285,10 @@ export const declare = (model: Loose, declaration: Declaration): Loose => {
   const relations = Object.fromEntries(declaration.relations.map((each) => [each.name, relationFrom(each)]));
 
   const permissions = Object.fromEntries(
-    declaration.permissions.map((each) => [each.name, (rules: Rules) => rules.union(...each.names)]),
+    declaration.permissions.map((each) => [
+      each.name,
+      (rules: Rules) => (each.kind === undefined ? rules.union(...each.names) : { kind: each.kind, names: each.names }),
+    ]),
   );
 
   return Reflect.apply(model.type, model, [declaration.name, { relations, permissions }]);
@@ -354,6 +359,11 @@ export const MISTAKE_IDS: ReadonlyArray<string> = [
   "subject: a relation spelled type#relation",
   "subject: a permission spelled type#permission",
   "subject: a permission name",
+  "rule: an intersection",
+  "rule: an exclusion",
+  "rule: an arrow",
+  "rule: an empty kind",
+  "rule: a union written in capitals",
 ];
 
 /**
@@ -468,6 +478,21 @@ export const mistakes = (spec: ModelSpec, texture: Texture): ReadonlyArray<Mista
     subject("subject: a relation spelled type#relation", [base, setSpelling], setSpelling),
     subject("subject: a permission spelled type#permission", [permissionSpelling], permissionSpelling),
     subject("subject: a permission name", [at(firstType.permissions, 0).name], at(firstType.permissions, 0).name),
+    ...(
+      [
+        ["rule: an intersection", "intersection"],
+        ["rule: an exclusion", "exclusion"],
+        ["rule: an arrow", "arrow"],
+        ["rule: an empty kind", ""],
+        ["rule: a union written in capitals", "Union"],
+      ] as const
+    ).map(([id, kind]) =>
+      made(
+        id,
+        { ...valid, permissions: [{ name: permission, names: [rel], kind }] },
+        `${fresh}.${permission} has a rule of kind "${kind}", which is no kind of rule`,
+      ),
+    ),
   ];
 };
 
@@ -636,6 +661,11 @@ export interface CheckCase {
   readonly mirror: (type: string, relation: string) => string;
   /** Every declared type's name. */
   readonly typeNames: ReadonlyArray<string>;
+  /**
+   * Another model of the same types and permissions, in which the host's relations list the first type of subject only. A store seeded under the first model
+   * holds facts the other does not let a relation have.
+   */
+  readonly foreign: { readonly model: Loose; readonly types: ReadonlyArray<Declaration> };
 }
 
 /** The text of a reference. */
@@ -712,6 +742,13 @@ export const checkCase = (draw: CheckTexture): CheckCase => {
   };
 
   const { types, mirror } = withMirrors([...spec.types, typeA, typeB, typeH]);
+
+  // The same model with the host's relations listing the first type of subject only.
+  const narrowed = types.map((each) =>
+    each.name === host
+      ? { ...each, relations: each.relations.map((relation) => ({ ...relation, subjects: [subject] })) }
+      : each,
+  );
 
   // The ids the draw's own facts use hold a `_`, which no drawn id does, so they never meet a random relationship.
   const [A, B, H] = [
@@ -815,6 +852,7 @@ export const checkCase = (draw: CheckTexture): CheckCase => {
     names: { subject, other, host, ghost, solo, pair, crew, aside, leaf },
     mirror,
     typeNames: every,
+    foreign: { model: declareAll(start(spec.name), narrowed), types: narrowed },
   };
 };
 
@@ -849,6 +887,17 @@ export const oracle = (
   return held.has(probe.permission);
 };
 
+/** The facts a model lets stand: those whose relation the object's type declares and lists the subject's type for. */
+export const listedFacts = (types: ReadonlyArray<Declaration>, facts: ReadonlyArray<Fact>): ReadonlyArray<Fact> =>
+  facts.filter(
+    (fact) =>
+      types
+        .find((type) => type.name === typeName(fact.object))
+        ?.relations.some(
+          (relation) => relation.name === fact.relation && relation.subjects.includes(typeName(fact.subject)),
+        ) ?? false,
+  );
+
 // ---- references past the types
 
 /** The classes of text that is no reference, in order: the plan's (g) to (k). */
@@ -859,6 +908,14 @@ export const REFERENCE_IDS: ReadonlyArray<string> = [
   "j: another declared type than on",
   "k: no colon",
 ];
+
+/**
+ * Every character a regular expression's `\s` matches under the `u` flag, found by asking it of each code unit: \t, \n, \v, \f, \r, the space, NBSP, U+1680, U+2000 to U+200A, U+2028, U+2029,
+ * U+202F, U+205F, U+3000 and U+FEFF. An id holds none of them.
+ */
+const SPACES: ReadonlyArray<string> = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
+  (character) => /\s/u.test(character),
+);
 
 /** One text that is no reference: its class, the slot it is put in and the text. */
 interface BadReference {
@@ -877,12 +934,12 @@ export const badReferences = (made: CheckCase): ReadonlyArray<BadReference> => {
 
     const texts: ReadonlyArray<readonly [string, string]> = [
       [g ?? "", `${type}:`],
-      [h ?? "", `${type}:a b`],
-      [h ?? "", `${type}:a\tb`],
-      [h ?? "", `${type}:a\nb`],
       [h ?? "", `${type}:a#b`],
       [h ?? "", `${type}:#`],
-      [h ?? "", `${type}: `],
+      ...SPACES.flatMap((space): ReadonlyArray<readonly [string, string]> => [
+        [h ?? "", `${type}:a${space}b`],
+        [h ?? "", `${type}:${space}`],
+      ]),
       [i ?? "", `${ghost}:a`],
       [i ?? "", `:a`],
       [i ?? "", `${type.toUpperCase()}:a`],
