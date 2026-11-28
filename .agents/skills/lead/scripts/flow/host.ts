@@ -397,7 +397,7 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
     } satisfies Hosted;
   }
 
-  // One build commit, signed with main's own signer, as drive.ts signs a step whose tree a
+  // One build commit, as drive.ts commits a step whose tree a
   // command wrote (the commands ran the branch's code).
   yield* boxFacts(a, name);
   const subject = `T${a.ticket} build: the host run retook ${paths.length} files at ${short(a.head)}`;
@@ -406,7 +406,6 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
   const committed = yield* exec(dir, "sh", [stepcommit, "build", a.ticket, subject, ...paths], {
     BOXES: a.boxes,
     STEPCOMMIT_BOX: name,
-    STEPCOMMIT_SIGNER: `node ${path.join(a.main, "next/apps/fabrika/src/exam/commits.ts")}`,
   });
 
   if (committed.code !== 0) {

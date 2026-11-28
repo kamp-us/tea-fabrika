@@ -284,7 +284,7 @@ it("shared paths run check, typecheck and next, and today's build by the paths; 
   );
 });
 
-// The merge line runs no tooling tests, and the schedule runs them all: the exam's plant helper and signer, which started the tooling tests, are next/ paths like
+// The merge line runs no tooling tests, and the schedule runs them all: the exam's plant helper and edges check, which started the tooling tests, are next/ paths like
 // any other now that no event runs a tooling test.
 it("today, next and mixed paths have separate version flags", () => {
   fc.assert(
@@ -296,7 +296,7 @@ it("today, next and mixed paths have separate version flags", () => {
         expect(ci.classify(fresh, "pull_request")).toMatchObject({ ...heavy, build: false });
         expect(ci.classify([...old, ...fresh], "pull_request")).toMatchObject({ ...heavy, build: true });
 
-        for (const exam of ["next/apps/fabrika/src/exam/plant.ts", "next/apps/fabrika/src/exam/commits.ts"]) {
+        for (const exam of ["next/apps/fabrika/src/exam/plant.ts", "next/apps/fabrika/src/exam/edges.ts"]) {
           expect(ci.classify([...fresh, exam], "pull_request")).toEqual(ci.classify(fresh, "pull_request"));
         }
       },
@@ -604,7 +604,7 @@ it("property: a tooling file starts no tooling test and not today's build, on a 
 });
 
 // The merge line runs only the tests a change reaches, and a schedule runs every test: no next/ test reads a file under .github/ (`rg '\.github' next --glob '*.test.ts'` finds
-// only commits.test.ts, naming the glob as a string), so CI's own files need none of next/, on every
+// none), so CI's own files need none of next/, on every
 // event that follows its paths. Beside a next/ file, that file decides.
 const ciFile = fc.oneof(
   word.map((s) => `.github/ci/${s}.ts`),

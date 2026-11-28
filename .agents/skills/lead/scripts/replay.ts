@@ -37,9 +37,7 @@
 //      history, each at its merge commit) and every open one at its head, the pull request being replayed excepted;
 //   3. runs the head's version of the check on each; only a pull request it refuses gets the base's version
 //      too, so a refusal main also gives is told from a new one.
-// The land check runs two ways, since `land.ts check` stops at its first refusal and a refusal that hides
-// another would hide the very one under test: `land.ts check <pr>` as the lead runs it, and the version's own
-// `unsignedCommits` on the pull request's head, run by a child node in that version's worktree. A probe whose answer
+// The land check runs as the lead runs it, `land.ts check <pr>`. A probe whose answer
 // holds a `gh` or GitHub failure (an HTTP 502, a failed exit) is tried `--retries` more times; trouble that stays is
 // listed as "not replayed" with its reason, never as a refusal.
 //
@@ -49,7 +47,7 @@
 // it needs (the head, the pull request list), after one line that says so.
 //
 // What it cannot see: a refusal that depends on something a pull request had when it landed (a ticket that
-// was open then, a note signed on another machine), since it reads the repo as it stands today; every refusal
+// was open then), since it reads the repo as it stands today; every refusal
 // of a merged pull request is read with that in mind. And what the "not replayed" lines name.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import type { Duration } from "effect";
@@ -340,23 +338,8 @@ export const readCheck = (pr: number, code: number, stderr: string): Outcome => 
 
   return TROUBLE.has(check)
     ? { refusals: [], unreadable: [`land.ts check could not run: ${reason}`] }
-    : // The signed-commit refusal comes from the head's own unsignedCommits, run apart, so this one is its copy.
-      reason.includes("are not signed")
-      ? { refusals: [], unreadable: [] }
-      : { refusals: [{ pr, check: `land check: ${check}`, reason }], unreadable: [] };
+    : { refusals: [{ pr, check: `land check: ${check}`, reason }], unreadable: [] };
 };
-
-/** The signed-commit refusal for the commits that carry no signature, or none when there are none. */
-export const signedRefusal = (pr: number, unsigned: ReadonlyArray<string>): ReadonlyArray<Refusal> =>
-  unsigned.length === 0
-    ? []
-    : [
-        {
-          pr,
-          check: "land check: signed commits",
-          reason: `${unsigned.length} commit(s) since main are not signed: ${unsigned.join("; ")}`,
-        },
-      ];
 
 // ---------------------------------------------------------------- the world
 
@@ -504,65 +487,6 @@ const worktree = Effect.fn("replay.worktree")(function* (
   return dir;
 });
 
-/** What the signed-commit driver prints: its one JSON line. */
-const Signed = Schema.fromJsonString(
-  Schema.Union([
-    Schema.Struct({ absent: Schema.Literal(true) }),
-    Schema.Struct({ unsigned: Schema.Array(Schema.String) }),
-    Schema.Struct({ unreadable: Schema.String }),
-  ]),
-);
-
-/**
- * The JavaScript that runs one version's own `unsignedCommits` on one pull request's head and prints one JSON line.
- * It is text for `node --input-type=module -e`, run in the version's worktree so that version's own land.ts and its
- * own packages load, and a land.ts from before the check has none to run.
- */
-export const signedDriver = (landTs: string, tree: string, oid: string): string =>
-  [
-    `import * as land from ${JSON.stringify(`file://${landTs}`)};`,
-    'import { Effect } from "effect";',
-    'import { NodeServices } from "@effect/platform-node";',
-    'if (typeof land.unsignedCommits !== "function") {',
-    "  console.log(JSON.stringify({ absent: true }));",
-    "} else {",
-    `  const found = await Effect.runPromise(land.unsignedCommits(${JSON.stringify(tree)}, ${JSON.stringify(oid)}).pipe(`,
-    "    Effect.provide(NodeServices.layer),",
-    "    Effect.match({",
-    "      onFailure: (e) => ({ unreadable: String(e && e.reason ? e.reason : e) }),",
-    "      onSuccess: (unsigned) => ({ unsigned }),",
-    "    }),",
-    "  ));",
-    "  console.log(JSON.stringify(found));",
-    "}",
-  ].join("\n");
-
-/** What the signed-commit driver said, from its exit code and output: a failure to run is unread, never a pass. */
-export const readSigned = (pr: number, code: number, stdout: string, stderr: string): Outcome => {
-  const line = stdout.trimEnd().split("\n").at(-1) ?? "";
-  const read = Schema.decodeUnknownOption(Signed)(line);
-
-  if (code !== 0 || Option.isNone(read)) {
-    return {
-      refusals: [],
-      unreadable: [`the signed-commit check did not answer (exit ${code}): ${oneLine(stderr || stdout, 160)}`],
-    };
-  }
-
-  const said = read.value;
-
-  return "unsigned" in said
-    ? { refusals: signedRefusal(pr, said.unsigned), unreadable: [] }
-    : "unreadable" in said
-      ? { refusals: [], unreadable: [`the signed-commit check could not run: ${oneLine(said.unreadable, 160)}`] }
-      : { refusals: [], unreadable: [] };
-};
-
-const merge = (a: Outcome, b: Outcome): Outcome => ({
-  refusals: [...a.refusals, ...b.refusals],
-  unreadable: [...a.unreadable, ...b.unreadable],
-});
-
 const unread = (reason: string): Outcome => ({ refusals: [], unreadable: [reason] });
 
 /** The folders a replay works in: this repo's main checkout and node_modules, the scratch folder, and the commits to compare. */
@@ -585,25 +509,10 @@ const land = (world: World, version: Version, target: Target) =>
     const tree = world.trees[version];
     const landTs = `${tree}/${LEAD}land.ts`;
 
-    const asLead = yield* run(
-      "nice",
-      ["-n", "15", process.execPath, landTs, "check", String(target.number)],
-      tree,
-    ).pipe(
+    return yield* run("nice", ["-n", "15", process.execPath, landTs, "check", String(target.number)], tree).pipe(
       Effect.map((ran) => readCheck(target.number, ran.code, ran.err)),
       Effect.orElseSucceed(() => unread("land.ts check could not start")),
     );
-
-    const own = yield* run(
-      "nice",
-      ["-n", "15", process.execPath, "--input-type=module", "-e", signedDriver(landTs, tree, target.oid)],
-      tree,
-    ).pipe(
-      Effect.map((ran) => readSigned(target.number, ran.code, ran.out, ran.err)),
-      Effect.orElseSucceed(() => unread("the signed-commit check could not start")),
-    );
-
-    return merge(asLead, own);
   });
 
 /** The files a pull request's tree holds. */

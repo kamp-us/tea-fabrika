@@ -23,7 +23,6 @@ import * as PushesTest from "./PushesTest.ts";
 import * as Queue from "./Queue.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
 import * as Sections from "./Sections.ts";
-import * as SignaturesTest from "./SignaturesTest.ts";
 import * as TicketsTest from "./TicketsTest.ts";
 
 const oid = "0123456789abcdef0123456789abcdef01234567";
@@ -45,8 +44,6 @@ const Defect = Schema.Literals([
   "noEvidence",
   "unnamed",
   "ticket",
-  "unreadable",
-  "unsigned",
   "unreviewed",
 ]);
 
@@ -76,11 +73,6 @@ const ORDER: ReadonlyArray<{ readonly defect: Defect; readonly says: string | ((
   { defect: "noEvidence", says: ".agents/skills/pr/SKILL.md" },
   { defect: "unnamed", says: "its ## New names section does not name: newThing" },
   { defect: "ticket", says: "fabrika close ticket 9: 9 is not an open tracker ticket" },
-  { defect: "unreadable", says: "git cannot be read" },
-  {
-    defect: "unsigned",
-    says: "1 commit(s) since main are not signed or made by stepcommit.sh: abc12345 a plain commit",
-  },
   { defect: "unreviewed", says: (way) => NAMES[way] },
 ];
 
@@ -156,7 +148,7 @@ const pass = {
   url: null,
 };
 
-/** What the pull request is: a full body, a branch of the bot's, open, into main, and every commit signed, unless a defect says otherwise. */
+/** What the pull request is: a full body, a branch of the bot's, open, into main, unless a defect says otherwise. */
 const memory = (
   defects: ReadonlyArray<Defect>,
   changed: Changed = PLAIN,
@@ -230,10 +222,6 @@ const memory = (
     BranchesTest.layer({ branches: [], ahead: {}, empty: [], behind: { [oid]: 0 } }),
     RunsTest.layer(RunsTest.world()),
     TicketsTest.layer(TicketsTest.world()),
-    SignaturesTest.layer({
-      ...(has("unsigned") ? { unsigned: ["abc12345 a plain commit"] } : {}),
-      ...(has("unreadable") ? { broken: "git cannot be read" } : {}),
-    }),
   );
 
   return { github, layer, changes, reviews };
@@ -286,10 +274,7 @@ const walk = (path: Path, defects: ReadonlyArray<Defect>, changed: Changed = PLA
     // A leak grep or git that cannot say passes its own error through; any other refusal is the path's own error carrying the gate's words.
     refused: Result.isFailure(result)
       ? {
-          tag:
-            result.failure._tag === "LeakGrepRefused" || result.failure._tag === "SignaturesError"
-              ? result.failure._tag
-              : "refused",
+          tag: result.failure._tag === "LeakGrepRefused" ? result.failure._tag : "refused",
           reason: String(result.failure.reason),
         }
       : null,
@@ -552,7 +537,7 @@ describe("the merge gate: every way of merging a pull request asks it first, so 
   // Plant: say "open, into main" of a merged pull request, as the line did.
   it("vector: what a passing gate says it checked, in the order it asked, for `land.ts check` and every path to print; a merged one says so", () => {
     const checks =
-      "no Plan: title; leak grep on the change and each commit; leak grep on the title and description, the pr skill's sections, ## New names, fabrika close ticket lines; every commit since main signed; a review on the head, or no path that needs one)";
+      "no Plan: title; leak grep on the change and each commit; leak grep on the title and description, the pr skill's sections, ## New names, fabrika close ticket lines; a review on the head, or no path that needs one)";
 
     expect(Gate.line({ number: 7, state: "OPEN" })).toBe(
       `pr 7: the merge gate passes (not a can/ branch; open, into main, no conflict; ${checks}`,

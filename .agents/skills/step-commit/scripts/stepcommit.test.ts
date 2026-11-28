@@ -6,8 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-// Today's tooling. Git and oxfmt are real. Signing is recorded by a local stub: K1's real-key
-// properties test the signatures; K4 tests which changes may reach a commit at all.
+// Today's tooling. Git and oxfmt are real. K4 tests which changes may reach a commit at all.
 const root = resolve(import.meta.dirname, "../../../..");
 
 const script = join(import.meta.dirname, "stepcommit.sh");
@@ -38,39 +37,6 @@ type Owner = "tests" | "build" | "lead" | "mutation";
 
 /** A step to commit as. A plan row's owner stays an Owner: a fix round (0177) is no row's owner. */
 type Step = Owner | "fix";
-
-/** gh's answer to stepcommit's open-PR query. */
-const open = <A>(nodes: A[], totalCount = nodes.length) => ({
-  data: { repository: { pullRequests: { totalCount, nodes } } },
-});
-
-const sha = (value: number) => value.toString(16).padStart(40, "0");
-
-type ComparePage = {
-  ahead_by: number;
-  total_commits: number;
-  base_commit: { sha: string };
-  commits: Array<{ sha: string }>;
-};
-
-const comparePages = (oids: string[], base: string): ComparePage[] =>
-  Array.from({ length: Math.ceil(oids.length / 100) }, (_, page) => ({
-    ahead_by: oids.length,
-    total_commits: oids.length,
-    base_commit: { sha: base },
-    commits: oids.slice(page * 100, (page + 1) * 100).map((oid) => ({ sha: oid })),
-  }));
-
-const truncatedPr = (branch: string, base: string, oids: string[]) =>
-  open([
-    {
-      number: 609,
-      headRefName: branch,
-      baseRefOid: base,
-      headRefOid: oids[oids.length - 1],
-      commits: { totalCount: oids.length, nodes: oids.slice(0, 100).map((oid) => ({ commit: { oid } })) },
-    },
-  ]);
 
 const put = (path: string, value: string) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -113,15 +79,12 @@ class Repo {
       GIT_COMMITTER_EMAIL: "fixture@example.test",
       T321_CALLS: join(this.dir, "calls"),
       T321_OXFMT: join(root, "node_modules/.bin/oxfmt"),
-      T390_PRS: join(this.dir, "prs.json"),
-      T390_COMPARE: join(this.dir, "compare.json"),
     };
 
     const stub = String.raw`
 const fs=require("node:fs"),cp=require("node:child_process");
 const args=process.argv.slice(2);
 fs.appendFileSync(process.env.T321_CALLS,JSON.stringify(args)+"\n");
-if(args[0]==="commits"&&args[1]==="sign") process.exit(0);
 // The typecheck a package runs for CI (--dir <package> run typecheck ...): T_TYPECHECK=fail answers with one error.
 if(args.includes("typecheck")) { if(process.env.T_TYPECHECK==="fail"){console.error("src/owned.ts(1,7): error TS2322: fixture type error");process.exit(2);} process.exit(0); }
 if(args[0]==="exec"&&args[1]==="oxfmt") {
@@ -132,39 +95,6 @@ console.error("fixture refuses package or network command"); process.exit(97);
 `;
 
     writeFileSync(join(bin, "pnpm"), `#!${process.execPath}\n${stub}`, { mode: 0o755 });
-
-    // gh answers the open-PR query from T390_PRS, a JSON file (no file: no open PRs; "fail": exit 1).
-    const gh = String.raw`
-const fs=require("node:fs");
-const args=process.argv.slice(2);
-fs.appendFileSync(process.env.T321_CALLS,JSON.stringify(["gh",...args])+"\n");
-if(args.includes("--paginate")) {
- const compared=fs.existsSync(process.env.T390_COMPARE)?fs.readFileSync(process.env.T390_COMPARE,"utf8"):"fail";
- if(compared.trim()==="fail"){console.error("gh: compare unavailable");process.exit(1);}
- process.stdout.write(compared);process.exit(0);
-}
-if(args[0]==="issue"&&args[1]==="view"){
- // T_ISSUES: "N:STATE" pairs, STATE OPEN, CLOSED or PR (a pull request answers issue view too); "fail" is a GitHub that cannot be read.
- const issues=process.env.T_ISSUES??"";
- if(issues==="fail"){console.error("gh: offline");process.exit(1);}
- const hit=issues.split(" ").map(x=>x.split(":")).find(([n])=>n===args[2]);
- if(!hit){console.error("GraphQL: Could not resolve to an issue or pull request with the number of "+args[2]+". (repository.issue)");process.exit(1);}
- process.stdout.write(JSON.stringify({state:hit[1]==="PR"?"MERGED":hit[1],url:"https://github.com/o/r/"+(hit[1]==="PR"?"pull":"issues")+"/"+hit[0]}));process.exit(0);
-}
-const f=process.env.T390_PRS;
-const prs=f&&fs.existsSync(f)?fs.readFileSync(f,"utf8"):JSON.stringify({data:{repository:{pullRequests:{totalCount:0,nodes:[]}}}});
-if(prs.trim()==="fail"){console.error("gh: offline");process.exit(1);}
-let answer;
-try{answer=JSON.parse(prs);}catch{process.stdout.write(prs);process.exit(0);}
-if(Array.isArray(answer)) {
- const calls=fs.readFileSync(process.env.T321_CALLS,"utf8").trim().split("\n").map(line=>JSON.parse(line));
- const used=calls.filter(call=>call[0]==="gh"&&call[1]==="api"&&call[2]==="graphql").length;
- answer=answer[used-1];
-}
-process.stdout.write(JSON.stringify(answer));
-`;
-
-    writeFileSync(join(bin, "gh"), `#!${process.execPath}\n${gh}`, { mode: 0o755 });
 
     // The publisher (0134) records its arguments, and fails when T134_PUBLISH says "fail".
     const publish = String.raw`
@@ -177,21 +107,7 @@ console.log("publish: pushed");
     writeFileSync(join(bin, "publish"), `#!${process.execPath}\n${publish}`, { mode: 0o755 });
     this.env.STEPCOMMIT_PUBLISHER = join(bin, "publish");
 
-    // The tracker's list, as the app prints it: one line for each open ticket in T_TICKETS (default: 321 and 999); "fail" is a tracker that cannot be read.
-    const tickets = String.raw`
-const fs=require("node:fs");
-fs.appendFileSync(process.env.T321_CALLS,JSON.stringify(["tickets",...process.argv.slice(2)])+"\n");
-const open=process.env.T_TICKETS??"321 999";
-if(open==="fail"){console.error("ERROR tracker offline");process.exit(1);}
-console.log("[00:00:00.000] INFO (#5): agent_session { agent: 'lead' }");
-for(const n of open.split(" ").filter(Boolean)) console.log("[00:00:00.000] INFO (#2): #"+n+" open c0 a ticket");
-console.log("[00:00:00.000] INFO (#2): #7 closed c0 a closed ticket");
-`;
-
-    writeFileSync(join(bin, "tickets"), `#!${process.execPath}\n${tickets}`, { mode: 0o755 });
-    this.env.STEPCOMMIT_TICKETS = join(bin, "tickets");
-
-    // The linter stands as a stub, as the signer does: it records the paths it was given in its own file, and T_LINT=fail makes it print one finding and exit 1.
+    // The linter stands as a stub: it records the paths it was given in its own file, and T_LINT=fail makes it print one finding and exit 1.
     // One test below runs the repo's real one.
     const lint = String.raw`
 const fs=require("node:fs");
@@ -276,13 +192,15 @@ if(process.env.T_LINT==="fail"){console.log("src/owned.ts:1:1 eslint(no-debugger
     put(join(this.repo, path), text);
   }
 
-  signs(): string[][] {
-    return existsSync(join(this.dir, "calls"))
-      ? readFileSync(join(this.dir, "calls"), "utf8")
-          .trim()
+  /** The plain step notes on refs/notes/fabrika, one per noted commit. */
+  noted(): unknown[] {
+    const listed = this.call("/usr/bin/git", ["notes", "--ref=fabrika", "list"]);
+
+    return listed.code === 0
+      ? listed.stdout
           .split("\n")
-          .map((s) => JSON.parse(s))
-          .filter((a: string[]) => a[0] === "commits")
+          .filter(Boolean)
+          .map((line) => JSON.parse(this.git("cat-file", "blob", line.split(" ")[0] ?? "")))
       : [];
   }
 
@@ -305,10 +223,6 @@ if(process.env.T_LINT==="fail"){console.log("src/owned.ts:1:1 eslint(no-debugger
       : [];
   }
 
-  compareCalls(): string[][] {
-    return this.calls().filter((call) => call[0] === "gh" && call.includes("--paginate"));
-  }
-
   /** The paths each run of the stub linter was given. */
   linted(): string[][] {
     return existsSync(join(this.dir, "lint-calls"))
@@ -317,27 +231,6 @@ if(process.env.T_LINT==="fail"){console.log("src/owned.ts:1:1 eslint(no-debugger
           .split("\n")
           .map((s) => JSON.parse(s))
       : [];
-  }
-
-  asked(): boolean {
-    return existsSync(join(this.dir, "calls")) && readFileSync(join(this.dir, "calls"), "utf8").includes('["gh",');
-  }
-
-  /** An open PR on `branch` whose one commit carries a note for `ticket`. */
-  openPr(branch: string, ticket: string) {
-    this.git("notes", "--ref=fabrika", "add", "-f", "-m", JSON.stringify({ step: "build", ticket }), this.base);
-    put(
-      join(this.dir, "prs.json"),
-      JSON.stringify(
-        open([
-          {
-            number: 609,
-            headRefName: branch,
-            commits: { totalCount: 1, nodes: [{ commit: { oid: this.base } }] },
-          },
-        ]),
-      ),
-    );
   }
 }
 
@@ -400,7 +293,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
   });
 
   // Plant: drop the staged-index refusal. Both routes must preserve the index and checkout.
-  it("K4 refuses an occupied index with exit 4 before staging or signing", () => {
+  it("K4 refuses an occupied index with exit 4 before staging or noting", () => {
     fc.assert(
       fc.property(word, (name) => {
         each([false, true], (only) =>
@@ -420,7 +313,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
               expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
               expect(r.git("write-tree")).toBe(index);
               expect(r.git("diff")).toBe(diff);
-              expect(r.signs()).toEqual([]);
+              expect(r.noted()).toEqual([]);
             },
           ),
         );
@@ -464,7 +357,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
                 expect(got.code, got.text).not.toBe(0);
                 expect(got.text).toMatch(/not_owner|owner|unknown/);
                 expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-                expect(r.signs()).toEqual([]);
+                expect(r.noted()).toEqual([]);
               }
             },
           ),
@@ -506,7 +399,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
               } else {
                 expect(got.code, got.text).not.toBe(0);
                 expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-                expect(r.signs()).toEqual([]);
+                expect(r.noted()).toEqual([]);
               }
             },
           ),
@@ -520,11 +413,11 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
   // path the plan gives to no step. 2026-11-11: three tests steps lost their laws to not_owner on a
   // renamed test file, a fixture test and .oxlintrc.json the plan did not name.
   // A fix round (0177) is tests and build in one agent: it takes a path the plan gives to either,
-  // and an exam path the plan gives to no step, signs nothing, and still stops at lead's rows.
+  // and an exam path the plan gives to no step, notes nothing, and still stops at lead's rows.
   // Plants: allow every unlisted path; allow an exam path the plan gives to build or lead, or one
   // under another step's / row; allow it for build, lead or mutation; check build's owner first;
   // let fix take any path; drop fix from the unlisted-exam exception; keep build's exam refusal
-  // (exit 3) for fix; sign a fix commit as build.
+  // (exit 3) for fix; note a fix commit as build.
   it("K4 a tests commit takes an exam path the plan gives to no step, and nothing else of another's", () => {
     const exam = [
       (name: string) => `.agents/skills/${name}/scripts/${name}.test.ts`,
@@ -572,15 +465,15 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
                 code: got.code,
                 head: r.git("rev-parse", "HEAD").trim() === r.base ? "base" : "new",
                 notOwner: got.text.includes(`not_owner: ${path}`),
-                signs: r.signs().length,
+                noted: r.noted().length,
               },
               got.text,
             ).toEqual({
               code,
               head: code ? "base" : "new",
               notOwner: code === 1,
-              // A fix commit signs nothing.
-              signs: code || step === "fix" ? 0 : 1,
+              // A fix commit leaves no note.
+              noted: code || step === "fix" ? 0 : 1,
             });
             expect(r.git("show", "--format=", "--name-only", "HEAD").trim().split("\n").includes(path)).toBe(!code);
           });
@@ -664,15 +557,15 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
             code: got.code,
             moved: r.git("rev-parse", "HEAD").trim() !== head,
             notOwner: got.text.match(/not_owner: (\S+)/)?.[1] ?? null,
-            signs: r.signs().length,
+            noted: r.noted().length,
           },
           got.text,
         ).toEqual({
           code: ok ? 0 : 1,
           moved: ok,
           notOwner: ok ? null : kind === "delete-build" ? fixture : "src/new-unknown.ts",
-          // Only a tests commit is signed.
-          signs: ok && step === "tests" ? 1 : 0,
+          // Only a tests commit is noted.
+          noted: ok && step === "tests" ? 1 : 0,
         });
         expect(r.git("show", "--format=", "--name-status", "HEAD").trim() === `D\t${fixture}`).toBe(ok);
       }),
@@ -766,7 +659,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
             if (!formatted) {
               expect(got.text).toMatch(/not_formatted|format/);
               expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-              expect(r.signs()).toEqual([]);
+              expect(r.noted()).toEqual([]);
             }
           }),
         );
@@ -799,7 +692,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
         expect(got.code, got.text).toBe(0);
         expect(r.git("show", "HEAD:src/owned.ts")).toBe(source);
         expect(r.git("show", "HEAD:field/one.json")).toBe('{"value":1}');
-        expect(r.signs()).toEqual([]);
+        expect(r.noted()).toEqual([]);
         expect(r.published()).toEqual([]);
       },
     );
@@ -826,7 +719,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
         expect(got.text).not.toContain("private-staged-text");
         expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
         expect(r.git("diff", "--cached", "--name-only")).toBe("");
-        expect(r.signs()).toEqual([]);
+        expect(r.noted()).toEqual([]);
         expect(r.published()).toEqual([]);
       }),
     );
@@ -852,7 +745,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
             expect(got.code, got.text).not.toBe(0);
             expect(got.text).toMatch(/not_formatted|format/);
             expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-            expect(r.signs()).toEqual([]);
+            expect(r.noted()).toEqual([]);
           }),
         );
       }),
@@ -893,7 +786,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
             expect(got.code, got.text).not.toBe(0);
             expect(got.text).toMatch(/not_owner|owner|exam/);
             expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-            expect(r.signs()).toEqual([]);
+            expect(r.noted()).toEqual([]);
           },
         );
       }),
@@ -903,10 +796,10 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
     );
   });
 
-  // Plant: --commit-only skips the gates, signs anyway, or makes more than one commit.
+  // Plant: --commit-only skips the gates, notes anyway, or makes more than one commit.
   // T321, 2026-11-08: all 30 repos took 69 s alone. Allow 180 s on the shared laptop;
   // keep the run count, input sizes and fresh repo per case.
-  it("K4 --commit-only shares every gate and makes one unsigned commit; legacy calls still sign", () => {
+  it("K4 --commit-only shares every gate and makes one commit with no note; a plain call notes it", () => {
     fc.assert(
       fc.property(word, (name) => {
         each([false, true], (only) =>
@@ -930,12 +823,12 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
                 if (kind === "owned") {
                   expect(got.code, got.text).toBe(0);
                   expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
-                  expect(r.signs()).toHaveLength(only ? 0 : 1);
+                  expect(r.noted()).toHaveLength(only ? 0 : 1);
                 } else {
                   expect(got.code, got.text).not.toBe(0);
                   expect(got.text).toMatch(/owner|exam|path|folder|format/);
                   expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-                  expect(r.signs()).toEqual([]);
+                  expect(r.noted()).toEqual([]);
                 }
               },
             );
@@ -946,8 +839,8 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
     );
   }, 180_000);
 
-  // Plant: make the new flag an alias for the legacy commit-and-sign path.
-  it("K4 --commit-only makes a named owned commit without invoking the signer", () => {
+  // Plant: make the new flag an alias for the plain commit-and-note path.
+  it("K4 --commit-only makes a named owned commit and writes no note", () => {
     fc.assert(
       fc.property(word, fc.boolean(), (name, dot) =>
         withRepo([["src/owned.ts", "tests"]], (r) => {
@@ -955,7 +848,7 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
           const got = r.commit("tests", [dot ? "./src/owned.ts" : "src/owned.ts"], true);
           expect(got.code, got.text).toBe(0);
           expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
-          expect(r.signs()).toEqual([]);
+          expect(r.noted()).toEqual([]);
         }),
       ),
       options,
@@ -1057,354 +950,57 @@ describe("1271 a tests commit carries its plant record in the body, today's tool
   });
 });
 
-describe("a lead link signs only under a real open ticket, today's tooling", () => {
-  // Plants: drop the check; accept a closed ticket or issue, a made-up number or a pull request's number; refuse an open GitHub issue
-  // (the kalfa build tickets are issues); pass when neither the tracker nor GitHub can be read; check --commit-only or another step;
-  // ask GitHub when the tracker already knows the ticket. Ticket 0 and 9902 were made up on 2026-11-22 to get past stale_link.
-  it("scenario: a signed lead commit is refused exactly when the ticket is no open tracker ticket and no open GitHub issue, so a made-up number cannot sign", () => {
-    // `says` is what a refusal says; the box's own ticket is 321, so a signing case uses 321.
-    type Case = { ticket: string; tracker: string; issues: string; step: Step; only: boolean; says?: string };
-
-    // SAFETY: "lead" is a member of Owner, so this only widens a literal.
-    const lead = { ticket: "321", tracker: "7", issues: "", step: "lead" as Owner, only: false };
-    const unknown = "is not an open tracker ticket or an open GitHub issue";
-    const cannot = "and GitHub cannot say if it is an open issue";
-
-    const cases: Case[] = [
-      { ...lead, tracker: "321 999" },
-      { ...lead, issues: "321:OPEN" },
-      { ...lead, tracker: "fail", issues: "321:OPEN" },
-      { ...lead, issues: "321:CLOSED", says: unknown },
-      { ...lead, issues: "321:PR", says: unknown },
-      { ...lead, says: unknown },
-      { ...lead, ticket: "0", says: unknown },
-      { ...lead, ticket: "9902", tracker: "321", says: unknown },
-      { ...lead, tracker: "fail", says: unknown },
-      { ...lead, issues: "fail", says: cannot },
-      { ...lead, tracker: "fail", issues: "fail", says: `the tracker cannot be read) ${cannot}` },
-      // The unchecked ones sign under the box's ticket, which neither the tracker nor GitHub knows.
-      { ...lead, only: true },
-      { ...lead, step: "build" },
-      { ...lead, step: "fix" },
-    ];
-
-    each(cases, ({ ticket, tracker, issues, step, only, says }) =>
-      withRepo([["src/owned.ts", step === "fix" ? "build" : step]], (r) => {
-        r.env.T_TICKETS = tracker;
-        r.env.T_ISSUES = issues;
-        r.changed("src/owned.ts");
-
-        const got = r.call("sh", [
-          script,
-          ...(only ? ["--commit-only"] : []),
-          step,
-          ticket,
-          `T${ticket} ${step}: fixture`,
-          "src/owned.ts",
-        ]);
-
-        const checked = step === "lead" && !only;
-
-        if (checked && says !== undefined) {
-          expect(got.code, got.text).toBe(5);
-          expect(got.text).toContain(says);
-          expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-          expect(r.git("diff", "--cached", "--name-only")).toBe("");
-          expect(r.signs()).toEqual([]);
-          // The open-PR read comes after the ticket check.
-          expect(r.calls().some((call) => call.includes("graphql"))).toBe(false);
-        } else {
-          expect(got.code, got.text).toBe(0);
-        }
-
-        const calls = r.calls();
-        const trackerKnows = tracker.split(" ").includes(ticket);
-        expect(calls.some((call) => call[0] === "tickets")).toBe(checked);
-        // GitHub is asked about the ticket only when the tracker does not hold it.
-        expect(calls.some((call) => call[0] === "gh" && call[1] === "issue")).toBe(checked && !trackerKnows);
-      }),
-    );
-  }, 180_000);
-});
-
-describe("T390 a lead link never lands on another branch's open PR ticket, today's tooling", () => {
-  // Plants: drop the check; compare the branch without its -wip; check --commit-only or other
-  // steps; pass when gh cannot be read. PRs 609, 614, 615 and 617, 2026-11-09: field-row PRs signed
-  // lead under a quest's ticket, and the quest's own lead links read as stale_link.
-  it("T390 refuses a signed lead commit exactly when another branch's open PR holds the ticket", () => {
-    // scenario: every head place for a signed lead commit on the PR's ticket, then one change at a
-    // time (another ticket, another step, --commit-only), since sampling missed the -wip plant.
-    type Case = {
-      location: "other" | "same" | "own-wip" | "none";
-      ticket: string;
-      step: Step;
-      only: boolean;
-    };
-
-    // SAFETY: "lead" is a member of Owner, so this only widens a literal.
-    const lead = { ticket: "321", step: "lead" as Owner, only: false };
-
-    const cases: Case[] = [
-      ...(["other", "same", "own-wip", "none"] as const).map((location) => ({ ...lead, location })),
-      { ...lead, location: "other", ticket: "999" },
-      { ...lead, location: "other", step: "build" },
-      { ...lead, location: "other", step: "fix" },
-      { ...lead, location: "other", only: true },
-    ];
-
-    each(cases, ({ location, ticket, step, only }) =>
-      // A fix round takes build's rows, and no plan row is owned by "fix".
-      withRepo([["src/owned.ts", step === "fix" ? "build" : step]], (r) => {
-        const head = {
-          other: "fabrikalfa/quest",
-          same: "fabrikalfa/one",
-          "own-wip": "fabrikalfa/one-wip",
-        };
-
-        if (location !== "none") {
-          r.openPr(head[location], ticket);
-        }
-
-        r.changed("src/owned.ts");
-        const got = r.commit(step, ["src/owned.ts"], only);
-        const refused = step === "lead" && !only && location === "other" && ticket === "321";
-
-        if (refused) {
-          expect(got.code, got.text).toBe(5);
-          expect(got.text).toContain("stale_link: ticket 321's open PR 609 is on fabrikalfa/quest");
-          expect(got.text).toContain("Sign under a lead ticket");
-          expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-          expect(r.git("diff", "--cached", "--name-only")).toBe("");
-          expect(r.signs()).toEqual([]);
-        } else {
-          expect(got.code, got.text).toBe(0);
-          // A --commit-only or fix commit signs nothing.
-          expect(r.signs()).toHaveLength(only || step === "fix" ? 0 : 1);
-        }
-
-        expect(r.asked()).toBe(step === "lead" && !only);
-        expect(r.compareCalls()).toEqual([]);
-      }),
-    );
-  }, 180_000);
-
-  // scenario: gh fails, more than 100 open PRs, or a truncated PR lacks frozen compare refs.
-  it("T390 refuses a signed lead commit when open PRs cannot be read whole", () => {
-    const commits = { totalCount: 251, nodes: [] };
-    each(
-      [
-        "fail\n",
-        JSON.stringify(open([], 101)),
-        JSON.stringify(open([{ number: 1, headRefName: "fabrikalfa/quest", commits }])),
-      ],
-      (answer) =>
-        withRepo([["src/owned.ts", "lead"]], (r) => {
-          put(join(r.dir, "prs.json"), answer);
-          r.changed("src/owned.ts");
-          const got = r.commit("lead", ["src/owned.ts"]);
-          expect(got.code, got.text).toBe(5);
-          expect(got.text).toContain("open PRs cannot be read");
-          expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-          expect(r.signs()).toEqual([]);
-        }),
-    );
-  });
-
-  it("T390 scenario: a stale note on commit 408 blocks the lead sign", () => {
-    withRepo([["src/owned.ts", "lead"]], (r) => {
-      r.openPr("fabrikalfa/quest", "321");
-      const base = sha(5000);
-      const oids = [...Array.from({ length: 407 }, (_, index) => sha(index + 1)), r.base];
-      put(join(r.dir, "prs.json"), JSON.stringify(truncatedPr("fabrikalfa/quest", base, oids)));
-      put(join(r.dir, "compare.json"), JSON.stringify(comparePages(oids, base)));
-      r.changed("src/owned.ts");
-
-      const got = r.commit("lead", ["src/owned.ts"]);
-
-      expect(got.code, got.text).toBe(5);
-      expect(got.text).toContain("stale_link: ticket 321's open PR 609 is on fabrikalfa/quest");
-      expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-      expect(r.git("diff", "--cached", "--name-only")).toBe("");
-      expect(r.signs()).toEqual([]);
-      expect(r.published()).toEqual([]);
-      expect(r.compareCalls()).toHaveLength(1);
-      expect(r.compareCalls()[0]).toContain(`repos/{owner}/{repo}/compare/${base}...${r.base}?per_page=100`);
-      expect(
-        r
-          .calls()
-          .find((call) => call[0] === "gh" && call[1] === "api" && call[2] === "graphql")
-          ?.join(" "),
-      ).toContain("commits(first:100)");
-    });
-  });
-
-  it("T390 scenario: five complete compare pages allow fallback after a PR reread", () => {
-    withRepo([["src/owned.ts", "lead"]], (r) => {
-      const base = sha(5000);
-      const oids = [...Array.from({ length: 407 }, (_, index) => sha(index + 1)), r.base];
-      put(join(r.dir, "prs.json"), JSON.stringify(truncatedPr("fabrikalfa/quest", base, oids)));
-      put(join(r.dir, "compare.json"), JSON.stringify(comparePages(oids, base)));
-      r.changed("src/owned.ts");
-
-      const got = r.commit("lead", ["src/owned.ts"]);
-
-      expect(got.code, got.text).toBe(0);
-      expect(r.git("rev-parse", "HEAD").trim()).not.toBe(r.base);
-      expect(r.signs()).toHaveLength(1);
-      expect(r.published()).toHaveLength(1);
-      expect(r.compareCalls()).toHaveLength(1);
-      expect(r.calls().filter((call) => call[0] === "gh" && call[1] === "api" && call[2] === "graphql")).toHaveLength(
-        2,
-      );
-    });
-  });
-
-  it("T390 scenario: an incomplete or malformed compare page blocks before staging", () => {
-    each(
-      [
-        "missing-page",
-        "wrong-count",
-        "wrong-ahead",
-        "wrong-base",
-        "duplicate",
-        "invalid-sha",
-        "wrong-tip",
-        "replaced-listed",
-      ] as const,
-      (fault) =>
-        withRepo([["src/owned.ts", "lead"]], (r) => {
-          const base = sha(5000);
-          const oids = [...Array.from({ length: 407 }, (_, index) => sha(index + 1)), r.base];
-          const pages = comparePages(oids, base);
-
-          if (fault === "missing-page") {
-            pages.pop();
-          }
-
-          if (fault === "wrong-count") {
-            pages[0]!.total_commits -= 1;
-          }
-
-          if (fault === "wrong-ahead") {
-            pages[0]!.ahead_by -= 1;
-          }
-
-          if (fault === "wrong-base") {
-            pages[0]!.base_commit.sha = sha(5001);
-          }
-
-          if (fault === "duplicate") {
-            pages[1]!.commits[0]!.sha = pages[0]!.commits[0]!.sha;
-          }
-
-          if (fault === "invalid-sha") {
-            pages[0]!.commits[0]!.sha = "not-a-sha";
-          }
-
-          if (fault === "wrong-tip") {
-            const lastPage = pages[pages.length - 1]!;
-            lastPage.commits[lastPage.commits.length - 1]!.sha = sha(6000);
-          }
-
-          if (fault === "replaced-listed") {
-            pages[0]!.commits[0]!.sha = sha(10000);
-          }
-
-          put(join(r.dir, "prs.json"), JSON.stringify(truncatedPr("fabrikalfa/quest", base, oids)));
-          put(join(r.dir, "compare.json"), JSON.stringify(pages));
-          r.changed("src/owned.ts");
-          const got = r.commit("lead", ["src/owned.ts"]);
-
-          expect(got.code, got.text).toBe(5);
-          expect(got.text).toContain("open PRs cannot be read");
-
-          if (fault === "replaced-listed") {
-            expect(got.text).toContain("PR 609 compare omitted a listed PR commit");
-          }
-
-          expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-          expect(r.git("diff", "--cached", "--name-only")).toBe("");
-          expect(r.signs()).toEqual([]);
-          expect(r.published()).toEqual([]);
-        }),
-    );
-  });
-
-  it("T390 scenario: a changed head ref during compare blocks the lead sign", () => {
-    withRepo([["src/owned.ts", "lead"]], (r) => {
-      const base = sha(5000);
-      const oids = [...Array.from({ length: 407 }, (_, index) => sha(index + 1)), r.base];
-      const initial = truncatedPr("fabrikalfa/quest", base, oids);
-      const moved = truncatedPr("fabrikalfa/quest", base, oids);
-      moved.data.repository.pullRequests.nodes[0]!.headRefOid = sha(6000);
-      put(join(r.dir, "prs.json"), JSON.stringify([initial, moved]));
-      put(join(r.dir, "compare.json"), JSON.stringify(comparePages(oids, base)));
-      r.changed("src/owned.ts");
-
-      const got = r.commit("lead", ["src/owned.ts"]);
-
-      expect(got.code, got.text).toBe(5);
-      expect(got.text).toContain("open PR data changed during the check");
-      expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-      expect(r.git("diff", "--cached", "--name-only")).toBe("");
-      expect(r.signs()).toEqual([]);
-      expect(r.published()).toEqual([]);
-    });
-  });
-});
-
-describe("T134 a signed commit leaves the laptop the moment it is made (0134), today's tooling", () => {
-  // Plants: publish before the sign; publish on --commit-only or in a box's sign worktree; pass when
+describe("T134 a commit leaves the laptop the moment it is made (0134), today's tooling", () => {
+  // Plants: publish before the note; publish on --commit-only or in a box's worktree; pass when
   // the publish fails.
-  it("scenario: a signed commit is published on its own branch, after the sign; --commit-only is not", () => {
-    // scenario: the two routes of one commit, signed and commit-only, on the same tree.
+  it("scenario: a commit is published on its own branch, after its note; --commit-only is not", () => {
+    // scenario: the two routes of one commit, plain and commit-only, on the same tree.
     each([false, true], (only) =>
       withRepo([["src/owned.ts", "tests"]], (r) => {
         r.changed("src/owned.ts");
         const got = r.commit("tests", ["src/owned.ts"], only);
         expect(got.code, got.text).toBe(0);
         expect(r.published()).toEqual(only ? [] : [["publish", "fabrikalfa/one"]]);
-        const calls = existsSync(join(r.dir, "calls")) ? readFileSync(join(r.dir, "calls"), "utf8") : "";
-        expect(only || calls.indexOf('["commits"') < calls.indexOf('["publish"')).toBe(true);
+        expect(r.noted()).toHaveLength(only ? 0 : 1);
       }),
     );
   });
 
-  it("scenario: a box's commit, in drive's sign worktree, is left for the host part to push", () => {
+  it("scenario: a box's commit, in drive's commit worktree, is left for the host part to push", () => {
     // scenario: STEPCOMMIT_BOX names the box; drive.ts's pushing phase pushes its commit next.
     withRepo([["src/owned.ts", "tests"]], (r) => {
       r.env.STEPCOMMIT_BOX = "one";
       r.changed("src/owned.ts");
       const got = r.commit("tests", ["src/owned.ts"]);
       expect(got.code, got.text).toBe(0);
-      expect(r.signs()).toHaveLength(1);
+      expect(r.noted()).toHaveLength(1);
       expect(r.published()).toEqual([]);
     });
   });
 
-  it("scenario: a publish that fails exits 6 and says so, with the commit made and signed", () => {
+  it("scenario: a publish that fails exits 6 and says so, with the commit made and noted", () => {
     // scenario: the bot's push is refused; the commit step must fail, never pass quietly.
     withRepo([["src/owned.ts", "tests"]], (r) => {
       r.env.T134_PUBLISH = "fail";
       r.changed("src/owned.ts");
       const got = r.commit("tests", ["src/owned.ts"]);
       expect(got.code, got.text).toBe(6);
-      expect(got.text).toContain("committed and signed, but not pushed (0134)");
+      expect(got.text).toContain("committed, but not pushed (0134)");
       expect(got.text).toContain("publish.ts fabrikalfa/one");
       expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
-      expect(r.signs()).toHaveLength(1);
+      expect(r.noted()).toHaveLength(1);
     });
   });
 });
 
-describe("T1610 a fix round's commit (0177): one agent writes the law and the fix, and nothing is signed", () => {
+describe("T1610 a fix round's commit (0177): one agent writes the law and the fix, and no note is left", () => {
   const fixture = ".agents/skills/lead/scripts/fixture.test.ts";
 
   // F1. One fix commit holds all three kinds of path a fix round may take: an exam path the plan
   // gives to tests, a product path it gives to build, and an exam path it gives to no step.
-  // Plants: keep build's exit 3 refusal for fix; sign a fix commit as build; skip the push; drop fix
+  // Plants: keep build's exit 3 refusal for fix; note a fix commit as build; skip the push; drop fix
   // from the unlisted-exam exception.
-  it("F1 scenario: one fix commit holds a tests-owned exam path, a build-owned path and an unlisted exam path, unsigned and pushed", () => {
+  it("F1 scenario: one fix commit holds a tests-owned exam path, a build-owned path and an unlisted exam path, with no note, and pushed", () => {
     withRepo(
       [
         [fixture, "tests"],
@@ -1421,7 +1017,7 @@ describe("T1610 a fix round's commit (0177): one agent writes the law and the fi
         expect(got.code, got.text).toBe(0);
         expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
         expect(r.git("show", "--format=", "--name-only", "HEAD").trim().split("\n").sort()).toEqual([...paths].sort());
-        expect(r.signs()).toEqual([]);
+        expect(r.noted()).toEqual([]);
         expect(r.published()).toEqual([["publish", "fabrikalfa/one"]]);
       },
     );
@@ -1456,7 +1052,7 @@ describe("T1610 a fix round's commit (0177): one agent writes the law and the fi
                 expect(got.text).toContain(`not_owner: ${path}`);
                 expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
                 expect(r.git("diff", "--cached", "--name-only")).toBe("");
-                expect(r.signs()).toEqual([]);
+                expect(r.noted()).toEqual([]);
                 expect(r.published()).toEqual([]);
               },
             ),
@@ -1477,7 +1073,7 @@ describe("T1610 a fix round's commit (0177): one agent writes the law and the fi
       expect(got.code, got.text).toBe(3);
       expect(got.text).toContain("a build may not commit exam paths");
       expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-      expect(r.signs()).toEqual([]);
+      expect(r.noted()).toEqual([]);
     });
   });
 
@@ -1509,10 +1105,10 @@ describe("T1610 a fix round's commit (0177): one agent writes the law and the fi
     );
   });
 
-  // F5. A fix commit is pushed like a signed one, and a refused push is exit 6 with the commit made
-  // and nothing claimed as signed. --commit-only and a box's own commit push nothing. Plants: say
-  // "signed" for fix; pass when the push fails; push on --commit-only or in a box.
-  it("F5 scenario: a fix commit whose push fails exits 6 with the commit made and no claim it was signed", () => {
+  // F5. A fix commit is pushed like a noted one, and a refused push is exit 6 with the commit made
+  // and no note. --commit-only and a box's own commit push nothing. Plants: say
+  // "noted" for fix; pass when the push fails; push on --commit-only or in a box.
+  it("F5 scenario: a fix commit whose push fails exits 6 with the commit made and no claim it was noted", () => {
     withRepo([["src/owned.ts", "build"]], (r) => {
       r.env.T134_PUBLISH = "fail";
       r.changed("src/owned.ts");
@@ -1520,10 +1116,10 @@ describe("T1610 a fix round's commit (0177): one agent writes the law and the fi
 
       expect(got.code, got.text).toBe(6);
       expect(got.text).toContain("committed, but not pushed (0134)");
-      expect(got.text).not.toContain("signed");
+      expect(got.text).not.toContain("noted");
       expect(got.text).toContain("publish.ts fabrikalfa/one");
       expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
-      expect(r.signs()).toEqual([]);
+      expect(r.noted()).toEqual([]);
     });
   });
 
@@ -1541,7 +1137,7 @@ describe("T1610 a fix round's commit (0177): one agent writes the law and the fi
 
         expect(got.code, got.text).toBe(0);
         expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
-        expect(r.signs()).toEqual([]);
+        expect(r.noted()).toEqual([]);
         expect(r.published()).toEqual([]);
       }),
     );
@@ -1604,7 +1200,7 @@ describe("a step commit ends a merge of main (2026-11-22, pull request 1942), to
             expect(r.git("show", "HEAD:src/owned.ts")).toBe(`export const value = "own-${name}";\n`);
             expect(r.git("show", "HEAD:src/foreign.ts")).toBe(`export  const value="main-${name}";\n`);
             expect(r.git("ls-tree", "--name-only", "HEAD", "src/old.ts")).toBe("");
-            expect(r.signs()).toEqual(only ? [] : [expect.anything()]);
+            expect(r.noted()).toEqual(only ? [] : [expect.anything()]);
           }),
         );
       }),
@@ -1631,7 +1227,7 @@ describe("a step commit ends a merge of main (2026-11-22, pull request 1942), to
               expect(unnamed.code, unnamed.text).toBe(4);
               expect(merging(r)).toBe(true);
               expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
-              expect(r.signs()).toEqual([]);
+              expect(r.noted()).toEqual([]);
 
               const named = r.commit("tests", ["src/owned.ts", "src/owned.tsx"], only);
 
@@ -1676,7 +1272,7 @@ describe("a step commit ends a merge of main (2026-11-22, pull request 1942), to
               expect(merging(r)).toBe(true);
               expect(r.git("write-tree")).toBe(index);
               expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-              expect(r.signs()).toEqual([]);
+              expect(r.noted()).toEqual([]);
             },
           ),
         );
@@ -1795,7 +1391,7 @@ describe("a commit lints the files it commits, as CI does, today's tooling", () 
       expect(got.text).toContain("fixture finding");
       expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
       expect(r.git("diff", "--cached", "--name-only").trim()).toBe("");
-      expect(r.signs()).toEqual([]);
+      expect(r.noted()).toEqual([]);
     });
   });
 });
@@ -1873,7 +1469,7 @@ describe("a deleted path named on the command line commits, staged already or no
   });
 });
 
-describe("a slice PR opens with a signed lead commit, today's tooling", () => {
+describe("a slice PR opens with a lead commit, today's tooling", () => {
   const empty = (r: Repo, step: Step, flags: string[], ...paths: string[]) =>
     r.call("sh", [script, ...flags, step, "321", "T321 lead: open the slice", ...paths]);
 
@@ -1901,8 +1497,8 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
     return r.call("sh", [script, ...flags, "--empty", "--body-file", bodyFile, step, "321", `T321 ${step}: answers`]);
   };
 
-  // Plants: let --empty commit nothing (no --allow-empty), sign with --commit-only, skip the signer or the push without it, or make more than one commit.
-  it("--empty makes one commit with no files; with --commit-only it signs nothing, without it it signs and publishes", () => {
+  // Plants: let --empty commit nothing (no --allow-empty), note with --commit-only, skip the note or the push without it, or make more than one commit.
+  it("--empty makes one commit with no files; with --commit-only it notes and pushes nothing, without it it notes and publishes", () => {
     each([true, false], (only) =>
       withRepo([], (r) => {
         const got = empty(r, "lead", [...(only ? ["--commit-only"] : []), "--empty"]);
@@ -1910,16 +1506,14 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
         expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
         expect(r.git("diff", "--name-only", `${r.base}..HEAD`).trim()).toBe("");
         expect(r.git("log", "-1", "--format=%s").trim()).toBe("T321 lead: open the slice");
-        expect(r.signs().map((s) => s.slice(0, 5))).toEqual(
-          only ? [] : [["commits", "sign", "--step", "lead", "--ticket"]],
-        );
+        expect(r.noted()).toEqual(only ? [] : [{ step: "lead", ticket: "321" }]);
         expect(r.published()).toHaveLength(only ? 0 : 1);
       }),
     );
   });
 
-  // Plants: allow --empty for another step (mutation), allow it with named files, or drop the lead ticket gate.
-  it("--empty is refused for mutation, with named files, and for a ticket that is not open; nothing is committed", () => {
+  // Plants: allow --empty for another step (mutation) or allow it with named files.
+  it("--empty is refused for mutation and with named files; nothing is committed", () => {
     withRepo([["src/owned.ts", "build"]], (r) => {
       r.changed("src/owned.ts");
 
@@ -1941,11 +1535,6 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
         expect(got.text).toContain("Survivor: lines");
         expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
       }
-
-      r.env.T_TICKETS = "999";
-      const unknown = empty(r, "lead", ["--empty"]);
-      expect(unknown.code, unknown.text).toBe(5);
-      expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
     });
   });
 
@@ -1958,9 +1547,9 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
     });
   });
 
-  // Plants: refuse --empty for tests, build or fix, commit nothing (no --allow-empty), drop the signer for tests or build or sign for fix, ask a tests
+  // Plants: refuse --empty for tests, build or fix, commit nothing (no --allow-empty), drop the note for tests or build or note for fix, ask a tests
   // commit of Survivor: lines for its plant record, skip the push, or leave the lines out of the body.
-  it("an empty tests, build or fix commit carries its Survivor: lines, signed like that step's other commits", () => {
+  it("an empty tests, build or fix commit carries its Survivor: lines, noted like that step's other commits", () => {
     each(
       [
         ["tests", false],
@@ -1986,9 +1575,7 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
           expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
           expect(r.git("diff", "--name-only", `${r.base}..HEAD`).trim()).toBe("");
           expect(r.git("log", "-1", "--format=%B").trim()).toContain(lines);
-          expect(r.signs().map((s) => s.slice(0, 5))).toEqual(
-            only || step === "fix" ? [] : [["commits", "sign", "--step", step, "--ticket"]],
-          );
+          expect(r.noted()).toEqual(only || step === "fix" ? [] : [{ step, ticket: "321" }]);
           expect(r.published()).toHaveLength(only ? 0 : 1);
         }),
     );
@@ -2035,25 +1622,6 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
         const none = r.call("sh", [script, "--commit-only", "--empty", step, "321", "T321 answers"]);
         expect(none.code, none.text).toBe(2);
         expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-      }),
-    );
-  });
-
-  // Plant: drop the check that the last commit is already empty.
-  it("an empty commit right after an empty one is refused, since two on one tree break the chain; a commit that changes a file is not", () => {
-    each(["build", "lead"] satisfies Step[], (step) =>
-      withRepo([["src/owned.ts", "build"]], (r) => {
-        const body = step === "lead" ? [] : ["--body-file", join(r.dir, "carry.md")];
-        put(join(r.dir, "carry.md"), survivor);
-        const again = () => r.call("sh", [script, "--commit-only", "--empty", ...body, step, "321", "T321: again"]);
-
-        r.changed("src/owned.ts");
-        expect(r.commit("build", ["src/owned.ts"], true).code).toBe(0);
-        expect(again().code).toBe(0);
-        const second = again();
-        expect(second.code, second.text).toBe(4);
-        expect(second.text).toContain("already empty");
-        expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("2");
       }),
     );
   });

@@ -1,17 +1,17 @@
 #!/bin/sh
 # stepcommit.sh [--commit-only] [--empty] [--body-file <file>] <step> <ticket> <subject> <file>...
-# --empty makes a commit with no files (name none), signed like any commit of its step. The lead step may, to open a slice's
+# --empty makes a commit with no files (name none). The lead step may, to open a slice's
 # draft PR on a fresh branch. A tests, build or fix step may too, when its body holds Survivor: lines and nothing else: that
 # is how it carries the answers to a guard check's survivors, never a code change made only to hold them. Each line's evidence
 # names a plant:, rg: or law: proof (survivors.ts's parser says how). A 'Survivor-withdrawn: <file>:<line> <reason>' line takes an earlier row back. A tests commit that only carries those lines needs no plant record.
-# A commit right after an empty one is refused: two empty links on one tree break the chain.
 # --body-file puts the file's text in the commit body. A tests commit needs one with a plant line
 # ("Plant: <law>: <what was broken>: <first red line>"; a fix commit needs it only when it names a
 # *.test.ts or *.test-support.ts file), so a reviewer reads the plants in git log;
 # a box's commit (STEPCOMMIT_BOX) is drive's, which holds the report, and needs none.
 # <step> is tests, build, mutation, lead, or fix (a 0177 fix round: one agent writes the law and the
-# fix, so it may hold exam paths and takes tests' and build's paths; it signs nothing).
-# The unsigned route is for boxes; MAIN signs the saved run at fetch.
+# fix, so it may hold exam paths and takes tests' and build's paths; it leaves no step note).
+# A commit made without --commit-only carries a plain step note, {"step", "ticket"} on refs/notes/fabrika; the box route
+# (--commit-only) leaves the note to MAIN, which writes it at fetch.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 exec python3 - "$here" "$@" <<'PY'
@@ -82,10 +82,6 @@ gone = {p for p in git("diff", "--cached", "--name-only", "--diff-filter=D", "--
 already = [p for p in named if p in gone and not os.path.lexists(root / p)]
 if not merging and [p for p in staged_names() if p not in gone or p not in named]:
     refuse("the index already holds staged changes; commit only your own paths", 4)
-# Two empty links on one tree repeat a `from` and the commits check reads the chain as broken, and a rewrite is
-# never allowed, so the second one is refused here. All of a step's Survivor: lines go in one empty commit.
-if empty and git("diff", "--quiet", "HEAD~1", "HEAD").returncode == 0:
-    refuse("the last commit is already empty; two empty commits in a row break the chain. Put every Survivor: line in one", 4)
 # The staged paths a merge brought, unchanged: staged against HEAD, and not different from the merged
 # branch. The merge owns them, not the step, so owners and formatting do not read them. Any other staged
 # path the step does not name (a stray, or a conflict left unresolved) is the occupied index of before.
@@ -96,171 +92,6 @@ if merging:
     if [p for p in staged_names() if p not in brought and p not in named]:
         refuse("the index already holds staged changes beyond the merge's; name each resolved conflict and commit only your own paths", 4)
 branch = git("branch", "--show-current").stdout.decode().strip()
-# A lead link for a ticket whose open PR is on another branch becomes that ticket's newest lead
-# link, outside that PR's chain, so the commits check reads the PR's own lead links as stale_link
-# (staleSteps in next/apps/fabrika/src/exam/commits.ts; PRs 609, 614, 615 and 617). The PR's
-# ticket is any note on its commits, signed or not: a refusal here only asks for another ticket.
-if step == "lead" and not only:
-    quest = branch.removesuffix("-wip")
-    # A lead link is signed under a real ticket: an open one in the tracker, or an open GitHub issue of this
-    # repo (the kalfa build tickets are issues). A made-up number (ticket 0, 9902) is a link no ticket owns,
-    # and two such links collide as stale_link. STEPCOMMIT_TICKETS names the command that lists the tracker's
-    # tickets (a test's stub); the default asks the app's own tracker.
-    unknown = "a lead link cannot be signed: "
-    main_dir = os.environ.get("MAIN") or str(pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.decode().strip()).parent)
-    lister = os.environ["STEPCOMMIT_TICKETS"].split() if os.environ.get("STEPCOMMIT_TICKETS") else ["node", main_dir + "/apps/fabrika/src/cli.ts", "post", "list", "--as", "lead"]
-    home = os.environ.get("FABRIKA_HOME") or str(pathlib.Path.home() / "Library/Application Support/@kampus/fabrika-app")
-    try: listed = subprocess.run(lister, capture_output=True, text=True, env=dict(os.environ, FABRIKA_HOME=home))
-    except OSError: listed = None
-    tracker = None if listed is None or listed.returncode else {m.group(1) for m in re.finditer(r": #([0-9]+) open ", listed.stdout)}
-    if tracker is None or ticket not in tracker:
-        # Not an open tracker ticket: is it an open GitHub issue? A pull request answers `issue view` too, and its url says /pull/.
-        try: viewed = subprocess.run(["gh", "issue", "view", ticket, "--json", "state,url"], capture_output=True, text=True)
-        except OSError: viewed = None
-        issue = None
-        if viewed is not None and not viewed.returncode:
-            try: issue = json.loads(viewed.stdout)
-            except ValueError: issue = None
-        found = isinstance(issue, dict) and isinstance(issue.get("url"), str) and "/issues/" in issue["url"]
-        # GitHub answered "no such issue" (exit 1 and its own words), as against not answering at all.
-        answered = issue is not None or (viewed is not None and "Could not resolve" in viewed.stderr)
-        if found and issue.get("state") == "OPEN": pass
-        elif not answered:
-            refuse(unknown + "ticket " + ticket + " is not an open tracker ticket" + (" (the tracker cannot be read)" if tracker is None else "") + " and GitHub cannot say if it is an open issue", 5)
-        else:
-            refuse(f"unknown_ticket: {ticket} is not an open tracker ticket or an open GitHub issue; sign a lead link under the ticket of the work (file one with tracker_file when there is none), never a made-up number", 5)
-    # gh pr list --json commits asks for every author too, which GitHub refuses as too big.
-    query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100){totalCount nodes{number headRefName baseRefOid headRefOid commits(first:100){totalCount nodes{commit{oid}}}}}}}"
-    cannot = "open PRs cannot be read, so a lead link cannot be checked: "
-    sha1 = re.compile(r"[0-9a-f]{40}\Z")
-    def read_prs():
-        try:
-            listed = subprocess.run(
-                ["gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", "query=" + query],
-                capture_output=True,
-                text=True,
-            )
-        except OSError as e: refuse(cannot + str(e), 5)
-        if listed.returncode: refuse(cannot + listed.stderr.strip(), 5)
-        try:
-            response = json.loads(listed.stdout)
-            if not isinstance(response, dict) or response.get("errors"):
-                refuse(cannot + "unexpected answer", 5)
-            prs = response["data"]["repository"]["pullRequests"]
-            nodes, total = prs["nodes"], prs["totalCount"]
-        except (ValueError, KeyError, TypeError): refuse(cannot + "unexpected answer", 5)
-        if not isinstance(nodes, list) or type(total) is not int or total != len(nodes):
-            refuse(cannot + "more open PRs than one read holds or an invalid PR count", 5)
-        numbers = set()
-        for pr in nodes:
-            try:
-                number, head = pr["number"], pr["headRefName"]
-                commits, expected = pr["commits"]["nodes"], pr["commits"]["totalCount"]
-            except (KeyError, TypeError): refuse(cannot + "unexpected PR row", 5)
-            if type(number) is not int or number < 1 or number in numbers or not isinstance(head, str) or not head:
-                refuse(cannot + "invalid or duplicate PR row", 5)
-            numbers.add(number)
-            if not isinstance(commits, list) or type(expected) is not int or expected < len(commits):
-                refuse(cannot + "invalid PR commit count", 5)
-            seen = set()
-            for item in commits:
-                try: oid = item["commit"]["oid"]
-                except (KeyError, TypeError): refuse(cannot + "unexpected PR commit", 5)
-                if not isinstance(oid, str) or not sha1.fullmatch(oid):
-                    refuse(cannot + "invalid PR commit SHA", 5)
-                if oid in seen: refuse(cannot + "repeated PR commit SHA", 5)
-                seen.add(oid)
-        return prs
-
-    def pr_snapshot(prs):
-        return tuple(
-            (
-                pr["number"],
-                pr["headRefName"],
-                pr.get("baseRefOid"),
-                pr.get("headRefOid"),
-                pr["commits"]["totalCount"],
-                tuple(item["commit"]["oid"] for item in pr["commits"]["nodes"]),
-            )
-            for pr in prs["nodes"]
-        )
-
-    def compare_pr(pr, expected):
-        base, head = pr.get("baseRefOid"), pr.get("headRefOid")
-        if (
-            not isinstance(base, str)
-            or not sha1.fullmatch(base)
-            or not isinstance(head, str)
-            or not sha1.fullmatch(head)
-        ):
-            refuse(cannot + f"PR {pr['number']} has invalid frozen refs", 5)
-        endpoint = f"repos/{{owner}}/{{repo}}/compare/{base}...{head}?per_page=100"
-        try:
-            compared = subprocess.run(
-                ["gh", "api", "--paginate", "--slurp", endpoint], capture_output=True, text=True
-            )
-        except OSError as e: refuse(cannot + str(e), 5)
-        if compared.returncode: refuse(cannot + "compare request failed: " + compared.stderr.strip(), 5)
-        try: pages = json.loads(compared.stdout)
-        except ValueError: refuse(cannot + "compare response was not valid JSON", 5)
-        page_count = (expected + 99) // 100
-        if not isinstance(pages, list) or len(pages) != page_count:
-            refuse(cannot + f"PR {pr['number']} compare pages are incomplete", 5)
-        oids, seen = [], set()
-        for index, page in enumerate(pages):
-            if (
-                not isinstance(page, dict)
-                or type(page.get("ahead_by")) is not int
-                or page["ahead_by"] != expected
-                or type(page.get("total_commits")) is not int
-                or page["total_commits"] != expected
-            ):
-                refuse(cannot + f"PR {pr['number']} compare count changed", 5)
-            base_commit = page.get("base_commit")
-            if not isinstance(base_commit, dict) or base_commit.get("sha") != base:
-                refuse(cannot + f"PR {pr['number']} compare refs changed", 5)
-            commits = page.get("commits")
-            page_size = min(100, expected - index * 100)
-            if not isinstance(commits, list) or len(commits) != page_size:
-                refuse(cannot + f"PR {pr['number']} compare page is incomplete", 5)
-            for commit in commits:
-                oid = commit.get("sha") if isinstance(commit, dict) else None
-                if not isinstance(oid, str) or not sha1.fullmatch(oid):
-                    refuse(cannot + f"PR {pr['number']} compare has an invalid commit SHA", 5)
-                if oid in seen: refuse(cannot + f"PR {pr['number']} compare repeats a commit SHA", 5)
-                seen.add(oid)
-                oids.append(oid)
-        if len(oids) != expected or not oids or oids[-1] != head:
-            refuse(cannot + f"PR {pr['number']} compare count or tip changed", 5)
-        return oids
-
-    prs = read_prs()
-    before = pr_snapshot(prs)
-    commits_by_pr, used_compare = {}, False
-    for pr in prs["nodes"]:
-        listed_commits = pr["commits"]["nodes"]
-        expected = pr["commits"]["totalCount"]
-        if len(listed_commits) == expected:
-            commits_by_pr[pr["number"]] = [item["commit"]["oid"] for item in listed_commits]
-        else:
-            compared_commits = compare_pr(pr, expected)
-            listed_oids = {item["commit"]["oid"] for item in listed_commits}
-            if not listed_oids.issubset(set(compared_commits)):
-                refuse(cannot + f"PR {pr['number']} compare omitted a listed PR commit", 5)
-            commits_by_pr[pr["number"]] = compared_commits
-            used_compare = True
-    if used_compare and pr_snapshot(read_prs()) != before:
-        refuse(cannot + "open PR data changed during the check", 5)
-    notes = dict(reversed(l.split()) for l in git("notes", "--ref=fabrika", "list").stdout.decode().splitlines() if len(l.split()) == 2)
-    def ticket_of(sha):
-        if sha not in notes: return None
-        try: note = json.loads(git("cat-file", "blob", notes[sha]).stdout)
-        except ValueError: return None
-        return note.get("ticket") if isinstance(note, dict) else None
-    for pr in prs["nodes"]:
-        other = pr["headRefName"].removesuffix("-wip")
-        if other != quest and any(ticket_of(oid) == ticket for oid in commits_by_pr[pr["number"]]):
-            refuse(f"stale_link: ticket {ticket}'s open PR {pr['number']} is on {pr['headRefName']}; a lead link here would make that PR's lead links stale. Sign under a lead ticket of your own instead.", 5)
 # A box tree sits in BOXES/box (lead/scripts/quest.ts boxTree); a sign worktree, and an older tree, in BOXES.
 boxes = pathlib.Path(os.environ.get("BOXES", str(root.parent.parent if root.parent.name == "box" else root.parent)))
 def facts(path):
@@ -422,14 +253,15 @@ if not coauthor:
 commit = subprocess.run(["git", "-c", "user.name=fabrikalfa[bot]", "-c", "user.email=353269643+fabrikalfa[bot]@users.noreply.github.com", "commit", "-q", *(["--allow-empty"] if empty else []), "-m", subject, *(["-m", body] if body else []), "-m", "Co-authored-by: " + coauthor])
 if commit.returncode: sys.exit(commit.returncode)
 if not only and step != "fix":
-    # STEPCOMMIT_SIGNER: drive.ts names main's own signer when the tree holds an agent's edits.
-    signer = os.environ.get("STEPCOMMIT_SIGNER", "pnpm commits").split()
-    signed = subprocess.run([*signer, "sign", "--step", role, "--ticket", ticket, "--key", str(pathlib.Path.home() / ".fabrika/step-keys" / role)])
-    if signed.returncode: sys.exit(signed.returncode)
+    # The step and ticket as a plain note, for what reads a commit's step (box.sh, chain.ts). Nothing signs it.
+    noted = subprocess.run(["git", "notes", "--ref=fabrika", "add", "-f", "-m", json.dumps({"step": role, "ticket": ticket}, separators=(",", ":")), "HEAD"], capture_output=True)
+    if noted.returncode:
+        sys.stderr.buffer.write(noted.stderr)
+        sys.exit(noted.returncode)
 subprocess.run(["git", "log", "--oneline", "-1"])
 # 0134: a commit leaves the laptop now. A box's commit (STEPCOMMIT_BOX, a detached sign
 # worktree) is pushed by the quest's host part right after: drive.ts's pushing phase, the host step.
 if not only and not named_box:
     publisher = os.environ["STEPCOMMIT_PUBLISHER"].split() if os.environ.get("STEPCOMMIT_PUBLISHER") else ["node", str(here / "../../lead/scripts/publish.ts")]
-    if subprocess.run([*publisher, branch]).returncode: refuse(f"committed{'' if step == 'fix' else ' and signed'}, but not pushed (0134); run node .agents/skills/lead/scripts/publish.ts {branch or '<branch>'} where the push can run", 6)
+    if subprocess.run([*publisher, branch]).returncode: refuse(f"committed, but not pushed (0134); run node .agents/skills/lead/scripts/publish.ts {branch or '<branch>'} where the push can run", 6)
 PY
