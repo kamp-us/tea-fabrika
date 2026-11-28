@@ -11,6 +11,7 @@ import {
   beforeEnd,
   changes,
   collect,
+  defectMessage,
   draws,
   effectProgram,
   endedAs,
@@ -19,14 +20,18 @@ import {
   execute,
   expected,
   Go,
+  handedAnything,
   type Observed,
   okSteps,
   Plain,
   processSteps,
+  quietProgram,
   recording,
   SEED,
   stepsProgram,
+  usedAlone,
   word,
+  writingOutputs,
 } from "./Program.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
@@ -87,6 +92,10 @@ it.effect.prop(
         ["a step that dies", endingWith(draw, ends.die, "die", prefix.length)],
         ["a write its schema cannot encode", endingWith(draw, ends.unencodable, "ok", prefix.length)],
         ["a second declaration of a used name", endingWith(draw, ends.clash, "ok", prefix.length)],
+        ...ends.clashes.map(
+          ({ label, ops }) =>
+            [`a second declaration of a used name, a ${label}`, endingWith(draw, ops, "ok", prefix.length)] as const,
+        ),
       ] as const;
 
       for (const [label, last] of runs) {
@@ -219,9 +228,89 @@ it.effect.prop(
 
       yield* Stream.fromIterable(messages).pipe(bareProgram(bare)(), Stream.runCollect);
 
-      expect(bare.steps, "a step of a program with no args is handed no args key").toEqual(messages.map(() => ({})));
-      expect(bare.outputs, "and neither are its outputs").toEqual(messages.map(() => ({})));
+      expect(bare.steps, "a step of a program with no args is handed no args key").toStrictEqual(
+        messages.map(() => ({})),
+      );
+      expect(bare.outputs, "and neither are its outputs").toStrictEqual(messages.map(() => ({})));
+      expect(
+        given.steps.every((handed) => "args" in handed),
+        "while a program with args is handed the key",
+      ).toBe(true);
     }).pipe(Effect.provide(Journal.layerMemory)),
+  check(100),
+);
+
+// R10. Plant: make the outputs of a program with none give one empty value, and the emitted list is red.
+it.effect.prop(
+  "R10 property: a program with no outputs emits nothing: its steps run and save as the plain model says, and the stream gives an empty list",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const messages = okSteps(draw);
+      const seen = yield* execute((reads) => quietProgram(reads)(), messages);
+
+      expect(seen.outputs, "nothing is emitted").toEqual([]);
+      expect(changes(seen.saves), "and the steps saved what the plain model says").toEqual(
+        changes(expected("quiet", messages).models),
+      );
+      expect(endedAs(seen.exit, { kind: "done" }), "and the stream ends well").toBe(true);
+    }),
+  check(100),
+);
+
+// R11. Plant: delete the check that outputs cannot write (the write's `writable` check), and the stream ends well; open the outputs' buffer for writing,
+// and the same.
+it.effect.prop(
+  "R11 property: outputs that write, past the types, end the stream as a defect naming the program and the state, and show nothing",
+  {
+    name: word,
+    target: Arbitrary.schema(Schema.Literals(["plain", "text", "whole"])),
+    value: Arbitrary.schema(Schema.Int),
+  },
+  ({ name, target, value }) =>
+    Effect.gen(function* () {
+      const message = Go.make({ id: 0, ops: [], ending: "ok" });
+
+      const exit = yield* Stream.make(message).pipe(
+        writingOutputs(name, target, value),
+        Stream.runCollect,
+        Effect.exit,
+      );
+
+      expect(defectMessage(exit), "the defect names the program and the state").toBe(
+        `program ${name}: outputs cannot write ${target}`,
+      );
+    }).pipe(Effect.provide(Journal.layerMemory)),
+  check(100),
+);
+
+// R12. Plant: delete the check that a combinator was handed a program, and the call gives a program of nothing.
+it.prop(
+  "R12 property: a combinator handed something that is no program throws, naming Program.make",
+  { label: word },
+  ({ label }) => {
+    for (const combinator of ["inputs", "outputs"] as const) {
+      expect(() => handedAnything(combinator, { label }), `${combinator} handed a plain record`).toThrow(
+        "not a program made by Program.make",
+      );
+    }
+  },
+  check(100),
+);
+
+// R13. Plant: delete the check that a state is read inside a step or an outputs run, and the defect loses its message.
+it.effect.prop(
+  "R13 property: a state used outside any step or outputs run ends as a defect that says so, for every state and every way to use it",
+  {
+    target: Arbitrary.schema(Schema.Literals(["plain", "text", "whole"])),
+    kind: Arbitrary.schema(Schema.Literals(["read", "set", "update"])),
+  },
+  ({ target, kind }) =>
+    Effect.gen(function* () {
+      expect(defectMessage(yield* usedAlone(target, kind)), `${kind} of ${target}`).toBe(
+        "a state was used outside a step or an outputs run",
+      );
+    }),
   check(100),
 );
 

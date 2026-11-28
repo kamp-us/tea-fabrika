@@ -124,7 +124,7 @@ const operate = (message: Go, reads: Array<Array<number>>) =>
   });
 
 /** What the outputs read: all three states. */
-const view = function* () {
+const totals = function* () {
   const plain = yield* Plain;
   const text = yield* Text;
   const whole = yield* Whole;
@@ -138,15 +138,63 @@ export const stepsProgram = (reads: Array<Array<number>>, name = "steps") =>
     Program.inputs(Go, function* (message) {
       yield* operate(message, reads);
     }),
-    Program.outputs(Totals, view),
+    Program.outputs(Totals, totals),
   );
 
 /** The same program with a step that is a function giving an Effect, as the ruling's second form. */
 export const effectProgram = (reads: Array<Array<number>>, name = "steps") =>
   Program.make(name).pipe(
     Program.inputs(Go, (message) => operate(message, reads)),
-    Program.outputs(Totals, view),
+    Program.outputs(Totals, totals),
   );
+
+/** A program with no outputs: its steps run and save, and it shows nothing. */
+export const quietProgram = (reads: Array<Array<number>>) =>
+  Program.make("quiet").pipe(
+    Program.inputs(Go, function* (message) {
+      yield* operate(message, reads);
+    }),
+  );
+
+/**
+ * A program whose outputs write a state, which the types refuse. The declaration is made through `Reflect.apply`, which takes any function
+ * and any arguments, so the value reaches the run-time check with no cast.
+ */
+export const writingOutputs = (name: string, target: Target, value: number): Run => {
+  const writes = function* () {
+    yield* states[target].set(value);
+
+    return { plain: 0, text: 0, whole: 0 };
+  };
+
+  const declare = Reflect.apply(Program.outputs, undefined, [Totals, writes]);
+
+  return declare(Program.make(name))();
+};
+
+/** What a combinator does when it is handed something that is no program: it throws, and this is its message. */
+export const handedAnything = (combinator: "inputs" | "outputs", something: object): object => {
+  const step = function* () {
+    yield* Plain;
+
+    return { plain: 0, text: 0, whole: 0 };
+  };
+
+  const declare: (program: object) => object =
+    combinator === "inputs"
+      ? Reflect.apply(Program.inputs, undefined, [Go, step])
+      : Reflect.apply(Program.outputs, undefined, [Totals, step]);
+
+  return declare(something);
+};
+
+/** What a state does outside any step or outputs run: its Effect is run with nothing around it, past the types. */
+export const usedAlone = (target: Target, kind: Operation["kind"]): Effect.Effect<Exit.Exit<unknown, unknown>> => {
+  const state = states[target];
+  const effects = { read: state, set: state.set(1), update: state.update((value) => value) };
+
+  return Reflect.apply(Effect.exit, undefined, [effects[kind]]);
+};
 
 /** The args a program may be started with. */
 const Args = Schema.Struct({ label: Schema.String, size: Schema.Finite });
@@ -182,7 +230,7 @@ export const bareProgram = (given: Given) =>
     Program.outputs(Totals, function* (handed) {
       given.outputs.push(handed);
 
-      return yield* view();
+      return yield* totals();
     }),
   );
 
@@ -388,6 +436,16 @@ const outcome = (exit: Exit.Exit<unknown, unknown>) => {
   };
 };
 
+/** The message of the defect a run ended with, when it ended with one that has a message. */
+export const defectMessage = (exit: Exit.Exit<unknown, unknown>): string | undefined =>
+  Option.getOrUndefined(
+    Option.flatMap(outcome(exit).defect, (defect) =>
+      Predicate.hasProperty(defect, "message") && Predicate.isString(defect.message)
+        ? Option.some(defect.message)
+        : Option.none(),
+    ),
+  );
+
 /** Whether the run ended as the plain model says: with the same error, the same defect, or not at all. */
 export const endedAs = (exit: Exit.Exit<unknown, unknown>, end: End): boolean => {
   const found = outcome(exit);
@@ -505,6 +563,11 @@ export const endings = (draw: Draw) => ({
   die: [op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))],
   unencodable: [op("text", "set", number(draw, 8)), op("whole", "set", number(draw, 9) + 0.5)],
   clash: [op("plain", "read"), op("twin", "read")],
+  // A second declaration of a used name, touched three ways, in the step that used the first and in a later step.
+  clashes: (["read", "set", "update"] as const).flatMap((kind) => [
+    { label: `${kind} in the step that used the first`, ops: [op("plain", "read"), op("twin", kind, 1)] },
+    { label: `${kind} in a later step`, ops: [op("twin", kind, 1)] },
+  ]),
 });
 
 // ---- an in-memory tracer

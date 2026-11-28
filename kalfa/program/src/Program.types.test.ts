@@ -152,7 +152,7 @@ const updating = function* () {
 };
 
 const calling = function* () {
-  yield* HttpClient.get("https://example.com");
+  yield* HttpClient.HttpClient;
 
   return 1;
 };
@@ -163,7 +163,8 @@ const failing = function* () {
   return 1;
 };
 
-// T4. Plant: widen the outputs generator's bound to `Effect<any, any, any>`, and the four refusals compile.
+// T4. Plant: widen the outputs generator's bound to `Effect<any, any, any>`, and the four refusals compile; widen it to `Effect<any, never, any>`, and the
+// service line compiles (the service it yields has no error, so only the requirement refuses it).
 const outputTypes = () => {
   const shown = Program.make("p").pipe(Program.outputs(Schema.Finite, reading));
 
@@ -185,7 +186,7 @@ const outputTypes = () => {
   // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
   const update = () => Program.make("p").pipe(Program.outputs(Schema.Finite, updating));
   // @ts-expect-error a service that is no state inside outputs
-  // @effect-diagnostics-next-line missingEffectContext:off missingEffectError:off -- the compiler error on this line is the law
+  // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
   const service = () => Program.make("p").pipe(Program.outputs(Schema.Finite, calling));
   // @ts-expect-error a typed failure inside outputs
   // @effect-diagnostics-next-line missingEffectError:off -- the compiler error on this line is the law
@@ -301,9 +302,28 @@ const formTypes = () => {
   expectTypeOf<Stream.Error<typeof fromEffect>>().toEqualTypeOf<"no">();
 };
 
+// ---- T9: a journal's place cannot be made by hand
+
+type Opened = Effect.Success<Journal["Service"]["open"]>;
+
+// T9. Plant: key `Opened` with a string again, and the literal line compiles.
+const openedTypes = () => {
+  expectTypeOf<Opened>().not.toBeAny();
+  expectTypeOf<Opened>().not.toBeNever();
+
+  // @ts-expect-error a literal with no key
+  const empty = (): Opened => ({});
+  // @ts-expect-error a literal with the key written as a string
+  const written = (): Opened => ({ "~@kalfa/program/Opened": "~@kalfa/program/Opened" });
+  // @ts-expect-error a literal with a symbol of its own as the key
+  const own = (): Opened => ({ [Symbol("opened")]: true });
+
+  return [empty, written, own];
+};
+
 // The positive lines run once when the file loads, so vitest by path runs them for real; each refusal is a thunk, kept and never called, since its line
 // is the compile error.
-const refusals = [journalTypes(), clashTypes(), outputTypes(), argsTypes(), onceTypes()];
+const refusals = [journalTypes(), clashTypes(), outputTypes(), argsTypes(), onceTypes(), openedTypes()];
 
 stateTypes();
 
@@ -331,6 +351,10 @@ it("T5 type: a step and outputs get the args typed by the args schema, the run c
 
 it("T7 type: a program has one inputs and one outputs, in either order, and a second of either does not compile", () => {
   expectTypeOf(onceTypes).toBeFunction();
+});
+
+it("T9 type: a journal's place cannot be made by hand: a literal with no key, with a string key or with a symbol of its own is no place", () => {
+  expectTypeOf(openedTypes).toBeFunction();
 });
 
 it("T8 type: a generator step and a step that gives an Effect infer the same error and requirements", () => {
