@@ -292,11 +292,11 @@ Quest: <quest>. Branch: fabrikalfa/<name>, in the worktree <path>. State file: B
 Approved plan: <path, including amendments>. Quest brief: <path>.
 Run each step through drive.ts or chain.ts, read its answer, and send fixes to the step that owns the file.
 Commit a lead file (a plan row, a lockfile) with
-`stepcommit.sh --commit-only lead <ticket> <subject> <files>`, and keep its sha.
+`stepcommit.sh --commit-only lead <ticket> <subject> <files>`.
 When the review says merge-ready: write the PR body file with the pr skill (its first line the title, and a
 `fabrika close ticket <id>` line when the PR finishes the ticket), save loosening.sh's output as a
 file, and end with
-`node .agents/skills/lead/scripts/land.ts ready <quest> --tree <path> --body <file> --loosening <file> --plan <path> [--lead <sha>]...`.
+`node .agents/skills/lead/scripts/land.ts ready <quest> --tree <path> --body <file> --loosening <file> --plan <path>`.
 Mid-quest, when only a lead commit must reach the next step (a lockfile, a merge of main), end with the same
 command without the two PR files. Then stop and say "ready to land" with the state file's path.
 ```

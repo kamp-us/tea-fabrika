@@ -67,7 +67,7 @@ const write = (path: string, text: string) => {
 
 // The fixture's git: the real git, its two plants, and one row per call in calls.git. A row is the
 // folder, the argument count and each argument, each field ended by a NUL, which no argument can
-// hold. It is sh, not the Node stub: box.sh and the signer call git about 400 times a law case, and
+// hold. It is sh, not the Node stub: box.sh calls git about 400 times a law case, and
 // booting Node for each cost about 50 ms over git's own 12 ms (ticket 621). The match on the box
 // compares physical paths, so `cd` into the box and a symlinked spelling are refused too.
 // String.raw keeps every backslash, so this text holds no backtick and no dollar-brace.
