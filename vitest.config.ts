@@ -136,9 +136,16 @@ const localLimits = () => {
 
   const cli = parseCLI(["vitest", ...process.argv.slice(2)], { allowUnknownOptions: true });
 
+  // `--since-last-run` takes an optional value, so a path put after it becomes its value and no filter is left.
+  if (typeof cli.options.sinceLastRun === "string") {
+    throw new Error(
+      `--since-last-run took '${cli.options.sinceLastRun}' as its value, so no test file was given: put --since-last-run after the test files`,
+    );
+  }
+
   if ((process.env.CI ?? "") === "") {
     const changed = cli.options.changed;
-    // The same three sets as Vitest 5.0.5's GitVCSProvider. A net diff loses staged
+    // The same three sets as Vitest 5.1's GitVCSProvider. A net diff loses staged
     // changes canceled in the worktree; two endpoints lose divergent branch changes.
     const commands = [
       ...(typeof changed === "string" ? [["diff", "--name-only", "-z", `${changed}...HEAD`]] : []),
@@ -182,7 +189,7 @@ const localLimits = () => {
 // yes): twice on 2026-11-15 an agent started a real-Worker `.integration.` law here, once
 // through `--changed`. The include globs cannot say which files a run reaches, since `--changed`,
 // `--related`, `--project` and path filters narrow them later, so this asks Vitest itself. Vitest
-// 5.0.5 awaits every project's `configureVitest` hook once its projects and its git provider are
+// 5.1 awaits every project's `configureVitest` hook once its projects and its git provider are
 // set up, and before `run` or `list` resolves a file (`_attachProjectServers` in its cli-api
 // chunk). `getRelevantTestSpecifications` is the public call both commands make next: the include
 // globs, the path filters, then `--changed`'s import graph, so the files it returns are the files
