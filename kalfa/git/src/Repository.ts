@@ -507,7 +507,7 @@ export interface Fetched {
 }
 
 /**
- * What an adapter writes: the service's calls, except that `writeCommit` is handed the committer, which `make` sets, `rangePatchId`, which `make` writes once from `mergeBases` and `patchId`, `readText`, which `make` writes once from `readFile`, and `rebase`, which `make` writes once from `walk`, `mergeTrees` and `writeCommit`. `fetch` is two calls, since `make` asks the slot between them: `remoteUrl` finds the URL git would use, and `fetch` reads from it with the credential the slot gave and answers a `Fetched`: the refs it read and the one `stow` step that `make` runs. Neither holds the slot.
+ * What an adapter writes: the service's calls, except that `writeCommit` is handed the committer, which `make` sets, `rangePatchId`, which `make` writes once from `mergeBases` and `patchId`, `readText`, which `make` writes once from `readFile`, and `rebase`, which `make` writes once from `walk`, `mergeTrees` and `writeCommit`. An adapter's own `rebase` may make every new commit at once, and answers them only when each is exactly what `writeCommit` would write: some commits, or none and `make` merges commit by commit. `fetch` is two calls, since `make` asks the slot between them: `remoteUrl` finds the URL git would use, and `fetch` reads from it with the credential the slot gave and answers a `Fetched`: the refs it read and the one `stow` step that `make` runs. Neither holds the slot.
  *
  * @category models
  */
@@ -515,6 +515,15 @@ export type Raw = Omit<Repository["Service"], "writeCommit" | "rangePatchId" | "
   readonly writeCommit: (
     commit: NewCommit & { readonly committer: Commit.Signature },
   ) => ReturnType<Repository["Service"]["writeCommit"]>;
+  /**
+   * The new commits when the adapter can make them all at once, each exactly as `writeCommit` would write it, or none. `commits` are the own commits oldest first, each with its one
+   * parent: `make` has checked there is no merge commit and no root, and that every new commit can be written. `committer` has its time, read once by `make`.
+   */
+  readonly rebase: (rebase: {
+    readonly onto: CommitId;
+    readonly commits: NonEmptyReadonlyArray<{ readonly commit: Commit.Commit; readonly parent: CommitId }>;
+    readonly committer: Commit.Signature;
+  }) => Effect.Effect<Option.Option<NonEmptyReadonlyArray<Commit.Commit>>, Fails>;
   /** The URL git would use for the remote: a named one's from config, and a URL as given, each checked. */
   readonly remoteUrl: (
     remote: Remote.Remote,
@@ -557,7 +566,7 @@ const committerAt = (settings: Settings.Settings): Effect.Effect<Commit.Signatur
  *
  * **Details**
  *
- * A span is named `git.<call>`. Its attributes follow OpenTelemetry's version control names where they exist and `kalfa.git.*` where they do not. No message, name, email or path is ever an attribute. A call that runs past its time limit is interrupted and fails with `TimedOut`: `limits.time` for every call but fetch, and `limits.remote` for a fetch, except that a fetch's stow is never cut. Both limits are decoded when `make` is called, so settings built by hand with no `remote`, or a `remote` that is no duration, throw there and name `limits.remote`. `writeCommit` fails before the adapter runs when the message holds a NUL byte or the object would pass `limits.bytes`, so every commit written can be read back, and it hands the adapter the settings' committer at the clock's whole second and offset `+0000`. `rebase` does the same checks for every new commit before it writes any, with the committer's time read once.
+ * A span is named `git.<call>`. Its attributes follow OpenTelemetry's version control names where they exist and `kalfa.git.*` where they do not. No message, name, email or path is ever an attribute. A call that runs past its time limit is interrupted and fails with `TimedOut`: `limits.time` for every call but fetch, and `limits.remote` for a fetch, except that a fetch's stow is never cut. Both limits are decoded when `make` is called, so settings built by hand with no `remote`, or a `remote` that is no duration, throw there and name `limits.remote`. `writeCommit` fails before the adapter runs when the message holds a NUL byte or the object would pass `limits.bytes`, so every commit written can be read back, and it hands the adapter the settings' committer at the clock's whole second and offset `+0000`. `rebase` does the same checks for every new commit before it writes any, with the committer's time read once, and then asks the adapter's own `rebase` for every new commit at once: some commits are the answer as they are, and none runs the merge path. Its span says which with `kalfa.git.replayed`, on every call.
  *
  * @category constructors
  */
@@ -788,6 +797,9 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
         "kalfa.git.onto": rebase.onto,
       });
 
+      // Set on every call: true only when the adapter's own rebase answered, so a reader never guesses from a missing key.
+      yield* Effect.annotateCurrentSpan({ "kalfa.git.replayed": false });
+
       // One time limit around every raw call, and one span, so the raw calls are not wrapped again.
       const made = yield* limited(
         Effect.gen(function* () {
@@ -827,6 +839,19 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
             if (refused !== undefined) {
               return yield* refused;
             }
+          }
+
+          // The adapter may answer every new commit at once. Some are the answer, as they are; none, and the commits are made one by one.
+          if (!isReadonlyArrayNonEmpty(line)) {
+            return [];
+          }
+
+          const replayed = yield* raw.rebase({ onto: rebase.onto, commits: line, committer });
+
+          if (Option.isSome(replayed)) {
+            yield* Effect.annotateCurrentSpan({ "kalfa.git.replayed": true });
+
+            return replayed.value;
           }
 
           let tip = rebase.onto;

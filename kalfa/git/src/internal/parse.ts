@@ -1,6 +1,6 @@
 // Reads what git prints: `cat-file --batch` and `--batch-check`, `for-each-ref`, `rev-list`, `merge-base`, `diff-tree` and `version`. Each reader is
 // a pure function of the text or the bytes git printed and answers a Result, so the adapter decides what a failure means.
-import { Result, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import * as Commit from "../Commit.ts";
 import { CommitId } from "../CommitId.ts";
 import * as Diff from "../Diff.ts";
@@ -331,22 +331,32 @@ const commit = (id: CommitId, body: Uint8Array): Result.Result<Commit.Commit, Re
 const OBJECT = /^([0-9a-f]+) (missing|[a-z]+ [0-9]+)$/;
 
 /**
+ * One object of `cat-file --batch` that is a commit: what it holds, and the bytes git printed for it, without the line end after them.
+ *
+ * @internal
+ */
+export interface Batched {
+  readonly commit: Commit.Commit;
+  readonly body: Uint8Array;
+}
+
+/**
  * Reads the output of `cat-file --batch`: each object, as `<id> <type> <size>`, its bytes and a line end.
  *
  * **Details**
  *
- * An id that is missing, or that is not a commit, fails with `NoSuchCommit`. A commit whose text is not UTF-8 fails with `UnreadableCommit`, naming the part.
+ * Each commit comes with the bytes of its object. An id that is missing, or that is not a commit, fails with `NoSuchCommit`. A commit whose text is not UTF-8 fails with `UnreadableCommit`, naming the part.
  *
  * @internal
  */
-export const commits = (
+export const batch = (
   output: Uint8Array,
 ): Result.Result<
-  ReadonlyArray<Commit.Commit>,
+  ReadonlyArray<Batched>,
   Repository.NoSuchCommit | Repository.UnreadableCommit | Repository.GitUnavailable
 > =>
   Result.gen(function* () {
-    const read: Array<Commit.Commit> = [];
+    const read: Array<Batched> = [];
 
     for (let start = 0; start < output.length;) {
       const end = output.indexOf(NEWLINE, start);
@@ -370,12 +380,55 @@ export const commits = (
         return yield* Result.fail(unreadable("a batch object is shorter than its header says"));
       }
 
-      read.push(yield* commit(id, output.subarray(end + 1, after)));
+      const body = output.subarray(end + 1, after);
+      read.push({ commit: yield* commit(id, body), body });
       start = after + 1;
     }
 
     return read;
   });
+
+/**
+ * Reads the output of `cat-file --batch` as its commits: `batch` without the bytes.
+ *
+ * @internal
+ */
+export const commits = (
+  output: Uint8Array,
+): Result.Result<
+  ReadonlyArray<Commit.Commit>,
+  Repository.NoSuchCommit | Repository.UnreadableCommit | Repository.GitUnavailable
+> => Result.map(batch(output), (read) => read.map((each) => each.commit));
+
+/**
+ * What `git replay --advance` printed when it moved the ref: the one line `update <ref> <new> <old>` and its line end, with the ref the call asked for.
+ *
+ * **Details**
+ *
+ * Any other text is no answer: no line, two lines, another ref, an id that is not 40 hex digits, another space, or no line end.
+ *
+ * @internal
+ */
+export const update = (
+  output: string,
+  ref: Ref.RefName,
+): Option.Option<{ readonly new: CommitId; readonly old: CommitId }> => {
+  const prefix = `update ${ref} `;
+
+  if (!output.startsWith(prefix) || !output.endsWith("\n")) {
+    return Option.none();
+  }
+
+  const [fresh, old, ...rest] = output.slice(prefix.length, -1).split(" ");
+
+  if (fresh === undefined || old === undefined || rest.length > 0) {
+    return Option.none();
+  }
+
+  const decode = Schema.decodeUnknownOption(CommitId);
+
+  return Option.all({ new: decode(fresh), old: decode(old) });
+};
 
 /**
  * Reads the text of a part of git's output that must be UTF-8, such as `for-each-ref`.
