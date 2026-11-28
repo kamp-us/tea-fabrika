@@ -22,3 +22,4 @@ As of 2026-11-28, from the handoff note (commit 9e036bf). Details and findings l
 - 2026-11-28: wiki created; no lane started yet.
 - 2026-11-28 21:47 UTC: 8 lanes started (2401, 2403, 2405, 2398, 2406, 2391, 2399, 2404), one child session each, one step subagent at a time. Waiting: 2407, 2408, tracker 1337. Log: https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-7246275420
 - 2026-11-28: PR 2409 body written by the cloud lead, sent to the Mac session to land (head 570ddeeb6).
+- 2026-11-28: PR 2409 queued by the Mac session.
