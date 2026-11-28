@@ -1616,15 +1616,15 @@ const committerCases = (base: FlatSignature): ReadonlyArray<readonly [label: str
 // Plants (I15), each an edit to a product file and the law it turns red. Each is checked by hand on the stand-in (P25, which holds the same
 // classes); the law itself runs only here, in CI's proof run.
 //   1. ProcessRepository.ts, in the replay path, delete the byte check and answer replay's commits as they are read. For a committer whose name git's
-//      ident rewrites (a space at either end, a trailing dot), replay writes the name as `n..z` where the settings say `n..z `, so the ids differ
-//      from `/memory`'s: red at every committer but the clean one. For an empty name replay exits 128 and the plant changes nothing.
+//      ident rewrites (a space at either end), replay writes the name as `n..z` where the settings say `n..z `, so the ids differ
+//      from `/memory`'s: red at those two committers. A trailing dot is kept by git's ident (found on CI), so it differs nowhere.
 //   2. ProcessRepository.ts, delete the release of the scratch ref after a good answer: `for-each-ref refs/kalfa/rebase/` is not empty, red.
-//   3. Repository.ts, set `kalfa.git.replayed` to true on the merge path: red at every committer but the clean one.
+//   3. Repository.ts, set `kalfa.git.replayed` to true on the merge path: red at the two committers with a space at an end of the name.
 // Each committer's three cases are made on `/memory` and on `/process` with one clock, so the second in the committer is the same, and the ids are
 // the same only if every byte is. `kalfa.git.replayed` is true for the clean committer's plain cases, which git 2.44 and newer replay as they are, and
-// false for the others, where replay's bytes differ or git refuses. The law reads the git it opens, so a git older than 2.44 fails it loudly.
+// false where replay's bytes differ because git trims the name. The law reads the git it opens, so a git older than 2.44 fails it loudly.
 it.effect.prop(
-  "I15 both paths on real git: for each committer of a clean name, a space at either end, a trailing dot and an empty name, S37's cases on /process answer /memory's ids; kalfa.git.replayed is true for the clean committer's plain cases and false for every other committer; for-each-ref refs/kalfa/rebase/ is empty after every call; the law fails, naming the version, when the git it opens is older than 2.44",
+  "I15 both paths on real git: for each committer of a clean name, a space at either end, a trailing dot and an empty name, S37's cases on /process answer /memory's ids; kalfa.git.replayed is true for the clean committer's plain cases and false for a name with a space at either end; for-each-ref refs/kalfa/rebase/ is empty after every call; the law fails, naming the version, when the git it opens is older than 2.44",
   { texture: textureArb },
   ({ texture }) =>
     Effect.gen(function* () {
@@ -1670,7 +1670,9 @@ it.effect.prop(
                 `${place}: /process answers /memory's ids`,
               ).toEqual(Result.isSuccess(theirs) ? theirs.success.map((commit) => commit.id) : undefined);
 
-              if (name !== "a clean name") {
+              // Git's ident trims a space at either end of a name, so replay writes another name than ours and the call answers by the merge path. It keeps a
+              // trailing dot as it is, found on CI's git, so replay's bytes equal ours there and either way is right; an empty name is left open the same way.
+              if (name.startsWith("a space")) {
                 expect(
                   replayedIn(ours.spans),
                   `${place}: replay made nothing, since git writes this name another way`,

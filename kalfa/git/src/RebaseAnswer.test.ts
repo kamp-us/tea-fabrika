@@ -10,7 +10,7 @@ import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
 import { committerFrom, textureArb, type FlatSignature, type Texture } from "./History.test-support.ts";
 import { bytes as objectBytes } from "./internal/object.ts";
-import { flatAt, numAt } from "./Laws.test-support.ts";
+import { flatAt, numAt, traced } from "./Laws.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import type * as Settings from "./Settings.ts";
@@ -147,15 +147,22 @@ const rebased = (
     const first = own[0];
     const last = own.at(-1);
 
-    const answer = yield* Effect.result(
-      repo.rebase({
-        upstream: commitId(first?.parents[0] ?? hex(texture, 1)),
-        commit: last?.id ?? commitId(hex(texture, 2)),
-        onto: commitId(onto),
-      }),
+    const ran = yield* traced(
+      Effect.result(
+        repo.rebase({
+          upstream: commitId(first?.parents[0] ?? hex(texture, 1)),
+          commit: last?.id ?? commitId(hex(texture, 2)),
+          onto: commitId(onto),
+        }),
+      ),
     );
 
-    return { answer, log, asked, merges, written };
+    // What the span says of whether the adapter's own commits were the answer.
+    const replayed = Object.fromEntries(ran.spans.find((span) => span.name === "git.rebase")?.attributes ?? [])[
+      "kalfa.git.replayed"
+    ];
+
+    return { answer: ran.answer, replayed, log, asked, merges, written };
   });
 
 // Plant (R1): call `raw.rebase` before the NUL check, so a NUL in a message reaches the adapter, (i) red; call it before the merge and root checks,
@@ -256,6 +263,8 @@ it.effect.prop(
           expectFailure(ran.answer.failure, kind, {}, label);
         }
 
+        expect(ran.replayed, `${label}: not replayed`).toBe(false);
+
         for (const call of noAdapter) {
           expect(ran.log, `${label}: no ${call}`).not.toContain(call);
         }
@@ -266,6 +275,7 @@ it.effect.prop(
         const ran = yield* rebased(texture, config, [], onto, { kind: "some", commits: nonEmpty(clean) });
         expect(Result.isSuccess(ran.answer) ? ran.answer.success : undefined, "no own commits answers []").toEqual([]);
         expect(ran.log, "no own commits: no call after the walk").toEqual([]);
+        expect(ran.replayed, "no own commits: not replayed").toBe(false);
       }
 
       // (j) Some: the adapter's commits are the answer, whole, and nothing is merged or written.
@@ -284,6 +294,7 @@ it.effect.prop(
       {
         const ran = yield* rebased(texture, config, clean, onto, { kind: "some", commits: nonEmpty(replayed) });
         expect(ran.log, "some: the adapter alone").toEqual(["rebase"]);
+        expect(ran.replayed, "some: the span says replayed").toBe(true);
         expect(ran.asked, "some: what the adapter was asked").toEqual(asked);
         expect(
           Result.isSuccess(ran.answer) ? ran.answer.success : undefined,
@@ -296,6 +307,7 @@ it.effect.prop(
         const ticks = 1 + (numAt(texture, 9) % 5);
         const ran = yield* rebased(texture, config, clean, onto, { kind: "none", ticks });
         expect(ran.asked, "none: what the adapter was asked").toEqual(asked);
+        expect(ran.replayed, "none: the span says not replayed").toBe(false);
 
         expect(ran.log, "none: the adapter, then a merge and a write for each own commit").toEqual([
           "rebase",
@@ -328,6 +340,7 @@ it.effect.prop(
       {
         const ran = yield* rebased(texture, config, clean, onto, { kind: "fails" });
         expect(ran.log, "a failure: the adapter alone").toEqual(["rebase"]);
+        expect(ran.replayed, "a failure: not replayed").toBe(false);
         expect(Result.isFailure(ran.answer) ? ran.answer.failure : undefined, "a failure is the call's failure").toBe(
           refused,
         );

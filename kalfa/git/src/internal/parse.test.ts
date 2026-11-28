@@ -1025,6 +1025,7 @@ it.prop(
       ["a doubled space", `update ${ref}  ${drawn.fresh} ${drawn.old}\n`],
       ["a space before the line end", `update ${ref} ${drawn.fresh} ${drawn.old} \n`],
       ["no final line end", `update ${ref} ${drawn.fresh} ${drawn.old}`],
+      ["another last character than a line end", `update ${ref} ${drawn.fresh} ${drawn.old}x`],
       ["a carriage return before the line end", `update ${ref} ${drawn.fresh} ${drawn.old}\r\n`],
       ["another word than update", `pick ${ref} ${drawn.fresh} ${drawn.old}\n`],
       ["a line before it", `warning\n${clean}`],

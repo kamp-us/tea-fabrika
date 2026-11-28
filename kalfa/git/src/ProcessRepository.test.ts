@@ -2298,6 +2298,10 @@ interface Drive {
   readonly body?: (i: number, exact: Uint8Array) => Uint8Array;
   /** The command that never answers, and so is the one the time limit cuts. */
   readonly hang?: "replay" | "batch";
+  /** `cat-file --batch` prints all but the last object it was asked for. */
+  readonly fewer?: boolean;
+  /** The id `cat-file --batch` names in the header of the object it prints for own commit `i`, when it is not the one asked for. */
+  readonly named?: (i: number) => string | undefined;
 }
 
 const SHALLOW = ["rev-parse", "--is-shallow-repository"];
@@ -2448,10 +2452,15 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
             : {
                 code: 0,
                 stdout: joined(
-                  asked.flatMap((each) => {
-                    const body = bodyFor(madeIds.indexOf(each));
+                  (drive.fewer === true ? asked.slice(0, -1) : asked).flatMap((each) => {
+                    const i = madeIds.indexOf(each);
+                    const body = bodyFor(i);
 
-                    return [encoder.encode(`${each} commit ${body.length}\n`), body, encoder.encode("\n")];
+                    return [
+                      encoder.encode(`${drive.named?.(i) ?? each} commit ${body.length}\n`),
+                      body,
+                      encoder.encode("\n"),
+                    ];
                   }),
                 ),
               };
@@ -2649,7 +2658,7 @@ const replayScriptArb = Arbitrary.all({
 // Plant: gate replay at 2.43, (a) red; release the ref after a refused create, (b) red; read exit 1 as an answer, (c) red; take the first of two lines,
 // (d) red; skip the old-id check, (d) red; accept fewer ids, (e) red; drop `--max-count`, (e) red; read a commit past the limit, (f) red; trust replay's commits
 // with no byte check, (g) red; compare parsed commits and not bytes, so an extra header passes, (g) red; release outside the scope, so an interrupt skips it,
-// (h) red; drop `replay.refAction=print`: red; give the scratch ref one fixed name, so two calls share it: red; read the replay's exit code as no answer and take its line: (c) red.
+// (h) red; drop `replay.refAction=print`: red; give the scratch ref one fixed name, so two calls share it: red; read the replay's exit code as no answer and take its line: (c) red; take rev-list's ids when it exits 128, (e) red; accept fewer objects than ids from cat-file --batch, (g) red; take the id the batch names and not the id asked for, (g) red.
 it.effect.prop(
   "P25 the adapter's own rebase on the stand-in: on 2.44 and newer the commands after the walk are exactly the create, replay with its three variables and three new pins, rev-list, cat-file --batch-check, cat-file --batch and the delete, and the answer is the read commits when every byte matches; every other class answers none and the merge path's commands follow; the delete runs after every outcome but a refused create, interruption included; on 2.43 no replay and no update-ref runs",
   { drawn: replayScriptArb },
@@ -2700,7 +2709,7 @@ it.effect.prop(
       const listings: ReadonlyArray<readonly [string, Reply]> = [
         ["one id fewer", { code: 0, stdout: lineEnded(madeIds.slice(0, -1)) }],
         ["one id more", { code: 0, stdout: lineEnded([...madeIds, scene.id(99)]) }],
-        ["rev-list exits 128", { code: 128 }],
+        ["rev-list exits 128 after it printed the ids", { code: 128, stdout: lineEnded(madeIds) }],
       ];
 
       const classes: ReadonlyArray<Class> = [
@@ -2803,6 +2812,18 @@ it.effect.prop(
           answers: "merged",
         },
         {
+          label: "(g) cat-file --batch prints one object fewer",
+          drive: { minor: modern, fewer: true },
+          ran: EVERY_STEP,
+          answers: "merged",
+        },
+        {
+          label: "(g) an object named by another id than the one asked for",
+          drive: { minor: modern, named: (i) => (i === at ? scene.id(99) : undefined) },
+          ran: EVERY_STEP,
+          answers: "merged",
+        },
+        {
           label: "(g) a parent that is not the one before",
           drive: {
             minor: modern,
@@ -2826,7 +2847,7 @@ it.effect.prop(
         },
       ];
 
-      expect(classes.length, "the generator reaches every class of the plan's (a) to (h)").toBe(34);
+      expect(classes.length, "the generator reaches every class of the plan's (a) to (h)").toBe(36);
 
       // Each scratch ref is made of its own random digits, so no two calls of the run share a name.
       const names: Array<string> = [];
