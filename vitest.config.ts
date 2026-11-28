@@ -139,7 +139,8 @@ const localLimits = () => {
   // `--since-last-run` takes an optional value, so a path put after it becomes its value and no filter is left.
   // `=true` parses as the string "true", the flag spelled out. `=false` parses as a string too, and Vitest reads it
   // as on, so it is refused with the way to turn the flag off.
-  const sinceLastRun = cli.options.sinceLastRun;
+  // Typed `boolean`, but a value after the flag arrives as a string.
+  const sinceLastRun: unknown = cli.options.sinceLastRun;
 
   if (sinceLastRun === "false") {
     throw new Error("--since-last-run=false turns the flag on in Vitest: use --no-since-last-run to turn it off");
