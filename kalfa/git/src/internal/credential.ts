@@ -56,12 +56,27 @@ export const piped = (url: Remote.Url, credential: Credentials.Credential): Uint
   return encoder.encode(`${protocol}\n${authority}\nusername=${username}\npassword=${password}\n`);
 };
 
+const REDACTED = "<redacted>";
+
+/**
+ * How many bytes of git's stderr to read, so that `scrub` of them cut to `most` bytes leaves no part of any secret.
+ *
+ * **Details**
+ *
+ * Scrubbing shrinks text: a secret of `L` bytes becomes the ten bytes of `<redacted>`, so each byte of the scrubbed text stands for at most `ceil(L / 10)` bytes of the read, and `L` is at most the longest secret's length. A read of `most` times that, plus the longest secret's length, puts the end of the read, where a secret can be cut in two and stay in part, past the first `most` bytes of the scrubbed text, whatever the secrets before it were. No secret: `most`.
+ */
+export const reach = (most: number, secrets: ReadonlyArray<string>): number => {
+  const longest = Math.max(0, ...secrets.map((secret) => encoder.encode(secret).length));
+
+  return most * Math.max(1, Math.ceil(longest / REDACTED.length)) + longest;
+};
+
 /**
  * Git's stderr with every occurrence of each non-empty secret replaced by `<redacted>`, in one pass, the longest secret first, then cut to `most` bytes.
  *
  * **Details**
  *
- * The caller reads `most` plus the longest secret's UTF-8 length, so a secret that the cut would split is whole when it is scrubbed.
+ * The caller reads `reach(most, secrets)` bytes of stderr, so no secret is left in part by the end of the read.
  */
 export const scrub = (stderr: string, secrets: ReadonlyArray<string>, most: number): string => {
   const wanted = secrets.filter((secret) => secret !== "").toSorted((a, b) => b.length - a.length);
@@ -69,7 +84,7 @@ export const scrub = (stderr: string, secrets: ReadonlyArray<string>, most: numb
   const scrubbed =
     wanted.length === 0
       ? stderr
-      : stderr.replace(new RegExp(wanted.map((secret) => escaped(secret)).join("|"), "g"), "<redacted>");
+      : stderr.replace(new RegExp(wanted.map((secret) => escaped(secret)).join("|"), "g"), REDACTED);
 
   return new TextDecoder().decode(encoder.encode(scrubbed).subarray(0, most));
 };

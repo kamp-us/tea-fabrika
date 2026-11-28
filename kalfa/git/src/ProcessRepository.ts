@@ -12,7 +12,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
 import { joined } from "./internal/bytes.ts";
-import { HELPER, piped, scrub, secrets } from "./internal/credential.ts";
+import { HELPER, piped, reach, scrub, secrets } from "./internal/credential.ts";
 import * as Folder from "./internal/folder.ts";
 import * as Lookup from "./internal/lookup.ts";
 import { byBytes, bytes, OBJECT_ID } from "./internal/object.ts";
@@ -967,17 +967,12 @@ const calls = (
           values: secrets(each),
         }));
 
-        const longest = Option.match(secret, {
-          onNone: () => 0,
-          onSome: (each) => Math.max(...each.values.map((value) => encoder.encode(value).length)),
-        });
-
         // `GIT_ASKPASS` set to nothing, so git never prompts. The refspec is a glob, so it matches `<under>-2` too, which the read back leaves out.
         const moved = yield* disk
           .transfer(
             fresh,
             Option.getOrUndefined(Option.map(secret, (each) => each.bytes)),
-            limits.bytes + longest,
+            Option.match(secret, { onNone: () => limits.bytes, onSome: (each) => reach(limits.bytes, each.values) }),
           )([
             ...TRANSFER_PINS,
             ...(Option.isSome(secret) ? HELPER_PINS : []),
