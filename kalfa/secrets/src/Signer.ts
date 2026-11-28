@@ -138,7 +138,16 @@ const make = Effect.gen(function* () {
       Effect.catch((failure) =>
         Effect.forEach(
           Signature.all.filter((other) => other !== algorithm),
-          (other) => Effect.isSuccess(decode(other, pem)),
+          (other) =>
+            decode(other, pem).pipe(
+              // The body of a key only tried as another algorithm is zeroed too, since it is read for no more than the answer.
+              Effect.map(({ der }) => {
+                der.fill(0);
+
+                return true;
+              }),
+              Effect.orElseSucceed(() => false),
+            ),
           { concurrency: 1 },
         ).pipe(
           Effect.flatMap((readable) =>
