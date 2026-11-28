@@ -560,7 +560,7 @@ it("L8 a change to a script pnpm runs unnamed selects all, in the root's manifes
 });
 
 it("L9 the --changed provider throws on a call shape it does not know, before it reads git", async () => {
-  // Vitest 5.1 calls it as `{ root, changedSince, resolver }`, `changedSince` a commit or `true`.
+  // Vitest calls it as `{ root, changedSince, resolver }`, `changedSince` a commit or `true`.
   // A renamed or added field, or an empty or false `changedSince`, must fail the run: read as "no commit", a
   // clean checkout lists no file and Vitest runs no test. Plants, each run once: drop the shape
   // check (red: the call resolves); accept `changedSince: false` (red).
@@ -670,7 +670,7 @@ it("scenario: L10 real Vitest's --changed, given this provider, selects the lock
 });
 
 // Plant, run once: remove "resolver" from `known` in vitest.changed.ts (red: this call throws).
-it("L9 the --changed provider takes Vitest 5.1's `resolver` key and lists and narrows as it does without it", async () => {
+it("L9 the --changed provider takes Vitest's `resolver` key and lists and narrows as it does without it", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "vitest-changed-resolver-")));
 
   try {

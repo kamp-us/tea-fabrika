@@ -519,20 +519,20 @@ const paths = (top: string, args: readonly string[]): string[] => {
 };
 
 /**
- * Vitest's `--changed` provider (`experimental.vcsProvider`). It lists what Vitest 5.1's own git
+ * Vitest's `--changed` provider (`experimental.vcsProvider`). It lists what Vitest's own git
  * provider lists: the commits since the merge base with `changedSince`, the staged files, and the
  * files changed or new in the tree; then narrows them. `before` reads the merge base, or `HEAD`
  * when no commit is given.
  *
  * Vitest calls it only for `--changed`, with `{ root, changedSince, resolver }`: `changedSince` is the
- * commit given, or `true` for none (Vitest 5.1's `filterTestsBySource`). `vcsProvider` is
+ * commit given, or `true` for none (`filterTestsBySource`). `vcsProvider` is
  * experimental, so a later Vitest may call it otherwise; a call of any other shape throws, so the
  * run goes red, and never reads as "nothing changed" on a clean checkout, which would run no test.
  */
 export const changedFiles: VCSProvider = {
   findChangedFiles: async (options) => {
     const { root, changedSince } = options;
-    // Vitest 5.1 adds `resolver`, the recorded-dependencies reader, which this git-based provider does not use.
+    // Vitest also passes `resolver`, the recorded-dependencies reader, which this git-based provider does not use.
     const known = new Set(["root", "changedSince", "resolver"]);
 
     if (
