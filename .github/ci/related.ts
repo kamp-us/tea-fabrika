@@ -436,7 +436,7 @@ class FaultError extends Schema.TaggedError<FaultError, { readonly brand: unique
 
 /**
  * The arguments of one P1 run of the `--fault` mode, after `pnpm`. The module cache is off: the tooling
- * step has just run P1 in this tree, and Vitest 5.0.5's file-system module cache (`fsModuleCache`, on by
+ * step has just run P1 in this tree, and Vitest's file-system module cache (`fsModuleCache`, on by
  * default, under node_modules/.vitest-cache) would hand the faulted run that step's cached resolution of
  * `@kalfa/config/App`, so the broken export would never be read and the fault would never show.
  */
