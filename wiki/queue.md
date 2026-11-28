@@ -20,3 +20,4 @@ Ledger 2083 and 2086 after 2401; Program 2128 after 2403; CI 2156 after 2401; Id
 - Identity 2110 (PR 2408): "a human key cannot revoke itself", "Project has a private constructor, not Schema.Class".
 - Secrets 2053 (PR 2406): "Rotated recorded here" (flagged weak under concurrent signs).
 - 2026-11-28: When the chief-of-staff sync PR (branch fabrikalfa/cos-sync) merges, tell the owner so they rerun /chief-of-staff in the cloud lead session.
+- 2026-11-28: Doubt sweep of kalfa plans: 122 doubts in 38 plans; 89 held, 6 wrong (all fixed on main), 27 open, filed as issues #2426 to #2452 (label `doubt`). Summary: https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-7247387651. Open doubts on code still being built go into those PRs' rechecks: Permissions (5, PR 2405), Secrets signing (3, PR 2406), memory ledger read (1, PR 2401).
