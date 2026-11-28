@@ -252,6 +252,8 @@ export const SECRET_PAIRS = (
   ["plain", [user, password]],
   ["(e) a password that holds the user name", [user, `x${user}y`]],
   ["(e) a user name that holds the password", [`x${password}y`, password]],
+  ["(e) a user name that starts the password", [user, `${user}${password}`]],
+  ["(e) a password that starts the user name", [`${password}${user}`, password]],
   ["(s) an empty user name", ["", password]],
   ["(s) an empty password", [user, ""]],
   ["(s) both empty", ["", ""]],
