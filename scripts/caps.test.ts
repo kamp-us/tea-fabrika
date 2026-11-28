@@ -547,6 +547,11 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
 
     const last = probe(root, ["run", "scripts/caps.test.ts", "--since-last-run"]);
     expect(last.status, last.stderr).toBe(0);
+
+    for (const spelled of ["--since-last-run=true", "--since-last-run=false"]) {
+      const ran = probe(root, ["run", "scripts/caps.test.ts", spelled]);
+      expect(ran.status, `${spelled}: ${ran.stderr}`).toBe(0);
+    }
   });
 
   // R4 finding 9. Plant: export a callback, or run the person's guard while merely importing.

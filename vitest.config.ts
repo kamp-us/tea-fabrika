@@ -137,7 +137,8 @@ const localLimits = () => {
   const cli = parseCLI(["vitest", ...process.argv.slice(2)], { allowUnknownOptions: true });
 
   // `--since-last-run` takes an optional value, so a path put after it becomes its value and no filter is left.
-  if (typeof cli.options.sinceLastRun === "string") {
+  // `=true` and `=false` also parse as strings, and they are the flag spelled out, not a path.
+  if (typeof cli.options.sinceLastRun === "string" && !["true", "false"].includes(cli.options.sinceLastRun)) {
     throw new Error(
       `--since-last-run took '${cli.options.sinceLastRun}' as its value, so no test file was given: put --since-last-run after the test files`,
     );
