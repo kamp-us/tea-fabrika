@@ -4,7 +4,7 @@
 //
 //   format      act     pnpm format in the worktree
 //   lint        check   pnpm lint: red is stuck
-//   lead-commit act     stepcommit.sh lead: commits and signs as the lead (a `lead` step)
+//   lead-commit act     stepcommit.ts lead: commits and signs as the lead (a `lead` step)
 //   leak-grep   check   leakgrep.sh on each commit not on origin: a hit asks for the lead's hand check
 //   bot-push    act     botpush.mjs: the branch and the step notes, as the bot
 //   open-pr     act     gh: finds the branch's open pull request, or opens one
@@ -89,12 +89,12 @@ export const passOrStuck = (command: string, ran: Ran): Outcome.Outcome =>
     ? Outcome.done(`${command} passed`)
     : Outcome.stuck(`${command} exited ${ran.code}: ${tail(ran.output)}`);
 
-/** stepcommit.sh: 5 is a ticket the lead must pick again (an open PR holds it, or PRs cannot be read). */
+/** stepcommit.ts: 5 is a ticket the lead must pick again (an open PR holds it, or PRs cannot be read). */
 export const commitOutcome = (ran: Ran): Outcome.Outcome =>
   Match.value(ran.code).pipe(
     Match.when(0, () => Outcome.done(`committed and signed: ${tail(ran.output, 1)}`)),
-    Match.when(5, () => Outcome.ask(`stepcommit.sh refused the lead link: ${tail(ran.output)}`)),
-    Match.orElse(() => Outcome.stuck(`stepcommit.sh exited ${ran.code}: ${tail(ran.output)}`)),
+    Match.when(5, () => Outcome.ask(`stepcommit.ts refused the lead link: ${tail(ran.output)}`)),
+    Match.orElse(() => Outcome.stuck(`stepcommit.ts exited ${ran.code}: ${tail(ran.output)}`)),
   );
 
 /** leakgrep.sh fails closed: 1 is a hit for the lead's hand check, anything else but 0 is stuck. */
@@ -164,9 +164,9 @@ export const runners: Readonly<Record<string, Runner<Spawns>>> = {
   }),
   "lead-commit": Effect.fn("landing.leadCommit")(function* (step) {
     const { dir, ticket, subject, paths } = yield* readArgs(Commit, step);
-    const stepcommit = yield* script("..", "..", "step-commit", "scripts", "stepcommit.sh");
+    const stepcommit = yield* script("..", "..", "step-commit", "scripts", "stepcommit.ts");
 
-    return Outcome.answer(commitOutcome(yield* run(dir, "sh", [stepcommit, "lead", ticket, subject, ...paths])));
+    return Outcome.answer(commitOutcome(yield* run(dir, "node", [stepcommit, "lead", ticket, subject, ...paths])));
   }),
   "leak-grep": Effect.fn("landing.leakGrep")(function* (step) {
     const { dir } = yield* readArgs(Dir, step);

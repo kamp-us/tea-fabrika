@@ -100,7 +100,7 @@ export const KINDS: ReadonlyArray<Kind> = [
   },
   {
     id: "stepcommit",
-    label: "stepcommit.sh",
+    label: "stepcommit.ts",
     matches: (p) => !isLaw(p) && p.startsWith(".agents/skills/step-commit/scripts/"),
     replay: notReplayed(
       "it checks the files a step is about to commit in a working tree; no saved pull request data holds that, and replaying it means redoing each pull request's commits",

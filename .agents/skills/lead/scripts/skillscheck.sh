@@ -26,7 +26,7 @@ clauses = [
     ("step-commit", "", "K1", "fetch --sign checks owners and signs missing notes in MAIN."),
     ("lead", "Steps", "K2", "box.sh new checks the approved plan, base and ticket."),
     ("lead", "Steps", "K3", "box.sh run --step checks order and slots, and saves the run row."),
-    ("step-commit", "", "K4", "stepcommit.sh checks named paths, owners, exam paths and staged formatting."),
+    ("step-commit", "", "K4", "stepcommit.ts checks named paths, owners, exam paths and staged formatting."),
     ("plan", "", "K11", "plancheck.sh checks the draft; only the lead session reads and approves the whole plan and amendments."),
     ("lead", "Scripts", "K6", leak),
     ("plan", "Scripts", "K6", leak),
@@ -204,10 +204,10 @@ for path, sections in rules.items():
                 bad.append(f"{path}: forbidden review restriction: {pattern}")
         # Ticket 652: no brief template hands an agent a lead-only step. The permission check
         # refuses a subagent the lead key, so a quest that is told to sign as lead stops (the lead runs a refused push or merge of a step itself only in the named cases).
-        # stepcommit.sh --commit-only lead stays allowed: it commits and signs nothing.
+        # stepcommit.ts --commit-only lead stays allowed: it commits and signs nothing.
         lead_only = (
             r"commits\s+sign", r"step-keys", r"botpush", r"land\.ts\s+(?:run|queue|merged)",
-            r"stepcommit\.sh\s+lead",
+            r"stepcommit\.ts\s+lead",
         )
         for title in re.findall(r"^#{1,6} (.*brief template.*?)\s*$", text, re.M | re.I):
             body = section(text, "heading:" + title)

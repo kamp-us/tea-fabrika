@@ -193,16 +193,16 @@ These hold in every tests round, so the brief does not repeat them.
   both), and the list ratchet CI runs that local lint does not:
   `node next/apps/fabrika/src/exam/ratchet.ts --base "$(git merge-base origin/main HEAD)"` exits 0.
 - **Commit and push:** commit your own paths by name with the step-commit skill's
-  `stepcommit.sh --body-file <file> tests <ticket> "<subject>" <path>...`, a plain-word subject,
+  `stepcommit.ts --body-file <file> tests <ticket> "<subject>" <path>...`, a plain-word subject,
   no trailer naming a chat tool and no session link. The body file is your plant record: one line
   per new law, `Plant: <law title>: <what you broke>: <the failure's first line>`, and the reach
   table under them when the plan has a `## Generators` section. The reviewer reads it from
-  `git log`, not from your answer, and `stepcommit.sh` refuses a tests commit with no `Plant:`
-  line. A fix round commits the same way, `stepcommit.sh --body-file <file> fix ...`, with the plants it ran: a `fix` commit that names a test file (`*.test.ts`, `*.test-support.ts`) is refused without a `Plant:` line.
-  `stepcommit.sh` leak-checks and pushes. No force push. A refused push is reported with its
+  `git log`, not from your answer, and `stepcommit.ts` refuses a tests commit with no `Plant:`
+  line. A fix round commits the same way, `stepcommit.ts --body-file <file> fix ...`, with the plants it ran: a `fix` commit that names a test file (`*.test.ts`, `*.test-support.ts`) is refused without a `Plant:` line.
+  `stepcommit.ts` leak-checks and pushes. No force push. A refused push is reported with its
   exact command, never worked around. When `drive.ts` runs you in a box, commit nothing: drive
   commits.
-  The tests step may also carry `Survivor:` answers on their own: `stepcommit.sh --empty --body-file <file> tests <ticket> "<subject>"`, as [the build skill](../build/SKILL.md#steps) shows.
+  The tests step may also carry `Survivor:` answers on their own: `stepcommit.ts --empty --body-file <file> tests <ticket> "<subject>"`, as [the build skill](../build/SKILL.md#steps) shows.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in
   committed text.
 - **Report** for a reader who saw none of the work, the answer first: every planned law written,

@@ -58,7 +58,7 @@ bottom-to-top. The child keeps its tests; its own step owner signs changed tree 
 When a parent lands squashed, the child meets add/add conflicts on the parent's files. Bring main in
 with `git merge --no-commit -X ours origin/main` only after each conflicted file on main equals the
 parent's final head (`git diff --quiet <parent branch head> origin/main -- <file>`); resolve a file
-that differs by hand. Commit the merge with `stepcommit.sh lead`, naming the resolved files.
+that differs by hand. Commit the merge with `stepcommit.ts lead`, naming the resolved files.
 Return plans unsigned, including reviews and revisions. Only the lead session approves them.
 ```
 
@@ -95,7 +95,7 @@ A step's own report, or a row in this repo, is cited by its path instead.
 A brief names any pull request body file inside the agent's own worktree, never a shared folder,
 and names each helper's own scratch folder, the only place it writes scratch files.
 
-A brief gives the commit form, `stepcommit.sh [--body-file <file>] <step> <ticket> "<subject>" <paths>`,
+A brief gives the commit form, `stepcommit.ts [--body-file <file>] <step> <ticket> "<subject>" <paths>`,
 where `<step>` is `tests`, `build`, `fix` or `lead`, and the flag comes first. A pull request body
 goes in with `publish.ts --body-file <file>`.
 
@@ -292,7 +292,7 @@ Quest: <quest>. Branch: fabrikalfa/<name>, in the worktree <path>. State file: B
 Approved plan: <path, including amendments>. Quest brief: <path>.
 Run each step through drive.ts or chain.ts, read its answer, and send fixes to the step that owns the file.
 Commit a lead file (a plan row, a lockfile) unsigned, with
-`stepcommit.sh --commit-only lead <ticket> <subject> <files>`, and keep its sha.
+`stepcommit.ts --commit-only lead <ticket> <subject> <files>`, and keep its sha.
 When the review says merge-ready: write the PR body file with the pr skill (its first line the title, and a
 `fabrika close ticket <id>` line when the PR finishes the ticket), save loosening.sh's output as a
 file, and end with
@@ -357,8 +357,8 @@ Read the header before you run one; this table only says what each is for.
 | `runplan.sh` | a read-only plan writer in the main checkout |
 | `botpush.mjs` | push a branch and its step notes as the bot, in one atomic push |
 | `worktree.ts <name> <branch>` | make `../tf-<name>` on a new branch from `origin/main`, upstream `origin/<branch>`, packages installed |
-| `publish.ts <branch> [--title <t>] [--body-file <f>]` | leak-check, refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.sh` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
-| `stepcommit.sh --empty lead <ticket> "<subject>"` | open a slice's draft PR on a fresh branch with a signed lead commit that holds no files, under an open ticket (`--commit-only` leaves the signing to `land.ts`); then run `publish.ts` as above. A plain `git commit --allow-empty` is by hand, and `land.ts check` refuses the PR for it; a commit `stepcommit.sh` made passes, signed or not |
+| `publish.ts <branch> [--title <t>] [--body-file <f>]` | leak-check, refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.ts` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
+| `stepcommit.ts --empty lead <ticket> "<subject>"` | open a slice's draft PR on a fresh branch with a signed lead commit that holds no files, under an open ticket (`--commit-only` leaves the signing to `land.ts`); then run `publish.ts` as above. A plain `git commit --allow-empty` is by hand, and `land.ts check` refuses the PR for it; a commit `stepcommit.ts` made passes, signed or not |
 | `unlisted.ts` | list each branch with commits not on main and no open PR, and each that is safe to delete |
 | `land.ts ready` | a quest agent's last act: record "ready to land" |
 | `land.ts run <quest> <ticket> [--reviewed <sha> --reviewer <text>]`, `queue`, `merged` | the lead session only: land a ready quest, add a pull request to the merge queue, and close its tickets after the merge |
@@ -400,7 +400,7 @@ what the line's `reason` means. What is yours to decide:
   and leave the lockfile alone, drive answers `ask` (`lockfile`, exit 20) whatever the step said,
   and still pushes `-wip`. The lead then, outside the box, runs `pnpm install --lockfile-only` on
   `-wip`, checks each new version is exact and named in the approved plan, and commits the lockfile
-  with `stepcommit.sh --commit-only lead`; a quest agent then runs `land.ts ready` without PR files
+  with `stepcommit.ts --commit-only lead`; a quest agent then runs `land.ts ready` without PR files
   and stops, and the lead session runs `land.ts run`, which signs it and pushes it to `-wip`. The
   next step starts at that tip.
 - **A stuck or kept box.** A stuck step keeps its box for you to look at. A check that cannot run
@@ -464,7 +464,7 @@ means the timer is dead or every sweep was skipped behind a hung one. Fix the ca
 
 ## Pushes and protected refs
 
-Every commit leaves the laptop when it is made. `stepcommit.sh` (signed)
+Every commit leaves the laptop when it is made. `stepcommit.ts` (signed)
 runs `publish.ts` itself, and a quest's box commit is pushed by drive's pushing phase, so neither
 step nor lead pushes by hand. A commit step that cannot push exits 6 and names the command to run
 where the push can. Run `node .agents/skills/lead/scripts/unlisted.ts` in the main checkout every round and fix each
@@ -845,7 +845,7 @@ these caps. Each one came from a laptop that became unusable. This list is their
 ## Never
 
 - Write a step's work, run git inside a box, or reset a branch to take a step's work over.
-- Commit by hand. Every lead commit goes through `stepcommit.sh lead`, so it is signed and pushed.
+- Commit by hand. Every lead commit goes through `stepcommit.ts lead`, so it is signed and pushed.
 - Rebase or force-push a stacked child for upkeep. Use `gh pr update-branch <child>` only after the
   parent head and source, queue and writer agree; it adds a merge commit. For an ordinary
   branch, bring main in with a merge.

@@ -12,7 +12,7 @@
 //   words         the leak grep on its title and description, then that the description is the pr skill's template and not the
 //                 draft placeholder (Sections.ts), each new exported name is named under `## New names` (Names.ts), and each
 //                 `fabrika close ticket <N>` line names an open tracker ticket
-//   signatures    every commit since main is signed or made by `stepcommit.sh` (./Signatures.ts)
+//   signatures    every commit since main is signed or made by `stepcommit.ts` (./Signatures.ts)
 //   review        a path the head changes that needs a review (./Review.ts `REVIEWED`) has an approval recorded on that head, except that an
 //                 admin merge may go past a missing one with a written reason, and `arm` never goes past it (see `Way`)
 //
@@ -276,7 +276,7 @@ const CHECKS: ReadonlyArray<Check> = [
 
       return unsigned.length === 0
         ? null
-        : `${unsigned.length} commit(s) since main are not signed or made by stepcommit.sh: ${Arr.join(unsigned, "; ")}. Make it with \`stepcommit.sh --commit-only lead <ticket> "<subject>" <files>\` (\`--empty\` for no files), not a plain git commit.`;
+        : `${unsigned.length} commit(s) since main are not signed or made by stepcommit.ts: ${Arr.join(unsigned, "; ")}. Make it with \`stepcommit.ts --commit-only lead <ticket> "<subject>" <files>\` (\`--empty\` for no files), not a plain git commit.`;
     }),
   },
   {

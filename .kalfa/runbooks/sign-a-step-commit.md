@@ -76,7 +76,7 @@ pnpm commits sign --step tests --ticket 229 --key ~/.fabrika/step-keys/tests
 
 ## The lead pushes
 
-Since, `stepcommit.sh` pushes
+Since, `stepcommit.ts` pushes
 each commit it signs, with a draft pull request when the branch has none, through
 `.agents/skills/lead/scripts/publish.ts`, and a quest pushes each box's commit from the host. By
 hand, the lead pushes, notes first, so the check finds every note:

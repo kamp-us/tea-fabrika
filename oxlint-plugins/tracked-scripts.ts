@@ -30,8 +30,6 @@ export const NOT_YET_PORTED: ReadonlyArray<string> = [
   ".agents/skills/lead/scripts/skillscheck.sh",
   ".agents/skills/mutation/scripts/run.sh",
   ".agents/skills/plan/scripts/plancheck.sh",
-  ".agents/skills/step-commit/scripts/exam.py",
-  ".agents/skills/step-commit/scripts/stepcommit.sh",
   // today's version, deleted with it (today's version is frozen and takes no new work)
   "bin/tsh",
   "packages/fabrika/bin/tsh-small",

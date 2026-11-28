@@ -10,10 +10,10 @@ the bot with the person as co-author, signs the link as your step, and pushes it
 repo root.
 
 ```sh
-sh .agents/skills/step-commit/scripts/stepcommit.sh <step> <ticket> "T<ticket> <step>: <subject>" <path>...
-sh .agents/skills/step-commit/scripts/stepcommit.sh --commit-only <step> <ticket> "T<ticket> <step>: <subject>" <path>...
-sh .agents/skills/step-commit/scripts/stepcommit.sh --body-file plants.md tests 277 "T277 tests: one refusal per request" <path>...
-sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one refusal per request" next/apps/fabrika/src/door.ts
+node .agents/skills/step-commit/scripts/stepcommit.ts <step> <ticket> "T<ticket> <step>: <subject>" <path>...
+node .agents/skills/step-commit/scripts/stepcommit.ts --commit-only <step> <ticket> "T<ticket> <step>: <subject>" <path>...
+node .agents/skills/step-commit/scripts/stepcommit.ts --body-file plants.md tests 277 "T277 tests: one refusal per request" <path>...
+node .agents/skills/step-commit/scripts/stepcommit.ts build 277 "T277 build: one refusal per request" next/apps/fabrika/src/door.ts
 ```
 
 
@@ -73,7 +73,7 @@ sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one r
 
 ## When it fails
 
-stepcommit.sh checks named paths, owners, exam paths and staged formatting. It also lints the committed JS and TS files with `oxlint-plugins/lint.ts` run on those paths only (about a second), and refuses with exit 9 and the findings printed when one blocks, so fix them and commit again. That path run is a subset of `pnpm lint`: it cannot cover CI's whole-repo checks (the script-reads check, stale warn lines, the anti-slop lock, ledger pruning, `lint:dead` and the like), so `pnpm lint` still runs before a push. For every step but tests (its laws are red on types until the build), it also runs the typecheck of each package that owns a committed .ts file.
+stepcommit.ts checks named paths, owners, exam paths and staged formatting. It also lints the committed JS and TS files with `oxlint-plugins/lint.ts` run on those paths only (about a second), and refuses with exit 9 and the findings printed when one blocks, so fix them and commit again. That path run is a subset of `pnpm lint`: it cannot cover CI's whole-repo checks (the script-reads check, stale warn lines, the anti-slop lock, ledger pruning, `lint:dead` and the like), so `pnpm lint` still runs before a push. For every step but tests (its laws are red on types until the build), it also runs the typecheck of each package that owns a committed .ts file.
 fetch --sign checks owners and signs missing notes in MAIN.
 A step that `drive.ts` runs in a box does not call this script: drive commits its tree and signs it.
 `--commit-only` runs the same checks and leaves signing to fetch.
@@ -82,5 +82,5 @@ Existing notes stay unchanged, including invalid or stale links. Put their check
 for the lead.
 - The full table of answers is in [sign a step's commit](../../../.kalfa/runbooks/sign-a-step-commit.md).
 
-`scripts/exam.py <exam-paths.json> <path>...` prints each path that is an exam path, with its glob,
+`node scripts/exam.ts <exam-paths.json> <path>...` prints each path that is an exam path, with its glob,
 and exits 1 when it finds one. The plan step's check uses it too.

@@ -56,7 +56,7 @@ for the product code.
    or it guards nothing, so write `Survivor: <file>:<line> <reason> -- <evidence>` in the commit body
    (`<file>:*` for a whole file), the whole line on one line: the check reads one line. After step
    9's commit, when the gate finds survivors on committed code, carry all the answers in one empty
-   commit: `stepcommit.sh --empty --body-file <file> build <ticket> "<subject>"`
+   commit: `stepcommit.ts --empty --body-file <file> build <ticket> "<subject>"`
    ([the rule](../step-commit/SKILL.md)). The evidence names its proof, one of three, and the check
    refuses a line that names none, printing it as `refused`:
    - `plant: <command> => <result>`: you ran the mutant or the input and a command printed this.

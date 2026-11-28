@@ -79,7 +79,7 @@ const ORDER: ReadonlyArray<{ readonly defect: Defect; readonly says: string | ((
   { defect: "unreadable", says: "git cannot be read" },
   {
     defect: "unsigned",
-    says: "1 commit(s) since main are not signed or made by stepcommit.sh: abc12345 a plain commit",
+    says: "1 commit(s) since main are not signed or made by stepcommit.ts: abc12345 a plain commit",
   },
   { defect: "unreviewed", says: (way) => NAMES[way] },
 ];

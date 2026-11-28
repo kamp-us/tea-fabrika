@@ -2,7 +2,7 @@
  * What makes one `Survivor: <file>:<line> <reason> -- <evidence>` line an answer, what makes one
  * `Survivor-withdrawn: <file>:<line> <reason>` line a withdrawal, and which rows of a text are neither.
  *
- * This file imports nothing on purpose. `stepcommit.sh` loads it once per empty commit, and `survivors.ts` (the gate's
+ * This file imports nothing on purpose. `stepcommit.ts` loads it once per empty commit, and `survivors.ts` (the gate's
  * whole Effect program) took about a second to load on CI for what is one regular expression. Everything else about a
  * `Survivor:` line (the newest row wins, the place a row names, the exit code) stays in `survivors.ts`, which reads this
  * pattern from here, so one pattern decides both.
@@ -20,6 +20,6 @@ export const ANSWER = new RegExp(String.raw`^Survivor:[ \t]+(\S+):(\d+|\*)[ \t]+
  */
 export const WITHDRAWN = /^Survivor-withdrawn:[ \t]+(\S+):(\d+|\*)[ \t]+\S/;
 
-/** The nonblank rows of a text that are neither an answer nor a withdrawal: a commit that only carries those (stepcommit.sh --empty) holds none. Pure. */
+/** The nonblank rows of a text that are neither an answer nor a withdrawal: a commit that only carries those (stepcommit.ts --empty) holds none. Pure. */
 export const notAnswers = (text: string): ReadonlyArray<string> =>
   text.split("\n").filter((row) => row.trim() !== "" && !ANSWER.test(row) && !WITHDRAWN.test(row));

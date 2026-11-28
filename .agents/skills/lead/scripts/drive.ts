@@ -644,7 +644,7 @@ export const decide = (ask: Ask, read: Read, answer: Answer | null = null): Judg
         `pnpm-lock.yaml is behind ${Arr.join(read.manifests, " ")}, and a box has no network. ` +
         `Outside the box, on ${wipBranch(ask.branch)} at ${pipe(read.head, Str.slice(0, 8))}: ` +
         "pnpm install --lockfile-only, check each new version is exact and the plan names it, " +
-        "commit pnpm-lock.yaml unsigned as a lead commit (stepcommit.sh --commit-only lead), and the lead " +
+        "commit pnpm-lock.yaml unsigned as a lead commit (stepcommit.ts --commit-only lead), and the lead " +
         "session signs it and pushes it to -wip (the lead skill's ready handover, ticket 652), " +
         `then run ${ask.step} again`,
     };
@@ -1315,9 +1315,9 @@ export const collect = (env: Env, ask: Ask, changes: readonly Change[], path: st
     }
 
     const r = spawnSync(
-      "sh",
+      process.execPath,
       [
-        join(HERE, "../../step-commit/scripts/stepcommit.sh"),
+        join(HERE, "../../step-commit/scripts/stepcommit.ts"),
         "--commit-only",
         ask.step,
         ask.ticket,
@@ -1534,15 +1534,14 @@ const handlers = (env: Env, started: readonly Phase[], path: string) => {
         const examRun =
           names.length === 0
             ? { code: 0, out: "", err: "" }
-            : sh("python3", [
-                "-I",
-                join(HERE, "../../step-commit/scripts/exam.py"),
+            : sh(process.execPath, [
+                join(HERE, "../../step-commit/scripts/exam.ts"),
                 join(env.MAIN, "exam-paths.json"),
                 ...names,
               ]);
 
         if (examRun.code > 1) {
-          return failed("exam.py", examRun);
+          return failed("exam.ts", examRun);
         }
 
         const exam = pipe(

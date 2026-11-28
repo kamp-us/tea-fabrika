@@ -15,7 +15,7 @@ export class Signatures extends Context.Service<
   {
     /**
      * Each commit of `main..head` that is not signed, oldest first, as `<8 hex> <subject>`: no note on refs/notes/fabrika,
-     * no signature of a person's own, and not made by `stepcommit.sh` (whose commits are signed later or sign nothing by
+     * no signature of a person's own, and not made by `stepcommit.ts` (whose commits are signed later or sign nothing by
      * design). Fetches main and, when `head` is not in the checkout `dir`, `head`.
      */
     readonly unsigned: (dir: string, head: string) => Effect.Effect<ReadonlyArray<string>, SignaturesError>;

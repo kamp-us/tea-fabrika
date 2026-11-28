@@ -9,7 +9,7 @@
 //       [--lead <sha>]... [--plan <file>]
 //     the quest agent. Records "ready to land" in BOXES/state/<quest>.land.json and one line in
 //     BOXES/state/<quest>.md. The tree must be clean. `--lead` names the quest's own lead commits
-//     (field rows, plan rows, a lockfile), made with `stepcommit.sh --commit-only lead`. The two
+//     (field rows, plan rows, a lockfile), made with `stepcommit.ts --commit-only lead`. The two
 //     PR files come together or not at all: without them it is a mid-quest handover (a lockfile, a
 //     merge of main), which goes only to the branch's -wip backup. It reads no key, pushes nothing
 //     and opens nothing.
@@ -61,7 +61,7 @@
 //     passes: `queue` marks it ready); no `Plan:` title; the leak grep on the net change and each commit; the leak grep on the title and
 //     description, the pr skill's sections and no draft placeholder, each new exported name named under `## New names`, and each
 //     `fabrika close ticket` line naming an open tracker ticket; and every commit on the branch since main signed (a note on
-//     refs/notes/fabrika, or a person's own signature) or made by `stepcommit.sh` (a `--commit-only` commit, signed at
+//     refs/notes/fabrika, or a person's own signature) or made by `stepcommit.ts` (a `--commit-only` commit, signed at
 //     `land.ts run`, and a fix round's, which signs nothing), naming each one that is neither; and, last, that a pull request that changes a path that
 //     needs a review (next/, kalfa/, a root config file) holds a review record on its head (`land.ts review`). The first refusal is the one printed.
 //     Changes nothing but the refs it fetches. Exits 1 on a refusal, naming what is wrong and the file it comes from; else prints
@@ -970,7 +970,7 @@ const waitCommand = Command.make(
 
 /**
  * The commits on the branch since main (merges of main included, oldest first) that are unsigned: no note on
- * refs/notes/fabrika, no signature of a person's own, and not made by `stepcommit.sh` (a fix round's, which signs nothing, or a `--commit-only` commit, which `land.ts` signs later; its author is the bot's). A plain
+ * refs/notes/fabrika, no signature of a person's own, and not made by `stepcommit.ts` (a fix round's, which signs nothing, or a `--commit-only` commit, which `land.ts` signs later; its author is the bot's). A plain
  * `git commit` is the one that slips; CI never reads signatures on a PR branch, so the merge gate (pr/Gate.ts) is where it is found, on every path.
  * Fetches main and, when the head is not here, the head; changes nothing else. This is `Signatures.unsigned`, run on real git,
  * for `replay.ts`, whose child node runs it on a pull request's head.

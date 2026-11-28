@@ -43,7 +43,7 @@ fi
 if [ "$draft" = 1 ]; then
     node "$here/../../lead/scripts/sizecap.plan.ts" "$plan" || echo "size: not checked"
 fi
-python3 - "$plan" "$here/../../step-commit/scripts/exam.py" "$draft" <<'PY'
+python3 - "$plan" "$here/../../step-commit/scripts/exam.ts" "$draft" <<'PY'
 import hashlib, json, os, re, subprocess, sys
 plan, exam, draft = sys.argv[1:]
 def norm(w):
@@ -52,7 +52,7 @@ def norm(w):
 def hits(words):
     words = sorted(set(norm(w) for w in words if norm(w)))
     if not words: return {}
-    out = subprocess.run([sys.executable, exam, "exam-paths.json", *words], capture_output=True, text=True).stdout
+    out = subprocess.run(["node", exam, "exam-paths.json", *words], capture_output=True, text=True).stdout
     return dict(l.split("\t", 1) for l in out.splitlines())
 def plain(text):
     text = text.strip()
@@ -100,7 +100,7 @@ lines, fence = [], None
 data = open(plan, "rb").read()
 parts = data.split(b"\n", 2)
 digest = hashlib.sha256(parts[2] if len(parts) == 3 else b"").hexdigest()
-# Split on LF only, as box.sh and stepcommit.sh read the bytes: a CR stays in the line and fails.
+# Split on LF only, as box.sh and stepcommit.ts read the bytes: a CR stays in the line and fails.
 raw = data.decode("utf-8").split("\n")
 opening, first_section, opened = False, False, False
 for line in raw:

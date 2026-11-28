@@ -308,7 +308,7 @@ export const changedPaths = (porcelain: string): ReadonlyArray<string> =>
   );
 
 /**
- * The facts stepcommit.sh checks for a box, written for this run's name and removed with the scope,
+ * The facts stepcommit.ts checks for a box, written for this run's name and removed with the scope,
  * so the step commit checks the plan's owner rows as a box's would. Its `plan-sha256` is box.sh's:
  * the plan's body after its first two lines.
  */
@@ -401,9 +401,9 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
   // command wrote (the commands ran the branch's code).
   yield* boxFacts(a, name);
   const subject = `T${a.ticket} build: the host run retook ${paths.length} files at ${short(a.head)}`;
-  const stepcommit = path.join(scripts, "..", "..", "step-commit", "scripts", "stepcommit.sh");
+  const stepcommit = path.join(scripts, "..", "..", "step-commit", "scripts", "stepcommit.ts");
 
-  const committed = yield* exec(dir, "sh", [stepcommit, "build", a.ticket, subject, ...paths], {
+  const committed = yield* exec(dir, "node", [stepcommit, "build", a.ticket, subject, ...paths], {
     BOXES: a.boxes,
     STEPCOMMIT_BOX: name,
     STEPCOMMIT_SIGNER: `node ${path.join(a.main, "next/apps/fabrika/src/exam/commits.ts")}`,
@@ -411,7 +411,7 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
 
   if (committed.code !== 0) {
     return {
-      outcome: Outcome.stuck(`stepcommit.sh exited ${committed.code}: ${Str.trim(committed.output)}`),
+      outcome: Outcome.stuck(`stepcommit.ts exited ${committed.code}: ${Str.trim(committed.output)}`),
       head: a.head,
       log,
     } satisfies Hosted;

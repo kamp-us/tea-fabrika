@@ -8,7 +8,7 @@ import { lastLine, run } from "./command.ts";
 import { fetchedMain } from "./MainFetch.ts";
 import { Signatures, SignaturesError } from "./Signatures.ts";
 
-/** The identity `stepcommit.sh` commits as; a commit with this author is one of its own. */
+/** The identity `stepcommit.ts` commits as; a commit with this author is one of its own. */
 export const BOT_EMAIL = "353269643+fabrikalfa[bot]@users.noreply.github.com";
 
 export const layer: Layer.Layer<Signatures, never, ChildProcessSpawner.ChildProcessSpawner> = Layer.effect(

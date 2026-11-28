@@ -367,8 +367,8 @@ describe("skillscheck brief templates, today's tooling", () => {
               ["node .agents/skills/lead/scripts/land.ts queue 1", 1],
               ["node .agents/skills/lead/scripts/land.ts merged 1", 1],
               ["node .agents/skills/lead/scripts/land.ts run quest 1", 1],
-              ["stepcommit.sh lead 1 subject file", 1],
-              ["stepcommit.sh --commit-only lead 1 subject file", 0],
+              ["stepcommit.ts lead 1 subject file", 1],
+              ["stepcommit.ts --commit-only lead 1 subject file", 0],
               ["Say ready to land with the state file.", 0],
             ] as const) {
               tree(dir, space);
@@ -396,7 +396,7 @@ const clauses = [
   ["step-commit", "", "K1", "fetch --sign checks owners and signs missing notes in MAIN."],
   ["lead", "Steps", "K2", "box.sh new checks the approved plan, base and ticket."],
   ["lead", "Steps", "K3", "box.sh run --step checks order and slots, and saves the run row."],
-  ["step-commit", "", "K4", "stepcommit.sh checks named paths, owners, exam paths and staged formatting."],
+  ["step-commit", "", "K4", "stepcommit.ts checks named paths, owners, exam paths and staged formatting."],
   [
     "plan",
     "",

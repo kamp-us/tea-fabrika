@@ -340,11 +340,11 @@ def fetch_box():
                 changed = git("diff", "--name-only", "--no-renames", "-z", sha + "^1", sha)
                 if changed.returncode: refuse("paths unreadable " + sha)
                 paths = [p for p in changed.stdout.decode().split("\0") if p]
-                exam = call([sys.executable, str(here / "../../step-commit/scripts/exam.py"), str(main / "exam-paths.json"), *paths])
+                exam = call(["node", str(here / "../../step-commit/scripts/exam.ts"), str(main / "exam-paths.json"), *paths])
                 if exam.returncode not in (0, 1): refuse("exam list unreadable")
                 if step == "build" and exam.returncode: refuse("build exam paths " + sha)
                 # The exam is the test writer's: a tests commit may hold an exam path the plan gives
-                # to no step (exam.py prints "path<TAB>glob" per hit), as stepcommit allows.
+                # to no step (exam.ts prints "path<TAB>glob" per hit), as stepcommit allows.
                 hits = {l.rsplit(b"\t", 1)[0].decode() for l in exam.stdout.splitlines() if b"\t" in l} if step == "tests" and exam.returncode == 1 else set()
                 for p in paths:
                     if owner_of(owners, p) is None and p in hits: continue

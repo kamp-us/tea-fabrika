@@ -26,7 +26,7 @@ Exit 0: no hits; 1: hits; 2: operating error or bad arguments.
 HELP
     exit 2
 }
-python3 - "$(dirname "$0")/../../step-commit/scripts/exam.py" "$@" <<'PY'
+python3 - "$(dirname "$0")/../../step-commit/scripts/exam.ts" "$@" <<'PY'
 from collections import Counter
 from pathlib import Path
 import json
@@ -376,7 +376,7 @@ try:
             # path list. Git's input lists above and below are all NUL-delimited.
             # Run even with no safe paths, so a broken classifier is an error.
             for path in [p for p in paths if p not in unsafe] or [None]:
-                selected = subprocess.run(["python3", classifier, str(source), *([path] if path is not None else [])], capture_output=True, text=True)
+                selected = subprocess.run(["node", classifier, str(source), *([path] if path is not None else [])], capture_output=True, text=True)
                 if (selected.returncode not in (0, 1) or selected.stderr or
                         (selected.returncode == 0 and selected.stdout) or
                         (selected.returncode == 1 and (path is None or not selected.stdout.startswith(path + "\t")))):

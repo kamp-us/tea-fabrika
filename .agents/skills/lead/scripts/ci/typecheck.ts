@@ -5,7 +5,7 @@
 //
 //   green    the job passed: the quest goes on to loosening.sh
 //   red      it failed with type errors: the quest goes back to tests when every error is in an
-//            exam path (exam-paths.json, read by step-commit's exam.py), else to build, with the
+//            exam path (exam-paths.json, read by step-commit's exam.ts), else to build, with the
 //            error lines from the job's log
 //   skipped  it could not be read, it failed with no type error, it ended another way (canceled,
 //            skipped), or it did not end within the time limit: the quest goes on, and its last
@@ -202,13 +202,13 @@ export type Args = {
   readonly every: number;
 };
 
-/** The exam paths among `paths`, by step-commit's exam.py and the main checkout's exam-paths.json. */
+/** The exam paths among `paths`, by step-commit's exam.ts and the main checkout's exam-paths.json. */
 const examIn = Effect.fn("typecheck.examIn")(function* (main: string, paths: ReadonlyArray<string>) {
   const path = yield* Path.Path;
   const skills = path.join(import.meta.dirname, "..", "..", "..");
-  const script = path.join(skills, "step-commit", "scripts", "exam.py");
+  const script = path.join(skills, "step-commit", "scripts", "exam.ts");
   const list = path.join(main, "exam-paths.json");
-  const ran = yield* exec(main, "python3", ["-I", script, list, ...paths]);
+  const ran = yield* exec(main, "node", [script, list, ...paths]);
   // 0 is no exam path and 1 lists them; anything else read no list, so no error counts as exam.
   const listed = ran.code === 1 ? Arr.filter(pipe(ran.output, Str.split("\n")), Boolean) : [];
 

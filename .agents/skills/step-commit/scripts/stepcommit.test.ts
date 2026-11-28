@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 // properties test the signatures; K4 tests which changes may reach a commit at all.
 const root = resolve(import.meta.dirname, "../../../..");
 
-const script = join(import.meta.dirname, "stepcommit.sh");
+const script = join(import.meta.dirname, "stepcommit.ts");
 
 const word = fc.stringMatching(/^[a-z][a-z0-9]{1,8}$/);
 
@@ -261,7 +261,7 @@ if(process.env.T_LINT==="fail"){console.log("src/owned.ts:1:1 eslint(no-debugger
     const bodyFile = join(this.dir, "body.md");
     put(bodyFile, body ?? "");
 
-    return this.call("sh", [
+    return this.call("node", [
       script,
       ...(only ? ["--commit-only"] : []),
       ...((step === "tests" || step === "fix") && body !== null ? ["--body-file", bodyFile] : []),
@@ -1050,7 +1050,7 @@ describe("1271 a tests commit carries its plant record in the body, today's tool
     withRepo([["src/owned.ts", "tests"]], (r) => {
       r.changed("src/owned.ts");
       r.env.STEPCOMMIT_BOX = "one";
-      const done = r.call("sh", [script, "--commit-only", "tests", "321", "T321 tests: fixture", "src/owned.ts"]);
+      const done = r.call("node", [script, "--commit-only", "tests", "321", "T321 tests: fixture", "src/owned.ts"]);
 
       expect(done.code, done.text).toBe(0);
     });
@@ -1094,7 +1094,7 @@ describe("a lead link signs only under a real open ticket, today's tooling", () 
         r.env.T_ISSUES = issues;
         r.changed("src/owned.ts");
 
-        const got = r.call("sh", [
+        const got = r.call("node", [
           script,
           ...(only ? ["--commit-only"] : []),
           step,
@@ -1491,7 +1491,7 @@ describe("T1610 a fix round's commit (0177): one agent writes the law and the fi
         (step) =>
           withRepo([["src/owned.ts", "build"]], (r) => {
             r.changed("src/owned.ts");
-            const got = r.call("sh", [script, step, "321", "T321 fix: fixture", "src/owned.ts"]);
+            const got = r.call("node", [script, step, "321", "T321 fix: fixture", "src/owned.ts"]);
 
             expect(got.code, got.text).toBe(2);
             expect(got.text).toContain("unknown step");
@@ -1875,7 +1875,7 @@ describe("a deleted path named on the command line commits, staged already or no
 
 describe("a slice PR opens with a signed lead commit, today's tooling", () => {
   const empty = (r: Repo, step: Step, flags: string[], ...paths: string[]) =>
-    r.call("sh", [script, ...flags, step, "321", "T321 lead: open the slice", ...paths]);
+    r.call("node", [script, ...flags, step, "321", "T321 lead: open the slice", ...paths]);
 
   const survivor = "Survivor: src/owned.ts:1 a help line only -- rg: rg -n help src tests => no test reads the string";
 
@@ -1898,7 +1898,7 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
     const bodyFile = join(r.dir, "carry.md");
     put(bodyFile, body);
 
-    return r.call("sh", [script, ...flags, "--empty", "--body-file", bodyFile, step, "321", `T321 ${step}: answers`]);
+    return r.call("node", [script, ...flags, "--empty", "--body-file", bodyFile, step, "321", `T321 ${step}: answers`]);
   };
 
   // Plants: let --empty commit nothing (no --allow-empty), sign with --commit-only, skip the signer or the push without it, or make more than one commit.
@@ -2032,7 +2032,7 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
           expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
         }
 
-        const none = r.call("sh", [script, "--commit-only", "--empty", step, "321", "T321 answers"]);
+        const none = r.call("node", [script, "--commit-only", "--empty", step, "321", "T321 answers"]);
         expect(none.code, none.text).toBe(2);
         expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
       }),
@@ -2045,7 +2045,7 @@ describe("a slice PR opens with a signed lead commit, today's tooling", () => {
       withRepo([["src/owned.ts", "build"]], (r) => {
         const body = step === "lead" ? [] : ["--body-file", join(r.dir, "carry.md")];
         put(join(r.dir, "carry.md"), survivor);
-        const again = () => r.call("sh", [script, "--commit-only", "--empty", ...body, step, "321", "T321: again"]);
+        const again = () => r.call("node", [script, "--commit-only", "--empty", ...body, step, "321", "T321: again"]);
 
         r.changed("src/owned.ts");
         expect(r.commit("build", ["src/owned.ts"], true).code).toBe(0);

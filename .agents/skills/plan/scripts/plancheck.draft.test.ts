@@ -254,7 +254,7 @@ describe("T321 K11 sections and K2 approval, today's tooling", () => {
   });
 
   // Plant: read line one with splitlines(), so a CRLF approval passes here and fails in box.sh
-  // and stepcommit.sh. Review round 1, finding 7.
+  // and stepcommit.ts. Review round 1, finding 7.
   it("K2 approved mode refuses a CRLF approval line, as the byte readers do", () => {
     fc.assert(
       fc.property(word, (text) => {
@@ -415,7 +415,7 @@ describe("T325 K6 plancheck, today's tooling", () => {
             mkdirSync(join(scripts, part, "scripts"), { recursive: true });
           }
 
-          for (const file of ["plan/scripts/plancheck.sh", "lead/scripts/leakgrep.sh", "step-commit/scripts/exam.py"]) {
+          for (const file of ["plan/scripts/plancheck.sh", "lead/scripts/leakgrep.sh", "step-commit/scripts/exam.ts"]) {
             cpSync(join(import.meta.dirname, "../..", file), join(scripts, file));
           }
 
