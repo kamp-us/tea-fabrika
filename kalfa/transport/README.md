@@ -2,7 +2,7 @@
 
 Move typed values over a socket. A value becomes one frame, a frame comes back as a typed value, and the sender's trace
 rides along. The socket is Effect's own `Socket.Socket`, so any Effect socket Layer works (Node's WebSocket, the
-browser's, the memory pair below) and Transport writes no socket code. It imports no other package of its repo, no Node
+browser's, the memory pair below) and Transport writes no socket code. Its core imports no other package of its repo, no Node
 module and no Telemetry, so anything can import it. [`GLOSSARY.md`](./GLOSSARY.md) has the words.
 
 ## The chain
@@ -159,7 +159,8 @@ capacity, as a browser's `WebSocket.send` has none.
 `@kalfa/transport/cloudflare` is the half of the package that runs in a Durable Object. `@kalfa/transport/cloudflare/memory`
 is a stand-in Durable Object for tests. Both need `@alchemy.run/cloudflare` and `alchemy`, which are optional peers: a
 project that never imports these two entry points installs neither. The core imports no Alchemy, and Cloudflare is
-reached only through Alchemy, never through `cloudflare:*` or a raw socket.
+reached only through Alchemy, never through `cloudflare:*` or a raw socket. The `/cloudflare` half needs one package of
+this repository, `@kalfa/diagnostics`, for `Hidden.Cause`, the hidden cause of a `NoteError`.
 
 A `Gateway` is the four calls a Durable Object class hands to the platform, with Alchemy's own signatures, so any class
 spreads them into its shape and no slot names a class:
@@ -169,7 +170,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Effect, Layer } from "effect";
 import { Gateway, Hibernation } from "@kalfa/transport/cloudflare";
 
-// `handlers` is a Layer<Gateway, never, Hibernation>.
+// `handlers` is what `serve` makes: a Layer<Gateway, never, Hibernation | Format | the handlers' needs>.
 export class AppGateway extends Cloudflare.DurableObject<AppGateway>()(
   "AppGateway",
   Effect.gen(function* () {
@@ -190,6 +191,48 @@ export class AppGateway extends Cloudflare.DurableObject<AppGateway>()(
 `Hibernation` is the seam to the platform. Its `upgrade` accepts a socket the object may sleep with and gives the `101`
 response with the server's end, a `HeldSocket`: four calls of Alchemy's `Cloudflare.WebSocket` (`send`, `close`,
 `getAttachment`, `setAttachment`) and nothing of the raw socket. `Hibernation.layer` is the one place that calls Alchemy.
+
+### serve: the three handlers
+
+`serve` makes the Layer of a `Gateway` from three handlers. The app writes no slot and no socket code:
+
+```ts
+import { Effect, Schema } from "effect";
+import { serve } from "@kalfa/transport/cloudflare";
+
+const handlers = serve({
+  note: Schema.Struct({ seen: Schema.Int }), // the note's schema; leave it out for a connection with no note
+  open: (connection) => connection.send("welcome"),
+  frame: (connection, text) =>
+    Effect.gen(function* () {
+      const note = yield* connection.note; // Effect<Option<{ seen }>, NoteError>
+      yield* connection.save({ seen: (note._tag === "Some" ? note.value.seen : 0) + 1 });
+      yield* connection.send(text);
+    }),
+  closed: (connection, { code, reason }) => Effect.void, // `open` and `closed` may be left out
+});
+```
+
+- `open` runs once, when the socket is accepted, before any frame. `frame` runs once for each frame, with its text
+  (bytes are read as UTF-8), in the order sent, and never two at once for one connection. `closed` runs once, when the
+  connection ends, with the code and reason it ended with.
+- A `Connection` has an `id` (a `ConnectionId`, the same in every call across every sleep), `send`, `close`, and the
+  note: `note` reads it, `save` writes it.
+- The note is the small value the app keeps with one connection. It lives in the socket's attachment, so it lives
+  through the gateway sleeping, and it ends with the connection. A note that does not fit its schema, one the platform
+  refuses (above 16,384 bytes of JSON, or not cloneable) and a saved note the schema no longer reads fail `save` or
+  `note` with a `NoteError` of `encode`, `write` or `decode`. The connection stays open and the note before stays. The
+  cause of a `NoteError` is hidden (`Redacted`), since the platform's error can quote the note.
+- A handler that fails or dies closes the connection with 1011 and no reason, and `closed` runs once with that close.
+  `close` from a handler ends the client's stream with the code and reason given (1000, or 3000 to 4999, and a reason of
+  at most 123 bytes: `CloseCode` and `CloseReason` refuse the rest), and `closed` runs in that same call, once. The
+  platform's close event that follows leaves a `transport.close.after` event on its span and runs nothing.
+- Each `open`, `frame`, `closed` and refusal makes one span named `transport.serve`, with `kalfa.transport.event`,
+  `kalfa.transport.connection` and, on `closed`, `kalfa.transport.frames` (the count of frames). A frame's span is a
+  child of the frame's own trace. `upgrade({ traceFrames: false })` runs the frames of that connection with the tracer
+  off, and `open`, `closed` and the refusals still make their spans.
+- A message to a socket that `serve` did not accept closes it with 1011 and runs no handler. No frame, note, close
+  reason or trace text is written to a span, a log line or the attachment, apart from the note itself.
 
 ### The stand-in
 

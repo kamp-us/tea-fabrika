@@ -17,6 +17,10 @@ _Avoid_: pipe, port
 One client's socket, held open at the gateway. A signal names the connection it is for.
 _Avoid_: link, session, line, peer
 
+**Note**:
+The small value the app keeps with one connection at the gateway; it lives through the gateway sleeping between frames, and ends with the connection. `save` is its verb.
+_Avoid_: attachment, session, state, assigns
+
 **Gateway**:
 The front door every client connects to; it admits or refuses each one.
 _Avoid_: door, server, proxy, broker

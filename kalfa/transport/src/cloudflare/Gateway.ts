@@ -1,14 +1,37 @@
 /**
- * The gateway: the four calls a Durable Object class hands to the platform to hold sockets that sleep.
+ * The gateway: the four calls a Durable Object class hands to the platform to hold sockets that sleep, and `serve`, which builds them from three handlers.
  *
  * **Details**
  *
- * The slots have Alchemy's own signatures, so a class's shape takes them as they are, and nothing here names a class. A gateway that handles frames is built on top of this service; this file holds only its type.
+ * The slots have Alchemy's own signatures, so a class's shape takes them as they are, and nothing here names a class. `serve` keeps no memory of a connection but a lock, since the object sleeps between frames: the id, the note and the frame count live in the socket's attachment.
  */
-import { Context } from "effect";
-import type { Effect } from "effect";
+import type { WebSocketAttachmentError } from "@alchemy.run/cloudflare";
+import {
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+  Semaphore,
+} from "effect";
+import type { Tracer } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { HttpServerResponse } from "effect/http";
+import { Socket } from "effect/socket";
+import { Format } from "../index.ts";
+import type { Frame } from "../index.ts";
+import { CloseCode, CloseReason, ConnectionId, NoteError } from "./Connection.ts";
+import type { Connection } from "./Connection.ts";
 import type { HeldSocket } from "./Hibernation.ts";
+import { Hibernation } from "./Hibernation.ts";
+import * as Held from "./internal/held.ts";
 
 /**
  * The service a Durable Object class mounts to hold sockets: one slot for each thing the platform calls.
@@ -35,3 +58,275 @@ export class Gateway extends Context.Service<
     readonly webSocketError: (socket: HeldSocket, cause: unknown) => Effect.Effect<void>;
   }
 >()("@kalfa/transport/cloudflare/Gateway") {}
+
+/** The options `upgrade` takes, checked when it runs: a value a cast lets through dies there, before any socket is accepted. */
+const Options = Schema.Struct({ traceFrames: Schema.optionalKey(Schema.Boolean) });
+
+const checkOptions = Schema.decodeUnknownEffect(Options);
+
+/** The code of a close the gateway sends for a handler that failed or a socket it does not know. */
+const INTERNAL_ERROR = 1011;
+
+/** The code of the close event of a socket the platform reports broken. */
+const ABNORMAL = 1006;
+
+/** What a refused event fails its span with. It names nothing of the socket. */
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+
+/** A frame as the text it carries: bytes are read as text, a decoder for each frame, so a character cut at the end of one is no part of the next. */
+const frameText = (message: string | ArrayBuffer): Frame =>
+  Predicate.isString(message) ? message : new TextDecoder().decode(message);
+
+/** Leaves an event on the current span, if there is one. */
+const event = (name: string): Effect.Effect<void> =>
+  Effect.flatMap(Effect.option(Effect.currentSpan), (found) =>
+    Option.match(found, {
+      onNone: () => Effect.void,
+      onSome: (span) =>
+        Effect.flatMap(Clock.currentTimeNanos, (now) =>
+          Effect.sync(() => {
+            span.event(name, now);
+          }),
+        ),
+    }),
+  );
+
+/** The reason of a failed attachment call, as the note's own words. */
+const noteReason = (error: WebSocketAttachmentError): NoteError["reason"] =>
+  Match.value(error.reason).pipe(
+    Match.withReturnType<NoteError["reason"]>(),
+    Match.when("encode", () => "encode"),
+    Match.when("write", () => "write"),
+    Match.orElse(() => "decode"),
+  );
+
+const noteError = (error: WebSocketAttachmentError): NoteError =>
+  new NoteError({ reason: noteReason(error), cause: Redacted.make(error) });
+
+/**
+ * What `serve` takes: the three handlers, and the note's schema.
+ *
+ * @category models
+ */
+export interface ServeOptions<S extends Schema.Top, E, R> {
+  /** The saved note's schema; with none given the note is always `None` and no `save` type checks. */
+  readonly note?: S;
+  /** Runs once, before any frame, after the socket is accepted. What it sends is sent before any frame can arrive. */
+  readonly open?: (connection: Connection<S["Type"]>) => Effect.Effect<void, E, R>;
+  /** Runs once for each frame, one at a time and in order. */
+  readonly frame: (connection: Connection<S["Type"]>, frame: Frame) => Effect.Effect<void, E, R>;
+  /** Runs once when the connection ends, whoever ends it. */
+  readonly closed?: (connection: Connection<S["Type"]>, event: Socket.CloseEvent) => Effect.Effect<void, E, R>;
+}
+
+/**
+ * Layer that gives a `Gateway` from three handlers: `open` once, `frame` once for each frame, and `closed` once.
+ *
+ * **Details**
+ *
+ * The handlers' errors and needs are joined, and the Layer's own error is `never`: a handler that fails or dies closes the connection with 1011 and no reason, runs `closed` once, and the platform sees every event succeed. A close the handler starts with `connection.close` runs `closed` in the same wake, and the platform's later close event runs nothing more. Each `open`, `frame`, `closed` and refusal runs in one span named `transport.serve`; a frame's span is a child of the trace the frame carries. A connection upgraded with `traceFrames: false` runs its frames with the tracer off and counts them on the `closed` span.
+ *
+ * @category layers
+ */
+export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R = never>(
+  options: ServeOptions<S, E, R>,
+): Layer.Layer<Gateway, never, Hibernation | Format | R | S["EncodingServices"] | S["DecodingServices"]> =>
+  Layer.effect(
+    Gateway,
+    Effect.gen(function* () {
+      const hibernation = yield* Hibernation;
+      const format = yield* Format;
+
+      const context = yield* Effect.context<R | S["EncodingServices"] | S["DecodingServices"]>();
+
+      const schema: Schema.Codec<S["Type"], S["Encoded"], S["DecodingServices"], S["EncodingServices"]> =
+        options.note ?? Schema.Never;
+
+      const locks = new Map<string, Semaphore.Semaphore>();
+
+      const lockFor = (id: string): Semaphore.Semaphore => {
+        const held = locks.get(id);
+
+        if (held !== undefined) {
+          return held;
+        }
+
+        const made = Semaphore.makeUnsafe(1);
+        locks.set(id, made);
+
+        return made;
+      };
+
+      /** Runs one handler call in its `transport.serve` span, with the tracer on whatever the caller's tracer is, and says how it ended. */
+      const spanned = <A>(
+        name: "open" | "frame" | "closed" | "refused",
+        attributes: Readonly<Record<string, unknown>>,
+        run: Effect.Effect<A, E | Refused, R>,
+        parent?: Tracer.AnySpan,
+      ) =>
+        Effect.exit(
+          Effect.provideContext(
+            Effect.withTracerEnabled(
+              Effect.withSpan(run, "transport.serve", {
+                attributes: { "kalfa.transport.event": name, ...attributes },
+                parent,
+              }),
+              true,
+            ),
+            context,
+          ),
+        );
+
+      const connectionFor = (socket: HeldSocket, id: string): Connection<S["Type"]> => ({
+        id: ConnectionId.make(id),
+        send: (frame) => socket.send(frame).pipe(Effect.catchDefect(() => event("transport.send.dropped"))),
+        close: (code, reason) => closeBy(socket, code ?? CloseCode.make(1000), reason ?? CloseReason.make("")),
+        note: Held.readNote(socket, schema).pipe(
+          Effect.map((held) => ("note" in held ? Option.some(held.note) : Option.none())),
+          Effect.mapError(noteError),
+          Effect.provideContext(context),
+        ),
+        save: (value) =>
+          Held.read(socket).pipe(
+            Effect.flatMap(({ note: _kept, ...state }) => Held.writeNote(socket, schema, state, value)),
+            Effect.mapError(noteError),
+            Effect.provideContext(context),
+          ),
+      });
+
+      /** Ends a connection for a handler or a client: marks it closing, closes the socket if the platform has not, and runs `closed` once. */
+      const finish = (
+        socket: HeldSocket,
+        state: typeof Held.State.Type,
+        code: number,
+        reason: string,
+        closeSocket: boolean,
+      ) =>
+        Effect.gen(function* () {
+          yield* Effect.catchCause(Held.write(socket, { ...state, closing: true }), () => Effect.void);
+
+          if (closeSocket) {
+            yield* socket.close(code, reason).pipe(Effect.catchDefect(() => Effect.void));
+          }
+
+          if (options.closed !== undefined) {
+            const closed = options.closed;
+
+            yield* spanned(
+              "closed",
+              { "kalfa.transport.connection": state.id, "kalfa.transport.frames": state.frames },
+              closed(connectionFor(socket, state.id), new Socket.CloseEvent(code, reason)),
+            );
+          }
+
+          locks.delete(state.id);
+        });
+
+      /** A close the app asks for with `connection.close`: nothing happens if the connection is already closing. */
+      const closeBy = (socket: HeldSocket, code: number, reason: string) =>
+        Held.read(socket).pipe(
+          Effect.flatMap((state) => (state.closing ? Effect.void : finish(socket, state, code, reason, true))),
+          Effect.catchCause(() => Effect.void),
+        );
+
+      /** A handler's exit: a failure or a defect closes the connection with 1011 and no reason, and `closed` runs once. */
+      const afterHandler = (socket: HeldSocket, state: typeof Held.State.Type, exit: Exit.Exit<unknown, unknown>) =>
+        Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
+          ? Effect.flatMap(Held.read(socket), (now) =>
+              now.closing ? Effect.void : finish(socket, now, INTERNAL_ERROR, "", true),
+            ).pipe(Effect.catchCause(() => finish(socket, state, INTERNAL_ERROR, "", true)))
+          : Effect.void;
+
+      /** An event on a socket this gateway did not accept, or whose attachment it cannot read: one span with a failure status, and no handler. */
+      const refuse = (socket: HeldSocket, closeSocket: boolean) =>
+        Effect.gen(function* () {
+          yield* spanned("refused", {}, Effect.fail(new Refused()));
+
+          if (closeSocket) {
+            yield* socket.close(INTERNAL_ERROR, "").pipe(Effect.catchDefect(() => Effect.void));
+          }
+        });
+
+      /** The client closed, or the platform reports the socket broken: `closed` runs once, unless the gateway closed first. */
+      const ended = (socket: HeldSocket, code: number, reason: string) =>
+        Effect.flatMap(Effect.result(Held.read(socket)), (found) =>
+          Result.isFailure(found)
+            ? refuse(socket, false)
+            : lockFor(found.success.id).withPermits(1)(
+                Effect.flatMap(Held.read(socket), (state) =>
+                  state.closing ? event("transport.close.after") : finish(socket, state, code, reason, false),
+                ),
+              ),
+        ).pipe(Effect.catchCause(() => Effect.void));
+
+      return Gateway.of({
+        upgrade: (given) =>
+          Effect.gen(function* () {
+            const checked = yield* Effect.orDie(checkOptions(given ?? {}, { onExcessProperty: "error" }));
+
+            const id = yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()).pipe(
+              Effect.provide(SecureRandom.layerWebCrypto),
+            );
+
+            const [response, socket] = yield* hibernation.upgrade;
+
+            const state = { id, traceFrames: checked.traceFrames ?? true, closing: false, frames: 0 };
+
+            yield* Effect.orDie(Held.write(socket, state));
+
+            if (options.open !== undefined) {
+              const open = options.open;
+
+              yield* spanned("open", { "kalfa.transport.connection": id }, open(connectionFor(socket, id))).pipe(
+                Effect.flatMap((exit) => afterHandler(socket, state, exit)),
+                Effect.catchCause(() => Effect.void),
+              );
+            }
+
+            return response;
+          }),
+        webSocketMessage: (socket, message) =>
+          Effect.flatMap(Effect.result(Held.read(socket)), (found) =>
+            Result.isFailure(found)
+              ? refuse(socket, true)
+              : lockFor(found.success.id).withPermits(1)(
+                  Effect.gen(function* () {
+                    const state = yield* Held.read(socket);
+
+                    if (state.closing) {
+                      return;
+                    }
+
+                    const frame = frameText(message);
+
+                    const parent = yield* format.read(frame).pipe(
+                      Effect.map((read) => read.trace),
+                      Effect.orElseSucceed(() => Option.none<Tracer.ExternalSpan>()),
+                    );
+
+                    const counted = { ...state, frames: state.frames + 1 };
+
+                    yield* Held.write(socket, counted);
+
+                    const handled = connectionFor(socket, state.id);
+
+                    const exit = state.traceFrames
+                      ? yield* spanned(
+                          "frame",
+                          { "kalfa.transport.connection": state.id },
+                          options.frame(handled, frame),
+                          Option.getOrUndefined(parent),
+                        )
+                      : yield* options
+                          .frame(handled, frame)
+                          .pipe(Effect.withTracerEnabled(false), Effect.provideContext(context), Effect.exit);
+
+                    yield* afterHandler(socket, counted, exit);
+                  }),
+                ),
+          ).pipe(Effect.catchCause(() => Effect.void)),
+        webSocketClose: (socket, code, reason) => ended(socket, code, reason),
+        webSocketError: (socket) => ended(socket, ABNORMAL, ""),
+      });
+    }),
+  );
