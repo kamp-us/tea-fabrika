@@ -110,14 +110,15 @@ export const layer = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) 
   runs once the run has ended, before `kalfa` answers.
 - `kalfa` takes the tracer from the Layer and nothing else. A `Console` or a `Path` the Layer also gives never reaches a
   subcommand: a store is a place for spans only.
-- A package may have both `kalfa.cli` and `kalfa.spans`. Two packages with `kalfa.spans` stop the start, naming both,
+- A package may have both `kalfa.cli` and `kalfa.spans`. More than one package with `kalfa.spans` stops the start, naming each,
   and so does a store entry whose `exports` give the path no `"default"` condition.
 - A store that is broken changes neither what the run prints nor its exit code. One that does not load (its module
-  throws, it has no `layer` of its own, or its `layer` is not a Layer) prints one line, `kalfa: warning: <message>`, and
-  its spans are dropped. One whose Layer fails to build or to close is dropped without a word, since the store is the
+  throws, it has no `layer` of its own, or its `layer` is not a Layer) prints one line, `kalfa: warning: <message>`, ending in a short fixed reason such as
+  `(its module threw)`, and its spans are dropped. One whose Layer fails to build or to close is dropped without a word, since the store is the
   only place to say so.
 - `kalfa` does not time the closing step. A store that sends spans to a place that may be out of reach bounds its own
-  wait, as Effect's OTLP tracer does with its `shutdownTimeout` option.
+  wait, as Effect's OTLP tracer does with its `shutdownTimeout` option. Ctrl-C still stops a run that waits on a
+  closing step.
 
 ## One file
 

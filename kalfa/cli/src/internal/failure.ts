@@ -52,7 +52,7 @@ class Refusal extends Schema.TaggedError<Refusal, { readonly brand: unique symbo
       case "no-manifest":
         return "There is no package.json in this folder. Run kalfa from the repo's root.";
       case "two-stores":
-        return `Two packages name a store in their kalfa.spans field: ${name}. Keep one.`;
+        return `More than one package names a store in its kalfa.spans field: ${name}. Keep one.`;
       case "not-installed":
         return `${name} is listed in package.json but not installed. Run your package manager's install.`;
       case "bad-manifest":

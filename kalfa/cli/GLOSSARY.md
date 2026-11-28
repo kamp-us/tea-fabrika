@@ -31,6 +31,11 @@ severity. A subcommand that stops with an error that carries its own diagnostic 
 that diagnostic.
 _Avoid_: crash, error, abort
 
+**Warning line**:
+The one line `kalfa: warning: <message>` on standard error when a run goes on though something it was given is broken, such
+as a store that does not load. It has no code, place or severity, is not a diagnostic and does not change the exit code.
+_Avoid_: warning (alone: in Diagnostics it is a severity), warn
+
 **Exit code**:
 What a subcommand ends with: 0 when it reported no error, 1 when it reported one or more errors (already
 printed), 2 when it could not finish.
