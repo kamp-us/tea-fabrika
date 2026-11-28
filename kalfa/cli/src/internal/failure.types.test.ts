@@ -13,7 +13,10 @@ const refusalContract = () => {
     new Refused({ reason: "bad-manifest", packages: ["pkg"] }),
     new Refused({ reason: "not-installed", packages: ["pkg"] }),
     new Refused({ reason: "bad-field", packages: ["pkg"], field: "cli" }),
+    new Refused({ reason: "bad-field", packages: ["pkg"], field: "spans" }),
     new Refused({ reason: "not-exported", packages: ["pkg"], field: "cli", subpath: "./cli" }),
+    new Refused({ reason: "not-exported", packages: ["pkg"], field: "spans", subpath: "./spans" }),
+    new Refused({ reason: "two-stores", packages: ["one", "two"] }),
     new Refused({ reason: "load", packages: ["pkg"], field: "cli", subpath: "./cli" }),
     new Refused({ reason: "no-subcommand", packages: ["pkg"], field: "cli", subpath: "./cli" }),
   ];
@@ -48,6 +51,25 @@ const refusalContract = () => {
   // @ts-expect-error a field with no subpath
   const notExportedNoSubpath = new Refused({ reason: "not-exported", packages: ["pkg"], field: "cli" });
 
+  // K24 plant, slice 3: widen `field` of `load` to `"cli" | "spans"` in `failure.ts`, and the `@ts-expect-error` of `loadSpans` is unused.
+  // @ts-expect-error only a subcommand's entry is loaded, so `load` reads the `cli` field and never `spans`
+  const loadSpans = new Refused({ reason: "load", packages: ["pkg"], field: "spans", subpath: "./spans" });
+
+  const noSubcommandSpans = new Refused({
+    reason: "no-subcommand",
+    packages: ["pkg"],
+    // @ts-expect-error only a subcommand's entry exports a subcommand, so `no-subcommand` reads the `cli` field and never `spans`
+    field: "spans",
+    subpath: "./spans",
+  });
+
+  // K24 plant, slice 3: give `two-stores` an optional `field` in `failure.ts`, and the `@ts-expect-error` of `twoField` is unused.
+  // @ts-expect-error two stores are named by two packages, so there is no one field to name
+  const twoField = new Refused({ reason: "two-stores", packages: ["one", "two"], field: "spans" });
+
+  // @ts-expect-error two stores are named by two packages, so there is no one subpath to name
+  const twoSubpath = new Refused({ reason: "two-stores", packages: ["one", "two"], subpath: "./spans" });
+
   // A reason whose message names no field or subpath takes none.
   // @ts-expect-error no `package.json` is a refusal of the folder, which has no field
   const noManifestField = new Refused({ reason: "no-manifest", packages: [], field: "cli" });
@@ -71,6 +93,10 @@ const refusalContract = () => {
     noManifestField,
     badManifestField,
     notInstalledSubpath,
+    loadSpans,
+    noSubcommandSpans,
+    twoField,
+    twoSubpath,
   ]).toBeArray();
 };
 

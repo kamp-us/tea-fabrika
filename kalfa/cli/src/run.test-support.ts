@@ -204,6 +204,9 @@ export const modelLine = (code: string, report: ReportSpec): string =>
 /** A message that failed a run: the line the command prints for it. */
 export const modelFailure = (message: string): string => `kalfa: ${modelEscape(message)}`;
 
+/** A message the run goes on after: the line the command prints for it, `kalfa: warning: <message>`. */
+export const modelWarning = (message: string): string => `kalfa: warning: ${modelEscape(message)}`;
+
 // A path part that is plain, then the same part with a member of a class put in. A repo path holds no backslash.
 const placeKinds: ReadonlyArray<Kind> = ["control", "format", "surrogate", "separator", "wide"];
 
@@ -352,7 +355,7 @@ export const toSpecifier = (name: string, subpath: string): string =>
  * `Packages` on a repo in memory. A resolve that refuses and an import that throws are what Node gives, so the stand-in
  * fails as `layerNode` does: with an `Unloaded` that holds only its reason. The field and the subpath are put to it by `load.ts`.
  */
-const standIn = (repo: Repo): { readonly layer: Layer.Layer<Packages>; readonly calls: Array<Call> } => {
+export const standIn = (repo: Repo): { readonly layer: Layer.Layer<Packages>; readonly calls: Array<Call> } => {
   const calls: Array<Call> = [];
 
   const layer = Layer.succeed(Packages, {
@@ -389,7 +392,7 @@ const standIn = (repo: Repo): { readonly layer: Layer.Layer<Packages>; readonly 
 // ---- a recording tracer
 
 /** A span as the tracer saw it: its name, attributes, events, parent and whether it ended. */
-interface SpanRecord {
+export interface SpanRecord {
   readonly name: string;
   readonly spanId: string;
   readonly parent: string | undefined;
@@ -399,7 +402,7 @@ interface SpanRecord {
 }
 
 /** A tracer that keeps every span it makes, modeled on the one the Door's span laws use. */
-const recording = () => {
+export const recording = () => {
   const made: Array<Tracer.NativeSpan> = [];
 
   const tracer = Tracer.make({

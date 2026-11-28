@@ -140,6 +140,10 @@ _Avoid_: replay, update branch, catch up, sync
 Putting all of a branch's own commits on a base as one new commit. The old ones stay as they were.
 _Avoid_: squash merge, flatten, fold
 
+**Squash commit**:
+The one commit a squash makes: the base as its only parent, the files a rebase of the own commits onto that base gives, and the author and message the caller gives.
+_Avoid_: squashed commit, squash merge, combined commit
+
 **Merge commit**:
 A commit with two parents, joining two lines of commits.
 _Avoid_: land, merge (Delivery's word is land)
