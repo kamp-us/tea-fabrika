@@ -397,7 +397,7 @@ it.effect.prop(
   { arbitrary: { runs: A3_RUNS, seed: SEED } },
 );
 
-it("A3 scenario: the histories reached every answer and every kind of move, when A3 drew its whole count", () => {
+it("A3.1 scenario: the histories reached every answer and every kind of move, when A3 drew its whole count", () => {
   // scenario: the tally of the law above, read in the same file after it ran; a capped run draws too few cases to reach every kind, so it skips the kinds.
   if (tally.size === 0) {
     return;
