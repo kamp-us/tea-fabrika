@@ -1256,16 +1256,32 @@ it("property: changed-step collection installs its formatter, rejects bad bytes 
       const main = join(dir, "main");
       const boxes = join(dir, "boxes");
       const box = "collect-tests1";
-      const path = "next/collected.test.ts";
+      // Outside next/ and its package and module rules, so the lint stepcommit runs finds nothing in it.
+      const path = "scripts/collected.ts";
       const previousPath = process.env.PATH;
       const git = (...args: string[]) => spawnSync("git", ["-C", main, ...args], { encoding: "utf8" });
 
       try {
         const bin = join(dir, "bin");
         mkdirSync(bin);
-        const formatter = join(import.meta.dirname, "../../../../node_modules/.bin/oxfmt");
+        const repo = join(import.meta.dirname, "../../../..");
+        const modules = join(repo, "node_modules");
         const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-        const installer = `#!/usr/bin/env node\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(join(dir, "installs.jsonl"))}, JSON.stringify(process.argv.slice(2))+'\\n');\nfs.mkdirSync('node_modules/.bin', {recursive: true});\nfs.writeFileSync('node_modules/.bin/oxfmt', ${JSON.stringify(`#!/bin/sh\nexec ${quote(formatter)} "$@"\n`)}, {mode: 0o755});\n`;
+        // Stands for `pnpm install`: the packages stepcommit's lint reads are linked in, and oxfmt and oxlint are shims to the repo's own.
+        const shim = (name: string) => `#!/bin/sh\nexec ${quote(join(modules, ".bin", name))} "$@"\n`;
+
+        const installer = [
+          "#!/usr/bin/env node",
+          "const fs = require('node:fs');",
+          "const path = require('node:path');",
+          `fs.appendFileSync(${JSON.stringify(join(dir, "installs.jsonl"))}, JSON.stringify(process.argv.slice(2))+'\\n');`,
+          "fs.mkdirSync('node_modules/.bin', {recursive: true});",
+          // The lint's own plugins are a workspace package with its own node_modules.
+          `for (const folder of ['', 'oxlint-plugins']) { fs.mkdirSync(path.join(folder, 'node_modules'), {recursive: true}); for (const name of fs.readdirSync(path.join(${JSON.stringify(repo)}, folder, 'node_modules'))) if (name !== '.bin') fs.symlinkSync(path.join(${JSON.stringify(repo)}, folder, 'node_modules', name), path.join(folder, 'node_modules', name)); }`,
+          `fs.writeFileSync('node_modules/.bin/oxfmt', ${JSON.stringify(shim("oxfmt"))}, {mode: 0o755});`,
+          `fs.writeFileSync('node_modules/.bin/oxlint', ${JSON.stringify(shim("oxlint"))}, {mode: 0o755});`,
+        ].join("\n");
+
         writeFileSync(join(bin, "pnpm"), installer);
         chmodSync(join(bin, "pnpm"), 0o755);
         process.env.PATH = `${bin}:${previousPath ?? ""}`;
@@ -1286,6 +1302,7 @@ it("property: changed-step collection installs its formatter, rejects bad bytes 
         );
         const tree = boxTree(boxes, box);
         mkdirSync(join(tree, "next"), { recursive: true });
+        mkdirSync(join(tree, "scripts"), { recursive: true });
         const report = join(dir, "report.md");
         writeFileSync(report, "Collection fixture passed.\n");
         const env = { MAIN: main, BOXES: boxes, GH_REPO: "", CODEX_MODEL: "", CODEX_EFFORT: "" };

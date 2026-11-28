@@ -729,7 +729,7 @@ it.effect.prop(
       }
 
       const exclude = withExclude ? [three, four] : [];
-      const OPEN = [["version"], ["rev-parse", "--git-dir"]];
+      const OPEN = [["version"], ["rev-parse", "--absolute-git-dir"]];
       const CHECK = ["cat-file", "--batch-check"];
       const SHALLOW = ["rev-parse", "--is-shallow-repository"];
 
@@ -1055,7 +1055,7 @@ const SPEC = {
 
 const CHECK = ["cat-file", "--batch-check"];
 
-const OPENING = [["version"], ["rev-parse", "--git-dir"]];
+const OPENING = [["version"], ["rev-parse", "--absolute-git-dir"]];
 
 const commandsSeen = (calls: ReadonlyArray<Call>): ReadonlyArray<ReadonlyArray<string>> =>
   calls.map((seen) => seen.args);
