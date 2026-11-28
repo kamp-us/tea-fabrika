@@ -320,18 +320,8 @@ it.effect.prop(
 // Plants: build the file place with the origin's line as it stands (no `line > 0` check): each of the three starts ends in a defect, red.
 const SPANLESS_IDS = ["table", "record", "array"] as const;
 
-/** One start on a file that holds a value of the setting `a.b` with no key of its own, and what it read. */
-const spanless = (id: (typeof SPANLESS_IDS)[number], seed: number) => {
-  const half = seed + 0.5;
-  const word = `w${seed}`;
-
-  const [schema, text, value] = {
-    table: [Schema.Struct({ k: Schema.Number }), `a.b.k = ${seed}`, { k: seed }],
-    record: [Schema.Record(Schema.String, Schema.Number), `a.b.x = ${seed}\na.b.y = ${half}`, { x: seed, y: half }],
-    array: [Schema.Array(Schema.Struct({ k: Schema.String })), `[[a.b]]\nk = '${word}'`, [{ k: word }]],
-  }[id];
-
-  const setting = Setting.make("a.b", schema).pipe(Setting.withDescription("A setting."));
+/** One start on a file whose text holds the value of the setting `a.b`, and what it read. */
+const startOn = (setting: Setting.Any, text: string, value: unknown) => {
   const group = SettingGroup.make("aa", setting);
 
   return Effect.gen(function* () {
@@ -344,6 +334,36 @@ const spanless = (id: (typeof SPANLESS_IDS)[number], seed: number) => {
     Effect.provide(MemoryFiles.layer({ files: { "/work/.aa/aa.toml": `${text}\n` } })),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))),
   );
+};
+
+const DESCRIBED = Setting.withDescription("A setting.");
+
+/** The start of each class, from a drawn seed. */
+const spanless = (id: (typeof SPANLESS_IDS)[number], seed: number) => {
+  const half = seed + 0.5;
+  const word = `w${seed}`;
+
+  switch (id) {
+    case "table":
+      return startOn(Setting.make("a.b", Schema.Struct({ k: Schema.Finite })).pipe(DESCRIBED), `a.b.k = ${seed}`, {
+        k: seed,
+      });
+    case "record":
+      return startOn(
+        Setting.make("a.b", Schema.Record(Schema.String, Schema.Finite)).pipe(DESCRIBED),
+        `a.b.x = ${seed}\na.b.y = ${half}`,
+        {
+          x: seed,
+          y: half,
+        },
+      );
+    case "array":
+      return startOn(
+        Setting.make("a.b", Schema.Array(Schema.Struct({ k: Schema.String }))).pipe(DESCRIBED),
+        `[[a.b]]\nk = '${word}'`,
+        [{ k: word }],
+      );
+  }
 };
 
 it.effect.prop(
