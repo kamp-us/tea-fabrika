@@ -73,6 +73,38 @@ export const subcommand = Subcommand.make(Command.make("leak").pipe(Command.with
 });
 `;
 
+/** The store the fixture package `@demo/spans` exports: it keeps each span it is given and, at its closing step, writes the name of each one that has ended to `spans.txt` in the folder it runs in. */
+const SPANS = `
+import { writeFileSync } from "node:fs";
+import { Effect, Layer, Tracer } from "effect";
+
+export const layer = Layer.effect(
+  Tracer.Tracer,
+  Effect.gen(function* () {
+    const made = [];
+
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() =>
+        writeFileSync(
+          "spans.txt",
+          made.filter((span) => span.status._tag === "Ended").map((span) => span.name + "\\n").join(""),
+        ),
+      ),
+    );
+
+    return Tracer.make({
+      span(options) {
+        const span = new Tracer.NativeSpan(options);
+
+        made.push(span);
+
+        return span;
+      },
+    });
+  }),
+);
+`;
+
 /** What a package of the fixture is: its manifest, and its files. */
 interface Installed {
   readonly manifest: Record<string, unknown>;
@@ -106,6 +138,17 @@ const PACKAGES = {
       exports: { "./cli": { import: "./cli.js" } },
     },
     files: { "cli.js": "export const subcommand = undefined;\n" },
+  },
+  // A store: it names its entry in `kalfa.spans` and has no subcommand.
+  spans: {
+    manifest: {
+      name: "@demo/spans",
+      version: "1.0.0",
+      type: "module",
+      kalfa: { spans: "./spans" },
+      exports: { "./spans": "./spans.js" },
+    },
+    files: { "spans.js": SPANS },
   },
 } satisfies Record<string, Installed>;
 

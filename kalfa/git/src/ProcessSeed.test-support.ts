@@ -2,7 +2,19 @@
 // history, the marks read back for the ids, git's own `shallow` file for a shallow history. Real git runs in
 // temp folders, so only an integration law imports this file.
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Config, Context, Effect, Layer, Option, Predicate, Ref as Cell, Schema, type Scope, Stream } from "effect";
+import {
+  Config,
+  ConfigProvider,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Ref as Cell,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -484,3 +496,44 @@ export const workingCopy: (
 
     return { root, ids };
   }).pipe(Effect.orDie);
+
+/**
+ * A `PATH` whose `git` says `version` for `git version` and runs the real git for every other command: a folder with one script, in front of the real
+ * `PATH`, which goes away with the scope. A law gives it to an adapter with `underPath`, so the adapter reads it as its own `PATH` and takes the
+ * git it opens for an older one, while every command it runs is the real binary's.
+ */
+export const pathSaying = (version: string): Effect.Effect<string, never, Needs | Scope.Scope> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const real = yield* Config.String("PATH");
+    const dir = yield* fs.makeTempDirectoryScoped();
+
+    // The first word that is no option and no `-c` pair is the command: only `version` is answered here, and the real git is found on the real `PATH`.
+    const script = [
+      "#!/bin/sh",
+      "skip=0",
+      'for word in "$@"; do',
+      '  if [ "$skip" = 1 ]; then skip=0; continue; fi',
+      '  case "$word" in',
+      "    -c) skip=1 ;;",
+      "    -*) ;;",
+      `    version) echo "git version ${version}"; exit 0 ;;`,
+      "    *) break ;;",
+      "  esac",
+      "done",
+      `PATH='${real.replaceAll("'", "'\\''")}'`,
+      'exec git "$@"',
+      "",
+    ].join("\n");
+
+    yield* fs.writeFileString(path.join(dir, "git"), script, { mode: 0o755 });
+
+    return `${dir}:${real}`;
+  }).pipe(Effect.orDie);
+
+/** Runs `effect` with `path` as the one `PATH` an adapter reads, as `Config.String("PATH")` does when it opens. */
+export const underPath =
+  (path: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.provide(effect, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: path } })));

@@ -18,13 +18,10 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { boxTree, oldBoxTree } from "./quest.ts";
 
-// Today's tooling. Real Git and the installed signer, local paths only. The only keys are
-// throwaway keys made here; scripts open them, this test never reads their files.
+// Today's tooling. Real Git, local paths only.
 const root = resolve(import.meta.dirname, "../../../..");
 
 const program = join(import.meta.dirname, "box.sh");
-
-const signer = join(root, "next/apps/fabrika/src/exam/commits.ts");
 
 const options = { seed: 321, numRuns: 3, endOnFailure: true };
 
@@ -41,7 +38,6 @@ type Setup = {
   signal?: boolean;
   usage?: boolean;
   hold?: boolean;
-  check?: { status: number; text: string };
   secrets?: string[];
   /** Head branches of the open PRs the fake gh lists; `gh: "down"` makes it fail. */
   openPrs?: string[];
@@ -71,7 +67,7 @@ const write = (path: string, text: string) => {
 
 // The fixture's git: the real git, its two plants, and one row per call in calls.git. A row is the
 // folder, the argument count and each argument, each field ended by a NUL, which no argument can
-// hold. It is sh, not the Node stub: box.sh and the signer call git about 400 times a law case, and
+// hold. It is sh, not the Node stub: box.sh calls git about 400 times a law case, and
 // booting Node for each cost about 50 ms over git's own 12 ms (ticket 621). The match on the box
 // compares physical paths, so `cd` into the box and a symlinked spelling are refused too.
 // String.raw keeps every backslash, so this text holds no backtick and no dollar-brace.
@@ -125,8 +121,7 @@ const readCalls = (dir: string): Call[] => {
   return calls;
 };
 
-// Only codex is fake. pnpm dispatches commits to the real installed program, and refuses all
-// package/network commands except the no-op local install. nice is a transparent local shim.
+// Only codex is fake. pnpm refuses all package/network commands except the no-op local install. nice is a transparent local shim.
 const stub = String.raw`
 const fs = require("node:fs"), path = require("node:path"), cp = require("node:child_process");
 const dir = process.env.T321_FIXTURE;
@@ -139,10 +134,6 @@ fs.appendFileSync(path.join(dir,"calls.jsonl"), JSON.stringify({cmd,args,cwd:pro
 if (cmd === "nice") finish(run(args[2],args.slice(3)));
 if (cmd === "pnpm") {
   if (args[0] === "install") process.exit(0);
-  if (args[0] === "commits") {
-    if (args[1] === "check" && setup.check) { process.stdout.write(setup.check.text); process.exit(setup.check.status); }
-    finish(run(process.execPath,[process.env.T321_SIGNER,...args.slice(1)]));
-  }
   if (args[0] === "exec" && args[1] === "oxfmt") finish(run(process.env.T321_OXFMT,args.slice(2)));
   console.error("fixture refuses package or network command"); process.exit(97);
 }
@@ -189,50 +180,6 @@ if (cmd === "codex") {
 }
 `;
 
-const ROLES = ["tests", "build", "lead", "person", "stranger"];
-
-interface RoleKey {
-  readonly secret: string;
-  readonly published: string;
-  readonly pub: string;
-}
-
-const roleKeys = new Map<string, RoleKey>();
-
-/**
- * A role's key, made once for the file. A fixture made its own five keys with ten `ssh-keygen` runs, about a third of its time, and a law builds a fixture
- * for each of its places: K2's 36 fixtures took 37 s of CI's 60 s limit. A fixture copies the key in, and its allowed signers hold the key's public half.
- */
-const roleKey = (role: string): RoleKey => {
-  const known = roleKeys.get(role);
-
-  if (known !== undefined) {
-    return known;
-  }
-
-  const folder = mkdtempSync(join(tmpdir(), "bx321-key-"));
-  const file = join(folder, role);
-
-  const made = spawnSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "fixture", "-f", file], {
-    encoding: "utf8",
-  });
-
-  expect(made.status, made.stderr).toBe(0);
-  const shown = spawnSync("ssh-keygen", ["-y", "-f", file], { encoding: "utf8" });
-  expect(shown.status, shown.stderr).toBe(0);
-
-  const key = {
-    secret: readFileSync(file, "utf8"),
-    published: readFileSync(`${file}.pub`, "utf8"),
-    pub: shown.stdout.trim().split(" ").slice(0, 2).join(" "),
-  };
-
-  rmSync(folder, { recursive: true, force: true });
-  roleKeys.set(role, key);
-
-  return key;
-};
-
 class Box {
   readonly dir = mkdtempSync(join(tmpdir(), "bx321-"));
   readonly main = join(this.dir, "main");
@@ -270,7 +217,6 @@ class Box {
       CODEX_MODEL: "gpt-6.1-sol",
       CODEX_EFFORT: "low",
       T321_FIXTURE: this.dir,
-      T321_SIGNER: signer,
       T321_OXFMT: join(root, "node_modules/.bin/oxfmt"),
       NPM_CONFIG_USERCONFIG: join(this.home, ".npmrc"),
       NPM_CONFIG_GLOBALCONFIG: join(this.dir, "global.npmrc"),
@@ -287,29 +233,7 @@ class Box {
 
     writeFileSync(join(this.bin, "nice"), '#!/bin/sh\nshift 2\nexec "$@"\n', { mode: 0o755 });
     this.git(this.main, "init", "-q", "-b", "main", `--separate-git-dir=${join(this.dir, "main-gitdata")}`);
-    const lines: string[] = [];
-
-    for (const role of ROLES) {
-      const key = join(this.home, ".fabrika/step-keys", role);
-      mkdirSync(dirname(key), { recursive: true });
-      const made = roleKey(role);
-      writeFileSync(key, made.secret, { mode: 0o600 });
-      writeFileSync(`${key}.pub`, made.published);
-      const pub = made.pub;
-
-      if (role !== "stranger") {
-        lines.push(
-          `${role === "person" ? "person:fixture" : role} namespaces="${role === "person" ? "git" : "fabrika-step"}" ${pub}`,
-        );
-      }
-    }
-
-    write(join(this.main, "allowed_signers"), `${lines.join("\n")}\n`);
-    const exam = JSON.parse(readFileSync(join(root, "exam-paths.json"), "utf8"));
-    // The installed checker skips ordinary tooling files. This disposable exam row makes its
-    // real signature, person and stale-link checks run instead of accepting its scope skip.
-    exam.push({ glob: "src/a.ts", why: "this fixture's signed tests change" });
-    write(join(this.main, "exam-paths.json"), JSON.stringify(exam));
+    write(join(this.main, "exam-paths.json"), readFileSync(join(root, "exam-paths.json"), "utf8"));
     write(join(this.main, "package.json"), "{}\n");
     write(join(this.main, "src/a.ts"), 'export const a = "before";\n');
     write(join(this.main, "src/b.ts"), 'export const b = "before";\n');
@@ -386,7 +310,7 @@ class Box {
   }
 
   fetch(step = "tests", ticket = "321") {
-    return this.call("sh", [program, "fetch", "one", this.branch, "--sign", step, "--ticket", ticket], this.main, {
+    return this.call("sh", [program, "fetch", "one", this.branch, "--note", step, "--ticket", ticket], this.main, {
       ...this.env,
       T321_FETCH: "1",
     });
@@ -404,12 +328,9 @@ class Box {
     return this.git(this.main, "notes", "--ref=fabrika", "list");
   }
 
-  sign(cwd: string, step: string, ticket = "321", key = step) {
-    return this.must(
-      process.execPath,
-      [signer, "sign", "--step", step, "--ticket", ticket, "--key", join(this.home, ".fabrika/step-keys", key)],
-      cwd,
-    );
+  /** The plain step note stepcommit.sh writes on the commit at `cwd`'s HEAD. */
+  note(cwd: string, step: string, ticket = "321") {
+    return this.git(cwd, "notes", "--ref=fabrika", "add", "-f", "-m", JSON.stringify({ step, ticket }), "HEAD");
   }
 
   commit(cwd: string, path: string, text: string) {
@@ -555,13 +476,13 @@ describe("T321 K1 fetch, today's tooling", () => {
   // One law ran 3 random runs, each a fixture, a real script run and two fetches, 9.5 s of CI's 60 s limit a run: 28.6 s in all. Each run is a law of its own,
   // and the run's size is fixed by its place, so the three together always cover one, two and three run-owned commits and both steps
   // (the 3 runs of a seed drew them by chance).
-  // Plants: sign the base or an existing link; move MAIN's HEAD to sign; use the box's signer.
+  // Plants: note the base or an existing note; move MAIN's HEAD to note it.
   for (const [count, step] of [
     [1, "tests"],
     [2, "mutation"],
     [3, "tests"],
   ] as const) {
-    it(`K1 signs only unsigned run-owned commits oldest first; repeat fetch changes nothing, ${count} commits at the ${step} step`, () => {
+    it(`K1 notes only the un-noted run-owned commits; repeat fetch changes nothing, ${count} commits at the ${step} step`, () => {
       fc.assert(
         fc.property(fc.array(word, { minLength: count, maxLength: count }), (texts) =>
           fixture(
@@ -581,15 +502,13 @@ describe("T321 K1 fetch, today's tooling", () => {
               expect(fetched.code, fetched.text).toBe(0);
               expect(b.head(b.main, b.branch)).toBe(b.head(b.work));
 
-              for (const [i, sha] of commits.entries()) {
-                const note = JSON.parse(b.git(b.main, "notes", "--ref=fabrika", "show", sha));
-                expect(note).toMatchObject({ step: "tests", ticket: "321", version: i + 1 });
-                expect(note.from).toBe(b.head(b.main, `${sha}^1^{tree}`));
-                expect(note.to).toBe(b.head(b.main, `${sha}^{tree}`));
+              for (const sha of commits) {
+                expect(JSON.parse(b.git(b.main, "notes", "--ref=fabrika", "show", sha))).toEqual({
+                  step: "tests",
+                  ticket: "321",
+                });
               }
 
-              const verified = b.call(process.execPath, [signer, "check", "--base", b.base, "--head", b.head(b.work)]);
-              expect(verified.code, verified.text).toBe(0);
               expect(b.notes().split("\n").filter(Boolean)).toHaveLength(commits.length);
               const notes = b.notes();
               const repeat = b.fetch(step);
@@ -601,15 +520,6 @@ describe("T321 K1 fetch, today's tooling", () => {
                 index: b.git(b.main, "write-tree"),
                 status: b.git(b.main, "status", "--porcelain"),
               }).toEqual(before);
-              const signs = b.calls().filter((c) => c.cmd === "pnpm" && c.args[1] === "sign");
-              expect(signs.map((c) => c.head)).toEqual(commits);
-              expect(signs.every((c) => realpathSync(c.cwd) === realpathSync(b.main))).toBe(true);
-              const checks = b.calls().filter((c) => c.cmd === "pnpm" && c.args[1] === "check");
-              expect(checks).toHaveLength(2);
-
-              for (const c of checks) {
-                expect(c.args).toEqual(["commits", "check", "--base", b.base, "--head", b.head(b.work)]);
-              }
             },
             [["src/a.ts", "tests"]],
           ),
@@ -621,33 +531,15 @@ describe("T321 K1 fetch, today's tooling", () => {
 
   // Each of these laws runs a fixture and real script runs 3 times, 8 to 12 s of CI's 60 s limit a run, so one law took 24 to 34 s. The 3 runs are 3 laws of one
   // run each (the seed moves by one for each, as the runs of one seed do), and each is a third of the work.
-  // Plants: sign a native person signature or an existing valid link; reuse MAIN's index.
+  // Plants: write over an existing note; reuse MAIN's index.
   for (const part of [0, 1, 2]) {
-    it(`K1 preserves verified person signatures, existing links and a dirty MAIN checkout, run ${part + 1}`, () => {
+    it(`K1 keeps existing notes and a dirty MAIN checkout, run ${part + 1}`, () => {
       fc.assert(
         fc.property(word, (text) =>
           fixture((b) => {
-            const linked = b.commit(b.work, "src/a.ts", "linked\n");
-            b.sign(b.work, "tests");
-            const note = b.git(b.work, "notes", "--ref=fabrika", "show", linked);
-            write(join(b.work, "src/a.ts"), "person\n");
-            b.git(b.work, "add", "--", "src/a.ts");
-            b.git(
-              b.work,
-              "-c",
-              "gpg.format=ssh",
-              "-c",
-              `user.signingkey=${join(b.home, ".fabrika/step-keys/person")}`,
-              "commit",
-              "-q",
-              "--gpg-sign",
-              "-m",
-              "person signed",
-            );
-            const person = b.head(b.work);
-            const control = b.call(process.execPath, [signer, "check", "--base", b.base, "--head", person], b.work);
-            expect(control.code, control.text).toBe(0);
-            expect(control.text).toContain("exam_read");
+            const noted = b.commit(b.work, "src/a.ts", "noted\n");
+            b.note(b.work, "tests");
+            const note = b.git(b.work, "notes", "--ref=fabrika", "show", noted);
             b.setup({ operations: [{ path: "src/a.ts", text: `${text}\n` }] });
             expect(b.run().code).toBe(0);
             write(join(b.main, "src/b.ts"), "staged main edit\n");
@@ -663,23 +555,18 @@ describe("T321 K1 fetch, today's tooling", () => {
 
             const got = b.fetch();
             expect(got.code, got.text).toBe(0);
-            expect(b.git(b.main, "notes", "--ref=fabrika", "show", linked)).toBe(note);
-            expect(b.call("/usr/bin/git", ["notes", "--ref=fabrika", "show", person]).code).not.toBe(0);
+            expect(b.git(b.main, "notes", "--ref=fabrika", "show", noted)).toBe(note);
             expect(b.notes().trim().split("\n")).toHaveLength(2);
-            expect(
-              b
-                .calls()
-                .filter((c) => c.cmd === "pnpm" && c.args[1] === "sign")
-                .map((c) => c.head),
-            ).toEqual([b.head(b.work)]);
+            expect(JSON.parse(b.git(b.main, "notes", "--ref=fabrika", "show", b.head(b.work)))).toEqual({
+              step: "tests",
+              ticket: "321",
+            });
             expect({
               head: b.head(),
               index: b.git(b.main, "write-tree"),
               diff: b.git(b.main, "diff"),
               status: b.git(b.main, "status", "--porcelain"),
             }).toEqual(snapshot);
-            const check = b.call(process.execPath, [signer, "check", "--base", b.base, "--head", b.head(b.work)]);
-            expect(check.code, check.text).toBe(0);
           }),
         ),
         { ...options, numRuns: 1, seed: options.seed + part },
@@ -689,9 +576,9 @@ describe("T321 K1 fetch, today's tooling", () => {
 
   // One law ran the two orders as 2 runs, two boxes and two real script runs each: 34.8 s of CI's 60 s limit. Each order is a law of its own, one run.
   // The two fetches overlap as two real processes of one shell, started one after the other and waited for together.
-  // Plant: release the shared notes lock before the signer exits, losing one branch's note.
+  // Plant: release the shared notes lock before the note is written, losing one branch's note.
   for (const twoFirst of [false, true]) {
-    it(`K1 overlapping fetches preserve both branches' independently verified links, ${twoFirst ? "two" : "one"} first`, () => {
+    it(`K1 overlapping fetches keep both branches' notes, ${twoFirst ? "two" : "one"} first`, () => {
       fc.assert(
         fc.property(fc.constant(null), () =>
           fixture((b) => {
@@ -732,8 +619,8 @@ describe("T321 K1 fetch, today's tooling", () => {
               [
                 "-c",
                 [
-                  '( sh "$PROGRAM" fetch "$1" "fabrikalfa/$1" --sign tests --ticket "$2" > "$OUT/$1.out" 2>&1; echo $? > "$OUT/$1.code" ) &',
-                  '( sh "$PROGRAM" fetch "$3" "fabrikalfa/$3" --sign tests --ticket "$4" > "$OUT/$3.out" 2>&1; echo $? > "$OUT/$3.code" ) &',
+                  '( sh "$PROGRAM" fetch "$1" "fabrikalfa/$1" --note tests --ticket "$2" > "$OUT/$1.out" 2>&1; echo $? > "$OUT/$1.code" ) &',
+                  '( sh "$PROGRAM" fetch "$3" "fabrikalfa/$3" --note tests --ticket "$4" > "$OUT/$3.out" 2>&1; echo $? > "$OUT/$3.code" ) &',
                   "wait",
                 ].join("\n"),
                 "overlap",
@@ -750,19 +637,6 @@ describe("T321 K1 fetch, today's tooling", () => {
               expect(code, readFileSync(join(b.dir, `${name}.out`), "utf8")).toBe("0");
             }
 
-            for (const name of ["one", "two"]) {
-              const check = b.call(process.execPath, [
-                signer,
-                "check",
-                "--base",
-                b.base,
-                "--head",
-                b.head(b.main, `fabrikalfa/${name}`),
-              ]);
-
-              expect(check.code, check.text).toBe(0);
-            }
-
             expect(b.notes().trim().split("\n")).toHaveLength(2);
           }),
         ),
@@ -772,7 +646,7 @@ describe("T321 K1 fetch, today's tooling", () => {
   }
 
   // One law ran the four faults over 3 runs: 12 fixtures, 21.4 s of CI's 60 s limit. Each fault is a law of its own with the same 3 runs.
-  // Plant: trust --sign without checking the run ticket, step and bounds, or the state base.
+  // Plant: trust --note without checking the run ticket, step and bounds, or the state base.
   for (const fault of ["ticket", "step", "outside", "base"]) {
     it(`K1 refuses a mismatched run, a commit outside its run, or a non-ancestor state base, ${fault}`, () => {
       fc.assert(
@@ -792,7 +666,7 @@ describe("T321 K1 fetch, today's tooling", () => {
 
             refused(
               b.fetch(fault === "step" ? "build" : "tests", fault === "ticket" ? "322" : "321"),
-              /run|ticket|step|base|ancestor|unsigned/,
+              /run|ticket|step|base|ancestor|unnoted/,
             );
             expect(b.notes()).toBe("");
           }),
@@ -802,9 +676,9 @@ describe("T321 K1 fetch, today's tooling", () => {
     });
   }
 
-  // Plant: check only rename destinations, or sign mixed and unknown owners before refusal.
+  // Plant: check only rename destinations, or note mixed and unknown owners before refusal.
   for (const part of [0, 1, 2]) {
-    it(`K1 checks unknown, mixed, deleted and both renamed paths before any signing, run ${part + 1}`, () => {
+    it(`K1 checks unknown, mixed, deleted and both renamed paths before any note, run ${part + 1}`, () => {
       fc.assert(
         fc.property(word, (text) => {
           each(["unknown", "mixed", "rename", "delete", "exam"], (fault) =>
@@ -812,7 +686,7 @@ describe("T321 K1 fetch, today's tooling", () => {
               (b) => {
                 if (fault === "exam") {
                   b.commit(b.work, "src/a.ts", "tests prerequisite\n");
-                  b.sign(b.work, "tests");
+                  b.note(b.work, "tests");
                   b.git(
                     b.main,
                     "fetch",
@@ -843,7 +717,6 @@ describe("T321 K1 fetch, today's tooling", () => {
                 b.setup({ batches: [operations] });
                 expect(b.run(fault === "exam" ? "build" : "tests").code).toBe(0);
                 refused(b.fetch(fault === "exam" ? "build" : "tests"), /owner|exam|path|tests|order/);
-                expect(b.calls().filter((c) => c.cmd === "pnpm" && c.args[1] === "sign")).toEqual([]);
                 expect(b.notes()).toBe(notes);
               },
               [
@@ -861,12 +734,12 @@ describe("T321 K1 fetch, today's tooling", () => {
     }, 180_000); // about 55 s alone and over 60 s under load here; same cases and sizes
   }
 
-  // scenario: the exam is the test writer's (nobody-writes-their-own-exam.md), so fetch signs a
+  // scenario: the exam is the test writer's (nobody-writes-their-own-exam.md), so fetch notes a
   // tests commit that holds an exam path the plan gives to no step, as stepcommit commits it, and
   // still refuses one the plan gives to build. 2026-11-11: three tests steps lost their laws to
   // not_owner on exam paths the plan did not name. Plants: refuse every unlisted path; allow an
   // exam path the plan gives to another step.
-  it("K1 signs a tests commit with an exam path no plan row names, never one given to build", () => {
+  it("K1 notes a tests commit with an exam path no plan row names, never one given to build", () => {
     const exam = ".agents/skills/lead/scripts/fixture.test.ts";
     each(["unlisted", "build"] as const, (row) =>
       fixture(
@@ -881,14 +754,12 @@ describe("T321 K1 fetch, today's tooling", () => {
           });
           expect(b.run().code).toBe(0);
           const got = b.fetch();
-          const signs = b.calls().filter((c) => c.cmd === "pnpm" && c.args[1] === "sign");
 
           if (row === "unlisted") {
             expect(got.code, got.text).toBe(0);
-            expect(signs.map((c) => c.head)).toEqual([b.head(b.work)]);
+            expect(b.notes()).toContain(b.head(b.work));
           } else {
             refused(got, new RegExp(`not_owner ${exam.replaceAll(".", "\\.")}`));
-            expect(signs).toEqual([]);
             expect(b.notes()).toBe("");
           }
         },
@@ -898,12 +769,12 @@ describe("T321 K1 fetch, today's tooling", () => {
     );
   }, 180_000);
 
-  // Plant: overwrite existing notes, including stale or invalid ones; concatenate a conflict.
+  // Plant: overwrite existing notes, including unreadable ones; concatenate a conflict.
   for (const part of [0, 1, 2]) {
-    it(`K1 preserves stale, malformed, invalid and conflicting notes and reports their checks, run ${part + 1}`, () => {
+    it(`K1 keeps unreadable and conflicting notes and refuses the fetch, run ${part + 1}`, () => {
       fc.assert(
         fc.property(word, (text) => {
-          each(["stale", "malformed", "invalid", "conflict"], (kind) =>
+          each(["malformed", "conflict"], (kind) =>
             fixture((b) => {
               b.setup({ operations: [{ path: "src/a.ts", text: `${text}\n` }] });
               expect(b.run().code).toBe(0);
@@ -912,101 +783,23 @@ describe("T321 K1 fetch, today's tooling", () => {
               if (kind === "malformed") {
                 b.git(b.work, "notes", "--ref=fabrika", "add", "-m", "not JSON", sha);
               } else {
-                b.sign(b.work, "tests");
-
-                if (kind === "invalid") {
-                  const note = JSON.parse(b.git(b.work, "notes", "--ref=fabrika", "show", sha));
-                  b.git(
-                    b.work,
-                    "notes",
-                    "--ref=fabrika",
-                    "add",
-                    "-f",
-                    "-m",
-                    JSON.stringify({ ...note, sig: "bad signature" }),
-                    sha,
-                  );
-                }
-
-                if (kind === "stale") {
-                  b.git(b.main, "fetch", "-q", b.work, "refs/notes/fabrika:refs/notes/fabrika");
-                  b.git(b.main, "checkout", "-q", "-b", "other");
-                  b.commit(b.main, "src/a.ts", "newer\n");
-                  b.sign(b.main, "tests");
-                  b.git(b.main, "checkout", "-q", "main");
-                  // Make the box's v1 stale with a real v2 link on the other branch.
-                  b.git(b.work, "fetch", "-q", b.main, "refs/notes/fabrika:refs/notes/newer");
-                  b.git(b.work, "notes", "--ref=fabrika", "merge", "newer");
-                }
-              }
-
-              const original = b.git(b.work, "notes", "--ref=fabrika", "show", sha);
-
-              if (kind === "conflict") {
+                b.note(b.work, "tests");
                 b.git(b.main, "fetch", "-q", b.work, `${b.branch}:refs/heads/incoming`);
                 b.git(b.main, "notes", "--ref=fabrika", "add", "-m", "different note", sha);
               }
 
-              const mainNote = kind === "conflict" ? b.git(b.main, "notes", "--ref=fabrika", "show", sha) : original;
-              refused(
-                b.fetch(),
-                kind === "stale"
-                  ? /stale_link/
-                  : kind === "conflict"
-                    ? /conflict|note/
-                    : /unsigned_commit|invalid|malformed/,
-              );
-              expect(b.git(b.main, "notes", "--ref=fabrika", "show", sha)).toBe(mainNote);
-              expect(b.calls().filter((c) => c.cmd === "pnpm" && c.args[1] === "sign")).toEqual([]);
+              const mainNote = kind === "conflict" ? b.git(b.main, "notes", "--ref=fabrika", "show", sha) : null;
+              refused(b.fetch(), kind === "conflict" ? /conflict|note/ : /unreadable|malformed/);
+
+              if (mainNote !== null) {
+                expect(b.git(b.main, "notes", "--ref=fabrika", "show", sha)).toBe(mainNote);
+              }
             }),
           );
         }),
         { ...options, numRuns: 1, seed: options.seed + part },
       );
-    }, 180_000); // measured 61 to 68 s under load in review and here; same cases and sizes
-  }
-
-  // Plant: treat exit 2, truncated JSON or a failed check as success; hide owner asks.
-  for (const part of [0, 1, 2]) {
-    it(`K1 prints every check answer and fails closed on status or unreadable output, run ${part + 1}`, () => {
-      fc.assert(
-        fc.property(word, (text) => {
-          each(
-            [
-              [
-                1,
-                '{"_tag":"stuck","reason":"unsigned_commit","sha":"one"}\n{"_tag":"stuck","reason":"stale_link","sha":"two"}\n',
-                false,
-              ],
-              [2, "", false],
-              [2, '{"_tag":"done"}\n', false],
-              [0, "not json\n", false],
-              [0, '{"_tag":"ask","to":"owner","for":"exam_read","paths":["src/a.test.ts"]}\n', true],
-            ] as const,
-            ([status, output, pass]) =>
-              fixture((b) => {
-                b.setup({
-                  operations: [{ path: "src/a.ts", text: `${text}\n` }],
-                  check: { status, text: output },
-                });
-                expect(b.run().code).toBe(0);
-                const got = b.fetch();
-                expect(got.code, got.text).toBe(pass ? 0 : 1);
-
-                if (status === 1) {
-                  expect(got.text).toContain("unsigned_commit");
-                  expect(got.text).toContain("stale_link");
-                }
-
-                if (pass) {
-                  expect(got.text).toContain("exam_read");
-                }
-              }),
-          );
-        }),
-        { ...options, numRuns: 1, seed: options.seed + part },
-      );
-    }, 180_000); // about 55 s alone and over 60 s under load here; same cases and sizes
+    }, 180_000);
   }
 });
 
@@ -1057,7 +850,7 @@ describe("T321 K2 box start, today's tooling", () => {
 
               const rows = place === "field-rows" || place === "field-files";
               const sha = b.commit(b.main, path, `${text}\n`);
-              b.sign(b.main, rows ? "lead" : "tests", place === "different-ticket" ? "322" : "321");
+              b.note(b.main, rows ? "lead" : "tests", place === "different-ticket" ? "322" : "321");
 
               if (place === "main" || place === "merged") {
                 b.git(b.main, "update-ref", "refs/remotes/origin/main", sha);
@@ -1124,7 +917,7 @@ describe("T321 K2 box start, today's tooling", () => {
       for (const name of ["fabrikalfa/aa-first", "fabrikalfa/zz-gone"]) {
         b.git(b.main, "checkout", "-q", "-b", name, b.base);
         b.commit(b.main, "src/b.ts", `${name}\n`);
-        b.sign(b.main, "tests", "321");
+        b.note(b.main, "tests", "321");
       }
 
       b.git(b.main, "checkout", "-q", "main");
@@ -1145,10 +938,10 @@ describe("T321 K2 box start, today's tooling", () => {
       b.commit(b.main, "src/c.ts", "noise\n");
       b.git(b.main, "notes", "--ref=fabrika", "add", "-m", "not json {", "HEAD");
       b.commit(b.main, "src/d.ts", "other ticket\n");
-      b.sign(b.main, "tests", "322");
+      b.note(b.main, "tests", "322");
       b.git(b.main, "checkout", "-q", "-b", "fabrikalfa/other", b.base);
       b.commit(b.main, "src/a.ts", "linked\n");
-      b.sign(b.main, "tests", "321");
+      b.note(b.main, "tests", "321");
       b.commit(b.main, "src/e.ts", "after one\n");
       b.commit(b.main, "src/f.ts", "after two\n");
       b.git(b.main, "checkout", "-q", "main");
@@ -1197,7 +990,7 @@ describe("T321 K2 box start, today's tooling", () => {
       b.git(b.main, "update-ref", "refs/remotes/origin/main", newer);
       b.git(b.main, "checkout", "-q", "-b", "fabrikalfa/other");
       b.commit(b.main, "field/runs.jsonl", "{}\n");
-      b.sign(b.main, "lead", "321");
+      b.note(b.main, "lead", "321");
       b.setup({ openPrs: ["fabrikalfa/other"] });
       b.git(b.main, "checkout", "-q", "main");
       const got = b.new(quest, b.branch);
@@ -1279,35 +1072,18 @@ describe("T321 K2 box start, today's tooling", () => {
     );
   });
 
-  // Plant: accept any parent head, any role or any signer, rather than a verified build or lead link.
-  // layers and themes, 2026-11-09: a signed lead commit (a merge of main, a lockfile) was refused.
-  // Plant: require main's tip, not any commit main holds. Eight of nine base_not_signed refusals on
+  // Plant: refuse a stacked child whose base is its parent branch's head, or accept a commit that no quest branch holds.
+  // layers and themes, 2026-11-09: a lead commit (a merge of main, a lockfile) was refused.
+  // Plant: require main's tip, not any commit main holds. Eight of nine base refusals on
   // 2026-11-09 were a quest's plan base, an older main, after main moved on (ticket 428).
-  // One law ran the seven kinds over 3 runs: 21 fixtures, 19.9 s of CI's 60 s limit. Each kind is a law of its own with the same 3 runs.
-  for (const kind of ["main", "older-main", "build", "lead", "unsigned", "tests", "forged"]) {
-    it(`K2 accepts any commit origin/main holds or a verified parent build or lead head and records checked facts, ${kind}`, () => {
+  // Each kind is a law of its own with the same 3 runs.
+  for (const kind of ["main", "older-main", "parent", "orphan"]) {
+    it(`K2 accepts any commit origin/main holds or the head of a quest branch, and records checked facts, ${kind}`, () => {
       fc.assert(
         fc.property(word, (text) =>
           fixture((b) => {
-            b.git(b.main, "checkout", "-q", "-b", "fabrikalfa/parent");
+            b.git(b.main, "checkout", "-q", "-b", kind === "orphan" ? "elsewhere" : "fabrikalfa/parent");
             const parent = b.commit(b.main, "src/b.ts", `${text}\n`);
-
-            if (kind === "build" || kind === "tests" || kind === "lead") {
-              b.sign(b.main, kind, "300");
-            }
-
-            if (kind === "forged") {
-              b.git(
-                b.main,
-                "notes",
-                "--ref=fabrika",
-                "add",
-                "-m",
-                '{"step":"build","ticket":"300","sig":"fake"}',
-                parent,
-              );
-            }
-
             b.git(b.main, "checkout", "-q", "main");
 
             // main moves on; box.sh new's own fetch of origin then sees the newer tip.
@@ -1319,7 +1095,7 @@ describe("T321 K2 box start, today's tooling", () => {
             const got = b.new(kind === "main" ? "origin/main" : kind === "older-main" ? b.base : parent);
             expect(got.code).not.toBeNull();
 
-            if (onMain || kind === "build" || kind === "lead") {
+            if (kind !== "orphan") {
               expect(got.code, got.text).toBe(0);
               expect(existsSync(join(b.boxes, "state/new.box")), "new must save its checked facts").toBe(true);
               const state = readFileSync(join(b.boxes, "state/new.box"), "utf8");
@@ -1333,7 +1109,7 @@ describe("T321 K2 box start, today's tooling", () => {
                 expect(state).toContain(`fabrikalfa/parent@${parent}`);
               }
             } else {
-              checkRefused(got, "base_not_signed");
+              checkRefused(got, "base_not_known");
             }
           }),
         ),
@@ -1389,7 +1165,7 @@ describe("T321 K2 box start, today's tooling", () => {
 describe("T321 review round 1 fixes, today's tooling", () => {
   // Plant: merge the box's notes ref, so a note the box deleted is dropped from MAIN.
   // Review round 1, finding 3.
-  it("K1 scenario: a note the box deleted stays in MAIN, and the linked commit is not signed again", () => {
+  it("K1 scenario: a note the box deleted stays in MAIN, and the noted commit is not noted again", () => {
     fixture((b) => {
       b.setup({ operations: [{ path: "src/a.ts", text: "linked\n" }] });
       expect(b.run().code).toBe(0);
@@ -1411,212 +1187,32 @@ describe("T321 review round 1 fixes, today's tooling", () => {
           .split("\n")
           .filter((l) => l.endsWith(sha)),
       ).toHaveLength(1);
-      expect(again.text).not.toMatch(/sign failed/);
+      expect(again.text).not.toMatch(/note failed/);
     });
   });
 
   // Plant: compare every note the box holds, not only its run's commits. Themes and layers tests
-  // (2026-11-09) were stuck at fetch after MAIN re-signed another branch's commit mid-run.
-  it("K1 scenario: MAIN re-signing a commit outside the run after box start does not stop the fetch", () => {
+  // (2026-11-09) were stuck at fetch after MAIN rewrote another branch's note mid-run.
+  it("K1 scenario: MAIN rewriting a note outside the run after box start does not stop the fetch", () => {
     fixture((b) => {
       b.git(b.main, "checkout", "-q", "-b", "other");
       const outside = b.commit(b.main, "src/b.ts", "other\n");
-      b.sign(b.main, "tests");
+      b.note(b.main, "tests");
       b.git(b.main, "checkout", "-q", "main");
       // The box copies MAIN's notes at start, as box.sh new does.
       b.git(b.work, "fetch", "-q", b.main, "refs/notes/fabrika:refs/notes/fabrika");
-      b.git(b.main, "notes", "--ref=fabrika", "add", "-f", "-m", "re-signed in MAIN", outside);
+      b.git(b.main, "notes", "--ref=fabrika", "add", "-f", "-m", "changed in MAIN", outside);
       b.setup({ operations: [{ path: "src/a.ts", text: "run\n" }] });
       expect(b.run().code).toBe(0);
       const got = b.fetch();
       expect(got.code, got.text).toBe(0);
       expect(got.text).not.toMatch(/conflict/);
-      expect(b.git(b.main, "notes", "--ref=fabrika", "show", outside).trim()).toBe("re-signed in MAIN");
+      expect(b.git(b.main, "notes", "--ref=fabrika", "show", outside).trim()).toBe("changed in MAIN");
       expect(b.notes()).toContain(b.head(b.main, b.branch));
     });
   });
 
-  // Plants: refuse on every stale link; waive a stale link of a step the quest signed. Themes tests4
-  // (2026-11-09) stopped at fetch on stale_link lead: PR 565 had a lead link on ticket 343.
-  it("K1 scenario: a stale link only for a step the quest has not signed does not stop the fetch", () => {
-    each(["lead", "tests"] as const, (step) =>
-      fixture((b) => {
-        const stale = JSON.stringify({ _tag: "stuck", reason: "stale_link", sha: "head", step });
-        const ask = JSON.stringify({ _tag: "ask", to: "owner", for: "exam_read", paths: [] });
-        b.setup({
-          operations: [{ path: "src/a.ts", text: "run\n" }],
-          check: { status: 1, text: `${stale}\n${ask}\n` },
-        });
-        expect(b.run().code).toBe(0);
-        const got = b.fetch();
-
-        if (step === "tests") {
-          refused(got, /commits check failed/);
-        } else {
-          expect(got.code, got.text).toBe(0);
-          expect(got.text).toContain("stale_link_outside_quest");
-        }
-      }),
-    );
-  });
-
-  // Plants: hand the checker the quest's root, or the merge-base even when it does not hold the root.
-  // Layers tests10 (2026-11-09): after a lead merge of main, main's own commits sat in root..head.
-  it("K1 scenario: main's commits after the quest's root are not judged as the quest's", () => {
-    each(["main-moved", "root-off-main"] as const, (kind) =>
-      fixture((b) => {
-        const moved = b.commit(b.main, "src/b.ts", "main moved\n");
-        b.git(b.main, "update-ref", "refs/remotes/origin/main", moved);
-        b.git(b.work, "fetch", "-q", b.main, moved);
-        b.git(b.work, "reset", "-q", "--hard", moved);
-        let start = moved;
-
-        if (kind === "root-off-main") {
-          start = b.commit(b.work, "src/old.ts", "off main\n");
-          b.git(b.main, "fetch", "-q", b.work, start);
-        }
-
-        b.state(start);
-        const root = kind === "main-moved" ? b.base : start;
-        appendFileSync(join(b.boxes, "state/one.box"), `root: ${root}\n`);
-        b.setup({ operations: [{ path: "src/a.ts", text: "tested\n" }] });
-        expect(b.run().code).toBe(0);
-        const got = b.fetch();
-        expect(got.code, got.text).toBe(0);
-        const check = b.calls().find((c) => c.cmd === "pnpm" && c.args[0] === "commits" && c.args[1] === "check");
-        expect(check?.args[check.args.indexOf("--base") + 1]).toBe(start);
-      }),
-    );
-  });
-
-  // One quest, end to end on the real checker: a signed tests step, main moves, the lead merges main
-  // in (signed as `lead`, or not, or with another commit's link), main may move again, and the next
-  // step's box starts at the quest head with the first step's root saved.
-  const afterLeadMerge = (b: Box, lead: "signed" | "unsigned" | "foreign", movedAgain: boolean) => {
-    b.setup({ operations: [{ path: "src/a.ts", text: "first tests\n" }] });
-    expect(b.run().code).toBe(0);
-    const first = b.fetch();
-    expect(first.code, first.text).toBe(0);
-    const moved = b.commit(b.main, "src/b.ts", "main moved\n");
-    b.git(b.main, "update-ref", "refs/remotes/origin/main", moved);
-    b.git(b.main, "checkout", "-q", b.branch);
-    b.git(b.main, "merge", "-q", "--no-ff", "-m", "lead merge of main", "main");
-
-    if (lead === "signed") {
-      b.sign(b.main, "lead", "321");
-    } else if (lead === "foreign") {
-      // The signer refuses a key allowed_signers lacks, so the foreign link is the first step's own
-      // valid link, replayed onto the merge: trusted key, wrong trees.
-      const lifted = b.git(b.main, "notes", "--ref=fabrika", "list", `${b.branch}^1`).trim();
-      b.git(b.main, "notes", "--ref=fabrika", "add", "-C", lifted, "HEAD");
-    }
-
-    const merged = b.head(b.main);
-    b.git(b.main, "checkout", "-q", "main");
-
-    if (movedAgain) {
-      b.git(b.main, "update-ref", "refs/remotes/origin/main", b.commit(b.main, "src/old.ts", "main moved again\n"));
-    }
-
-    b.git(b.work, "fetch", "-q", b.main, `${b.branch}:refs/remotes/quest`, "refs/notes/fabrika:refs/notes/fabrika");
-    b.git(b.work, "reset", "-q", "--hard", merged);
-    b.state(merged);
-    appendFileSync(join(b.boxes, "state/one.box"), `root: ${b.base}\n`);
-    b.setup({ operations: [{ path: "src/a.ts", text: "second tests\n" }] });
-    expect(b.run().code).toBe(0);
-
-    return b.fetch();
-  };
-
-  // Plants: check from the box base, from the saved root, or without main's merge-base. 13 fetches
-  // on quest p12 (2026-11-09) stopped after a signed lead merge of main (tickets 545, 662).
-  // One law ran both cases, each a long fixture of its own: 15.4 s of CI's 60 s limit. Each case is a law of its own.
-  for (const movedAgain of [false, true]) {
-    it(`K1 scenario: a quest caught up with main by a signed lead merge passes the next step's fetch${movedAgain ? ", main moved again" : ""}`, () => {
-      fixture((b) => {
-        const got = afterLeadMerge(b, "signed", movedAgain);
-        expect(got.code, got.text).toBe(0);
-        expect(got.text).not.toMatch(/"_tag":"stuck"/);
-      });
-    });
-  }
-
-  // Plant: pass any merge commit, or any note that verifies somewhere. The law that must not get
-  // weaker: a merge nobody signed, or one carrying a link made for another commit, stops fetch.
-  for (const lead of ["unsigned", "foreign"] as const) {
-    it(`K1 scenario: an ${lead} lead merge still stops the next step's fetch`, () => {
-      fixture((b) => {
-        refused(afterLeadMerge(b, lead, false), /commits check failed: (unsigned_commit|unlinked_commit) [0-9a-f]{8}/);
-      });
-    });
-  }
-
-  // Plants: say only "commits check failed"; drop the commit, the step or the count past five.
-  // 18 fetches on 2026-11-09 stopped with no rule named, so nobody knew where to send them (T429).
-  it("K1 the fetch refusal names each rule and commit that held it, five at most", () => {
-    const rule = fc.constantFrom("unsigned_commit", "build_touched_exam", "broken_chain", "stale_link");
-
-    // A stale link holds only for a step the quest signed (tests, here); others are waived.
-    const answer = fc
-      .record({
-        reason: rule,
-        sha: fc.stringMatching(/^[0-9a-f]{40}$/),
-        step: fc.option(fc.constantFrom("tests", "build"), { nil: undefined }),
-      })
-      .map((a) => (a.reason === "stale_link" ? { ...a, step: "tests" as const } : a));
-
-    fc.assert(
-      fc.property(fc.array(answer, { minLength: 1, maxLength: 7 }), (answers) =>
-        fixture((b) => {
-          const lines = answers.map((a) => JSON.stringify({ _tag: "stuck", ...a }));
-          b.setup({
-            operations: [{ path: "src/a.ts", text: "run\n" }],
-            check: { status: 1, text: `${lines.join("\n")}\n` },
-          });
-          expect(b.run().code).toBe(0);
-          const got = b.fetch();
-          expect(got.code, got.text).toBe(1);
-          const said = answers.map((a) => `${a.reason} ${a.sha.slice(0, 8)}${a.step ? ` step ${a.step}` : ""}`);
-          const more = said.length > 5 ? `; and ${said.length - 5} more` : "";
-          expect(got.text.trim().split("\n").at(-1)).toBe(
-            `stuck commits check failed: ${said.slice(0, 5).join("; ")}${more}`,
-          );
-        }),
-      ),
-      { seed: 429, numRuns: 4, endOnFailure: true },
-    );
-  }, 180_000);
-
-  // Plant: trust the installed checker's scope skip. Review round 1, finding 4.
-  it("K1 scenario: an unsigned commit outside the exam list is refused on a plain fetch", () => {
-    fixture((b) => {
-      b.setup({ operations: [{ path: "src/b.ts", text: "unsigned\n" }] });
-      expect(b.run().code).toBe(0);
-
-      const got = b.call("sh", [program, "fetch", "one", b.branch], b.main, {
-        ...b.env,
-        T321_FETCH: "1",
-      });
-
-      refused(got, /commits check failed: unlinked_commit [0-9a-f]{8}/);
-    });
-  });
-
-  // Plant: drop every answer when one line is unreadable. Review round 1, finding 11.
-  it("K1 scenario: a valid stuck answer before a bad line is still printed", () => {
-    fixture((b) => {
-      b.setup({
-        operations: [{ path: "src/a.ts", text: "answer\n" }],
-        check: { status: 1, text: '{"_tag":"stuck","reason":"fixture_reason"}\nnot json\nnull\n' },
-      });
-      expect(b.run().code).toBe(0);
-      const got = b.fetch();
-      refused(got, /unreadable/);
-      expect(got.text).toContain("fixture_reason");
-    });
-  });
-
-  // Plants: accept only origin/main or a parent build head, or treat the quest's own -wip backup
+  // Plants: accept only origin/main or a parent head, or treat the quest's own -wip backup
   // as another open branch. drive.ts starts one box per step on the quest's branch, so the next
   // box starts at that branch's tests head.
   it("K2 scenario: a new box may continue its own branch beside its -wip backup", () => {
@@ -1673,7 +1269,7 @@ describe("T321 review round 1 fixes, today's tooling", () => {
 });
 
 describe("T321 K3 step order and rows, today's tooling", () => {
-  // Plant: count tests from before base, or any unverified note; skip review's mutation row; read
+  // Plant: count tests from before base, or a note of another step; skip review's mutation row; read
   // only the box's own rows, not the quest's where drive writes them (review boxes, 2026-11-09); read
   // from the box's base when the quest's root is saved (layers build, 2026-11-09: each step's box
   // starts at the last step's head, so its tests link sat before that box's base).
@@ -1692,7 +1288,7 @@ describe("T321 K3 step order and rows, today's tooling", () => {
     "quest-row-stuck",
     "quest-row-lane-key",
   ]) {
-    it(`K3 gates build on a verified tests link since base and review on mutation or a recorded skip, ${kind}`, () => {
+    it(`K3 gates build on a tests note since base and review on mutation or a recorded skip, ${kind}`, () => {
       fc.assert(
         fc.property(word, (text) =>
           fixture((b) => {
@@ -1700,9 +1296,9 @@ describe("T321 K3 step order and rows, today's tooling", () => {
               const sha = b.commit(b.work, "src/a.ts", `${text}\n`);
 
               if (kind === "bad-note") {
-                b.git(b.work, "notes", "--ref=fabrika", "add", "-m", '{"step":"tests"}', sha);
+                b.git(b.work, "notes", "--ref=fabrika", "add", "-m", '{"step":"build"}', sha);
               } else {
-                b.sign(b.work, "tests");
+                b.note(b.work, "tests");
               }
 
               b.git(b.main, "fetch", "-q", b.work, `${b.branch}:${b.branch}`, "refs/notes/fabrika:refs/notes/fabrika");
@@ -1838,7 +1434,7 @@ describe("T321 K3 step order and rows, today's tooling", () => {
           (setup) =>
             fixture((b) => {
               const start = b.commit(b.work, "src/a.ts", "before this run\n");
-              b.sign(b.work, "tests");
+              b.note(b.work, "tests");
               b.git(b.main, "fetch", "-q", b.work, `${b.branch}:${b.branch}`, "refs/notes/fabrika:refs/notes/fabrika");
               b.setup(setup);
               const got = b.run();

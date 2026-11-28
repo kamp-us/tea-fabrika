@@ -10,10 +10,19 @@ import { Schema } from "effect";
 /** What a refusal is made of, by reason: only a reason that reads an entry names its field and its subpath. */
 type Fields =
   | { readonly reason: "no-manifest" | "bad-manifest" | "not-installed"; readonly packages: ReadonlyArray<string> }
+  // Two stores are named by two packages, so there is no one field or subpath to name.
+  | { readonly reason: "two-stores"; readonly packages: ReadonlyArray<string> }
   // A `kalfa` field that is not an object has no field of its own to name.
-  | { readonly reason: "bad-field"; readonly packages: ReadonlyArray<string>; readonly field?: "cli" }
+  | { readonly reason: "bad-field"; readonly packages: ReadonlyArray<string>; readonly field?: "cli" | "spans" }
   | {
-      readonly reason: "load" | "no-subcommand" | "not-exported";
+      readonly reason: "not-exported";
+      readonly packages: ReadonlyArray<string>;
+      readonly field: "cli" | "spans";
+      readonly subpath: string;
+    }
+  // Only a subcommand's entry is loaded as one and must export a subcommand: a store's that does not load only warns.
+  | {
+      readonly reason: "load" | "no-subcommand";
       readonly packages: ReadonlyArray<string>;
       readonly field: "cli";
       readonly subpath: string;
@@ -29,10 +38,11 @@ class Refusal extends Schema.TaggedError<Refusal, { readonly brand: unique symbo
     "not-exported",
     "load",
     "no-subcommand",
+    "two-stores",
   ]),
   /** The packages named: none for a missing or unreadable `package.json` in the current folder. */
   packages: Schema.Array(Schema.String),
-  field: Schema.optionalKey(Schema.Literal("cli")),
+  field: Schema.optionalKey(Schema.Literals(["cli", "spans"])),
   subpath: Schema.optionalKey(Schema.String),
 }) {
   override get message(): string {
@@ -41,6 +51,8 @@ class Refusal extends Schema.TaggedError<Refusal, { readonly brand: unique symbo
     switch (this.reason) {
       case "no-manifest":
         return "There is no package.json in this folder. Run kalfa from the repo's root.";
+      case "two-stores":
+        return `More than one package names a store in its kalfa.spans field: ${name}. Keep one.`;
       case "not-installed":
         return `${name} is listed in package.json but not installed. Run your package manager's install.`;
       case "bad-manifest":
