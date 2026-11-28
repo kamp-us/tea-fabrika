@@ -58,7 +58,7 @@ export const PlaceDraw = Schema.Struct({
 export type PlaceDraw = typeof PlaceDraw.Type;
 
 /** The drawn login: the last part of the drawn home folder. */
-export const loginFrom = (draw: PlaceDraw) => draw.home.slice("/people/".length);
+const loginFrom = (draw: PlaceDraw) => draw.home.slice("/people/".length);
 
 // ---------------------------------------------------------------------------------------------
 // The classes
@@ -109,11 +109,11 @@ export const PLACED_IDS: ReadonlyArray<PlacedId> = [
 ];
 
 /** A fault with no place: a snapshot stream that ends before its first item (k), and a typed name that is no setting (t). */
-export type UnplacedId = "k" | "t";
+type UnplacedId = "k" | "t";
 
 export const UNPLACED_IDS: ReadonlyArray<UnplacedId> = ["k", "t"];
 
-export type PlaceId = PlacedId | UnplacedId;
+type PlaceId = PlacedId | UnplacedId;
 
 type Reason =
   | "version"
@@ -522,7 +522,7 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
 /**
  * How today's message opens, by the rule the plan keeps: a fault found in a file opens with the file and its line when it has one, a variable's or a flag's fault names itself in the fault, and a missing setting's message has no opening, since its place says where to fix it and not where it was found.
  */
-export const opening = (one: Pick<PlaceCase, "reason" | "place">) =>
+const opening = (one: Pick<PlaceCase, "reason" | "place">) =>
   one.place === undefined || one.place._tag === "environment" || one.place._tag === "flag" || one.reason === "missing"
     ? ""
     : `${one.place.path}${one.place.line === undefined ? "" : `, line ${one.place.line}`}: `;
@@ -553,11 +553,11 @@ export const CODES: Readonly<Record<Exclude<Reason, "snapshot">, { readonly code
 // P5, the places the constructor must refuse, and their good twins
 // ---------------------------------------------------------------------------------------------
 
-export type BadId = "absolute" | "login" | "repo-home" | "environment-line";
+type BadId = "absolute" | "login" | "repo-home" | "environment-line";
 
 export const BAD_IDS: ReadonlyArray<BadId> = ["absolute", "login", "repo-home", "environment-line"];
 
-export interface Bad {
+interface Bad {
   readonly id: BadId;
   /** A place the constructor must refuse. */
   readonly bad: unknown;
