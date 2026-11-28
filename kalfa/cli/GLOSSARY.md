@@ -19,6 +19,12 @@ A subcommand's first word, such as `records`. Two installed packages with the sa
 starting, and so does a package that takes the name of a built-in, `config` or `explain`.
 _Avoid_: alias, command name
 
+**Store**:
+Where the command's finished spans go for one run. A direct dependency names the entry point that builds it in its
+`kalfa.spans` field; with none, the spans go nowhere. Telemetry's word, as
+[`kalfa/telemetry/GLOSSARY.md`](../telemetry/GLOSSARY.md) defines it.
+_Avoid_: span store, exporter, sink, backend
+
 **Failure**:
 A subcommand that could not finish, told apart from one that reported errors. It has a message and no code, place or
 severity. A subcommand that stops with an error that carries its own diagnostic is not a failure: the command reports
