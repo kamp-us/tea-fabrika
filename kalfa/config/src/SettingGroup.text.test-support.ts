@@ -680,7 +680,7 @@ export const documents = (
 // The two readers of a document: the start's whole-file check, and the editor's schema read back
 // ---------------------------------------------------------------------------------------------
 
-/** Whether a start of the group accepts the file: its minimum version reads, and its whole-file check holds. */
+/** Whether the strict check of the group accepts the file: its minimum version reads, and its whole-file check holds, reading every key no setting of the group names as a fault. That is the check the `config` command reads with, and the editor's schema is its twin. A group's own start leaves those keys out, so it is not the oracle. */
 export const startAccepts = (group: Group, file: Setting.File, value: Tree) => {
   const names = shown(group.app, toml);
   const loaded = { name: names[file], document: { value, spans: [] } };
@@ -689,9 +689,9 @@ export const startAccepts = (group: Group, file: Setting.File, value: Tree) => {
     return Effect.succeed(false);
   }
 
-  return check({ app: group.app, settings: watched(group.settings) }, file, loaded, names).pipe(
-    Effect.match({ onSuccess: () => true, onFailure: () => false }),
-  );
+  const strict = { app: group.app, settings: watched(group.settings), others: "refuse" } as const;
+
+  return check(strict, file, loaded, names).pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));
 };
 
 const parsed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));

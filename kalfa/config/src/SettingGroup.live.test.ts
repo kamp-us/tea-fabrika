@@ -1019,7 +1019,8 @@ const goodRepo = (n: number) => `[a]\none = ${5000 + n}\n[c]\nmust = 7000\n`;
 
 const goodUser = (n: number) => `[b]\ntwo = ${6000 + n}\n[d]\nonly = 8000\n`;
 
-const REASONS = ["syntax", "unknown", "scope", "invalid", "version", "missing", "read"] as const;
+// A key no setting of the group names is no fault of a follower (ticket 2057), so `unknown` is not among the reasons.
+const REASONS = ["syntax", "scope", "invalid", "version", "missing", "read"] as const;
 
 type Reason = (typeof REASONS)[number];
 
@@ -1034,13 +1035,6 @@ interface Refusal {
 const REFUSALS: ReadonlyArray<Refusal> = [
   { reason: "syntax", file: "repo", text: (_, v) => `[a\none = ${v}\n` },
   { reason: "syntax", file: "user", text: (_, v) => `[b\ntwo = ${v}\n` },
-  {
-    reason: "unknown",
-    file: "repo",
-    text: (_, v) => `[a]\none = ${v}\n[c]\nmust = 7000\n[zzzz]\nkeykey = 1\n`,
-    token: "keykey",
-  },
-  { reason: "unknown", file: "user", text: (_, v) => `[b]\ntwo = ${v}\n[zzzz]\nkeykey = 1\n`, token: "keykey" },
   {
     reason: "scope",
     file: "repo",
@@ -1075,7 +1069,7 @@ const Refusing = Schema.Struct({
 
 const lineHolding = (text: string, token: string) => text.split("\n").findIndex((line) => line.includes(token)) + 1;
 
-// Plants: (i) publish before the whole-file check: an `unknown` or `scope` text is taken; (i) skip the minimum version on
+// Plants: (i) publish before the whole-file check: a `scope` text is taken; (i) skip the minimum version on
 // an update: a repo text asking for a newer app is taken; (i) end the message with `did not start.`; (v) end the follower
 // after a refusal: the good text after it is missed.
 describe("V4 a refused change holds the last good values", () => {
@@ -1596,7 +1590,7 @@ const forms = (secret: string) => [secret, JSON.stringify(secret).slice(1, -1), 
 // A secret-looking word, with a character that changes in JSON and in a URL.
 const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
 
-const HIDDEN = ["unknown", "invalid", "syntax", "table", "scope"] as const;
+const HIDDEN = ["invalid", "syntax", "table", "scope"] as const;
 
 describe("V14 [secrets], values stay out", () => {
   for (const kind of HIDDEN) {
@@ -1610,7 +1604,6 @@ describe("V14 [secrets], values stay out", () => {
           const quoted = JSON.stringify(secret);
 
           const text = {
-            unknown: `[a]\none = 5500\n[zzzz]\nkeykey = ${quoted}\n`,
             invalid: `[a]\none = ${quoted}\n`,
             syntax: `[a\none = ${quoted} ${quoted}\n`,
             table: `[a.one]\nnested = ${quoted}\n`,
@@ -1669,7 +1662,7 @@ it.effect.prop(
 
       yield* rig.disk.write(places(app).repo.path, goodRepo(1));
       yield* flush(rig);
-      yield* rig.disk.write(places(app).repo.path, `[a]\none = 5500\n[zzzz]\nkeykey = 1\n`);
+      yield* rig.disk.write(places(app).repo.path, `[a]\none = 5500\n[c]\nmust = 0\n`);
       yield* flush(rig);
 
       const [taken, refused, ...rest] = updates(rig).slice(mark);
@@ -1685,7 +1678,7 @@ it.effect.prop(
       expect(taken?.attributes.get("kalfa.config.refused")).toBe(false);
       expect(taken?.attributes.has("kalfa.config.reason")).toBe(false);
       expect(refused?.attributes.get("kalfa.config.refused")).toBe(true);
-      expect(refused?.attributes.get("kalfa.config.reason")).toBe("unknown");
+      expect(refused?.attributes.get("kalfa.config.reason")).toBe("invalid");
       yield* close(rig);
     }),
   check,
