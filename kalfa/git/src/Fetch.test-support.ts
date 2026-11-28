@@ -7,7 +7,7 @@
 // that shares the text of `under`; (d) nothing; (f) the local repository holds part of the remote's history, and a branch of the same name
 // at another commit; (h) the remote by name; (i) a name with no remote; (j) by each URL; (k) a URL that reaches nothing; (l) a remote whose
 // history is cut; (m) a remote ref that moves; (n) one more ref than `limits.refs` and exactly that many; (o) a credential with
-// awkward text; (p) the slot fails; (q) the local repository is shallow. F21 holds a fetch where the time limit can fire: (a) before the read answers, (b) after the
+// awkward text; (p) the slot fails; (q) the local repository is shallow. F21 holds a fetch where the remote limit can fire: (a) before the read answers, (b) after the
 // stow's listing, (c) after the `.pack` rename, (d) after the `.rev` rename, (e) after the `.idx` rename.
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -71,8 +71,8 @@ export interface Gate {
   readonly open: Effect.Effect<void>;
 }
 
-/** A drawn time limit in whole seconds, as F18 and F14 draw theirs. */
-const timeArb = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3600 })));
+/** A drawn remote limit in whole seconds, as F18 and F14 draw theirs. */
+const remoteArb = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3600 })));
 
 // Lets every fiber that can run, run, before the clock moves.
 const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
@@ -873,20 +873,20 @@ export const suite = (name: string, subject: FetchSubject, options: SuiteOptions
     );
 
     // Plant (F21): copy the commits into the store before the limit ends, as a finalizer, so a fetch that timed out before its read answered adds commits, red at (a);
-    // run the stow inside the time limit (`Effect.timeoutOrElse` around it), so a limit that fires after the listing or a rename answers TimedOut, red at (b) to (e) and
+    // run the stow inside the remote limit (`Effect.timeoutOrElse` around it), so a limit that fires after the listing or a rename answers TimedOut, red at (b) to (e) and
     // at (c) with a `.pack` and no `.idx`, garbage 1; drop the `pack.writeReverseIndex` pin, so no `.rev` is written, red on every git before 2.41 (the hold at (d) is never reached). F19 and F20 hold the rename order, not this law.
     it.effect.prop(
       "F21 cut short at every hold the subject has: before the read answers, the call fails TimedOut, each remote commit this repository lacked still reads NoSuchCommit and no pack file was added; at any hold inside or after the stow, the call answers the refs, every answered commit reads back, every pack the fetch added has its .pack, .rev and .idx, and git count-objects -v says garbage: 0; the carrier reached every hold its subject names",
-      { texture: textureArb, time: timeArb },
-      ({ texture, time }) =>
+      { texture: textureArb, remote: remoteArb },
+      ({ texture, remote }) =>
         Effect.gen(function* () {
           const carrier = fetchCarrier(texture);
 
-          // The time limit is drawn, so the clock moves by the limit the repository holds and by no number the law knows.
+          // The remote limit is drawn, so the clock moves by the limit the repository holds and by no number the law knows.
           const scenario: Scenario = {
             ...carrier.scenarios.plain,
             local: EMPTY,
-            settings: settings({ time: `${time} seconds` }),
+            settings: settings({ remote: `${remote} seconds` }),
           };
 
           const under = "refs/heads/main";
@@ -923,12 +923,13 @@ export const suite = (name: string, subject: FetchSubject, options: SuiteOptions
 
                 expect(there, `${place}: the fetch reached it`).toBe(true);
 
-                // The time limit fires while the fetch waits.
+                // The remote limit fires while the fetch waits.
                 yield* settle;
-                yield* TestClock.adjust(Duration.seconds(time));
+                yield* TestClock.adjust(Duration.seconds(remote));
                 yield* settle;
 
                 if (hold === "read" || hold === "alternates") {
+                  expect(fiber.pollUnsafe(), `${place}: the call has ended`).toBeDefined();
                   const result = yield* Fiber.join(fiber);
                   expect(Result.isFailure(result), `${place}: the call fails`).toBe(true);
 

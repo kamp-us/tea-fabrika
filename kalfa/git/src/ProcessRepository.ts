@@ -490,7 +490,7 @@ const fetchedRefs = (
 
 // The pack the transfer left in its own object folder moves into the repository's: its `.pack`, its `.rev` if git wrote one, and its `.idx` last,
 // since git finds a pack by its `.idx`, so a reader never sees half of one. A half-written `tmp_pack_*` is no pack, and stays to be removed.
-// `make` runs it once, after the read answered, outside the time limit and with interrupts held off, so no fetch is cut between its files.
+// `make` runs it once, after the read answered, outside the remote limit and with interrupts held off, so no fetch is cut between its files.
 const stow = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, from: string, into: string) {
   const packs = `${from}/objects/pack`;
   const names = yield* fs.readDirectory(packs);

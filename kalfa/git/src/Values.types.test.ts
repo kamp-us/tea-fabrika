@@ -139,3 +139,27 @@ it("T5 type: limits.kill is required text in the decoded and the encoded setting
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(killTypes).toBeFunction();
 });
+
+// Plant: declare `remote` as `Schema.optionalKey(TimeText)`, so the first `@ts-expect-error` below goes unused; give it
+// `Schema.withDecodingDefaultKey`, so the encoded form takes limits without it and the second goes unused; declare it as
+// `Schema.DurationFromString`, so the decoded type is no `string`.
+const remoteTypes = (decoded: Settings.Settings, encoded: (typeof Settings.Settings)["Encoded"]) => {
+  const { remote: _decodedRemote, ...decodedWithout } = decoded.limits;
+  const { remote: _encodedRemote, ...encodedWithout } = encoded.limits;
+  // @ts-expect-error A decoded value without remote is not limits: remote is required.
+  const decodedLimits: Settings.Settings["limits"] = decodedWithout;
+  // @ts-expect-error An encoded value without remote is not limits: an app gives remote, and there is no default.
+  const encodedLimits: (typeof Settings.Settings)["Encoded"]["limits"] = encodedWithout;
+  // @ts-expect-error An encoded remote that is undefined is not text.
+  const undefinedRemote: (typeof Settings.Settings)["Encoded"]["limits"] = { ...encoded.limits, remote: undefined };
+  expectTypeOf<Settings.Settings["limits"]["remote"]>().toEqualTypeOf<string>();
+  expectTypeOf<(typeof Settings.Settings)["Encoded"]["limits"]["remote"]>().toEqualTypeOf<string>();
+  expectTypeOf<typeof Settings.remoteLimit>().returns.toEqualTypeOf<Duration.Duration>();
+
+  return [decodedLimits, encodedLimits, undefinedRemote];
+};
+
+it("T6 type: limits.remote is required text in the decoded and the encoded settings, and Settings.remoteLimit answers a Duration", () => {
+  // These compile-time laws need tsc, which the lead runs after build.
+  expectTypeOf(remoteTypes).toBeFunction();
+});
