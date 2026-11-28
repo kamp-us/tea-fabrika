@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * No file of this package imports a Node module, this one included. The app provides the Node spawner and the file system at the top. Every command runs with an environment of `PATH` and a pinned set, so no repository config, hook or inherited `GIT_` variable steers a call. No call reads the text git says on stderr for its meaning: a missing commit is asked first with `cat-file --batch-check`, and a ref that could not be moved is read again with `for-each-ref`. It writes with `hash-object` and `update-ref`. Only `fetch` reaches a remote, and it runs in a git directory made for the call, so no key of the repository's config acts on it.
+ * No file of this package imports a Node module, this one included. The app provides the Node spawner and the file system at the top. Every command runs with an environment of `PATH` and a pinned set, so no repository config, hook or inherited `GIT_` variable steers a call. No call reads the text git says on stderr for its meaning: a missing commit is asked first with `cat-file --batch-check`, and a ref that could not be moved is read again with `for-each-ref`. It writes with `hash-object` and `update-ref`. On git 2.44 or newer `rebase` first asks `git replay` for every new commit at once, in a scratch ref of its own, and answers them only when each is exactly what the merge path would write; any other outcome runs the merge path. Only `fetch` reaches a remote, and it runs in a git directory made for the call, so no key of the repository's config acts on it.
  */
 import {
   Array as Arr,
@@ -15,6 +15,7 @@ import {
   Layer,
   Option,
   Predicate,
+  Random,
   Result,
   Schema,
   Stream,
@@ -503,12 +504,23 @@ const stow = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, from: strin
   }
 }, Effect.mapError(unreadable));
 
+// What `git replay` reads from a repository's own config or from the machine, written out so no config steers it: the encoding of the commits it writes and of their
+// messages, and, from git 2.53, whether it moves the ref itself (the default, which prints nothing) or prints the move for us to read. A `-c` beats the repository's
+// config, and git 2.44 to 2.52 ignore a key they do not know, so one command line serves every version.
+const REPLAY_PINS = ["i18n.commitEncoding=UTF-8", "i18n.logOutputEncoding=UTF-8", "replay.refAction=print"].flatMap(
+  (pin) => ["-c", pin],
+);
+
+// The prefix of the scratch ref one rebase makes for `replay --advance`, and removes before it answers.
+const REBASE_REFS = "refs/kalfa/rebase/";
+
 const calls = (
   run: Run,
   list: Listed,
   settings: Settings.Settings,
   version: Parse.Version,
   disk: Disk,
+  runWith: (extra: Record<string, string>) => Run,
 ): Repository.Raw => {
   const { limits } = settings;
 
@@ -912,6 +924,130 @@ const calls = (
         ? yield* unavailable(new Repository.Unreadable({ cause: new Error("a conflict named no path") }))
         : yield* new Repository.Conflict({ paths: [first, ...rest] });
     }),
+    // Every new commit at once, with one `git replay`, or none and the merge path runs. Each step runs only when the one before it passed; a command that
+    // ends with another code than 0, or prints another text than the one expected, is none. A git that will not start is a failure, as in every call.
+    rebase: ({ onto, commits, committer }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          if (!canReplay(version)) {
+            return Option.none();
+          }
+
+          const digits = [yield* Random.nextIntBetween(0, 0xffff_ffff), yield* Random.nextIntBetween(0, 0xffff_ffff)];
+
+          const ref = Schema.decodeUnknownSync(Ref.RefName)(
+            `${REBASE_REFS}${digits.map((digit) => digit.toString(16).padStart(8, "0")).join("")}`,
+          );
+
+          // The ref is made where `onto` is, and must not exist. It is removed after every ending, bounded by `limits.kill`, and a removal that fails or hangs never
+          // replaces what the call answered. A create that git refused made nothing, so nothing is removed.
+          const made = yield* Effect.acquireRelease(
+            Effect.map(
+              run(["update-ref", "--no-deref", ref, onto, "0".repeat(onto.length)]),
+              (created) => created.code === 0,
+            ),
+            (created) =>
+              created
+                ? Effect.ignore(Effect.timeout(run(["update-ref", "--no-deref", "-d", ref]), disk.kill))
+                : Effect.void,
+          );
+
+          if (!made) {
+            return Option.none();
+          }
+
+          const replayed = yield* runWith({
+            GIT_COMMITTER_NAME: committer.name,
+            GIT_COMMITTER_EMAIL: committer.email,
+            GIT_COMMITTER_DATE: `@${committer.at.seconds} ${committer.at.offset}`,
+          })([
+            ...REPLAY_PINS,
+            "replay",
+            "--advance",
+            ref,
+            `^${Arr.headNonEmpty(commits).parent}`,
+            Arr.lastNonEmpty(commits).commit.id,
+          ]);
+
+          const printed = Result.getOrUndefined(Parse.lossless(replayed.stdout));
+          const line = replayed.code === 0 && printed !== undefined ? Parse.update(printed, ref) : Option.none();
+
+          // Our ref, moved from `onto`, to one new commit.
+          if (Option.isNone(line) || line.value.old !== onto) {
+            return Option.none();
+          }
+
+          // The new commits are those the new tip reaches that `onto` does not, as many as the own commits: a commit replay dropped (git 2.54 drops one that
+          // becomes empty) or added is the merge path's to make.
+          const listed = yield* run([
+            "rev-list",
+            "--reverse",
+            "--topo-order",
+            `--max-count=${commits.length + 1}`,
+            line.value.new,
+            "--not",
+            onto,
+          ]);
+
+          const ids =
+            listed.code === 0
+              ? Result.getOrUndefined(Result.flatMap(Parse.lossless(listed.stdout), Parse.ids))
+              : undefined;
+
+          if (ids === undefined || ids.length !== commits.length) {
+            return Option.none();
+          }
+
+          // Sizes first, so no object past the limit is read whole. A command that ends with another code than 0, or prints what is not read, is none.
+          const checked = yield* run(["cat-file", "--batch-check"], lines(ids));
+
+          const sizes =
+            checked.code === 0
+              ? Result.getOrUndefined(Result.flatMap(Parse.lossless(checked.stdout), Parse.checks))
+              : undefined;
+
+          if (sizes === undefined) {
+            return Option.none();
+          }
+
+          if (
+            ids
+              .map((id) => sizes.get(id))
+              .some((each) => each === undefined || each.type !== "commit" || each.size > limits.bytes)
+          ) {
+            return Option.none();
+          }
+
+          const batched = yield* run(["cat-file", "--batch"], lines(ids));
+          const read = batched.code === 0 ? Result.getOrUndefined(Parse.batch(batched.stdout)) : undefined;
+
+          if (read === undefined || read.length !== ids.length) {
+            return Option.none();
+          }
+
+          // Each must be byte for byte what `writeCommit` writes: its own tree as replay made it, the one before as parent (`onto` for the first), the old author and
+          // message, and our committer. Replay copies extra headers, drops a message's leading blank lines and writes the committer the way git's ident does, so
+          // any of those is a commit the merge path would not write.
+          const same = Arr.zip(commits, read).every(
+            ([own, entry], i) =>
+              entry.commit.id === ids[i] &&
+              sameBytes(
+                entry.body,
+                bytes({
+                  tree: entry.commit.tree,
+                  parents: [ids[i - 1] ?? onto],
+                  author: own.commit.author,
+                  committer,
+                  message: own.commit.message,
+                }),
+              ),
+          );
+
+          const answer = read.map((entry) => entry.commit);
+
+          return same && Arr.isReadonlyArrayNonEmpty(answer) ? Option.some(answer) : Option.none();
+        }),
+      ),
     remoteUrl: Effect.fnUntraced(function* (remote) {
       if (Predicate.isTagged(remote, "Url")) {
         return remote.url;
@@ -1115,12 +1251,15 @@ const MERGE_NEEDS = "2.40";
 
 const canMerge = ({ major, minor }: Parse.Version): boolean => major > 2 || (major === 2 && minor >= 40);
 
+// `git replay` came in git 2.44. Before it, a rebase is made by the merge path alone.
+const canReplay = ({ major, minor }: Parse.Version): boolean => major > 2 || (major === 2 && minor >= 44);
+
 /**
  * Layer that provides `Repository` over the bare repository at `path`, by running the `git` binary.
  *
  * **Details**
  *
- * Building it runs `git version` (2.38 or newer, else `GitTooOld`; `mergeTrees` needs 2.40 and fails with `GitTooOld` as a `GitUnavailable` reason on older git) and `git rev-parse --absolute-git-dir` with `--git-dir` (else `NoRepository`), in a span named `git.open` that records the version. Once it has opened, and outside its time limit, it removes each `kalfa-fetch-*` folder of that printed git directory that is `limits.stale` old or older, by mtime: the folders a hard kill left behind. That sweep never fails the layer and never waits past one `limits.kill`; its span, `git.sweep`, holds counts and how it ended, and no path. `PATH` is read once through `Config`, as the one inherited variable. It needs a `ChildProcessSpawner` and a `FileSystem`, which the app provides: a fetch makes its folder with the second.
+ * Building it runs `git version` (2.38 or newer, else `GitTooOld`; `mergeTrees` needs 2.40 and fails with `GitTooOld` as a `GitUnavailable` reason on older git; `rebase` asks `git replay` for every new commit at once on git 2.44 or newer, and makes them one by one on older git or when replay's commits are not exactly what the merge path writes) and `git rev-parse --absolute-git-dir` with `--git-dir` (else `NoRepository`), in a span named `git.open` that records the version. Once it has opened, and outside its time limit, it removes each `kalfa-fetch-*` folder of that printed git directory that is `limits.stale` old or older, by mtime: the folders a hard kill left behind. That sweep never fails the layer and never waits past one `limits.kill`; its span, `git.sweep`, holds counts and how it ended, and no path. `PATH` is read once through `Config`, as the one inherited variable. It needs a `ChildProcessSpawner` and a `FileSystem`, which the app provides: a fetch makes its folder with the second.
  *
  * @category layers
  */
@@ -1179,6 +1318,9 @@ export const layer = (options: {
       const runIn = (path: string, extra: Record<string, string> = {}): Run =>
         runner(spawner, path, { ...env, ...extra }, options.settings, kill);
 
-      return Repository.make(calls(run, list, options.settings, version, { fs, runIn, kill }), options.settings);
+      return Repository.make(
+        calls(run, list, options.settings, version, { fs, runIn, kill }, (extra) => runIn(options.path, extra)),
+        options.settings,
+      );
     }),
   );
