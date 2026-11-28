@@ -1208,9 +1208,9 @@ it.effect.prop(
         reached.push(label);
       }
 
-      // The worst case for a read that is too short: every byte before the cut is a value that shrinks as much as a value can (40 bytes to the ten of
+      // The worst case for a read that is too short: every byte before the cut is a value that shrinks as much as a value can, and that cannot overlap itself (40 bytes to the ten of
       // `<redacted>`), so the value that starts at the last scrubbed byte the cut keeps is only whole in a read that goes one value past the factor's reach.
-      const bold = "a".repeat(40);
+      const bold = `${"a".repeat(39)}z`;
       const quiet = "b".repeat(30);
       const exact = 10 * Math.floor(most / 10) + 1;
       const crowded = bold.repeat(80);

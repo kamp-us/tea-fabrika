@@ -264,6 +264,8 @@ export const SECRET_PAIRS = (
   ["(e) a user name that holds the password", [`x${password}y`, password]],
   ["(e) a user name that starts the password", [user, `${user}${password}`]],
   ["(e) a password that starts the user name", [`${password}${user}`, password]],
+  ["(e) a user name that ends with the password", [`x${password}`, password]],
+  ["(e) a password that ends with the user name", [user, `x${user}`]],
   ["(o) a user name whose tail is the password's head", [`${user}${password.slice(0, 12)}`, password]],
   ["(o) a password whose tail is the user name's head", [user, `${password}${user.slice(0, 12)}`]],
   ["(s) an empty user name", ["", password]],
