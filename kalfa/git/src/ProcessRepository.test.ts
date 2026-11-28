@@ -2430,6 +2430,10 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
                   if (i !== -1) {
                     const kind = drive.kind?.(i) ?? "commit";
 
+                    if (kind === "missing") {
+                      return `${each} missing\n`;
+                    }
+
                     return `${each} ${kind} ${kind === "commit" ? bodyFor(i).length : 0}\n`;
                   }
 
@@ -2658,7 +2662,7 @@ const replayScriptArb = Arbitrary.all({
 // Plant: gate replay at 2.43, (a) red; release the ref after a refused create, (b) red; read exit 1 as an answer, (c) red; take the first of two lines,
 // (d) red; skip the old-id check, (d) red; accept fewer ids, (e) red; drop `--max-count`, (e) red; read a commit past the limit, (f) red; trust replay's commits
 // with no byte check, (g) red; compare parsed commits and not bytes, so an extra header passes, (g) red; release outside the scope, so an interrupt skips it,
-// (h) red; drop `replay.refAction=print`: red; give the scratch ref one fixed name, so two calls share it: red; read the replay's exit code as no answer and take its line: (c) red; take rev-list's ids when it exits 128, (e) red; accept fewer objects than ids from cat-file --batch, (g) red; take the id the batch names and not the id asked for, (g) red.
+// (h) red; drop `replay.refAction=print`: red; give the scratch ref one fixed name, so two calls share it: red; read the replay's exit code as no answer and take its line: (c) red; take rev-list's ids when it exits 128, (e) red; accept fewer objects than ids from cat-file --batch, (g) red; take the id the batch names and not the id asked for, (g) red; read stdout that is not UTF-8 as a line, (d) red; read an id git calls missing as a commit, (f) red; read a commit that is not UTF-8 as no object, (g) red.
 it.effect.prop(
   "P25 the adapter's own rebase on the stand-in: on 2.44 and newer the commands after the walk are exactly the create, replay with its three variables and three new pins, rev-list, cat-file --batch-check, cat-file --batch and the delete, and the answer is the read commits when every byte matches; every other class answers none and the merge path's commands follow; the delete runs after every outcome but a refused create, interruption included; on 2.43 no replay and no update-ref runs",
   { drawn: replayScriptArb },
@@ -2703,6 +2707,7 @@ it.effect.prop(
         ["a short id", (ref) => ({ code: 0, stdout: `update ${ref} ${newest.slice(1)} ${scene.id(2)}\n` })],
         ["a tab for a space", (ref) => ({ code: 0, stdout: `update ${ref}\t${newest} ${scene.id(2)}\n` })],
         ["no final line end", (ref) => ({ code: 0, stdout: `update ${ref} ${newest} ${scene.id(2)}` })],
+        ["not UTF-8 text", () => ({ code: 0, stdout: Uint8Array.of(0xff, 0xfe, 0x0a) })],
       ];
 
       // What rev-list prints after replay, in each way the count can be wrong.
@@ -2767,6 +2772,18 @@ it.effect.prop(
           label: "(f) an id that is a tree",
           drive: { minor: modern, kind: (i) => (i === at ? "tree" : "commit") },
           ran: ["create", "replay", "list", "check", "release"],
+          answers: "merged",
+        },
+        {
+          label: "(f) an id git calls missing",
+          drive: { minor: modern, kind: (i) => (i === at ? "missing" : "commit") },
+          ran: ["create", "replay", "list", "check", "release"],
+          answers: "merged",
+        },
+        {
+          label: "(g) a commit that is not UTF-8 text",
+          drive: { minor: modern, body: (i, exact) => (i === at ? joined([exact, Uint8Array.of(0xff)]) : exact) },
+          ran: EVERY_STEP,
           answers: "merged",
         },
         {
@@ -2847,7 +2864,7 @@ it.effect.prop(
         },
       ];
 
-      expect(classes.length, "the generator reaches every class of the plan's (a) to (h)").toBe(36);
+      expect(classes.length, "the generator reaches every class of the plan's (a) to (h)").toBe(39);
 
       // Each scratch ref is made of its own random digits, so no two calls of the run share a name.
       const names: Array<string> = [];
