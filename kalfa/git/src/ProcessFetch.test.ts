@@ -1286,7 +1286,7 @@ const endedWith = (ending: Ending, answer: Option.Option<Credentials.Credential>
     });
 
     const { repo, stand, disk } = yield* open(ending.world(said), "removes", {
-      time: "10 seconds",
+      remote: "10 seconds",
       kill: "1 second",
       ...ending.limits,
     });
