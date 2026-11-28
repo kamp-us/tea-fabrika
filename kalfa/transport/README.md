@@ -224,6 +224,8 @@ const handlers = serve({
   `note` with a `NoteError` of `encode`, `write` or `decode`. The connection stays open and the note before stays. The
   cause of a `NoteError` is hidden (`Redacted`), since the platform's error can quote the note.
 - A handler that fails or dies closes the connection with 1011 and no reason, and `closed` runs once with that close.
+  So does a frame whose count cannot be written, as when the note fills the attachment while the count gains a digit:
+  the frame is not handled, and a refusal span records it. `closed` runs once even when the closing mark cannot be written.
   `close` from a handler ends the client's stream with the code and reason given (1000, or 3000 to 4999, and a reason of
   at most 123 bytes: `CloseCode` and `CloseReason` refuse the rest), and `closed` runs in that same call, once. The
   platform's close event that follows leaves a `transport.close.after` event on its span and runs nothing.
@@ -254,7 +256,8 @@ It keeps the platform's rules, and the same laws run on it and on real workerd:
   message, in the order written.
 - An attachment is stored as a `structuredClone` of its encoded value, so a change after the write is not seen. It is
   refused above 16,384 bytes of JSON text in UTF-8, or when it cannot be cloned, with Alchemy's own
-  `WebSocketAttachmentError` of `write`, and the value before stays.
+  `WebSocketAttachmentError` of `write`, and the value before stays. It is read and written when the effect runs, not when
+  it is made, as Alchemy's is.
 - A socket is a new object for each event: nothing may key on its identity.
 - After a server `close`, `send` throws a `TypeError` and the attachment can still be read. The platform's close event
   comes in an event of its own, at any point after the close, with the server's own code, no

@@ -150,6 +150,12 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
       const locks = new Map<string, Semaphore.Semaphore>();
 
+      // The ids of connections whose closing mark could not be written: the mark is how a later event knows `closed` has run, and without it
+      // this wake's own memory must say so. A sleep drops it, and only a failed write puts an id here, so it stays small.
+      const unmarked = new Set<string>();
+
+      const isClosing = (state: typeof Held.State.Type): boolean => state.closing || unmarked.has(state.id);
+
       const lockFor = (id: string): Semaphore.Semaphore => {
         const held = locks.get(id);
 
@@ -214,7 +220,11 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         origin: CloseOrigin,
       ) =>
         Effect.gen(function* () {
-          yield* Effect.catchCause(Held.write(socket, { ...state, closing: true }), () => Effect.void);
+          yield* Effect.catchCause(Held.write(socket, { ...state, closing: true }), () =>
+            Effect.sync(() => {
+              unmarked.add(state.id);
+            }),
+          );
 
           if (closesSocket(origin)) {
             yield* socket.close(code, reason).pipe(Effect.catchDefect(() => Effect.void));
@@ -242,7 +252,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
       const closeBy = (socket: HeldSocket, code: number, reason: string) =>
         Effect.suspend(() =>
           Held.read(socket).pipe(
-            Effect.flatMap((state) => (state.closing ? Effect.void : finish(socket, state, code, reason, "app"))),
+            Effect.flatMap((state) => (isClosing(state) ? Effect.void : finish(socket, state, code, reason, "app"))),
             Effect.catchCause(() => Effect.void),
           ),
         );
@@ -251,7 +261,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
       const afterHandler = (socket: HeldSocket, state: typeof Held.State.Type, exit: Exit.Exit<unknown, unknown>) =>
         Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
           ? Effect.flatMap(Held.read(socket), (now) =>
-              now.closing ? Effect.void : finish(socket, now, INTERNAL_ERROR, "", "failure"),
+              isClosing(now) ? Effect.void : finish(socket, now, INTERNAL_ERROR, "", "failure"),
             ).pipe(Effect.catchCause(() => finish(socket, state, INTERNAL_ERROR, "", "failure")))
           : Effect.void;
 
@@ -272,7 +282,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
             ? refuse(socket, false)
             : lockFor(found.success.id).withPermits(1)(
                 Effect.flatMap(Held.read(socket), (state) =>
-                  state.closing ? event("transport.close.after") : finish(socket, state, code, reason, origin),
+                  isClosing(state) ? event("transport.close.after") : finish(socket, state, code, reason, origin),
                 ),
               ),
         ).pipe(Effect.catchCause(() => Effect.void));
@@ -311,7 +321,7 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
                   Effect.gen(function* () {
                     const state = yield* Held.read(socket);
 
-                    if (state.closing) {
+                    if (isClosing(state)) {
                       return;
                     }
 
@@ -324,7 +334,15 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
                     const counted = { ...state, frames: state.frames + 1 };
 
-                    yield* Held.write(socket, counted);
+                    // A count that cannot be written (the note filled the attachment as the count gained a digit) is a frame that cannot be handled:
+                    // it ends the connection as a failed handler does, and leaves a refused span, so no frame vanishes with the ones after it.
+                    const written = yield* Effect.result(Held.write(socket, counted));
+
+                    if (Result.isFailure(written)) {
+                      yield* afterHandler(socket, state, yield* spanned("refused", {}, Effect.fail(new Refused())));
+
+                      return;
+                    }
 
                     const handled = connectionFor(socket, state.id);
 
