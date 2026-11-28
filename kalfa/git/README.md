@@ -104,12 +104,12 @@ a failure. A push that deletes a ref can trust it.
   It runs `git fetch --no-tags --no-write-fetch-head --update-shallow` with `transfer.unpackLimit=1`,
   `pack.writeReverseIndex=true` (so every git from 2.38 on writes a `.rev` beside each pack, as git 2.41 and later do by default) and
   `protocol.allow=never`, so only a local path, a `file://` URL and `https` are reached, and a refspec that writes the
-  remote's refs under `refs/fetched/` in that directory only. The time limit covers the call up to the stow, which then
+  remote's refs under `refs/fetched/` in that directory only. The remote limit covers the call up to the stow, which then
   moves each pack into the repository only after a good answer: `.pack`, `.rev` if git wrote one, and `.idx` last. The stow
   is one step that neither the limit nor an interrupt cuts, so a fetch that fails adds nothing and one that answers adds every
   commit it answered. A disk that refuses a rename part way fails `GitUnavailable` and can leave one `.pack` with no `.idx`,
   which no reader uses; it never leaves an `.idx` without its `.pack`. The folder is removed after every ending, each removal bounded by
-  `limits.kill`, and a removal that fails never changes what the call answered. A call ends within `limits.time` plus two
+  `limits.kill`, and a removal that fails never changes what the call answered. A call ends within `limits.remote` plus two
   `limits.kill` waits plus the stow: a transfer that ignores the first signal holds its own scope for one, and the removal waits at most another. A hard kill of the process leaves one
   `kalfa-fetch-*` folder in the git directory, which git ignores. A remote with a cut history, and a repository that is
   shallow, fail `HistoryTooShort` and leave the repository as it was.
@@ -436,6 +436,7 @@ files = 1000
 diff = 10000000
 blob = 10000000
 time = "10 seconds"
+remote = "10 minutes"
 kill = "5 seconds"
 
 [committer]
@@ -446,9 +447,10 @@ email = "bot@example.test"
 `commits` is the most commits a walk or a merge-base answer holds. `refs` is the most refs one `readRefs` answer
 holds. `bytes` is the most bytes one commit object holds, to read or to write, and the most stderr an error keeps.
 `files` is the most files one diff names, and `diff` is the most bytes of file content one diff compares, and `blob` is the most bytes of one file `readFile` reads or `editTree` writes. `time` is the
-longest one call may take. `kill` is how long git has to stop, once a call has run out of time, before it is killed. `committer` is the name and email every commit the package writes names as its
+longest one call may take, except a call that reaches a remote (so far only `fetch`). `remote` is the longest one such call may
+take. It can carry a whole repository's objects, so it is usually far longer than `time`. `kill` is how long git has to stop, once a call has run out of time, before it is killed. `committer` is the name and email every commit the package writes names as its
 committer. A name takes what a signature's name takes (no `<`, `>`, line break or NUL) and an email what its email
-takes. A setting's value is plain data, so the time is duration text, which the package decodes. When a
+takes. A setting's value is plain data, so a time is duration text, which the package decodes. When a
 call runs out of time, git is asked to stop, and a git that ignores that is killed `limits.kill` later, so the
 call always ends.
 
