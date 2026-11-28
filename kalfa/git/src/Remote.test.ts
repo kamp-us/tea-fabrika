@@ -283,3 +283,101 @@ it.prop(
   },
   RUNS,
 );
+
+/** The texts of (y) that a fetch takes: plain `http` to this machine's loopback address, written out, with or without a port. */
+const LOOPBACK_ACCEPTED = (drawn: Drawn): ReadonlyArray<readonly [label: string, text: string]> => {
+  const port = drawn.port === 80 ? 8080 : drawn.port;
+
+  return [
+    ["(y) http to 127.0.0.1, no path", "http://127.0.0.1"],
+    ["(y) http to 127.0.0.1 and a path", `http://127.0.0.1/${drawn.first}`],
+    ["(y) http to 127.0.0.1, a port and a path", `http://127.0.0.1:${port}/${drawn.first}`],
+    ["(y) http to [::1], a port and a path", `http://[::1]:${port}/${drawn.first}`],
+    ["(y) http to [::1] and a path", `http://[::1]/${drawn.first}.git`],
+  ];
+};
+
+/** The texts of (y) that stay refused: a name or a spelling of an address that a hosts file or the parser reads as this machine, a user, and a written-out default port. */
+const LOOPBACK_REFUSED = (drawn: Drawn): ReadonlyArray<readonly [label: string, text: string]> => {
+  const host = `${drawn.host}.${drawn.domain}`;
+
+  return [
+    ["(y) http to localhost", `http://localhost/${drawn.first}`],
+    ["(y) http to localhost with a port", `http://localhost:${drawn.port}/${drawn.first}`],
+    ["(y) http to 127.0.0.2", `http://127.0.0.2/${drawn.first}`],
+    ["(y) http to 127.1", `http://127.1/${drawn.first}`],
+    ["(y) http to the decimal form of 127.0.0.1", `http://2130706433/${drawn.first}`],
+    ["(y) http to the hex form of 127.0.0.1", `http://0x7f000001/${drawn.first}`],
+    ["(y) http to the IPv4-mapped form of 127.0.0.1", `http://[::ffff:127.0.0.1]/${drawn.first}`],
+    ["(y) http to the long form of [::1]", `http://[0:0:0:0:0:0:0:1]/${drawn.first}`],
+    ["(y) http to 127.0.0.1 with a user", `http://${drawn.first}@127.0.0.1/${drawn.second}`],
+    ["(y) http to 127.0.0.1 with a user and a password", `http://${drawn.first}:${drawn.second}@127.0.0.1/r`],
+    ["(y) http to 127.0.0.1 with the default port written out", `http://127.0.0.1:80/${drawn.first}`],
+    ["(y) http to 127.0.0.1 with a query", `http://127.0.0.1/${drawn.first}?x=${drawn.second}`],
+    ["(y) http to 127.0.0.1 with a fragment", `http://127.0.0.1/${drawn.first}#${drawn.second}`],
+    ["(y) http to 127.0.0.1 with a space after it", `http://127.0.0.1 /${drawn.first}`],
+    ["(y) http to 127.0.0.1 with a backslash after it", `http://127.0.0.1\\${drawn.first}`],
+    ["(y) http to another host", `http://${host}/${drawn.first}`],
+    ["(y) http to another host with a port", `http://${host}:${drawn.port}/${drawn.first}`],
+    ["(y) HTTP to 127.0.0.1 in capital letters", `HTTP://127.0.0.1/${drawn.first}`],
+  ];
+};
+
+const LOOPBACK_CLASSES = [
+  "(y) http to 127.0.0.1, no path",
+  "(y) http to 127.0.0.1 and a path",
+  "(y) http to 127.0.0.1, a port and a path",
+  "(y) http to [::1], a port and a path",
+  "(y) http to [::1] and a path",
+  "(y) http to localhost",
+  "(y) http to localhost with a port",
+  "(y) http to 127.0.0.2",
+  "(y) http to 127.1",
+  "(y) http to the decimal form of 127.0.0.1",
+  "(y) http to the hex form of 127.0.0.1",
+  "(y) http to the IPv4-mapped form of 127.0.0.1",
+  "(y) http to the long form of [::1]",
+  "(y) http to 127.0.0.1 with a user",
+  "(y) http to 127.0.0.1 with a user and a password",
+  "(y) http to 127.0.0.1 with the default port written out",
+  "(y) http to 127.0.0.1 with a query",
+  "(y) http to 127.0.0.1 with a fragment",
+  "(y) http to 127.0.0.1 with a space after it",
+  "(y) http to 127.0.0.1 with a backslash after it",
+  "(y) http to another host",
+  "(y) http to another host with a port",
+  "(y) HTTP to 127.0.0.1 in capital letters",
+];
+
+// Plant (F27): take `http` when the parsed host is `127.0.0.1`, with no check of the text, so `127.1`, `2130706433` and `0x7f000001` pass; take `localhost`; take `http` with a user; take `http` to any host again;
+// take `[::ffff:127.0.0.1]`; leave out the check that the authority is the text the parser reads, so `127.0.0.1:80` passes.
+it.prop(
+  "F27 the URL, plain http: http to 127.0.0.1 and to [::1], with or without a port, decodes to itself, and http to localhost, to another address of this machine, to a spelling the parser reads as 127.0.0.1, with a user, or to another host stays refused",
+  { drawn: urlArb },
+  ({ drawn }) => {
+    const accepted = LOOPBACK_ACCEPTED(drawn);
+    const refused = LOOPBACK_REFUSED(drawn);
+
+    expect(
+      [...accepted, ...refused].map(([name]) => name),
+      "the generator reaches every class",
+    ).toEqual(LOOPBACK_CLASSES);
+
+    for (const [name, text] of accepted) {
+      const result = Schema.decodeUnknownResult(Remote.Url)(text);
+      expect(Result.isSuccess(result), `${name} is accepted: ${JSON.stringify(text)}`).toBe(true);
+
+      if (Result.isSuccess(result)) {
+        expect(result.success, `${name} decodes to itself`).toBe(text);
+      }
+    }
+
+    for (const [name, text] of refused) {
+      expect(
+        Result.isFailure(Schema.decodeUnknownResult(Remote.Url)(text)),
+        `${name} is refused: ${JSON.stringify(text)}`,
+      ).toBe(true);
+    }
+  },
+  RUNS,
+);

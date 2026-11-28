@@ -166,6 +166,9 @@ export const CREDENTIAL_CLASSES = [
   "a dash",
   "an equals sign",
   "non-ASCII text",
+  "a leading space",
+  "a trailing space",
+  "a hash",
 ];
 
 const credentialTraits = (text: string): ReadonlyArray<string> =>
@@ -181,6 +184,9 @@ const credentialTraits = (text: string): ReadonlyArray<string> =>
     text.includes("-") ? "a dash" : "",
     text.includes("=") ? "an equals sign" : "",
     /[^\p{ASCII}]/u.test(text) ? "non-ASCII text" : "",
+    text.startsWith(" ") ? "a leading space" : "",
+    text.endsWith(" ") ? "a trailing space" : "",
+    text.includes("#") ? "a hash" : "",
   ].filter((trait) => trait !== "");
 
 /** `text` with the character `bad` put into its middle. */
@@ -189,8 +195,8 @@ export const credentialText = (text: string, bad: string): string => `${text.sli
 /** A drawn credential as plain text, and the classes both of its fields hold. */
 export const credentialArb = Arbitrary.all({ one: partArb, two: partArb, three: partArb }).pipe(
   Arbitrary.map(({ one, two, three }) => {
-    const username = `u-${one} "x" 'y' $(z) \`k\` %s * \\ = é設-${two}`;
-    const password = `p-${three} "x" 'y' $(z) \`k\` %s * \\ = é設-${one}${two}`;
+    const username = ` u-${one} "x" 'y' $(z) \`k\` %s * \\ = # é設-${two} `;
+    const password = ` p-${three} "x" 'y' $(z) \`k\` %s * \\ = # é設-${one}${two} `;
 
     const classes = CREDENTIAL_CLASSES.filter(
       (trait) => credentialTraits(username).includes(trait) && credentialTraits(password).includes(trait),
@@ -201,8 +207,70 @@ export const credentialArb = Arbitrary.all({ one: partArb, two: partArb, three: 
 );
 
 /** The credential a drawn text makes. */
-const credentialFrom = (drawn: { readonly username: string; readonly password: string }): Credentials.Credential =>
+export const credentialFrom = (drawn: {
+  readonly username: string;
+  readonly password: string;
+}): Credentials.Credential =>
   new Credentials.Credential({ username: drawn.username, password: Redacted.make(drawn.password) });
+
+/** The forms a leak of `secret` takes: as plain text, as the inside of a JSON string, as that again inside a JSON string, and percent-encoded. */
+export const secretForms = (secret: string): ReadonlyArray<string> => {
+  const once = JSON.stringify(secret).slice(1, -1);
+
+  return [secret, once, JSON.stringify(once).slice(1, -1), encodeURIComponent(secret)];
+};
+
+/**
+ * What a scrub of `text` must answer, by the plain rule and not by a pattern: at each place, the longest non-empty secret that starts there is
+ * written as `<redacted>`, and every other character stays, in order.
+ */
+export const redactedModel = (text: string, secrets: ReadonlyArray<string>): string => {
+  const wanted = secrets.filter((secret) => secret !== "").toSorted((a, b) => b.length - a.length);
+  let out = "";
+  let at = 0;
+
+  while (at < text.length) {
+    const hit = wanted.find((secret) => text.startsWith(secret, at));
+
+    if (hit === undefined) {
+      out += text[at];
+      at += 1;
+    } else {
+      out += "<redacted>";
+      at += hit.length;
+    }
+  }
+
+  return out;
+};
+
+/** The classes of secrets a scrub gets, made from one drawn credential: each is a user name and a password, and a label for the class. */
+export const SECRET_PAIRS = (
+  user: string,
+  password: string,
+): ReadonlyArray<readonly [label: string, secrets: readonly [string, string]]> => [
+  ["plain", [user, password]],
+  ["(e) a password that holds the user name", [user, `x${user}y`]],
+  ["(e) a user name that holds the password", [`x${password}y`, password]],
+  ["(s) an empty user name", ["", password]],
+  ["(s) an empty password", [user, ""]],
+  ["(s) both empty", ["", ""]],
+  ["(v) characters a pattern reads", ["a.c|(d+)[e]^$", "a*?\\+{1,2}|b"]],
+  ["(v) the drawn text with pattern characters beside it", [`${user}.*`, `(${password}|x)`]],
+];
+
+/** The labels of `SECRET_PAIRS`, which a law that applies every class checks. */
+export const SECRET_CLASSES = SECRET_PAIRS("u", "p").map(([label]) => label);
+
+/** Plain ASCII text such as git prints around a name: letters, digits, spaces and a few marks, so a byte cut of it never splits a character. */
+export const fillerArb: Arbitrary.Arbitrary<string> = Arbitrary.array(
+  Arbitrary.schema(Schema.Literals([..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .:/'_-"])),
+  { minLength: 0, maxLength: 30 },
+).pipe(Arbitrary.map((characters) => characters.join("")));
+
+/** The first `most` bytes of `text`, as text: `text` that holds ASCII only in the cut is cut by characters. */
+export const cutBytes = (text: string, most: number): string =>
+  new TextDecoder().decode(new TextEncoder().encode(text).subarray(0, most));
 
 /** A slot that records each URL it is asked about, and then answers with `answer`, or fails. */
 export interface Recorder {

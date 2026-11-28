@@ -1,5 +1,5 @@
 // A stand-in for the process spawner: it answers each git command from a script, records every command
-// with its environment and the bytes it was given on stdin, and counts how many child scopes have ended, so a law can
+// with its environment, the bytes it was given on stdin and on each extra input descriptor, and counts how many child scopes have ended, so a law can
 // see a child was ended without a real signal. A piped command (`ChildProcess.pipeTo`) is recorded as one command.
 import { Duration, Effect, Layer, Option, PlatformError, Predicate, Ref, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -19,6 +19,17 @@ export interface Call {
   readonly input: Uint8Array;
   /** The command is a pipe of two commands, which the stand-in does not run apart. Its `verb` is `<piped>`. */
   readonly piped: boolean;
+  /** What each extra input descriptor (`fd3` and on) was given, by its name: none at all for a command with no extra descriptor. */
+  readonly fds: Readonly<Record<string, Descriptor>>;
+}
+
+/**
+ * What one extra input descriptor was given. `bytes` is a copy made when the stand-in read the stream, which is when the child starts, and
+ * `chunks` are the very arrays the stream held, so a law that looks again after the call ended sees what became of them.
+ */
+interface Descriptor {
+  readonly bytes: Uint8Array;
+  readonly chunks: ReadonlyArray<Uint8Array>;
 }
 
 /**
@@ -81,7 +92,30 @@ const stdinBytes = (command: Command): Effect.Effect<Uint8Array> => {
   return Effect.orDie(Stream.mkUint8Array(stream ?? Stream.empty));
 };
 
-const commandFrom = (command: Command, input: Uint8Array): Call | undefined => {
+// What each extra input descriptor of a standard command was given, whole: its chunks as they came, and one copy of all their bytes.
+const descriptors = (command: Command): Effect.Effect<Readonly<Record<string, Descriptor>>> =>
+  Effect.gen(function* () {
+    const found: Record<string, Descriptor> = {};
+
+    if (!ChildProcess.isStandardCommand(command)) {
+      return found;
+    }
+
+    for (const [name, config] of Object.entries(command.options.additionalFds ?? {})) {
+      if (config.type === "input" && config.stream !== undefined) {
+        const chunks = Array.from(yield* Effect.orDie(Stream.runCollect(config.stream)));
+        found[name] = { bytes: Uint8Array.from(chunks.flatMap((chunk) => Array.from(chunk))), chunks };
+      }
+    }
+
+    return found;
+  });
+
+const commandFrom = (
+  command: Command,
+  input: Uint8Array,
+  fds: Readonly<Record<string, Descriptor>>,
+): Call | undefined => {
   if (ChildProcess.isPipedCommand(command)) {
     return {
       args: [],
@@ -92,6 +126,7 @@ const commandFrom = (command: Command, input: Uint8Array): Call | undefined => {
       env: {},
       input: new Uint8Array(),
       piped: true,
+      fds: {},
     };
   }
 
@@ -113,7 +148,7 @@ const commandFrom = (command: Command, input: Uint8Array): Call | undefined => {
       ? undefined
       : Option.getOrUndefined(Duration.fromInput(command.options.forceKillAfter));
 
-  return { args, ...split(args), extendEnv: command.options.extendEnv, forceKillAfter, env, input, piped: false };
+  return { args, ...split(args), extendEnv: command.options.extendEnv, forceKillAfter, env, input, piped: false, fds };
 };
 
 /** A spawner that answers from `script`, which sees every command and says what it does. */
@@ -124,7 +159,7 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
 
     const spawn: ChildProcessSpawner.ChildProcessSpawner["Service"]["spawn"] = (command) =>
       Effect.gen(function* () {
-        const call = commandFrom(command, yield* stdinBytes(command));
+        const call = commandFrom(command, yield* stdinBytes(command), yield* descriptors(command));
 
         if (call === undefined) {
           return yield* Effect.die("the stand-in runs standard and piped commands only");
