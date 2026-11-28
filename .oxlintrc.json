@@ -633,6 +633,12 @@
       "rules": { "fabrika/no-redacted-value": "off" }
     },
     {
+      // A fetch's password, handed once to git as descriptor 3's bytes and kept as a scrub value; the
+      // one place in @kalfa/git a password leaves its Redacted.
+      "files": ["kalfa/git/src/internal/credential.ts"],
+      "rules": { "fabrika/no-redacted-value": "off" }
+    },
+    {
       // Our own source exports by name, never by default. A default the platform loads, a
       // Cloudflare Worker's, is an inline edge on its one line, never an override here.
       "files": ["next/**", "kalfa/**", "packages/**", "programs/**", "apps/**"],
