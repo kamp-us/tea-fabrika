@@ -221,27 +221,37 @@ export const secretForms = (secret: string): ReadonlyArray<string> => {
 };
 
 /**
- * What a scrub of `text` must answer, by the plain rule and not by a pattern: at each place, the longest non-empty secret that starts there is
- * written as `<redacted>`, and every other character stays, in order.
+ * What a scrub of `text` must answer, by the plain rule and not by a pattern: every byte any occurrence of any non-empty secret covers, overlapping
+ * occurrences included, is gone, and each occurrence the left to right cover needs writes `<redacted>`. At each place, the longest occurrence that starts
+ * there and reaches past the covered end is taken; every other character stays, in order.
  */
 export const redactedModel = (text: string, secrets: ReadonlyArray<string>): string => {
-  const wanted = secrets.filter((secret) => secret !== "").toSorted((a, b) => b.length - a.length);
+  const wanted = secrets.filter((secret) => secret !== "");
   let out = "";
-  let at = 0;
+  let covered = 0;
 
-  while (at < text.length) {
-    const hit = wanted.find((secret) => text.startsWith(secret, at));
+  for (let at = 0; at < text.length; at += 1) {
+    const ends = wanted.filter((secret) => text.startsWith(secret, at)).map((secret) => at + secret.length);
+    const reach = Math.max(covered, ...ends);
 
-    if (hit === undefined) {
-      out += text[at];
-      at += 1;
-    } else {
+    if (reach > covered) {
       out += "<redacted>";
-      at += hit.length;
+      covered = reach;
+    } else if (at >= covered) {
+      out += text[at];
     }
   }
 
   return out;
+};
+
+/** The text of `left` and then of `right` where the end of `left` is the start of `right` as far as it goes, and side by side where it is nowhere. */
+export const overlapped = (left: string, right: string): string => {
+  const shared = Array.from({ length: Math.min(left.length, right.length) }, (_, at) => at + 1)
+    .filter((size) => left.endsWith(right.slice(0, size)))
+    .at(-1);
+
+  return `${left}${right.slice(shared ?? 0)}`;
 };
 
 /** The classes of secrets a scrub gets, made from one drawn credential: each is a user name and a password, and a label for the class. */
@@ -254,6 +264,8 @@ export const SECRET_PAIRS = (
   ["(e) a user name that holds the password", [`x${password}y`, password]],
   ["(e) a user name that starts the password", [user, `${user}${password}`]],
   ["(e) a password that starts the user name", [`${password}${user}`, password]],
+  ["(o) a user name whose tail is the password's head", [`${user}${password.slice(0, 12)}`, password]],
+  ["(o) a password whose tail is the user name's head", [user, `${password}${user.slice(0, 12)}`]],
   ["(s) an empty user name", ["", password]],
   ["(s) an empty password", [user, ""]],
   ["(s) both empty", ["", ""]],
@@ -270,9 +282,32 @@ export const fillerArb: Arbitrary.Arbitrary<string> = Arbitrary.array(
   { minLength: 0, maxLength: 30 },
 ).pipe(Arbitrary.map((characters) => characters.join("")));
 
-/** The first `most` bytes of `text`, as text: `text` that holds ASCII only in the cut is cut by characters. */
-export const cutBytes = (text: string, most: number): string =>
-  new TextDecoder().decode(new TextEncoder().encode(text).subarray(0, most));
+/**
+ * The most whole characters of `text` that fit in `most` bytes of UTF-8, as text: a character the cut would split is left out, so the answer is never
+ * more than `most` bytes.
+ */
+export const cutBytes = (text: string, most: number): string => {
+  let used = 0;
+  let out = "";
+
+  for (const character of text) {
+    used += new TextEncoder().encode(character).length;
+
+    if (used > most) {
+      break;
+    }
+
+    out += character;
+  }
+
+  return out;
+};
+
+/** Text with ASCII, two-byte, three-byte and four-byte characters, so a cut at a byte count can split a character. */
+export const wideArb: Arbitrary.Arbitrary<string> = Arbitrary.array(
+  Arbitrary.schema(Schema.Literals([..."abXY 019.:'_-", "é", "ß", "設", "語", "😀", "🎉"])),
+  { minLength: 0, maxLength: 30 },
+).pipe(Arbitrary.map((characters) => characters.join("")));
 
 /** A slot that records each URL it is asked about, and then answers with `answer`, or fails. */
 export interface Recorder {

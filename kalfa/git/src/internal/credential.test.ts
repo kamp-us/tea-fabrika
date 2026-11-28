@@ -7,6 +7,8 @@ import * as Credentials from "../Credentials.ts";
 import {
   credentialArb,
   fillerArb,
+  overlapped,
+  wideArb,
   cutBytes,
   redactedModel,
   SECRET_CLASSES,
@@ -54,6 +56,8 @@ const SAYINGS = (secrets: readonly [string, string], one: string, two: string): 
     `${user}${password}`,
     `${password}${user}`,
     `${user}${user}${password}${one}${password}`,
+    `${one}${overlapped(user, password)}${two}${overlapped(password, user)}`,
+    overlapped(user, password),
     `fatal: ${one}${password}${two}`,
     `${one} ${two}`,
     "",
@@ -79,7 +83,7 @@ const CUTS = (said: string, secrets: ReadonlyArray<string>, n: number): Readonly
 // (v); in `piped`, use the parsed host in place of the authority as written, so a capital letter is lost.
 it.prop(
   "F23 piped and scrub, pure: piped is the URL's protocol, its authority as written, then the username= and password= lines; scrub leaves no non-empty secret whole or cut, writes <redacted> where each longest one was, keeps every other character in order, and answers at most the bytes asked",
-  { credential: credentialArb, host: fillerArb, port: int(1, 65_535), one: fillerArb, two: fillerArb, n: int(0, 1000) },
+  { credential: credentialArb, host: fillerArb, port: int(1, 65_535), one: wideArb, two: wideArb, n: int(0, 1000) },
   ({ credential, host, port, one, two, n }) => {
     // Each URL class is applied to every draw; a class dropped from the list fails the law.
     const word = host.replaceAll(/[^a-z0-9]/gi, "x") || "x";
@@ -120,7 +124,7 @@ it.prop(
 
     for (const [label, secrets] of pairs) {
       const sayings = SAYINGS(secrets, one, two);
-      expect(sayings.length, `${label}: every saying is made`).toBe(7);
+      expect(sayings.length, `${label}: every saying is made`).toBe(9);
 
       for (const said of sayings) {
         for (const most of CUTS(said, secrets, n)) {

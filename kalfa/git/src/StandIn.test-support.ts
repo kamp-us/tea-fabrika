@@ -1,7 +1,7 @@
 // A stand-in for the process spawner: it answers each git command from a script, records every command
 // with its environment, the bytes it was given on stdin and on each extra input descriptor, and counts how many child scopes have ended, so a law can
 // see a child was ended without a real signal. A piped command (`ChildProcess.pipeTo`) is recorded as one command.
-import { Duration, Effect, Layer, Option, PlatformError, Predicate, Ref, Sink, Stream } from "effect";
+import { Deferred, Duration, Effect, Layer, Option, PlatformError, Predicate, Ref, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Command } from "effect/process/ChildProcess";
 import { byBytes } from "./internal/object.ts";
@@ -44,6 +44,8 @@ export type Reply =
       readonly code: number;
       readonly stdout?: string | Uint8Array;
       readonly stderr?: string | ReadonlyArray<string>;
+      /** Its stdout ends only once its stderr is being read, and its stderr only once its stdout is, as a child does that fills one pipe while the parent waits on the other. */
+      readonly readTogether?: true;
     }
   | "hang"
   | "hang, ignores the first signal"
@@ -194,8 +196,29 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
                 Stream.map((chunk) => encoder.encode(chunk)),
               );
 
-        const out = stuck ? Stream.never : chunks(reply.stdout);
-        const err = stuck ? Stream.never : chunks(reply.stderr);
+        const outOpened = yield* Deferred.make<void>();
+        const errOpened = yield* Deferred.make<void>();
+
+        // A stream that says it is being read, and then waits for the other to be read before it gives anything.
+        const withOther = (
+          mine: Deferred.Deferred<void>,
+          other: Deferred.Deferred<void>,
+          stream: Stream.Stream<Uint8Array>,
+        ) => Stream.unwrap(Effect.andThen(Deferred.succeed(mine, undefined), Effect.as(Deferred.await(other), stream)));
+
+        const together = !stuck && reply.readTogether === true;
+
+        const out = stuck
+          ? Stream.never
+          : together
+            ? withOther(outOpened, errOpened, chunks(reply.stdout))
+            : chunks(reply.stdout);
+
+        const err = stuck
+          ? Stream.never
+          : together
+            ? withOther(errOpened, outOpened, chunks(reply.stderr))
+            : chunks(reply.stderr);
 
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),

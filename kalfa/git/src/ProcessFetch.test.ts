@@ -35,10 +35,12 @@ import {
   fillerArb,
   cutBytes,
   recorder,
+  overlapped,
   redactedModel,
   SECRET_CLASSES,
   SECRET_PAIRS,
   secretForms,
+  wideArb,
 } from "./Fetch.test-support.ts";
 import { commitIdArb, partArb } from "./History.test-support.ts";
 import { traced } from "./Laws.test-support.ts";
@@ -1103,13 +1105,13 @@ it.effect.prop(
   "F24 the scrub is wired: with a credential, FetchFailed.stderr is the first limits.bytes bytes of everything git said with each value scrubbed, however far into it a value starts, past limits.bytes included, so no part of a value is left, for a user name and a password that hold each other or start each other, an empty one, pattern characters, and a secret across limits.bytes; with none it is the first limits.bytes bytes as git said them",
   {
     drawn: credentialArb,
-    before: fillerArb,
-    between: fillerArb,
-    after: fillerArb,
+    before: wideArb,
+    between: wideArb,
+    after: wideArb,
     most: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 700 }))),
     n: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))),
-    // What follows the mark: each item is the user name, the password, or both side by side, so a value starts at every depth past `limits.bytes`.
-    crowd: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))), {
+    // What follows the mark: each item is the user name, the password, both side by side, or both overlapping, so a value starts at every depth past `limits.bytes`.
+    crowd: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))), {
       minLength: 250,
       maxLength: 260,
     }),
@@ -1131,7 +1133,7 @@ it.effect.prop(
         const head = `fatal: ${before} '${other}' ${between} `;
         const padded = `${head}${"x".repeat(Math.max(0, most - k - new TextEncoder().encode(head).length))}`;
 
-        const items = [user, password, `${user}${password}`];
+        const items = [user, password, `${user}${password}`, overlapped(user, password), overlapped(password, user)];
         const tail = crowd.map((item) => `${after} ${items[item - 1]}`).join("");
 
         const said = `${padded}${crossing}'${tail}`;
@@ -1463,4 +1465,44 @@ it.effect.prop(
       expect(reached, "every ending").toEqual(ENDING_LABELS);
     }),
   { arbitrary: { runs: 50, seed: 119120 } },
+);
+
+// Plant (F29): read the child's stdout to its end and then its stderr (`{ concurrency: 1 }` where `exec` reads them), so a child that waits for its stderr to be read before it ends its stdout blocks the call for good.
+it.effect.prop(
+  "F29 a command's stdout and stderr are read together: a child that ends its stdout only once its stderr is being read, and its stderr only once its stdout is, does not block the call, for the read of a named remote's URL and for the transfer, with a credential and with none",
+  { drawn: credentialArb },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const reached: Array<string> = [];
+
+      for (const [label, answer] of [
+        ["none", Option.none()],
+        ["a credential", Option.some(credentialFrom(drawn))],
+      ] as const) {
+        const { repo } = yield* open(
+          {
+            ...GOOD,
+            config: { code: 0, stdout: `${URL}\0`, stderr: "note", readTogether: true },
+            fetch: { code: 0, stdout: "out", stderr: "warning", readTogether: true },
+          },
+          "removes",
+        );
+
+        const fiber = yield* Effect.forkDetach(askAs(repo, answer));
+        yield* settle;
+        const ended = fiber.pollUnsafe() !== undefined;
+
+        if (!ended) {
+          yield* Fiber.interrupt(fiber);
+        }
+
+        expect(ended, `${label}: the call ended without waiting on one stream for the other`).toBe(true);
+        const result = yield* Fiber.join(fiber);
+        expect(Result.isSuccess(result), `${label}: the call answers`).toBe(true);
+        reached.push(label);
+      }
+
+      expect(reached, "both slots").toEqual(["none", "a credential"]);
+    }),
+  { arbitrary: { runs: 20, seed: 119120 } },
 );
