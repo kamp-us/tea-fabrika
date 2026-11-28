@@ -1206,6 +1206,25 @@ it.effect.prop(
         reached.push(label);
       }
 
+      // The worst case for a read that is too short: every byte before the cut is a value that shrinks as much as a value can (40 bytes to the ten of
+      // `<redacted>`), so the value that starts at the last scrubbed byte the cut keeps is only whole in a read that goes one value past the factor's reach.
+      const bold = "a".repeat(40);
+      const quiet = "b".repeat(30);
+      const exact = 10 * Math.floor(most / 10) + 1;
+      const crowded = bold.repeat(80);
+      const worst = yield* open({ ...GOOD, fetch: { code: 128, stderr: crowded } }, "removes", { bytes: exact });
+      const bad = yield* askAs(worst.repo, Option.some(credentialFrom({ username: bold, password: quiet })));
+      expect(Result.isFailure(bad), "the worst case: the call fails").toBe(true);
+
+      if (Result.isFailure(bad)) {
+        expectFailure(
+          bad.failure,
+          Remote.FetchFailed,
+          { url: URL, code: 128, stderr: cutBytes(redactedModel(crowded, [bold, quiet]), exact) },
+          "the worst case: a value that starts at the last byte kept is whole in the read, so only its first scrubbed byte is kept",
+        );
+      }
+
       expect(reached, "every class of secret").toEqual(SECRET_CLASSES);
     }),
   { arbitrary: { runs: 50, seed: 119120 } },
