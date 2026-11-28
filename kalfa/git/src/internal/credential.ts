@@ -9,7 +9,7 @@
 import { Redacted } from "effect";
 import type * as Credentials from "../Credentials.ts";
 import type * as Remote from "../Remote.ts";
-import { fit, PAST_THE_CUT } from "./bytes.ts";
+import { fit } from "./bytes.ts";
 
 /**
  * The credential helper a fetch runs, as git's `credential.helper` value: fixed text, holding no secret, the same on every fetch.
@@ -61,12 +61,12 @@ const REDACTED = "<redacted>";
  *
  * **Details**
  *
- * Scrubbing shrinks text: a secret of `L` bytes becomes the ten bytes of `<redacted>`, so each byte of the scrubbed text stands for at most `ceil(L / 10)` bytes of the read, and `L` is at most the longest secret's length. A read of `most` times that, plus the longest secret's length, plus the bytes a cut to a whole character can give back, puts the end of the read, where a secret can be cut in two and stay in part, past the first `most` bytes of the scrubbed text, whatever the secrets before it were. No secret: `most`.
+ * Scrubbing shrinks text: a secret of `L` bytes becomes the ten bytes of `<redacted>`, so each byte of the scrubbed text stands for at most `ceil(L / 10)` bytes of the read, and `L` is at most the longest secret's length. A read of `most` times that, plus the longest secret's length, puts the end of the read, where a secret can be cut in two and stay in part, past the first `most` bytes of the scrubbed text, whatever the secrets before it were. The read is cut back to a whole character, which takes at most the last few bytes of it, and those belong to a character that is cut: a secret that is cut in part starts before that character or is taken out whole with it, so what lies before the secret is the same bytes. No secret: `most`.
  */
 export const reach = (most: number, secrets: ReadonlyArray<string>): number => {
   const longest = Math.max(0, ...secrets.map((secret) => encoder.encode(secret).length));
 
-  return most * Math.max(1, Math.ceil(longest / REDACTED.length)) + longest + PAST_THE_CUT;
+  return most * Math.max(1, Math.ceil(longest / REDACTED.length)) + longest;
 };
 
 /** Where each occurrence of `secret` starts and ends in `text`, overlapping ones included. */

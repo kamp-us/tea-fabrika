@@ -9,8 +9,9 @@ import type { Option } from "effect";
 import { Context, Effect, Layer, Schema } from "effect";
 import * as Remote from "./Remote.ts";
 
-// One line of text: no CR, LF or NUL, since git reads the first line of what a helper prints.
-const Line = Schema.String.check(Schema.isPattern(/^[^\r\n\0]*$/));
+// One line of well-formed text: no CR, LF or NUL, since git reads the first line of what a helper prints, and no lone surrogate, which git is handed as U+FFFD, so that the text it
+// echoes back would not be the text held and could not be scrubbed.
+const Line = Schema.String.check(Schema.isPattern(/^[^\r\n\0\p{Cs}]*$/u));
 
 /**
  * What git is handed to log in to a remote: a user name and a password.
