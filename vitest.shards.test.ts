@@ -1,12 +1,12 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { depth } from "@kampus/vitest";
+import { depth, runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { configDefaults } from "vitest/config";
-import { BaseSequencer, createVitest } from "vitest/node";
-import { E2E_SETUP, room } from "./.github/ci/legs.ts";
+import { BaseSequencer, createVitest, type TestSpecification } from "vitest/node";
+import { E2E_SETUP, room, split } from "./.github/ci/legs.ts";
 import { nextFiles, visualFiles } from "./.github/ci/shard-rows.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./.github/ci/workflow-lint.ts";
 import { projects } from "./vitest.config.ts";
@@ -1073,6 +1073,10 @@ describe("measured", () => {
 //   A: run 44201566907, a pull request check run: related legs 1 to 6 and the next e2e legs 1 and 2.
 //   B: run 44155250216, a scheduled full run on main: tests 1 to 5, tooling 1 and 2, e2e 1 and 2.
 //   C: run 44077224612, a scheduled full run on main, the same legs.
+//   D: run 46124683233, scheduled.yaml on main at ed8f6af (a push), all five next legs green.
+//   E: run 45991514997, scheduled.yaml on main at 4ea3051 (a push), all five green.
+//   F: run 46169525856, scheduled.yaml on main at d195c81 (a push), legs 2 to 5 green, leg 1 red: a
+//      file that passed on leg 1 still gives its sample.
 // A sample is the file's seconds in its leg's time table ("Slowest test files", the ten slowest per
 // leg), as the leg's job log printed it: `(endTime - startTime) / 1000` of Vitest's report to one
 // decimal, which the shard-times law holds equal to what `shard-times` reads. A file missing from a
@@ -1082,8 +1086,17 @@ describe("measured", () => {
 // copies the observations, never the table's computed weights. The two Toml settings files are in no
 // sample: their rows are not this table's to move. exam/no-promises.integration.test.ts's samples went
 // when 0591 moved its laws to oxlint-plugins/, with its full row.
-type Run = "A" | "B" | "C";
-const RUNS: readonly Run[] = ["A", "B", "C"];
+// T1337 added runs D, E and F: 41 files of the `next` project that had no full row and took 5 s or more
+// (36 of them under kalfa/), and QuotaRunner.test.ts, whose row of 524 s was more than 60 s from its
+// new median, so its samples of B and C went with the row they gave. A sample of D, E and F is the
+// per-file line of the default reporter, `✓ next <path> (<n> tests) <ms>ms`, as ms over 1000 to one
+// decimal: the same number the leg's time table prints for a file in its ten slowest (job
+// 140918939943 shows MemoryRepository as 426840ms and 426.8). The legs' `results-next-N` reports
+// expire 7 days after a run, so the job logs are the source. The samples are generated from those
+// logs by a script kept out of the repo, never typed. 4 files the size step listed are in none of
+// the three runs and keep the fallback.
+type Run = "A" | "B" | "C" | "D" | "E" | "F";
+const RUNS: readonly Run[] = ["A", "B", "C", "D", "E", "F"];
 
 const fullSamples: {
   readonly jobs: Readonly<Record<Run, Readonly<Record<string, number>>>>;
@@ -1121,6 +1134,27 @@ const fullSamples: {
       "tests-4": 134018348366,
       "tests-e2e-1": 134018348402,
       "tests-3": 134018348507,
+    },
+    D: {
+      "tests-1": 140918939943,
+      "tests-2": 140916607434,
+      "tests-3": 140916607387,
+      "tests-4": 140919274621,
+      "tests-5": 140916607401,
+    },
+    E: {
+      "tests-1": 140484863774,
+      "tests-2": 140480579831,
+      "tests-3": 140480579745,
+      "tests-4": 140486255406,
+      "tests-5": 140480579787,
+    },
+    F: {
+      "tests-1": 141060112266,
+      "tests-2": 141057333155,
+      "tests-3": 141057333230,
+      "tests-4": 141060174066,
+      "tests-5": 141057333175,
     },
   },
   files: {
@@ -1178,6 +1212,184 @@ const fullSamples: {
       A: ["related-6", 81.9],
       B: ["tests-tooling-1", 88.1],
       C: ["tests-tooling-2", 64.0],
+    },
+    "kalfa/cli/src/run.test.ts": {
+      D: ["tests-1", 30.1],
+      E: ["tests-1", 30.8],
+      F: ["tests-1", 23.9],
+    },
+    "kalfa/config/src/App.test.ts": {
+      D: ["tests-3", 6.0],
+      E: ["tests-3", 6.3],
+      F: ["tests-3", 7.5],
+    },
+    "kalfa/config/src/Cli.refusals.test.ts": {
+      D: ["tests-2", 10.4],
+      E: ["tests-2", 10.7],
+      F: ["tests-2", 10.5],
+    },
+    "kalfa/config/src/Cli.test.ts": {
+      D: ["tests-4", 51.2],
+      E: ["tests-4", 40.5],
+      F: ["tests-4", 32.8],
+    },
+    "kalfa/config/src/SettingGroup.cleanup.test.ts": {
+      D: ["tests-4", 13.7],
+      F: ["tests-4", 8.1],
+    },
+    "kalfa/config/src/SettingGroup.disk.test.ts": {
+      D: ["tests-1", 297.1],
+      E: ["tests-4", 193.2],
+      F: ["tests-1", 267.5],
+    },
+    "kalfa/config/src/SettingGroup.edit.test.ts": {
+      D: ["tests-2", 39.8],
+      E: ["tests-1", 52.5],
+      F: ["tests-2", 39.1],
+    },
+    "kalfa/config/src/SettingGroup.fileOnly.test.ts": {
+      D: ["tests-4", 8.1],
+      E: ["tests-3", 6.4],
+      F: ["tests-4", 4.3],
+    },
+    "kalfa/config/src/SettingGroup.flags.test.ts": {
+      D: ["tests-5", 8.4],
+      E: ["tests-2", 8.6],
+      F: ["tests-5", 8.5],
+    },
+    "kalfa/config/src/SettingGroup.fromSnapshots.test.ts": {
+      D: ["tests-3", 6.3],
+      E: ["tests-5", 6.9],
+      F: ["tests-3", 7.7],
+    },
+    "kalfa/config/src/SettingGroup.live.test.ts": {
+      D: ["tests-3", 53.5],
+      E: ["tests-5", 55.1],
+      F: ["tests-3", 63.2],
+    },
+    "kalfa/config/src/SettingGroup.record.test.ts": {
+      D: ["tests-4", 17.4],
+      E: ["tests-3", 11.5],
+      F: ["tests-4", 10.6],
+    },
+    "kalfa/config/src/SettingGroup.snapshot.test.ts": {
+      D: ["tests-5", 11.8],
+      E: ["tests-2", 11.4],
+      F: ["tests-5", 11.3],
+    },
+    "kalfa/config/src/SettingGroup.test.ts": {
+      D: ["tests-1", 10.4],
+      E: ["tests-4", 7.6],
+      F: ["tests-1", 9.7],
+    },
+    "kalfa/config/src/SettingGroup.text.test.ts": {
+      D: ["tests-3", 8.0],
+      E: ["tests-5", 9.1],
+      F: ["tests-3", 9.5],
+    },
+    "kalfa/diagnostics/src/Diagnostic.test.ts": {
+      D: ["tests-1", 24.2],
+      E: ["tests-4", 12.7],
+      F: ["tests-1", 16.8],
+    },
+    "kalfa/diagnostics/src/Diagnostics.test.ts": {
+      D: ["tests-3", 15.6],
+      E: ["tests-5", 22.7],
+      F: ["tests-3", 21.8],
+    },
+    "kalfa/git/src/CommitEdit.test.ts": {
+      D: ["tests-2", 20.0],
+      E: ["tests-1", 28.1],
+      F: ["tests-2", 16.0],
+    },
+    "kalfa/git/src/Fetch.test.ts": {
+      D: ["tests-4", 33.2],
+      F: ["tests-4", 18.8],
+    },
+    "kalfa/git/src/MemoryRepository.test.ts": {
+      D: ["tests-1", 426.8],
+      E: ["tests-3", 136.7],
+      F: ["tests-3", 263.9],
+    },
+    "kalfa/git/src/MergeCommit.test.ts": {
+      D: ["tests-3", 10.6],
+      E: ["tests-2", 15.3],
+      F: ["tests-2", 10.8],
+    },
+    "kalfa/git/src/ProcessRepository.test.ts": {
+      D: ["tests-1", 50.2],
+      E: ["tests-1", 52.8],
+      F: ["tests-3", 34.8],
+    },
+    "kalfa/git/src/Values.test.ts": {
+      D: ["tests-5", 11.6],
+      E: ["tests-2", 11.0],
+      F: ["tests-3", 11.9],
+    },
+    "kalfa/github/src/GitHub.test.ts": {
+      D: ["tests-4", 18.7],
+      E: ["tests-3", 8.6],
+      F: ["tests-1", 13.3],
+    },
+    "kalfa/github/src/GitHubLive.test.ts": {
+      D: ["tests-3", 16.0],
+      E: ["tests-5", 15.7],
+      F: ["tests-4", 12.0],
+    },
+    "kalfa/markdown/src/Frontmatter.set.test.ts": {
+      D: ["tests-2", 71.9],
+      E: ["tests-1", 104.6],
+      F: ["tests-5", 73.5],
+    },
+    "kalfa/markdown/src/Frontmatter.test.ts": {
+      D: ["tests-4", 105.6],
+      E: ["tests-3", 63.2],
+      F: ["tests-1", 92.6],
+    },
+    "kalfa/markdown/src/Markdown.test.ts": {
+      D: ["tests-1", 70.2],
+      E: ["tests-4", 44.3],
+      F: ["tests-2", 46.6],
+    },
+    "kalfa/secrets/src/FetchLeak.test.ts": {
+      D: ["tests-2", 22.9],
+      E: ["tests-4", 21.6],
+      F: ["tests-2", 23.2],
+    },
+    "kalfa/secrets/src/Leak.test.ts": {
+      D: ["tests-4", 17.3],
+      E: ["tests-5", 13.0],
+      F: ["tests-4", 9.9],
+    },
+    "kalfa/transport/src/Connect.test.ts": {
+      D: ["tests-5", 37.4],
+      E: ["tests-1", 55.4],
+      F: ["tests-5", 39.5],
+    },
+    "kalfa/transport/src/Format.test.ts": {
+      D: ["tests-3", 6.4],
+      E: ["tests-2", 7.7],
+      F: ["tests-3", 7.9],
+    },
+    "kalfa/transport/src/Handover.test.ts": {
+      D: ["tests-2", 8.5],
+      E: ["tests-4", 8.8],
+      F: ["tests-2", 8.6],
+    },
+    "kalfa/transport/src/Leak.test.ts": {
+      D: ["tests-5", 9.4],
+      E: ["tests-1", 13.3],
+      F: ["tests-5", 9.5],
+    },
+    "kalfa/transport/src/Spans.test.ts": {
+      D: ["tests-5", 7.3],
+      E: ["tests-1", 9.9],
+      F: ["tests-5", 7.1],
+    },
+    "kalfa/transport/src/Trace.test.ts": {
+      D: ["tests-1", 7.2],
+      E: ["tests-3", 4.5],
+      F: ["tests-1", 6.0],
     },
     "next/apps/fabrika/e2e/chaos-revoke.integration.test.ts": {
       A: ["related-5", 46.8],
@@ -1313,9 +1525,19 @@ const fullSamples: {
     },
     "next/apps/fabrika/src/worker-supervision.integration.test.ts": { C: ["tests-3", 30.6] },
     "next/packages/libfabrika/src/client/WindowMachine.laws.test.ts": { B: ["tests-5", 44.8], C: ["tests-1", 33.6] },
+    "next/packages/libfabrika/src/cloudflare/call-spans.laws.test.ts": {
+      D: ["tests-2", 5.7],
+      E: ["tests-4", 5.1],
+      F: ["tests-2", 5.8],
+    },
     "next/packages/libfabrika/src/cloudflare/connection.test.ts": { B: ["tests-1", 59.2] },
     "next/packages/libfabrika/src/cloudflare/entry-flows.laws.test.ts": { B: ["tests-1", 74.1], C: ["tests-1", 60.3] },
     "next/packages/libfabrika/src/cloudflare/reload.laws.test.ts": { B: ["tests-5", 64.2], C: ["tests-2", 65.0] },
+    "next/packages/libfabrika/src/mcp/Tools.test.ts": {
+      D: ["tests-3", 75.7],
+      E: ["tests-2", 83.3],
+      F: ["tests-3", 88.6],
+    },
     "next/packages/libfabrika/src/node/Children.integration.test.ts": {
       A: ["related-2", 75.2],
       B: ["tests-2", 76.7],
@@ -1333,7 +1555,16 @@ const fullSamples: {
       B: ["tests-1", 210.3],
       C: ["tests-2", 219.8],
     },
-    "next/packages/libfabrika/src/node/QuotaRunner.test.ts": { B: ["tests-3", 524.0], C: ["tests-3", 259.0] },
+    "next/packages/libfabrika/src/node/QuotaRunner.test.ts": {
+      D: ["tests-1", 131.5],
+      E: ["tests-1", 135.7],
+      F: ["tests-1", 115.6],
+    },
+    "next/packages/libfabrika/src/node/Quotas.test.ts": {
+      D: ["tests-1", 30.5],
+      E: ["tests-3", 18.2],
+      F: ["tests-1", 26.6],
+    },
     "next/packages/libfabrika/src/node/RecoveryStoreReads.integration.test.ts": {
       A: ["related-5", 44.9],
       B: ["tests-3", 50.0],
@@ -1352,6 +1583,11 @@ const fullSamples: {
       A: ["related-5", 89.4],
       B: ["tests-4", 74.0],
       C: ["tests-5", 92.9],
+    },
+    "next/packages/libfabrika/src/node/RunnerLifecycle.test.ts": {
+      D: ["tests-3", 11.9],
+      E: ["tests-2", 12.8],
+      F: ["tests-3", 13.3],
     },
     "next/packages/libfabrika/src/node/StartChild.integration.test.ts": {
       A: ["related-3", 287.1],
@@ -1382,6 +1618,11 @@ const fullSamples: {
       A: ["related-4", 58.0],
       B: ["tests-3", 99.8],
       C: ["tests-4", 64.6],
+    },
+    "next/packages/libfabrika/src/node/client/HandsSecrets.laws.test.ts": {
+      D: ["tests-4", 12.3],
+      E: ["tests-5", 10.8],
+      F: ["tests-4", 9.3],
     },
     "next/packages/libfabrika/src/node/dev/dev-control.laws.integration.test.ts": {
       A: ["related-2", 122.0],
@@ -1465,6 +1706,116 @@ const fullSamples: {
   },
 };
 
+/** A spec's path from the repo root. */
+const pathOf = (spec: TestSpecification) => relative(ROOT, spec.moduleId);
+
+/**
+ * One real Vitest per leg `k/n`, over the real files of the projects the schedule's legs run, as
+ * vitest lists them and with no results cache, as in CI (0052). They open one after another, and
+ * `close` ends them all.
+ */
+const openLegs = async (legs: readonly (readonly [k: number, n: number])[]) => {
+  type Instance = Awaited<ReturnType<typeof createVitest>>;
+  const instances: Instance[] = [];
+  const open: { vitest: Instance; specs: TestSpecification[]; k: number; n: number }[] = [];
+  const close = () => Promise.all(instances.map((vitest) => vitest.close()));
+
+  try {
+    for (const [k, n] of legs) {
+      const vitest = await createVitest("test", {
+        root: ROOT,
+        watch: false,
+        cache: false,
+        project: ["next", "next-integration"],
+        shard: `${k}/${n}`,
+      });
+      instances.push(vitest);
+      const specs = (await vitest.globTestSpecifications()).filter((spec) => {
+        const path = pathOf(spec);
+        return path.startsWith("next/") || path.startsWith("kalfa/");
+      });
+      open.push({ vitest, specs, k, n });
+    }
+  } catch (cause) {
+    await close();
+    throw cause;
+  }
+
+  return { open, close };
+};
+
+/** Every leg `k/n` for each count `n` from 1 to `most`. */
+const everyLeg = (most: number) =>
+  Array.from({ length: most }, (_, i) => i + 1).flatMap((n) =>
+    Array.from({ length: n }, (_, i) => [i + 1, n] as const),
+  );
+
+/**
+ * Rows over some of `paths`, each from 0 to 600 s: a file the table lacks has no row (r), and the
+ * median of the rows it has is anywhere in that range, not the merge line's (m).
+ */
+const rowsOver = (paths: readonly string[]) =>
+  fc.subarray([...paths]).chain((some) =>
+    fc
+      // Whole hundredths: fast-check's doubles lean on tiny values, which keep every median near 0.4 s.
+      .array(fc.integer({ min: 0, max: 60_000 }), { minLength: some.length, maxLength: some.length })
+      .map((hundredths): Record<string, number> =>
+        Object.fromEntries(some.map((path, i) => [path, hundredths[i]! / 100])),
+      ),
+  );
+
+/** The order a leg's files must start in: every file with no row, then the files with a row, heaviest first. */
+const startOrder = (seconds: readonly (number | undefined)[]) => [
+  ...seconds.filter((each) => each === undefined),
+  ...seconds.filter((each) => each !== undefined).toSorted((a, b) => b - a),
+];
+
+// T1337, today's CI. The next job's size step and each leg's `Shards` must cut the files the same way
+// whatever the rows are: on run 46189661115 legs.ts split the 376 files by the merge-line rows and
+// the legs split them by the full-depth rows, and a file with no row counted 0.4 s in one and 0.5 s
+// in the other (the median of each table). S1 holds the two to one cut, for every row table.
+// Each leg is a real Vitest (`shardsOver` swaps the rows per case), so the run count is low.
+// Plants, each run once and restored (the reach table is in the commit body): `Shards.shard` passes
+// no fallback to `assign`, so a file with no row counts the merge-line median (red: (r) and (m));
+// legs.ts's `split` passes no fallback either, so it counts `assign`'s default (red: (r) and (m)).
+const S1_RUNS = runsFor({ fast: 20, full: 20 });
+
+it("S1: for any rows over the real next files, legs.ts's split for n legs gives leg k exactly the files a Shards over the same rows keeps for shard k/n, for every k and every n from 1 to 5", async () => {
+  const legs = await openLegs(everyLeg(5));
+
+  try {
+    const paths = legs.open[0]!.specs.map(pathOf);
+    expect(paths.length).toBeGreaterThan(0);
+    let cases = 0;
+    let unplaced = 0;
+    let moved = 0;
+
+    await fc.assert(
+      fc.asyncProperty(rowsOver(paths), async (rows) => {
+        cases += 1;
+        const missing = paths.filter((path) => rowIn(rows, path) === undefined).length;
+        unplaced += missing > 0 ? 1 : 0;
+        moved += missing > 0 && Math.abs(median(Object.values(rows)) - noRow) > 1 ? 1 : 0;
+
+        for (const { vitest, specs, k, n } of legs.open) {
+          const kept = await new (shardsOver(rows))(vitest).shard(specs);
+          // Each Vitest lists the files in an order of its own, and both cuts go by path, so the files
+          // are compared as sets.
+          expect(kept.map(pathOf).toSorted(), `leg ${k} of ${n}`).toEqual(split(paths, n, rows)[k - 1]!.toSorted());
+        }
+      }),
+      { seed: 119120, numRuns: S1_RUNS },
+    );
+
+    // The reach counts hold only when the property drew its full count.
+    expect(cases).toBe(S1_RUNS);
+    expect(unplaced, "(r) a case with a file that has no row").toBeGreaterThan(0);
+    expect(moved, "(m) a case whose median is not the merge line's").toBeGreaterThan(0);
+  } finally {
+    await legs.close();
+  }
+});
+
 describe("full, the rows at full depth", () => {
   const WATCH = "next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts";
   const GIT = "next/packages/libfabrika/src/node/repositories/RepositoriesGit.integration.test.ts";
@@ -1497,8 +1848,9 @@ describe("full, the rows at full depth", () => {
     // test file's own `row`, as for the merge line's rows (L5). A sample's run and leg must have a
     // job id, so a later reader can find the log. Coverage: a file with three samples and a file
     // with fewer both occur, so both branches of `row` are held.
-    // Plant, run once and restored: watch.laws's full row at 380.2, its row before this refresh (red,
-    // naming that file).
+    // Plants, each run once and restored: watch.laws's full row at 380.2, its row before its refresh
+    // (red, naming that file); T1337's refresh of runs D, E and F: MemoryRepository's new row left
+    // out of vitest.shards.full.json (red, naming it) and QuotaRunner kept at 524 (red, naming it).
     const counts = new Set<number>();
 
     for (const [path, runs] of Object.entries(fullSamples.files)) {
@@ -1526,7 +1878,7 @@ describe("full, the rows at full depth", () => {
     ).toBe(true);
   });
 
-  it("scenario: F2 at full depth the schedule's vitest legs balance by full seconds, and each starts its heaviest file first", async () => {
+  it("scenario: F2 at full depth the schedule's vitest legs balance by full seconds, and each starts its files with no row first, then its heaviest file", async () => {
     // Today's CI, the schedule: the real config, the real next/ files and the count of vitest legs,
     // check.yaml's, which workflow-lint holds scheduled.yaml's next matrix to (SC7), each leg as
     // vitest runs it at full depth, `sort` after `shard`. On scheduled
@@ -1536,10 +1888,16 @@ describe("full, the rows at full depth", () => {
     // 1000 s, so the job's limit canceled both legs with no failed test.
     // Plants, each run once and restored: the sequencer over `measured` (red: leg 1's order by
     // full seconds); `rowsAt` answers `measured` at both depths (red: watch.laws is file 45 of leg
-    // 5, as on the canceled run, and F1 is red too).
+    // 5, as on the canceled run, and F1 is red too); `sort` counts a file with no row at the median
+    // (T1337, red: leg 1 starts files with a row before files with none). T1337: a file with no row
+    // starts before every file with one, since its length is unknown and a late start is what turned
+    // an unknown long file into a canceled leg, so the order is the files with no row, then the rows
+    // heaviest first, and watch.laws has only files with no row before it. The balance is by the rows
+    // and the fallback `legs.ts` counts, the median of the rows read.
     const legs = vitestLegs(readFileSync(join(ROOT, ".github/workflows/check.yaml"), "utf8")).length;
     expect(legs).toBeGreaterThan(0);
     const rows = rowsAt("full");
+    const unmeasured = median(Object.values(rows));
     const Sequencer = shardsOver(rows);
     const loads: number[] = [];
     const seen: string[] = [];
@@ -1562,13 +1920,15 @@ describe("full, the rows at full depth", () => {
         });
         const sequencer = new Sequencer(vitest);
         const order = (await sequencer.sort(await sequencer.shard(specs))).map((spec) => relative(ROOT, spec.moduleId));
-        const seconds = order.map((path) => rows[path] ?? noRow);
-        expect(seconds, `leg ${index}`).toEqual(seconds.toSorted((a, b) => b - a));
-        loads.push(seconds.reduce((sum, each) => sum + each, 0));
+        const seconds = order.map((path) => rowIn(rows, path));
+        expect(seconds, `leg ${index}`).toEqual(startOrder(seconds));
+        loads.push(seconds.reduce((sum: number, each) => sum + (each ?? unmeasured), 0));
 
         if (order.includes(WATCH)) {
-          // A file this heavy is among the first its leg's workers start, never the last.
-          expect(order.indexOf(WATCH), `watch.laws on leg ${index}`).toBeLessThan(WORKERS);
+          // A file this heavy has only files with no row before it, so it is among the first its
+          // leg's workers start, never the last.
+          const before = order.slice(0, order.indexOf(WATCH)).filter((path) => rowIn(rows, path) !== undefined);
+          expect(before, `watch.laws on leg ${index} has a file with a row before it`).toEqual([]);
         }
 
         seen.push(...order);
@@ -1579,7 +1939,7 @@ describe("full, the rows at full depth", () => {
 
     expect(seen.toSorted()).toEqual((await nextFiles(ROOT)).toSorted());
     const mean = loads.reduce((sum, load) => sum + load, 0) / legs;
-    const heaviest = Math.max(...seen.map((path) => rows[path] ?? noRow));
+    const heaviest = Math.max(...seen.map((path) => rows[path] ?? unmeasured));
     expect(Math.max(...loads), `loads ${loads.map((load) => load.toFixed(0)).join(", ")}`).toBeLessThanOrEqual(
       mean + heaviest,
     );
@@ -1594,14 +1954,16 @@ describe("Shards", () => {
     expect(Object.hasOwn(Shards.prototype, "sort")).toBe(true);
   });
 
-  it("scenario: L18 each next vitest leg starts its heaviest file first, and runs the rest heaviest first", async () => {
+  it("scenario: L18 each next vitest leg starts its files with no row first, then its heaviest file, and runs the rest heaviest first", async () => {
     // Today's CI: the real config, the real next/ files and the workflow's own count of vitest legs,
     // each leg as vitest runs it, `sort` after `shard`. On main runs 43615844695 and 43618656328
     // vitest's own order, by file size with no cache in CI, started StartChild 266 s and 284 s in on
     // leg 3, which then took 748 s and 816 s while leg 4 took 415 s and 468 s.
     // Plants, each run once and restored: `sort` returns `super.sort(files)` (red: leg 1 starts
-    // smaller files before Watchers); `sort` orders lightest first (red). The seconds are the rows of
-    // this run's depth, the ones the config's sequencer orders by.
+    // smaller files before Watchers); `sort` orders lightest first (red); T1337: `sort` counts a file with
+    // no row at the median (red: a file with a row starts before one with none). The seconds are the rows
+    // of this run's depth, the ones the config's sequencer orders by, and a file with no row starts
+    // first, since its length is unknown (S3 holds that for any rows).
     const rows = rowsAt(depth);
     const legs = vitestLegs(readFileSync(join(ROOT, ".github/workflows/check.yaml"), "utf8")).length;
     const seen: string[] = [];
@@ -1624,8 +1986,8 @@ describe("Shards", () => {
         });
         const sequencer = new vitest.config.sequence.sequencer(vitest);
         const order = (await sequencer.sort(await sequencer.shard(specs))).map((spec) => relative(ROOT, spec.moduleId));
-        const seconds = order.map((path) => rows[path] ?? noRow);
-        expect(seconds, `leg ${index}`).toEqual(seconds.toSorted((a, b) => b - a));
+        const seconds = order.map((path) => rowIn(rows, path));
+        expect(seconds, `leg ${index}`).toEqual(startOrder(seconds));
         seen.push(...order);
       } finally {
         await vitest.close();
@@ -1635,17 +1997,21 @@ describe("Shards", () => {
     expect(seen.toSorted()).toEqual((await nextFiles(ROOT)).toSorted());
   });
 
-  it("vector: L19 sort keeps vitest's pools and its failed-first, then the heaviest row, and equal rows keep vitest's order", async () => {
+  it("vector: L19 sort keeps vitest's pools and its failed-first, then every file with no row, then the heaviest row, and equal rows keep vitest's order", async () => {
     // vitest 5's `groupSpecs` runs every project of one group order in one pool, a project of one
     // isolated file at a time in a pool of its own, and a file that failed last time first; `sort`
-    // keeps the pools apart and orders only by seconds inside them. Projects a and c share group 0's
+    // keeps the pools apart and orders only by seconds inside them, after the failed file and the
+    // files with no row (T1337: an unknown length starts early, S3 holds it for any rows). Projects a and c share group 0's
     // pool, d runs one file at a time and b is group 1. Access.types and compiler both have rows of 0.0 s,
     // so vitest's own order of the two (larger file first) stands.
     // Plants, each run once and restored: order by seconds alone (red: Watchers, in group 1, comes
     // first); key the pool by project too (red: admission, in project c, comes after runner); drop
     // the one-at-a-time pool (red: StartChild comes before admission); drop the failed-first term
     // (red: the failed light file comes after the heavier one); break equal seconds by path (red:
-    // Access.types, the smaller, comes before compiler). The rows are the merge line's, so the sequencer is built over them.
+    // Access.types, the smaller, comes before compiler); count a file with no row at the median, today's
+    // rule (red: the new file comes after runner, not before admission); put the no-row key before
+    // failed-first (red: the new file comes before the failed light file). The rows are the merge
+    // line's with the new file's row left out, so the sequencer is built over them.
     const project = (name: string, groupOrder: number, maxWorkers: number) => ({
       name,
       config: { sequence: { groupOrder }, isolate: true, maxWorkers },
@@ -1663,11 +2029,15 @@ describe("Shards", () => {
     const clock = spec("next/packages/libfabrika/src/access/Access.types.test.ts", "a");
     const compiler = spec("next/packages/libfabrika/src/node/build/compiler.test.ts", "a");
     const failedLight = spec("next/packages/libfabrika/src/ledger/Ledger.integration.test.ts", "a");
+    // A file of the same pool with no row, a real file whose row is left out of the table.
+    const fresh = spec("kalfa/git/src/MemoryRepository.test.ts", "a");
+    const freshPath = relative(ROOT, fresh.moduleId);
+    const rows = Object.fromEntries(Object.entries(measured).filter(([path]) => path !== freshPath));
     expect(
-      [watchers, admission, startChild, runner, clock, compiler, failedLight].map((s) =>
-        rowOf(relative(ROOT, s.moduleId)),
+      [watchers, admission, startChild, runner, clock, compiler, failedLight, fresh].map((s) =>
+        rowIn(rows, relative(ROOT, s.moduleId)),
       ),
-    ).toEqual([217.6, 258.9, 262.9, 123.8, 0, 0, 3.2]);
+    ).toEqual([217.6, 258.9, 262.9, 123.8, 0, 0, 3.2, undefined]);
     const vitest = await createVitest("test", { root: ROOT, watch: false });
 
     try {
@@ -1675,9 +2045,10 @@ describe("Shards", () => {
       vitest.cache.getTestSpecificationResult = (s) =>
         s === (failedLight as never) ? { failed: true, duration: 3200 } : lastRun(s);
       const ties = await new BaseSequencer(vitest).sort([clock, compiler] as never);
-      const order = await new (shardsOver(measured))(vitest).sort([
+      const order = await new (shardsOver(rows))(vitest).sort([
         clock,
         watchers,
+        fresh,
         startChild,
         compiler,
         runner,
@@ -1685,10 +2056,101 @@ describe("Shards", () => {
         admission,
       ] as never);
       const paths = (specs: readonly { readonly moduleId: string }[]) => specs.map((s) => relative(ROOT, s.moduleId));
-      expect(paths(order)).toEqual(paths([failedLight, admission, runner, ...ties, startChild, watchers]));
+      expect(paths(order)).toEqual(paths([failedLight, fresh, admission, runner, ...ties, startChild, watchers]));
       expect(paths(ties)).toEqual(paths([compiler, clock]));
     } finally {
       await vitest.close();
+    }
+  });
+
+  // T1337, today's CI. `sort` starts a file with no row before every file with one, whatever its
+  // length turns out to be: a file with no row has an unknown length, and a late start is what turns an
+  // unknown long file into a leg that runs into the job's limit (watch.laws on runs 43723335863 and
+  // 43771306886, then kalfa/git/src/MemoryRepository.test.ts on 46189661115, which started 7.0 min
+  // into its leg's step and ran for 4.4 min at least). In each of vitest's pools, a failed file still
+  // comes first, then every file with no row, then the files with a row, heaviest first.
+  // Each leg is a real Vitest over the real files, the rows are swapped per case, and the pools are
+  // the ones `sort` keeps apart, so the run count is low.
+  // Plants, each run once and restored (the reach table is in the commit body): `sort` counts a file
+  // with no row at the median, today's rule (red: (r) and (w), a heavier row starts before a file with
+  // none); the no-row key placed before failed-first (red: (f), a failed file with a row starts after
+  // a file with none).
+  const S3_RUNS = runsFor({ fast: 10, full: 10 });
+
+  it("S3: on each leg, in each of vitest's pools, every file with no row starts before every file with one, files with a row start heaviest first, and a failed file still starts before both", async () => {
+    const check = readFileSync(join(ROOT, ".github/workflows/check.yaml"), "utf8");
+    const count = vitestLegs(check).length;
+    const legs = await openLegs(Array.from({ length: count }, (_, i) => [i + 1, count] as const));
+    const pool = ({ project: { config } }: TestSpecification) =>
+      config.isolate === true && config.sequence.groupOrder === 0 && config.maxWorkers === 1
+        ? "one at a time"
+        : `${config.sequence.groupOrder}`;
+    const lastRun = new Map(
+      legs.open.map(({ vitest }) => [vitest, vitest.cache.getTestSpecificationResult.bind(vitest.cache)]),
+    );
+    let cases = 0;
+    let unplaced = 0;
+    let heavier = 0;
+    let failedBeside = 0;
+
+    try {
+      const paths = legs.open[0]!.specs.map(pathOf);
+
+      await fc.assert(
+        fc.asyncProperty(
+          rowsOver(paths),
+          fc.array(fc.option(fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }), { nil: undefined }), {
+            minLength: count,
+            maxLength: count,
+          }),
+          async (rows, picks) => {
+            cases += 1;
+            const unmeasured = median(Object.values(rows));
+
+            for (const [at, { vitest, specs }] of legs.open.entries()) {
+              const sequencer = new (shardsOver(rows))(vitest);
+              const kept = await sequencer.shard(specs);
+              const pick = picks[at];
+              const failed = pick === undefined || kept.length === 0 ? undefined : kept[Math.floor(pick * kept.length)];
+              vitest.cache.getTestSpecificationResult = (spec) =>
+                spec === failed ? { failed: true, duration: 1000 } : lastRun.get(vitest)!(spec);
+              const order = await sequencer.sort(kept);
+              expect(order.map(pathOf).toSorted(), `leg ${at + 1} holds the files it kept`).toEqual(
+                kept.map(pathOf).toSorted(),
+              );
+
+              for (const name of new Set(order.map(pool))) {
+                const inPool = order.filter((spec) => pool(spec) === name);
+                const key = (spec: TestSpecification) => {
+                  const seconds = rowIn(rows, pathOf(spec));
+                  return [spec === failed ? 0 : 1, seconds === undefined ? 0 : 1, seconds === undefined ? 0 : -seconds];
+                };
+                const want = inPool.toSorted((a, b) => {
+                  const [x, y] = [key(a), key(b)];
+                  return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!;
+                });
+                expect(inPool.map(pathOf), `leg ${at + 1}, pool ${name}`).toEqual(want.map(pathOf));
+                const bare = inPool.some((spec) => rowIn(rows, pathOf(spec)) === undefined);
+                unplaced += bare ? 1 : 0;
+                heavier += bare && inPool.some((spec) => (rowIn(rows, pathOf(spec)) ?? 0) > unmeasured) ? 1 : 0;
+                failedBeside +=
+                  bare && failed !== undefined && inPool.includes(failed) && rowIn(rows, pathOf(failed)) !== undefined
+                    ? 1
+                    : 0;
+              }
+            }
+          },
+        ),
+        { seed: 119120, numRuns: S3_RUNS },
+      );
+
+      // The reach counts hold only when the property drew its full count.
+      expect(cases).toBe(S3_RUNS);
+      expect(unplaced, "(r) a pool with a file that has no row").toBeGreaterThan(0);
+      expect(heavier, "(w) a pool with a file with no row and a row heavier than the median").toBeGreaterThan(0);
+      expect(failedBeside, "(f) a failed file with a row in a pool with a file with no row").toBeGreaterThan(0);
+    } finally {
+      await legs.close();
     }
   });
 
