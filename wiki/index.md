@@ -8,6 +8,7 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 
 ## Decisions
 - [decision-signing-removed.md](decision-signing-removed.md): signing of steps is being removed (2026-11-28).
+- [decision-tickets-on-github.md](decision-tickets-on-github.md): tickets go to GitHub issues (2026-11-28).
 
 ## Work
 - [prs.md](prs.md): every open kalfa PR, its step and next action, by date.
