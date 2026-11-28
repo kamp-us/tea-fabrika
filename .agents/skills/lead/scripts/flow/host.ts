@@ -16,7 +16,7 @@
 // (`Step.act("host", args)`). It answers in the five verbs:
 //
 //   skip   no command: the quest brief has no `## host` section
-//   done   every command exited 0 at the head; any file they changed is one signed build commit,
+//   done   every command exited 0 at the head; any file they changed is one build commit,
 //          pushed to the quest's -wip branch, so review sees it at the head it reviews
 //   send   to build, with the last lines of the command that failed or ran past its time limit
 //   stuck  the worktree, the commit or the push failed
@@ -107,7 +107,7 @@ const SAFE_GIT = {
 };
 
 const HostFields = Schema.Struct({
-  /** The main checkout: its git data holds the quest's branch, and its signer signs. */
+  /** The main checkout: its git data holds the quest's branch. */
   main: Schema.String,
   boxes: Schema.String,
   quest: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
@@ -397,7 +397,7 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
     } satisfies Hosted;
   }
 
-  // One build commit, signed with main's own signer, as drive.ts signs a step whose tree a
+  // One build commit, as drive.ts commits a step whose tree a
   // command wrote (the commands ran the branch's code).
   yield* boxFacts(a, name);
   const subject = `T${a.ticket} build: the host run retook ${paths.length} files at ${short(a.head)}`;
@@ -406,7 +406,6 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
   const committed = yield* exec(dir, "sh", [stepcommit, "build", a.ticket, subject, ...paths], {
     BOXES: a.boxes,
     STEPCOMMIT_BOX: name,
-    STEPCOMMIT_SIGNER: `node ${path.join(a.main, "next/apps/fabrika/src/exam/commits.ts")}`,
   });
 
   if (committed.code !== 0) {

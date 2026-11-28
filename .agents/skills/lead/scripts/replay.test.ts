@@ -20,14 +20,11 @@ import {
   readCheck,
   readLint,
   readScope,
-  readSigned,
   Replay,
   replayAll,
   report,
   settled,
   scopeDriver,
-  signedDriver,
-  signedRefusal,
   type Target,
 } from "./replay.ts";
 
@@ -93,7 +90,7 @@ const targets = fc
   .uniqueArray(fc.integer({ min: 1, max: 9999 }), { minLength: 1, maxLength: 5 })
   .map((ns) => ns.map(target));
 
-const reasons = fc.constantFrom("not signed", "no names", "leak", "ticket closed");
+const reasons = fc.constantFrom("no names", "leak", "ticket closed");
 
 /** Every refusal a pull request may be given, from a small pool, so a head and a base share some. */
 const refusalsFor = (pr: number): ReadonlyArray<Refusal> =>
@@ -492,9 +489,7 @@ describe("reading land.ts check", () => {
   const check = fc.constantFrom("body", "leak", "queue");
   const trouble = fc.constantFrom("env", "check", "fetch");
 
-  const wording = fc
-    .stringMatching(/^[a-z0-9][a-z0-9 ,.:'()-]{0,78}[a-z0-9]$/)
-    .filter((r) => !r.includes("are not signed"));
+  const wording = fc.stringMatching(/^[a-z0-9][a-z0-9 ,.:'()-]{0,78}[a-z0-9]$/);
 
   it("a refusal at one of its own checks is a refusal, with that check and reason", () =>
     fc.assert(
@@ -526,74 +521,6 @@ describe("reading land.ts check", () => {
           expect(readCheck(pr, 0, err)).toEqual({ refusals: [], unreadable: [] });
         },
       ),
-    ));
-
-  it("its signed-commit line is left to the head's own unsignedCommits, so it is counted once", () =>
-    fc.assert(
-      fc.property(fc.integer({ min: 1 }), fc.integer({ min: 1, max: 9 }), (pr, n) => {
-        const read = readCheck(
-          pr,
-          1,
-          `land: refused at the body check: pr ${pr}: ${n} commit(s) since main are not signed: x\n`,
-        );
-
-        expect(read).toEqual({ refusals: [], unreadable: [] });
-      }),
-    ));
-});
-
-describe("the signed-commit driver", () => {
-  const sha = fc.stringMatching(/^[0-9a-f]{40}$/);
-  const dir = fc.stringMatching(/^\/[a-z0-9/-]{1,30}$/);
-
-  it("names the version's own land.ts and the pull request's head, written as JSON text", () =>
-    fc.assert(
-      fc.property(dir, dir, sha, (landTs, tree, oid) => {
-        const text = signedDriver(`${landTs}/land.ts`, tree, oid);
-        expect(text).toContain(JSON.stringify(`file://${landTs}/land.ts`));
-        expect(text).toContain(JSON.stringify(oid));
-        expect(text).toContain(JSON.stringify(tree));
-      }),
-    ));
-
-  it("a line that lists unsigned commits is one refusal, an empty list none, and a driver that failed is unread", () =>
-    fc.assert(
-      fc.property(fc.integer({ min: 1 }), fc.array(word, { minLength: 1 }), (pr, unsigned) => {
-        const refused = readSigned(pr, 0, `${JSON.stringify({ unsigned })}\n`, "");
-        expect(refused.refusals.length).toBe(1);
-        expect(readSigned(pr, 0, `${JSON.stringify({ unsigned: [] })}\n`, "")).toEqual({
-          refusals: [],
-          unreadable: [],
-        });
-        expect(readSigned(pr, 0, `${JSON.stringify({ absent: true })}\n`, "")).toEqual({
-          refusals: [],
-          unreadable: [],
-        });
-
-        for (const failed of [
-          readSigned(pr, 1, "", "boom"),
-          readSigned(pr, 1, JSON.stringify({ unsigned: [] }), ""),
-          readSigned(pr, 0, "not json", ""),
-          readSigned(pr, 0, JSON.stringify({ unreadable: "x" }), ""),
-        ]) {
-          expect(failed.refusals).toEqual([]);
-          expect(failed.unreadable.length).toBe(1);
-        }
-      }),
-    ));
-});
-
-describe("signedRefusal", () => {
-  it("is none for no unsigned commit, and one refusal naming each one otherwise", () =>
-    fc.assert(
-      fc.property(fc.integer({ min: 1 }), fc.array(word), (pr, unsigned) => {
-        const refusals = signedRefusal(pr, unsigned);
-        expect(refusals.length).toBe(unsigned.length === 0 ? 0 : 1);
-
-        for (const sha of unsigned) {
-          expect(refusals[0]?.reason).toContain(sha);
-        }
-      }),
     ));
 });
 
