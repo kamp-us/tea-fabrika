@@ -1049,7 +1049,7 @@ const batchArb = Arbitrary.all({
   start: int(0, 1_000),
 });
 
-const batchPerson = (flat: FlatSignature): Commit.Signature =>
+const batchSignature = (flat: FlatSignature): Commit.Signature =>
   new Commit.Signature({ name: flat.name, email: flat.email, at: { seconds: flat.seconds, offset: flat.offset } });
 
 const NEWLINE_BYTE = new TextEncoder().encode("\n");
@@ -1082,8 +1082,8 @@ it.prop(
         const body = objectBytes({
           tree,
           parents: i === 0 ? [] : [Schema.decodeUnknownSync(CommitId.CommitId)(drawn.ids[i - 1] ?? "")],
-          author: batchPerson(drawn.author),
-          committer: batchPerson(drawn.committer),
+          author: batchSignature(drawn.author),
+          committer: batchSignature(drawn.committer),
           message,
         });
 
