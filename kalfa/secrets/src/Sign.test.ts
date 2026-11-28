@@ -556,10 +556,11 @@ it.effect.prop(
 /** What a person and the app do to a key, in any order: a sign with it, or a put of a new one in its place. */
 const moves = Arbitrary.array(pick(["sign", "put"] as const), { maxLength: 8 });
 
-// K6. Plant: list the kept keys oldest first; read only the store's current key (the kept ones are lost); leave the current one out when it was never kept;
+// K6. The law also draws any order of signs and puts, ended three ways, and the current key is listed once whether it was kept or not.
+// Plant: list the kept keys oldest first; read only the store's current key (the kept ones are lost); leave the current one out when it was never kept;
 // ask for a proof (the call needs a service it must not); list the current key whatever was kept (its version comes twice after a sign with it).
 it.effect.prop(
-  "K6 public keys: publicKey is the store's current one, publicKeys lists every kept version newest first with the current one at the front when it was never kept and never twice when it was, after any order of signs and puts, a person who replaced the key twice sees three, and neither reads a proof or writes a fact",
+  "K6 public keys: publicKey is the store's current one, publicKeys lists every kept version newest first with the current one at the front when it was never kept, a person who replaced the key twice sees three, and neither reads a proof or writes a fact",
   { texture: signTexture, drawn: moves },
   ({ texture, drawn }) =>
     Effect.gen(function* () {
