@@ -403,6 +403,46 @@ const rebases = (raw: Repository.Raw, commit: CommitId, text: string) => {
   return [written, nobody, other, noOnto];
 };
 
+// Plant (T9, ticket 1937): add `NoSuchTree` to `squash`'s errors; answer a `Commit` and not an `Option` of one; make `author` optional; require
+// `squash` of an adapter, so `Raw` has it and the `@ts-expect-error` is unused; give `squash` a requirement; leave `Conflict` or
+// `CannotRebase` out of its errors.
+const squashes = (raw: Repository.Raw, commit: CommitId, author: Signature) => {
+  expectTypeOf<Repository.Repository["Service"]["squash"]>().toEqualTypeOf<
+    (squash: {
+      readonly upstream: CommitId;
+      readonly commit: CommitId;
+      readonly onto: CommitId;
+      readonly author: Signature;
+      readonly message: string;
+    }) => Effect.Effect<
+      Option.Option<Commit>,
+      | Repository.CannotRebase
+      | Repository.Conflict
+      | Repository.NulInMessage
+      | Repository.TooLargeToWrite
+      | Repository.NoSuchCommit
+      | Repository.TooMany
+      | Repository.TooLarge
+      | Repository.UnreadableCommit
+      | Repository.HistoryTooShort
+      | Fails,
+      never
+    >
+  >();
+  // @ts-expect-error `squash` is written once in `make`: an adapter has none.
+  const written = raw.squash;
+
+  const noAuthor = (repo: Repository.Repository["Service"]) =>
+    // @ts-expect-error The call takes the author the caller gives.
+    repo.squash({ upstream: commit, commit, onto: commit, message: "a message" });
+
+  const noMessage = (repo: Repository.Repository["Service"]) =>
+    // @ts-expect-error The call takes the whole message the caller gives.
+    repo.squash({ upstream: commit, commit, onto: commit, author });
+
+  return [written, noAuthor, noMessage];
+};
+
 it("type: each call has the answer and errors the plan gives, and each layer the plan's types", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(calls).toBeFunction();
@@ -418,6 +458,7 @@ it("type: each call has the answer and errors the plan gives, and each layer the
   expectTypeOf(mergeCommits).toBeFunction();
   expectTypeOf(refNotCommit).toBeFunction();
   expectTypeOf(rebases).toBeFunction();
+  expectTypeOf(squashes).toBeFunction();
 });
 
 // Plant (U2, ticket 2018): type the line `override readonly cause: unknown = this.reason`; leave `GitTooOld` out of the reason's union; give `cause` another type

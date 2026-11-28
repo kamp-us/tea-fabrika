@@ -5,7 +5,7 @@
 // says they do, and that standard output is whole when the process exits with a code that is not 0.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, FileSystem, Path } from "effect";
 import { closedPipe, flooded, kalfa, makeRepo, stopped } from "./bin.test-support.ts";
 
 // K12. Plant: resolve from where `@kalfa/cli` is installed (`import.meta.resolve`), and the repo's package is not found;
@@ -170,3 +170,34 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 }
+
+// K30. The real command with a real store: `@demo/spans` names its `./spans` entry in `kalfa.spans`, and the Layer that entry
+// exports writes, at its closing step, the name of each span it was given that has ended, to a file in the repo's folder.
+// Plant: close the store after `main` answers, in `bin.ts`'s teardown: `process.exit` cuts the closing step and the file is
+// missing.
+it.effect(
+  "K30 scenario: a store's Layer imported from the repo traces the run and its closing step writes before the process exits",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the real binary, a real process and a repo on disk: what it proves is that a real `import()` of a `kalfa.spans`
+      // entry gives a Layer the run uses, and that its closing step runs before `runMain` calls `process.exit`.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const folder = yield* makeRepo(["leak", "spans"]);
+      const run = yield* kalfa(folder, ["leak", "check"]);
+
+      expect(run.stdout).toBe("checked 2 files\n");
+
+      expect(run.stderr).toBe(
+        "docs/setup.md:12: error leak/key-shape: A line has the shape of a private key. Hint: Remove the key and rotate it.\n",
+      );
+
+      expect(run.code).toBe(1);
+
+      const written = (yield* fs.readFileString(path.join(folder, "spans.txt"))).split("\n");
+
+      expect(written).toEqual(
+        expect.arrayContaining(["cli.run", "cli.find", "cli.load", "cli.command", "cli.print", "cli.exit"]),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

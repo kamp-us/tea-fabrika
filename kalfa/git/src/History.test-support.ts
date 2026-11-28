@@ -8,7 +8,7 @@
 // A generator's reach is part of its law: every list named `*_CLASSES` below is a class the laws check in
 // every run, each one applied to the run's drawn value, so a missing class fails a law loudly.
 import { createHash } from "node:crypto";
-import { Arbitrary, Predicate, Result, Schema } from "effect";
+import { Arbitrary, Duration, Predicate, Result, Schema } from "effect";
 import { Path } from "./Tree.ts";
 
 // ---------------------------------------------------------------------------------------------------------
@@ -509,7 +509,13 @@ const durationTextArb: Arbitrary.Arbitrary<string> = Arbitrary.all({
   unit: pick(["millis", "seconds", "minutes", "hours"]),
 }).pipe(Arbitrary.map(({ amount, unit }) => `${amount} ${unit}`));
 
-/** Positive whole counts, a time limit, a remote limit and a kill wait, each time as duration text: what the settings accept. */
+const textMillis = (text: string): number => Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(text));
+
+/** The longest a fetch holds its folder: the remote limit and two kill waits. A stale age must be above it. */
+export const staleFloor = (limits: { readonly remote: string; readonly kill: string }): number =>
+  textMillis(limits.remote) + 2 * textMillis(limits.kill);
+
+/** Positive whole counts, a time limit, a remote limit, a kill wait and a stale age, each time as duration text: what the settings accept. The stale age is above `staleFloor`, by a drawn number of milliseconds. */
 export const limitsArb = Arbitrary.all({
   commits: intBetween(1, 1_000_000_000),
   refs: intBetween(1, 1_000_000_000),
@@ -520,7 +526,8 @@ export const limitsArb = Arbitrary.all({
   time: durationTextArb,
   remote: durationTextArb,
   kill: durationTextArb,
-});
+  above: intBetween(1, 1_000_000_000),
+}).pipe(Arbitrary.map(({ above, ...limits }) => ({ ...limits, stale: `${staleFloor(limits) + above} millis` })));
 
 // ---------------------------------------------------------------------------------------------------------
 // The history value
@@ -3776,7 +3783,7 @@ export const rebaseModel = (history: History, upstream: number, commit: number, 
   return { kind: "commits", steps };
 };
 
-const nodeAtIndex = (history: History, i: number): Node => {
+export const nodeAtIndex = (history: History, i: number): Node => {
   const node = history.nodes[i];
 
   if (node === undefined) {
@@ -3834,6 +3841,43 @@ export const REBASE_CLASSES: ReadonlyArray<string> = [
   "(l) a NUL in the second message, after a commit that conflicts",
 ];
 
+// The labels of the branches only a squash needs (ticket 1937): they come after every branch of the rebase.
+const SQUASH_UNDOES = "(c) a branch of two commits where the second undoes the first";
+
+const SQUASH_BY_COMMIT = "(x) a branch that only a commit-by-commit merge conflicts on";
+
+const SQUASH_UNDONE = "(n) onto reaches the first commit of the branch and then undoes its change";
+
+const SQUASH_LARGE = "(u) a caller's message that makes the squash commit larger than every commit of the rebase";
+
+const SQUASH_NUL_CLEAN = "(v) a NUL in the caller's message, on a clean branch";
+
+const SQUASH_NUL_CONFLICT = "(v) a NUL in the caller's message, on a branch whose merges conflict";
+
+const SQUASH_NUL_NOTHING = "(v) a NUL in the caller's message, on a branch with no own commits";
+
+/** The classes a squash run reaches in every run: those of the rebase, then the branches only a squash needs. */
+export const SQUASH_CLASSES: ReadonlyArray<string> = [
+  ...REBASE_CLASSES,
+  SQUASH_UNDOES,
+  SQUASH_BY_COMMIT,
+  SQUASH_UNDONE,
+  SQUASH_LARGE,
+  SQUASH_NUL_CLEAN,
+  SQUASH_NUL_CONFLICT,
+  SQUASH_NUL_NOTHING,
+];
+
+/** The labels the squash laws find their branch by. */
+export const SQUASH_LABELS = {
+  undoes: SQUASH_UNDOES,
+  byCommit: SQUASH_BY_COMMIT,
+  large: SQUASH_LARGE,
+  nulClean: SQUASH_NUL_CLEAN,
+  nulConflict: SQUASH_NUL_CONFLICT,
+  nulNothing: SQUASH_NUL_NOTHING,
+} as const;
+
 /** The committer of the commits of the byte-limit branch: short, so a settings' committer is longer. */
 const SHORT_COMMITTER = { name: "o", email: "o", offset: "+0000" } as const;
 
@@ -3844,6 +3888,31 @@ const SHORT_COMMITTER = { name: "o", email: "o", offset: "+0000" } as const;
  * canary. No side of any merge both deletes a path and adds another, so git finds no rename and the model and git agree.
  */
 export const rebaseCarrier = (texture: Texture, tag = ""): RebaseCarrier => {
+  const { history, cases } = rebaseBranches(texture, tag, false);
+
+  return { history, cases };
+};
+
+/** What the caller of a squash gives for a case that needs more than the drawn author and message. */
+interface Caller {
+  readonly author?: FlatSignature;
+  readonly message?: string;
+}
+
+/**
+ * The branches of `rebaseCarrier`, and with `squash` the branches only a squash needs, after them: the caller's author and message
+ * that a case needs of its own go in `callers`, by label.
+ */
+const rebaseBranches = (
+  texture: Texture,
+  tag: string,
+  squash: boolean,
+): {
+  readonly history: History;
+  readonly cases: ReadonlyArray<RebaseCase>;
+  readonly callers: ReadonlyMap<string, Caller>;
+} => {
+  const callers = new Map<string, Caller>();
   const draw = new Draw(texture);
   const nodes: Array<Node> = [];
   const cases: Array<RebaseCase> = [];
@@ -4202,7 +4271,209 @@ export const rebaseCarrier = (texture: Texture, tag = ""): RebaseCarrier => {
     add("(l) a NUL in the second message, after a commit that conflicts", base, second, onto);
   }
 
-  return { history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] }, cases };
+  if (squash) {
+    // (c) a branch whose second commit undoes its first: the squash commit holds the files of `onto` and nothing of its own
+    {
+      const around = beside(draw, tag);
+      const base = make([], around.base);
+      const onto = make([base], around.ours);
+      const first = make([base], [...around.base, file(`${tag}z${draw.part()}`, v1)]);
+      const second = make([first], around.base);
+      add(SQUASH_UNDOES, base, second, onto);
+    }
+
+    // (x) the first commit changes `f` where `onto` changed it to other bytes and the second puts the merge base's bytes back, so
+    // one three-way merge of the tip over the merge base is clean and merging commit by commit is not
+    {
+      const around = beside(draw, tag);
+      const f = `${tag}f${draw.part()}`;
+      const word = draw.word();
+      const line = (side: string): Uint8Array => utf8(`${side}:${word}\n`);
+      const base = make([], [...around.base, file(f, line("b"))]);
+      const onto = make([base], [...around.ours, file(f, line("o"))]);
+      const first = make([base], [...around.theirs, file(f, line("t"))]);
+      const second = make([first], [...around.theirs, file(f, line("b"))]);
+      add(SQUASH_BY_COMMIT, base, second, onto);
+    }
+
+    // (n) `onto` reaches the first commit and then puts the file it changed back, so a squash that merged the first commit again would
+    // bring its change back and the files would differ from the rebase's
+    {
+      const around = beside(draw, tag);
+      const p = `${tag}p${draw.part()}`;
+      const base = make([], [...around.base, file(p, v0)]);
+      const first = make([base], [...around.theirs, file(p, v1)]);
+      const second = make([first], grown(2, filesAt(first)));
+      const onto = make([first], [...around.ours, file(p, v0)]);
+      add(SQUASH_UNDONE, base, second, onto);
+    }
+
+    // (u) a caller's message that makes the squash commit larger than every commit of the rebase, which keep their short messages
+    {
+      const around = beside(draw, tag);
+      const base = make([], around.base);
+      const onto = make([base], around.ours);
+      const first = make([base], around.theirs);
+      const second = make([first], grown(2, filesAt(first)));
+      const third = make([second], grown(3, filesAt(second)));
+      add(SQUASH_LARGE, base, third, onto);
+      callers.set(SQUASH_LARGE, {
+        author: draw.signature(draw.int(4_000_000_000)),
+        message: `${draw.word()}\n`.repeat(60),
+      });
+    }
+
+    // (v) a NUL in the caller's message: on a clean branch, on a branch that would conflict, and on a branch with no own commit
+    {
+      const around = beside(draw, tag);
+      const [, nul] = at(nulMessages(draw.word()), 1);
+      const base = make([], around.base);
+      const onto = make([base], around.ours);
+      const first = make([base], around.theirs);
+      const second = make([first], grown(1, filesAt(first)));
+      add(SQUASH_NUL_CLEAN, base, second, onto);
+      callers.set(SQUASH_NUL_CLEAN, { message: nul });
+    }
+
+    {
+      const [x, y] = [`${tag}x${draw.part()}`, `${tag}y${draw.part()}`];
+      const word = draw.word();
+      const line = (side: string): Uint8Array => utf8(`${side}:${word}\n`);
+      const [, nul] = at(nulMessages(draw.word()), 0);
+      const base = make([], [file(x, line("b")), file(y, line("b"))]);
+      const onto = make([base], [file(x, line("o")), file(y, line("b"))]);
+      const first = make([base], [file(x, line("t")), file(y, line("b"))]);
+      add(SQUASH_NUL_CONFLICT, base, first, onto);
+      callers.set(SQUASH_NUL_CONFLICT, { message: nul });
+    }
+
+    {
+      const around = beside(draw, tag);
+      const [, nul] = at(nulMessages(draw.word()), 2);
+      const base = make([], around.base);
+      const commit = make([base], around.theirs);
+      const onto = make([commit], [...around.theirs, file(`${tag}u${draw.part()}`, v1)]);
+      add(SQUASH_NUL_NOTHING, base, commit, onto);
+      callers.set(SQUASH_NUL_NOTHING, { message: nul });
+    }
+  }
+
+  return { history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] }, cases, callers };
+};
+
+/** The messages a caller may give a squash, for a first line `word` and an own commit's message. */
+export const SQUASH_MESSAGE_CLASSES = [
+  "empty",
+  "one line with no final newline",
+  "a title, a blank line, a body and two Co-authored-by lines",
+  "leading blank lines",
+  "CRLF line ends",
+  "ends in a character of one byte",
+  "ends in a character of three bytes",
+  "ends in a character of four bytes",
+  "the same bytes as an own commit's message",
+] as const;
+
+export const squashMessages = (
+  word: string,
+  own: string,
+): ReadonlyArray<readonly [label: (typeof SQUASH_MESSAGE_CLASSES)[number], text: string]> => [
+  ["empty", ""],
+  ["one line with no final newline", word],
+  [
+    "a title, a blank line, a body and two Co-authored-by lines",
+    `${word}\n\nIt reads ${word}.\n\nCo-authored-by: Bo <bo@example.test>\nCo-authored-by: Cy <cy@example.test>\n`,
+  ],
+  ["leading blank lines", `\n\n${word}\n`],
+  ["CRLF line ends", `${word}\r\n\r\nIt reads ${word}.\r\n`],
+  ["ends in a character of one byte", `${word}\n`],
+  ["ends in a character of three bytes", `${word}\u8BBE`],
+  ["ends in a character of four bytes", `${word}\u{1F600}`],
+  ["the same bytes as an own commit's message", own],
+];
+
+/** The authors a caller may give a squash: every class of signature, the settings' committer, and the first own commit's author at another time. */
+export const SQUASH_AUTHOR_CLASSES: ReadonlyArray<string> = [
+  ...SIGNATURE_CLASSES,
+  "an author equal to the settings' committer",
+  "an author equal to the first own commit's author, at another time",
+];
+
+export const squashAuthors = (
+  base: FlatSignature,
+  committer: Committer,
+  firstOwn: FlatSignature,
+): ReadonlyArray<readonly [label: string, flat: FlatSignature]> => [
+  ...signatureVariants(base),
+  ["an author equal to the settings' committer", { ...base, name: committer.name, email: committer.email }],
+  ["an author equal to the first own commit's author, at another time", { ...firstOwn, seconds: firstOwn.seconds + 1 }],
+];
+
+/**
+ * What a squash must answer, by index into the history: the one commit with the node whose files are its tree, none when there
+ * is no own commit, or the failure the rebase of the same commits gives, with a NUL in the caller's message found before the merges.
+ */
+export type SquashAnswer =
+  | { readonly kind: "commit"; readonly tree: number }
+  | { readonly kind: "none" }
+  | Exclude<RebaseAnswer, { readonly kind: "commits" }>;
+
+/**
+ * The model of `squash` from the model of the rebase of the same commits: the last step's tree, none when there are no steps (before
+ * the caller's message is read), a NUL in the caller's message after every refusal of the own commits and before any merge.
+ */
+export const squashModel = (rebased: RebaseAnswer, message: string): SquashAnswer => {
+  const nul = message.includes("\0");
+
+  switch (rebased.kind) {
+    case "commits": {
+      const last = rebased.steps.at(-1);
+
+      if (last === undefined) {
+        return { kind: "none" };
+      }
+
+      return nul ? { kind: "nul" } : { kind: "commit", tree: last.tree };
+    }
+
+    case "conflict":
+      return nul ? { kind: "nul" } : rebased;
+    default:
+      return rebased;
+  }
+};
+
+/** One squash of the carrier: the rebase's three commits by index, the caller's author and message, and what the model answers. */
+export interface SquashCase extends RebaseCase {
+  readonly author: FlatSignature;
+  readonly message: string;
+  readonly squashed: SquashAnswer;
+}
+
+export interface SquashCarrier {
+  readonly history: History;
+  readonly cases: ReadonlyArray<SquashCase>;
+}
+
+/**
+ * The history of `rebaseCarrier` with the branches only a squash needs after it, and a caller for each case: the drawn author and
+ * message of a class by turns, or the case's own where it needs one. Every case is `rebaseModel` read for a squash.
+ */
+export const squashCarrier = (texture: Texture, tag = ""): SquashCarrier => {
+  const { history, cases, callers } = rebaseBranches(texture, tag, true);
+  const draw = new Draw({ ...texture, words: [...texture.words].reverse() });
+
+  return {
+    history,
+    cases: cases.map((each, k) => {
+      const own = callers.get(each.label);
+      const tip = nodeAtIndex(history, each.commit);
+      const author = own?.author ?? at(signatureVariants(draw.signature(draw.int(4_000_000_000))), k)[1];
+      const message = own?.message ?? at(squashMessages(draw.word(), tip.message), k)[1];
+
+      return { ...each, author, message, squashed: squashModel(each.expected, message) };
+    }),
+  };
 };
 
 /** What a rebase is compared against `git rebase` for: the commits `git rebase --force-rebase` drops, besides the call's own. */

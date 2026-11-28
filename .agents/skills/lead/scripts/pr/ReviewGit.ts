@@ -18,6 +18,7 @@ const SETTINGS = Schema.decodeSync(Settings.Settings)({
     time: "60 seconds",
     remote: "10 minutes",
     kill: "5 seconds",
+    stale: "1 day",
   },
   // The record writes no commit, so this name is never used; the adapter needs one.
   committer: { name: "review record", email: "review@example.invalid" },

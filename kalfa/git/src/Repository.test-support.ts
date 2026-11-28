@@ -31,6 +31,7 @@ export const settings = (
     readonly time?: string;
     readonly remote?: string;
     readonly kill?: string;
+    readonly stale?: string;
   } = {},
   committer: Committer = COMMITTER,
 ): Settings.Settings =>
@@ -46,6 +47,8 @@ export const settings = (
       // Not `time`'s number, so a fetch law that moves the clock by the wrong limit fails loudly and never passes by luck.
       remote: "10 minutes",
       kill: "5 seconds",
+      // Above `remote` plus two `kill` waits, the least the settings take, so a law that moves `remote` or `kill` by a little stays valid.
+      stale: "1 day",
       ...limits,
     },
     committer,
