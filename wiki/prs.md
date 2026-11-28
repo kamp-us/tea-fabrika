@@ -24,3 +24,5 @@ As of 2026-11-28, from the handoff note (commit 9e036bf). Details and findings l
 - 2026-11-28: PR 2409 body written by the cloud lead, sent to the Mac session to land (head 570ddeeb6).
 - 2026-11-28: PR 2409 queued by the Mac session.
 - 2026-11-28 21:59 UTC: 3 more lanes started (tracker 1337, tests-skill class rule, 2407). The land-from-the-cloud lane was refused by auto mode.
+- 2026-11-28: Signing removal is https://github.com/kamp-us/tea-fabrika/pull/2412 (Mac session). It edits stepcommit.sh, so 2404 waits: 2412 lands first, then 2404 merges main, gets a quick recheck, and only then goes to land.
+- 2026-11-28: Until a cloud guard check exists, a recheck may record its review with "guard check pending"; the PR lands only after the guard check passes.
