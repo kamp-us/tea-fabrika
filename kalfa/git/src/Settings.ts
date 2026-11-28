@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * Every value is required, with no default: the app gives each one where it builds the layer. A setting's value is plain data, so the time limit is duration text such as `"10 seconds"`, and `timeLimit` decodes it.
+ * Every value is required, with no default: the app gives each one where it builds the layer. A setting's value is plain data, so a time limit is duration text such as `"10 seconds"`, and `timeLimit` and `remoteLimit` decode them.
  */
 import { Duration, Option, Schema } from "effect";
 import * as Commit from "./Commit.ts";
@@ -26,7 +26,7 @@ const TimeText = Schema.String.check(
  *
  * **Details**
  *
- * `commits` is the most commits one walk, or one merge-base answer, holds. `refs` is the most refs one `readRefs` answer holds. `bytes` is the most bytes one commit object holds, and the most stderr an error keeps. `files` is the most files one diff names, and a file that changes kind counts once. `diff` is the most bytes of file content one diff compares: each changed file's content before and after. `blob` is the most bytes of one file that `readFile` reads. `time` is the longest one call may take, as duration text above zero such as `"10 seconds"`, except that a fetch's stow is never cut. `kill` is how long git has to stop, once a call has run out of time, before it is killed, as duration text above zero such as `"5 seconds"`. A call that would pass a limit fails and never answers a cut list.
+ * `commits` is the most commits one walk, or one merge-base answer, holds. `refs` is the most refs one `readRefs` answer holds. `bytes` is the most bytes one commit object holds, and the most stderr an error keeps. `files` is the most files one diff names, and a file that changes kind counts once. `diff` is the most bytes of file content one diff compares: each changed file's content before and after. `blob` is the most bytes of one file that `readFile` reads. `time` is the longest one call may take, as duration text above zero such as `"10 seconds"`, except a call that reaches a remote, which `remote` limits. `remote` is the longest one call that reaches a remote may take, as duration text above zero such as `"10 minutes"`: `fetch`, up to its stow, which is never cut. `kill` is how long git has to stop, once a call has run out of time, before it is killed, as duration text above zero such as `"5 seconds"`. A call that would pass a limit fails and never answers a cut list.
  *
  * @category models
  */
@@ -38,6 +38,7 @@ export const Limits = Schema.Struct({
   diff: Count,
   blob: Count,
   time: TimeText,
+  remote: TimeText,
   kill: TimeText,
 });
 
@@ -69,6 +70,19 @@ export type Settings = typeof Settings.Type;
  */
 export const timeLimit = (settings: Settings): Duration.Duration =>
   Schema.decodeSync(Schema.DurationFromString)(settings.limits.time);
+
+/**
+ * The remote limit as a length of time, decoded from its text.
+ *
+ * **Details**
+ *
+ * It decodes inside a `{ limits: { remote } }` shape, so a missing or bad value fails with an error that names `limits.remote`. A value that came from `Settings` never fails.
+ *
+ * @category conversions
+ */
+export const remoteLimit = (settings: Settings): Duration.Duration =>
+  Schema.decodeUnknownSync(Schema.Struct({ limits: Schema.Struct({ remote: Schema.DurationFromString }) }))(settings)
+    .limits.remote;
 
 /**
  * The kill wait as a length of time, decoded from its text.
