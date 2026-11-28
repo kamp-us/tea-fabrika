@@ -92,6 +92,35 @@ so a report is always one line and the escape can be undone. A run that could no
 refused start, a bad invocation, a failure or a defect in the handler, or Ctrl-C. Standard output and error are written
 out before the process exits, so a pipe that reads them gets every byte even at exit code 1 or 2.
 
+## The store
+
+A **store** is where one run's finished spans go. A direct dependency names the entry that builds it in its `kalfa.spans`
+field, such as `"kalfa": { "spans": "./spans" }`, and that entry of its `exports` exports `layer`: a Layer that gives
+Effect's tracer. With no store named, the spans go nowhere.
+
+```ts
+import { Layer, Tracer } from "effect";
+
+// A store's entry, the ./spans of "kalfa": { "spans": "./spans" }: it exports `layer`, a Layer that gives a tracer.
+export const layer = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) => new Tracer.NativeSpan(options) }));
+```
+
+- `kalfa` reads every manifest first, so it knows the store before anything runs. It loads the entry, builds the Layer,
+  and runs the whole command under the tracer it gives: `cli.run` and every step inside it. The Layer's closing step
+  runs once the run has ended, before `kalfa` answers. A run stopped with Ctrl-C answers at once, before the closing step
+  has finished, so the spans that step had not yet sent are dropped.
+- `kalfa` takes the tracer from the Layer and nothing else. A `Console` or a `Path` the Layer also gives never reaches a
+  subcommand: a store is a place for spans only.
+- A package may have both `kalfa.cli` and `kalfa.spans`. More than one package with `kalfa.spans` stops the start, naming each,
+  and so does a store entry whose `exports` give the path no `"default"` condition.
+- A store that is broken changes neither what the run prints nor its exit code. One that does not load (its module
+  throws, it has no `layer` of its own, or its `layer` is not a Layer) prints one line, `kalfa: warning: <message>`, ending in a short fixed reason such as
+  `(its module threw)`, and its spans are dropped. One whose Layer fails to build or to close is dropped without a word, since the store is the
+  only place to say so.
+- `kalfa` does not time the closing step. A store that sends spans to a place that may be out of reach bounds its own
+  wait, as Effect's OTLP tracer does with its `shutdownTimeout` option. Ctrl-C stops a run that waits on a
+  closing step, without waiting for it.
+
 ## One file
 
 Yes for the program, no for the install. One bundled `bin.ts` runs by itself: built with `bundle: true` and Effect
