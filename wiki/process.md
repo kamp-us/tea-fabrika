@@ -10,3 +10,4 @@
 - 2026-11-28: Schedules set by the cloud lead: hourly lane check, daily wiki lint. Retro on 1 in 5 PRs, first those with 3 or more review rounds; each lesson becomes a skill or lint change, not a note.
 - 2026-11-28: The chief-of-staff skill names `to-spec` and `implement-spec`; neither exists under `.claude/skills/` on this date. Big work uses the lead skill's pipeline meanwhile.
 - 2026-11-28: Supersedes the 8-subagent cap above. The owner raised the lane cap to 12. Reason given: in the cloud each lane is its own container, so the laptop limit that set 8 does not apply.
+- 2026-11-28: The owner allowed 13 lanes, as long as work keeps moving. After the tooling that unblocks landing (2413 landing from the cloud, 2415 guard check in Actions, the ticket check in the cloud), kalfa lanes come first. Retro per `.claude/skills/retro/SKILL.md` when a lane ends badly or after 3 or more review rounds.
