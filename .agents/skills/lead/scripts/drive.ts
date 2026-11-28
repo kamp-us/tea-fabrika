@@ -30,8 +30,8 @@
 //                      phase's time goes on the step's entry in state/<quest>.json as `phases`
 //   starting   Act     box.sh new, at the quest's head
 //   drafting   Sub     one turn of the agent in the box (`runTurn`), waited on; its typed answer
-//   reading    Gather  collect the tree, then the commits, the commits check's held
-//                      rules, exam paths, leaks and the report
+//   reading    Gather  collect the tree, then the commits, exam
+//                      paths, leaks and the report
 //   (update)   Check   pure: what the step answered and what the reads found make one outcome
 //                      (a manifest the lockfile must follow, changed with the lockfile left alone,
 //                      is an ask: a box has no network, so the lead refreshes it outside)
@@ -73,8 +73,7 @@
 // stuck:no_answer, and so is a review's done without a merge-ready first line, or with a
 // `changes: <n>` line, n above 0. A build's done with no commit needs a `laws: green <paths>` line,
 // and a tests step's needs plant records in its typed answer and no changed file; else it is
-// stuck:no_commit. When the commits check holds a step, the reason names each rule and commit, five
-// at most. A refused push or draft is stuck:push_failed. A mutation brief with no `RELATED=` line
+// stuck:no_commit. A refused push or draft is stuck:push_failed. A mutation brief with no `RELATED=` line
 // is a usage error, and a container run that is stuck gives a reason that starts `mutbox:`. A kept
 // box ends the reason with `(box kept: ...)`, saying what is left in it.
 // A review that leaves a changed file or moves the head is stuck:review_committed, and a plan that
@@ -356,8 +355,8 @@ const Ask = Schema.Struct({
   plan: Schema.String,
   branch: Schema.String,
   base: Schema.String,
-  /** Where the quest left main. The commits check reads the whole quest from here, so the earlier
-   * steps' links are in its chain and the newest of each is not stale. */
+  /** Where the quest left main. A step reads the whole quest from here, so the earlier
+   * steps' commits are in its range. */
   root: Schema.String,
   box: Schema.String,
   run: Schema.String,

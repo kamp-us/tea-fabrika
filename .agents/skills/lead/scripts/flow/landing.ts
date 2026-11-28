@@ -88,10 +88,11 @@ export const passOrStuck = (command: string, ran: Ran): Outcome.Outcome =>
     ? Outcome.done(`${command} passed`)
     : Outcome.stuck(`${command} exited ${ran.code}: ${tail(ran.output)}`);
 
-/** stepcommit.sh: 0 is a commit made and pushed; any other exit is stuck. */
+/** stepcommit.sh: 5 is a ticket the lead must pick again (an open PR holds it, or PRs cannot be read). */
 export const commitOutcome = (ran: Ran): Outcome.Outcome =>
   Match.value(ran.code).pipe(
     Match.when(0, () => Outcome.done(`committed: ${tail(ran.output, 1)}`)),
+    Match.when(5, () => Outcome.ask(`stepcommit.sh refused the lead ticket: ${tail(ran.output)}`)),
     Match.orElse(() => Outcome.stuck(`stepcommit.sh exited ${ran.code}: ${tail(ran.output)}`)),
   );
 

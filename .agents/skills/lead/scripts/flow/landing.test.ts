@@ -49,7 +49,7 @@ describe("what the landing scripts' exit codes mean", () => {
     expect(passOrStuck("pnpm lint", r(0))._tag).toBe("done");
     expect(passOrStuck("pnpm lint", r(1))._tag).toBe("stuck");
     expect(commitOutcome(r(0))._tag).toBe("done");
-    expect(commitOutcome(r(5))._tag).toBe("stuck");
+    expect(commitOutcome(r(5))._tag).toBe("ask");
     expect(commitOutcome(r(4))._tag).toBe("stuck");
     expect(leakOutcome(r(0))._tag).toBe("done");
     expect(leakOutcome(r(1))._tag).toBe("ask");
