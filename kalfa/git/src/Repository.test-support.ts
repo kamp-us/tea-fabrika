@@ -29,6 +29,7 @@ export const settings = (
     readonly diff?: number;
     readonly blob?: number;
     readonly time?: string;
+    readonly remote?: string;
     readonly kill?: string;
   } = {},
   committer: Committer = COMMITTER,
@@ -42,6 +43,8 @@ export const settings = (
       diff: 10_000_000,
       blob: 10_000_000,
       time: "10 seconds",
+      // Not `time`'s number, so a fetch law that moves the clock by the wrong limit fails loudly and never passes by luck.
+      remote: "10 minutes",
       kill: "5 seconds",
       ...limits,
     },

@@ -312,7 +312,7 @@ it.prop(
 
 const decoded = Schema.decodeUnknownResult(Settings.Settings);
 
-const KEYS = ["commits", "refs", "bytes", "files", "diff", "blob", "time", "kill"] as const;
+const KEYS = ["commits", "refs", "bytes", "files", "diff", "blob", "time", "remote", "kill"] as const;
 
 const NOT_A_TIME = [
   ["zero seconds", "0 seconds"],
@@ -331,7 +331,9 @@ const NOT_A_TIME = [
 // so `"Infinity"` is accepted; give `diff` a default; accept `files: 0` (a `files` that is any whole number); leave `files`
 // out of the limits. Ticket 1935: give `blob` a default; accept `blob: 0`; leave `blob` out of the limits. Ticket 2011: give `kill`
 // a default (`Schema.withDecodingDefaultKey`), so a missing `kill` decodes; declare `kill` as plain `Schema.String`, so `"ten"`
-// decodes; leave `kill` out of the limits, so the drawn `kill` is not kept.
+// decodes; leave `kill` out of the limits, so the drawn `kill` is not kept. Ticket 2375: give `remote` a default
+// (`Schema.withDecodingDefaultKey`), so a missing `remote` decodes; declare `remote` as plain `Schema.String`, so `"ten"`
+// decodes; leave `remote` out of the limits, so the drawn `remote` is not kept.
 it.prop(
   "G5 settings: Settings accepts every positive count and duration text, refuses the rest, and has no default",
   { limits: limitsArb },
@@ -344,6 +346,7 @@ it.prop(
       diff: limits.diff,
       blob: limits.blob,
       time: limits.time,
+      remote: limits.remote,
       kill: limits.kill,
     };
 
@@ -352,6 +355,7 @@ it.prop(
 
     if (Result.isSuccess(accepted)) {
       expect(accepted.success.limits.kill, "the kill wait is kept as given").toBe(limits.kill);
+      expect(accepted.success.limits.remote, "the remote limit is kept as given").toBe(limits.remote);
     }
 
     for (const key of KEYS) {
@@ -360,7 +364,7 @@ it.prop(
         true,
       );
 
-      if (key !== "time" && key !== "kill") {
+      if (key !== "time" && key !== "remote" && key !== "kill") {
         for (const bad of [0, -limits.commits, limits.commits + 0.5]) {
           expect(
             Result.isFailure(decoded({ limits: { ...good, [key]: bad }, committer: COMMITTER })),
@@ -370,7 +374,7 @@ it.prop(
       }
     }
 
-    for (const key of ["time", "kill"] as const) {
+    for (const key of ["time", "remote", "kill"] as const) {
       for (const [label, bad] of NOT_A_TIME) {
         expect(
           Result.isFailure(decoded({ limits: { ...good, [key]: bad }, committer: COMMITTER })),
