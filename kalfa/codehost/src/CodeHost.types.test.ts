@@ -20,7 +20,7 @@ interface Parts {
   readonly either: Read.Read<Option.Option<ChangeRequest.ChangeRequest> | ReadonlyArray<ChangeRequest.ChangeRequest>>;
 }
 
-// T1. A read typed as the union of both answers gives the union, and `get<X | Y>` widens a read by a type argument. Plant: make the private member of `Read` public, so the made objects compile; type `get` as `(read: Read<unknown>) => Effect<unknown, ReadError>`, so the
+// T1. A read typed as the union of both answers gives the union, and `get<X | Y>` widens a read by a type argument. Plant: make the private member of `Read` public, so the made objects compile; make its constructor public, so `new Read<string>(...)` compiles; type `get` as `(read: Read<unknown>) => Effect<unknown, ReadError>`, so the
 // answer lines fail; make `filter` optional, so the line with no filter compiles.
 const readTypes = ({ id, repository, filter, host, either }: Parts) => {
   expectTypeOf(host.get(Read.Read.changeRequest(id))).toEqualTypeOf<
@@ -72,6 +72,8 @@ const readTypes = ({ id, repository, filter, host, either }: Parts) => {
     host.get(forged),
     // @ts-expect-error the same with the string marker key a read once held: no object can match a read by its keys
     host.get(forgedWithMarker),
+    // @ts-expect-error the constructor is private: a caller cannot make a read of a made-up answer type with `new`
+    new Read.Read<string>("changeRequest", {}, () => Effect.succeed("made up")),
     // @ts-expect-error a one read takes a change request id, not a repository path
     Read.Read.changeRequest(repository),
     // @ts-expect-error a list read takes a repository path, not a change request id
