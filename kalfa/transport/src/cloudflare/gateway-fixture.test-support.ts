@@ -149,6 +149,31 @@ export const fixtureGateway = (
           saveBig: ({ size }) => kept({ text: "x".repeat(size), n: 0, big: 0n, items: [] }),
           saveFunction: ({ secret }) => kept(withFunction(secret)),
           saveTagged: ({ tag }) => kept({ text: "t", n: 0, big: 0n, items: [], tag }),
+          saveLargest: () =>
+            Effect.gen(function* () {
+              // A search by halves for the largest text the attachment takes now, in one call so the frame count does not move under it.
+              let low = 0;
+              let high = 20_000;
+
+              while (low < high) {
+                const middle = Math.ceil((low + high) / 2);
+
+                const fits = yield* connection.save({ text: "x".repeat(middle), n: 0, big: 0n, items: [] }).pipe(
+                  Effect.as(true),
+                  Effect.orElseSucceed(() => false),
+                );
+
+                if (fits) {
+                  low = middle;
+                } else {
+                  high = middle - 1;
+                }
+              }
+
+              yield* Effect.orDie(connection.save({ text: "x".repeat(low), n: 0, big: 0n, items: [] }));
+
+              return { largest: low };
+            }),
           hold: () => Effect.as(latch.await, { held: true }),
           holdClose: () => Effect.as(latch.await, { held: true }),
           release: () => Effect.as(latch.open, { released: true }),
@@ -199,6 +224,7 @@ export const fixtureGateway = (
               saveBig: () => Effect.void,
               saveFunction: () => Effect.void,
               saveTagged: () => Effect.void,
+              saveLargest: () => Effect.void,
               hold: () => Effect.void,
               release: () => Effect.void,
               say: () => Effect.void,

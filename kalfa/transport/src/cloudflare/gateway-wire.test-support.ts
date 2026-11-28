@@ -22,7 +22,7 @@ export const NoteJson = Schema.toCodecJson(Note);
 /**
  * What a client tells the fixture, as the text of a frame. Text that is no command is any other frame: the fixture reports it and says nothing
  * more. `save` keeps a note; `saveBig` keeps a note of text of `size` characters; `saveFunction` keeps a note whose `wild` is a function that
- * returns `secret`; `saveTagged` keeps a note with the tag given, which the schema refuses unless it is `ok`; `hold` waits until a `release` of another connection; `holdClose` waits the same way and then closes with no arguments; `close` closes with the code and reason given, and sends once more
+ * returns `secret`; `saveLargest` keeps the largest note the attachment takes at the frame count it has now (a search by halves in one call), and says its size; `saveTagged` keeps a note with the tag given, which the schema refuses unless it is `ok`; `hold` waits until a `release` of another connection; `holdClose` waits the same way and then closes with no arguments; `close` closes with the code and reason given, and sends once more
  * after it; `closeTwice` closes with `code`, then with 1000; `closeThenFail` and `closeThenDie` close with `code` and then end the handler with an error and a defect that hold `secret`; `fail` and `die` end the handler with an error and a defect that hold `secret`; `say` sends `text` back.
  */
 export const Command = Schema.TaggedUnion({
@@ -30,6 +30,7 @@ export const Command = Schema.TaggedUnion({
   saveBig: { size: Schema.Int },
   saveFunction: { secret: Schema.String },
   saveTagged: { tag: Schema.String },
+  saveLargest: {},
   hold: {},
   holdClose: {},
   release: {},
