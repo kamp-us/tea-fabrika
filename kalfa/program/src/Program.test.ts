@@ -29,6 +29,8 @@ import {
   recording,
   SEED,
   stepsProgram,
+  twinnings,
+  twinSteps,
   usedAlone,
   word,
   writingOutputs,
@@ -79,34 +81,49 @@ it.effect.prop(
 );
 
 // R2. Plant: catch a step's defect and go on to the next message, and (f) is red; save the value unencoded when encoding fails, and (i) is red; delete
-// the per-process name check, and (m) is red.
+// the per-process name check, and (m) is red; give the outputs a name check of their own, and (m) is red where a step or the outputs touch the second
+// declaration after the other one; return the step's thrown defect as another one, or drop it, and a step that throws before its Effect is red.
 it.effect.prop(
-  "R2 property: defects end the process: a step that dies ends the stream with that same defect, a write its schema cannot encode ends it as a defect, a second declaration of a used name dies at its first touch, and none of that step's writes is shown or saved",
-  { draw: draws },
-  ({ draw }) =>
+  "R2 property: defects end the process: a step that dies or throws before it gives its Effect ends the stream with that same defect, a write its schema cannot encode ends it as a defect, a second declaration of a used name dies at its first touch whoever touched the first one, and none of that step's writes is shown or saved",
+  { draw: draws, twin: twinnings },
+  ({ draw, twin }) =>
     Effect.gen(function* () {
       const prefix = beforeEnd(draw);
       const ends = endings(draw);
 
       const runs = [
-        ["a step that dies", endingWith(draw, ends.die, "die", prefix.length)],
-        ["a write its schema cannot encode", endingWith(draw, ends.unencodable, "ok", prefix.length)],
-        ["a second declaration of a used name", endingWith(draw, ends.clash, "ok", prefix.length)],
-        ...ends.clashes.map(
-          ({ label, ops }) =>
-            [`a second declaration of a used name, a ${label}`, endingWith(draw, ops, "ok", prefix.length)] as const,
-        ),
+        { label: "a step that dies", messages: endingWith(draw, ends.die, "die", prefix.length), make: generator },
+        {
+          label: "a write its schema cannot encode",
+          messages: endingWith(draw, ends.unencodable, "ok", prefix.length),
+          make: generator,
+        },
+        ...(
+          [
+            ["generator", generator],
+            ["Effect", effectful],
+          ] as const
+        ).map(([form, make]) => ({
+          label: `a step in the ${form} form that throws before it gives its Effect`,
+          messages: endingWith(draw, ends.die, "throw", prefix.length),
+          make,
+        })),
       ] as const;
 
-      for (const [label, last] of runs) {
-        const messages = [...prefix, ...last];
-        const seen = yield* execute(generator, messages);
+      for (const { label, messages, make } of runs) {
+        const all = [...prefix, ...messages];
+        const seen = yield* execute(make, all);
 
-        agree(seen, expected("steps", messages), label);
+        agree(seen, expected("steps", all), label);
         expect(seen.outputs.length, `${label}: the steps before it are shown, and it and the one after are not`).toBe(
           prefix.length,
         );
       }
+
+      const clashing = twinSteps(twin);
+      const met = yield* execute(generator, clashing);
+
+      agree(met, expected("steps", clashing), `a second declaration of a used name, first touched by ${twin.first}`);
     }),
   check(100),
 );
@@ -259,25 +276,26 @@ it.effect.prop(
 );
 
 // R11. Plant: delete the check that outputs cannot write (the write's `writable` check), and the stream ends well; open the outputs' buffer for writing,
-// and the same.
+// and the same; make `update` keep its write without going through the buffer's `write`, and the update draws end well.
 it.effect.prop(
-  "R11 property: outputs that write, past the types, end the stream as a defect naming the program and the state, and show nothing",
+  "R11 property: outputs that write, by a set or an update, past the types, end the stream as a defect naming the program and the state, and show nothing",
   {
     name: word,
     target: Arbitrary.schema(Schema.Literals(["plain", "text", "whole"])),
+    kind: Arbitrary.schema(Schema.Literals(["set", "update"])),
     value: Arbitrary.schema(Schema.Int),
   },
-  ({ name, target, value }) =>
+  ({ name, target, kind, value }) =>
     Effect.gen(function* () {
       const message = Go.make({ id: 0, ops: [], ending: "ok" });
 
       const exit = yield* Stream.make(message).pipe(
-        writingOutputs(name, target, value),
+        writingOutputs(name, target, kind, value),
         Stream.runCollect,
         Effect.exit,
       );
 
-      expect(defectMessage(exit), "the defect names the program and the state").toBe(
+      expect(defectMessage(exit), `a ${kind}: the defect names the program and the state`).toBe(
         `program ${name}: outputs cannot write ${target}`,
       );
     }).pipe(Effect.provide(Journal.layerMemory)),

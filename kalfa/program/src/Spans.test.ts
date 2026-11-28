@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Predicate } from "effect";
 import {
   draws,
+  effectProgram,
   endings,
   endingWith,
   execute,
@@ -20,9 +21,9 @@ const count = (messages: ReadonlyArray<Go>, kind: "read" | "set" | "update") =>
   messages.reduce((count, message) => count + message.ops.filter((op) => op.kind === kind).length, 0);
 
 // S1. Plant: name the step span `step`, and the step lines are red; put the written value in an attribute, and the no-value line is red; start the run
-// span after the boot, and the parent line is red.
+// span after the boot, and the parent line is red; call the step's body outside its span, and a step that throws before it gives its Effect has no span.
 it.effect.prop(
-  "S1 property: one run span per process, one step span per message with the run span as its parent, one outputs span per step that ended well, and one read, set or update span per state call, each in the span it ran in, naming the program and the state and holding no value and no message",
+  "S1 property: one run span per process, one step span per message, one that throws before it gives its Effect included, with the run span as its parent, one outputs span per step that ended well, and one read, set or update span per state call, each in the span it ran in, naming the program and the state and holding no value and no message",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -103,6 +104,25 @@ it.effect.prop(
           `${span.name}: no value and no message in an attribute`,
         ).toBe(true);
       }
+
+      // A step of the Effect form that throws before it gives its Effect has begun too, so it has its span, in the run span.
+      const thrown = [...ok, ...endingWith(draw, endings(draw).die, "throw", ok.length)];
+      const kept = tracing();
+
+      yield* execute((reads) => effectProgram(reads)(), thrown).pipe(Effect.withTracer(kept.tracer));
+
+      const keptSpans = kept.spans().filter((span) => span.name.startsWith("program."));
+      const keptRun = keptSpans.find((span) => span.name === "program.run");
+      const keptSteps = keptSpans.filter((span) => span.name === "program.step");
+
+      expect(
+        keptSteps.length,
+        "one step span for each message that began, the one that threw before its Effect included",
+      ).toBe(ok.length + 1);
+      expect(
+        keptSteps.every((span) => span.parent === keptRun?.spanId),
+        "each one's parent is the run span",
+      ).toBe(true);
     }),
   check(100),
 );

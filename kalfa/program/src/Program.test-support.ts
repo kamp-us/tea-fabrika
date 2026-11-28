@@ -73,7 +73,7 @@ type Operation = typeof Operation.Type;
 export const Go = Schema.TaggedStruct("go", {
   id: Schema.Int,
   ops: Schema.Array(Operation),
-  ending: Schema.Literals(["ok", "fail", "die"]),
+  ending: Schema.Literals(["ok", "fail", "die", "throw"]),
 });
 
 export type Go = typeof Go.Type;
@@ -90,6 +90,13 @@ class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbo
 
 /** The defect a step dies with, as text, so a law compares it by value. */
 const defectFor = (id: number): string => `defect ${id}`;
+
+/** What a step does first when its message ends with `throw`: it throws, before it gives any Effect, so nothing of the step has run. */
+const throwBefore = (message: Go): void => {
+  if (message.ending === "throw") {
+    throw new Error(defectFor(message.id));
+  }
+};
 
 // ---- the programs
 
@@ -136,6 +143,8 @@ const totals = function* () {
 export const stepsProgram = (reads: Array<Array<number>>, name = "steps") =>
   Program.make(name).pipe(
     Program.inputs(Go, function* (message) {
+      throwBefore(message);
+
       yield* operate(message, reads);
     }),
     Program.outputs(Totals, totals),
@@ -144,7 +153,11 @@ export const stepsProgram = (reads: Array<Array<number>>, name = "steps") =>
 /** The same program with a step that is a function giving an Effect, as the ruling's second form. */
 export const effectProgram = (reads: Array<Array<number>>, name = "steps") =>
   Program.make(name).pipe(
-    Program.inputs(Go, (message) => operate(message, reads)),
+    Program.inputs(Go, (message) => {
+      throwBefore(message);
+
+      return operate(message, reads);
+    }),
     Program.outputs(Totals, totals),
   );
 
@@ -157,12 +170,21 @@ export const quietProgram = (reads: Array<Array<number>>) =>
   );
 
 /**
- * A program whose outputs write a state, which the types refuse. The declaration is made through `Reflect.apply`, which takes any function
- * and any arguments, so the value reaches the run-time check with no cast.
+ * A program whose outputs write a state with `kind`, which the types refuse. The declaration is made through `Reflect.apply`, which takes any
+ * function and any arguments, so the value reaches the run-time check with no cast.
  */
-export const writingOutputs = (name: string, target: Target, value: number): Run => {
+export const writingOutputs = (
+  name: string,
+  target: Target,
+  kind: Exclude<Operation["kind"], "read">,
+  value: number,
+): Run => {
   const writes = function* () {
-    yield* states[target].set(value);
+    if (kind === "set") {
+      yield* states[target].set(value);
+    } else {
+      yield* states[target].update(() => value);
+    }
 
     return { plain: 0, text: 0, whole: 0 };
   };
@@ -244,7 +266,8 @@ type End =
   | { readonly kind: "fail"; readonly id: number }
   | { readonly kind: "die"; readonly defect: string }
   | { readonly kind: "unencodable" }
-  | { readonly kind: "clash"; readonly message: string };
+  | { readonly kind: "clash"; readonly message: string }
+  | { readonly kind: "thrown"; readonly message: string };
 
 interface Expected {
   /** What the outputs showed, one per step that ended well. */
@@ -275,7 +298,27 @@ export const expected = (program: string, messages: ReadonlyArray<Go>): Expected
 
   const finish = (end: End): Expected => ({ outputs, reads, models, end });
 
+  /** Whoever touches a declaration first, a step or the outputs, owns its name; a different declaration of that name is a clash at its first touch. */
+  const claim = (target: Target): End | undefined => {
+    const name = NAMES[target];
+    const owner = claimed.get(name);
+
+    if (owner === undefined) {
+      claimed.set(name, target);
+
+      return undefined;
+    }
+
+    return owner === target
+      ? undefined
+      : { kind: "clash", message: `program ${program}: two states are named ${name}` };
+  };
+
   for (const message of messages) {
+    if (message.ending === "throw") {
+      return finish({ kind: "thrown", message: defectFor(message.id) });
+    }
+
     const buffer: Written = {};
     const mine: Array<number> = [];
 
@@ -285,12 +328,10 @@ export const expected = (program: string, messages: ReadonlyArray<Go>): Expected
 
     for (const op of message.ops) {
       const name = NAMES[op.target];
-      const owner = claimed.get(name);
+      const clash = claim(op.target);
 
-      if (owner === undefined) {
-        claimed.set(name, op.target);
-      } else if (owner !== op.target) {
-        return finish({ kind: "clash", message: `program ${program}: two states are named ${name}` });
+      if (clash !== undefined) {
+        return finish(clash);
       }
 
       if (op.kind === "read") {
@@ -314,6 +355,16 @@ export const expected = (program: string, messages: ReadonlyArray<Go>): Expected
 
     Object.assign(held, buffer);
     models.push(encode(held));
+
+    // The outputs run on the saved Model and read the three states in turn, so they touch each declaration too.
+    for (const target of ["plain", "text", "whole"] as const) {
+      const clash = claim(target);
+
+      if (clash !== undefined) {
+        return finish(clash);
+      }
+    }
+
     outputs.push({ plain: held.plain ?? 0, text: held.text ?? 0, whole: held.whole ?? 0 });
   }
 
@@ -467,6 +518,7 @@ export const endedAs = (exit: Exit.Exit<unknown, unknown>, end: End): boolean =>
     case "unencodable":
       return !found.fails && found.dies;
     case "clash":
+    case "thrown":
       return (
         !found.fails &&
         Option.exists(
@@ -557,18 +609,56 @@ export const endingWith = (
 export const beforeEnd = (draw: Draw): ReadonlyArray<Go> =>
   messagesFrom([...draw.early, [op("plain", "set", number(draw, 5)), op("text", "set", number(draw, 6))]]);
 
-/** The writes of a step that fails typed, dies, cannot be encoded, or touches a second declaration of a used name. */
+/** The writes of a step that fails typed, dies, throws before its Effect, or cannot be encoded. */
 export const endings = (draw: Draw) => ({
   fail: [op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))],
   die: [op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))],
   unencodable: [op("text", "set", number(draw, 8)), op("whole", "set", number(draw, 9) + 0.5)],
-  clash: [op("plain", "read"), op("twin", "read")],
-  // A second declaration of a used name, touched three ways, in the step that used the first and in a later step.
-  clashes: (["read", "set", "update"] as const).flatMap((kind) => [
-    { label: `${kind} in the step that used the first`, ops: [op("plain", "read"), op("twin", kind, 1)] },
-    { label: `${kind} in a later step`, ops: [op("twin", kind, 1)] },
-  ]),
 });
+
+/**
+ * How a run meets two declarations of one name. Who touches the first of them is drawn: a step through `Plain`, a step through `Twin` (so the
+ * outputs meet the clash on `Plain` after it), or the outputs, which read `Plain` after the first step that ended well. Then a second touch of
+ * the other declaration comes in the same step as the first or in a later one, each touch a read, a set or an update.
+ */
+interface Twinning {
+  readonly first: "plain" | "twin" | "outputs";
+  readonly together: boolean;
+  readonly early: Operation["kind"];
+  readonly late: Operation["kind"];
+  readonly gap: ReadonlyArray<ReadonlyArray<Operation>>;
+  readonly value: number;
+}
+
+export const twinnings: Arbitrary.Arbitrary<Twinning> = Arbitrary.all({
+  first: pick(["plain", "twin", "outputs"] as const),
+  together: pick([true, false]),
+  early: pick(["read", "set", "update"] as const),
+  late: pick(["read", "set", "update"] as const),
+  gap: noise(["text", "whole"]),
+  value: between(1, 99),
+});
+
+/** The operations of the steps before the one that must never run: nothing before the first touch of either declaration touches one. */
+const twinLists = (draw: Twinning): ReadonlyArray<ReadonlyArray<Operation>> => {
+  const plain = (kind: Operation["kind"]) => op("plain", kind, draw.value);
+  const twin = (kind: Operation["kind"]) => op("twin", kind, draw.value);
+
+  switch (draw.first) {
+    case "outputs":
+      return [[op("whole", "read")], ...draw.gap, [twin(draw.late)]];
+    case "plain":
+      return draw.together
+        ? [[plain(draw.early), twin(draw.late)]]
+        : [[plain(draw.early)], ...draw.gap, [twin(draw.late)]];
+    case "twin":
+      return draw.together ? [[twin(draw.early), plain(draw.late)]] : [[twin(draw.early)]];
+  }
+};
+
+/** The steps of a run that meets a clash, then one more step that must never run. */
+export const twinSteps = (draw: Twinning): ReadonlyArray<Go> =>
+  messagesFrom([...twinLists(draw), [op("plain", "set", draw.value + 1000)]]);
 
 // ---- an in-memory tracer
 
