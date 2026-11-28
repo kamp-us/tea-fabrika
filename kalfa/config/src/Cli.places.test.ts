@@ -318,41 +318,54 @@ it.effect.prop(
 // by dotted keys (`a.b.k = 1` holds `a`, `a.b` and `a.b.k` but is read as the value of `a.b`) or an array of tables. A place holds a line
 // of 1 or more, so a place built from that origin with `line` as it stands refuses to be made.
 // Plants: build the file place with the origin's line as it stands (no `line > 0` check): each of the three starts ends in a defect, red.
-const SPANLESS = [
-  ["a table written by dotted keys", Schema.Struct({ k: Schema.Number }), "a.b.k = 1", { k: 1 }],
-  [
-    "a record written by dotted keys",
-    Schema.Record(Schema.String, Schema.Number),
-    "a.b.x = 1\na.b.y = 2.5",
-    { x: 1, y: 2.5 },
-  ],
-  ["an array of tables", Schema.Array(Schema.Struct({ k: Schema.String })), "[[a.b]]\nk = 'x'", [{ k: "x" }]],
-] as const;
+const SPANLESS_IDS = ["table", "record", "array"] as const;
 
-for (const [name, schema, text, value] of SPANLESS) {
-  it.effect(
-    `P12 a value with no key of its own in its file starts the program: ${name} is read, and its origin is its file`,
-    () =>
-      Effect.gen(function* () {
-        const setting = Setting.make("a.b", schema).pipe(Setting.withDescription("A setting."));
-        const group = SettingGroup.make("aa", setting);
+/** One start on a file that holds a value of the setting `a.b` with no key of its own, and what it read. */
+const spanless = (id: (typeof SPANLESS_IDS)[number], seed: number) => {
+  const half = seed + 0.5;
+  const word = `w${seed}`;
 
-        const read = yield* Effect.gen(function* () {
-          const values = yield* group;
-          const origins = yield* SettingGroup.origins(group);
+  const [schema, text, value] = {
+    table: [Schema.Struct({ k: Schema.Number }), `a.b.k = ${seed}`, { k: seed }],
+    record: [Schema.Record(Schema.String, Schema.Number), `a.b.x = ${seed}\na.b.y = ${half}`, { x: seed, y: half }],
+    array: [Schema.Array(Schema.Struct({ k: Schema.String })), `[[a.b]]\nk = '${word}'`, [{ k: word }]],
+  }[id];
 
-          return { values, origins };
-        }).pipe(
-          Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: "/work" })),
-          Effect.provide(MemoryFiles.layer({ files: { "/work/.aa/aa.toml": `${text}\n` } })),
-          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))),
-        );
+  const setting = Setting.make("a.b", schema).pipe(Setting.withDescription("A setting."));
+  const group = SettingGroup.make("aa", setting);
 
-        expect(Object.values(read.values), "the value the file holds").toStrictEqual([value]);
+  return Effect.gen(function* () {
+    const values = yield* group;
+    const origins = yield* SettingGroup.origins(group);
+
+    return { value, values, origins };
+  }).pipe(
+    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: "/work" })),
+    Effect.provide(MemoryFiles.layer({ files: { "/work/.aa/aa.toml": `${text}\n` } })),
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one" } }))),
+  );
+};
+
+it.effect.prop(
+  "P12 a value with no key of its own in its file starts the program: each run reads a table written by dotted keys, a record written by dotted keys and an array of tables, each from the repo file, and each is read as the file holds it with its origin a file's",
+  { seed: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9 })) },
+  ({ seed }) =>
+    Effect.gen(function* () {
+      const reach = new Reach<(typeof SPANLESS_IDS)[number]>(SPANLESS_IDS);
+
+      for (const id of SPANLESS_IDS) {
+        reach.mark(id);
+
+        const read = yield* spanless(id, seed);
+
+        expect(Object.values(read.values), `(${id}) the value the file holds`).toStrictEqual([read.value]);
         expect(
           Object.values(read.origins).map((origin) => origin._tag),
-          "it came from the file",
+          `(${id}) it came from the file`,
         ).toStrictEqual(["file"]);
-      }),
-  );
-}
+      }
+
+      reach.done();
+    }),
+  check,
+);
