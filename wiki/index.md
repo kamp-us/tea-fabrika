@@ -17,5 +17,8 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 ## Frictions
 - [frictions.md](frictions.md): what slows cloud agents, its cause and its fix.
 
+## Research
+- [research-pocock-pstack.md](research-pocock-pstack.md): what Pocock's skills and pstack do to stay fast.
+
 ## Lessons
 - [lessons.md](lessons.md): send-backs and failures worth putting in every brief.
