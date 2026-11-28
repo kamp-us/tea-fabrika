@@ -83,6 +83,13 @@ const written = (
   return Result.isSuccess(text) && Predicate.isString(text.success) ? Option.some(text.success) : Option.none();
 };
 
+/**
+ * Whether the text kept for the metadata reads back as metadata. The checks read the caller's value more than once and `JSON.stringify` reads it again, so a
+ * getter or a `toJSON` that answers another value each time can pass the checks and still be written as text that is no record. Such text would kill every
+ * later read of its stream, so it is refused here.
+ */
+const readsBack = (text: string): boolean => Result.isSuccess(Result.try(() => parsedMetadata(text)));
+
 /** What `expectedRevision` is: left out, a revision, or a part that is wrong. */
 const readExpected = (given: Revision | undefined): Result.Result<Option.Option<Revision>, BadEntry> =>
   Option.match(Option.fromUndefinedOr(given), {
@@ -115,8 +122,9 @@ export const seenIn = (checked: Checked): Seen => ({
 });
 
 /**
- * Steps 1 to 8 of an append: the first wrong part refuses as `BadEntry` naming it, and an entry over the limit as `TooBig`. Nothing is read twice, and no
- * input makes it throw.
+ * Steps 1 to 8 of an append: the first wrong part refuses as `BadEntry` naming it, and an entry over the limit as `TooBig`. Each part of the caller's entry and
+ * options is read once. The JSON checks and the write read a body or a metadata value again, so the metadata text that is kept is read back: a value that
+ * changes as it is read is refused, or kept as text that reads back. No input makes it throw.
  */
 export const check = (
   stream: string,
@@ -159,7 +167,7 @@ export const check = (
   }
 
   // No plain-object check here: `isJson` in `written` refuses a Date, a Map and a class instance, so it does that work.
-  const metadata = written(slots, isMetadata);
+  const metadata = Option.filter(written(slots, isMetadata), readsBack);
 
   if (Option.isNone(metadata)) {
     return turned(new BadEntry({ part: "metadata" }), seen);

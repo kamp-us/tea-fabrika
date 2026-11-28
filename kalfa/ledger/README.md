@@ -82,7 +82,7 @@ it read changes nothing kept. Its whole state is one value, changed by one `Ref.
 nothing and raises no `Failure`: nothing in memory can fail to answer.
 
 `read` takes its entries when it runs, so an append made while a caller consumes the stream is not in it. A stream name that no append would take reads
-nothing. A bad `after` sent past the types dies with a defect naming `after`.
+nothing. A bad `after` or a bad `types` sent past the types dies with a defect naming `after` or `types`.
 
 ## One append, step by step
 
@@ -94,7 +94,7 @@ refusal wins, and a refused append keeps nothing.
 3. The entry is a plain object whose own keys are `type`, `body` and maybe `metadata`, else `BadEntry` for the `entry`.
 4. The type is non-empty text with no lone surrogate, else `BadEntry` for the `type`.
 5. The body is JSON, else `BadEntry` for the `body`.
-6. The metadata is a record of JSON, else `BadEntry` for the `metadata`.
+6. The metadata is a record of JSON, and the text kept for it reads back as a record (a value that changes as it is read is refused here, never kept as text that kills a later read), else `BadEntry` for the `metadata`.
 7. `expectedRevision`, when given, is a `Revision`, else `BadEntry` for the `expectedRevision`.
 8. The entry counts the stream, id, type, body and metadata as UTF-8 text, and the count is at most `limits.bytes`, else `TooBig` with the count and the limit.
 9. The stream holds this id: with the same type and an equal body (as parsed JSON, so key order and `-0` do not matter) the answer is the first `Placed` and
