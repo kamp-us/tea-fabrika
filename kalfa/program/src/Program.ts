@@ -10,8 +10,7 @@
  * A program lists no states, so two declarations of one name are found when their types differ (the run call does not compile) and
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
  */
-import type { Pipeable } from "effect";
-import { Effect, type Schema, type Stream, type Types } from "effect";
+import { Effect, Pipeable, type Schema, type Stream, type Types } from "effect";
 import { type Args, type Parts, runProcess } from "./internal/process.ts";
 import type { Message } from "./internal/step.ts";
 import type { Journal } from "./Journal.ts";
@@ -56,19 +55,11 @@ export interface StateClash<Name extends string> {
   readonly clash: `two states are named ${Name}`;
 }
 
-type IsUnion<U, Each = U> = [U] extends [never]
-  ? false
-  : U extends unknown
-    ? [Each] extends [U]
-      ? false
-      : true
-    : never;
-
 type StateNames<R> = R extends State.State<infer N, any> ? N : never;
 
 /** The names that two different state types in `R` share. */
 type Clashes<R> = {
-  [N in StateNames<R>]: IsUnion<Extract<R, State.State<N, any>>> extends true ? N : never;
+  [N in StateNames<R>]: Types.IsUnion<Extract<R, State.State<N, any>>> extends true ? N : never;
 }[StateNames<R>];
 
 /** The program, or a `StateClash` when two of its states share a name and differ in type. */
@@ -83,17 +74,12 @@ type ErrorsIn<Eff> = Eff extends Effect.Effect<any, infer E, any> ? E : never;
 
 const parts = new WeakMap<object, Parts>();
 
-/** What `.pipe` does on a program: each function takes the result of the one before. */
-const pipe = function (this: object, ...steps: ReadonlyArray<(value: any) => any>) {
-  return steps.reduce((value, step) => step(value), this);
-};
-
 const build = (made: Parts): any => {
   const program = Object.assign(
     (...args: ReadonlyArray<Args>) =>
       (input: Stream.Stream<Message, unknown, unknown>) =>
         runProcess(made, { args: args[0], hasArgs: made.hasArgs }, input),
-    { pipe },
+    Pipeable.Prototype,
   );
 
   parts.set(program, made);
@@ -123,7 +109,7 @@ export const make: {
     options: { readonly args: A },
   ): Program<Name, A["Type"], never, never, never, never>;
 } = (name: string, options?: { readonly args: Schema.Top }) =>
-  build({ name, hasArgs: options !== undefined, step: undefined, view: undefined });
+  build({ name, hasArgs: options !== undefined, step: undefined, output: undefined });
 
 /**
  * Declares what a program reads: one schema for its messages, and the step that handles each, as a generator or as a function that gives
@@ -163,10 +149,10 @@ export const inputs: {
  */
 export const outputs: <O extends Schema.Top, Args, Eff extends Effect.Effect<any, never, State.Any>>(
   schema: O,
-  view: (given: Given<Args>) => Generator<Eff, O["Type"], never>,
+  output: (given: Given<Args>) => Generator<Eff, O["Type"], never>,
 ) => <Name extends string, In, E, R>(
   self: Program<Name, Args, In, never, E, R>,
 ) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, In, O["Type"], E, R | ServicesIn<Eff>>> =
-  (_schema: Schema.Top, view: (given: any) => any) =>
+  (_schema: Schema.Top, output: (given: any) => any) =>
   (self: object): any =>
-    build({ ...describe(self), view: (given) => Effect.gen(() => view(given)) });
+    build({ ...describe(self), output: (given) => Effect.gen(() => output(given)) });

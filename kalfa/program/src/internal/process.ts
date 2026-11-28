@@ -10,7 +10,7 @@ export interface Parts {
   readonly name: string;
   readonly hasArgs: boolean;
   readonly step: Body | undefined;
-  readonly view: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
+  readonly output: ((given: object) => Effect.Effect<unknown, unknown, unknown>) | undefined;
 }
 
 /** The values a process was started with. The program's types say what they are; nothing saves them yet, so nothing decodes them. */
@@ -50,18 +50,18 @@ export const runProcess = (
       const live = yield* booting.ready.pipe(Effect.orDie);
 
       const outputs = (): Effect.Effect<ReadonlyArray<unknown>, unknown, unknown> => {
-        const view = parts.view;
+        const output = parts.output;
 
-        if (view === undefined) {
+        if (output === undefined) {
           return Effect.succeed([]);
         }
 
         const buffer = new StepBuffer(names, live.getState(), false);
 
-        return view(extras).pipe(
+        return output(extras).pipe(
           Effect.provideContext(bufferContext(buffer)),
           Effect.withSpan("program.outputs", { attributes: { "kalfa.program.name": names.program } }),
-          Effect.map((output) => [output]),
+          Effect.map((shown) => [shown]),
         );
       };
 

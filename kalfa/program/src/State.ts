@@ -55,15 +55,7 @@ export type Any = State<any, any>;
 
 /** A name written in code: one literal word, not a plain text, not a text pattern such as `x${string}` and not a union of words. */
 type Literal<N extends string> =
-  Record<never, never> extends Record<N, 1> ? never : IsUnion<N> extends true ? never : N;
-
-type IsUnion<U, Each = U> = [U] extends [never]
-  ? false
-  : U extends unknown
-    ? [Each] extends [U]
-      ? false
-      : true
-    : never;
+  Record<never, never> extends Record<N, 1> ? never : Types.IsUnion<N> extends true ? never : N;
 
 class Declaration<Name extends string, A> extends Effectable.Class<A, never, State<Name, A>> implements State<Name, A> {
   declare readonly [StateTypeId]: { readonly name: Types.Invariant<Name>; readonly value: Types.Invariant<A> };

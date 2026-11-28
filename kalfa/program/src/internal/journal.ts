@@ -1,13 +1,13 @@
 import type { Store } from "@demlik/tea";
 import { memoryStore } from "@demlik/tea/mem";
-import type { Opened } from "../Journal.ts";
+import type { Opened, OpenedTypeId } from "../Journal.ts";
 
 /** The Model a process keeps: one key per state name, each holding that state's encoded value. */
 export type Saved = Readonly<Record<string, unknown>>;
 
 /** What one process's place in a journal holds: the store its Model is saved in. */
 class Place implements Opened {
-  declare readonly "~@kalfa/program/Opened": "~@kalfa/program/Opened";
+  declare readonly [OpenedTypeId]: true;
   readonly store: Store<Saved>;
 
   constructor(store: Store<Saved>) {

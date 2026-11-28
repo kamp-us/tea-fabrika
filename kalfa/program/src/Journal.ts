@@ -10,12 +10,19 @@ import { Context, Effect, Layer, type Scope } from "effect";
 import { openMemory } from "./internal/journal.ts";
 
 /**
+ * The key of an opened place. It is named by this package's own files only, so no code outside it can write a place by hand.
+ *
+ * @category models
+ */
+export declare const OpenedTypeId: unique symbol;
+
+/**
  * One process's place in a journal. It is opaque: only this package reads it.
  *
  * @category models
  */
 export interface Opened {
-  readonly "~@kalfa/program/Opened": "~@kalfa/program/Opened";
+  readonly [OpenedTypeId]: true;
 }
 
 /**

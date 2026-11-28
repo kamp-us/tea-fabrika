@@ -40,7 +40,7 @@ Stream.make(Lookup.make({ user: "octocat" })).pipe(
   handed `{ args }`, typed by the schema, and the program is called with that value. A program with no args takes none.
 - **`Program.inputs(schema, step)`** says what the program reads. The step is a generator, or a function that gives an Effect. It
   runs once for each message. A program has one `inputs`.
-- **`Program.outputs(schema, view)`** says what it shows: one generator that only reads states, and returns a value of the schema. Show
+- **`Program.outputs(schema, output)`** says what it shows: one generator that only reads states, and returns a value of the schema. Show
   several things as one struct. A `set`, an `update`, another service or a typed failure inside it does not compile. A program has one
   `outputs`. A program with none emits nothing.
 - **`State.make(name, { schema, defaultValue })`** declares a state once. `yield* Seen` reads it, `Seen.set(n)` and `Seen.update(f)`
