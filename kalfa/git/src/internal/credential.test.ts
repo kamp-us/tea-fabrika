@@ -1,6 +1,7 @@
 // F23: the two pure parts of the credential's way to git (ticket 1938, slice 2): the bytes a transfer's extra descriptor carries, and the scrub
-// that takes a credential out of what git said. The scrub is held to a plain rule written in the law, not to a pattern: at each place the longest
-// secret that starts there becomes `<redacted>`, and every other character stays in order.
+// that takes a credential out of what git said. The scrub is held to a plain rule written in the law, not to a pattern: every byte any occurrence of
+// any non-empty secret covers, overlapping ones included, becomes a `<redacted>` for each occurrence the cover needs, every other character stays in order,
+// and the cut to a byte count never splits a character.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Redacted, Schema } from "effect";
 import * as Credentials from "../Credentials.ts";
