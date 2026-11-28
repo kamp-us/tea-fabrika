@@ -19,3 +19,4 @@ Ledger 2083 and 2086 after 2401; Program 2128 after 2403; CI 2156 after 2401; Id
 - Program 2126 (PR 2403): "a typed step error fails the stream", the span names, "a step span's parent is program.run".
 - Identity 2110 (PR 2408): "a human key cannot revoke itself", "Project has a private constructor, not Schema.Class".
 - Secrets 2053 (PR 2406): "Rotated recorded here" (flagged weak under concurrent signs).
+- 2026-11-28: When the chief-of-staff sync PR (branch fabrikalfa/cos-sync) merges, tell the owner so they rerun /chief-of-staff in the cloud lead session.
