@@ -8,9 +8,7 @@
  * Every provider names its spans with these.
  */
 import { Effect } from "effect";
-import type { NewEntry } from "../Entry.ts";
-import type { EntryId } from "../EntryId.ts";
-import type { AppendOptions } from "../Ledger.ts";
+import type { Seen } from "./checks.ts";
 
 /** The attribute names, and the values the messaging ones have. */
 export const Attribute = {
@@ -47,35 +45,25 @@ export const readStart = {
   [Attribute.operationType]: "receive",
 } as const;
 
-/** What an append was sent, for a span to read the parts that passed. */
-export interface Sent {
-  readonly stream: string;
-  readonly id: EntryId;
-  readonly entry: NewEntry;
-  readonly options: AppendOptions | undefined;
-}
-
 /**
- * Sets the attributes of the parts that passed their check: the first `reached` of the seven parts, in the order the checks run (stream, id, entry, type,
- * body, metadata, expected revision). The entry is read for its type only once the type has passed, and the options for the expected revision once it has.
+ * Sets the attributes of the parts a check read and found right: the stream, the id, the type and the expected revision, each only when it is there. It
+ * takes what the check read, never the caller's own entry, so a getter on the entry is read once, by the check.
  */
-export const annotateChecked = (reached: number, sent: Sent): Effect.Effect<void> =>
+export const annotateChecked = (seen: Seen): Effect.Effect<void> =>
   Effect.gen(function* () {
-    if (reached >= 1) {
-      yield* Effect.annotateCurrentSpan(Attribute.destination, sent.stream);
+    if (seen.stream !== undefined) {
+      yield* Effect.annotateCurrentSpan(Attribute.destination, seen.stream);
     }
 
-    if (reached >= 2) {
-      yield* Effect.annotateCurrentSpan(Attribute.messageId, sent.id);
+    if (seen.id !== undefined) {
+      yield* Effect.annotateCurrentSpan(Attribute.messageId, seen.id);
     }
 
-    if (reached >= 4) {
-      yield* Effect.annotateCurrentSpan(Attribute.type, sent.entry.type);
+    if (seen.type !== undefined) {
+      yield* Effect.annotateCurrentSpan(Attribute.type, seen.type);
     }
 
-    const expected = reached >= 7 ? sent.options?.expectedRevision : undefined;
-
-    if (expected !== undefined) {
-      yield* Effect.annotateCurrentSpan(Attribute.expectedRevision, expected);
+    if (seen.expected !== undefined) {
+      yield* Effect.annotateCurrentSpan(Attribute.expectedRevision, seen.expected);
     }
   });

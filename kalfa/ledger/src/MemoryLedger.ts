@@ -58,6 +58,8 @@ const isSettings = Schema.is(Settings);
 
 const isRevision = Schema.is(Revision);
 
+const isNames = Schema.is(Schema.Array(Schema.String));
+
 /** One append's decision and keep, on the state it read. */
 const place = (
   state: State,
@@ -149,21 +151,25 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
       ) {
         yield* Effect.annotateCurrentSpan(Spans.appendStart);
 
-        const sent = { stream, id, entry, options };
         const checked = Checks.check(stream, id, entry, options, settings);
 
         if (Result.isFailure(checked)) {
-          yield* Spans.annotateChecked(Checks.passed(checked.failure), sent);
-          yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, checked.failure._tag);
+          const { refusal, seen } = checked.failure;
 
-          if (Predicate.isTagged(checked.failure, "TooBig")) {
-            yield* Effect.annotateCurrentSpan(Spans.Attribute.limit, checked.failure.limit);
+          yield* Spans.annotateChecked(seen);
+          yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, refusal._tag);
+
+          if (Predicate.isTagged(refusal, "TooBig")) {
+            yield* Effect.annotateCurrentSpan({
+              [Spans.Attribute.bytes]: refusal.bytes,
+              [Spans.Attribute.limit]: refusal.limit,
+            });
           }
 
-          return yield* checked.failure;
+          return yield* refusal;
         }
 
-        yield* Spans.annotateChecked(Checks.PARTS.length, sent);
+        yield* Spans.annotateChecked(Checks.seenIn(checked.success));
         yield* Effect.annotateCurrentSpan(Spans.Attribute.bytes, checked.success.bytes);
 
         const now = yield* Clock.currentTimeMillis;
@@ -205,6 +211,10 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
         const types = options?.types;
 
         if (types !== undefined) {
+          if (!isNames(types)) {
+            return yield* Effect.die(new Error(`types must be a list of names: got ${String(types)}`));
+          }
+
           yield* Effect.annotateCurrentSpan(Spans.Attribute.types, types);
 
           if (types.length === 0) {

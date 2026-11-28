@@ -9,15 +9,11 @@
  * `check` still reads each part as a caller from JavaScript may have written it, and refuses what the types forbid.
  */
 import { Data, Equal, Option, Predicate, Result, Schema } from "effect";
-import { Metadata, type Placed, Revision } from "../Entry.ts";
-import type { NewEntry } from "../Entry.ts";
+import { Metadata, type NewEntry, type Placed, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { BadEntry, IdReused, RevisionConflict, TooBig } from "../Errors.ts";
 import type { AppendOptions } from "../Ledger.ts";
 import type { Settings } from "../Settings.ts";
-
-/** The seven parts of a call, in the order `check` reads them. */
-export const PARTS = ["stream", "id", "entry", "type", "body", "metadata", "expectedRevision"] as const;
 
 /** An entry that passed every check: what a provider keeps, its body and metadata as JSON text. */
 export interface Checked {
@@ -74,19 +70,49 @@ const ENTRY_KEYS: ReadonlyArray<PropertyKey> = ["type", "body", "metadata"];
 
 const refuse = (part: BadEntry["part"]) => Result.fail(new BadEntry({ part }));
 
-/** The JSON text of a value that is JSON, or nothing when the value is none, or too deep or too tangled for a store to keep. */
-const written = (value: Schema.Json): Option.Option<string> => {
-  const text = Result.try(() => (isJson(value) ? JSON.stringify(value) : undefined));
+/**
+ * The JSON text of a value that is JSON and that `also` accepts, or nothing when the value is none, or too deep or too tangled for a store to keep.
+ * `isJson` refuses a `Date`, a `Map` and a class instance, so a value that passes it is made of plain objects, arrays and primitives.
+ */
+const written = (
+  value: Schema.Json | undefined,
+  also: (value: Schema.Json) => boolean = () => true,
+): Option.Option<string> => {
+  const text = Result.try(() => (isJson(value) && also(value) ? JSON.stringify(value) : undefined));
 
   return Result.isSuccess(text) && Predicate.isString(text.success) ? Option.some(text.success) : Option.none();
 };
 
-/** What `expectedRevision` is: left out, a revision, or a part that is wrong. Options that are no object leave it out, as `{}` does. */
-const readExpected = (options: AppendOptions | undefined): Result.Result<Option.Option<Revision>, BadEntry> =>
-  Option.match(Option.fromUndefinedOr(options?.expectedRevision), {
+/** What `expectedRevision` is: left out, a revision, or a part that is wrong. */
+const readExpected = (given: Revision | undefined): Result.Result<Option.Option<Revision>, BadEntry> =>
+  Option.match(Option.fromUndefinedOr(given), {
     onNone: () => Result.succeed(Option.none()),
-    onSome: (given) => (isRevision(given) ? Result.succeed(Option.some(given)) : refuse("expectedRevision")),
+    onSome: (each) => (isRevision(each) ? Result.succeed(Option.some(each)) : refuse("expectedRevision")),
   });
+
+/** The parts of a call that a check read and found right, as it read them: what a span says of an append, so a span never reads the caller's entry again. */
+export interface Seen {
+  readonly stream?: string;
+  readonly id?: EntryId;
+  readonly type?: string;
+  readonly expected?: Revision;
+}
+
+/** A refusal, and what the check had read right before it. */
+export interface Turned {
+  readonly refusal: BadEntry | TooBig;
+  readonly seen: Seen;
+}
+
+const turned = (refusal: BadEntry | TooBig, seen: Seen): Result.Result<never, Turned> => Result.fail({ refusal, seen });
+
+/** What an entry that passed every check was read as. */
+export const seenIn = (checked: Checked): Seen => ({
+  stream: checked.stream,
+  id: checked.id,
+  type: checked.type,
+  ...Option.match(checked.expected, { onNone: () => ({}), onSome: (expected) => ({ expected }) }),
+});
 
 /**
  * Steps 1 to 8 of an append: the first wrong part refuses as `BadEntry` naming it, and an entry over the limit as `TooBig`. Nothing is read twice, and no
@@ -98,48 +124,63 @@ export const check = (
   entry: NewEntry,
   options: AppendOptions | undefined,
   settings: Settings,
-): Result.Result<Checked, BadEntry | TooBig> => {
+): Result.Result<Checked, Turned> => {
   if (!isName(stream)) {
-    return refuse("stream");
+    return turned(new BadEntry({ part: "stream" }), {});
   }
 
   if (!isId(id)) {
-    return refuse("id");
+    return turned(new BadEntry({ part: "id" }), { stream });
   }
 
-  if (!isPlain(entry) || Reflect.ownKeys(entry).some((key) => !ENTRY_KEYS.includes(key))) {
-    return refuse("entry");
+  // The caller's entry is read here, once: a getter or a Proxy that throws is an entry that is wrong, and every later step uses what was read.
+  const read = Result.try(() => ({
+    plain: isPlain(entry) && !Reflect.ownKeys(entry).some((key) => !ENTRY_KEYS.includes(key)),
+    type: entry.type,
+    body: entry.body,
+    slots: Object.hasOwn(entry, "metadata") ? entry.metadata : {},
+  }));
+
+  if (Result.isFailure(read) || !read.success.plain) {
+    return turned(new BadEntry({ part: "entry" }), { stream, id });
   }
 
-  const { type } = entry;
+  const { type, body: sentBody, slots } = read.success;
 
   if (!isName(type)) {
-    return refuse("type");
+    return turned(new BadEntry({ part: "type" }), { stream, id });
   }
 
-  const body = written(entry.body);
+  const seen = { stream, id, type };
+  const body = written(sentBody);
 
   if (Option.isNone(body)) {
-    return refuse("body");
+    return turned(new BadEntry({ part: "body" }), seen);
   }
 
-  const slots = Object.hasOwn(entry, "metadata") ? entry.metadata : {};
-  const metadata = isPlain(slots) && isMetadata(slots) ? written(slots) : Option.none();
+  // No plain-object check here: `isJson` in `written` refuses a Date, a Map and a class instance, so it does that work.
+  const metadata = written(slots, isMetadata);
 
   if (Option.isNone(metadata)) {
-    return refuse("metadata");
+    return turned(new BadEntry({ part: "metadata" }), seen);
   }
 
-  const expected = readExpected(options);
+  const given = Result.try(() => options?.expectedRevision);
+  const expected = Result.isSuccess(given) ? readExpected(given.success) : refuse("expectedRevision");
 
   if (Result.isFailure(expected)) {
-    return Result.fail(expected.failure);
+    return turned(expected.failure, seen);
   }
 
   const bytes = encoder.encode(`${stream}${id}${type}${body.value}${metadata.value}`).length;
 
+  const settled = {
+    ...seen,
+    ...Option.match(expected.success, { onNone: () => ({}), onSome: (each) => ({ expected: each }) }),
+  };
+
   return bytes > settings.limits.bytes
-    ? Result.fail(new TooBig({ bytes, limit: settings.limits.bytes }))
+    ? turned(new TooBig({ bytes, limit: settings.limits.bytes }), settled)
     : Result.succeed({
         stream,
         id,
@@ -150,10 +191,6 @@ export const check = (
         expected: expected.success,
       });
 };
-
-/** How many of the seven parts had passed when a check refused: the parts before the one named, and all of them for a refusal for size. */
-export const passed = (refusal: BadEntry | TooBig): number =>
-  Predicate.isTagged(refusal, "BadEntry") ? PARTS.indexOf(refusal.part) : PARTS.length;
 
 /** What the stream already holds under an id, as a provider looked it up: its type and body as kept, and the place it was given. */
 export interface Found {
