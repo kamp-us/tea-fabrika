@@ -1,4 +1,4 @@
-// S1: the spans of `serve`, read from the tracer the stand-in's world holds in memory. Each `open`, `frame`, `closed` and refusal makes exactly one span named
+// S6 (the plan's S1, renumbered because the core's Spans.test.ts holds it): the spans of `serve`, read from the tracer the stand-in's world holds in memory. Each `open`, `frame`, `closed` and refusal makes exactly one span named
 // `transport.serve`, ended when its handler returns, with the attributes the plan names and no more; `send` makes none; a send the platform drops
 // leaves an event on the current span, and a close event that comes after the gateway closed leaves another.
 import { expect, it } from "@effect/vitest";
@@ -17,11 +17,11 @@ const spanEvents = (span: Tracer.Span): ReadonlyArray<string> =>
 
 const spanAttributes = (span: Tracer.Span) => Object.fromEntries(span.attributes);
 
-// S1. Plant: name the span `transport.frame`: the names check is red; add the frame's length as an attribute: the attributes check is red; make a span
+// S6. Plant: name the span `transport.frame`: the names check is red; add the frame's length as an attribute: the attributes check is red; make a span
 // for each `send`: the names check is red; drop the `transport.close.after` event: the close-after count is red; drop the `transport.send.dropped` event:
 // the dropped count is red.
 it.live.prop(
-  "S1 property: each open, frame, closed and refusal makes exactly one span named transport.serve, ended when its handler returns, with exactly its event and connection and the frames on closed; send makes none; a dropped send and a close event after a gateway close each leave an event",
+  "S6 property: each open, frame, closed and refusal makes exactly one span named transport.serve, ended when its handler returns, with exactly its event and connection and the frames on closed; send makes none; a dropped send and a close event after a gateway close each leave an event",
   { seed: sleeps },
   ({ seed }) =>
     Effect.gen(function* () {

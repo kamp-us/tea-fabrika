@@ -1,7 +1,7 @@
 import { WebSocketAttachmentError } from "@alchemy.run/cloudflare";
 import { expect, it } from "@effect/vitest";
 import * as Hidden from "@kalfa/diagnostics/Hidden";
-// X1 to X4 [secrets]: a connection can hold a person's secret in a note, a frame, a close reason or an attachment, so the gateway shows none of it in a
+// X7 to X10 [secrets] (the plan's X1 to X4, renumbered because the core's Leak.test.ts holds those ids): a connection can hold a person's secret in a note, a frame, a close reason or an attachment, so the gateway shows none of it in a
 // span, a log line, a `NoteError` or the attachment beyond the note itself. Each law draws made-up secrets and runs flows that put each of them somewhere
 // (a saved note, a frame's value and its `_meta`, bytes, the client's close reason, the app's close reason, a handler's own error, a note that fails to
 // save and to read, and a socket the gateway did not accept), then reads everything the run handed out, in every form a secret is written in.
@@ -180,10 +180,10 @@ const shows = (text: string, secret: string) => secretForms(secret).some((form) 
 
 const everySecret = (secrets: Secrets): ReadonlyArray<readonly [string, string]> => Object.entries(secrets);
 
-// X1. Plant: annotate the span with the frame: the frame secrets show, red; add an event naming the close reason: the close secrets show, red; put the
+// X7. Plant: annotate the span with the frame: the frame secrets show, red; add an event naming the close reason: the close secrets show, red; put the
 // held attachment's text in the refusal's failure: the stranger's secret shows, red.
 it.live.prop(
-  "X1 property: [secrets] no span name, attribute, event or failure text holds a secret in any form, but the app's own error on its own handler's span",
+  "X7 property: [secrets] no span name, attribute, event or failure text holds a secret in any form, but the app's own error on its own handler's span",
   { drawn: secretFlows },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -213,9 +213,9 @@ it.live.prop(
   { arbitrary: { seed: SEED, runs: 150 } },
 );
 
-// X2. Plant: `Effect.logDebug` the refused attachment: the stranger's secret shows in a line, red.
+// X8. Plant: `Effect.logDebug` the refused attachment: the stranger's secret shows in a line, red.
 it.live.prop(
-  "X2 property: [secrets] no line of a logger at any level holds a secret in any form",
+  "X8 property: [secrets] no line of a logger at any level holds a secret in any form",
   { drawn: secretFlows },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -231,10 +231,10 @@ it.live.prop(
   { arbitrary: { seed: SEED, runs: 150 } },
 );
 
-// X3. Plant: write `cause` as `Schema.Defect()`: the JSON text holds the decode error's message, which quotes the stale note, red; keep Alchemy's error
+// X9. Plant: write `cause` as `Schema.Defect()`: the JSON text holds the decode error's message, which quotes the stale note, red; keep Alchemy's error
 // unwrapped as `cause`: `String` shows it, red; put the note's text in a `message` field: red.
 it.live.prop(
-  "X3 property: [secrets] a NoteError holds no secret in any form, writes its cause as the placeholder, and holds Alchemy's error as a hidden cause",
+  "X9 property: [secrets] a NoteError holds no secret in any form, writes its cause as the placeholder, and holds Alchemy's error as a hidden cause",
   { drawn: secretFlows },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -299,9 +299,9 @@ it.live.prop(
   { arbitrary: { seed: SEED, runs: 150 } },
 );
 
-// X4. Plant: keep the last frame in the attachment for a replay: the frame secret shows in it, red; add a `trace` key: the keys check is red.
+// X10. Plant: keep the last frame in the attachment for a replay: the frame secret shows in it, red; add a `trace` key: the keys check is red.
 it.live.prop(
-  "X4 property: [secrets] the attachment holds exactly the id, traceFrames, closing, frames and, after a save, the note, and no frame text or trace text in any form",
+  "X10 property: [secrets] the attachment holds exactly the id, traceFrames, closing, frames and, after a save, the note, and no frame text or trace text in any form",
   { drawn: secretFlows },
   ({ drawn }) =>
     Effect.gen(function* () {
