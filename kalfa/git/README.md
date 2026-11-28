@@ -1,7 +1,7 @@
 # @kalfa/git
 
 Read commits, refs and changes from a git repository that has no working copy, write a commit, move a ref, merge trees,
-rebase a branch's own commits onto a new base, squash them into one commit and fetch from a remote. One service, `Repository`, with ten read calls, five write calls
+rebase a branch's own commits onto a new base, squash them into one commit and fetch from a remote. One service, `Repository`, with ten read calls, six write calls
 and `fetch`, helpers that write a merge commit and the commit of an edit, two adapters that answer the calls, and the laws both adapters pass.
 
 It never reads HEAD and never touches a working copy. Only `writeCommit`, `moveRef`, `mergeTrees`, `editTree`, `rebase`, `squash` and `fetch` change the

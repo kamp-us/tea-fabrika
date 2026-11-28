@@ -643,7 +643,7 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
     });
 
   // One merge and one write per own commit, oldest first, each on the commit before it: the new commits, with the first on `onto`.
-  const replay = (first: OwnCommit, rest: ReadonlyArray<OwnCommit>, onto: CommitId, committer: Commit.Signature) =>
+  const rebaseLine = (first: OwnCommit, rest: ReadonlyArray<OwnCommit>, onto: CommitId, committer: Commit.Signature) =>
     Effect.gen(function* () {
       const step = (tip: CommitId, { commit, parent }: OwnCommit) =>
         Effect.gen(function* () {
@@ -895,7 +895,7 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
           const { line, committer } = yield* ownLine(rebase);
           const [first, ...rest] = line;
 
-          return first === undefined ? [] : yield* replay(first, rest, rebase.onto, committer);
+          return first === undefined ? [] : yield* rebaseLine(first, rest, rebase.onto, committer);
         }),
       );
 
@@ -948,7 +948,7 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
             return yield* refused;
           }
 
-          const last = lastNonEmpty(yield* replay(first, rest, squash.onto, committer));
+          const last = lastNonEmpty(yield* rebaseLine(first, rest, squash.onto, committer));
 
           // The tree was just made, so a tree the repository lacks is a defect of the adapter and no failure of the call.
           const written = yield* raw
