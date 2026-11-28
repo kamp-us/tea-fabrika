@@ -2,7 +2,7 @@
 // is the store `memory` in the place `memory`, it counts versions for each item from 1, its seed is what a person had already put, and its
 // recorder keeps every fact it is given, in order. All of it runs in memory on every pull request.
 import { describe, expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Effect, Option, Schema } from "effect";
+import { Arbitrary, Array as Arr, Effect, Layer, Option, Schema } from "effect";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
 import * as Recorder from "./Recorder.ts";
@@ -21,6 +21,9 @@ import {
   valueClasses,
   valueTexture,
 } from "./Secrets.test-support.ts";
+import { standIn } from "./Signer.test-support.ts";
+import * as Signer from "./Signer.ts";
+import * as Store from "./Store.ts";
 import * as StoreTest from "./StoreTest.ts";
 
 const memorySubject: StoreTest.Subject<string, MemoryStore.Contents> = {
@@ -32,6 +35,40 @@ const memorySubject: StoreTest.Subject<string, MemoryStore.Contents> = {
 };
 
 StoreTest.suite("memory", memorySubject, { runs: 200, timeout: 60_000 });
+
+// M2, the store laws of `signs`, on the memory store (its keys are put already read) and on `signingFromHeld` over it (its keys are held as text).
+const memoryStand = standIn();
+
+StoreTest.signsSuite(
+  "memory",
+  {
+    store: MemoryStore.store,
+    empty: MemoryStore.layer(),
+    putKey: (item, algorithm, seed) =>
+      MemoryStore.Contents.use((contents) => contents.putKey(item, memoryStand.key(algorithm, seed))),
+    putText: (item, text) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
+    verify: (key, signature, bytes) =>
+      Signer.Signer.use((signer) => signer.verify(key, signature, bytes)).pipe(Effect.provide(memoryStand.layer)),
+    items: memorySubject.items,
+  },
+  { runs: 200, timeout: 60_000 },
+);
+
+const heldStand = standIn();
+
+StoreTest.signsSuite(
+  "signingFromHeld over memory",
+  {
+    store: Store.signingFromHeld(MemoryStore.store),
+    empty: Layer.merge(MemoryStore.layer(), heldStand.layer),
+    putKey: (item, algorithm, seed) =>
+      MemoryStore.Contents.use((contents) => contents.put(item, heldStand.text(algorithm, seed, "pkcs8"))),
+    putText: (item, text) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
+    verify: (key, signature, bytes) => Signer.Signer.use((signer) => signer.verify(key, signature, bytes)),
+    items: memorySubject.items,
+  },
+  { runs: 200, timeout: 60_000 },
+);
 
 /** The name the reads below ask for. */
 const NAME = Schema.decodeUnknownSync(Name.SecretName)("transport/turn-key");
