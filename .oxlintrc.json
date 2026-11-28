@@ -7402,7 +7402,7 @@
       }
     },
     {
-      // The Cloudflare half of @kalfa/transport (ticket 2067): `Gateway`, `Hibernation` and the stand-in, in src/cloudflare/**. It repeats the package override's entries, WITHOUT the two Alchemy patterns the core refuses (this half imports `alchemy` and `@alchemy.run/cloudflare` on purpose), and adds L1: Cloudflare is reached only through Alchemy, so no `cloudflare:*`, no `@cloudflare/**`, no `miniflare`, `workerd`, `wrangler`, no `@alchemy.run/cloudflare-runtime`, no Alchemy `RawWebSocket` name, and no `WebSocketPair`, `WebSocketRequestResponsePair` or `Response` global. L2: it reads the core only through `../index.ts` and `../MemorySocket.ts`. @kalfa/transport (ticket 2066) moves values over a socket it is given. It imports no other package of this repository and no tea package (decision 0047: it is usable alone), no Telemetry (its span is made with Effect's own calls, decision 0063), no platform package and no Node module (the app joins the socket Layer at the top), and no test tool. Tests, test support and the integration file are left out below: an override applies to product files only. An override replaces a rule's options, so this repeats the base entries and adds its own. Every pattern that means "and below" ends in /**, never /*.
+      // The Cloudflare half of @kalfa/transport (ticket 2067): `Gateway`, `Hibernation`, `serve` and the stand-in, in src/cloudflare/**. It alone may import `@kalfa/diagnostics/Hidden` (L1b), for `NoteError`'s hidden cause, as the Ledger does; the core's override keeps refusing every kalfa package. It repeats the package override's entries, WITHOUT the two Alchemy patterns the core refuses (this half imports `alchemy` and `@alchemy.run/cloudflare` on purpose), and adds L1: Cloudflare is reached only through Alchemy, so no `cloudflare:*`, no `@cloudflare/**`, no `miniflare`, `workerd`, `wrangler`, no `@alchemy.run/cloudflare-runtime`, no Alchemy `RawWebSocket` name, and no `WebSocketPair`, `WebSocketRequestResponsePair` or `Response` global. L2: it reads the core only through `../index.ts` and `../MemorySocket.ts`. @kalfa/transport (ticket 2066) moves values over a socket it is given. It imports no other package of this repository and no tea package (decision 0047: it is usable alone), no Telemetry (its span is made with Effect's own calls, decision 0063), no platform package and no Node module (the app joins the socket Layer at the top), and no test tool. Tests, test support and the integration file are left out below: an override applies to product files only. An override replaces a rule's options, so this repeats the base entries and adds its own. Every pattern that means "and below" ends in /**, never /*.
       "files": ["kalfa/transport/src/cloudflare/**"],
       "excludeFiles": ["**/*.test.ts", "**/*.test-support.ts", "**/*.integration.test.ts"],
       "rules": {
@@ -7590,8 +7590,8 @@
                 "message": "@kalfa/transport imports no Telemetry: its span is made with Effect's own calls (decision 0063)."
               },
               {
-                "group": ["@kalfa/**", "@kampus/**", "@tea-fabrika/**", "@demlik/**"],
-                "message": "@kalfa/transport imports no other package of this repository and no tea package (it ranks lowest, and each kalfa package stands alone)."
+                "group": ["@kalfa/**", "@kampus/**", "@tea-fabrika/**", "@demlik/**", "!@kalfa/diagnostics/Hidden"],
+                "message": "@kalfa/transport imports `@kalfa/diagnostics/Hidden`, the hidden cause of NoteError, in src/cloudflare/** alone, and no other package of this repository (it ranks just above Diagnostics, and each kalfa package stands alone)."
               },
               {
                 "group": ["**/next/**", "../../**"],

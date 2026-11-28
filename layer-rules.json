@@ -456,6 +456,12 @@
       "imports": ["kalfa-diagnostics"]
     },
     {
+      "name": "kalfa-transport",
+      "layer": 1,
+      "paths": ["kalfa/transport/src"],
+      "imports": ["kalfa-diagnostics"]
+    },
+    {
       "name": "next-id-test-support",
       "paths": ["next/packages/libfabrika/src/Id.test-support.ts"],
       "imports": ["next-shared"]
@@ -506,12 +512,6 @@
       "name": "kalfa-permissions",
       "layer": 0,
       "paths": ["kalfa/permissions/src"],
-      "imports": []
-    },
-    {
-      "name": "kalfa-transport",
-      "layer": 0,
-      "paths": ["kalfa/transport/src"],
       "imports": []
     },
     {

@@ -81,7 +81,7 @@
       "pure": false
     },
     "kalfa-transport": {
-      "imports": [],
+      "imports": ["kalfa-diagnostics"],
       "pure": false
     }
   },
