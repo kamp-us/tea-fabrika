@@ -482,9 +482,18 @@ const expectNote = (seen: Seen, expected: Held | undefined, label: string) => {
 
 // ---- the generators
 
-/** A close reason of 0 to 123 bytes of UTF-8: a unit of 1, 2 or 3 bytes, repeated. */
-const reasons: Arbitrary.Arbitrary<string> = Arbitrary.all({ kind: between(0, 2), count: between(0, 41) }).pipe(
-  Arbitrary.map(({ kind, count }) => ["a", "é", "设"][kind]?.repeat(count) ?? ""),
+/**
+ * A close reason of 0 to 123 bytes of UTF-8, whatever its length in bytes: a unit of 1, 2 or 3 bytes, repeated as often as it fits, and an `a` for each
+ * byte left over. Every length reaches 123 for every unit, so the longest reason the platform takes is drawn as ASCII, as two-byte letters and as
+ * three-byte characters alike.
+ */
+const reasons: Arbitrary.Arbitrary<string> = Arbitrary.all({ kind: between(0, 2), bytes: between(0, 123) }).pipe(
+  Arbitrary.map(({ kind, bytes }) => {
+    const size = kind + 1;
+    const whole = Math.floor(bytes / size);
+
+    return `${["a", "é", "设"][kind]?.repeat(whole) ?? ""}${"a".repeat(bytes - whole * size)}`;
+  }),
 );
 
 /** What one drawn run holds for a note: the made-up parts every class is built from. */
@@ -558,17 +567,26 @@ const outgoing = (seed: FrameSeed): ReadonlyArray<Outgoing> => {
   const bytes = (id: string, data: Uint8Array): Outgoing => ({ id: `d: ${id}`, send: data, expected: readBytes(data) });
 
   const value = notification("value", seed.n);
+  const hello = notification("hello", { value: seed.n });
+  const noJson = `~${seed.other}`;
+  const empty = "";
+  const long = "ü".repeat(seed.big);
   // A character of three bytes, cut after its second byte: it reads as U+FFFD, and the next frame's first bytes are no part of it.
   const cut = utf8.encode(`${seed.other}设`).slice(0, -1);
 
   return [
     text("a value notification", value),
-    text("a hello notification", notification("hello", { value: seed.n })),
-    text("text that is no JSON", `~${seed.other}`),
-    text("empty text", ""),
-    text("a text of 64 KiB and more", "ü".repeat(seed.big)),
+    text("a hello notification", hello),
+    text("text that is no JSON", noJson),
+    text("empty text", empty),
+    text("a text of 64 KiB and more", long),
     text("an awkward text", seed.text),
+    // Every text of (c) again as bytes: the same frames, read as text with a decoder of their own.
     bytes("a value notification as bytes", utf8.encode(value)),
+    bytes("a hello notification as bytes", utf8.encode(hello)),
+    bytes("text that is no JSON as bytes", utf8.encode(noJson)),
+    bytes("empty text as bytes", utf8.encode(empty)),
+    bytes("a text of 64 KiB and more as bytes", utf8.encode(long)),
     bytes("an awkward text as bytes", utf8.encode(seed.text)),
     bytes("a character cut at the end", cut),
     bytes("the rest of the cut character's neighbor", utf8.encode(`${seed.other}€`)),
@@ -603,6 +621,9 @@ const traces = Arbitrary.all({
   body: Arbitrary.schema(Schema.Struct({ done: Schema.Int, total: Schema.Int })),
 });
 
+/** The two methods a frame of the hello's chain may carry. */
+const METHODS = ["value", "hello"] as const;
+
 const tracedFrames = (draw: {
   readonly trace: Parameters<typeof validTraces>[0];
   readonly other: string;
@@ -610,12 +631,14 @@ const tracedFrames = (draw: {
   readonly cut: number;
   readonly body: { readonly done: number; readonly total: number };
 }): ReadonlyArray<Traced> => {
-  const valid = validTraces(draw.trace).map((trace, index): Traced => ({
-    id: trace.name,
-    // Both methods carry a trace: a gateway reads the trace of a frame whatever its method.
-    frame: notification(index % 2 === 0 ? "value" : "hello", draw.n, {}, metaFor(trace)),
-    parent: { traceId: trace.traceId, spanId: trace.spanId },
-  }));
+  // Both methods carry a trace: a gateway reads the trace of a frame whatever its method, so each valid trace is sent in a `value` and in a `hello`.
+  const valid = validTraces(draw.trace).flatMap((trace) =>
+    METHODS.map((method): Traced => ({
+      id: `${trace.name}, as a ${method}`,
+      frame: notification(method, draw.n, {}, metaFor(trace)),
+      parent: { traceId: trace.traceId, spanId: trace.spanId },
+    })),
+  );
 
   const broken = brokenMetas(draw.trace).map(({ name, meta }): Traced => ({
     id: name,
@@ -676,6 +699,13 @@ const clientEndings = (seed: EndingSeed): ReadonlyArray<Ending> => [
   { id: "client 4000, NoSharedVersion", code: 4000, reason: "NoSharedVersion" },
 ];
 
+/** The ways a client ends a connection that real workerd can make: 1000, one code of 3000 to 4999, and 4000 `NoSharedVersion`. */
+const REAL_CLIENT_ENDINGS: ReadonlyArray<string> = [
+  "client 1000, no reason",
+  "client 3000 to 4999, a reason",
+  "client 4000, NoSharedVersion",
+];
+
 /**
  * The generator `lateEnds`, class (aa): a connection that ends in a second way after, or while, it ends the first: `close` called twice, `close`
  * called from `closed`, a handler that fails or dies right after `close`, and a client close or an error event that comes while a frame call runs.
@@ -683,10 +713,14 @@ const clientEndings = (seed: EndingSeed): ReadonlyArray<Ending> => [
 const lateEnds = Arbitrary.all({ at: between(0, 3), code: between(3000, 4999), secret: word });
 
 /**
- * The generator `fullNotes`, class (ab): a note that fills the attachment as the frame count gains a digit, 9 to 10 and 99 to 100. The note is the
- * largest one the attachment takes at the count it has, found by the fixture itself, so the next count does not fit.
+ * The generator `fullNotes`, class (ab): a note that fills the attachment as the frame count gains a digit, 9 to 10 and 99 to 100, and the text of the
+ * frame whose count does not fit. The note is the largest one the attachment takes at the count it has, found by the fixture itself, so the next count
+ * does not fit. Both digits are made in every run.
  */
-const fullNotes = Arbitrary.all({ digits: between(1, 2) });
+const fullNotes = Arbitrary.all({ text: wellFormedText });
+
+/** The counts that gain a digit: 9 to 10 and 99 to 100. */
+const DIGIT_GAINS: ReadonlyArray<number> = [9, 99];
 
 /** What one drawn run holds for a failure: where in the frames it happens. */
 interface FailureSeed {
@@ -793,7 +827,7 @@ interface SuiteOptions {
 export const NO_OPEN: typeof Script.Type = { closed: "ok" };
 
 /** The places a run's sleeps fall: before which frames, at most as many as the world lets one run sleep. */
-const sleepPlaces = (world: World, frames: number, places: ReadonlyArray<number>): ReadonlySet<number> =>
+export const sleepPlaces = (world: World, frames: number, places: ReadonlyArray<number>): ReadonlySet<number> =>
   new Set(places.filter((place) => place < frames).slice(0, world.maxSleeps));
 
 /**
@@ -1528,12 +1562,7 @@ export const gatewayLaws = <R>(
           for (const ending of endings) {
             yield* run(REAL_SCRIPT, (world) =>
               Effect.gen(function* () {
-                if (
-                  world.kind === "workerd" &&
-                  !["client 1000, no reason", "client 3000 to 4999, a reason", "client 4000, NoSharedVersion"].includes(
-                    ending.id,
-                  )
-                ) {
+                if (world.kind === "workerd" && !REAL_CLIENT_ENDINGS.includes(ending.id)) {
                   return;
                 }
 
@@ -1694,8 +1723,8 @@ export const gatewayLaws = <R>(
 
             expect(
               new Set(every.filter(({ parent }) => parent !== undefined).map(({ id }) => id)).size,
-              "every class of valid traces (l) is reached",
-            ).toBe(validTraces(seed.trace).length);
+              "every class of valid traces (l) is reached, in a value and in a hello",
+            ).toBe(validTraces(seed.trace).length * METHODS.length);
             expect(
               every.filter(({ foreign }) => foreign !== undefined).length,
               "every class of broken traces (m) is reached",
@@ -1754,7 +1783,8 @@ export const gatewayLaws = <R>(
         run(REAL_SCRIPT, (world) =>
           Effect.gen(function* () {
             const every = tracedFrames({ ...seed, cut: 0, body: { done: 0, total: 1 } });
-            const frames = every.slice(0, 3).map(({ frame }) => frame);
+            // Every frame of (e) on the stand-in; real workerd gets the first three, as its class list says.
+            const frames = (world.kind === "workerd" ? every.slice(0, 3) : every).map(({ frame }) => frame);
             const at = sleepPlaces(world, frames.length, seed.sleepsAt);
             // One connection is ended by the client and one by the handler: the two ways of (g) and (h).
             const byClient = yield* connected(world, { traceFrames: false });
@@ -1816,14 +1846,78 @@ export const gatewayLaws = <R>(
               ).toBe(String(replies.length + (id === fromApp[0]?.id ? 1 : 0)));
             }
 
+            // Each way of (g) and (h) ends a connection that carries spans: its first frames are read, then the client or the handler ends it.
+            const few = frames.slice(0, 2);
+            const carrying = new Set<string>([fromClient[0]?.id ?? "", fromApp[0]?.id ?? ""]);
+
+            for (const { ending, by } of [
+              ...appEndings(seed.endings).map((ending) => ({ ending, by: "the handler" as const })),
+              ...clientEndings(seed.endings)
+                .filter(({ id }) => world.kind !== "workerd" || REAL_CLIENT_ENDINGS.includes(id))
+                .map((ending) => ({ ending, by: "the client" as const })),
+            ]) {
+              const session = yield* connected(world, { traceFrames: false });
+
+              const [seen = []] = yield* converse(world, [session], {
+                from: 0,
+                frames: few.length,
+                at: new Set(),
+                say: (_, frame) => few[frame] ?? "",
+              });
+
+              if (by === "the handler") {
+                yield* ask(
+                  world,
+                  session,
+                  Command.cases.close.make({
+                    ...(ending.code === undefined ? {} : { code: ending.code }),
+                    ...(ending.reason === undefined ? {} : { reason: ending.reason }),
+                  }),
+                );
+                yield* endedWith(world, session);
+              } else {
+                yield* Effect.orDie(
+                  ending.reason === undefined
+                    ? session.client.close(ending.code ?? 1000)
+                    : session.client.close(ending.code ?? 1000, ending.reason),
+                );
+              }
+
+              const ended = yield* afterwards(world, session);
+              const id = seen[0]?.id ?? "";
+              const [closed, ...rest] = calls(ended, "closed", id);
+
+              carrying.add(id);
+
+              expect(rest, `${ending.id}, ended by ${by}: closed runs once`).toEqual([]);
+              expect(closed?.close, `${ending.id}, ended by ${by}: with the code and reason of that end`).toEqual(
+                expectedClose(ending),
+              );
+              expect(closed?.tracer, `${ending.id}, ended by ${by}: closed runs with the tracer on`).toBe(true);
+              expect(closed?.span?.name, `${ending.id}, ended by ${by}: and makes its span`).toBe("transport.serve");
+              expect(
+                closed?.span?.attributes["kalfa.transport.frames"],
+                `${ending.id}, ended by ${by}: which counts the frames, the handler's own close among them`,
+              ).toBe(String(few.length + (by === "the handler" ? 1 : 0)));
+              expect(
+                [
+                  closed?.span?.attributes["kalfa.transport.close.code"],
+                  closed?.span?.attributes["kalfa.transport.close.origin"],
+                ],
+                `${ending.id}, ended by ${by}: the closed span holds the code and who started the end`,
+              ).toEqual([String(expectedClose(ending).code), by === "the handler" ? "app" : "client"]);
+              expect(
+                seen.map(({ tracer }) => tracer),
+                `${ending.id}, ended by ${by}: the frames before it ran with the tracer off`,
+              ).toEqual(few.map(() => false));
+            }
+
             const stand = world.standIn;
 
             if (stand !== undefined) {
-              const ids = new Set([fromClient[0]?.id, fromApp[0]?.id]);
-
               expect(
                 stand.spans
-                  .filter(({ attributes }) => ids.has(String(attributes.get("kalfa.transport.connection"))))
+                  .filter(({ attributes }) => carrying.has(String(attributes.get("kalfa.transport.connection"))))
                   .map(({ attributes }) => attributes.get("kalfa.transport.event"))
                   .filter((event) => event !== "open" && event !== "closed"),
                 "no span of the recorded tracer is a frame's, for a connection that carries spans",
@@ -2124,55 +2218,62 @@ export const gatewayLaws = <R>(
     { seeds: draws(fullNotes) },
     ({ seeds }) =>
       each(seeds, (seed) =>
-        run(REAL_SCRIPT, (world) =>
-          Effect.gen(function* () {
-            // The count after which it gains a digit: 9, or 99.
-            const last = 10 ** seed.digits - 1;
-            const session = yield* connected(world);
+        Effect.forEach(
+          DIGIT_GAINS,
+          (last) =>
+            run(REAL_SCRIPT, (world) =>
+              Effect.gen(function* () {
+                // The count after which it gains a digit: 9, or 99.
+                const session = yield* connected(world);
 
-            for (let index = 1; index < last; index++) {
-              yield* echo(world, session, `before-${index}`);
-            }
+                for (let index = 1; index < last; index++) {
+                  yield* echo(world, session, `before-${index}`);
+                }
 
-            // Frame number `last` fills the attachment: the next count has one more digit and does not fit.
-            const filled = yield* ask(world, session, Command.cases.saveLargest.make({}));
+                // Frame number `last` fills the attachment: the next count has one more digit and does not fit.
+                const filled = yield* ask(world, session, Command.cases.saveLargest.make({}));
 
-            expect(filled.outcome, "the note fills the attachment").toEqual({ largest: expect.any(Number) });
+                expect(filled.outcome, "the note fills the attachment").toEqual({ largest: expect.any(Number) });
 
-            yield* send(session, "one too many");
+                yield* send(session, seed.text);
 
-            expect(
-              yield* endsOrAnswers(world, session),
-              `frame ${last + 1}, whose count cannot be written: the connection ends with 1011 and no reason`,
-            ).toEqual({ ended: { code: 1011, reason: "" } });
+                expect(
+                  yield* endsOrAnswers(world, session),
+                  `frame ${last + 1}, whose count cannot be written: the connection ends with 1011 and no reason`,
+                ).toEqual({ ended: { code: 1011, reason: "" } });
 
-            const reports = yield* afterwards(world, session);
+                const reports = yield* afterwards(world, session);
 
-            expect(
-              calls(reports, "closed").map(({ close }) => close),
-              `frame ${last + 1}: closed runs exactly once, with 1011`,
-            ).toEqual([{ code: 1011, reason: "" }]);
-            expect(calls(reports, "frame").length, `frame ${last + 1}: the frame is not handled`).toBe(last);
-            expect(
-              calls(reports, "closed")[0]?.span?.attributes["kalfa.transport.frames"],
-              "and the closed span counts the frames that were handled",
-            ).toBe(String(last));
-            expect(slotFailures(reports), `frame ${last + 1}: nothing fails`).toEqual([]);
+                expect(
+                  calls(reports, "closed").map(({ close }) => close),
+                  `frame ${last + 1}: closed runs exactly once, with 1011`,
+                ).toEqual([{ code: 1011, reason: "" }]);
+                expect(calls(reports, "frame").length, `frame ${last + 1}: the frame is not handled`).toBe(last);
+                expect(
+                  calls(reports, "closed")[0]?.span?.attributes["kalfa.transport.frames"],
+                  "and the closed span counts the frames that were handled",
+                ).toBe(String(last));
+                expect(slotFailures(reports), `frame ${last + 1}: nothing fails`).toEqual([]);
 
-            const stand = world.standIn;
+                const stand = world.standIn;
 
-            if (stand !== undefined) {
-              const refused = stand.spans.filter(
-                (span) => span.name === "transport.serve" && span.attributes.get("kalfa.transport.event") === "refused",
-              );
+                if (stand !== undefined) {
+                  const refused = stand.spans.filter(
+                    (span) =>
+                      span.name === "transport.serve" && span.attributes.get("kalfa.transport.event") === "refused",
+                  );
 
-              expect(refused.length, `frame ${last + 1}: one refused span`).toBe(1);
-              expect(
-                refused.every((span) => Predicate.isTagged(span.status, "Ended") && Exit.isFailure(span.status.exit)),
-                "and it ends with a failure status",
-              ).toBe(true);
-            }
-          }),
+                  expect(refused.length, `frame ${last + 1}: one refused span`).toBe(1);
+                  expect(
+                    refused.every(
+                      (span) => Predicate.isTagged(span.status, "Ended") && Exit.isFailure(span.status.exit),
+                    ),
+                    "and it ends with a failure status",
+                  ).toBe(true);
+                }
+              }),
+            ),
+          { concurrency: 1, discard: true },
         ),
       ),
     upTo(30),

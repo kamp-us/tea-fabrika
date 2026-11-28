@@ -7,7 +7,7 @@ import type { Tracer } from "effect";
 import { SEED } from "../Transport.test-support.ts";
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
-import { ask, calls, connected, echo, memoryWorld, sleeps, tell } from "./GatewayLaws.test-support.ts";
+import { ask, calls, connected, echo, memoryWorld, sleepPlaces, sleeps, tell } from "./GatewayLaws.test-support.ts";
 
 /** The names of the events a span holds. */
 const spanEvents = (span: Tracer.Span): ReadonlyArray<string> =>
@@ -40,9 +40,24 @@ it.live.prop(
           const failing = yield* connected(world);
           const broken = yield* connected(world);
 
+          // The object sleeps before the frames of the drawn places, as it does between frames: the spans of a connection are the same across a sleep.
+          const at = sleepPlaces(world, seed.frames, seed.sleepsAt);
+
           for (let index = 0; index < seed.frames; index++) {
+            if (at.has(index)) {
+              yield* world.sleep;
+            }
+
             yield* echo(world, byApp, `a-${index}`);
             yield* echo(world, byClient, `b-${index}`);
+          }
+
+          // Reconnects: the drawn number of connections, one after another, each ended by its client.
+          for (let index = 0; index < seed.connections; index++) {
+            const again = yield* connected(world);
+
+            yield* echo(world, again, `again-${index}`);
+            yield* Effect.orDie(again.client.close(1000));
           }
 
           yield* ask(world, byApp, Command.cases.close.make({ code: 4000, reason: "done" }));

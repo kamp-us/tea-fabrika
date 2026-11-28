@@ -111,5 +111,12 @@ export const OpenScript = Schema.Struct({
 /** What the fixture does in `closed`: nothing, a failure, a defect, or a `close` of its own with 4001. */
 export const ClosedMode = Schema.Literals(["ok", "fail", "die", "close"]);
 
-/** What a whole fixture does: its `open` (none when the app gives no `open`), and its `closed`. */
-export const Script = Schema.Struct({ open: Schema.optionalKey(OpenScript), closed: ClosedMode });
+/**
+ * What a whole fixture does: its `open` (none when the app gives no `open`), and its `closed`. A handler of the script that fails or dies does so with the
+ * `secret` it is given, when it is given one, so a law can follow that text through what the gateway shows.
+ */
+export const Script = Schema.Struct({
+  open: Schema.optionalKey(OpenScript),
+  closed: ClosedMode,
+  secret: Schema.optionalKey(Schema.String),
+});

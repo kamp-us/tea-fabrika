@@ -243,7 +243,7 @@ export const fixtureGateway = (
           ),
         );
 
-      const opening = (given: typeof OpenScript.Type) => (connection: Connection<Held>) =>
+      const opening = (given: typeof OpenScript.Type, secret: string) => (connection: Connection<Held>) =>
         Effect.gen(function* () {
           if (given.save !== undefined) {
             yield* Effect.orDie(Effect.flatMap(decodeNote(given.save), (note) => connection.save(note)));
@@ -256,11 +256,11 @@ export const fixtureGateway = (
           }
 
           if (given.ending === "fail") {
-            return yield* Effect.fail(new FixtureError({ secret: "open" }));
+            return yield* Effect.fail(new FixtureError({ secret }));
           }
 
           if (given.ending === "die") {
-            return yield* Effect.die(new Error("open"));
+            return yield* Effect.die(new Error(secret));
           }
 
           if (given.ending !== "ok") {
@@ -272,17 +272,17 @@ export const fixtureGateway = (
             );
 
             if (given.ending.afterClose === "fail") {
-              return yield* Effect.fail(new FixtureError({ secret: "open" }));
+              return yield* Effect.fail(new FixtureError({ secret }));
             }
 
             if (given.ending.afterClose === "die") {
-              return yield* Effect.die(new Error("open"));
+              return yield* Effect.die(new Error(secret));
             }
           }
         });
 
       const closing =
-        (mode: typeof ClosedMode.Type) =>
+        (mode: typeof ClosedMode.Type, secret: string) =>
         (connection: Connection<Held>, event: { readonly code: number; readonly reason?: string | undefined }) =>
           Effect.gen(function* () {
             yield* report(
@@ -292,11 +292,11 @@ export const fixtureGateway = (
             yield* connection.send("sent in closed");
 
             if (mode === "fail") {
-              return yield* Effect.fail(new FixtureError({ secret: "closed" }));
+              return yield* Effect.fail(new FixtureError({ secret }));
             }
 
             if (mode === "die") {
-              return yield* Effect.die(new Error("closed"));
+              return yield* Effect.die(new Error(secret));
             }
 
             // A `close` from `closed`: the connection is closing already, so it does nothing.
@@ -307,9 +307,9 @@ export const fixtureGateway = (
 
       const handlers = serve({
         note: Note,
-        ...(script.open === undefined ? {} : { open: opening(script.open) }),
+        ...(script.open === undefined ? {} : { open: opening(script.open, script.secret ?? "open") }),
         frame,
-        closed: closing(script.closed),
+        closed: closing(script.closed, script.secret ?? "closed"),
       });
 
       // Every slot is watched: one that ends with a failure or a defect is reported, and ends with it all the same.

@@ -6,7 +6,7 @@ import * as Hidden from "@kalfa/diagnostics/Hidden";
 // (a saved note, a frame's value and its `_meta`, bytes, the client's close reason, the app's close reason, a handler's own error, a note that fails to
 // save and to read, and a socket the gateway did not accept), then reads everything the run handed out, in every form a secret is written in.
 import { Arbitrary, Cause, Effect, Exit, Inspectable, Predicate, Redacted, Schema } from "effect";
-import type { Scope } from "effect";
+import type { Scope, Tracer } from "effect";
 import {
   between,
   notification,
@@ -18,6 +18,7 @@ import {
   word,
 } from "../Transport.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
+import type { Script } from "./gateway-wire.test-support.ts";
 import {
   ask,
   connected,
@@ -67,6 +68,46 @@ interface Observed {
 }
 
 const record = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown));
+
+/** A span that ended with a failure, and whose event is one of the app's own handlers': the one place the app's own error may show. */
+const own = (span: Tracer.Span) =>
+  ["open", "frame", "closed"].includes(String(span.attributes.get("kalfa.transport.event"))) &&
+  Predicate.isTagged(span.status, "Ended") &&
+  Exit.isFailure(span.status.exit);
+
+/** A fresh stand-in whose fixture does what `script` says, one connection made and ended, and what it handed out. */
+const failingWorld = (script: typeof Script.Type): Effect.Effect<StandInSeen, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const world = yield* memoryWorld(script);
+    const stand = world.standIn;
+
+    if (stand === undefined) {
+      return yield* Effect.die(new Error("the leak laws run on the stand-in"));
+    }
+
+    yield* world.watch(
+      Effect.gen(function* () {
+        const session = yield* connected(world);
+
+        // A failing `open` ends the connection with 1011 itself; a failing `closed` runs when the client closes.
+        if (script.open === undefined) {
+          yield* Effect.orDie(session.client.close(1000));
+        } else {
+          yield* endedWith(world, session);
+        }
+
+        yield* world.settle;
+      }),
+    );
+
+    return { spans: stand.spans, lines: stand.lines };
+  });
+
+/** The spans and the log lines a world handed out. */
+interface StandInSeen {
+  readonly spans: ReadonlyArray<Tracer.Span>;
+  readonly lines: ReadonlyArray<string>;
+}
 
 /** Runs every flow on a fresh stand-in, and gives what it handed out. */
 const observe = (secrets: Secrets): Effect.Effect<Observed, never, Scope.Scope> =>
@@ -162,14 +203,17 @@ const observe = (secrets: Secrets): Effect.Effect<Observed, never, Scope.Scope> 
       }),
     );
 
-    const own = (span: (typeof stand.spans)[number]) =>
-      span.attributes.get("kalfa.transport.event") === "frame" &&
-      Predicate.isTagged(span.status, "Ended") &&
-      Exit.isFailure(span.status.exit);
+    // A secret in the error of a handler of `open` and of `closed`, that fails and that dies: each on a world of its own, whose fixture fails with it.
+    const others = [
+      yield* failingWorld({ open: { frames: 0, ending: "fail" }, closed: "ok", secret: secrets.error }),
+      yield* failingWorld({ open: { frames: 0, ending: "die" }, closed: "ok", secret: secrets.error }),
+      yield* failingWorld({ closed: "fail", secret: secrets.error }),
+      yield* failingWorld({ closed: "die", secret: secrets.error }),
+    ];
 
     return {
-      spans: stand.spans.map((span) => ({ text: spanText(span), own: own(span) })),
-      lines: stand.lines,
+      spans: [stand, ...others].flatMap((each) => each.spans.map((span) => ({ text: spanText(span), own: own(span) }))),
+      lines: [stand, ...others].flatMap((each) => each.lines),
       noteErrors: stand.noteErrors,
       noted: [left.noted],
       framed: left.framed,

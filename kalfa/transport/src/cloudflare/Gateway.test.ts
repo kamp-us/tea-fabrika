@@ -26,15 +26,10 @@ it.effect.prop(
   },
   ({ code, below, above, long, chars }) =>
     Effect.sync(() => {
+      // Every code of 1001 to 1015 is named, not left to `below`: a draw of 1001 to 2999 reaches a given one of them only by chance.
       for (const number of [
         999,
-        1001,
-        1002,
-        1005,
-        1006,
-        1007,
-        1011,
-        1015,
+        ...Array.from({ length: 15 }, (_, index) => 1001 + index),
         2000,
         2999,
         5000,
