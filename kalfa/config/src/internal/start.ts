@@ -4,7 +4,7 @@
 import { ConfigProvider, Effect, Option, Ref, Schema, type Stream, SubscriptionRef } from "effect";
 import * as Arr from "effect/Array";
 import type { Origin } from "../Sources.ts";
-import type { Group } from "./check.ts";
+import type { Reader } from "./check.ts";
 import { follow } from "./follow.ts";
 import type { Format } from "./format.ts";
 import { reading } from "./live.ts";
@@ -53,7 +53,7 @@ interface Options {
 /**
  * The start's own steps, which a command that only reads shares so the two cannot drift: finds both files, reads the repo configuration, checks its minimum version, checks both files whole and resolves every setting. Fails with the first fault, ending `closing`.
  */
-export const load = Effect.fnUntraced(function* (group: Group, format: Format, options: Options, closing: string) {
+export const load = Effect.fnUntraced(function* (group: Reader, format: Format, options: Options, closing: string) {
   const { app } = group;
   const provider = yield* ConfigProvider.ConfigProvider;
   const user = yield* userPlace(app, format, provider, closing);
@@ -79,7 +79,7 @@ export const load = Effect.fnUntraced(function* (group: Group, format: Format, o
 /**
  * Starts a group: reads and checks both files, then resolves every setting, and fails with the first fault. A group with a live setting goes on watching its files, in the layer's scope.
  */
-export const start = Effect.fnUntraced(function* (group: Group, format: Format, options: Options) {
+export const start = Effect.fnUntraced(function* (group: Reader, format: Format, options: Options) {
   const { setup, held } = yield* load(group, format, options, `${group.app} did not start.`);
 
   const { values, lives } = yield* running(held.settled);

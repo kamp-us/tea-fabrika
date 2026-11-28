@@ -1,12 +1,12 @@
 /**
- * The whole-file check of a setting group: a file is read against the settings that may be set in it, and its first fault is the one error. It reads no file and starts nothing.
+ * The whole-file check of a setting group: a file is read against the settings that may be set in it, and its first fault is the one error. It reads no file and starts nothing. A package's group leaves out the keys no setting of it names, since another package of the app may own them, and checks the rest strictly; the `config` command's joined group refuses them.
  */
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { Effect, Option, Predicate, Schema, SchemaAST, SchemaIssue, type SemVer } from "effect";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import type * as Setting from "../Declaration.ts";
-import { distance, drop, leaf, lineAt, type Path, same } from "./document.ts";
+import { distance, drop, keep, leaf, lineAt, type Path, same } from "./document.ts";
 import { prefix } from "./edit.ts";
 import { type SettingsError, stop } from "./error.ts";
 import type { Document } from "./format.ts";
@@ -16,6 +16,17 @@ import { inFile, type Loaded, type Names } from "./place.ts";
 export interface Group {
   readonly app: string;
   readonly settings: ReadonlyArray<Setting.Any>;
+}
+
+/**
+ * What a file's check does with a key no setting of the group names: `ignore` for one package's group, since another package of the app may own the key, and `refuse` for every group of the app joined, which is the one reader that knows every key.
+ */
+type Others = "ignore" | "refuse";
+
+/** A group as a file's check reads it: its settings, and what it does with the keys around them. The field has no default, so a caller that forgets it does not compile. */
+export interface Reader extends Group {
+  /** `refuse` fails a key no setting names as `unknown`, with the nearest name. */
+  readonly others: Others;
 }
 
 /** The minimum version a repo asks for, and where it asks. */
@@ -271,18 +282,20 @@ interface Options {
   readonly without?: Path | undefined;
 }
 
-/** Checks one file against the settings that may be set in it. Its first fault is the one error. */
+/** Checks one file against the settings that may be set in it. Its first fault is the one error. An `ignore` reader leaves out every key that is not on the way to one of its settings, or inside one, before the strict decode, so every fault on an own key (a value its schema refuses, a setting in a file its scope leaves out, the minimum version in the user file) still stops it. */
 export const check = Effect.fnUntraced(function* (
-  group: Group,
+  group: Reader,
   file: Setting.File,
   found: Loaded,
   names: Names,
   options: Options = {},
 ) {
   const own = group.settings.filter((s) => s.files.includes(file));
+  const key = `${group.app}-version`;
   // The repo's minimum version was checked on its own, ahead of everything else.
-  const whole = file === "repo" ? Rec.remove(found.document.value, `${group.app}-version`) : found.document.value;
-  const value = options.without === undefined ? whole : drop(whole, options.without);
+  const whole = file === "repo" ? Rec.remove(found.document.value, key) : found.document.value;
+  const read = group.others === "ignore" ? keep(whole, [...group.settings.map((s) => segments(s.name)), [key]]) : whole;
+  const value = options.without === undefined ? read : drop(read, options.without);
 
   // A file no setting may be set in refuses every key, where an empty Struct would take any object.
   const schema = own.length === 0 ? Schema.Record(Schema.String, Schema.Never) : Schema.Struct(fields(own, 0));

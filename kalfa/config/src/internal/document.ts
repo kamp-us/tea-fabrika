@@ -1,5 +1,5 @@
 /**
- * Pure helpers over a parsed settings document, shared by the strict check of today's `Files.ts` and the start of `SettingGroup.ts`: the value at a path, the first leaf under it, the line of a key, a value as a message shows it, and the distance between two names.
+ * Pure helpers over a parsed settings document, shared by the strict check of today's `Files.ts` and the start of `SettingGroup.ts`: the value at a path, the keys on the way to a set of paths, the first leaf under it, the line of a key, a value as a message shows it, and the distance between two names.
  */
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -45,6 +45,26 @@ export const drop = (value: Document["value"], path: Path): Document["value"] =>
 
   return Predicate.isObject(below) ? { ...value, [head]: drop(below, rest) } : value;
 };
+
+/**
+ * The keys of `value` that lie on one of `paths` or inside one: a table on the way to a path keeps only the keys that go on toward one, and the value at a path comes whole. Every other key is left out. A plain value where a path needs a table stays, so the check can say it is a table of settings, not a value.
+ */
+export const keep = (value: Document["value"], paths: ReadonlyArray<Path>): Document["value"] =>
+  Rec.fromEntries(
+    Rec.toEntries(value).flatMap(([key, below]) => {
+      const rest = paths.filter((path) => path[0] === key).map((path) => path.slice(1));
+
+      if (rest.length === 0) {
+        return [];
+      }
+
+      if (rest.some((path) => path.length === 0)) {
+        return [[key, below]];
+      }
+
+      return [[key, Predicate.isObject(below) && !Array.isArray(below) ? keep(below, rest) : below]];
+    }),
+  );
 
 /** The first key/value at or under `path`. */
 export const leaf = (value: Document["value"], path: Path): Path => {
