@@ -1928,6 +1928,7 @@ const SETTINGS = Schema.decodeSync(Settings.Settings)({
     time: "10 seconds",
     remote: "10 minutes",
     kill: "5 seconds",
+    stale: "1 day",
   },
   committer: { name: "Fixture", email: "fixture@example.test" },
 });

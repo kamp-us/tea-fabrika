@@ -163,3 +163,26 @@ it("T6 type: limits.remote is required text in the decoded and the encoded setti
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(remoteTypes).toBeFunction();
 });
+
+// Plant: declare `stale` as `Schema.optionalKey(TimeText)`, so the first `@ts-expect-error` below goes unused; as `Schema.UndefinedOr(TimeText)`, so the third goes unused;
+// give it `Schema.withDecodingDefaultKey`, so the encoded form takes limits without it and the second goes unused; declare it as `Schema.DurationFromString`, so the decoded type is no `string`.
+const staleTypes = (decoded: Settings.Settings, encoded: (typeof Settings.Settings)["Encoded"]) => {
+  const { stale: _decodedStale, ...decodedWithout } = decoded.limits;
+  const { stale: _encodedStale, ...encodedWithout } = encoded.limits;
+  // @ts-expect-error A decoded value without stale is not limits: stale is required.
+  const decodedLimits: Settings.Settings["limits"] = decodedWithout;
+  // @ts-expect-error An encoded value without stale is not limits: an app gives stale, and there is no default.
+  const encodedLimits: (typeof Settings.Settings)["Encoded"]["limits"] = encodedWithout;
+  // @ts-expect-error An encoded stale that is undefined is not text.
+  const undefinedStale: (typeof Settings.Settings)["Encoded"]["limits"] = { ...encoded.limits, stale: undefined };
+  expectTypeOf<Settings.Settings["limits"]["stale"]>().toEqualTypeOf<string>();
+  expectTypeOf<(typeof Settings.Settings)["Encoded"]["limits"]["stale"]>().toEqualTypeOf<string>();
+  expectTypeOf<typeof Settings.staleAge>().returns.toEqualTypeOf<Duration.Duration>();
+
+  return [decodedLimits, encodedLimits, undefinedStale];
+};
+
+it("T7 type: limits.stale is required text in the decoded and the encoded settings, and Settings.staleAge answers a Duration", () => {
+  // These compile-time laws need tsc, which the lead runs after build.
+  expectTypeOf(staleTypes).toBeFunction();
+});

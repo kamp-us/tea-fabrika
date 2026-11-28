@@ -140,6 +140,10 @@ _Avoid_: replay, update branch, catch up, sync
 Putting all of a branch's own commits on a base as one new commit. The old ones stay as they were.
 _Avoid_: squash merge, flatten, fold
 
+**Squash commit**:
+The one commit a squash makes: the base as its only parent, the files a rebase of the own commits onto that base gives, and the author and message the caller gives.
+_Avoid_: squashed commit, squash merge, combined commit
+
 **Merge commit**:
 A commit with two parents, joining two lines of commits.
 _Avoid_: land, merge (Delivery's word is land)
@@ -182,6 +186,10 @@ _Avoid_: credential provider, auth hook, login prompt
 What fills the credential slot: one that gives no credential, for a local path or a public remote, or one that reads an
 access grant. The program picks it by name.
 _Avoid_: provider, backend, plugin
+
+**Leftover fetch folder**:
+A `kalfa-fetch-*` folder that a fetch made in the git directory and never removed, because its process was killed hard. A layer that opens removes one older than `limits.stale`.
+_Avoid_: orphan, garbage, temp dir, stale folder
 
 **Stow**:
 The last step of a fetch: it makes the fetched objects part of the repository whole, after every check passed. No time limit

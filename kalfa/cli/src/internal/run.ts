@@ -5,13 +5,15 @@
  *
  * `main` never fails: a run that could not finish is an outcome, and the exit code comes from the outcome in one place. The repo's root is decided by whoever provides `Packages`, and every subcommand is handed it as its `Path`.
  */
-import { Cause, Console, Effect, Exit, Order, Path, Predicate, Ref, Schema } from "effect";
+import { Cause, Console, Effect, Exit, Option, Order, Path, Predicate, Ref, Schema } from "effect";
 import { CliError, Command } from "effect/cli";
 import type { Platform, Subcommand } from "../Subcommand.ts";
-import { find } from "./find.ts";
+import type { Refused } from "./failure.ts";
+import { find, list, type Listed } from "./find.ts";
 import { load } from "./load.ts";
 import { Packages } from "./packages.ts";
 import * as Print from "./print.ts";
+import * as Store from "./store.ts";
 
 /** `kalfa`'s own version, shown by `--version` and kept on `cli.run`. */
 const VERSION = "0.0.0";
@@ -96,26 +98,22 @@ const exit = Effect.fn("cli.exit")(function* (outcome: Outcome, counts: Print.Co
   return code;
 });
 
-/**
- * The whole run: find, load, run, print, pick the exit code. A run that could not finish prints one line `kalfa: <message>` to standard error and answers 2.
- *
- * @category running
- */
-export const main: (args: ReadonlyArray<string>) => Effect.Effect<0 | 1 | 2, never, Packages | Platform> = Effect.fn(
-  "cli.run",
-)(function* (args: ReadonlyArray<string>) {
+const run = Effect.fn("cli.run")(function* (
+  args: ReadonlyArray<string>,
+  listed: Exit.Exit<ReadonlyArray<Listed>, Refused>,
+) {
   yield* Effect.annotateCurrentSpan("kalfa.cli.version", VERSION);
 
   const counts = yield* Ref.make<Print.Counts>({ errors: 0, warnings: 0 });
 
-  // A handler that interrupts itself is a failure of the run, caught by `exit`. Ctrl-C interrupts the whole run, which says so before it ends.
+  // A handler that interrupts itself is a failure of the run, caught by `exit`. Ctrl-C interrupts the whole run, which `main` says before it ends.
   const finished = yield* Effect.exit(
     Effect.gen(function* () {
-      const subcommands = yield* Effect.forEach(yield* find(), load, { concurrency: "unbounded" });
+      const subcommands = yield* Effect.forEach(yield* find(listed), load, { concurrency: "unbounded" });
 
       yield* command(subcommands, args, counts);
     }),
-  ).pipe(Effect.onInterrupt(() => Console.error(Print.failure(STOPPED))));
+  );
 
   const seen = yield* Ref.get(counts);
 
@@ -133,3 +131,36 @@ export const main: (args: ReadonlyArray<string>) => Effect.Effect<0 | 1 | 2, nev
 
   return yield* exit(outcome, seen);
 });
+
+/**
+ * The whole run: read the manifests, pick and load the store, then find, load, run, print and pick the exit code under the tracer the store gives. A run that could not finish prints one line `kalfa: <message>` to standard error and answers 2.
+ *
+ * **Details**
+ *
+ * A store that does not load prints one warning line first, and a store that is broken in any other way changes nothing. A refusal of the read, of the store's entry or of two stores is the one `cli.find` fails with, inside `cli.run`.
+ *
+ * @category running
+ */
+export const main = (args: ReadonlyArray<string>): Effect.Effect<0 | 1 | 2, never, Packages | Platform> =>
+  Effect.gen(function* () {
+    const started = yield* Effect.exit(
+      Effect.gen(function* () {
+        const listed = yield* list;
+
+        const layer = yield* Option.match(yield* Store.pick(listed), {
+          onNone: () => Effect.succeed(Option.none<Store.StoreLayer>()),
+          onSome: Store.load,
+        });
+
+        return { listed, layer };
+      }),
+    );
+
+    return yield* Store.around(
+      Exit.isSuccess(started) ? started.value.layer : Option.none(),
+      run(
+        args,
+        Exit.map(started, ({ listed }) => listed),
+      ),
+    );
+  }).pipe(Effect.onInterrupt(() => Console.error(Print.failure(STOPPED))));
