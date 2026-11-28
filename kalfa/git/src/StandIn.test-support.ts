@@ -43,7 +43,7 @@ export type Reply =
   | {
       readonly code: number;
       readonly stdout?: string | Uint8Array;
-      readonly stderr?: string | ReadonlyArray<string>;
+      readonly stderr?: string | ReadonlyArray<string | Uint8Array>;
       /** Its stdout ends only once its stderr is being read, and its stderr only once its stdout is, as a child does that fills one pipe while the parent waits on the other. */
       readonly readTogether?: true;
     }
@@ -189,11 +189,12 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
 
         const stuck = reply === "hang" || reply === "hang, ignores the first signal";
 
-        const chunks = (text: string | Uint8Array | ReadonlyArray<string> | undefined) =>
+        // A chunk of bytes is given as it is, so a law can cut the text in the middle of a character; a chunk of text is its UTF-8.
+        const chunks = (text: string | Uint8Array | ReadonlyArray<string | Uint8Array> | undefined) =>
           text instanceof Uint8Array
             ? Stream.make(text)
             : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""])).pipe(
-                Stream.map((chunk) => encoder.encode(chunk)),
+                Stream.map((chunk) => (Predicate.isString(chunk) ? encoder.encode(chunk) : chunk)),
               );
 
         const outOpened = yield* Deferred.make<void>();

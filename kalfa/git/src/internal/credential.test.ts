@@ -1,4 +1,4 @@
-// F23: the two pure parts of the credential's way to git (ticket 1938, slice 2): the bytes a transfer's extra descriptor carries, and the scrub
+// F23 and F30: the two pure parts of the credential's way to git (ticket 1938, slice 2): the bytes a transfer's extra descriptor carries, and the scrub
 // that takes a credential out of what git said. The scrub is held to a plain rule written in the law, not to a pattern: every byte any occurrence of
 // any non-empty secret covers, overlapping ones included, becomes a `<redacted>` for each occurrence the cover needs, every other character stays in order,
 // and the cut to a byte count never splits a character.
@@ -6,9 +6,12 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Redacted, Schema } from "effect";
 import * as Credentials from "../Credentials.ts";
 import {
-  credentialArb,
+  ANY_CREDENTIAL_CLASSES,
+  anyCredentialArb,
+  everyOverlap,
   fillerArb,
   overlapped,
+  smallArb,
   wideArb,
   cutBytes,
   redactedModel,
@@ -65,20 +68,52 @@ const SAYINGS = (secrets: readonly [string, string], one: string, two: string): 
     `fatal: ${one}${password}${two}`,
     `${one} ${two}`,
     "",
+    // Every size the two can overlap by, both ways round and each over itself, with a character a decoder treats on its own in front.
+    ...[
+      ...everyOverlap(user, password),
+      ...everyOverlap(password, user),
+      ...everyOverlap(user, user),
+      ...everyOverlap(password, password),
+    ].flatMap((both) => [both, `\uFEFF${both}${one}`]),
   ];
 };
 
-/** The cuts a scrub is asked for, in the text's own coordinates: past its end, inside the first secret it holds, and an arbitrary one. */
-const CUTS = (said: string, secrets: ReadonlyArray<string>, n: number): ReadonlyArray<number> => {
-  const found = secrets
-    .filter((secret) => secret.length > 1 && said.includes(secret))
-    .map((secret) => [said.indexOf(secret), secret.length] as const)
-    .toSorted(([a], [b]) => a - b)[0];
+const byteCount = (text: string): number => new TextEncoder().encode(text).length;
+
+/** What is wrong with the scrub of `said` cut to `most` bytes, a line each: nothing when it is the model's text cut, within the bytes asked, with no value left whole. */
+const wrong = (said: string, secrets: ReadonlyArray<string>, most: number, model: string): ReadonlyArray<string> => {
+  const answered = scrub(said, secrets, most);
+  const expected = cutBytes(model, most);
 
   return [
-    said.length + 5,
-    ...(found === undefined ? [] : [found[0] + 1 + (n % (found[1] - 1))]),
-    1 + (n % (said.length + 1)),
+    ...(answered === expected
+      ? []
+      : [`cut at ${most}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(answered)}`]),
+    ...(byteCount(answered) <= most ? [] : [`cut at ${most}: more bytes than asked`]),
+    ...secrets
+      .filter((secret) => secret !== "" && answered.includes(secret))
+      .map((secret) => `cut at ${most}: ${JSON.stringify(secret)} is left whole`),
+  ];
+};
+
+/**
+ * The cuts a scrub is asked for, as a byte count of the scrubbed text: none, one, and past the end; at, in and after each placeholder the model wrote; at each of its first twelve bytes; and a drawn one. The small-alphabet law below takes every cut.
+ */
+const CUTS = (model: string, n: number): ReadonlyArray<number> => {
+  const size = byteCount(model);
+
+  const placeholders = [...model.matchAll(/<redacted>/g)].flatMap(({ index }) => {
+    const start = byteCount(model.slice(0, index));
+
+    return [start, start + 1, start + 9, start + 10];
+  });
+
+  const early = Array.from({ length: 13 }, (_, at) => at);
+
+  return [
+    ...new Set(
+      [0, 1, size - 1, size, size + 1, size + 5, ...early, ...placeholders, n % (size + 3)].filter((cut) => cut >= 0),
+    ),
   ];
 };
 
@@ -87,8 +122,17 @@ const CUTS = (said: string, secrets: ReadonlyArray<string>, n: number): Readonly
 // (v); in `piped`, use the parsed host in place of the authority as written, so a capital letter is lost.
 it.prop(
   "F23 piped and scrub, pure: piped is the URL's protocol, its authority as written, then the username= and password= lines; scrub leaves no non-empty secret whole or cut, writes <redacted> where each longest one was, keeps every other character in order, and answers at most the bytes asked",
-  { credential: credentialArb, host: fillerArb, port: int(1, 65_535), one: wideArb, two: wideArb, n: int(0, 1000) },
-  ({ credential, host, port, one, two, n }) => {
+  {
+    credential: anyCredentialArb,
+    small: Arbitrary.all([smallArb(1, 4), smallArb(1, 4)]),
+    host: fillerArb,
+    port: int(1, 65_535),
+    one: wideArb,
+    two: wideArb,
+    n: int(0, 1000),
+  },
+  ({ credential, small, host, port, one, two, n }) => {
+    expect(credential.classes, "the generator reaches every class of character").toEqual(ANY_CREDENTIAL_CLASSES);
     // Each URL class is applied to every draw; a class dropped from the list fails the law.
     const word = host.replaceAll(/[^a-z0-9]/gi, "x") || "x";
     const open = HOSTS(word, port === 443 || port === 80 ? 8443 : port);
@@ -120,32 +164,124 @@ it.prop(
       );
     }
 
-    const pairs = SECRET_PAIRS(credential.username, credential.password);
+    const pairs = SECRET_PAIRS(credential.username, credential.password, small);
     expect(
       pairs.map(([label]) => label),
       "the generator reaches every secret class",
     ).toEqual(SECRET_CLASSES);
 
+    const problems: Array<string> = [];
+
     for (const [label, secrets] of pairs) {
       const sayings = SAYINGS(secrets, one, two);
-      expect(sayings.length, `${label}: every saying is made`).toBe(12);
+      expect(sayings.length, `${label}: every saying is made`).toBeGreaterThanOrEqual(12);
 
       for (const said of sayings) {
-        for (const most of CUTS(said, secrets, n)) {
-          const place = `${label}, ${JSON.stringify(said)} cut at ${most}`;
-          const answered = scrub(said, secrets, most);
+        const model = redactedModel(said, secrets);
 
-          expect(answered, `${place}: the model's text, cut`).toBe(cutBytes(redactedModel(said, secrets), most));
-          expect(new TextEncoder().encode(answered).length, `${place}: at most the bytes asked`).toBeLessThanOrEqual(
-            most,
+        for (const most of CUTS(model, n)) {
+          problems.push(
+            ...wrong(said, secrets, most, model).map((line) => `${label}, ${JSON.stringify(said)}: ${line}`),
           );
+        }
+      }
+    }
 
-          for (const secret of secrets.filter((each) => each !== "")) {
-            expect(answered.includes(secret), `${place}: no secret is whole in the answer`).toBe(false);
+    expect(
+      problems.slice(0, 3),
+      "every scrub is the model's text cut, within the bytes asked, with no secret left",
+    ).toEqual([]);
+  },
+  RUNS,
+);
+
+/** Each text where `right` starts at every place of `left`, from its first character to just after its last, as far as the two agree where they lie over each other. A place whose overlap disagrees is no text. */
+const laidOver = (left: string, right: string): ReadonlyArray<{ readonly text: string; readonly overlap: boolean }> => {
+  const one = Array.from(left);
+  const two = Array.from(right);
+
+  return Array.from({ length: one.length + 1 }, (_, at) => at).flatMap((at) => {
+    const agrees = two.every((character, place) => at + place >= one.length || one[at + place] === character);
+
+    if (!agrees) {
+      return [];
+    }
+
+    const text = (at + two.length >= one.length ? [...one.slice(0, at), ...two] : one).join("");
+
+    return [{ text, overlap: at < one.length && right !== "" }];
+  });
+};
+
+// Plant (F30): in `scrub`, step by the value's length when it looks for the next occurrence (`indexOf(secret, at + secret.length)`), so the overlapped part of a value that overlaps itself stays; take an occurrence that
+// starts inside what is covered only when it starts at the end of it (`start >= covered` in place of `end > covered`), so the part of a value that reaches past a covered one stays; sort occurrences that start together by their end, the
+// shortest first, so a longer one written after a shorter one gives two placeholders; in `fit`, decode with the byte order mark dropped, so a mark in the text is lost.
+it.prop(
+  "F30 scrub, every overlap and every cut: two values over a small alphabet, laid over each other at every place they agree on, with each one inside the other, equal, each over itself and one empty, with a byte order mark among the characters, scrub to the model's text cut at every byte count, whole characters only, and no value left",
+  {
+    shared: smallArb(2, 8),
+    from: int(0, 7),
+    to: int(1, 8),
+    unit: smallArb(1, 3),
+    times: int(2, 4),
+    before: smallArb(0, 3),
+    after: smallArb(0, 3),
+  },
+  ({ shared, from, to, unit, times, before, after }) => {
+    const length = Array.from(shared).length;
+    const low = from % length;
+    const high = Math.max(low + 1, 1 + ((to - 1) % length));
+    const points = Array.from(shared);
+    const head = points.slice(0, high).join("");
+    const tail = points.slice(low).join("");
+    const inner = points.slice(low, high).join("");
+    const periodic = unit.repeat(times);
+
+    // Each pair is a shape the two values can take: a head over a tail by `high - low` characters, the other way round, one inside the other, equal, one over itself by the period, and an empty one.
+    const pairs: ReadonlyArray<readonly [label: string, secrets: readonly [string, string]]> = [
+      ["head over tail", [head, tail]],
+      ["tail over head", [tail, head]],
+      ["inside", [inner, shared]],
+      ["around", [shared, inner]],
+      ["equal", [shared, shared]],
+      ["each over itself", [periodic, unit.repeat(times + 1)]],
+      ["periodic and shared", [periodic, shared]],
+      ["the first empty", ["", tail]],
+      ["the second empty", [head, ""]],
+    ];
+
+    let overlaps = 0;
+    const problems: Array<string> = [];
+
+    for (const [label, secrets] of pairs) {
+      const [left, right] = secrets;
+
+      for (const [order, texts] of [
+        ["left, then right", laidOver(left, right)],
+        ["right, then left", laidOver(right, left)],
+      ] as const) {
+        overlaps += texts.filter((each) => each.overlap).length;
+
+        for (const { text } of texts) {
+          const said = `${before}${text}${after}`;
+          const model = redactedModel(said, secrets);
+
+          for (let most = 0; most <= byteCount(model) + 2; most += 1) {
+            problems.push(
+              ...wrong(said, secrets, most, model).map(
+                (line) => `${label}, ${order}, ${JSON.stringify(said)}: ${line}`,
+              ),
+            );
           }
         }
       }
     }
+
+    expect(
+      problems.slice(0, 3),
+      "every cut of every laying is the model's text, within the bytes asked, with no value left",
+    ).toEqual([]);
+    expect(overlaps, "the generator lays values over each other").toBeGreaterThan(0);
   },
   RUNS,
 );

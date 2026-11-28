@@ -28,18 +28,19 @@ import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import * as Credentials from "./Credentials.ts";
 import {
-  CREDENTIAL_CLASSES,
+  ANY_CREDENTIAL_CLASSES,
   ORIGIN,
-  credentialArb,
+  anyCredentialArb,
   credentialFrom,
+  everyOverlap,
   fillerArb,
   cutBytes,
   recorder,
-  overlapped,
   redactedModel,
   SECRET_CLASSES,
   SECRET_PAIRS,
   secretForms,
+  smallArb,
   wideArb,
 } from "./Fetch.test-support.ts";
 import { commitIdArb, partArb } from "./History.test-support.ts";
@@ -984,25 +985,33 @@ const configured = (url: string): World => ({ ...GOOD, config: { code: 0, stdout
 it.effect.prop(
   "F22 the credential reaches the transfer only: with a credential, the fetch command's pins hold slice 1's, then `credential.helper=` and one fixed helper pin that holds no secret, before the flags, its descriptor 3 got the protocol, the authority as written, then the user name and the password, no other command got a descriptor, and its environment is slice 1's; with none there is no helper pin and no descriptor",
   {
-    drawn: credentialArb,
-    other: credentialArb,
+    drawn: anyCredentialArb,
+    other: anyCredentialArb,
     host: fillerArb,
     port: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
   },
   ({ drawn, other, host, port }) =>
     Effect.gen(function* () {
-      expect(drawn.classes, "the credential reaches every class").toEqual(CREDENTIAL_CLASSES);
+      expect(drawn.classes, "the credential reaches every class").toEqual(ANY_CREDENTIAL_CLASSES);
       const word = host.replaceAll(/[^a-z0-9]/gi, "x") || "x";
+      const served = port === 443 || port === 80 ? 8443 : port;
 
+      // Every kind of URL a credential goes with: https, with a port and with capital letters, an IPv6 host, and plain http to each address of this machine, with and without a port.
       const urls = [
         `https://${word}.test/r.git`,
-        `https://${word.toUpperCase()}.Test:${port === 443 ? 8443 : port}/r.git`,
+        `https://${word.toUpperCase()}.Test:${served}/r.git`,
+        `https://[::1]:${served}/r.git`,
+        "http://127.0.0.1/r.git",
+        `http://127.0.0.1:${served}/r.git`,
+        "http://[::1]/r.git",
+        `http://[::1]:${served}/r.git`,
       ];
 
       const helpers: Array<string> = [];
 
       for (const at of urls) {
-        const authority = at.slice("https://".length).split("/")[0] ?? "";
+        const protocol = at.slice(0, at.indexOf("://"));
+        const authority = at.slice(protocol.length + 3).split("/")[0] ?? "";
 
         for (const given of [drawn, other]) {
           const place = `${at}, user ${JSON.stringify(given.username)}`;
@@ -1045,7 +1054,7 @@ it.effect.prop(
           expect(
             descriptorText(transfer),
             `${place}: descriptor 3, the only one, got the protocol, the host as written, the user name and the password`,
-          ).toBe(`https\n${authority}\nusername=${given.username}\npassword=${given.password}\n`);
+          ).toBe(`${protocol}\n${authority}\nusername=${given.username}\npassword=${given.password}\n`);
 
           for (const call of calls.filter((each) => each !== transfer)) {
             expect(Object.keys(call.fds), `${place}: ${call.verb} got no extra descriptor`).toEqual([]);
@@ -1104,46 +1113,51 @@ const SAYS = (secrets: ReadonlyArray<string>) => `fatal: unable to access with $
 it.effect.prop(
   "F24 the scrub is wired: with a credential, FetchFailed.stderr is the first limits.bytes bytes of everything git said with each value scrubbed, however far into it a value starts, past limits.bytes included, so no part of a value is left, for a user name and a password that hold each other or start each other, an empty one, pattern characters, and a secret across limits.bytes; with none it is the first limits.bytes bytes as git said them",
   {
-    drawn: credentialArb,
+    drawn: anyCredentialArb,
+    small: Arbitrary.all([smallArb(1, 4), smallArb(1, 4)]),
     before: wideArb,
     between: wideArb,
     after: wideArb,
     most: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 700 }))),
-    n: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))),
-    // What follows the mark: each item is the user name, the password, both side by side, or both overlapping, so a value starts at every depth past `limits.bytes`.
-    crowd: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 }))), {
-      minLength: 250,
-      maxLength: 260,
-    }),
+    // How far before the mark the value that crosses it starts, which of the two values crosses, which one opens what git said, and the byte where git's stderr comes in two chunks: each drawn on its own.
+    n: int(0, 1000),
+    pick: int(0, 1),
+    lead: int(0, 2),
+    chunk: int(0, 1_000_000),
+    // What follows the mark: each item is a value, both side by side, or both overlapping by each size they can, so a value starts at every depth past `limits.bytes`.
+    crowd: Arbitrary.array(int(1, 64), { minLength: 250, maxLength: 260 }),
   },
-  ({ drawn, before, between, after, most, n, crowd }) =>
+  ({ drawn, small, before, between, after, most, n, pick, lead, chunk, crowd }) =>
     Effect.gen(function* () {
-      expect(drawn.classes, "the credential reaches every class").toEqual(CREDENTIAL_CLASSES);
+      expect(drawn.classes, "the credential reaches every class").toEqual(ANY_CREDENTIAL_CLASSES);
       const reached: Array<string> = [];
 
-      for (const [label, secrets] of SECRET_PAIRS(drawn.username, drawn.password)) {
+      for (const [label, secrets] of SECRET_PAIRS(drawn.username, drawn.password, small)) {
         const [user, password] = secrets;
         const present = secrets.filter((secret) => secret !== "");
         const longest = Math.max(0, ...secrets.map((secret) => new TextEncoder().encode(secret).length));
 
-        // The secret that crosses the mark starts `k` bytes before it, and every other occurrence lies whole before that.
-        const crossing = n % 2 === 0 ? (present[0] ?? "") : (present.at(-1) ?? "");
+        // The secret that crosses the mark starts `k` bytes before it, and every other occurrence lies whole before that. One of a single byte cannot cross it.
+        const long = present.filter((secret) => new TextEncoder().encode(secret).length > 1);
+        const crossing = pick === 0 ? (long[0] ?? "") : (long.at(-1) ?? "");
         const other = secrets.find((secret) => secret !== crossing) ?? "";
         const k = crossing === "" ? 0 : 1 + (n % (new TextEncoder().encode(crossing).length - 1));
-        const head = `fatal: ${before} '${other}' ${between} `;
+        // Git's stderr may open with a value, so it is the first bytes a decoder reads.
+        const opening = [user, password, ""][lead] ?? "";
+        const head = `${opening}fatal: ${before} '${other}' ${between} `;
         const padded = `${head}${"x".repeat(Math.max(0, most - k - new TextEncoder().encode(head).length))}`;
 
         const items = [
           user,
           password,
           `${user}${password}`,
-          overlapped(user, password),
-          overlapped(password, user),
-          overlapped(user, user),
-          overlapped(password, password),
+          ...everyOverlap(user, password),
+          ...everyOverlap(password, user),
+          ...everyOverlap(user, user),
+          ...everyOverlap(password, password),
         ];
 
-        const tail = crowd.map((item) => `${after} ${items[item - 1]}`).join("");
+        const tail = crowd.map((item) => `${after} ${items[(item - 1) % items.length]}`).join("");
 
         const said = `${padded}${crossing}'${tail}`;
 
@@ -1159,16 +1173,15 @@ it.effect.prop(
           expect(last > most + longest * 20, `${label}: a value starts far past the mark`).toBe(true);
         }
 
-        const cut = Math.floor(said.length / 2);
+        // Git's stderr comes in two chunks, cut at any byte, in the middle of a character too.
+        const bytes = new TextEncoder().encode(said);
+        const cut = chunk % (bytes.length + 1);
+        const chunks = [bytes.subarray(0, cut), bytes.subarray(cut)];
 
         for (const code of [1, 128]) {
           const place = `${label}, exit ${code}`;
 
-          const { repo } = yield* open(
-            { ...GOOD, fetch: { code, stderr: [said.slice(0, cut), said.slice(cut)] } },
-            "removes",
-            { bytes: most },
-          );
+          const { repo } = yield* open({ ...GOOD, fetch: { code, stderr: chunks } }, "removes", { bytes: most });
 
           const result = yield* askAs(repo, Option.some(credentialFrom({ username: user, password })));
           expect(Result.isFailure(result), `${place}: the call fails`).toBe(true);
@@ -1195,11 +1208,7 @@ it.effect.prop(
           }
 
           // (k) the slot answers none: what git said is kept as slice 1 keeps it, with the values in it.
-          const plain = yield* open(
-            { ...GOOD, fetch: { code, stderr: [said.slice(0, cut), said.slice(cut)] } },
-            "removes",
-            { bytes: most },
-          );
+          const plain = yield* open({ ...GOOD, fetch: { code, stderr: chunks } }, "removes", { bytes: most });
 
           const unscrubbed = yield* askAs(plain.repo, Option.none());
           expect(Result.isFailure(unscrubbed), `${place}, none: the call fails`).toBe(true);
@@ -1405,10 +1414,10 @@ const everywhere = (ended: Effect.Success<ReturnType<typeof endedWith>>): Readon
 // leave git's stderr unscrubbed in `FetchFailed`.
 it.effect.prop(
   "F25 [secrets] every `/process` output: with a drawn credential and each ending of the call after the transfer started, neither value is in any argument, environment value, stdin byte, file written, span, log line, failure or answer, in any form a leak takes; the only place either appears is the transfer's descriptor 3",
-  { drawn: credentialArb },
+  { drawn: anyCredentialArb },
   ({ drawn }) =>
     Effect.gen(function* () {
-      expect(drawn.classes, "the credential reaches every class").toEqual(CREDENTIAL_CLASSES);
+      expect(drawn.classes, "the credential reaches every class").toEqual(ANY_CREDENTIAL_CLASSES);
       const reached: Array<string> = [];
       const said = SAYS([drawn.username, drawn.password]);
 
@@ -1440,7 +1449,7 @@ it.effect.prop(
 // Plant (F26): zero the bytes only after an answer, so a failure leaves them; zero them before the child ends, so descriptor 3 holds zeros; drop the zeroing.
 it.effect.prop(
   "F26 scrubbed after: for each ending of the call after the transfer started, once the call has ended every byte of every chunk the transfer's descriptor 3 was given is 0, and the descriptor got the credential before; with none there is no such chunk",
-  { drawn: credentialArb },
+  { drawn: anyCredentialArb },
   ({ drawn }) =>
     Effect.gen(function* () {
       const reached: Array<string> = [];
@@ -1479,7 +1488,7 @@ it.effect.prop(
 // Plant (F29): read the child's stdout to its end and then its stderr (`{ concurrency: 1 }` where `exec` reads them), so a child that waits for its stderr to be read before it ends its stdout blocks the call for good.
 it.effect.prop(
   "F29 a command's stdout and stderr are read together: a child that ends its stdout only once its stderr is being read, and its stderr only once its stdout is, does not block the call, for the read of a named remote's URL and for the transfer, with a credential and with none",
-  { drawn: credentialArb },
+  { drawn: anyCredentialArb },
   ({ drawn }) =>
     Effect.gen(function* () {
       const reached: Array<string> = [];

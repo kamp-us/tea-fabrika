@@ -11,7 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
-import { fit, joined, PAST_THE_CUT } from "./internal/bytes.ts";
+import { fit, joined, PAST_THE_CUT, readText } from "./internal/bytes.ts";
 import { HELPER, piped, reach, scrub, secrets } from "./internal/credential.ts";
 import * as Folder from "./internal/folder.ts";
 import * as Lookup from "./internal/lookup.ts";
@@ -103,7 +103,7 @@ const firstBytes = (most: number) => (kept: Uint8Array, chunk: Uint8Array) => {
 // What a stream says, as text of at most `most` bytes: the first bytes are kept, a few past the cut so that a character the cut would split is left out whole and never decoded in part.
 const firstText = <E>(stream: Stream.Stream<Uint8Array, E>, most: number) =>
   Stream.runFold(stream, () => new Uint8Array(), firstBytes(most + PAST_THE_CUT)).pipe(
-    Effect.map((bytes) => fit(new TextDecoder().decode(bytes), most)),
+    Effect.map((bytes) => fit(readText(bytes), most)),
   );
 
 // A child in the caller's scope: it never outlives the call, and a time limit that interrupts the call ends it.

@@ -20,6 +20,9 @@ export const joined = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
 
 const encoder = new TextEncoder();
 
+// A decoder that keeps a byte order mark: the default one drops a mark at the start of what it reads, so the text would lose a character, and a value that starts with one would not be found.
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+
 /**
  * How many bytes of a character a cut at a byte of it can leave past the cut: the longest character, the four bytes of an emoji, less its first. A read that keeps this many
  * more bytes than the text it means to keep lets `fit` cut back to a whole character without ever decoding half of one.
@@ -27,6 +30,13 @@ const encoder = new TextEncoder();
  * @internal
  */
 export const PAST_THE_CUT = encoder.encode("\u{1F600}").length - 1;
+
+/**
+ * What a stream of bytes says, as text, with a byte order mark at its start kept as a character.
+ *
+ * @internal
+ */
+export const readText = (bytes: Uint8Array): string => decoder.decode(bytes);
 
 /**
  * The text, cut back to the most whole characters that fit in `most` bytes of UTF-8: a character the cut would split is left out, so the answer is never more than `most` bytes.
@@ -43,5 +53,5 @@ export const fit = (text: string, most: number): string => {
     end -= 1;
   }
 
-  return new TextDecoder().decode(bytes.subarray(0, end));
+  return decoder.decode(bytes.subarray(0, end));
 };
