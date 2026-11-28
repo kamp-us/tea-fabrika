@@ -998,16 +998,28 @@ const calls = (
             return Option.none();
           }
 
-          // Sizes first, so no object past the limit is read whole.
-          const sizes = yield* held(run, ids);
+          // Sizes first, so no object past the limit is read whole. A command that ends with another code than 0, or prints what is not read, is none.
+          const checked = yield* run(["cat-file", "--batch-check"], lines(ids));
 
-          if (ids.some((id) => sizes.get(id)?.type !== "commit" || (sizes.get(id)?.size ?? 0) > limits.bytes)) {
+          const sizes =
+            checked.code === 0
+              ? Result.getOrUndefined(Result.flatMap(Parse.lossless(checked.stdout), Parse.checks))
+              : undefined;
+
+          if (sizes === undefined) {
             return Option.none();
           }
 
-          const read = Result.getOrUndefined(
-            Parse.batch((yield* Effect.flatMap(run(["cat-file", "--batch"], lines(ids)), succeeded)).stdout),
-          );
+          if (
+            ids
+              .map((id) => sizes.get(id))
+              .some((each) => each === undefined || each.type !== "commit" || each.size > limits.bytes)
+          ) {
+            return Option.none();
+          }
+
+          const batched = yield* run(["cat-file", "--batch"], lines(ids));
+          const read = batched.code === 0 ? Result.getOrUndefined(Parse.batch(batched.stdout)) : undefined;
 
           if (read === undefined || read.length !== ids.length) {
             return Option.none();

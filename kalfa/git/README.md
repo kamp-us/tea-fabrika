@@ -219,7 +219,8 @@ so both adapters answer it alike, and it writes no ref and no change to an old c
   write: the same bytes, checked one commit at a time against the old author and message, the settings' committer, the parent before
   it and the tree replay made. Anything else runs the merge path below, as it does on older git, so the answer is the same either way.
   Replay copies a commit's extra headers, drops the blank lines at the start of a message, writes a committer name the way git's
-  ident does (so a name with a space at either end, or a trailing dot, reads another way), and, from git 2.54, drops a commit that
+  ident does (so a name with a space at either end reads another way; git 2.43 and later keep a trailing dot; git refuses an empty name, so replay
+  exits 128, which is one more way to fall back), and, from git 2.54, drops a commit that
   becomes empty; each of those is a commit the merge path would not write. Replay's own settings are pinned on its command line:
   git 2.53 and newer move the ref themselves unless told to print the move, and a repository's `i18n.*` keys change the commits it
   writes. A process killed mid-call leaves its scratch ref behind, pointing at `onto`; nothing removes it yet.
