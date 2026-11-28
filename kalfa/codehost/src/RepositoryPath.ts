@@ -3,17 +3,21 @@
  *
  * **Details**
  *
- * A path has two parts or more, split by `/`. No part is empty, `.` or `..`, and no part holds a space, a control character or a lone surrogate. The text is never trimmed and keeps its letter case: this package does not know that a host may read two cases as one repository, so it compares a path as exact text.
+ * A path has two parts or more, split by `/`. No part is empty, `.` or `..`, and no part holds a White_Space character (a space, a no-break space, a line break), a control character (Unicode category Cc, U+0080 to U+009F included) or a lone surrogate. The text is never trimmed and keeps its letter case: this package does not know that a host may read two cases as one repository, so it compares a path as exact text.
  */
 import { Schema } from "effect";
 
 // A lone surrogate has no UTF-8 bytes. A pair is one code point and never matches.
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
+// The Unicode White_Space property: the space, U+00A0, U+0085, U+2028, U+2029, U+3000 and the rest.
+const WHITE_SPACE = /^\p{White_Space}$/u;
+
+// A character no part may hold: every control character (Unicode category Cc: U+0000 to U+001F and U+007F to U+009F) and every White_Space character.
 const isForbidden = (character: string): boolean => {
   const code = character.codePointAt(0) ?? 0;
 
-  return character === " " || code < 0x20 || code === 0x7f;
+  return code < 0x20 || (code >= 0x7f && code <= 0x9f) || WHITE_SPACE.test(character);
 };
 
 const isPart = (part: string): boolean => part !== "" && part !== "." && part !== ".." && ![...part].some(isForbidden);

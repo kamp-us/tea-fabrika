@@ -34,8 +34,6 @@ export interface Reads {
   ) => Effect.Effect<ReadonlyArray<ChangeRequest.ChangeRequest>, ReadError>;
 }
 
-const TypeId = "~@kalfa/codehost/Read";
-
 const STATE: Readonly<Record<ChangeRequest.ChangeRequest["_tag"], string>> = {
   Draft: "wip",
   Open: "open",
@@ -53,16 +51,24 @@ const STATE: Readonly<Record<ChangeRequest.ChangeRequest["_tag"], string>> = {
  * @category models
  */
 export class Read<out A> {
-  // Effect's own marker for a type with one covariant parameter: no object literal has it, so only the constructors below make a `Read`.
-  readonly [TypeId]: { readonly _A: (_: never) => A } = { _A: (value) => value };
+  // The function is a `#` member, so no object made by hand can match a `Read`: only the constructors below make one.
+  readonly #from: (reads: Reads, most: Settings.Most) => Effect.Effect<A, ReadError>;
   readonly name: Name;
   readonly attributes: Readonly<Record<string, string>>;
-  readonly from: (reads: Reads, most: Settings.Most) => Effect.Effect<A, ReadError>;
 
-  private constructor(name: Name, attributes: Readonly<Record<string, string>>, from: Read<A>["from"]) {
+  private constructor(
+    name: Name,
+    attributes: Readonly<Record<string, string>>,
+    from: (reads: Reads, most: Settings.Most) => Effect.Effect<A, ReadError>,
+  ) {
     this.name = name;
     this.attributes = attributes;
-    this.from = from;
+    this.#from = from;
+  }
+
+  /** Asks an adapter's `Reads` with the settings' limit, and checks the answer is about what was asked. */
+  from(reads: Reads, most: Settings.Most): Effect.Effect<A, ReadError> {
+    return this.#from(reads, most);
   }
 
   /** Reads one change request: none when the host has none. An answer for another id fails `HostUnreadable`. */
