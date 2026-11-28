@@ -3,10 +3,10 @@
 // test run: each `@ts-expect-error` below is a typo the ticket names, and it must stay a compile error. The vectors are in
 // Octokit.test-support.ts. Each helper holds one law's lines, and its `it` only names the helper.
 import { expectTypeOf, it } from "@effect/vitest";
-import type { Context, Duration } from "effect";
+import type { Context, Duration, Stream } from "effect";
 import { Data, DateTime, type Effect, type Option, Redacted, Schema, SchemaGetter } from "effect";
-import type { ListCheckRuns, Shouter, ShoutedAnswer, ShoutedIssue, ShoutedQuery } from "./GitHub.test-support.ts";
-import { Dispatch, DispatchUnread, ShoutedRuns } from "./GitHub.test-support.ts";
+import type { Shouter, ShoutedAnswer, ShoutedIssue, ShoutedQuery } from "./GitHub.test-support.ts";
+import { Dispatch, DispatchUnread, ListCheckRuns, ShoutedRuns } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import type * as Check from "./internal/Check.ts";
 import type { VECTORS } from "./Octokit.test-support.ts";
@@ -30,6 +30,7 @@ import {
   UPDATE_ISSUE,
   ZEN,
 } from "./Octokit.test-support.ts";
+import { ListBranches } from "./Pages.test-support.ts";
 
 // A caller's Schemas, written the way a caller writes them: only the fields it reads.
 const CheckRun = Schema.Struct({
@@ -707,4 +708,94 @@ it("T15 type: call takes a token as a Redacted, refuses it on a route that sends
 it("T17 type: a route's body and auth types hold what its value holds, however it was built, and a route that may send none takes no token", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(everyWay).toBeFunction();
+});
+
+// ---- 1946: `pages`
+
+/** What a Stream gives, fails with and needs. */
+type StreamParts<S> =
+  S extends Stream.Stream<infer A, infer E, infer R>
+    ? { readonly gives: A; readonly fails: E; readonly needs: R }
+    : never;
+
+const unreadList = GitHub.route(CHECK_RUNS, { query: { per_page: Schema.Int } });
+
+const contributors = GitHub.route(CONTRIBUTORS, {
+  success: Schema.Array(Schema.Struct({ login: Schema.String })),
+  bodiless: [204],
+});
+
+// T20. Plant: drop `Pageable` from the parameter, and the `POST` line compiles; check only the method, and the no-success line
+// compiles; read `Pageable` on the union as a whole instead of member by member, and the mixed union compiles.
+const pagesType = (either: boolean, widened: GitHub.AnyRoute) => {
+  const params = { ...RepoParams, ref: "main" };
+  const query = { per_page: 1 };
+
+  // The Stream gives the success, fails as `call` does, and needs the service and the Schemas' services.
+  const listed = GitHub.pages(ListCheckRuns, { params, query });
+
+  expectTypeOf(listed).toEqualTypeOf<Stream.Stream<GitHub.Success<typeof ListCheckRuns>, Failures, GitHub.GitHub>>();
+  expectTypeOf<StreamParts<typeof listed>["gives"]>().toEqualTypeOf<{
+    readonly check_runs: ReadonlyArray<{
+      readonly id: number;
+      readonly name: string;
+      readonly status: "queued" | "in_progress" | "completed";
+      readonly conclusion: "success" | "failure" | "cancelled" | null;
+    }>;
+  }>();
+
+  const shouted = GitHub.pages(ShoutedRuns, { params, query: { per_page: 1, check_name: "n" } });
+
+  expectTypeOf<StreamParts<typeof shouted>["needs"]>().toEqualTypeOf<GitHub.GitHub | Shouter>();
+  expectTypeOf<StreamParts<typeof shouted>["fails"]>().toEqualTypeOf<Failures>();
+
+  // The input is exactly `call`'s for the same route.
+  const input: GitHub.Input<typeof ListCheckRuns> = { params, query };
+  const same = GitHub.pages(ListCheckRuns, input);
+
+  // @ts-expect-error a query key the route did not declare
+  const extra = GitHub.pages(ListCheckRuns, { params, query: { per_page: 1, page: 2 } });
+  // @ts-expect-error a route with path names requires `params`
+  const bare = GitHub.pages(ListCheckRuns, { query });
+  // @ts-expect-error a query value of the wrong type
+  const wrong = GitHub.pages(ListCheckRuns, { params, query: { per_page: "1" } });
+
+  // Only a GET with a declared answer can be read as pages.
+  // @ts-expect-error a POST sent once for each page would repeat the write
+  const post = GitHub.pages(issue, { params: RepoParams, payload: { title: "t" } });
+  // @ts-expect-error a PUT
+  const put = GitHub.pages(GitHub.route(STAR), { params: RepoParams });
+  // @ts-expect-error a PATCH
+  const patch = GitHub.pages(GitHub.route(UPDATE_ISSUE), { params: { ...RepoParams, issue_number: 1 } });
+  // @ts-expect-error a DELETE
+  const del = GitHub.pages(GitHub.route(DELETE_COMMENT), { params: { ...RepoParams, comment_id: 1 } });
+  // @ts-expect-error a GET with no declared success has nothing to read
+  const unread = GitHub.pages(unreadList, { params, query });
+  // @ts-expect-error a GET with a 204 beside its 200 has a page with no body
+  const empty = GitHub.pages(contributors, { params: RepoParams });
+
+  // The ways an `Op` can be typed.
+  // @ts-expect-error explicit type arguments do not skip the check
+  const explicit = GitHub.pages<typeof issue>(issue, { params: RepoParams, payload: { title: "t" } });
+  // A union of a route that may be read and one that may not is refused, so the first route does not carry the second.
+  const mixed = either ? ListCheckRuns : issue;
+  // @ts-expect-error a union is read member by member, and the POST is one
+  const union = GitHub.pages(mixed, { params, query });
+  // A union of two GET routes with an answer compiles, with the union of their answers.
+  const gets = either ? ListCheckRuns : ListBranches;
+  const both = GitHub.pages(gets, { params, query });
+
+  expectTypeOf(both).toEqualTypeOf<
+    Stream.Stream<GitHub.Success<typeof ListCheckRuns> | GitHub.Success<typeof ListBranches>, Failures, GitHub.GitHub>
+  >();
+
+  // @ts-expect-error a widened route says nothing of its method or its answer
+  const loose = GitHub.pages(widened, { params });
+
+  expectTypeOf([same, extra, bare, wrong, post, put, patch, del, unread, empty, explicit, union, loose]).toBeArray();
+};
+
+it("T20 type: pages gives the success as a Stream that fails as call does, takes call's input, and compiles only for a GET with a declared answer", () => {
+  // These compile-time laws need tsc, which the lead runs after the build.
+  expectTypeOf(pagesType).toBeFunction();
 });

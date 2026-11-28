@@ -16,6 +16,7 @@ import {
   Redacted,
   References,
   Schema,
+  Stream,
   Tracer,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -53,6 +54,7 @@ import {
   showsAny,
 } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
+import { ListBranches } from "./Pages.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
 // ---- the stand-in for `fetch`
@@ -1098,5 +1100,59 @@ describe("F3, the fake and the live client agree", () => {
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
+  );
+});
+
+// ---- 1946: the next page, over the live Layer
+
+/** The `link` header GitHub sent for `GET /repos/octocat/Hello-World/branches?per_page=1` on 2026-11-28: its links name `/repositories/<id>`. */
+const BRANCHES_LINK =
+  '<https://api.github.com/repositories/1296269/branches?per_page=1&page=2>; rel="next", <https://api.github.com/repositories/1296269/branches?per_page=1&page=3>; rel="last"';
+
+// H10. Plant: send to the link's URL (the second request goes to `/repositories/1296269/branches`); build the next URL from the
+// link's origin (the `/api/v3` address loses its prefix).
+describe("H10, the live Layer sends the next page to GitHub's own address", () => {
+  it.effect.prop(
+    "with the first reply carrying the link header GitHub sent, the second request goes to the address, then the route's own path, then the link's query, with the same authorization as the first",
+    { drawn: drawn1 },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        // vector: the link header GitHub sent for the branches of octocat/Hello-World on 2026-11-28; no generated text says what GitHub writes.
+        const token = goodTokens(drawn.owner, drawn.count)[0]?.token ?? "";
+        const path = "/repos/octocat/Hello-World/branches";
+
+        for (const address of goodAddresses(drawn.address.host, drawn.address.port)) {
+          const base = address.value.endsWith("/") ? address.value.slice(0, -1) : address.value;
+
+          const run = yield* through(
+            Stream.runCollect(
+              GitHub.pages(ListBranches, { params: { owner: "octocat", repo: "Hello-World" }, query: { per_page: 1 } }),
+            ),
+            { login: token, apiUrl: address.value },
+            (_seen, index) =>
+              index === 0
+                ? reply(JSON.stringify([{ name: "master" }]), 200, {
+                    "content-type": "application/json; charset=utf-8",
+                    link: BRANCHES_LINK,
+                  })
+                : reply(JSON.stringify([{ name: "octocat-patch-1" }])),
+          );
+
+          expect(Exit.isSuccess(run.exit), address.name).toBe(true);
+
+          assert.deepStrictEqual(
+            run.seen.map((each) => each.url),
+            [new URL(`${base}${path}?per_page=1`).href, new URL(`${base}${path}?per_page=1&page=2`).href],
+            address.name,
+          );
+
+          expect(run.seen[1]?.headers.authorization, `${address.name}: the same token`).toBe(
+            run.seen[0]?.headers.authorization,
+          );
+
+          expect(run.seen[1]?.headers.authorization, `${address.name}: the login's token`).toBe(`Bearer ${token}`);
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 50 } },
   );
 });

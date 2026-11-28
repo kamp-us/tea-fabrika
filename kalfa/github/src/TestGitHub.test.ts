@@ -10,6 +10,7 @@ import {
   failure,
   ListCheckRuns,
   reasonHeld,
+  readBody,
   SEED,
   slice1,
   textAnswers,
@@ -19,6 +20,7 @@ import {
 } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { GET_REPO } from "./Octokit.test-support.ts";
+import { fakeList, pageLists } from "./Pages.test-support.ts";
 import { CreatedIssue, EchoIssue, fakeCalls, goodTexts } from "./TestGitHub.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
@@ -426,5 +428,101 @@ describe("F2, a route that lies about its type", () => {
         }
       }),
     { arbitrary: { seed: SEED, runs: 200 } },
+  );
+});
+
+// ---- 1946: the fake's pages
+
+/** The links of a `link` header the fake wrote: each relation type, with the URL it names. */
+const linksRead = (header: string | undefined): ReadonlyMap<string, URL> =>
+  new Map(
+    [...(header ?? "").matchAll(/<([^<>]*)>; rel="([^"]*)"/gu)].flatMap((found) =>
+      found[1] === undefined || found[2] === undefined ? [] : [[found[2], new URL(found[1])] as const],
+    ),
+  );
+
+// F4. Plant: write a next link on the last page too (it asks for page m + 1 and dies); count pages from 0 (the first element is page 2).
+describe("F4, the fake's pages", () => {
+  it.effect.prop(
+    "the request with page k (none is 1) is answered with page k's JSON, status 200 and GitHub's link header: next and last on every page but the last, prev and first on every page after the first, each the request's path and query with page set; a request for page m + 1 dies naming the route and the page",
+    { drawn: pageLists },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const total = drawn.list.length;
+        const layer = GitHubTest.layer([fakeList(drawn.list)]);
+        const path = `/repos/${encodeURIComponent(drawn.owner)}/${encodeURIComponent(drawn.repo)}/commits/${encodeURIComponent(drawn.ref)}/check-runs`;
+
+        /** The request for page `number`: the first page with no `page` or with `page: 1`, a later one with its number as a text or a number. */
+        const asked = (number: number): GitHub.Request => ({
+          ...makeRequest(ListCheckRuns, {
+            params: { owner: drawn.owner, repo: drawn.repo, ref: drawn.ref },
+            query: {
+              per_page: drawn.perPage,
+              check_name: drawn.ref,
+              ...(number === 1 && drawn.perPage % 2 === 0 ? {} : { page: number % 2 === 0 ? String(number) : number }),
+            },
+          }),
+          path,
+        });
+
+        for (let number = 1; number <= total; number++) {
+          const reply = yield* send(asked(number)).pipe(Effect.provide(layer));
+          const links = linksRead(reply.headers["link"]);
+
+          expect(reply.status, `page ${number}: 200`).toBe(200);
+          assert.deepStrictEqual(
+            parsed(reply.body),
+            readBody(drawn.list[number - 1] ?? []),
+            `page ${number}: its own JSON`,
+          );
+
+          // The relation types, and the page each names.
+          const wanted = new Map<string, number>([
+            ...(number < total
+              ? ([
+                  ["next", number + 1],
+                  ["last", total],
+                ] as const)
+              : []),
+            ...(number > 1
+              ? ([
+                  ["prev", number - 1],
+                  ["first", 1],
+                ] as const)
+              : []),
+          ]);
+
+          expect([...links.keys()].sort(), `page ${number}: the relation types`).toEqual([...wanted.keys()].sort());
+
+          for (const [rel, target] of wanted) {
+            const url = links.get(rel);
+
+            expect(url?.origin, `page ${number}, ${rel}: GitHub's address`).toBe("https://api.github.com");
+            expect(url?.pathname, `page ${number}, ${rel}: the request's path`).toBe(
+              new URL(`https://api.github.com${path}`).pathname,
+            );
+
+            assert.deepStrictEqual(
+              Object.fromEntries(url?.searchParams ?? []),
+              { per_page: String(drawn.perPage), check_name: drawn.ref, page: String(target) },
+              `page ${number}, ${rel}: the request's query with page set`,
+            );
+          }
+        }
+
+        const past = yield* Effect.exit(send(asked(total + 1)).pipe(Effect.provide(layer)));
+
+        expect(Exit.isFailure(past) && Cause.hasDies(past.cause), "a page past the end dies").toBe(true);
+
+        const said = Exit.isFailure(past)
+          ? Cause.prettyErrors(past.cause)
+              .map((error) => error.message)
+              .join("\n")
+          : "";
+
+        expect(said, "it names the route").toContain(ListCheckRuns.route);
+        expect(said, "it names the page").toContain(String(total + 1));
+      }),
+    { arbitrary: { seed: SEED, runs: 100 } },
   );
 });
