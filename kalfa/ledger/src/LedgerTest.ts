@@ -1095,7 +1095,7 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             expect(
               call.id === "TooBig" ? attributes : ledgerAttributes(span),
               `${call.id}: the attributes of its answer, and no other kalfa.ledger or messaging key`,
-            ).toEqual(call.id === "TooBig" ? expected : call.attributes);
+            ).toStrictEqual(call.id === "TooBig" ? expected : call.attributes);
 
             const failure = failedWith(span);
 
@@ -1181,7 +1181,7 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             expect(
               attributes,
               `${label}: the attributes of its answer, and no other kalfa.ledger or messaging key`,
-            ).toEqual({
+            ).toStrictEqual({
               ...READ,
               "messaging.destination.name": each.stream,
               "kalfa.ledger.after": each.after,
@@ -1204,7 +1204,7 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
           const { "kalfa.ledger.types": _, ...attributes } = ledgerAttributes(failed);
 
           expect(answerKind(answers.empty), "an empty list of types fails the read").toBe("EmptyTypes");
-          expect(attributes, "the failed read's span says why and holds no count").toEqual({
+          expect(attributes, "the failed read's span says why and holds no count").toStrictEqual({
             ...READ,
             "messaging.destination.name": Arr.getUnsafe(STREAMS, 0),
             "kalfa.ledger.after": 0,
