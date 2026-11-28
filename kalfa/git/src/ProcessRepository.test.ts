@@ -2298,6 +2298,12 @@ interface Drive {
   readonly body?: (i: number, exact: Uint8Array) => Uint8Array;
   /** The command that never answers, and so is the one the time limit cuts. */
   readonly hang?: "replay" | "batch";
+  /** What the delete of the scratch ref answers: an exit code, or never. */
+  readonly release?: Reply;
+  /** The exit code `cat-file --batch-check` ends with after replay, beside the output it prints. */
+  readonly checkExit?: number;
+  /** The exit code `cat-file --batch` ends with after replay, beside the output it prints. */
+  readonly batchExit?: number;
   /** `cat-file --batch` prints all but the last object it was asked for. */
   readonly fewer?: boolean;
   /** The id `cat-file --batch` names in the header of the object it prints for own commit `i`, when it is not the one asked for. */
@@ -2400,7 +2406,7 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
         case "rev-parse":
           return { code: 0, stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n" };
         case "update-ref":
-          return call.rest.includes("-d") ? { code: 0 } : (drive.create ?? { code: 0 });
+          return call.rest.includes("-d") ? (drive.release ?? { code: 0 }) : (drive.create ?? { code: 0 });
         case "replay":
           return drive.hang === "replay"
             ? "hang"
@@ -2422,7 +2428,7 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
 
           if (call.rest.includes("--batch-check")) {
             return {
-              code: 0,
+              code: replayed ? (drive.checkExit ?? 0) : 0,
               stdout: asked
                 .map((each) => {
                   const i = madeIds.indexOf(each);
@@ -2454,7 +2460,7 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
           return drive.hang === "batch"
             ? "hang"
             : {
-                code: 0,
+                code: drive.batchExit ?? 0,
                 stdout: joined(
                   (drive.fewer === true ? asked.slice(0, -1) : asked).flatMap((each) => {
                     const i = madeIds.indexOf(each);
@@ -2496,12 +2502,22 @@ const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>
     const opened = (yield* stand.calls).length;
     const asking = repo.rebase({ upstream: scene.upstream, commit: commitIdFrom(scene.tip), onto: scene.onto });
 
-    if (drive.hang !== undefined) {
-      const fiber = yield* Effect.forkChild(Effect.result(asking));
+    // A delete that never answers is cut at `limits.kill`, 5 seconds, which is before the call's own limit of 10.
+    if (drive.hang !== undefined || drive.release === "hang") {
+      // Detached, so a call that never ends is left behind and never holds the law: its finalizers cannot be interrupted either.
+      const fiber = yield* Effect.forkDetach(Effect.result(asking));
       yield* settle;
       yield* TestClock.adjust(Duration.millis(1));
-      yield* TestClock.adjust(Duration.seconds(10));
+      yield* TestClock.adjust(Duration.seconds(drive.hang === undefined ? 5 : 10));
       const ended = fiber.pollUnsafe() !== undefined;
+
+      // A call that has not ended is reported as it is, so the law fails on it and never waits for it.
+      if (!ended) {
+        const nothing: ReadonlyArray<Commit.Commit> = [];
+
+        return { answer: Result.succeed(nothing), seen: (yield* stand.calls).slice(opened), ended };
+      }
+
       const answer = yield* Fiber.join(fiber);
 
       return { answer, seen: (yield* stand.calls).slice(opened), ended };
@@ -2662,7 +2678,7 @@ const replayScriptArb = Arbitrary.all({
 // Plant: gate replay at 2.43, (a) red; release the ref after a refused create, (b) red; read exit 1 as an answer, (c) red; take the first of two lines,
 // (d) red; skip the old-id check, (d) red; accept fewer ids, (e) red; drop `--max-count`, (e) red; read a commit past the limit, (f) red; trust replay's commits
 // with no byte check, (g) red; compare parsed commits and not bytes, so an extra header passes, (g) red; release outside the scope, so an interrupt skips it,
-// (h) red; drop `replay.refAction=print`: red; give the scratch ref one fixed name, so two calls share it: red; read the replay's exit code as no answer and take its line: (c) red; take rev-list's ids when it exits 128, (e) red; accept fewer objects than ids from cat-file --batch, (g) red; take the id the batch names and not the id asked for, (g) red; read stdout that is not UTF-8 as a line, (d) red; read an id git calls missing as a commit, (f) red; read a commit that is not UTF-8 as no object, (g) red.
+// (h) red; drop `replay.refAction=print`: red; give the scratch ref one fixed name, so two calls share it: red; read the replay's exit code as no answer and take its line: (c) red; take rev-list's ids when it exits 128, (e) red; accept fewer objects than ids from cat-file --batch, (g) red; take the id the batch names and not the id asked for, (g) red; read stdout that is not UTF-8 as a line, (d) red; read an id git calls missing as a commit, (f) red; read a commit that is not UTF-8 as no object, (g) red; fail the call when cat-file --batch-check or --batch exits with another code than 0, (f) and (g) red; let the delete's failure replace the answer, or give the delete no time bound, (h) red.
 it.effect.prop(
   "P25 the adapter's own rebase on the stand-in: on 2.44 and newer the commands after the walk are exactly the create, replay with its three variables and three new pins, rev-list, cat-file --batch-check, cat-file --batch and the delete, and the answer is the read commits when every byte matches; every other class answers none and the merge path's commands follow; the delete runs after every outcome but a refused create, interruption included; on 2.43 no replay and no update-ref runs",
   { drawn: replayScriptArb },
@@ -2787,6 +2803,18 @@ it.effect.prop(
           answers: "merged",
         },
         {
+          label: "(f) cat-file --batch-check exits 128 after it printed every commit",
+          drive: { minor: modern, checkExit: 128 },
+          ran: ["create", "replay", "list", "check", "release"],
+          answers: "merged",
+        },
+        {
+          label: "(g) cat-file --batch exits 128 after it printed every commit",
+          drive: { minor: modern, batchExit: 128 },
+          ran: EVERY_STEP,
+          answers: "merged",
+        },
+        {
           label: "(g) the bytes are equal",
           drive: { minor: modern },
           ran: EVERY_STEP,
@@ -2851,6 +2879,18 @@ it.effect.prop(
           answers: "merged",
         },
         {
+          label: "(h) the delete of the scratch ref exits 128",
+          drive: { minor: modern, release: { code: 128, stderr: "fatal: cannot lock ref" } },
+          ran: EVERY_STEP,
+          answers: "replayed",
+        },
+        {
+          label: "(h) the delete of the scratch ref never answers, and limits.kill ends it",
+          drive: { minor: modern, release: "hang" },
+          ran: EVERY_STEP,
+          answers: "replayed",
+        },
+        {
           label: "(h) the time limit ends the call while replay runs",
           drive: { minor: modern, hang: "replay" },
           ran: ["create", "replay", "release"],
@@ -2864,7 +2904,7 @@ it.effect.prop(
         },
       ];
 
-      expect(classes.length, "the generator reaches every class of the plan's (a) to (h)").toBe(39);
+      expect(classes.length, "the generator reaches every class of the plan's (a) to (h)").toBe(43);
 
       // Each scratch ref is made of its own random digits, so no two calls of the run share a name.
       const names: Array<string> = [];
@@ -2910,6 +2950,8 @@ it.effect.prop(
             );
           }
         }
+
+        expect(ran.ended, `${place}: the call has ended once the clock passed its limit`).toBe(true);
 
         if (each.answers === "timed out") {
           expect(
