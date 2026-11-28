@@ -6,7 +6,7 @@ import { Effect, Option, Predicate, Schema, SchemaAST, SchemaIssue, type SemVer 
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import type * as Setting from "../Declaration.ts";
-import { distance, drop, keep, leaf, lineAt, type Path, same } from "./document.ts";
+import { datesAsText, distance, drop, keep, leaf, lineAt, type Path, same } from "./document.ts";
 import { prefix } from "./edit.ts";
 import { type SettingsError, stop } from "./error.ts";
 import type { Document } from "./format.ts";
@@ -294,7 +294,10 @@ export const check = Effect.fnUntraced(function* (
   const key = `${group.app}-version`;
   // The repo's minimum version was checked on its own, ahead of everything else.
   const whole = file === "repo" ? Rec.remove(found.document.value, key) : found.document.value;
-  const read = group.others === "ignore" ? keep(whole, [...group.settings.map((s) => segments(s.name)), [key]]) : whole;
+  const paths = group.settings.map((s) => segments(s.name));
+  // A date where a table of settings belongs is a plain value, as a number is: written as text, the decode refuses it.
+  const dated = datesAsText(whole, paths);
+  const read = group.others === "ignore" ? keep(dated, [...paths, [key]]) : dated;
   const value = options.without === undefined ? read : drop(read, options.without);
 
   // A file no setting may be set in refuses every key, where an empty Struct would take any object.

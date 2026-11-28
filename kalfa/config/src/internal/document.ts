@@ -1,5 +1,5 @@
 /**
- * Pure helpers over a parsed settings document, shared by the strict check of today's `Files.ts` and the start of `SettingGroup.ts`: the value at a path, the keys on the way to a set of paths, the first leaf under it, the line of a key, a value as a message shows it, and the distance between two names.
+ * Pure helpers over a parsed settings document, shared by the strict check of today's `Files.ts` and the start of `SettingGroup.ts`: the value at a path, the keys on the way to a set of paths, the dates on that way as text, the first leaf under it, the line of a key, a value as a message shows it, and the distance between two names.
  */
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -63,6 +63,26 @@ export const keep = (value: Document["value"], paths: ReadonlyArray<Path>): Docu
       }
 
       return [[key, Predicate.isObject(below) && !Array.isArray(below) ? keep(below, rest) : below]];
+    }),
+  );
+
+/**
+ * The value with each date that sits where a table of settings belongs (a key on the way to one of `paths`, not at its end) written as text, so the strict decode meets a plain value there and says so. A date is an object to the decode, which takes it for a table with no keys and lets it by. A date at the end of a path stays: the setting's schema reads it.
+ */
+export const datesAsText = (value: Document["value"], paths: ReadonlyArray<Path>): Document["value"] =>
+  Rec.fromEntries(
+    Rec.toEntries(value).map(([key, below]) => {
+      const rest = paths.filter((path) => path[0] === key && path.length > 1).map((path) => path.slice(1));
+
+      if (rest.length === 0) {
+        return [key, below];
+      }
+
+      if (Predicate.isDate(below)) {
+        return [key, String(below)];
+      }
+
+      return [key, Predicate.isObject(below) ? datesAsText(below, rest) : below];
     }),
   );
 
