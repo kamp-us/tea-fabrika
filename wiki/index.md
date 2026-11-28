@@ -13,5 +13,8 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 - [prs.md](prs.md): every open kalfa PR, its step and next action, by date.
 - [queue.md](queue.md): kalfa tickets waiting for a free lane, in order.
 
+## Frictions
+- [frictions.md](frictions.md): what slows cloud agents, its cause and its fix.
+
 ## Lessons
 - [lessons.md](lessons.md): send-backs and failures worth putting in every brief.
