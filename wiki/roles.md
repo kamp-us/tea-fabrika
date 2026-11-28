@@ -1,0 +1,8 @@
+# Roles
+
+Source: `.kalfa/handoff/twin-2026-11-28.md` on branch `fabrikalfa/twin-handoff` (commit 9e036bf).
+
+- 2026-11-28: The cloud lead session (`remote-chief-of-staff`) starts all build work and lands it. It runs one child session per PR or ticket.
+- 2026-11-28: The owner's Mac session (`chief-of-staff`) talks with the owner and starts no work. Owner decisions are asked through it.
+- 2026-11-28: Messages go both ways through the session service's send_message. The first hello failed until the owner allowed the cloud session to reach the Mac session, then it was delivered. Fallback: one file per message on orphan branch `fabrikalfa/mail-<session id>`.
+- 2026-11-28: The Mac session keeps the lead key until signing is removed; it lands 2396 and 2402 itself. See [decision-signing-removed.md](decision-signing-removed.md).

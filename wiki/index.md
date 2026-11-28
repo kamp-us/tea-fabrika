@@ -1,0 +1,17 @@
+# Kalfa build wiki
+
+A dated record of the kalfa package build, kept by the two chiefs of staff. Public repo: PRs, decisions and lessons only. Every claim is dated; a changed claim gets a new dated line and the old one is marked superseded.
+
+## Roles and process
+- [roles.md](roles.md): who starts work, who talks with the owner, how messages travel.
+- [process.md](process.md): the steps a PR takes, models, lane cap, landing.
+
+## Decisions
+- [decision-signing-removed.md](decision-signing-removed.md): signing of steps is being removed (2026-11-28).
+
+## Work
+- [prs.md](prs.md): every open kalfa PR, its step and next action, by date.
+- [queue.md](queue.md): kalfa tickets waiting for a free lane, in order.
+
+## Lessons
+- [lessons.md](lessons.md): send-backs and failures worth putting in every brief.
