@@ -1097,9 +1097,10 @@ it.effect.prop(
 /** What git says: both values, so the scrub has something to find. */
 const SAYS = (secrets: ReadonlyArray<string>) => `fatal: unable to access with ${secrets.join(" and ")}`;
 
-// Plant (F24): drop the scrub; read stderr with `limits.bytes` only, so a secret across the mark leaves its first half; scrub with an empty list for `none`, through a pattern that matches the empty text.
+// Plant (F24): drop the scrub; read stderr with `limits.bytes` only, so a secret across the mark leaves its first half; read it with `limits.bytes` plus the longest value, scrub and then cut (the old order), so a value that starts past
+// `limits.bytes` and ends past the read leaves its first part, since the scrub moved it to before the cut; scrub with an empty list for `none`, through a pattern that matches the empty text.
 it.effect.prop(
-  "F24 the scrub is wired: with a credential, FetchFailed.stderr is git's stderr read with limits.bytes plus the longest value's UTF-8 length, scrubbed, and cut to limits.bytes, for a user name and a password that hold each other, an empty one, pattern characters, and a secret that starts a few bytes before limits.bytes; with none it is the first limits.bytes bytes as git said them",
+  "F24 the scrub is wired: with a credential, FetchFailed.stderr is the first limits.bytes bytes of everything git said with each value scrubbed, however far into it a value starts, past limits.bytes included, so no part of a value is left, for a user name and a password that hold each other or start each other, an empty one, pattern characters, and a secret across limits.bytes; with none it is the first limits.bytes bytes as git said them",
   {
     drawn: credentialArb,
     before: fillerArb,
@@ -1107,8 +1108,13 @@ it.effect.prop(
     after: fillerArb,
     most: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 700 }))),
     n: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))),
+    // What follows the mark: each item is the user name, the password, or both side by side, so a value starts at every depth past `limits.bytes`.
+    crowd: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 }))), {
+      minLength: 250,
+      maxLength: 260,
+    }),
   },
-  ({ drawn, before, between, after, most, n }) =>
+  ({ drawn, before, between, after, most, n, crowd }) =>
     Effect.gen(function* () {
       expect(drawn.classes, "the credential reaches every class").toEqual(CREDENTIAL_CLASSES);
       const reached: Array<string> = [];
@@ -1124,7 +1130,11 @@ it.effect.prop(
         const k = crossing === "" ? 0 : 1 + (n % (new TextEncoder().encode(crossing).length - 1));
         const head = `fatal: ${before} '${other}' ${between} `;
         const padded = `${head}${"x".repeat(Math.max(0, most - k - new TextEncoder().encode(head).length))}`;
-        const said = `${padded}${crossing}'${after}`;
+
+        const items = [user, password, `${user}${password}`];
+        const tail = crowd.map((item) => `${after} ${items[item - 1]}`).join("");
+
+        const said = `${padded}${crossing}'${tail}`;
 
         if (crossing !== "") {
           const at = new TextEncoder().encode(said.slice(0, said.indexOf(crossing, padded.length))).length;
@@ -1132,6 +1142,10 @@ it.effect.prop(
             at < most && at + new TextEncoder().encode(crossing).length > most,
             `${label}: a secret crosses the mark`,
           ).toBe(true);
+
+          // Past the mark, and past the longest read the plan once gave (the mark plus the longest value), secrets start at every depth.
+          const last = new TextEncoder().encode(said.slice(0, said.lastIndexOf(crossing))).length;
+          expect(last > most + longest * 20, `${label}: a value starts far past the mark`).toBe(true);
         }
 
         const cut = Math.floor(said.length / 2);
@@ -1152,13 +1166,20 @@ it.effect.prop(
             expectFailure(
               result.failure,
               Remote.FetchFailed,
-              { url: URL, code, stderr: cutBytes(redactedModel(cutBytes(said, most + longest), secrets), most) },
-              `${place}: stderr is the scrub of what git said`,
+              { url: URL, code, stderr: cutBytes(redactedModel(said, secrets), most) },
+              `${place}: stderr is the first bytes of the scrub of everything git said`,
             );
             const kept = Schema.is(Remote.FetchFailed)(result.failure) ? result.failure.stderr : "";
             expect(
               present.some((secret) => kept.includes(secret)),
               `${place}: no value is left whole`,
+            ).toBe(false);
+            expect(
+              present.some(
+                (secret) =>
+                  secret.length >= 12 && (kept.includes(secret.slice(0, 12)) || kept.includes(secret.slice(-12))),
+              ),
+              `${place}: no first or last part of a value is left`,
             ).toBe(false);
           }
 
