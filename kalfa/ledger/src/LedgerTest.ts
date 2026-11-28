@@ -22,6 +22,7 @@ import { EmptyTypes } from "./Errors.ts";
 import {
   asRevision,
   BAD_AFTERS,
+  BAD_TYPES,
   BODY_CLASSES,
   between,
   bodies,
@@ -47,6 +48,7 @@ import {
   play,
   reachable,
   readTexture,
+  REFUSED_STREAMS,
   recording,
   reusable,
   SEED,
@@ -318,6 +320,16 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
               Option.map(emptyError, (error) => (Schema.is(EmptyTypes)(error) ? error.message : "another error")),
               "with the error's own message",
             ).toEqual(Option.some(new EmptyTypes({}).message));
+
+            // (v) Types that are no list of names: a defect that names them, never an answer.
+            for (const types of BAD_TYPES) {
+              const exit = yield* Effect.exit(takeRaw(ledger, { stream, after: 0, options: { types } }));
+
+              expect(answerKind(exit), `types ${JSON.stringify(types)}: a defect, no answer and no typed error`).toBe(
+                "defect",
+              );
+              expect(defectText(exit), `types ${JSON.stringify(types)}: the defect names types`).toContain("types");
+            }
 
             // (t) An after that is no revision: a defect that names it, never an answer.
             for (const after of BAD_AFTERS) {
@@ -897,6 +909,17 @@ const spanTexture = Arbitrary.all({
   word: textBetween(NAME_CHARS, 1, 20),
 });
 
+/** A getter that answers `first` the first time it is read and `later` every time after. */
+const changing = <A>(first: A, later: A): (() => A) => {
+  const reads = { count: 0 };
+
+  return () => {
+    reads.count += 1;
+
+    return reads.count === 1 ? first : later;
+  };
+};
+
 /** What an append's span holds before the entry has been checked at all. */
 const APPEND = {
   "messaging.system.name": "kalfa.ledger",
@@ -989,7 +1012,7 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
               id: "TooBig",
               send: (ledger) => send(ledger, stream, "s4", big),
               outcome: said.tooBig(counted("s4", big), texture.limit),
-              // The bytes a refused entry counts are not asked of its span: the check that makes them is the one that refused it.
+              // The span carries the bytes the refusal carries.
               attributes: {
                 ...checked("s4", big),
                 "error.type": "TooBig",
@@ -1066,6 +1089,33 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
                 "error.type": "BadEntry",
               },
             },
+            {
+              // The span says what the check read: a type that is another text each time it is read is read once.
+              id: "kept, with a type that changes each time it is read",
+              send: (ledger) =>
+                sendRaw(ledger, {
+                  stream,
+                  id: "s11",
+                  entry: Object.defineProperty({ body: entry.body }, "type", {
+                    enumerable: true,
+                    get: changing(type, `${type}-again`),
+                  }),
+                }),
+              outcome: said.placed(3, 3),
+              attributes: { ...checked("s11", entry), ...placed(3, 3, "placed") },
+            },
+            {
+              id: "kept, with an expectedRevision that changes each time it is read",
+              send: (ledger) =>
+                sendRaw(ledger, {
+                  stream,
+                  id: "s12",
+                  entry,
+                  options: Object.defineProperty({}, "expectedRevision", { enumerable: true, get: changing(3, 99) }),
+                }),
+              outcome: said.placed(4, 4),
+              attributes: { ...checked("s12", entry), "kalfa.ledger.expected_revision": 3, ...placed(4, 4, "placed") },
+            },
           ];
 
           const watch = yield* watching;
@@ -1089,13 +1139,10 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             expect(answered(Arr.getUnsafe(outcomes, at)), `${call.id}: the answer`).toBe(call.outcome);
             expect(span.status._tag, `${call.id}: the span ended`).toBe("Ended");
 
-            const { "kalfa.ledger.bytes": _, ...attributes } = ledgerAttributes(span);
-            const { "kalfa.ledger.bytes": __, ...expected } = call.attributes;
-
             expect(
-              call.id === "TooBig" ? attributes : ledgerAttributes(span),
+              ledgerAttributes(span),
               `${call.id}: the attributes of its answer, and no other kalfa.ledger or messaging key`,
-            ).toStrictEqual(call.id === "TooBig" ? expected : call.attributes);
+            ).toStrictEqual(call.attributes);
 
             const failure = failedWith(span);
 
@@ -1163,13 +1210,22 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
               const empty = yield* Effect.exit(take(ledger, Arr.getUnsafe(STREAMS, 0), asRevision(0), { types: [] }));
 
-              return { given, empty };
+              // (u) Streams no append would take: nothing to read, and a span with no destination.
+              const refusedReads = yield* Effect.forEach(
+                REFUSED_STREAMS,
+                (each) => Effect.exit(takeRaw(ledger, { stream: each, after: 0 })),
+                { concurrency: 1 },
+              );
+
+              return { given, empty, refusedReads };
             }),
           ).pipe(Effect.withTracer(watch.tracer));
 
           const read = watch.spans.filter((span) => span.name === "ledger.read");
 
-          expect(read.length, "each read ends exactly one span named ledger.read").toBe(reads.length + 1);
+          expect(read.length, "each read ends exactly one span named ledger.read").toBe(
+            reads.length + 1 + REFUSED_STREAMS.length,
+          );
 
           for (const [at, each] of reads.entries()) {
             const span = Arr.getUnsafe(read, at);
@@ -1214,6 +1270,19 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             Option.map(failedWith(failed), (error) => (Schema.is(EmptyTypes)(error) ? "EmptyTypes" : "another error")),
             "the span ends failed with EmptyTypes",
           ).toEqual(Option.some("EmptyTypes"));
+
+          // (u) A stream name no append would take reads nothing, and its span names no destination.
+          for (const [at, refused] of REFUSED_STREAMS.entries()) {
+            const span = Arr.getUnsafe(read, reads.length + 1 + at);
+            const label = `a read of ${JSON.stringify(refused)}`;
+
+            expect(answerKind(Arr.getUnsafe(answers.refusedReads, at)), `${label}: reads nothing`).toBe("ok");
+            expect(ledgerAttributes(span), `${label}: the span has no destination`).toStrictEqual({
+              ...READ,
+              "kalfa.ledger.after": 0,
+              "messaging.batch.message_count": 0,
+            });
+          }
         }),
       run,
     );

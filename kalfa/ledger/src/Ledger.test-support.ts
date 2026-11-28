@@ -1299,6 +1299,15 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
 
   const onlyInherited = Object.create({ type: "T", body: {} });
 
+  // Probes: a getter and a Proxy that throw when the entry is read. The entry is wrong, and no read of it may end as a defect.
+  const throwing = (): never => {
+    throw new Error("probe");
+  };
+
+  const typeGetter = Object.defineProperty({ body: {} }, "type", { enumerable: true, get: throwing });
+  const bodyGetter = Object.defineProperty({ type: "T" }, "body", { enumerable: true, get: throwing });
+  const proxy = new Proxy({}, { ownKeys: throwing, get: throwing, has: throwing });
+
   return [
     stream("empty", ""),
     stream("a number", 42),
@@ -1325,6 +1334,9 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
     entry("one with an extra key `sentAt`", { ...GOOD.entry, sentAt: 1 }),
     entry("one with an extra key and a slot", { ...GOOD.entry, metadata: {}, extra: 1 }),
     entry("one with type and body only on its prototype", onlyInherited),
+    entry("one whose type getter throws", typeGetter),
+    entry("one whose body getter throws", bodyGetter),
+    entry("a Proxy that throws when it is read", proxy),
     type("empty", ""),
     type("a number", 5),
     type("null", null),
@@ -1353,6 +1365,14 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
     expected("Infinity", Number.POSITIVE_INFINITY),
     expected("text", "0"),
     expected("null", null),
+    {
+      id: "(j) options whose expectedRevision getter throws",
+      part: "expectedRevision",
+      stream: GOOD.stream,
+      entryId: GOOD.id,
+      entry: GOOD.entry,
+      options: Object.defineProperty({}, "expectedRevision", { enumerable: true, get: throwing }),
+    },
   ];
 };
 
@@ -1589,6 +1609,12 @@ export const readTexture = Arbitrary.all({ run: interleaving, junk: between(0, 3
 
 /** The classes of (t): an `after` through a cast that is no revision. */
 export const BAD_AFTERS: ReadonlyArray<unknown> = [-1, 1.5, Number.NaN, "2", Number.POSITIVE_INFINITY, null];
+
+/** The classes of (u): stream names no append takes, read: the empty text and a lone surrogate. */
+export const REFUSED_STREAMS: ReadonlyArray<string> = ["", "a\ud800b"];
+
+/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record and null. */
+export const BAD_TYPES: ReadonlyArray<unknown> = ["Requested", 5, [1, 2], {}, null];
 
 /** What the setting law draws once: a negative whole number, a fraction, and a text. */
 export const limitTexture = Arbitrary.all({
