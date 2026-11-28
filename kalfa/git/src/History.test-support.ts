@@ -8,7 +8,7 @@
 // A generator's reach is part of its law: every list named `*_CLASSES` below is a class the laws check in
 // every run, each one applied to the run's drawn value, so a missing class fails a law loudly.
 import { createHash } from "node:crypto";
-import { Arbitrary, Predicate, Result, Schema } from "effect";
+import { Arbitrary, Duration, Predicate, Result, Schema } from "effect";
 import { Path } from "./Tree.ts";
 
 // ---------------------------------------------------------------------------------------------------------
@@ -509,7 +509,13 @@ const durationTextArb: Arbitrary.Arbitrary<string> = Arbitrary.all({
   unit: pick(["millis", "seconds", "minutes", "hours"]),
 }).pipe(Arbitrary.map(({ amount, unit }) => `${amount} ${unit}`));
 
-/** Positive whole counts, a time limit, a remote limit and a kill wait, each time as duration text: what the settings accept. */
+const textMillis = (text: string): number => Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(text));
+
+/** The longest a fetch holds its folder: the remote limit and two kill waits. A stale age must be above it. */
+export const staleFloor = (limits: { readonly remote: string; readonly kill: string }): number =>
+  textMillis(limits.remote) + 2 * textMillis(limits.kill);
+
+/** Positive whole counts, a time limit, a remote limit, a kill wait and a stale age, each time as duration text: what the settings accept. The stale age is above `staleFloor`, by a drawn number of milliseconds. */
 export const limitsArb = Arbitrary.all({
   commits: intBetween(1, 1_000_000_000),
   refs: intBetween(1, 1_000_000_000),
@@ -520,7 +526,8 @@ export const limitsArb = Arbitrary.all({
   time: durationTextArb,
   remote: durationTextArb,
   kill: durationTextArb,
-});
+  above: intBetween(1, 1_000_000_000),
+}).pipe(Arbitrary.map(({ above, ...limits }) => ({ ...limits, stale: `${staleFloor(limits) + above} millis` })));
 
 // ---------------------------------------------------------------------------------------------------------
 // The history value
