@@ -1,4 +1,4 @@
-
+Approved by the lead agent, builds ticket 1938 slice 2, a credential helper fed by descriptor 3, over the cache daemon; body 862a715a2fe9
 Plancheck-Version: 3
 
 # Plan: @kalfa/git, slice 2 of ticket 1938: the credential reaches git for one fetch, through a credential helper
