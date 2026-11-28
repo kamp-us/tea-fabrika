@@ -1306,7 +1306,12 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
 
   const typeGetter = Object.defineProperty({ body: {} }, "type", { enumerable: true, get: throwing });
   const bodyGetter = Object.defineProperty({ type: "T" }, "body", { enumerable: true, get: throwing });
+  const slotGetter = Object.defineProperty({ type: "T", body: {} }, "metadata", { enumerable: true, get: throwing });
   const proxy = new Proxy({}, { ownKeys: throwing, get: throwing, has: throwing });
+
+  // A Proxy over a good entry with one trap that throws: each trap the check's reads can reach, so a read that escapes the guard on any of them is found.
+  const trapped = (trap: "getPrototypeOf" | "ownKeys" | "getOwnPropertyDescriptor") =>
+    new Proxy({ type: "T", body: {}, metadata: {} }, { [trap]: throwing });
 
   return [
     stream("empty", ""),
@@ -1336,7 +1341,11 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
     entry("one with type and body only on its prototype", onlyInherited),
     entry("one whose type getter throws", typeGetter),
     entry("one whose body getter throws", bodyGetter),
+    entry("one whose metadata getter throws", slotGetter),
     entry("a Proxy that throws when it is read", proxy),
+    entry("a Proxy whose getPrototypeOf throws", trapped("getPrototypeOf")),
+    entry("a Proxy whose ownKeys throws", trapped("ownKeys")),
+    entry("a Proxy whose getOwnPropertyDescriptor throws", trapped("getOwnPropertyDescriptor")),
     type("empty", ""),
     type("a number", 5),
     type("null", null),
@@ -1375,6 +1384,95 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
     },
   ];
 };
+
+// ---- changes: a body or a slot record that is another value each time the Ledger reads it
+
+/** What the change law draws once: a leaf and a word, to make what a part turns into. */
+export const changeTexture = Arbitrary.all({ leaf: between(0, 1_000_000), word: textBetween(NAME_CHARS, 1, 20) });
+
+/** The read a part turns on: it answers as itself before this many reads and as another value from then on. The check reads a part at most three times, so the last one is never reached. */
+const TURNS_AT: ReadonlyArray<number> = [0, 1, 2, 3, 4];
+
+/** One call of the change law: the part that changes, how, and the entry that holds it. */
+interface Changed {
+  readonly id: string;
+  readonly part: "body" | "metadata";
+  readonly entry: unknown;
+}
+
+/** What a part may hold or turn into: JSON of every kind, what JSON cannot write, and a function that gives one of them (a `toJSON`). */
+type Changeable = Json | undefined | bigint | Date | (() => Changeable);
+
+/** What a part may turn into: JSON of every kind, and what JSON cannot write. */
+const turnings = (texture: Drawn<typeof changeTexture>): ReadonlyArray<Sample<Changeable>> => [
+  { id: "a number", value: texture.leaf },
+  { id: "a text", value: texture.word },
+  { id: "null", value: null },
+  { id: "true", value: true },
+  { id: "an array", value: [texture.leaf] },
+  { id: "a record", value: { leaf: texture.leaf } },
+  { id: "undefined", value: undefined },
+  { id: "NaN", value: Number.NaN },
+  { id: "a BigInt", value: 1n },
+  { id: "a Date", value: new Date(0) },
+  { id: "a function", value: () => 1 },
+];
+
+/** A getter that answers `before` for `turn` reads and `later` for every read after. */
+const turning = (turn: number, before: Changeable, later: Changeable): (() => Changeable) => {
+  const reads = { count: 0 };
+
+  return () => {
+    const seen = reads.count;
+    reads.count += 1;
+
+    return seen < turn ? before : later;
+  };
+};
+
+const getting = (key: string, get: () => Changeable): object =>
+  Object.defineProperty({}, key, { enumerable: true, get });
+
+/**
+ * The plan's class (z): a body or a slot record whose value is another one each time it is read, by a getter on a slot or on `toJSON`, at the nth read, into
+ * every kind of value. One call is made for each way of holding, turning point, part and kind.
+ */
+export const changes = (texture: Drawn<typeof changeTexture>): ReadonlyArray<Changed> =>
+  (["body", "metadata"] as const).flatMap((part) =>
+    TURNS_AT.flatMap((turn) =>
+      turnings(texture).flatMap((turned) => {
+        const ways: ReadonlyArray<Sample<object>> = [
+          { id: "a toJSON that answers it", value: getting("toJSON", turning(turn, texture.word, turned.value)) },
+          {
+            id: "a toJSON that is a function giving it",
+            value: getting(
+              "toJSON",
+              turning(turn, texture.word, () => turned.value),
+            ),
+          },
+          {
+            id: "a slot with a toJSON that is a function giving it",
+            value: {
+              slot: getting(
+                "toJSON",
+                turning(turn, texture.word, () => turned.value),
+              ),
+            },
+          },
+          { id: "a slot that answers it", value: getting("slot", turning(turn, texture.word, turned.value)) },
+        ];
+
+        return ways.map((way): Changed => ({
+          id: `${part} held as ${way.id}, turning into ${turned.id} at read ${turn}`,
+          part,
+          entry: part === "body" ? { type: "T", body: way.value } : { type: "T", body: {}, metadata: way.value },
+        }));
+      }),
+    ),
+  );
+
+/** Whether a value read back is a record of JSON, as an entry's metadata always is. */
+export const holdsRecord = Schema.is(Entry.Metadata);
 
 // ---- sizes: the plan's class (k), entries that count exactly the limit minus one, the limit and the limit plus one
 
@@ -1604,14 +1702,17 @@ export const conditionTexture = Arbitrary.all({
   elsewhere: between(0, 5),
 });
 
-/** What the read laws draw once: an interleaving, and a bad `after` of each class. */
-export const readTexture = Arbitrary.all({ run: interleaving, junk: between(0, 3) });
+/** What the read laws draw once: an interleaving, and the texture of the shape classes, whose stream classes a read is asked for as well. */
+export const readTexture = Arbitrary.all({ run: interleaving, shape: shapeTexture });
 
 /** The classes of (t): an `after` through a cast that is no revision. */
 export const BAD_AFTERS: ReadonlyArray<unknown> = [-1, 1.5, Number.NaN, "2", Number.POSITIVE_INFINITY, null];
 
-/** The classes of (u): stream names no append takes, read: the empty text and a lone surrogate. */
-export const REFUSED_STREAMS: ReadonlyArray<string> = ["", "a\ud800b"];
+/** The classes of (u): every stream the append's step 1 refuses, the stream classes of (e), as a read may be asked for them past the types. */
+export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Sample<unknown>> =>
+  shapes(texture)
+    .filter((shape) => shape.part === "stream")
+    .map((shape) => ({ id: shape.id, value: shape.stream }));
 
 /** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record and null. */
 export const BAD_TYPES: ReadonlyArray<unknown> = ["Requested", 5, [1, 2], {}, null];

@@ -27,10 +27,13 @@ import {
   between,
   bodies,
   bodyTexture,
+  changes,
+  changeTexture,
   conditionTexture,
   countBytes,
   defectText,
   ENTRY_KEYS,
+  holdsRecord,
   equalVariants,
   failedWith,
   flows,
@@ -48,7 +51,7 @@ import {
   play,
   reachable,
   readTexture,
-  REFUSED_STREAMS,
+  refusedStreams,
   recording,
   reusable,
   SEED,
@@ -340,10 +343,8 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
             }
 
             // (u) A stream name no append would take: nothing to read, and no error.
-            for (const refused of shapes({ word: "word", place: texture.junk, length: 300 }).filter(
-              (shape) => shape.part === "stream",
-            )) {
-              const exit = yield* Effect.exit(takeRaw(ledger, { stream: refused.stream, after: 0 }));
+            for (const refused of refusedStreams(texture.shape)) {
+              const exit = yield* Effect.exit(takeRaw(ledger, { stream: refused.value, after: 0 }));
 
               expect(answerKind(exit), `${refused.id}: reads nothing, with no error`).toBe("ok");
               expect(Exit.isSuccess(exit) ? exit.value : "no answer", `${refused.id}: no entry`).toEqual([]);
@@ -480,6 +481,69 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
               answered(yield* Effect.exit(send(ledger, "s", "second", bare))),
               "the next append takes the next place",
             ).toBe(said.placed(2, 2));
+          }),
+        ),
+      run,
+    );
+
+    // Plant: keep the text `JSON.stringify` gave of the metadata with no read back (z), so a `toJSON` that turns into a number on the last read is kept as `5`, and
+    // every later read of its stream dies.
+    it.effect.prop(
+      "B4 a part that changes as it is read: a body or metadata that is another value at a later read ends as BadEntry for that part or as a kept entry, never a defect, and its stream still reads, with metadata a record",
+      { texture: changeTexture },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* Ledger;
+            const tally = { body: { kept: 0, refused: 0 }, metadata: { kept: 0, refused: 0 } };
+
+            // Each change is sent on a stream of its own, so the log holds one more entry for each one kept and for each next append.
+            const log = { position: 0 };
+
+            for (const [at, change] of changes(texture).entries()) {
+              const stream = `c${at}`;
+              const answer = answered(yield* Effect.exit(sendRaw(ledger, { stream, id: "e1", entry: change.entry })));
+
+              expect(answer, `${change.id}: kept, or BadEntry for the part, never a defect`).toBeOneOf([
+                said.placed(1, log.position + 1),
+                said.badEntry(change.part),
+              ]);
+
+              const kept = answer !== said.badEntry(change.part);
+              const counted = tally[change.part];
+
+              if (kept) {
+                counted.kept += 1;
+                log.position += 1;
+              } else {
+                counted.refused += 1;
+              }
+
+              // The stream reads: a body or a record that does not parse back would kill every read of it.
+              const read = yield* Effect.exit(take(ledger, stream, asRevision(0)));
+              const held = Exit.isSuccess(read) ? read.value : [];
+
+              expect(answerKind(read), `${change.id}: a read of the stream answers`).toBe("ok");
+              expect(held.length, `${change.id}: ${kept ? "the entry is there" : "nothing was kept"}`).toBe(
+                kept ? 1 : 0,
+              );
+              expect(
+                held.every((entry) => holdsRecord(entry.metadata)),
+                `${change.id}: the metadata read is a record`,
+              ).toBe(true);
+
+              expect(
+                answered(yield* Effect.exit(send(ledger, stream, "e2", PLAIN))),
+                `${change.id}: the next append is kept at the next place`,
+              ).toBe(said.placed(held.length + 1, log.position + 1));
+
+              log.position += 1;
+            }
+
+            for (const part of ["body", "metadata"] as const) {
+              expect(tally[part].kept, `${part}: a change that is kept is reached`).toBeGreaterThan(0);
+              expect(tally[part].refused, `${part}: a change that is refused is reached`).toBeGreaterThan(0);
+            }
           }),
         ),
       run,
@@ -920,6 +984,61 @@ const changing = <A>(first: A, later: A): (() => A) => {
   };
 };
 
+/** One append of the append span law: what is sent, and the answer and the span attributes it must give. */
+interface Spec {
+  readonly id: string;
+  readonly stream: string;
+  readonly entryId: string;
+  /** The entry sent. An object with a `type` is the one `typeTwice` changes. */
+  readonly entry: { readonly type: string; readonly body: unknown; readonly metadata?: unknown } | null;
+  /** The `expectedRevision` sent, when one is. */
+  readonly expected?: number;
+  /** Whether the check gets as far as reading `expectedRevision` (its step 7), and so reads it once. */
+  readonly reads: boolean;
+  /** The options as the probe made them; the options of `expected` when it is not there. */
+  readonly options?: unknown;
+  readonly outcome: string;
+  readonly attributes: Readonly<Record<string, unknown>>;
+}
+
+const sendSpec = (ledger: Service, call: Spec) =>
+  sendRaw(ledger, {
+    stream: call.stream,
+    id: call.entryId,
+    entry: call.entry,
+    options: call.options ?? (call.expected === undefined ? undefined : { expectedRevision: call.expected }),
+  });
+
+/** The same append with a type that is another text each time it is read: the check reads it once, and a span that reads it again says the other. */
+const typeTwice = (call: Spec): Spec =>
+  call.entry === null
+    ? call
+    : {
+        ...call,
+        id: `${call.id}, with a type that changes each time it is read`,
+        entry: Object.defineProperty({ ...call.entry }, "type", {
+          enumerable: true,
+          get: changing(call.entry.type, `${call.entry.type}-again`),
+        }),
+      };
+
+/** What an `expectedRevision` that no check reads answers the first time it is read: a number that no span may hold, so a read by the span shows. */
+const STRAY = 98;
+
+/** The same append with an `expectedRevision` that is another number each time it is read: it answers what the call sent first, so a refusal before step 7 reads none. */
+const expectedTwice = (call: Spec): Spec => ({
+  ...call,
+  id: `${call.id}, with an expectedRevision that changes each time it is read`,
+  options: Object.defineProperty({}, "expectedRevision", {
+    enumerable: true,
+    get: changing(call.reads ? call.expected : STRAY, 99),
+  }),
+});
+
+/** Each way an append's parts are read twice, for an append that is refused or resent. */
+const readTwice = (call: Spec): ReadonlyArray<Spec> =>
+  call.entry === null ? [expectedTwice(call)] : [typeTwice(call), expectedTwice(call)];
+
 /** What an append's span holds before the entry has been checked at all. */
 const APPEND = {
   "messaging.system.name": "kalfa.ledger",
@@ -967,167 +1086,128 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             "kalfa.ledger.position": position,
           });
 
-          const calls: ReadonlyArray<{
-            readonly id: string;
-            readonly send: (ledger: Service) => ReturnType<typeof send>;
-            readonly outcome: string;
-            readonly attributes: Readonly<Record<string, unknown>>;
-          }> = [
-            {
-              id: "kept",
-              send: (ledger) => send(ledger, stream, "s1", entry),
-              outcome: said.placed(1, 1),
-              attributes: { ...checked("s1", entry), ...placed(1, 1, "placed") },
-            },
-            {
-              id: "kept with an expectedRevision",
-              send: (ledger) => send(ledger, stream, "s2", other, { expectedRevision: asRevision(1) }),
-              outcome: said.placed(2, 2),
-              attributes: { ...checked("s2", other), "kalfa.ledger.expected_revision": 1, ...placed(2, 2, "placed") },
-            },
-            {
-              id: "resent, with a stale expectedRevision",
-              send: (ledger) => send(ledger, stream, "s1", entry, { expectedRevision: asRevision(0) }),
-              outcome: said.placed(1, 1),
-              attributes: { ...checked("s1", entry), "kalfa.ledger.expected_revision": 0, ...placed(1, 1, "resent") },
-            },
-            {
-              id: "IdReused",
-              send: (ledger) => send(ledger, stream, "s1", other),
-              outcome: said.idReused,
-              attributes: { ...checked("s1", other), "error.type": "IdReused" },
-            },
-            {
-              id: "RevisionConflict",
-              send: (ledger) => send(ledger, stream, "s3", entry, { expectedRevision: asRevision(0) }),
-              outcome: said.conflict(0, 2),
-              attributes: {
-                ...checked("s3", entry),
-                "kalfa.ledger.expected_revision": 0,
-                "error.type": "RevisionConflict",
-                "kalfa.ledger.actual_revision": 2,
-              },
-            },
-            {
-              id: "TooBig",
-              send: (ledger) => send(ledger, stream, "s4", big),
-              outcome: said.tooBig(counted("s4", big), texture.limit),
-              // The span carries the bytes the refusal carries.
-              attributes: {
-                ...checked("s4", big),
-                "error.type": "TooBig",
-                "kalfa.ledger.limit": texture.limit,
-              },
-            },
-            {
-              // The expected revision passed its check before the size did not, so the span holds it.
-              id: "TooBig with an expectedRevision",
-              send: (ledger) => send(ledger, stream, "s4b", big, { expectedRevision: 7 }),
-              outcome: said.tooBig(counted("s4b", big), texture.limit),
-              attributes: {
+          const spec = (
+            id: string,
+            call: Pick<Spec, "entryId" | "entry" | "expected" | "reads">,
+            outcome: string,
+            attributes: Readonly<Record<string, unknown>>,
+            at: string = stream,
+          ): Spec => ({ id, stream: at, outcome, attributes, ...call });
+
+          // What an append that goes on past the checks of a refused part still says: the refusals' attributes, and the stream and id it read right.
+          const named = (id: string) => ({
+            ...APPEND,
+            "messaging.destination.name": stream,
+            "messaging.message.id": id,
+          });
+
+          const refusals: ReadonlyArray<Spec> = [
+            spec(
+              "resent, with a stale expectedRevision",
+              { entryId: "s1", entry, expected: 0, reads: true },
+              said.placed(1, 1),
+              { ...checked("s1", entry), "kalfa.ledger.expected_revision": 0, ...placed(1, 1, "resent") },
+            ),
+            spec("IdReused", { entryId: "s1", entry: other, reads: true }, said.idReused, {
+              ...checked("s1", other),
+              "error.type": "IdReused",
+            }),
+            spec("RevisionConflict", { entryId: "s3", entry, expected: 0, reads: true }, said.conflict(0, 2), {
+              ...checked("s3", entry),
+              "kalfa.ledger.expected_revision": 0,
+              "error.type": "RevisionConflict",
+              "kalfa.ledger.actual_revision": 2,
+            }),
+            // The span carries the bytes the refusal carries.
+            spec("TooBig", { entryId: "s4", entry: big, reads: true }, said.tooBig(counted("s4", big), texture.limit), {
+              ...checked("s4", big),
+              "error.type": "TooBig",
+              "kalfa.ledger.limit": texture.limit,
+            }),
+            // The expected revision passed its check before the size did not, so the span holds it.
+            spec(
+              "TooBig with an expectedRevision",
+              { entryId: "s4b", entry: big, expected: 7, reads: true },
+              said.tooBig(counted("s4b", big), texture.limit),
+              {
                 ...checked("s4b", big),
                 "kalfa.ledger.expected_revision": 7,
                 "error.type": "TooBig",
                 "kalfa.ledger.limit": texture.limit,
               },
-            },
-            {
-              id: "BadEntry for the stream",
-              send: (ledger) => send(ledger, "", "s5", entry),
-              outcome: said.badEntry("stream"),
-              attributes: { ...APPEND, "error.type": "BadEntry" },
-            },
-            {
-              id: "BadEntry for the id",
-              send: (ledger) => send(ledger, stream, "", entry),
-              outcome: said.badEntry("id"),
-              attributes: { ...APPEND, "messaging.destination.name": stream, "error.type": "BadEntry" },
-            },
-            {
-              id: "BadEntry for the entry",
-              send: (ledger) => sendRaw(ledger, { stream, id: "s6", entry: null }),
-              outcome: said.badEntry("entry"),
-              attributes: {
-                ...APPEND,
-                "messaging.destination.name": stream,
-                "messaging.message.id": "s6",
-                "error.type": "BadEntry",
-              },
-            },
-            {
-              id: "BadEntry for the type",
-              send: (ledger) => send(ledger, stream, "s7", { type: "", body: {} }),
-              outcome: said.badEntry("type"),
-              attributes: {
-                ...APPEND,
-                "messaging.destination.name": stream,
-                "messaging.message.id": "s7",
-                "error.type": "BadEntry",
-              },
-            },
-            {
-              id: "BadEntry for the body",
-              send: (ledger) => send(ledger, stream, "s8", { type, body: Number.NaN }),
-              outcome: said.badEntry("body"),
-              attributes: {
-                ...APPEND,
-                "messaging.destination.name": stream,
-                "messaging.message.id": "s8",
-                "kalfa.ledger.type": type,
-                "error.type": "BadEntry",
-              },
-            },
-            {
-              id: "BadEntry for the metadata",
-              send: (ledger) => sendRaw(ledger, { stream, id: "s9", entry: { type, body: {}, metadata: null } }),
-              outcome: said.badEntry("metadata"),
-              attributes: {
-                ...APPEND,
-                "messaging.destination.name": stream,
-                "messaging.message.id": "s9",
-                "kalfa.ledger.type": type,
-                "error.type": "BadEntry",
-              },
-            },
-            {
-              id: "BadEntry for the expectedRevision",
-              send: (ledger) => send(ledger, stream, "s10", entry, { expectedRevision: -1 }),
-              outcome: said.badEntry("expectedRevision"),
-              attributes: {
-                ...APPEND,
-                "messaging.destination.name": stream,
-                "messaging.message.id": "s10",
-                "kalfa.ledger.type": type,
-                "error.type": "BadEntry",
-              },
-            },
-            {
-              // The span says what the check read: a type that is another text each time it is read is read once.
-              id: "kept, with a type that changes each time it is read",
-              send: (ledger) =>
-                sendRaw(ledger, {
-                  stream,
-                  id: "s11",
-                  entry: Object.defineProperty({ body: entry.body }, "type", {
-                    enumerable: true,
-                    get: changing(type, `${type}-again`),
-                  }),
-                }),
-              outcome: said.placed(3, 3),
-              attributes: { ...checked("s11", entry), ...placed(3, 3, "placed") },
-            },
-            {
-              id: "kept, with an expectedRevision that changes each time it is read",
-              send: (ledger) =>
-                sendRaw(ledger, {
-                  stream,
-                  id: "s12",
-                  entry,
-                  options: Object.defineProperty({}, "expectedRevision", { enumerable: true, get: changing(3, 99) }),
-                }),
-              outcome: said.placed(4, 4),
-              attributes: { ...checked("s12", entry), "kalfa.ledger.expected_revision": 3, ...placed(4, 4, "placed") },
-            },
+            ),
+            spec(
+              "BadEntry for the stream",
+              { entryId: "s5", entry, reads: false },
+              said.badEntry("stream"),
+              { ...APPEND, "error.type": "BadEntry" },
+              "",
+            ),
+            spec("BadEntry for the id", { entryId: "", entry, reads: false }, said.badEntry("id"), {
+              ...APPEND,
+              "messaging.destination.name": stream,
+              "error.type": "BadEntry",
+            }),
+            spec("BadEntry for the entry", { entryId: "s6", entry: null, reads: false }, said.badEntry("entry"), {
+              ...named("s6"),
+              "error.type": "BadEntry",
+            }),
+            spec(
+              "BadEntry for the type",
+              { entryId: "s7", entry: { type: "", body: {} }, reads: false },
+              said.badEntry("type"),
+              { ...named("s7"), "error.type": "BadEntry" },
+            ),
+            spec(
+              "BadEntry for the body",
+              { entryId: "s8", entry: { type, body: Number.NaN }, reads: false },
+              said.badEntry("body"),
+              { ...named("s8"), "kalfa.ledger.type": type, "error.type": "BadEntry" },
+            ),
+            spec(
+              "BadEntry for the metadata",
+              { entryId: "s9", entry: { type, body: {}, metadata: null }, reads: false },
+              said.badEntry("metadata"),
+              { ...named("s9"), "kalfa.ledger.type": type, "error.type": "BadEntry" },
+            ),
+            spec(
+              "BadEntry for the expectedRevision",
+              { entryId: "s10", entry, expected: -1, reads: true },
+              said.badEntry("expectedRevision"),
+              { ...named("s10"), "kalfa.ledger.type": type, "error.type": "BadEntry" },
+            ),
+          ];
+
+          // Each refusal and each resend is sent again with a type that is another text each time it is read, and again with an expectedRevision that is another
+          // number each time it is read: the span says what the check read, whatever answer or refusal it ends with.
+          const probed = refusals.flatMap(readTwice);
+
+          const calls: ReadonlyArray<Spec> = [
+            spec("kept", { entryId: "s1", entry, reads: true }, said.placed(1, 1), {
+              ...checked("s1", entry),
+              ...placed(1, 1, "placed"),
+            }),
+            spec(
+              "kept with an expectedRevision",
+              { entryId: "s2", entry: other, expected: 1, reads: true },
+              said.placed(2, 2),
+              { ...checked("s2", other), "kalfa.ledger.expected_revision": 1, ...placed(2, 2, "placed") },
+            ),
+            ...refusals,
+            ...probed,
+            typeTwice(
+              spec("kept", { entryId: "s11", entry, reads: true }, said.placed(3, 3), {
+                ...checked("s11", entry),
+                ...placed(3, 3, "placed"),
+              }),
+            ),
+            expectedTwice(
+              spec("kept", { entryId: "s12", entry, expected: 3, reads: true }, said.placed(4, 4), {
+                ...checked("s12", entry),
+                "kalfa.ledger.expected_revision": 3,
+                ...placed(4, 4, "placed"),
+              }),
+            ),
           ];
 
           const watch = yield* watching;
@@ -1136,7 +1216,7 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             Effect.gen(function* () {
               const ledger = yield* Ledger;
 
-              return yield* Effect.forEach(calls, (call) => Effect.exit(call.send(ledger)), { concurrency: 1 });
+              return yield* Effect.forEach(calls, (call) => Effect.exit(sendSpec(ledger, call)), { concurrency: 1 });
             }),
             texture.limit,
           ).pipe(Effect.withTracer(watch.tracer));
@@ -1174,10 +1254,10 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
     // Plant: count the stream's entries, not the ones given (p); leave `error.type` off the failed read (v).
     it.effect.prop(
       "S2 the read span: each read run to its end ends exactly one span named ledger.read, with the stream, after, the types when given and the count of entries given, and an EmptyTypes read's span ends failed with error.type",
-      { texture: interleaving },
+      { texture: readTexture },
       ({ texture }) =>
         Effect.gen(function* () {
-          const moves = drawnMoves(texture);
+          const moves = drawnMoves(texture.run);
           const expected = kept(moves);
           const watch = yield* watching;
 
@@ -1222,10 +1302,10 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
               const empty = yield* Effect.exit(take(ledger, Arr.getUnsafe(STREAMS, 0), asRevision(0), { types: [] }));
 
-              // (u) Streams no append would take: nothing to read, and a span with no destination.
+              // (u) Streams no append would take, of every class of (e): nothing to read, and a span with no destination.
               const refusedReads = yield* Effect.forEach(
-                REFUSED_STREAMS,
-                (each) => Effect.exit(takeRaw(ledger, { stream: each, after: 0 })),
+                refusedStreams(texture.shape),
+                (each) => Effect.exit(takeRaw(ledger, { stream: each.value, after: 0 })),
                 { concurrency: 1 },
               );
 
@@ -1236,7 +1316,7 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
           const read = watch.spans.filter((span) => span.name === "ledger.read");
 
           expect(read.length, "each read ends exactly one span named ledger.read").toBe(
-            reads.length + 1 + REFUSED_STREAMS.length,
+            reads.length + 1 + refusedStreams(texture.shape).length,
           );
 
           for (const [at, each] of reads.entries()) {
@@ -1284,9 +1364,9 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
           ).toEqual(Option.some("EmptyTypes"));
 
           // (u) A stream name no append would take reads nothing, and its span names no destination.
-          for (const [at, refused] of REFUSED_STREAMS.entries()) {
+          for (const [at, refused] of refusedStreams(texture.shape).entries()) {
             const span = Arr.getUnsafe(read, reads.length + 1 + at);
-            const label = `a read of ${JSON.stringify(refused)}`;
+            const label = `a read of ${refused.id}`;
 
             expect(answerKind(Arr.getUnsafe(answers.refusedReads, at)), `${label}: reads nothing`).toBe("ok");
             expect(ledgerAttributes(span), `${label}: the span has no destination`).toStrictEqual({
