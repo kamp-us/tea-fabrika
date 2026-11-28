@@ -59,6 +59,9 @@ const SAYINGS = (secrets: readonly [string, string], one: string, two: string): 
     `${user}${user}${password}${one}${password}`,
     `${one}${overlapped(user, password)}${two}${overlapped(password, user)}`,
     overlapped(user, password),
+    overlapped(user, user),
+    overlapped(password, password),
+    `${overlapped("xx", "xx")}${overlapped("yyy", "yyy")}`,
     `fatal: ${one}${password}${two}`,
     `${one} ${two}`,
     "",
@@ -125,7 +128,7 @@ it.prop(
 
     for (const [label, secrets] of pairs) {
       const sayings = SAYINGS(secrets, one, two);
-      expect(sayings.length, `${label}: every saying is made`).toBe(9);
+      expect(sayings.length, `${label}: every saying is made`).toBe(12);
 
       for (const said of sayings) {
         for (const most of CUTS(said, secrets, n)) {

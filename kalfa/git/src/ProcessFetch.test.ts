@@ -1111,7 +1111,7 @@ it.effect.prop(
     most: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 700 }))),
     n: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))),
     // What follows the mark: each item is the user name, the password, both side by side, or both overlapping, so a value starts at every depth past `limits.bytes`.
-    crowd: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))), {
+    crowd: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 }))), {
       minLength: 250,
       maxLength: 260,
     }),
@@ -1133,7 +1133,16 @@ it.effect.prop(
         const head = `fatal: ${before} '${other}' ${between} `;
         const padded = `${head}${"x".repeat(Math.max(0, most - k - new TextEncoder().encode(head).length))}`;
 
-        const items = [user, password, `${user}${password}`, overlapped(user, password), overlapped(password, user)];
+        const items = [
+          user,
+          password,
+          `${user}${password}`,
+          overlapped(user, password),
+          overlapped(password, user),
+          overlapped(user, user),
+          overlapped(password, password),
+        ];
+
         const tail = crowd.map((item) => `${after} ${items[item - 1]}`).join("");
 
         const said = `${padded}${crossing}'${tail}`;

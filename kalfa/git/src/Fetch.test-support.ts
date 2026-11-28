@@ -245,9 +245,9 @@ export const redactedModel = (text: string, secrets: ReadonlyArray<string>): str
   return out;
 };
 
-/** The text of `left` and then of `right` where the end of `left` is the start of `right` as far as it goes, and side by side where it is nowhere. */
+/** The text of `left` and then of `right` where the end of `left` is the start of `right` as far as it goes, short of the whole of either, and side by side where it is nowhere. */
 export const overlapped = (left: string, right: string): string => {
-  const shared = Array.from({ length: Math.min(left.length, right.length) }, (_, at) => at + 1)
+  const shared = Array.from({ length: Math.max(0, Math.min(left.length, right.length) - 1) }, (_, at) => at + 1)
     .filter((size) => left.endsWith(right.slice(0, size)))
     .at(-1);
 
@@ -268,6 +268,8 @@ export const SECRET_PAIRS = (
   ["(e) a password that ends with the user name", [user, `x${user}`]],
   ["(o) a user name whose tail is the password's head", [`${user}${password.slice(0, 12)}`, password]],
   ["(o) a password whose tail is the user name's head", [user, `${password}${user.slice(0, 12)}`]],
+  ["(o) values whose head is their own tail", [`x${user}x`, `y${password}y`]],
+  ["(o) values of one repeated character", ["xx", "yyy"]],
   ["(s) an empty user name", ["", password]],
   ["(s) an empty password", [user, ""]],
   ["(s) both empty", ["", ""]],

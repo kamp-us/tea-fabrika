@@ -238,9 +238,9 @@ const nameCandidates = (part: string): ReadonlyArray<readonly [label: string, te
 ];
 
 // Plant (F16): take `-x` as a name; decide a name by `Ref.BranchName` and not by `refs/remotes/<name>/x`; drop the line check on the
-// password; declare the password `Schema.String`, so JSON holds it.
+// password; declare the password `Schema.String`, so JSON holds it; drop the well-formed check, so a lone surrogate is held.
 it.prop(
-  "F16 the name and the credential: a name passes exactly when refs/remotes/<name>/x is a ref name and it does not start with a dash; a credential refuses a CR, LF or NUL in either field, its password decodes to Redacted that prints <redacted>, and encoding the credential as JSON fails",
+  "F16 the name and the credential: a name passes exactly when refs/remotes/<name>/x is a ref name and it does not start with a dash; a credential refuses a CR, LF or NUL, or a lone surrogate, in either field and holds a pair of surrogates, its password decodes to Redacted that prints <redacted>, and encoding the credential as JSON fails",
   { part: partArb, credential: credentialArb },
   ({ part, credential }) => {
     const candidates = nameCandidates(part);
@@ -266,7 +266,8 @@ it.prop(
       expect(Result.isFailure(Result.try(() => Schema.encodeSync(codec)(made.success))), "no JSON form").toBe(true);
     }
 
-    for (const bad of ["\r", "\n", "\0"]) {
+    // A lone surrogate goes to git as U+FFFD, so the text git echoes is not the text held: no credential holds one. A whole pair is one character and stays good.
+    for (const bad of ["\r", "\n", "\0", "\uD800", "\uDBFF", "\uDC00", "\uDFFF"]) {
       const inUser = Schema.decodeUnknownResult(codec)({
         username: credentialText(credential.username, bad),
         password: credential.password,
@@ -279,6 +280,15 @@ it.prop(
 
       expect(Result.isFailure(inUser), `a ${JSON.stringify(bad)} in the user name is refused`).toBe(true);
       expect(Result.isFailure(inPassword), `a ${JSON.stringify(bad)} in the password is refused`).toBe(true);
+    }
+
+    for (const good of ["\u{1F600}", "\uD83D\uDE00"]) {
+      const paired = Schema.decodeUnknownResult(codec)({
+        username: credentialText(credential.username, good),
+        password: credentialText(credential.password, good),
+      });
+
+      expect(Result.isSuccess(paired), `a whole pair of surrogates ${JSON.stringify(good)} is held`).toBe(true);
     }
   },
   RUNS,
