@@ -1,29 +1,47 @@
 /**
- * The start check of `Secrets.layer`: each declared secret meets its route, its store and its store's port before the first use, so a
- * wrong route stops the start and never reaches a store.
+ * The start check of `Secrets.layer`: each declared secret and signing key meets its route, its store and its store's port before the
+ * first use, so a wrong route stops the start and never reaches a store.
  */
-import { Effect, Schema } from "effect";
+import { Data, Effect, Schema } from "effect";
 import * as Errors from "../Errors.ts";
 import * as Name from "../Name.ts";
 import type * as Secret from "../Secret.ts";
 import type * as SecretsSettings from "../Settings.ts";
+import type * as Signature from "../Signature.ts";
+import type * as SigningKey from "../SigningKey.ts";
 import type * as Store from "../Store.ts";
 
-/** Where one declared secret is held: its store's id and `holds` port, the item as that store reads it, and the item as the route wrote it. */
-export interface Routed {
+/** What an app declares: a secret to fetch or a signing key to sign with. */
+export type Declaration = Secret.Any | SigningKey.Any<Signature.Algorithm, any, any>;
+
+/** Where one declaration is routed: its store's id, the item as that store reads it, and the item as the route wrote it. */
+interface Address {
   readonly store: typeof Name.StoreId.Type;
-  readonly holds: Store.Holds<any, any>;
   readonly item: unknown;
   readonly text: string;
 }
 
 /**
- * Finds the route of each declared secret, in the order they are declared, and fails on the first problem. Two stores with one id, or
- * two declarations of one name, are faults in the code that lists them, so they die. A declaration listed twice is one.
+ * Where a declaration is held: a declared secret with the `holds` port of the store it is routed to, or a declared signing key with the `signs` port
+ * of its store.
+ */
+export type Routed = Data.TaggedEnum<{
+  Secret: Address & { readonly holds: Store.Holds<any, any> };
+  Key: Address & { readonly signs: Store.Signs<any, any> };
+}>;
+
+export const Routed = Data.taggedEnum<Routed>();
+
+/** The places from the tightest to the loosest. */
+const RANK: Readonly<Record<Store.Place, number>> = { store: 0, runtime: 1, memory: 2 };
+
+/**
+ * Finds the route of each declaration, in the order they are declared, and fails on the first problem. Two stores with one id, or two
+ * declarations of one name, are faults in the code that lists them, so they die. A declaration listed twice is one.
  */
 export const start = Effect.fnUntraced(function* (options: {
   readonly stores: ReadonlyArray<Store.Any>;
-  readonly declared: ReadonlyArray<Secret.Any>;
+  readonly declared: ReadonlyArray<Declaration>;
   readonly routes: SecretsSettings.Values["routes"];
 }) {
   const stores = new Map<string, Store.Any>();
@@ -36,22 +54,22 @@ export const start = Effect.fnUntraced(function* (options: {
     stores.set(store.id, store);
   }
 
-  const secrets = new Map<string, Secret.Any>();
+  const declarations = new Map<string, Declaration>();
 
-  for (const secret of options.declared) {
-    const seen = secrets.get(secret.name);
+  for (const declaration of options.declared) {
+    const seen = declarations.get(declaration.name);
 
-    if (seen !== undefined && seen !== secret) {
-      return yield* Effect.die(`two declarations with one name: ${secret.name}`);
+    if (seen !== undefined && seen !== declaration) {
+      return yield* Effect.die(`two declarations with one name: ${declaration.name}`);
     }
 
-    secrets.set(secret.name, secret);
+    declarations.set(declaration.name, declaration);
   }
 
-  const routed = new Map<Secret.Any, Routed>();
+  const routed = new Map<Declaration, Routed>();
 
-  for (const secret of secrets.values()) {
-    const name = Name.SecretName.make(secret.name);
+  for (const declaration of declarations.values()) {
+    const name = Name.SecretName.make(declaration.name);
     const route = options.routes.find((each) => each.name === name);
 
     if (route === undefined) {
@@ -68,13 +86,34 @@ export const start = Effect.fnUntraced(function* (options: {
       Effect.mapError(() => new Errors.RouteRefused({ secret: name, store: route.store, reason: "item" })),
     );
 
-    const { holds } = store;
+    const address = { store: route.store, item, text: route.item };
 
-    if (holds === undefined) {
-      return yield* new Errors.RouteRefused({ secret: name, store: route.store, reason: "port", port: "holds" });
+    if ("algorithm" in declaration) {
+      const { signs } = store;
+
+      if (signs === undefined) {
+        return yield* new Errors.RouteRefused({ secret: name, store: route.store, reason: "port", port: "signs" });
+      }
+
+      if (RANK[store.place] > RANK[declaration.place]) {
+        return yield* new Errors.RouteRefused({
+          secret: name,
+          store: route.store,
+          reason: "place",
+          place: store.place,
+        });
+      }
+
+      routed.set(declaration, Routed.Key({ signs, ...address }));
+    } else {
+      const { holds } = store;
+
+      if (holds === undefined) {
+        return yield* new Errors.RouteRefused({ secret: name, store: route.store, reason: "port", port: "holds" });
+      }
+
+      routed.set(declaration, Routed.Secret({ holds, ...address }));
     }
-
-    routed.set(secret, { store: route.store, holds, item, text: route.item });
   }
 
   return routed;
