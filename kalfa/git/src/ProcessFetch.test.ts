@@ -657,87 +657,105 @@ const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow,
 
 const REMOVALS: ReadonlyArray<Removal> = ["removes", "fails", "hangs"];
 
+// How the time limit sits against the remote limit in F14: a time limit far below it, and one above it.
+const TIME_MODES = ["(i) a time limit below the remote limit", "(j) a time limit above the remote limit"] as const;
+
 // Plant (F14): read exit 1 as an answer; remove the folder only after an answer; use `makeTempDirectoryScoped`, whose release dies on a failing
 // remove; let the removal's failure replace the call's own; leave the release unbounded, so a hanging removal holds the call; bound the release at two kill waits, so a hanging removal after a stubborn transfer holds the call a wait too long.
+// Ticket 2375: keep `limited` (the time limit) on `fetch`, so under (i) the call has ended 1 ms before `limits.remote` and under (j) it has not ended by
+// `limits.remote` plus the waits.
 it.effect.prop(
-  "F14 the folder is released after every ending: an answer, FetchFailed with exit 1 and with exit 128, TooMany, HistoryTooShort, RefNotCommit and TimedOut; a removal that fails or hangs past limits.kill never changes the call's own answer or failure, and the call ends within limits.time plus two limits.kill waits and the stow, a transfer that ignores the first signal holding its own scope for one and a removal that hangs for another",
-  { time: int(2, 3600), share: int(0, 3600) },
-  ({ time, share }) =>
+  "F14 the folder is released after every ending: an answer, FetchFailed with exit 1 and with exit 128, TooMany, HistoryTooShort, RefNotCommit and TimedOut; a removal that fails or hangs past limits.kill never changes the call's own answer or failure, and the call ends within limits.remote plus two limits.kill waits and the stow, a transfer that ignores the first signal holding its own scope for one and a removal that hangs for another, whatever limits.time is",
+  { remote: int(2, 3600), share: int(0, 3600) },
+  ({ remote, share }) =>
     Effect.gen(function* () {
-      // The kill wait is shorter than the time limit, so an answer that waits for a hanging removal is still inside its limit.
-      const kill = 1 + (share % (time - 1));
+      // The kill wait is shorter than the remote limit, so an answer that waits for a hanging removal is still inside its limit.
+      const kill = 1 + (share % (remote - 1));
       const reached: Array<string> = [];
-      const limit = Duration.seconds(time);
+      const limit = Duration.seconds(remote);
       const wait = Duration.seconds(kill);
 
-      for (const removal of REMOVALS) {
-        for (const [label, world, limits, is] of [
-          ...ENDINGS,
-          ["TimedOut", { ...GOOD, fetch: "hang" as const }, {}, Schema.is(Repository.TimedOut)] as const,
-          [
-            "TimedOut, a stubborn transfer",
-            { ...GOOD, fetch: "hang, ignores the first signal" as const },
-            {},
-            Schema.is(Repository.TimedOut),
-          ] as const,
-        ]) {
-          const place = `${label}, a removal that ${removal}`;
-          const timed = label.startsWith("TimedOut");
-          const stubborn = label === "TimedOut, a stubborn transfer";
+      for (const mode of TIME_MODES) {
+        const time = mode.startsWith("(i)") ? "1 second" : `${remote + 3600} seconds`;
 
-          const { repo, disk } = yield* open(world, removal, {
-            time: `${time} seconds`,
-            kill: `${kill} seconds`,
-            ...limits,
-          });
+        for (const removal of REMOVALS) {
+          for (const [label, world, limits, is] of [
+            ...ENDINGS,
+            ["TimedOut", { ...GOOD, fetch: "hang" as const }, {}, Schema.is(Repository.TimedOut)] as const,
+            [
+              "TimedOut, a stubborn transfer",
+              { ...GOOD, fetch: "hang, ignores the first signal" as const },
+              {},
+              Schema.is(Repository.TimedOut),
+            ] as const,
+          ]) {
+            const place = `${mode}, ${label}, a removal that ${removal}`;
+            const timed = label.startsWith("TimedOut");
+            const stubborn = label === "TimedOut, a stubborn transfer";
 
-          const fiber = yield* Effect.forkDetach(ask(repo));
-          yield* settle;
-          yield* TestClock.adjust(Duration.millis(1));
-          yield* settle;
+            const { repo, disk } = yield* open(world, removal, {
+              time,
+              remote: `${remote} seconds`,
+              kill: `${kill} seconds`,
+              ...limits,
+            });
 
-          if (timed) {
-            yield* TestClock.adjust(limit);
+            const fiber = yield* Effect.forkDetach(ask(repo));
             yield* settle;
-          }
-
-          // A transfer that ignores the first signal holds its own scope for one kill wait, and only then is the folder released.
-          if (stubborn) {
-            expect(fiber.pollUnsafe(), `${place}: the stubborn transfer holds the call`).toBeUndefined();
-            yield* TestClock.adjust(wait);
+            yield* TestClock.adjust(Duration.millis(1));
             yield* settle;
+
+            if (timed) {
+              // One millisecond short of the remote limit the call is still in its transfer, whatever the time limit is.
+              yield* TestClock.adjust(Duration.subtract(limit, Duration.millis(2)));
+              yield* settle;
+              expect(fiber.pollUnsafe(), `${place}: the call has not ended 1 ms before limits.remote`).toBeUndefined();
+              yield* TestClock.adjust(Duration.millis(1));
+              yield* settle;
+            }
+
+            // A transfer that ignores the first signal holds its own scope for one kill wait, and only then is the folder released.
+            if (stubborn) {
+              expect(fiber.pollUnsafe(), `${place}: the stubborn transfer holds the call`).toBeUndefined();
+              yield* TestClock.adjust(wait);
+              yield* settle;
+            }
+
+            // A removal that hangs holds the call for one more kill wait.
+            if (removal === "hangs") {
+              expect(fiber.pollUnsafe(), `${place}: the release holds the call`).toBeUndefined();
+              yield* TestClock.adjust(wait);
+              yield* settle;
+            }
+
+            expect(
+              fiber.pollUnsafe(),
+              `${place}: the call has ended within limits.remote plus two limits.kill waits and the stow`,
+            ).toBeDefined();
+            const result = yield* Fiber.join(fiber);
+            reached.push(place);
+
+            if (label === "an answer") {
+              expect(Result.isSuccess(result), `${place}: it answers`).toBe(true);
+            } else {
+              expect(Result.isFailure(result) && is(result.failure), `${place}: it fails as the ending says`).toBe(
+                true,
+              );
+            }
+
+            const removed = (yield* disk.events).filter((event) => event.op === "remove");
+            expect(removed.length, `${place}: the folder is removed once`).toBe(1);
+            expect(removed[0], `${place}: the folder that was made, with everything in it`).toMatchObject({
+              path: folderMade(yield* disk.events),
+              options: { recursive: true },
+            });
           }
-
-          // A removal that hangs holds the call for one more kill wait.
-          if (removal === "hangs") {
-            expect(fiber.pollUnsafe(), `${place}: the release holds the call`).toBeUndefined();
-            yield* TestClock.adjust(wait);
-            yield* settle;
-          }
-
-          expect(
-            fiber.pollUnsafe(),
-            `${place}: the call has ended within limits.time plus two limits.kill waits and the stow`,
-          ).toBeDefined();
-          const result = yield* Fiber.join(fiber);
-          reached.push(place);
-
-          if (label === "an answer") {
-            expect(Result.isSuccess(result), `${place}: it answers`).toBe(true);
-          } else {
-            expect(Result.isFailure(result) && is(result.failure), `${place}: it fails as the ending says`).toBe(true);
-          }
-
-          const removed = (yield* disk.events).filter((event) => event.op === "remove");
-          expect(removed.length, `${place}: the folder is removed once`).toBe(1);
-          expect(removed[0], `${place}: the folder that was made, with everything in it`).toMatchObject({
-            path: folderMade(yield* disk.events),
-            options: { recursive: true },
-          });
         }
       }
 
-      expect(reached.length, "every ending and every removal").toBe(REMOVALS.length * (ENDINGS.length + 2));
+      expect(reached.length, "every time limit mode, every ending and every removal").toBe(
+        TIME_MODES.length * REMOVALS.length * (ENDINGS.length + 2),
+      );
     }),
   { arbitrary: { runs: 20, seed: 119120 } },
 );
@@ -768,7 +786,7 @@ it.effect.prop(
   ({ time, share }) =>
     Effect.gen(function* () {
       const kill = 1 + (share % (time - 1));
-      const limits = { time: `${time} seconds`, kill: `${kill} seconds` };
+      const limits = { remote: `${time} seconds`, kill: `${kill} seconds` };
       const reached: Array<string> = [];
 
       // (a) the limit fires before the read answered: the transfer hangs.
@@ -778,6 +796,7 @@ it.effect.prop(
         yield* settle;
         yield* TestClock.adjust(Duration.seconds(time));
         yield* settle;
+        expect(fiber.pollUnsafe(), "(a) the call has ended").toBeDefined();
         const result = yield* Fiber.join(fiber);
         const events = yield* disk.events;
 
@@ -862,7 +881,7 @@ it.effect.prop(
       for (const [label, listing, kinds] of PACKS) {
         for (const refuse of kinds.map((_, at) => at + 1)) {
           const place = `${label}, the disk refuses rename ${refuse}`;
-          const { repo, disk } = yield* open(ANSWER, "removes", { time: `${time} seconds` }, { listing, refuse });
+          const { repo, disk } = yield* open(ANSWER, "removes", { remote: `${time} seconds` }, { listing, refuse });
           const result = yield* ask(repo);
           const events = yield* disk.events;
           const fresh = `${folderMade(events)}/fetch.git`;

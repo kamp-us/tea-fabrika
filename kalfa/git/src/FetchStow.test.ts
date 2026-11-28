@@ -1,5 +1,5 @@
 // F18: what `make` does with the two parts of an adapter's fetch, on a stand-in `Raw` whose `fetch` and `stow` hold at a gate. The read (`fetch`) runs inside
-// the time limit; the `stow` it hands back runs once, after the read answered, outside the limit and with interrupts held off, so no fetch is cut between
+// the remote limit; the `stow` it hands back runs once, after the read answered, outside the limit and with interrupts held off, so no fetch is cut between
 // its files. The stand-in writes each step it takes to a log, and the scope it was given closes after the stow. No git runs here: the laws of what a real
 // adapter's stow does are in ProcessFetch.test.ts and, on real git, in ProcessRepository.integration.test.ts.
 import { expect, it } from "@effect/vitest";
@@ -44,7 +44,7 @@ const unused = (): Effect.Effect<never> => Effect.die("this law calls nothing bu
 const refused = new Repository.GitUnavailable({ reason: new Repository.Unreadable({ cause: new Error("refused") }) });
 
 /** A repository made by `make` on a stand-in adapter that logs each step it takes. */
-const open = (script: Script, time: number, id: string) =>
+const open = (script: Script, remote: number, id: string) =>
   Effect.gen(function* () {
     const log = yield* Cell.make<ReadonlyArray<string>>([]);
     const note = (step: string) => Cell.update(log, (all) => [...all, step]);
@@ -101,7 +101,7 @@ const open = (script: Script, time: number, id: string) =>
         }),
     };
 
-    const repo = Repository.make(raw, settings({ time: `${time} seconds` }));
+    const repo = Repository.make(raw, settings({ remote: `${remote} seconds` }));
 
     return { repo, log: Cell.get(log), reading, stowing, answered };
   });
@@ -121,19 +121,20 @@ const STEPS = {
 // so a refused stow answers the refs, "the stow fails" red; run it before the read's answer or twice, the log's order or count red.
 it.effect.prop(
   "F18 make stows once and never cuts it: the limit firing in fetch answers TimedOut and stow never runs; the limit firing in stow lets it end and the call answers the refs; a caller interrupt in stow lets it end; stow runs once, only after fetch answered; the scope fetch was given closes after stow ends, and on every failure",
-  { time: int(2, 3600), id: commitIdArb },
-  ({ time, id }) =>
+  { remote: int(2, 3600), id: commitIdArb },
+  ({ remote, id }) =>
     Effect.gen(function* () {
       const reached: Array<string> = [];
 
       // The limit fires while the read holds: the call fails `TimedOut`, the stow never ran, and the scope closed.
       {
-        const { repo, log, reading } = yield* open({ read: "holds", stow: "ends" }, time, id);
+        const { repo, log, reading } = yield* open({ read: "holds", stow: "ends" }, remote, id);
         const fiber = yield* Effect.forkDetach(ask(repo));
         yield* Deferred.await(reading.reached);
         yield* settle;
-        yield* TestClock.adjust(Duration.seconds(time));
+        yield* TestClock.adjust(Duration.seconds(remote));
         yield* settle;
+        expect(fiber.pollUnsafe(), "the limit fires in the read: the call has ended").toBeDefined();
         const result = yield* Fiber.join(fiber);
 
         expect(Result.isFailure(result), "the limit fires in the read: the call fails").toBe(true);
@@ -142,7 +143,7 @@ it.effect.prop(
           expectFailure(
             result.failure,
             Repository.TimedOut,
-            { after: Duration.seconds(time) },
+            { after: Duration.seconds(remote) },
             "the limit fires in the read",
           );
         }
@@ -155,13 +156,13 @@ it.effect.prop(
 
       // The limit fires while the stow holds: nothing cuts it, so it ends and the call answers the refs.
       {
-        const { repo, log, stowing, answered } = yield* open({ read: "answers", stow: "holds" }, time, id);
+        const { repo, log, stowing, answered } = yield* open({ read: "answers", stow: "holds" }, remote, id);
         const fiber = yield* Effect.forkDetach(ask(repo));
         yield* Deferred.await(stowing.reached);
         yield* settle;
-        yield* TestClock.adjust(Duration.seconds(time));
+        yield* TestClock.adjust(Duration.seconds(remote));
         yield* settle;
-        yield* TestClock.adjust(Duration.seconds(time));
+        yield* TestClock.adjust(Duration.seconds(remote));
         yield* settle;
 
         expect(fiber.pollUnsafe(), "the limit fires in the stow: the call is still in it").toBeUndefined();
@@ -184,7 +185,7 @@ it.effect.prop(
 
       // A caller interrupts while the stow holds: it ends, and only then does the interrupt land.
       {
-        const { repo, log, stowing } = yield* open({ read: "answers", stow: "holds" }, time, id);
+        const { repo, log, stowing } = yield* open({ read: "answers", stow: "holds" }, remote, id);
         const fiber = yield* Effect.forkDetach(ask(repo));
         yield* Deferred.await(stowing.reached);
         const interrupting = yield* Effect.forkDetach(Fiber.interrupt(fiber));
@@ -206,7 +207,7 @@ it.effect.prop(
 
       // The read fails: the stow never runs and the scope closes.
       {
-        const { repo, log } = yield* open({ read: "fails", stow: "ends" }, time, id);
+        const { repo, log } = yield* open({ read: "fails", stow: "ends" }, remote, id);
         const result = yield* ask(repo);
 
         expect(Result.isFailure(result), "the read fails: the call fails").toBe(true);
@@ -221,7 +222,7 @@ it.effect.prop(
 
       // The stow fails: the call fails with it, never answering the refs, and the scope closes.
       {
-        const { repo, log } = yield* open({ read: "answers", stow: "fails" }, time, id);
+        const { repo, log } = yield* open({ read: "answers", stow: "fails" }, remote, id);
         const result = yield* ask(repo);
 
         expect(Result.isFailure(result), "the stow fails: the call fails").toBe(true);
