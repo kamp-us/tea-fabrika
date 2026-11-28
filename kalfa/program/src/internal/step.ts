@@ -182,7 +182,8 @@ export const runStep = (
 ): Effect.Effect<{ readonly writes: Record<string, unknown> }> => {
   const buffer = new StepBuffer(names, input.states, true);
 
-  return body(input.message, given).pipe(
+  // Suspended, so a body that throws before it gives its Effect is a defect of the step, in its span, with the rest.
+  return Effect.suspend(() => body(input.message, given)).pipe(
     Effect.provideContext(bufferContext(buffer)),
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes) => ({ writes })),
