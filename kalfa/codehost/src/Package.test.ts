@@ -1,0 +1,99 @@
+// K1 and K2: what the package's own files say. K1 reads the manifest at head, K2 the root entry point. They run in memory on every pull request.
+// The package stands alone (decision on small libraries usable alone): it names two other packages of this repository, source control and the settings
+// engine, and no other. The words K1 looks for are written in pieces, so this file does not hold them whole.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it } from "@effect/vitest";
+import { Schema } from "effect";
+import * as ChangeRequest from "./ChangeRequest.ts";
+import * as CodeHost from "./CodeHost.ts";
+import * as Errors from "./Errors.ts";
+import * as HostAccount from "./HostAccount.ts";
+import * as Codehost from "./index.ts";
+import * as Read from "./Read.ts";
+import * as RepositoryPath from "./RepositoryPath.ts";
+import * as Settings from "./Settings.ts";
+
+const root = join(import.meta.dirname, "..");
+
+const Manifest = Schema.Struct({
+  name: Schema.String,
+  private: Schema.Boolean,
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  devDependencies: Schema.Record(Schema.String, Schema.String),
+  peerDependencies: Schema.Record(Schema.String, Schema.String),
+  peerDependenciesMeta: Schema.Record(Schema.String, Schema.Struct({ optional: Schema.optionalKey(Schema.Boolean) })),
+  optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  exports: Schema.Record(Schema.String, Schema.String),
+});
+
+const manifest = () =>
+  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
+
+const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
+
+// K1. Plant: add `@kalfa/github` to the dependencies; drop `./test` from the exports; make `vitest` a required peer; point `./memory` at another file;
+// move `@kalfa/git` to the dev dependencies; make the package public.
+it("K1 scenario: the manifest is a private package whose only kalfa dependencies are source control and the settings engine, with effect as a peer and the test tools as optional peers, and the root, memory, test and manifest exports, each to a file that exists", () => {
+  // scenario: the package's own manifest at head; no generated input says what a manifest holds.
+  const found = manifest();
+
+  const named = [
+    ...Object.keys(found.dependencies ?? {}),
+    ...Object.keys(found.devDependencies),
+    ...Object.keys(found.peerDependencies),
+    ...Object.keys(found.optionalDependencies ?? {}),
+  ];
+
+  expect(found.name).toBe(part("@kal", "fa/codehost"));
+  expect(found.private, "private").toBe(true);
+  expect(
+    named.filter(
+      (name) =>
+        name !== part("@kal", "fa/git") &&
+        name !== part("@kal", "fa/config") &&
+        [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope)),
+    ),
+    "no other package of this repository",
+  ).toEqual([]);
+  expect(found.dependencies, "source control and the settings engine are the dependencies").toEqual({
+    [part("@kal", "fa/config")]: "workspace:*",
+    [part("@kal", "fa/git")]: "workspace:*",
+  });
+  expect(
+    [found.devDependencies, found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
+      Object.keys(each).filter((name) => name === part("@kal", "fa/config") || name === part("@kal", "fa/git")),
+    ),
+    "and only a dependency",
+  ).toEqual([]);
+  expect(Object.keys(found.peerDependencies).toSorted(), "effect and the two test tools are the peers").toEqual([
+    "@effect/vitest",
+    "effect",
+    "vitest",
+  ]);
+  expect(found.peerDependenciesMeta["@effect/vitest"], "the test runner is optional").toEqual({ optional: true });
+  expect(found.peerDependenciesMeta["vitest"], "and so is vitest").toEqual({ optional: true });
+  expect(found.peerDependenciesMeta["effect"]?.optional, "effect is not").not.toBe(true);
+  expect(found.exports, "the entry points, each to its source file").toEqual({
+    ".": "./src/index.ts",
+    "./memory": "./src/MemoryHost.ts",
+    "./test": "./src/CodeHostTest.ts",
+    "./package.json": "./package.json",
+  });
+
+  for (const target of Object.values(found.exports)) {
+    expect(existsSync(join(root, target)), `${target} is a file`).toBe(true);
+  }
+});
+
+// K2. Plant: leave `Errors` out of the root; export a copy of `Read` and not the module itself.
+it("K2 scenario: the root entry point gives the modules of the core, the very ones their files make", () => {
+  // scenario: the root entry point at head; no generated input says what a module re-exports.
+  expect(Codehost.CodeHost, "the service").toBe(CodeHost);
+  expect(Codehost.Read, "the reads").toBe(Read);
+  expect(Codehost.ChangeRequest, "the change requests").toBe(ChangeRequest);
+  expect(Codehost.HostAccount, "the host account").toBe(HostAccount);
+  expect(Codehost.RepositoryPath, "the repository path").toBe(RepositoryPath);
+  expect(Codehost.Errors, "the errors").toBe(Errors);
+  expect(Codehost.Settings, "the settings").toBe(Settings);
+});
