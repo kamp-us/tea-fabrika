@@ -1,7 +1,7 @@
-// L1 and L2: the two limits `make` keeps, on a stand-in `Raw` whose every call never answers. L1 says each local call is cut at `limits.time` and
+// L1, L2 and L3: the two limits `make` keeps, on a stand-in `Raw` whose every call never answers. L1 says each local call is cut at `limits.time` and
 // a fetch at `limits.remote`, whichever of the two is larger. L2 says a settings value built by hand with no `remote`, or one that is no duration, fails
 // where an adapter builds its layer and names `limits.remote`. No git runs here: the adapters' own laws are in ProcessFetch.test.ts and
-// ProcessRepository.test.ts.
+// ProcessRepository.test.ts. L3 is L2 for `time`.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Duration, Effect, Exit, Fiber, Layer, Option, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
@@ -255,5 +255,46 @@ it.effect(
       );
 
       expect(Exit.isSuccess(built), "a good value builds the memory layer").toBe(true);
+    }),
+);
+
+// Plant (L3): decode the bare text (`Schema.decodeSync(Schema.DurationFromString)(settings.limits.time)`), so the error does not name `limits.time`, red; catch the decode in
+// `make` and fall back to ten seconds, so `make` builds with no `time`, red.
+it.effect(
+  "L3 scenario: a settings value built by hand with no time, or a time that is no duration, fails make and an adapter's layer at build and names limits.time",
+  () =>
+    Effect.gen(function* () {
+      const good = settings();
+      const others = Object.entries(good.limits).filter(([key]) => key !== "time");
+
+      // Built by hand and never decoded: the type refuses both, and `make` must too.
+      const withTen = Object.fromEntries([...others, ["time", "ten"]]);
+      // @ts-expect-error limits with no time key is not `Settings`.
+      const noTime: Settings.Settings = { limits: Object.fromEntries(others), committer: good.committer };
+      // @ts-expect-error limits built from a record are not `Settings`, whatever their time holds.
+      const tenTime: Settings.Settings = { limits: withTen, committer: good.committer };
+
+      const given: ReadonlyArray<readonly [string, Settings.Settings]> = [
+        ["no time", noTime],
+        ["a time that is no duration", tenTime],
+      ];
+
+      const { raw } = standIn("fetch", []);
+
+      for (const [label, bad] of given) {
+        expect(() => Repository.make(raw, bad), `${label}: make throws`).toThrow(/limits\W+time/);
+
+        const exit = yield* Layer.build(MemoryRepository.layer(MemoryRepository.empty, bad)).pipe(
+          Effect.exit,
+          Effect.provide(Digest.layerWebCrypto),
+        );
+
+        expect(Exit.isFailure(exit), `${label}: building the layer fails`).toBe(true);
+
+        if (Exit.isFailure(exit)) {
+          expect(Cause.hasDies(exit.cause), `${label}: it dies, since the settings are no error to handle`).toBe(true);
+          expect(Cause.pretty(exit.cause), `${label}: the error names limits.time`).toMatch(/limits\W+time/);
+        }
+      }
     }),
 );

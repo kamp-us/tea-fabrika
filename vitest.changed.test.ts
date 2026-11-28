@@ -560,11 +560,13 @@ it("L8 a change to a script pnpm runs unnamed selects all, in the root's manifes
 });
 
 it("L9 the --changed provider throws on a call shape it does not know, before it reads git", async () => {
-  // Vitest 5.0.5 calls it as `{ root, changedSince }`, `changedSince` a commit or `true`. A renamed or
-  // added field, or an empty or false `changedSince`, must fail the run: read as "no commit", a
+  // Vitest calls it as `{ root, changedSince, resolver }`, `changedSince` a commit or `true`.
+  // A renamed or added field, or an empty or false `changedSince`, must fail the run: read as "no commit", a
   // clean checkout lists no file and Vitest runs no test. Plants, each run once: drop the shape
   // check (red: the call resolves); accept `changedSince: false` (red).
-  const field = fc.stringMatching(/^[a-zA-Z]{1,12}$/).filter((key) => key !== "root" && key !== "changedSince");
+  const field = fc
+    .stringMatching(/^[a-zA-Z]{1,12}$/)
+    .filter((key) => !["root", "changedSince", "resolver"].includes(key));
   const shape = fc.oneof(
     fc.record({ root: fc.constant(ROOT), changedSince: fc.constantFrom<unknown>(undefined, false, "", 0, null) }),
     fc
@@ -662,6 +664,24 @@ it("scenario: L10 real Vitest's --changed, given this provider, selects the lock
     } finally {
       await vitest.close();
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Plant, run once: remove "resolver" from `known` in vitest.changed.ts (red: this call throws).
+it("L9 the --changed provider takes Vitest's `resolver` key and lists and narrows as it does without it", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "vitest-changed-resolver-")));
+
+  try {
+    spawnSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+    const base = commit(dir, { "a.ts": "export const a = 1;\n", "b.ts": "export const b = 1;\n" }, "base");
+    commit(dir, { "a.ts": "export const a = 2;\n" }, "change");
+    const without = await changedFiles.findChangedFiles({ root: dir, changedSince: base } as never);
+    const given = await changedFiles.findChangedFiles({ root: dir, changedSince: base, resolver: {} } as never);
+
+    expect(without.map((file) => relative(dir, file))).toEqual(["a.ts"]);
+    expect(given).toEqual(without);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -441,7 +441,7 @@
       "name": "kalfa-config-cli",
       "layer": 2,
       "paths": ["kalfa/config/src/Cli*.ts", "kalfa/config/src/internal/cli"],
-      "imports": ["kalfa-config", "next-vitest"]
+      "imports": ["kalfa-config", "kalfa-diagnostics", "next-vitest"]
     },
     {
       "name": "kalfa-config",

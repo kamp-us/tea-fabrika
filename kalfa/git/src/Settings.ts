@@ -64,12 +64,13 @@ export type Settings = typeof Settings.Type;
  *
  * **Details**
  *
- * The text was checked when the settings were read, so this never fails for a value that came from `Settings`.
+ * It decodes inside a `{ limits: { time } }` shape, so a missing or bad value fails with an error that names `limits.time`. A value that came from `Settings` never fails.
  *
  * @category conversions
  */
 export const timeLimit = (settings: Settings): Duration.Duration =>
-  Schema.decodeSync(Schema.DurationFromString)(settings.limits.time);
+  Schema.decodeUnknownSync(Schema.Struct({ limits: Schema.Struct({ time: Schema.DurationFromString }) }))(settings)
+    .limits.time;
 
 /**
  * The remote limit as a length of time, decoded from its text.
