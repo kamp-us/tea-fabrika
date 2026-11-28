@@ -70,6 +70,12 @@ const INTERNAL_ERROR = 1011;
 /** The code of the close event of a socket the platform reports broken. */
 const ABNORMAL = 1006;
 
+/** Who started the end of a connection: its handler (`close`), a handler that failed or died, the client's close, or the platform's error event. */
+type CloseOrigin = "app" | "failure" | "client" | "error";
+
+/** Whether the gateway itself closes the socket for an end: it does for its own ends, and the platform has closed already for the others. */
+const closesSocket = (origin: CloseOrigin): boolean => origin === "app" || origin === "failure";
+
 /** What a refused event fails its span with. It names nothing of the socket. */
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
 
@@ -124,7 +130,7 @@ export interface ServeOptions<S extends Schema.Top, E, R> {
  *
  * **Details**
  *
- * The handlers' errors and needs are joined, and the Layer's own error is `never`: a handler that fails or dies closes the connection with 1011 and no reason, runs `closed` once, and the platform sees every event succeed. A close the handler starts with `connection.close` runs `closed` in the same wake, and the platform's later close event runs nothing more. Each `open`, `frame`, `closed` and refusal runs in one span named `transport.serve`; a frame's span is a child of the trace the frame carries. A connection upgraded with `traceFrames: false` runs its frames with the tracer off and counts them on the `closed` span.
+ * The handlers' errors and needs are joined, and the Layer's own error is `never`: a handler that fails or dies closes the connection with 1011 and no reason, runs `closed` once, and the platform sees every event succeed. A close the handler starts with `connection.close` runs `closed` in the same wake, and the platform's later close event runs nothing more. Each `open`, `frame`, `closed` and refusal runs in one span named `transport.serve`, which says its event and connection, and on `closed` the frame count, the close code and who started the end (`app`, `client`, `failure` or `error`); a frame's span is a child of the trace the frame carries. A connection upgraded with `traceFrames: false` runs its frames with the tracer off and counts them on the `closed` span.
  *
  * @category layers
  */
@@ -181,16 +187,21 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         id: ConnectionId.make(id),
         send: (frame) => socket.send(frame).pipe(Effect.catchDefect(() => event("transport.send.dropped"))),
         close: (code, reason) => closeBy(socket, code ?? CloseCode.make(1000), reason ?? CloseReason.make("")),
-        note: Held.readNote(socket, schema).pipe(
-          Effect.map((held) => ("note" in held ? Option.some(held.note) : Option.none())),
-          Effect.mapError(noteError),
-          Effect.provideContext(context),
-        ),
-        save: (value) =>
-          Held.read(socket).pipe(
-            Effect.flatMap(({ note: _kept, ...state }) => Held.writeNote(socket, schema, state, value)),
+        // Each call reads the attachment when it runs, and not when the handler is given the Connection: the note a handler saves is the note it reads next.
+        note: Effect.suspend(() =>
+          Held.readNote(socket, schema).pipe(
+            Effect.map((held) => ("note" in held ? Option.some(held.note) : Option.none())),
             Effect.mapError(noteError),
             Effect.provideContext(context),
+          ),
+        ),
+        save: (value) =>
+          Effect.suspend(() =>
+            Held.read(socket).pipe(
+              Effect.flatMap(({ note: _kept, ...state }) => Held.writeNote(socket, schema, state, value)),
+              Effect.mapError(noteError),
+              Effect.provideContext(context),
+            ),
           ),
       });
 
@@ -200,12 +211,12 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         state: typeof Held.State.Type,
         code: number,
         reason: string,
-        closeSocket: boolean,
+        origin: CloseOrigin,
       ) =>
         Effect.gen(function* () {
           yield* Effect.catchCause(Held.write(socket, { ...state, closing: true }), () => Effect.void);
 
-          if (closeSocket) {
+          if (closesSocket(origin)) {
             yield* socket.close(code, reason).pipe(Effect.catchDefect(() => Effect.void));
           }
 
@@ -214,7 +225,12 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
             yield* spanned(
               "closed",
-              { "kalfa.transport.connection": state.id, "kalfa.transport.frames": state.frames },
+              {
+                "kalfa.transport.connection": state.id,
+                "kalfa.transport.frames": state.frames,
+                "kalfa.transport.close.code": code,
+                "kalfa.transport.close.origin": origin,
+              },
               closed(connectionFor(socket, state.id), new Socket.CloseEvent(code, reason)),
             );
           }
@@ -224,17 +240,19 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
       /** A close the app asks for with `connection.close`: nothing happens if the connection is already closing. */
       const closeBy = (socket: HeldSocket, code: number, reason: string) =>
-        Held.read(socket).pipe(
-          Effect.flatMap((state) => (state.closing ? Effect.void : finish(socket, state, code, reason, true))),
-          Effect.catchCause(() => Effect.void),
+        Effect.suspend(() =>
+          Held.read(socket).pipe(
+            Effect.flatMap((state) => (state.closing ? Effect.void : finish(socket, state, code, reason, "app"))),
+            Effect.catchCause(() => Effect.void),
+          ),
         );
 
       /** A handler's exit: a failure or a defect closes the connection with 1011 and no reason, and `closed` runs once. */
       const afterHandler = (socket: HeldSocket, state: typeof Held.State.Type, exit: Exit.Exit<unknown, unknown>) =>
         Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
           ? Effect.flatMap(Held.read(socket), (now) =>
-              now.closing ? Effect.void : finish(socket, now, INTERNAL_ERROR, "", true),
-            ).pipe(Effect.catchCause(() => finish(socket, state, INTERNAL_ERROR, "", true)))
+              now.closing ? Effect.void : finish(socket, now, INTERNAL_ERROR, "", "failure"),
+            ).pipe(Effect.catchCause(() => finish(socket, state, INTERNAL_ERROR, "", "failure")))
           : Effect.void;
 
       /** An event on a socket this gateway did not accept, or whose attachment it cannot read: one span with a failure status, and no handler. */
@@ -248,13 +266,13 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         });
 
       /** The client closed, or the platform reports the socket broken: `closed` runs once, unless the gateway closed first. */
-      const ended = (socket: HeldSocket, code: number, reason: string) =>
+      const ended = (socket: HeldSocket, code: number, reason: string, origin: "client" | "error") =>
         Effect.flatMap(Effect.result(Held.read(socket)), (found) =>
           Result.isFailure(found)
             ? refuse(socket, false)
             : lockFor(found.success.id).withPermits(1)(
                 Effect.flatMap(Held.read(socket), (state) =>
-                  state.closing ? event("transport.close.after") : finish(socket, state, code, reason, false),
+                  state.closing ? event("transport.close.after") : finish(socket, state, code, reason, origin),
                 ),
               ),
         ).pipe(Effect.catchCause(() => Effect.void));
@@ -325,8 +343,8 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
                   }),
                 ),
           ).pipe(Effect.catchCause(() => Effect.void)),
-        webSocketClose: (socket, code, reason) => ended(socket, code, reason),
-        webSocketError: (socket) => ended(socket, ABNORMAL, ""),
+        webSocketClose: (socket, code, reason) => ended(socket, code, reason, "client"),
+        webSocketError: (socket) => ended(socket, ABNORMAL, "", "error"),
       });
     }),
   );

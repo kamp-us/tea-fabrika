@@ -228,7 +228,8 @@ const handlers = serve({
   at most 123 bytes: `CloseCode` and `CloseReason` refuse the rest), and `closed` runs in that same call, once. The
   platform's close event that follows leaves a `transport.close.after` event on its span and runs nothing.
 - Each `open`, `frame`, `closed` and refusal makes one span named `transport.serve`, with `kalfa.transport.event`,
-  `kalfa.transport.connection` and, on `closed`, `kalfa.transport.frames` (the count of frames). A frame's span is a
+  `kalfa.transport.connection` and, on `closed`, `kalfa.transport.frames` (the count of frames), `kalfa.transport.close.code` and
+  `kalfa.transport.close.origin` (who started the end: `app`, `client`, `failure` or `error`). The reason text stays out. A frame's span is a
   child of the frame's own trace. `upgrade({ traceFrames: false })` runs the frames of that connection with the tracer
   off, and `open`, `closed` and the refusals still make their spans.
 - A message to a socket that `serve` did not accept closes it with 1011 and runs no handler. No frame, note, close
