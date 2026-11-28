@@ -23,7 +23,7 @@ export const NoteJson = Schema.toCodecJson(Note);
  * What a client tells the fixture, as the text of a frame. Text that is no command is any other frame: the fixture reports it and says nothing
  * more. `save` keeps a note; `saveBig` keeps a note of text of `size` characters; `saveFunction` keeps a note whose `wild` is a function that
  * returns `secret`; `saveTagged` keeps a note with the tag given, which the schema refuses unless it is `ok`; `hold` waits until a `release` of another connection; `holdClose` waits the same way and then closes with no arguments; `close` closes with the code and reason given, and sends once more
- * after it; `fail` and `die` end the handler with an error and a defect that hold `secret`; `say` sends `text` back.
+ * after it; `closeTwice` closes with `code`, then with 1000; `closeThenFail` and `closeThenDie` close with `code` and then end the handler with an error and a defect that hold `secret`; `fail` and `die` end the handler with an error and a defect that hold `secret`; `say` sends `text` back.
  */
 export const Command = Schema.TaggedUnion({
   save: { note: Schema.Json },
@@ -34,6 +34,9 @@ export const Command = Schema.TaggedUnion({
   holdClose: {},
   release: {},
   close: { code: Schema.optionalKey(Schema.Int), reason: Schema.optionalKey(Schema.String) },
+  closeTwice: { code: Schema.Int },
+  closeThenFail: { code: Schema.Int, secret: Schema.String },
+  closeThenDie: { code: Schema.Int, secret: Schema.String },
   fail: { secret: Schema.String },
   die: { secret: Schema.String },
   say: { text: Schema.String },
@@ -76,11 +79,18 @@ export const Called = Schema.TaggedStruct("Called", {
   outcome: Schema.NullOr(Schema.Json),
 });
 
+/** A handler of the fixture that returned: whether it ended well. A handler that fails or dies after the connection closed is told by nothing else. */
+export const Returned = Schema.TaggedStruct("Returned", {
+  event: Schema.Literals(["open", "frame", "closed"]),
+  id: Schema.String,
+  ok: Schema.Boolean,
+});
+
 /** A slot of the gateway that ended with a failure or a defect: no slot may. */
 export const SlotFailed = Schema.TaggedStruct("SlotFailed", { slot: Schema.String });
 
-/** What the fixture reports to its sink: a call of a handler, or a slot that failed. */
-export const Report = Schema.Union([Called, SlotFailed]);
+/** What the fixture reports to its sink: a call of a handler, the return of one, or a slot that failed. */
+export const Report = Schema.Union([Called, SlotFailed, Returned]);
 
 export const ReportText = Schema.fromJsonString(Report);
 
@@ -92,12 +102,13 @@ export const OpenScript = Schema.Struct({
     Schema.Literals(["ok", "fail", "die"]),
     Schema.Struct({
       close: Schema.Struct({ code: Schema.optionalKey(Schema.Int), reason: Schema.optionalKey(Schema.String) }),
+      afterClose: Schema.optionalKey(Schema.Literals(["fail", "die"])),
     }),
   ]),
 });
 
-/** What the fixture does in `closed`: nothing, a failure, or a defect. */
-export const ClosedMode = Schema.Literals(["ok", "fail", "die"]);
+/** What the fixture does in `closed`: nothing, a failure, a defect, or a `close` of its own with 4001. */
+export const ClosedMode = Schema.Literals(["ok", "fail", "die", "close"]);
 
 /** What a whole fixture does: its `open` (none when the app gives no `open`), and its `closed`. */
 export const Script = Schema.Struct({ open: Schema.optionalKey(OpenScript), closed: ClosedMode });

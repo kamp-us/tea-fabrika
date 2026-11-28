@@ -15,6 +15,7 @@ import {
   NoteJson,
   NoteSeen,
   ReportText,
+  Returned,
   SlotFailed,
 } from "./gateway-wire.test-support.ts";
 import type { ClosedMode, OpenScript, Report, Script } from "./gateway-wire.test-support.ts";
@@ -155,6 +156,11 @@ export const fixtureGateway = (
           fail: ({ secret }) => Effect.fail(new FixtureError({ secret })),
           die: ({ secret }) => Effect.die(new Error(secret)),
           close: () => Effect.succeed({ closing: true }),
+          closeTwice: () => Effect.succeed({ closing: true }),
+          closeThenFail: ({ code, secret }) =>
+            Effect.andThen(connection.close(CloseCode.make(code)), Effect.fail(new FixtureError({ secret }))),
+          closeThenDie: ({ code, secret }) =>
+            Effect.andThen(connection.close(CloseCode.make(code)), Effect.die(new Error(secret))),
         });
       };
 
@@ -185,6 +191,10 @@ export const fixtureGateway = (
             yield* Command.match(command.value, {
               holdClose: () => closeThenSend(connection, undefined, undefined),
               close: ({ code, reason }) => closeThenSend(connection, code, reason),
+              closeTwice: ({ code }) =>
+                Effect.andThen(closeThenSend(connection, code, undefined), connection.close(CloseCode.make(1000))),
+              closeThenFail: () => Effect.void,
+              closeThenDie: () => Effect.void,
               save: () => Effect.void,
               saveBig: () => Effect.void,
               saveFunction: () => Effect.void,
@@ -197,6 +207,9 @@ export const fixtureGateway = (
             });
           }
         }).pipe(
+          Effect.onExit((exit) =>
+            report(Returned.make({ event: "frame", id: connection.id, ok: Exit.isSuccess(exit) })),
+          ),
           Effect.ensuring(
             Effect.sync(() => {
               active.set(connection.id, Math.max(0, (active.get(connection.id) ?? 1) - 1));
@@ -231,6 +244,14 @@ export const fixtureGateway = (
               code === undefined ? undefined : CloseCode.make(code),
               reason === undefined ? undefined : CloseReason.make(reason),
             );
+
+            if (given.ending.afterClose === "fail") {
+              return yield* Effect.fail(new FixtureError({ secret: "open" }));
+            }
+
+            if (given.ending.afterClose === "die") {
+              return yield* Effect.die(new Error("open"));
+            }
           }
         });
 
@@ -250,6 +271,11 @@ export const fixtureGateway = (
 
             if (mode === "die") {
               return yield* Effect.die(new Error("closed"));
+            }
+
+            // A `close` from `closed`: the connection is closing already, so it does nothing.
+            if (mode === "close") {
+              yield* connection.close(CloseCode.make(4001));
             }
           });
 

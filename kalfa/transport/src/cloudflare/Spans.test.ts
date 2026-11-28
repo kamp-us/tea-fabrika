@@ -7,7 +7,7 @@ import type { Tracer } from "effect";
 import { SEED } from "../Transport.test-support.ts";
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
-import { ask, calls, connected, echo, memoryWorld, sleeps } from "./GatewayLaws.test-support.ts";
+import { ask, calls, connected, echo, memoryWorld, sleeps, tell } from "./GatewayLaws.test-support.ts";
 
 /** The names of the events a span holds. */
 const spanEvents = (span: Tracer.Span): ReadonlyArray<string> =>
@@ -37,6 +37,8 @@ it.live.prop(
           const byApp = yield* connected(world);
           const byClient = yield* connected(world);
           const stranger = yield* world.stranger;
+          const failing = yield* connected(world);
+          const broken = yield* connected(world);
 
           for (let index = 0; index < seed.frames; index++) {
             yield* echo(world, byApp, `a-${index}`);
@@ -45,6 +47,8 @@ it.live.prop(
 
           yield* ask(world, byApp, Command.cases.close.make({ code: 4000, reason: "done" }));
           yield* Effect.orDie(byClient.client.close(1000));
+          yield* tell(failing, Command.cases.fail.make({ secret: "a failure" }));
+          yield* stand.drop(broken);
           yield* Effect.orDie(stranger.client.send("hello"));
           yield* world.settle;
         }),
@@ -67,11 +71,13 @@ it.live.prop(
 
         expect(
           Object.keys(attributes).sort(),
-          `a ${String(event)} span has its event and connection, and the frames on closed`,
+          `a ${String(event)} span has its event and connection, and on closed the frames, the code and who started the close`,
         ).toEqual(
           Match.value(event).pipe(
             Match.when("refused", () => ["kalfa.transport.event"]),
             Match.when("closed", () => [
+              "kalfa.transport.close.code",
+              "kalfa.transport.close.origin",
               "kalfa.transport.connection",
               "kalfa.transport.event",
               "kalfa.transport.frames",
@@ -103,6 +109,30 @@ it.live.prop(
         ).toBe(calls(reports, "frame", closed.id).length);
       }
 
+      // The closed span says how the connection ended and who started it: the app, the client, a handler that failed, and the platform's error event.
+      const [appOpened, clientOpened, failingOpened, brokenOpened] = calls(reports, "open").map(({ id }) => id);
+
+      for (const [id, code, origin] of [
+        [appOpened, 4000, "app"],
+        [clientOpened, 1000, "client"],
+        [failingOpened, 1011, "failure"],
+        [brokenOpened, 1006, "error"],
+      ] as const) {
+        const span = serving.find(
+          (each) =>
+            spanAttributes(each)["kalfa.transport.event"] === "closed" &&
+            spanAttributes(each)["kalfa.transport.connection"] === id,
+        );
+
+        expect(
+          [
+            spanAttributes(span ?? serving[0]!)["kalfa.transport.close.code"],
+            spanAttributes(span ?? serving[0]!)["kalfa.transport.close.origin"],
+          ],
+          `the closed span of the connection ended by ${origin} holds its code and origin`,
+        ).toEqual([code, origin]);
+      }
+
       // The connection the app closed: its frame handler and its `closed` handler each sent once more, and the platform threw both times.
       const appId = calls(reports, "open")[0]?.id;
 
@@ -117,8 +147,8 @@ it.live.prop(
       ).toBe(2);
       expect(
         spans.flatMap(spanEvents).filter((name) => name === "transport.close.after").length,
-        "the close event that comes after a gateway close leaves one event, and one close only",
-      ).toBe(1);
+        "the close event that comes after a gateway close leaves one event, for the app's close and for the failure's",
+      ).toBe(2);
     }),
-  { arbitrary: { seed: SEED, runs: 100 } },
+  { arbitrary: { seed: SEED, runs: 200 } },
 );

@@ -4,6 +4,7 @@
 // Arbitrary, built on `../Transport.test-support.ts`, which this file imports and never edits. Each law makes, from each draw, one input
 // for every class it names, so every class is reached in every run. The fixture app on `serve` is `gateway-fixture.test-support.ts`,
 // and the words a client and the fixture say to each other are `gateway-wire.test-support.ts`.
+import { WebSocketAttachmentError } from "@alchemy.run/cloudflare";
 import { expect } from "@effect/vitest";
 import type { Vitest } from "@effect/vitest";
 import {
@@ -40,9 +41,9 @@ import {
 import { fixtureGateway, REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import type { NoteTap } from "./gateway-fixture.test-support.ts";
 import { Command, CommandText, Note, NoteJson, NoteSeen, ReportText } from "./gateway-wire.test-support.ts";
-import type { Report, Script, Called, SlotFailed } from "./gateway-wire.test-support.ts";
+import type { Report, Returned, Script, Called, SlotFailed } from "./gateway-wire.test-support.ts";
 import { ConnectionId, Gateway, Hibernation } from "./index.ts";
-import type { NoteError } from "./index.ts";
+import type { HeldSocket, NoteError } from "./index.ts";
 import * as MemoryGateway from "./MemoryGateway.ts";
 import { clientOn } from "./Platform.test-support.ts";
 import type { Client } from "./Platform.test-support.ts";
@@ -83,7 +84,17 @@ interface StandIn {
   readonly lines: ReadonlyArray<string>;
   /** Every `NoteError` a handler of the fixture was given. */
   readonly noteErrors: ReadonlyArray<NoteError>;
+  /** How many times the gateway called `close` on a socket it holds. */
+  readonly closeCalls: Effect.Effect<number>;
+  /**
+   * Breaks the platform's attachment for what follows, as a platform that fails would: `closing mark` makes a write of `closing: true` fail;
+   * `after the next frame call` makes every read fail once the next call of `frame` has begun; `none` mends it.
+   */
+  readonly fault: (kind: Fault) => Effect.Effect<void>;
 }
+
+/** The ways the stand-in's platform can be made to fail. */
+type Fault = "none" | "closing mark" | "after the next frame call";
 
 /** Where a suite runs: the stand-in, or real workerd. It says what the world can do, so a law asks no more than it can have. */
 export interface World {
@@ -121,7 +132,10 @@ const tamperMarker = "\u0000tamper ";
  * Lets a law of the stand-in set and read a socket's attachment as another part of the class would: a message that starts with a marker no frame of
  * a law starts with is taken here and goes no further. It is the only place a law touches a socket the gateway holds.
  */
-const tampered = (peeked: Queue.Queue<Json | typeof NO_ATTACHMENT>): Layer.Layer<Gateway, never, Gateway> =>
+const tampered = (
+  peeked: Queue.Queue<Json | typeof NO_ATTACHMENT>,
+  faulty: (socket: HeldSocket) => HeldSocket,
+): Layer.Layer<Gateway, never, Gateway> =>
   Layer.effect(
     Gateway,
     Effect.map(Gateway, (gateway) =>
@@ -147,14 +161,14 @@ const tampered = (peeked: Queue.Queue<Json | typeof NO_ATTACHMENT>): Layer.Layer
             );
           }
 
-          return gateway.webSocketMessage(socket, message);
+          return gateway.webSocketMessage(faulty(socket), message);
         },
         // A close or an error event of the platform is handled in a span of the test's own, so a law sees an event the gateway leaves there.
-        webSocketClose: Effect.fn("test.slot")(function* (...args: Parameters<typeof gateway.webSocketClose>) {
-          return yield* gateway.webSocketClose(...args);
+        webSocketClose: Effect.fn("test.slot")(function* (socket, code, reason, wasClean) {
+          return yield* gateway.webSocketClose(faulty(socket), code, reason, wasClean);
         }),
-        webSocketError: Effect.fn("test.slot")(function* (...args: Parameters<typeof gateway.webSocketError>) {
-          return yield* gateway.webSocketError(...args);
+        webSocketError: Effect.fn("test.slot")(function* (socket, cause) {
+          return yield* gateway.webSocketError(faulty(socket), cause);
         }),
       }),
     ),
@@ -168,6 +182,8 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
     const noteErrors: Array<NoteError> = [];
     const spans: Array<Tracer.Span> = [];
     let accepted = 0;
+    let closeCalls = 0;
+    const faults = { closingMark: false, armed: false, unreadable: false };
 
     const delegate = yield* Tracer.Tracer;
 
@@ -188,24 +204,61 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
       },
     };
 
+    // Every socket the gateway holds goes through here: its `close` calls are counted, and a fault of the test makes its attachment fail.
+    const faulty = (socket: HeldSocket): HeldSocket => ({
+      send: (data) => socket.send(data),
+      close: (code, reason) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            closeCalls += 1;
+          }),
+          socket.close(code, reason),
+        ),
+      getAttachment: (schema) =>
+        faults.unreadable
+          ? Effect.fail(new WebSocketAttachmentError({ reason: "read", message: "a fault of the test: unreadable" }))
+          : socket.getAttachment(schema),
+      setAttachment: (schema, value) =>
+        faults.closingMark && Predicate.hasProperty(value, "closing") && value.closing === true
+          ? Effect.fail(new WebSocketAttachmentError({ reason: "write", message: "a fault of the test: unwritable" }))
+          : socket.setAttachment(schema, value),
+    });
+
     // The Hibernation the object is given is counted: a refused upgrade accepts no socket.
     const counting = Layer.effect(
       Hibernation,
       Effect.map(Hibernation, (hibernation) =>
         Hibernation.of({
-          upgrade: Effect.tap(hibernation.upgrade, () =>
-            Effect.sync(() => {
-              accepted += 1;
-            }),
+          upgrade: Effect.map(
+            Effect.tap(hibernation.upgrade, () =>
+              Effect.sync(() => {
+                accepted += 1;
+              }),
+            ),
+            ([response, socket]) => [response, faulty(socket)] as const,
           ),
         }),
       ),
     );
 
     const gateway = yield* MemoryGateway.make(
-      tampered(peeked).pipe(
+      tampered(peeked, faulty).pipe(
         Layer.provide(
-          fixtureGateway((made): Effect.Effect<void> => Effect.asVoid(Queue.offer(reports, made)), script, tap),
+          fixtureGateway(
+            (made): Effect.Effect<void> =>
+              Effect.andThen(
+                Effect.sync(() => {
+                  // "after the next frame call": the call has begun, so what follows it cannot read the attachment.
+                  if (faults.armed && Predicate.isTagged(made, "Called") && made.event === "frame") {
+                    faults.armed = false;
+                    faults.unreadable = true;
+                  }
+                }),
+                Queue.offer(reports, made),
+              ).pipe(Effect.asVoid),
+            script,
+            tap,
+          ),
         ),
         Layer.provide(Format.layerJsonRpc),
         Layer.provide(counting),
@@ -266,6 +319,13 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
         spans,
         lines: logs.lines,
         noteErrors,
+        closeCalls: Effect.sync(() => closeCalls),
+        fault: (kind) =>
+          Effect.sync(() => {
+            faults.closingMark = kind === "closing mark";
+            faults.armed = kind === "after the next frame call";
+            faults.unreadable = false;
+          }),
       },
     };
   });
@@ -308,6 +368,10 @@ export const tell = (session: Session, command: typeof Command.Type) =>
 /** Whether a report is a call of a handler, and not a slot that failed. */
 const isCalled = Predicate.isTagged("Called");
 
+/** Whether a report says a handler returned. */
+const isReturned = (report: typeof Report.Type): report is typeof Returned.Type =>
+  Predicate.isTagged(report, "Returned");
+
 /** The next frame, read as the reply of a call of the fixture. */
 const reply = (world: World, session: Session): Effect.Effect<Seen> =>
   Effect.flatMap(nextFrame(world, session.client), (text) =>
@@ -347,16 +411,18 @@ const opened = (world: World, session: Session) =>
 const ranInCloseEvent = (world: World, closed: Seen | undefined): boolean =>
   world.standIn?.spans.some((span) => span.name === "test.slot" && span.spanId === closed?.span?.parentId) ?? false;
 
-/** Waits until the call that a command began has begun, which its report says. */
+/** Waits until the call that a command began has begun, which its report says, and gives that report. */
 const begun = (world: World, session: Session, marker: string) =>
   Effect.gen(function* () {
-    let found = false;
+    let found: Seen | undefined;
 
-    while (!found) {
+    while (found === undefined) {
       const report = yield* nextReport(world, session);
 
-      found = isCalled(report) && report.event === "frame" && report.text.includes(marker);
+      found = isCalled(report) && report.event === "frame" && report.text.includes(marker) ? report : undefined;
     }
+
+    return found;
   });
 
 /** How a socket ended for the client: the code and reason of the close it saw. */
@@ -365,6 +431,23 @@ export const endedWith = (world: World, session: Session) =>
     Predicate.isTagged(error.reason, "SocketCloseError")
       ? { code: error.reason.code, reason: error.reason.closeReason ?? "" }
       : undefined,
+  );
+
+/**
+ * The reply to a frame, or the end of the connection if that comes first: a handler that dies ends the connection, and a check that names the
+ * end fails at once, where a wait for the reply would only run out.
+ */
+const replyOrEnd = (world: World, session: Session) =>
+  Effect.raceFirst(
+    Effect.map(reply(world, session), (answer) => ({ answer })),
+    Effect.map(endedWith(world, session), (ended) => ({ ended })),
+  );
+
+/** The end of the connection, or a frame if that comes first: a handler that runs when none should gives a frame, and a check that names it fails at once. */
+const endsOrAnswers = (world: World, session: Session) =>
+  Effect.raceFirst(
+    Effect.map(endedWith(world, session), (ended) => ({ ended })),
+    Effect.map(nextFrame(world, session.client), (answer) => ({ answer })),
   );
 
 /** The calls of one connection that a list of reports holds, of one event. */
@@ -593,6 +676,12 @@ const clientEndings = (seed: EndingSeed): ReadonlyArray<Ending> => [
   { id: "client 4000, NoSharedVersion", code: 4000, reason: "NoSharedVersion" },
 ];
 
+/**
+ * The generator `lateEnds`, class (q): a connection that ends in a second way after, or while, it ends the first: `close` called twice, `close`
+ * called from `closed`, a handler that fails or dies right after `close`, and a client close or an error event that comes while a frame call runs.
+ */
+const lateEnds = Arbitrary.all({ at: between(0, 3), code: between(3000, 4999), secret: word });
+
 /** What one drawn run holds for a failure: where in the frames it happens. */
 interface FailureSeed {
   readonly at: number;
@@ -745,8 +834,6 @@ export const gatewayLaws = <R>(
 ): void => {
   const check = { arbitrary: { seed: SEED, runs: options.runs } };
   const fewer = { arbitrary: { seed: SEED, runs: Math.min(options.runs, 200) } };
-  // G7 closes ten connections in each run, so 100 runs reach every class as 300 do.
-  const closes = { arbitrary: { seed: SEED, runs: Math.min(options.runs, 100) } };
 
   const draws = <A>(arbitrary: Arbitrary.Arbitrary<A>) =>
     Arbitrary.array(arbitrary, { minLength: options.draws, maxLength: options.draws });
@@ -824,7 +911,7 @@ export const gatewayLaws = <R>(
                   return;
                 }
 
-                const session = yield* world.open();
+                const session = yield* connected(world);
 
                 expect(yield* endedWith(world, session), `${mode} in open: the client sees 1011 and no reason`).toEqual(
                   {
@@ -843,7 +930,7 @@ export const gatewayLaws = <R>(
                   `${mode} in open: closed runs exactly once, with that event`,
                 ).toEqual([{ code: 1011, reason: "" }]);
                 expect(
-                  (yield* endedWith(world, yield* world.open()))?.code,
+                  (yield* endedWith(world, yield* connected(world)))?.code,
                   `${mode} in open: a new connection is served as well`,
                 ).toBe(1011);
               }),
@@ -855,7 +942,7 @@ export const gatewayLaws = <R>(
                   return;
                 }
 
-                const session = yield* world.open();
+                const session = yield* connected(world);
 
                 yield* Effect.orDie(session.client.close(1000));
 
@@ -867,7 +954,7 @@ export const gatewayLaws = <R>(
                   `${mode} in closed: no failure and no defect reaches the platform`,
                 ).toEqual([]);
 
-                const next = yield* world.open();
+                const next = yield* connected(world);
 
                 expect((yield* echo(world, next, "after")).text, `${mode} in closed: the object keeps serving`).toBe(
                   "after",
@@ -921,7 +1008,7 @@ export const gatewayLaws = <R>(
                 say: (connection, frame) => `frame-${connection}-${frame}`,
               });
 
-              const reports = yield* afterwards(world, sessions[0] ?? (yield* world.open()));
+              const reports = yield* afterwards(world, sessions[0] ?? (yield* connected(world)));
 
               for (const id of ids) {
                 const mine = reports.filter((report) => isCalled(report) && report.id === id);
@@ -949,7 +1036,7 @@ export const gatewayLaws = <R>(
                 return;
               }
 
-              const session = yield* world.open();
+              const session = yield* connected(world);
               const reply = yield* echo(world, session, "first");
               const reports = yield* afterwards(world, session);
 
@@ -1094,7 +1181,7 @@ export const gatewayLaws = <R>(
                 return;
               }
 
-              const session = yield* world.open();
+              const session = yield* connected(world);
 
               expectNote(yield* echo(world, session, "read"), undefined, "before any save");
               yield* ask(world, session, Command.cases.save.make({ note: encodeNote(first) }));
@@ -1116,7 +1203,7 @@ export const gatewayLaws = <R>(
       each(seeds, (seed) =>
         run(NO_OPEN, (world) =>
           Effect.gen(function* () {
-            const session = yield* world.open();
+            const session = yield* connected(world);
             const kept = noteVariants(seed)[0] ?? { text: "", n: 0, big: 0n, items: [] };
 
             expect((yield* ask(world, session, Command.cases.save.make({ note: encodeNote(kept) }))).outcome).toEqual({
@@ -1168,7 +1255,7 @@ export const gatewayLaws = <R>(
               return;
             }
 
-            const session = yield* world.open();
+            const session = yield* connected(world);
             const fitting = noteVariants(seed)[1] ?? { text: "", n: 0, big: 0n, items: [] };
 
             yield* echo(world, session, "first");
@@ -1178,11 +1265,25 @@ export const gatewayLaws = <R>(
 
             yield* stand.tamper(session, { ...attachment, note: seed.stale });
 
-            const stale = yield* echo(world, session, "read");
+            yield* send(session, "read");
+
+            const answered = yield* replyOrEnd(world, session);
+
+            if ("ended" in answered) {
+              expect.fail(
+                `a note the schema no longer reads is a failed call of note, and the connection stays open: it ended with ${JSON.stringify(answered.ended)}`,
+              );
+            }
+
+            const stale = answered.answer;
 
             expect(heldNote(stale), "a note the schema no longer reads fails as a decode, with its cause hidden").toBe(
               "decode hidden",
             );
+            expect(
+              stand.noteErrors.map(({ reason }) => reason),
+              "and the handler was given exactly that NoteError",
+            ).toEqual(["decode"]);
 
             expect(
               (yield* ask(world, session, Command.cases.save.make({ note: encodeNote(fitting) }))).outcome,
@@ -1304,9 +1405,7 @@ export const gatewayLaws = <R>(
 
                 expect(seen?.code, `${ending.id} from frame ${seed.at}: the client sees the code`).toBe(want.code);
 
-                if (world.kind === "stand-in") {
-                  expect(seen?.reason, `${ending.id} from frame ${seed.at}: and the reason`).toBe(want.reason);
-                }
+                expect(seen?.reason, `${ending.id} from frame ${seed.at}: and the reason`).toBe(want.reason);
 
                 const reports = yield* afterwards(world, session);
                 const closed = calls(reports, "closed");
@@ -1381,7 +1480,7 @@ export const gatewayLaws = <R>(
                     return;
                   }
 
-                  const session = yield* world.open();
+                  const session = yield* connected(world);
                   const seen = yield* endedWith(world, session);
                   const want = expectedClose(ending);
 
@@ -1403,7 +1502,7 @@ export const gatewayLaws = <R>(
           }
         }),
       ),
-    closes,
+    check,
   );
 
   // G8. Plant: pass `wasClean` as the code: the code check is red; run `closed` for both `webSocketError` and the close event after it: two calls,
@@ -1512,9 +1611,8 @@ export const gatewayLaws = <R>(
 
                 yield* send(stranger, `from-a-stranger-${seed.n}`);
 
-                expect(yield* endedWith(world, stranger), `${id}: a message closes the socket with 1011`).toEqual({
-                  code: 1011,
-                  reason: "",
+                expect(yield* endsOrAnswers(world, stranger), `${id}: a message closes the socket with 1011`).toEqual({
+                  ended: { code: 1011, reason: "" },
                 });
 
                 const reports = yield* afterwards(world, stranger);
@@ -1577,7 +1675,7 @@ export const gatewayLaws = <R>(
       each(seeds, (seed) =>
         run(NO_OPEN, (world) =>
           Effect.gen(function* () {
-            const session = yield* world.open();
+            const session = yield* connected(world);
             const every = tracedFrames(seed);
 
             // Real workerd: one valid and one broken trace.
@@ -1634,7 +1732,7 @@ export const gatewayLaws = <R>(
           }),
         ),
       ),
-    fewer,
+    check,
   );
 
   // G12. Plant: keep `traceFrames` in memory: after a sleep the frame spans come back, red; turn the tracer off for `open` and `closed` too: their
@@ -1668,6 +1766,18 @@ export const gatewayLaws = <R>(
             yield* Effect.orDie(byClient.client.close(1000));
 
             const reports = yield* afterwards(world, byClient);
+
+            // Every handler of a connection that carries spans returns well, a send after its close included: that send leaves its event on no span there.
+            const returns = reports.filter(isReturned);
+
+            expect(
+              returns.filter(({ id }) => id === closing.id).length,
+              "the handler of the frame that closed returned, once for each of its frames",
+            ).toBe(frames.length + 1);
+            expect(
+              returns.map(({ ok }) => ok),
+              "and every handler returned well",
+            ).not.toContain(false);
 
             for (const reply of [...fromClient, ...fromApp, closing]) {
               expect(reply.tracer, "the tracer is off for the frames of a connection that carries spans").toBe(false);
@@ -1737,6 +1847,250 @@ export const gatewayLaws = <R>(
                 ).toEqual(["upgrade"]);
               }
             }
+          }),
+        ),
+      ),
+    fewer,
+  );
+
+  // G13. Plant: delete the `closing` check of `closeBy`: a second `close` runs `closed` again, and a `close` from `closed` runs it for ever, red; delete the
+  // `closing` check of `afterHandler`: a handler that fails after `close` runs `closed` a second time, in `open` and in `frame`, red.
+  tester.prop(
+    "G13 property: closed runs exactly once however the connection is ended twice: close called twice, close called from closed, and a handler that fails or dies right after close, in open and in frame",
+    { seeds: draws(lateEnds) },
+    ({ seeds }) =>
+      each(seeds, (seed) =>
+        Effect.gen(function* () {
+          const want = { code: seed.code, reason: "" };
+
+          // In `frame`: both worlds.
+          for (const [id, command] of [
+            ["close twice", Command.cases.closeTwice.make({ code: seed.code })],
+            ["close, then a failure", Command.cases.closeThenFail.make({ code: seed.code, secret: seed.secret })],
+            ["close, then a defect", Command.cases.closeThenDie.make({ code: seed.code, secret: seed.secret })],
+          ] as const) {
+            yield* run(REAL_SCRIPT, (world) =>
+              Effect.gen(function* () {
+                const session = yield* connected(world);
+
+                for (let index = 0; index < seed.at; index++) {
+                  yield* echo(world, session, `before-${index}`);
+                }
+
+                yield* tell(session, command);
+
+                expect(
+                  yield* endedWith(world, session),
+                  `${id} in frame ${seed.at}: the client sees the first close`,
+                ).toEqual(want);
+
+                const reports = yield* afterwards(world, session);
+
+                expect(
+                  calls(reports, "closed").map(({ close }) => close),
+                  `${id} in frame ${seed.at}: closed runs exactly once, with the first close`,
+                ).toEqual([want]);
+                expect(slotFailures(reports), `${id} in frame ${seed.at}: nothing fails`).toEqual([]);
+              }),
+            );
+          }
+
+          // In `open`, and `close` from `closed`: the stand-in only, since real workerd's fixture is one and does neither.
+          for (const afterClose of ["fail", "die"] as const) {
+            yield* run(
+              { open: { frames: 0, ending: { close: { code: seed.code }, afterClose } }, closed: "ok" },
+              (world) =>
+                Effect.gen(function* () {
+                  if (world.standIn === undefined) {
+                    return;
+                  }
+
+                  const session = yield* connected(world);
+
+                  expect(
+                    yield* endedWith(world, session),
+                    `close, then a ${afterClose} in open: the client sees the first close`,
+                  ).toEqual(want);
+
+                  const reports = yield* afterwards(world, session);
+
+                  expect(
+                    calls(reports, "closed").map(({ close }) => close),
+                    `close, then a ${afterClose} in open: closed runs exactly once, with the first close`,
+                  ).toEqual([want]);
+                  expect(slotFailures(reports), `close, then a ${afterClose} in open: nothing fails`).toEqual([]);
+                }),
+            );
+          }
+
+          yield* run({ closed: "close" }, (world) =>
+            Effect.gen(function* () {
+              if (world.standIn === undefined) {
+                return;
+              }
+
+              // `closed` closes with 4001 at once: the connection is closing, so that does nothing, whoever ended it.
+              const byClient = yield* connected(world);
+
+              yield* Effect.orDie(byClient.client.close(seed.code));
+
+              const fromClient = yield* afterwards(world, byClient);
+
+              expect(
+                calls(fromClient, "closed").map(({ close }) => close),
+                "close from closed, after a client close: closed runs exactly once, with the client's close",
+              ).toEqual([want]);
+
+              const byApp = yield* connected(world);
+
+              yield* tell(byApp, Command.cases.close.make({ code: seed.code }));
+
+              expect(
+                yield* endedWith(world, byApp),
+                "close from closed, after a handler's close: the client sees the first",
+              ).toEqual(want);
+
+              const fromApp = yield* afterwards(world, byApp);
+
+              expect(
+                calls(fromApp, "closed", calls(fromApp, "closed")[0]?.id).map(({ close }) => close),
+                "close from closed, after a handler's close: closed runs exactly once, with the first close",
+              ).toEqual([want]);
+            }),
+          );
+        }),
+      ),
+    check,
+  );
+
+  // G14. Plant: take the connection's lock off `ended`: `closed` runs while the frame call is held, before the release, red.
+  tester.prop(
+    "G14 property: a client close or an error event that comes while a frame call runs waits for that call: closed runs once, after the call returned",
+    { seeds: draws(lateEnds) },
+    ({ seeds }) =>
+      each(seeds, (seed) =>
+        Effect.gen(function* () {
+          for (const kind of ["a client close", "an error event"] as const) {
+            yield* run(REAL_SCRIPT, (world) =>
+              Effect.gen(function* () {
+                const stand = world.standIn;
+
+                if (kind === "an error event" && stand === undefined) {
+                  return;
+                }
+
+                const session = yield* connected(world);
+                const other = yield* connected(world);
+
+                yield* tell(session, Command.cases.hold.make({}));
+
+                const held = yield* begun(world, session, '"hold"');
+
+                yield* kind === "an error event" && stand !== undefined
+                  ? stand.drop(session)
+                  : Effect.orDie(session.client.close(seed.code));
+                yield* world.settle;
+
+                expect(
+                  calls(yield* drained(session), "closed", held.id),
+                  `${kind} while a frame call runs: closed waits for the call`,
+                ).toEqual([]);
+
+                yield* ask(world, other, Command.cases.release.make({}));
+
+                const reports = yield* afterwards(world, session);
+                const closed = calls(reports, "closed", held.id);
+
+                expect(
+                  closed.map(({ close }) => close),
+                  `${kind} while a frame call runs: closed runs once, with that close`,
+                ).toEqual([kind === "an error event" ? { code: 1006, reason: "" } : { code: seed.code, reason: "" }]);
+                expect(
+                  reports.findIndex((report) => isReturned(report) && report.id === held.id),
+                  `${kind} while a frame call runs: the call returned first`,
+                ).toBeLessThan(reports.findIndex((report) => isCalled(report) && report.event === "closed"));
+                expect(slotFailures(reports), `${kind} while a frame call runs: nothing fails`).toEqual([]);
+              }),
+            );
+          }
+        }),
+      ),
+    fewer,
+  );
+
+  // G15. Plant: let `ended` close the socket too: a client close or an error event makes a `close` call, red; let a failed write of the closing mark
+  // end the call: `closed` never runs, red; drop the fallback of `afterHandler`: a handler that fails when the attachment cannot be read ends nothing, red.
+  tester.prop(
+    "G15 property: the gateway closes no socket for a client close or an error event, and a connection whose closing mark cannot be written, or whose attachment cannot be read after its handler failed, still ends with closed once",
+    { seeds: draws(lateEnds) },
+    ({ seeds }) =>
+      each(seeds, (seed) =>
+        run(REAL_SCRIPT, (world) =>
+          Effect.gen(function* () {
+            const stand = world.standIn;
+
+            if (stand === undefined) {
+              return;
+            }
+
+            // The gateway's own close is counted: a handler's close is one call, and the platform's events make none.
+            const before = yield* stand.closeCalls;
+            const byApp = yield* connected(world);
+
+            yield* ask(world, byApp, Command.cases.close.make({ code: seed.code }));
+            yield* endedWith(world, byApp);
+            yield* world.settle;
+            expect(yield* stand.closeCalls, "a handler's close makes one call of close").toBe(before + 1);
+
+            const byClient = yield* connected(world);
+
+            yield* Effect.orDie(byClient.client.close(seed.code));
+            yield* world.settle;
+
+            const broken = yield* connected(world);
+
+            yield* stand.drop(broken);
+            yield* world.settle;
+            expect(yield* stand.closeCalls, "a client close and an error event make no call of close").toBe(before + 1);
+
+            // A closing mark that cannot be written.
+            yield* stand.fault("closing mark");
+
+            const unmarked = yield* connected(world);
+            const unmarkedId = (yield* echo(world, unmarked, "id")).id;
+
+            yield* Effect.orDie(unmarked.client.close(seed.code));
+
+            const afterMark = yield* afterwards(world, unmarked);
+
+            // With no mark, a later event of the platform may run `closed` again: what must hold is that it runs, with the client's close, first.
+            expect(
+              calls(afterMark, "closed", unmarkedId)
+                .map(({ close }) => close)
+                .slice(0, 1),
+              "a closing mark that cannot be written: closed still runs, with the client's close",
+            ).toEqual([{ code: seed.code, reason: "" }]);
+            expect(slotFailures(afterMark), "and nothing fails").toEqual([]);
+
+            // An attachment that cannot be read once the handler has failed.
+            const unread = yield* connected(world);
+            const unreadId = (yield* echo(world, unread, "id")).id;
+
+            yield* stand.fault("after the next frame call");
+            yield* tell(unread, Command.cases.fail.make({ secret: seed.secret }));
+
+            expect(yield* endedWith(world, unread), "an attachment that cannot be read after a failure: 1011").toEqual({
+              code: 1011,
+              reason: "",
+            });
+
+            const afterRead = yield* afterwards(world, unread);
+
+            expect(
+              calls(afterRead, "closed", unreadId).map(({ close }) => close),
+              "an attachment that cannot be read after a failure: closed runs once, with 1011",
+            ).toEqual([{ code: 1011, reason: "" }]);
+            yield* stand.fault("none");
           }),
         ),
       ),

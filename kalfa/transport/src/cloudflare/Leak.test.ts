@@ -210,7 +210,7 @@ it.live.prop(
         "the app's own error is on its own handler's span, so the law is no empty promise",
       ).toBe(true);
     }),
-  { arbitrary: { seed: SEED, runs: 150 } },
+  { arbitrary: { seed: SEED, runs: 300 } },
 );
 
 // X8. Plant: `Effect.logDebug` the refused attachment: the stranger's secret shows in a line, red.
@@ -228,7 +228,7 @@ it.live.prop(
         }
       }
     }),
-  { arbitrary: { seed: SEED, runs: 150 } },
+  { arbitrary: { seed: SEED, runs: 300 } },
 );
 
 // X9. Plant: write `cause` as `Schema.Defect()`: the JSON text holds the decode error's message, which quotes the stale note, red; keep Alchemy's error
@@ -296,7 +296,7 @@ it.live.prop(
       );
       expect(quoted("encode", secrets.big), "and the refused tag of a note that cannot be written").toBe(true);
     }),
-  { arbitrary: { seed: SEED, runs: 150 } },
+  { arbitrary: { seed: SEED, runs: 300 } },
 );
 
 // X10. Plant: keep the last frame in the attachment for a replay: the frame secret shows in it, red; add a `trace` key: the keys check is red.
@@ -331,5 +331,5 @@ it.live.prop(
         expect(shows(text, secrets[name]), `the ${name} secret is not in the attachment`).toBe(false);
       }
     }),
-  { arbitrary: { seed: SEED, runs: 150 } },
+  { arbitrary: { seed: SEED, runs: 300 } },
 );
