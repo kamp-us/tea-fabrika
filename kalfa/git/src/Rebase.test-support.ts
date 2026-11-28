@@ -182,7 +182,11 @@ const everyClass = (made: RebaseCarrier): void =>
     "the generator reaches every rebase class",
   ).toEqual(REBASE_CLASSES);
 
-const findCase = (made: RebaseCarrier, prefix: string): RebaseCase => {
+/** The first case of a carrier whose label starts with `prefix`. */
+export const findCase = <Case extends { readonly label: string }>(
+  made: { readonly cases: ReadonlyArray<Case> },
+  prefix: string,
+): Case => {
   const found = made.cases.find((each) => each.label.startsWith(prefix));
 
   if (found === undefined) {

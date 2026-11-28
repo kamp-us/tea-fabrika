@@ -11,6 +11,7 @@ import {
   committerFrom,
   cutShallow,
   missingId,
+  nodeAtIndex,
   SQUASH_AUTHOR_CLASSES,
   SQUASH_CLASSES,
   SQUASH_LABELS,
@@ -44,7 +45,16 @@ import {
   traced,
   treeAt,
 } from "./Laws.test-support.ts";
-import { everyCommit, newSize, ownCommits, seeding, startAt, underTicking, type Run } from "./Rebase.test-support.ts";
+import {
+  everyCommit,
+  findCase,
+  newSize,
+  ownCommits,
+  seeding,
+  startAt,
+  underTicking,
+  type Run,
+} from "./Rebase.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import type { Seeded, Subject } from "./RepositoryTest.ts";
@@ -74,26 +84,6 @@ const everyClass = (made: SquashCarrier): void =>
     "the generator reaches every squash class",
   ).toEqual(SQUASH_CLASSES);
 
-const findCase = (made: SquashCarrier, prefix: string): SquashCase => {
-  const found = made.cases.find((each) => each.label.startsWith(prefix));
-
-  if (found === undefined) {
-    throw new Error(`the carrier holds no case that starts with ${prefix}`);
-  }
-
-  return found;
-};
-
-const nodeAt = (history: History, i: number): History["nodes"][number] => {
-  const node = history.nodes[i];
-
-  if (node === undefined) {
-    throw new Error(`no commit ${i}`);
-  }
-
-  return node;
-};
-
 /** The author of the first own commit of a case, oldest first, as the model finds the own commits. */
 const firstOwnAuthor = (history: History, each: SquashCase): FlatSignature => {
   const first = ownCommits(history, each)[0];
@@ -102,7 +92,7 @@ const firstOwnAuthor = (history: History, each: SquashCase): FlatSignature => {
     throw new Error(`${each.label}: the case has no own commit`);
   }
 
-  return nodeAt(history, first).author;
+  return nodeAtIndex(history, first).author;
 };
 
 /**
@@ -173,7 +163,7 @@ const expectOwn = (seeded: Seeded, history: History, each: SquashCase) =>
     expect(
       found.map((one) => encodeCommit(one).author),
       `${each.label}: their authors`,
-    ).toEqual(own.map((i) => toPlain(nodeAt(history, i).author)));
+    ).toEqual(own.map((i) => toPlain(nodeAtIndex(history, i).author)));
   });
 
 export const laws = (subject: Subject, run: Run): void => {
@@ -212,7 +202,7 @@ export const laws = (subject: Subject, run: Run): void => {
 
             // Every class of the caller's message and of the caller's author, on one branch: the call keeps both as given.
             const one = findCase(made, "(a) one commit");
-            const messages = squashMessages(cycle(texture.words, 3), nodeAt(made.history, one.commit).message);
+            const messages = squashMessages(cycle(texture.words, 3), nodeAtIndex(made.history, one.commit).message);
             const authors = squashAuthors(flatAt(texture, 5), committer, firstOwnAuthor(made.history, one));
             expect(
               messages.map(([label]) => label),
@@ -570,7 +560,7 @@ export const laws = (subject: Subject, run: Run): void => {
         const most = Math.max(...sizes);
         expect(sizes.at(-1), "the last commit is the largest, so the others are written first").toBe(most);
 
-        const small: Caller = { author: nodeAt(made.history, ownEdge.at(-1) ?? edge.commit).author, message: "" };
+        const small: Caller = { author: nodeAtIndex(made.history, ownEdge.at(-1) ?? edge.commit).author, message: "" };
 
         for (const limit of [most, most - 1]) {
           yield* seeding(

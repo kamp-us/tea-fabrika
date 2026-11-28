@@ -3776,7 +3776,7 @@ export const rebaseModel = (history: History, upstream: number, commit: number, 
   return { kind: "commits", steps };
 };
 
-const nodeAtIndex = (history: History, i: number): Node => {
+export const nodeAtIndex = (history: History, i: number): Node => {
   const node = history.nodes[i];
 
   if (node === undefined) {

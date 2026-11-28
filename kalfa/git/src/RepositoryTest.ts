@@ -1554,7 +1554,7 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
     // let `readText` be a call an adapter writes, so it is in `Raw` too; let a read write an object, so the fingerprint moves: red.
     // Ticket 1938, slice 1: leave `fetch` out of the service: red on the keys. `fetch` is in the keys but in neither list of calls, since it adds objects.
     it.effect.prop(
-      "S10 no working copy: the service has the ten read calls and the five write calls, no list of reads changes the store, and no list of writes, edits, merges, rebases or squashes moves a ref",
+      "S10 no working copy: the service has the ten read calls and the six write calls, no list of reads changes the store, and no list of writes, edits, merges, rebases or squashes moves a ref",
       { texture: textureArb },
       ({ texture }) =>
         seedEach(subject, everyShape(texture), DEFAULT, (seeded, shape) =>
