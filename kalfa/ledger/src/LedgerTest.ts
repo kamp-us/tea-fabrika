@@ -1020,6 +1020,18 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
               },
             },
             {
+              // The expected revision passed its check before the size did not, so the span holds it.
+              id: "TooBig with an expectedRevision",
+              send: (ledger) => send(ledger, stream, "s4b", big, { expectedRevision: 7 }),
+              outcome: said.tooBig(counted("s4b", big), texture.limit),
+              attributes: {
+                ...checked("s4b", big),
+                "kalfa.ledger.expected_revision": 7,
+                "error.type": "TooBig",
+                "kalfa.ledger.limit": texture.limit,
+              },
+            },
+            {
               id: "BadEntry for the stream",
               send: (ledger) => send(ledger, "", "s5", entry),
               outcome: said.badEntry("stream"),
