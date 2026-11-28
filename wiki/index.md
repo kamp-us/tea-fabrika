@@ -20,6 +20,9 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 ## Audits
 - [guard-audit-2026-11-28.md](guard-audit-2026-11-28.md): pipeline guards to delete, simplify or keep.
 
+## CI
+- [ci-event-storm-2026-11-28.md](ci-event-storm-2026-11-28.md): event storm of PR CI, where the time goes, six tickets.
+
 ## Research
 - [research-pocock-pstack.md](research-pocock-pstack.md): what Pocock's skills and pstack do to stay fast.
 
