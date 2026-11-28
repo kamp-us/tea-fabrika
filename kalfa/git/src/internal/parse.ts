@@ -421,7 +421,8 @@ export const update = (
 
   const [fresh, old, ...rest] = output.slice(prefix.length, -1).split(" ");
 
-  if (fresh === undefined || old === undefined || rest.length > 0) {
+  // A missing id is `undefined`, which no id decodes from.
+  if (rest.length > 0) {
     return Option.none();
   }
 

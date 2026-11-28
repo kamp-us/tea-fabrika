@@ -917,10 +917,7 @@ const calls = (
             return Option.none();
           }
 
-          const digits = [
-            yield* Random.nextIntBetween(0, 2 ** 32, { halfOpen: true }),
-            yield* Random.nextIntBetween(0, 2 ** 32, { halfOpen: true }),
-          ];
+          const digits = [yield* Random.nextIntBetween(0, 0xffff_ffff), yield* Random.nextIntBetween(0, 0xffff_ffff)];
 
           const ref = Schema.decodeUnknownSync(Ref.RefName)(
             `${REBASE_REFS}${digits.map((digit) => digit.toString(16).padStart(8, "0")).join("")}`,
