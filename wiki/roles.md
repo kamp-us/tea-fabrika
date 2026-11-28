@@ -6,3 +6,4 @@ Source: `.kalfa/handoff/twin-2026-11-28.md` on branch `fabrikalfa/twin-handoff` 
 - 2026-11-28: The owner's Mac session (`chief-of-staff`) talks with the owner and starts no work. Owner decisions are asked through it.
 - 2026-11-28: Messages go both ways through the session service's send_message. The first hello failed until the owner allowed the cloud session to reach the Mac session, then it was delivered. Fallback: one file per message on orphan branch `fabrikalfa/mail-<session id>`.
 - 2026-11-28: The Mac session keeps the lead key until signing is removed; it lands 2396 and 2402 itself. See [decision-signing-removed.md](decision-signing-removed.md).
+- 2026-11-28: Supersedes the send_message line above for routine reports. Each send to the Mac session needs the owner's approval every time, so build events go as comments on https://github.com/kamp-us/tea-fabrika/issues/2411 (kalfa build log). send_message is kept for owner questions and owner-only blockers.
