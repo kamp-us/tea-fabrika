@@ -9,6 +9,7 @@
 import { Redacted } from "effect";
 import type * as Credentials from "../Credentials.ts";
 import type * as Remote from "../Remote.ts";
+import { fit, PAST_THE_CUT } from "./bytes.ts";
 
 /**
  * The credential helper a fetch runs, as git's `credential.helper` value: fixed text, holding no secret, the same on every fetch.
@@ -25,9 +26,6 @@ export const HELPER =
   'IFS= read -r p <&3 && IFS= read -r h <&3 && [ "$rp" = "$p" ] && [ "$rh" = "$h" ] && cat <&3; }; f';
 
 const encoder = new TextEncoder();
-
-// `RegExp.escape` is in Node 26, which the package asks for, and the package's TypeScript lib does not type it yet.
-const escaped = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
 
 /**
  * The two secrets of a credential as plain text, user name first, for the bytes of descriptor 3 and for the scrub of what git said.
@@ -63,28 +61,47 @@ const REDACTED = "<redacted>";
  *
  * **Details**
  *
- * Scrubbing shrinks text: a secret of `L` bytes becomes the ten bytes of `<redacted>`, so each byte of the scrubbed text stands for at most `ceil(L / 10)` bytes of the read, and `L` is at most the longest secret's length. A read of `most` times that, plus the longest secret's length, puts the end of the read, where a secret can be cut in two and stay in part, past the first `most` bytes of the scrubbed text, whatever the secrets before it were. No secret: `most`.
+ * Scrubbing shrinks text: a secret of `L` bytes becomes the ten bytes of `<redacted>`, so each byte of the scrubbed text stands for at most `ceil(L / 10)` bytes of the read, and `L` is at most the longest secret's length. A read of `most` times that, plus the longest secret's length, plus the bytes a cut to a whole character can give back, puts the end of the read, where a secret can be cut in two and stay in part, past the first `most` bytes of the scrubbed text, whatever the secrets before it were. No secret: `most`.
  */
 export const reach = (most: number, secrets: ReadonlyArray<string>): number => {
   const longest = Math.max(0, ...secrets.map((secret) => encoder.encode(secret).length));
 
-  return most * Math.max(1, Math.ceil(longest / REDACTED.length)) + longest;
+  return most * Math.max(1, Math.ceil(longest / REDACTED.length)) + longest + PAST_THE_CUT;
+};
+
+/** Where each occurrence of `secret` starts and ends in `text`, overlapping ones included. */
+const occurrences = (text: string, secret: string): ReadonlyArray<readonly [start: number, end: number]> => {
+  const found: Array<readonly [number, number]> = [];
+
+  for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
+    found.push([at, at + secret.length]);
+  }
+
+  return found;
 };
 
 /**
- * Git's stderr with every occurrence of each non-empty secret replaced by `<redacted>`, in one pass, the longest secret first, then cut to `most` bytes.
+ * Git's stderr with every byte any occurrence of any non-empty secret covers taken out, then cut to `most` bytes at a character.
  *
  * **Details**
  *
- * The caller reads `reach(most, secrets)` bytes of stderr, so no secret is left in part by the end of the read.
+ * Occurrences may overlap, such as a user name whose tail is the password's head, so this is a cover and not a pass of replacements: from the left, each occurrence that reaches past what the ones taken already cover is taken, and writes `<redacted>` once. Among occurrences that start at one place, the longest is taken first. Each taken occurrence covers at most the longest secret's length of new bytes, so `reach` holds. The caller reads `reach(most, secrets)` bytes of stderr, so no secret is left in part by the end of the read.
  */
 export const scrub = (stderr: string, secrets: ReadonlyArray<string>, most: number): string => {
-  const wanted = secrets.filter((secret) => secret !== "").toSorted((a, b) => b.length - a.length);
+  const found = secrets
+    .filter((secret) => secret !== "")
+    .flatMap((secret) => occurrences(stderr, secret))
+    .toSorted(([startA, endA], [startB, endB]) => startA - startB || endB - endA);
 
-  const scrubbed =
-    wanted.length === 0
-      ? stderr
-      : stderr.replace(new RegExp(wanted.map((secret) => escaped(secret)).join("|"), "g"), REDACTED);
+  let scrubbed = "";
+  let covered = 0;
 
-  return new TextDecoder().decode(encoder.encode(scrubbed).subarray(0, most));
+  for (const [start, end] of found) {
+    if (end > covered) {
+      scrubbed += `${stderr.slice(covered, start)}${REDACTED}`;
+      covered = end;
+    }
+  }
+
+  return fit(`${scrubbed}${stderr.slice(covered)}`, most);
 };

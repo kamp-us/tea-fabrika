@@ -11,7 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
-import { joined } from "./internal/bytes.ts";
+import { fit, joined, PAST_THE_CUT } from "./internal/bytes.ts";
 import { HELPER, piped, reach, scrub, secrets } from "./internal/credential.ts";
 import * as Folder from "./internal/folder.ts";
 import * as Lookup from "./internal/lookup.ts";
@@ -100,6 +100,12 @@ const firstBytes = (most: number) => (kept: Uint8Array, chunk: Uint8Array) => {
   return together;
 };
 
+// What a stream says, as text of at most `most` bytes: the first bytes are kept, a few past the cut so that a character the cut would split is left out whole and never decoded in part.
+const firstText = <E>(stream: Stream.Stream<Uint8Array, E>, most: number) =>
+  Stream.runFold(stream, () => new Uint8Array(), firstBytes(most + PAST_THE_CUT)).pipe(
+    Effect.map((bytes) => fit(new TextDecoder().decode(bytes), most)),
+  );
+
 // A child in the caller's scope: it never outlives the call, and a time limit that interrupts the call ends it.
 const child = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
@@ -139,15 +145,11 @@ const exec =
           const handle = yield* child(spawner, path, env, kill, args, input, fd3);
 
           const [stdout, stderr, code] = yield* Effect.all(
-            [
-              Stream.mkUint8Array(handle.stdout),
-              Stream.runFold(handle.stderr, () => new Uint8Array(), firstBytes(most)),
-              handle.exitCode,
-            ],
+            [Stream.mkUint8Array(handle.stdout), firstText(handle.stderr, most), handle.exitCode],
             { concurrency: 3 },
           ).pipe(Effect.mapError(unreadable));
 
-          return { code, stdout, stderr: new TextDecoder().decode(stderr) };
+          return { code, stdout, stderr };
         }),
       );
     });
@@ -191,9 +193,7 @@ const lister = (
       Effect.gen(function* () {
         const handle = yield* child(spawner, path, env, kill, args, undefined);
 
-        const errors = yield* Effect.forkScoped(
-          Stream.runFold(handle.stderr, () => new Uint8Array(), firstBytes(settings.limits.bytes)),
-        );
+        const errors = yield* Effect.forkScoped(firstText(handle.stderr, settings.limits.bytes));
 
         const nothing: Read = { chunks: [], nuls: 0 };
 
@@ -217,7 +217,7 @@ const lister = (
           Effect.mapError(unreadable),
         );
 
-        return { code, stdout: joined(seen.chunks), stderr: new TextDecoder().decode(stderr) };
+        return { code, stdout: joined(seen.chunks), stderr };
       }),
     );
   });
