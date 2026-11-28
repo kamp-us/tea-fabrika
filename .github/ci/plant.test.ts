@@ -47,7 +47,7 @@ const details = (key: Request["case"]) => ({
   counts: { total: 1, passed: 1, failed: 0, pending: 0, todo: 0 },
 });
 
-// Vitest 5.0.5's JSON reporter serializes e.stack || e.message, never err.diff.
+// Vitest's JSON reporter serializes e.stack || e.message, never err.diff.
 // Use the installed matcher to produce that input instead of inventing its display diff.
 const matcher = (key: Request["case"], content = "", syntax = false) => {
   const tmp = `/private/plant-private-${content.replaceAll("/", "_").replaceAll("\0", "_")}`;

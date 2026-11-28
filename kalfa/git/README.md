@@ -111,7 +111,10 @@ a failure. A push that deletes a ref can trust it.
   which no reader uses; it never leaves an `.idx` without its `.pack`. The folder is removed after every ending, each removal bounded by
   `limits.kill`, and a removal that fails never changes what the call answered. A call ends within `limits.remote` plus two
   `limits.kill` waits plus the stow: a transfer that ignores the first signal holds its own scope for one, and the removal waits at most another. A hard kill of the process leaves one
-  `kalfa-fetch-*` folder in the git directory, which git ignores. A remote with a cut history, and a repository that is
+  `kalfa-fetch-*` folder in the git directory, which git ignores: a leftover fetch folder. A layer that opens removes each one that is
+  `limits.stale` old or older by its mtime, from the git directory git printed, once the open has succeeded. That sweep never fails the
+  layer, counts a folder it could not look at or remove as failed on its span, never waits past one `limits.kill`, and removes no link, no file and no folder of another name; what a cut leaves, the next open
+  finds. A remote with a cut history, and a repository that is
   shallow, fail `HistoryTooShort` and leave the repository as it was.
 
 ## Write a commit and move a ref
@@ -451,6 +454,7 @@ blob = 10000000
 time = "10 seconds"
 remote = "10 minutes"
 kill = "5 seconds"
+stale = "1 day"
 
 [committer]
 name = "Delivery Bot"
@@ -461,7 +465,7 @@ email = "bot@example.test"
 holds. `bytes` is the most bytes one commit object holds, to read or to write, and the most stderr an error keeps.
 `files` is the most files one diff names, and `diff` is the most bytes of file content one diff compares, and `blob` is the most bytes of one file `readFile` reads or `editTree` writes. `time` is the
 longest one call may take, except a call that reaches a remote (so far only `fetch`). `remote` is the longest one such call may
-take. It can carry a whole repository's objects, so it is usually far longer than `time`. `kill` is how long git has to stop, once a call has run out of time, before it is killed. `committer` is the name and email every commit the package writes names as its
+take. It can carry a whole repository's objects, so it is usually far longer than `time`. `kill` is how long git has to stop, once a call has run out of time, before it is killed. `stale` is how old a leftover fetch folder must be, by its mtime, before a layer that opens removes it. It must be above `remote` plus two `kill` waits, the longest a fetch holds its folder, and the settings refuse a smaller one naming `limits.stale`, so a fetch that another process runs with the same or shorter limits is never removed. A stow that runs past `stale` is the one case no limit covers: it is never cut, so its folder can be removed by another process's open. `committer` is the name and email every commit the package writes names as its
 committer. A name takes what a signature's name takes (no `<`, `>`, line break or NUL) and an email what its email
 takes. A setting's value is plain data, so a time is duration text, which the package decodes. When a
 call runs out of time, git is asked to stop, and a git that ignores that is killed `limits.kill` later, so the

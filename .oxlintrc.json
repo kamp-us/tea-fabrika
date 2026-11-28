@@ -5913,9 +5913,10 @@
                   "@kalfa/*",
                   "@kalfa/**",
                   "!@kalfa/diagnostics/Hidden",
+                  "!@kalfa/diagnostics/Diagnostic",
                   "**/next/**"
                 ],
-                "message": "The config engine imports no workspace package at runtime but `@kalfa/diagnostics/Hidden`, the hidden cause its errors hold (decision 0084 gave it Diagnostics); tests keep only their test toolbox."
+                "message": "The config engine imports no workspace package at runtime but `@kalfa/diagnostics/Hidden`, the hidden cause its errors hold, and `@kalfa/diagnostics/Diagnostic`, the shape its errors hand back as data (decision 0084 gave it Diagnostics); tests also take `@kalfa/diagnostics/Diagnostics` and `@kalfa/diagnostics/TestDiagnostics`, and keep only their test toolbox."
               }
             ]
           }
@@ -6000,9 +6001,12 @@
                   "@kalfa/*",
                   "@kalfa/**",
                   "!@kalfa/diagnostics/Hidden",
+                  "!@kalfa/diagnostics/Diagnostic",
+                  "!@kalfa/diagnostics/Diagnostics",
+                  "!@kalfa/diagnostics/TestDiagnostics",
                   "**/next/**"
                 ],
-                "message": "The config engine imports no workspace package at runtime but `@kalfa/diagnostics/Hidden`, the hidden cause its errors hold (decision 0084 gave it Diagnostics); tests keep only their test toolbox."
+                "message": "The config engine imports no workspace package at runtime but `@kalfa/diagnostics/Hidden`, the hidden cause its errors hold, and `@kalfa/diagnostics/Diagnostic`, the shape its errors hand back as data (decision 0084 gave it Diagnostics); tests also take `@kalfa/diagnostics/Diagnostics` and `@kalfa/diagnostics/TestDiagnostics`, and keep only their test toolbox."
               }
             ]
           }

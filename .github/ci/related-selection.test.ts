@@ -1544,7 +1544,7 @@ it.prop(
   options,
 );
 
-// D5, the runner's side. The tooling step has just run P1 in the tree, which fills Vitest 5.0.5's file-system
+// D5, the runner's side. The tooling step has just run P1 in the tree, which fills Vitest's file-system
 // module cache; a faulted run that read it would reuse the cached resolution of `@kalfa/config/App`, pass,
 // and be refused as not_red though the fault was real (CI run 44228243314). So both P1 runs of the fault mode
 // turn the cache off, spelled as the installed CLI lists it (cac chunk, `fsModuleCache`). Plant: drop the flag.
