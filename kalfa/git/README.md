@@ -1,10 +1,10 @@
 # @kalfa/git
 
 Read commits, refs and changes from a git repository that has no working copy, write a commit, move a ref, merge trees,
-rebase a branch's own commits onto a new base and fetch from a remote. One service, `Repository`, with ten read calls, five write calls
+rebase a branch's own commits onto a new base, squash them into one commit and fetch from a remote. One service, `Repository`, with ten read calls, five write calls
 and `fetch`, helpers that write a merge commit and the commit of an edit, two adapters that answer the calls, and the laws both adapters pass.
 
-It never reads HEAD and never touches a working copy. Only `writeCommit`, `moveRef`, `mergeTrees`, `editTree`, `rebase` and `fetch` change the
+It never reads HEAD and never touches a working copy. Only `writeCommit`, `moveRef`, `mergeTrees`, `editTree`, `rebase`, `squash` and `fetch` change the
 repository, and `fetch` adds objects and nothing else: no ref moves, and its config, refs and `shallow` file are as they were. Nothing changes a remote. It imports no other package of its repo, no Node module and no GitHub entry point,
 so anything can import it.
 
@@ -239,6 +239,57 @@ difference is one of these:
 of a rebase. And `$GIT_DIR/info/attributes` with a merge driver steers git in a bare repository, and nothing pins it: the memory
 adapter reads none, and the app owns its bare repository.
 
+## Squash
+
+```ts
+const program = Effect.gen(function* () {
+  const repo = yield* Repository.Repository;
+  // Delivery reads the own commits first, oldest first, for the authors: the first one's author is the squash commit's author,
+  // and the others are `Co-authored-by` lines that Delivery writes into the message.
+  const own = yield* repo.walk({ include: [branchTip], exclude: [main, main] });
+  // The branch's own commits go onto `main` as one new commit. None when the branch has no own commits.
+  const squashed = yield* repo.squash({
+    upstream: main,
+    commit: branchTip,
+    onto: main,
+    author: own[0].author,
+    message: "Add the parser (#12)\n\nIt reads one line.\n\nCo-authored-by: Bo <bo@example.test>\n",
+  });
+  // Nothing has moved yet: the caller points a ref at the new commit, only if it is where it read it.
+  if (Option.isSome(squashed)) {
+    yield* repo.moveRef({ ref: candidate, from: Option.none(), to: squashed.value.id });
+  }
+});
+```
+
+`squash({ upstream, commit, onto, author, message })` makes one new commit, the **squash commit**, for the own commits of
+`commit` (the same own commits as a rebase's). Its one parent is `onto`, its author and message are the caller's byte for byte
+(the call adds no line to the message, and Delivery writes the whole message), its committer is the settings' one at one whole
+second, and its files are the files of the last commit a `rebase` of the same commits makes. It answers `Option.none()` when
+there are no own commits. It is written once over the raw calls, beside `rebase`, so both adapters answer it alike, and it
+writes no ref and no change to an old commit.
+
+- **The order of the checks** is the rebase's, since a squash runs the rebase's own steps: `NoSuchCommit`, `HistoryTooShort`,
+  `TooMany`, then none when there are no own commits (the caller's message is not read, since nothing is written), then
+  `CannotRebase`, then each commit the rebase will write passes `writeCommit`'s two checks, then the squash commit does: a NUL
+  byte in the caller's message fails `NulInMessage` and a commit past `limits.bytes` fails `TooLargeToWrite`. Nothing is written
+  before all of them pass.
+- **Then the rebase's merges,** one for each own commit, oldest first. The first that cannot combine its files fails `Conflict`
+  naming its paths. The squash commit is written last.
+- **The rebase's commits stay in the repository with no ref on them,** as a refused rebase's do: each merge needs the commit
+  before it, so the call writes them on the way. They are small and git's `gc` removes them in time.
+- **A squash whose files end up as `onto`'s still makes a commit,** for example when the second own commit undoes the first.
+  The answer's tree is `onto`'s tree, so Delivery can see it.
+- **Why its files are a rebase's and not one three-way merge of the tip over `onto`.** The rule is the ticket's: the files are
+  what rebasing the branch onto the base gives. One three-way merge can differ from it, and conflict in other places. The cost:
+  a branch that holds a merge commit cannot be squashed, since the rebase refuses it with `CannotRebase`. `git merge --squash`
+  and GitHub's squash both take such a branch.
+
+One span, `git.squash`, with `vcs.ref.base.revision` (the upstream), `vcs.ref.head.revision` (the commit), `kalfa.git.onto`,
+`kalfa.git.commits` (how many own commits went in), `kalfa.git.commit` (the squash commit, when there is one) and, on a conflict,
+`kalfa.git.conflicts` (how many paths). The raw calls inside end no span of their own, and the caller's message and author are
+never an attribute.
+
 ## Two adapters
 
 - `@kalfa/git/memory` keeps a store as a plain value of commits, trees, blobs, refs and shallow commits. A commit's id
@@ -466,6 +517,6 @@ optional peers, needed only by `/test`.
 
 ## What it never does
 
-It has no working copy and no HEAD. It writes only the one commit and the one ref a caller asks for, and a fetch's objects. It reads a
+It has no working copy and no HEAD. It writes only the one commit and the one ref a caller asks for, the commits a rebase or a squash makes, and a fetch's objects. It reads a
 remote and changes nothing on it: only a push will change one. It imports no Node module and no package of its repo. No message, name, email, path, line or file
-content is ever a span attribute: the diff's span says how many files and lines, the range's span names its merge base, and a read's span says whether there is a file and how big it is, and an edit's span says how many changes. A failed span's exception carries the reason chain, since `GitUnavailable`'s `cause` is its `reason`: a git that cannot start names the command it was given there, the repository path included, and that command carries no environment and no secret. Squash and push come in later tickets of this package.
+content is ever a span attribute: the diff's span says how many files and lines, the range's span names its merge base, and a read's span says whether there is a file and how big it is, and an edit's span says how many changes. A failed span's exception carries the reason chain, since `GitUnavailable`'s `cause` is its `reason`: a git that cannot start names the command it was given there, the repository path included, and that command carries no environment and no secret. Push comes in a later ticket of this package.
