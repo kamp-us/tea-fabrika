@@ -82,6 +82,17 @@ const undecodedAnswer = (exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.Ra
     : undefined;
 };
 
+/**
+ * What a refusal that nothing failed to decode holds: a message that says why (not an empty one), and no `cause`, not even an
+ * empty one, since a cause is where a part of the header or of a query could be carried. The refusals of a `link` header, and of a
+ * loop, are these.
+ */
+const refusalSaysWhy = (label: string, found: GitHub.Undecodable | undefined) => {
+  expect(found, `${label}: fails with Undecodable on the answer side`).toBeDefined();
+  expect(found?.message.trim(), `${label}: the message says why`).not.toBe("");
+  expect(Object.hasOwn(found ?? {}, "cause"), `${label}: no cause`).toBe(false);
+};
+
 /** The text a failure renders to: its name, its message and its stack, causes included. */
 const rendered = (exit: Exit.Exit<unknown, unknown>): string =>
   Exit.isFailure(exit)
@@ -192,7 +203,7 @@ describe("G3, a header that cannot be read fails the stream", () => {
 
           const found = undecodedAnswer(exit);
 
-          expect(found, `${bad.name}: fails with Undecodable on the answer side`).toBeDefined();
+          refusalSaysWhy(bad.name, found);
           expect(found?.message, `${bad.name}: the message holds no part of the header`).not.toContain(tag);
           expect(rendered(exit), `${bad.name}: the failure renders no part of the header`).not.toContain(tag);
           expect(elements, `${bad.name}: every page up to and with the bad one`).toHaveLength(drawn.size);
@@ -281,33 +292,47 @@ describe("G5, a loop fails, never spins", () => {
 
         for (const length of [0, 1, 2, 3]) {
           for (const back of Array.from({ length: length + 1 }, (_, each) => each)) {
-            // Query `back` of the queries sent, written with its keys in the reverse order.
-            const again = [...sentQuery(back + 1)].reverse();
+            // Query `back` of the queries sent, its keys written in the order sent, in the reverse order, and turned by each place.
+            const sent = sentQuery(back + 1);
 
-            const stream = drained(
-              Stream.take(GitHub.pages(ListCheckRuns, { ...scripted, query: { per_page: SIZE, check_name: tag } }), 20),
-            );
+            const orders = [
+              { name: "as sent", pairs: sent },
+              { name: "reversed", pairs: [...sent].reverse() },
+              ...sent.slice(1).map((_, turn) => ({
+                name: `turned by ${turn + 1}`,
+                pairs: [...sent.slice(turn + 1), ...sent.slice(0, turn + 1)],
+              })),
+            ];
 
-            const { exit, requests } = yield* observedWith(stream.run, (_request, index) =>
-              Effect.succeed(pageReply([], nextHeader(index < length ? sentQuery(index + 2) : again))),
-            );
+            for (const order of orders) {
+              const stream = drained(
+                Stream.take(
+                  GitHub.pages(ListCheckRuns, { ...scripted, query: { per_page: SIZE, check_name: tag } }),
+                  20,
+                ),
+              );
 
-            const label = `${length} pages then a link back to query ${back}`;
-            const found = undecodedAnswer(exit);
+              const { exit, requests } = yield* observedWith(stream.run, (_request, index) =>
+                Effect.succeed(pageReply([], nextHeader(index < length ? sentQuery(index + 2) : order.pairs))),
+              );
 
-            expect(found, `${label}: fails with Undecodable on the answer side`).toBeDefined();
-            expect(found?.message, `${label}: the message holds no value`).not.toContain(tag);
-            expect(requests, `${label}: one request for each distinct query`).toHaveLength(length + 1);
+              const label = `${length} pages then a link back to query ${back}, ${order.name}`;
+              const found = undecodedAnswer(exit);
 
-            const texts = requests.map((request) =>
-              JSON.stringify(
-                Object.entries(request.query)
-                  .map(([key, value]) => [key, String(value)])
-                  .sort(),
-              ),
-            );
+              refusalSaysWhy(label, found);
+              expect(found?.message, `${label}: the message holds no value`).not.toContain(tag);
+              expect(requests, `${label}: one request for each distinct query`).toHaveLength(length + 1);
 
-            expect(new Set(texts).size, `${label}: no query is sent twice`).toBe(texts.length);
+              const texts = requests.map((request) =>
+                JSON.stringify(
+                  Object.entries(request.query)
+                    .map(([key, value]) => [key, String(value)])
+                    .sort(),
+                ),
+              );
+
+              expect(new Set(texts).size, `${label}: no query is sent twice`).toBe(texts.length);
+            }
           }
         }
       }),
@@ -341,6 +366,12 @@ describe("G6, a page that fails fails the stream", () => {
 
           if (each.limited !== undefined) {
             expect(failure(exit), `${each.name}: as the service gave it`).toBe(each.limited);
+          }
+
+          if (each.refused !== undefined) {
+            const found = undecodedAnswer(exit);
+
+            expect(found?.cause, `${each.name}: what the Schema refused with is kept as the cause`).toBeDefined();
           }
         }
       }),

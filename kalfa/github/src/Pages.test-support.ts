@@ -203,6 +203,9 @@ const NEXT_FORMS: ReadonlyArray<{ readonly name: string; readonly write: (uri: s
   { name: "a title with a comma before", write: (uri) => `<${uri}>; title="a, b"; rel="next"` },
   { name: "a title with a comma after", write: (uri) => `<${uri}>; rel="next"; title="a, b"` },
   { name: "a title with an escaped quote", write: (uri) => `<${uri}>; title="x\\"y, z"; rel="next"` },
+  { name: "a rel with one escaped letter", write: (uri) => `<${uri}>; rel="n\\ext"` },
+  { name: "a rel with every letter escaped", write: (uri) => `<${uri}>; rel="\\n\\e\\x\\t"` },
+  { name: "a rel with an escaped space between two types", write: (uri) => `<${uri}>; rel="last\\ next"` },
   { name: "a type", write: (uri) => `<${uri}>; rel="next"; type="application/json"` },
   { name: "an extended title", write: (uri) => `<${uri}>; rel="next"; title*=UTF-8''%C3%A9` },
 ];
@@ -221,6 +224,8 @@ const NOT_NEXT: ReadonlyArray<{ readonly name: string; readonly write: (uri: str
   { name: "a rel that only starts with next", write: (uri) => `<${uri}>; rel="nexts"` },
   { name: "next as a title", write: (uri) => `<${uri}>; title="next"` },
   { name: "next as a rev", write: (uri) => `<${uri}>; rev="next"` },
+  { name: "a rel with an escaped letter that is not next", write: (uri) => `<${uri}>; rel="n\\ext\\s"` },
+  { name: "an empty URI on a last link", write: () => `<>; rel="last"` },
 ];
 
 /**
@@ -280,6 +285,13 @@ export const linkCases = (base: string, page: number, at: number): ReadonlyArray
     ...marks,
     { name: "d: an empty value", header: `<${uriFor(empty)}>; rel="next"`, next: empty },
     ...ends,
+    // An empty URI is a URI reference (RFC 8288), and it stands first as well as among the others.
+    { name: "e: an empty URI first, a last link", header: `<>; rel="last"`, next: undefined },
+    {
+      name: "d: an empty URI first, then a next link",
+      header: `<>; rel="last", ${link(queryText(next), "next")}`,
+      next,
+    },
     {
       name: "e: the last page's prev and first",
       header: `${link(queryText(pagePairs(page - 1)), "prev")}, ${link(queryText(pagePairs(1)), "first")}`,
@@ -309,6 +321,13 @@ export const badHeaders = (
     { name: "f: two next links", header: `<${uri}>; rel="next", <${other}>; rel="next"` },
     { name: "f: two next links, the second a rel list", header: `<${uri}>; rel="next", <${other}>; rel="last next"` },
     { name: "f: a good link, then junk", header: `<${uri}>; rel="next", junk${tag}` },
+    // A `>` somewhere after a link that has no `<`: a reader that starts at the first character of it reads a link.
+    { name: "f: no <, but a > after the URI", header: `${uri}>; rel="next"` },
+    {
+      name: "f: a second link with no <, but a > after its URI",
+      header: `<${uri}>; rel="last", ${other}>; rel="next"`,
+    },
+    { name: "f: a next link with an empty URI", header: `<>; rel="next"` },
   ];
 };
 
@@ -354,6 +373,8 @@ interface Failing {
   readonly name: string;
   readonly reply: GitHub.Reply | undefined;
   readonly limited: GitHub.RateLimited | undefined;
+  /** Whether the failure is the success Schema refusing the answer, which keeps what it refused with as the cause. */
+  readonly refused?: true;
 }
 
 /** (j) The failures of a page, each with a `link` header that names a next page, so a stream that read it first goes on. */
@@ -386,6 +407,7 @@ export const failings = (drawn: {
       name: "j: a 2xx the success Schema refuses",
       reply: reply(200, { check_runs: [{ id: drawn.tag, name: drawn.tag }], other: drawn.tag }),
       limited: undefined,
+      refused: true,
     },
     { name: "j: a 3xx", reply: reply(drawn.redirect, { message: drawn.tag }), limited: undefined },
     { name: "j: a 1xx", reply: reply(drawn.informational, { message: drawn.tag }), limited: undefined },

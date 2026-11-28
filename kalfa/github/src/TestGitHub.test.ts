@@ -441,10 +441,23 @@ const linksRead = (header: string | undefined): ReadonlyMap<string, URL> =>
     ),
   );
 
-// F4. Plant: write a next link on the last page too (it asks for page m + 1 and dies); count pages from 0 (the first element is page 2).
+/** The keys of a URL's query, each with every value it was given, in the order given. */
+const queryGrouped = (url: URL | undefined): Readonly<Record<string, ReadonlyArray<string>>> => {
+  const grouped = new Map<string, Array<string>>();
+
+  for (const [key, value] of url?.searchParams ?? []) {
+    grouped.set(key, [...(grouped.get(key) ?? []), value]);
+  }
+
+  return Object.fromEntries(grouped);
+};
+
+// F4. Plant: write a next link on the last page too (it asks for page m + 1 and dies); count pages from 0 (the first element is page 2);
+// answer a page that is no whole number from 1 to m (0, a negative, a fraction, a word, nothing, a page given twice); write a link
+// header on a list of one page, or any other header on any page; carry the request's query in the link without its repeated keys.
 describe("F4, the fake's pages", () => {
   it.effect.prop(
-    "the request with page k (none is 1) is answered with page k's JSON, status 200 and GitHub's link header: next and last on every page but the last, prev and first on every page after the first, each the request's path and query with page set; a request for page m + 1 dies naming the route and the page",
+    "the request with page k (none is 1) is answered with page k's JSON, status 200 and GitHub's link header: next and last on every page but the last, prev and first on every page after the first, each the request's path and query with page set, every key with every value it was given; a list of one page has no link header; a request for any page that is not a whole number from 1 to m dies naming the route and the page",
     { drawn: pageLists },
     ({ drawn }) =>
       Effect.gen(function* () {
@@ -452,24 +465,36 @@ describe("F4, the fake's pages", () => {
         const layer = GitHubTest.layer([fakeList(drawn.list)]);
         const path = `/repos/${encodeURIComponent(drawn.owner)}/${encodeURIComponent(drawn.repo)}/commits/${encodeURIComponent(drawn.ref)}/check-runs`;
 
-        /** The request for page `number`: the first page with no `page` or with `page: 1`, a later one with its number as a text or a number. */
-        const asked = (number: number): GitHub.Request => ({
+        /** What the request carries besides its page: a number, a text, a list of two texts and a boolean. */
+        const rest = {
+          per_page: drawn.perPage,
+          check_name: drawn.ref,
+          tags: [drawn.repo, drawn.owner],
+          draft: drawn.perPage % 3 === 0,
+        } as const;
+
+        /** The request with `page` as given (left out when `undefined`). */
+        const askedAs = (given: GitHub.QueryValue | undefined): GitHub.Request => ({
           ...makeRequest(ListCheckRuns, {
             params: { owner: drawn.owner, repo: drawn.repo, ref: drawn.ref },
-            query: {
-              per_page: drawn.perPage,
-              check_name: drawn.ref,
-              ...(number === 1 && drawn.perPage % 2 === 0 ? {} : { page: number % 2 === 0 ? String(number) : number }),
-            },
+            query: given === undefined ? rest : { ...rest, page: given },
           }),
           path,
         });
+
+        /** The request for page `number`: the first page with no `page` or with `page: 1`, a later one with its number as a text or a number. */
+        const asked = (number: number): GitHub.Request =>
+          askedAs(number === 1 && drawn.perPage % 2 === 0 ? undefined : number % 2 === 0 ? String(number) : number);
 
         for (let number = 1; number <= total; number++) {
           const reply = yield* send(asked(number)).pipe(Effect.provide(layer));
           const links = linksRead(reply.headers["link"]);
 
           expect(reply.status, `page ${number}: 200`).toBe(200);
+          expect(
+            Object.keys(reply.headers).sort(),
+            `page ${number}: the content type and the link, no other header`,
+          ).toEqual(["content-type", "link"]);
           assert.deepStrictEqual(
             parsed(reply.body),
             readBody(drawn.list[number - 1] ?? []),
@@ -503,25 +528,82 @@ describe("F4, the fake's pages", () => {
             );
 
             assert.deepStrictEqual(
-              Object.fromEntries(url?.searchParams ?? []),
-              { per_page: String(drawn.perPage), check_name: drawn.ref, page: String(target) },
+              queryGrouped(url),
+              {
+                per_page: [String(drawn.perPage)],
+                check_name: [drawn.ref],
+                tags: [drawn.repo, drawn.owner],
+                draft: [String(rest.draft)],
+                page: [String(target)],
+              },
               `page ${number}, ${rel}: the request's query with page set`,
             );
           }
         }
 
-        const past = yield* Effect.exit(send(asked(total + 1)).pipe(Effect.provide(layer)));
+        // A list of one page: GitHub leaves the link header out when everything fit.
+        const alone = GitHubTest.layer([fakeList([drawn.single])]);
 
-        expect(Exit.isFailure(past) && Cause.hasDies(past.cause), "a page past the end dies").toBe(true);
+        for (const given of [undefined, 1, "1"] as const) {
+          const reply = yield* send(askedAs(given)).pipe(Effect.provide(alone));
 
-        const said = Exit.isFailure(past)
-          ? Cause.prettyErrors(past.cause)
-              .map((error) => error.message)
-              .join("\n")
-          : "";
+          expect(reply.status, `one page, page ${String(given)}: 200`).toBe(200);
+          assert.deepStrictEqual(
+            Object.keys(reply.headers),
+            ["content-type"],
+            `one page, page ${String(given)}: no link`,
+          );
+          assert.deepStrictEqual(
+            parsed(reply.body),
+            readBody(drawn.single),
+            `one page, page ${String(given)}: its JSON`,
+          );
+        }
 
-        expect(said, "it names the route").toContain(ListCheckRuns.route);
-        expect(said, "it names the page").toContain(String(total + 1));
+        // A page that is not a page of the list: past the end, below the first, not whole, not a number, or given twice.
+        const notPages: ReadonlyArray<{ readonly name: string; readonly given: GitHub.QueryValue }> = [
+          { name: "m + 1 as a text", given: String(total + 1) },
+          { name: "m + 1 as a number", given: total + 1 },
+          { name: "far past the end", given: String(total + drawn.perPage) },
+          { name: "zero as a text", given: "0" },
+          { name: "zero as a number", given: 0 },
+          { name: "a negative as a text", given: `-${drawn.perPage}` },
+          { name: "a negative as a number", given: -drawn.perPage },
+          { name: "minus one", given: "-1" },
+          { name: "a fraction below the first", given: "0.5" },
+          { name: "a fraction of a number", given: 0.5 },
+          ...Array.from({ length: total }, (_, each) => ({
+            name: `a fraction after page ${each + 1}`,
+            given: `${each + 1}.5`,
+          })),
+          { name: "a word", given: `x${drawn.repo}` },
+          { name: "nothing", given: "" },
+          { name: "NaN", given: "NaN" },
+          { name: "Infinity", given: "Infinity" },
+          { name: "minus Infinity", given: "-Infinity" },
+          { name: "a page given twice", given: ["1", "2"] },
+          { name: "a page given twice, both the first", given: ["1", "1"] },
+        ];
+
+        for (const each of notPages) {
+          const past = yield* Effect.exit(send(askedAs(each.given)).pipe(Effect.provide(layer)));
+
+          expect(Exit.isFailure(past) && Cause.hasDies(past.cause), `${each.name}: dies`).toBe(true);
+
+          const said = Exit.isFailure(past)
+            ? Cause.prettyErrors(past.cause)
+                .map((error) => error.message)
+                .join("\n")
+            : "";
+
+          expect(said, `${each.name}: it names the route`).toContain(ListCheckRuns.route);
+          expect(said, `${each.name}: it names the page`).toContain(String(each.given));
+        }
+
+        // A list of one page has no page 2 either.
+        const second = yield* Effect.exit(send(askedAs("2")).pipe(Effect.provide(alone)));
+
+        expect(Exit.isFailure(second) && Cause.hasDies(second.cause), "one page: page 2 dies").toBe(true);
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
   );

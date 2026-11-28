@@ -464,6 +464,9 @@ describe("H3, one call's token stays with it", () => {
   );
 });
 
+/** H4's run count: each run crosses every class, so a run count only varies the words the classes are made of. */
+const H4_RUNS = 12;
+
 const drawn4 = Arbitrary.all({
   marker: word,
   other: host,
@@ -580,7 +583,10 @@ describe("H4, the token never shows", () => {
           }
         }
       }),
-    { arbitrary: { seed: SEED, runs: 60 } },
+    // One draw crosses every token, way and outcome (240 calls over the live Layer), so the classes are all reached in each run: the
+    // draws only vary the words. At 60 runs the law cost 14,400 calls, over 7 s on an idle laptop, and a loaded box passed its
+    // limit (three times the slowest test, floor 10 s); 12 runs cost a fifth of that and each plant above is red at every seed.
+    { arbitrary: { seed: SEED, runs: H4_RUNS } },
   );
 });
 
