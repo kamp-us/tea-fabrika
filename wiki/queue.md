@@ -13,3 +13,9 @@ Watch: whether mutation checks queue 20+ minutes in cloud boxes (on the Mac one 
 ## 2026-11-28, from the handoff note (superseded above)
 
 Ledger 2083 and 2086 after 2401; Program 2128 after 2403; CI 2156 after 2401; Identity 2112 after 2408; GitHub 1953 after 2406. Read each ticket's real title with `gh issue view <n> --json title` before briefing.
+
+## 2026-11-28: doubts to ask in each recheck (relayed from the Mac session as an owner decision)
+- Ledger 2082 (PR 2401): "read takes its entries when it runs", "a bad after is a defect". The Mac session writes 2401's answers itself.
+- Program 2126 (PR 2403): "a typed step error fails the stream", the span names, "a step span's parent is program.run".
+- Identity 2110 (PR 2408): "a human key cannot revoke itself", "Project has a private constructor, not Schema.Class".
+- Secrets 2053 (PR 2406): "Rotated recorded here" (flagged weak under concurrent signs).
