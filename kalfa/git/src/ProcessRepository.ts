@@ -1020,17 +1020,10 @@ interface Tally {
 
 const NOTHING_YET: Tally = { removed: 0, failed: 0 };
 
-// Whether the entry at `path` is a folder this adapter left behind: a folder by its own `lstat`, never a link, whose mtime is `stale` old or older, as git's
-// `prune` reads a temporary file. An `lstat` that fails, or an entry with no mtime, is no leftover. A clock that moved back makes a folder younger, never older.
-const isLeftover = (fs: FileSystem.FileSystem, path: string, stale: Duration.Duration, now: number) =>
-  Effect.map(Effect.option(fs.lstat(path)), (found) =>
-    Option.exists(
-      found,
-      (info) =>
-        info.type === "Directory" &&
-        Option.exists(info.mtime, (mtime) => now - mtime.getTime() >= Duration.toMillis(stale)),
-    ),
-  );
+// Whether what `lstat` found is a folder this adapter left behind: a folder by its own `lstat`, never a link, whose mtime is `stale` old or older, as git's
+// `prune` reads a temporary file. An entry with no mtime is no leftover. A clock that moved back makes a folder younger, never older.
+const isLeftover = (info: FileSystem.File.Info, stale: Duration.Duration, now: number): boolean =>
+  info.type === "Directory" && Option.exists(info.mtime, (mtime) => now - mtime.getTime() >= Duration.toMillis(stale));
 
 // Removes each `kalfa-fetch-*` folder of the git directory that is `stale` old or older, as a layer opens. It never fails and never waits past `kill`: a failure is
 // counted or named by `kalfa.git.ended` on its span first, then dropped, and what a cut leaves is found by the next open. The span holds counts and how it ended,
@@ -1076,8 +1069,14 @@ const sweep = Effect.fn("git.sweep")(function* (
       (tally, name) =>
         Effect.gen(function* () {
           const path = `${dir}/${name}`;
+          const found = yield* Effect.result(fs.lstat(path));
 
-          if (!(yield* isLeftover(fs, path, stale, now))) {
+          // A folder that cannot be looked at is kept and counted as failed, like a removal that fails.
+          if (Result.isFailure(found)) {
+            return yield* counted({ ...tally, failed: tally.failed + 1 });
+          }
+
+          if (!isLeftover(found.success, stale, now)) {
             return tally;
           }
 
