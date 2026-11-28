@@ -548,10 +548,13 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
     const last = probe(root, ["run", "scripts/caps.test.ts", "--since-last-run"]);
     expect(last.status, last.stderr).toBe(0);
 
-    for (const spelled of ["--since-last-run=true", "--since-last-run=false"]) {
-      const ran = probe(root, ["run", "scripts/caps.test.ts", spelled]);
-      expect(ran.status, `${spelled}: ${ran.stderr}`).toBe(0);
-    }
+    const spelledOut = probe(root, ["run", "scripts/caps.test.ts", "--since-last-run=true"]);
+    expect(spelledOut.status, spelledOut.stderr).toBe(0);
+
+    // Vitest reads the string "false" as on, so it cannot pass as an off switch.
+    const off = probe(root, ["run", "scripts/caps.test.ts", "--since-last-run=false"]);
+    expect(off.status, off.stderr).toBe(1);
+    expect(off.stderr).toContain("use --no-since-last-run to turn it off");
   });
 
   // R4 finding 9. Plant: export a callback, or run the person's guard while merely importing.
