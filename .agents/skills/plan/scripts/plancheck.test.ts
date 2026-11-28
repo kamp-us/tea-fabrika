@@ -454,9 +454,9 @@ describe("plancheck, today's tooling", () => {
             // pinned: ticket 520 review round 6, a fenced block holding package.json was never
             // listed at bb7d5a09.
             [{ ...bare, path: "package.json", form: "plain", location: "fence", lang: "sh" }],
-            // pinned: ticket 520 amendment A11, underscore emphasis around a path with an inner
-            // underscore. _allowed_signers_ was not listed at bb7d5a09.
-            [{ ...bare, path: "allowed_signers", form: "underscore", location: "prose" }],
+            // pinned: ticket 520 amendment A11, underscore emphasis around a path. _exam-paths.json_ stands for
+            // it now that no exam path has an inner underscore (allowed_signers was one, and was not listed at bb7d5a09).
+            [{ ...bare, path: "exam-paths.json", form: "underscore", location: "prose" }],
             // pinned: ticket 520 review round 5, [`package.json`](package.json) in a build-owned
             // cell printed "no exam paths named" at 2e25c4e7.
             [
@@ -521,7 +521,7 @@ describe("plancheck, today's tooling", () => {
   // Amendment A9: punctuation around a word is stripped first, and a possessive of a word meaning this
   // repository does not trigger the exception.
   it("every exam path in a path cell counts unless a possessive names another package", () => {
-    // Extensionless exam paths come from the exam list itself: every glob with no "." and no "/".
+    // Extensionless exam paths come from the exam list itself: every glob with no "." and no "/" (none today).
     // SAFETY: exam-paths.json is the repo's list of exam rows, each an object with a `glob` string.
     const globs = (
       JSON.parse(readFileSync(join(import.meta.dirname, "../../../../exam-paths.json"), "utf8")) as {
@@ -530,7 +530,6 @@ describe("plancheck, today's tooling", () => {
     ).map((row) => row.glob);
 
     const bare = globs.filter((glob) => !/[./]/.test(glob));
-    expect(bare).toContain("allowed_signers");
 
     const exam = [
       "package.json",
@@ -616,7 +615,7 @@ describe("plancheck, today's tooling", () => {
             ),
             { nil: undefined },
           ),
-          reason: fc.constantFrom("the fix", "edit package.json", "`vitest.config.ts` and allowed_signers"),
+          reason: fc.constantFrom("the fix", "edit package.json", "`vitest.config.ts` and layer-rules.json"),
         }),
         ({ picked, separators, owner, possessive, reason }) => {
           const words = picked.map(({ path, wrap }) => wraps[wrap](path));
@@ -653,20 +652,6 @@ describe("plancheck, today's tooling", () => {
                 { path: "vitest.config.ts", wrap: "backticks" },
               ],
               separators: ["; ", "; ", "; ", "; "],
-              owner: "build",
-              possessive: undefined,
-              reason: "the fix",
-            },
-          ],
-          // pinned: ticket 520 review round 2 of the build, an extensionless exam path in an "and"
-          // list. Main refused `allowed_signers` and `package.json` owned by build; 7010d22a passed it.
-          [
-            {
-              picked: [
-                { path: "allowed_signers", wrap: "backticks" },
-                { path: "package.json", wrap: "backticks" },
-              ],
-              separators: [" and ", " and ", " and ", " and "],
               owner: "build",
               possessive: undefined,
               reason: "the fix",
