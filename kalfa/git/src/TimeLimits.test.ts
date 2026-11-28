@@ -95,6 +95,7 @@ const standIn = (hold: Hold, steps: Array<string>) => {
     writeCommit: never,
     moveRef: never,
     mergeTrees: never,
+    rebase: never,
     remoteUrl: () =>
       Effect.suspend(() => {
         steps.push("remoteUrl");

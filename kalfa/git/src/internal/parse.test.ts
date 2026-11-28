@@ -1,18 +1,29 @@
-// P1, P15, P17, P18, P20 and P21: what internal/parse.ts reads out of git's own output. The files under fixtures/ were recorded from
+// P1, P15, P17, P18, P20, P21, P26 and P27: what internal/parse.ts reads out of git's own output. The files under fixtures/ were recorded from
 // real git runs (each names the git version and the command), one row per case with the value its note gives.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Predicate, Result, Schema } from "effect";
+import { Arbitrary, Option, Predicate, Result, Schema } from "effect";
 import * as Commit from "../Commit.ts";
+import * as CommitId from "../CommitId.ts";
 import * as Diff from "../Diff.ts";
 import catFile from "../fixtures/cat-file-2.40.1.json" with { type: "json" };
 import diffTreePatch from "../fixtures/diff-tree-patch-2.40.1.json" with { type: "json" };
 import diffTreeRaw from "../fixtures/diff-tree-raw-2.40.1.json" with { type: "json" };
 import forEachRef from "../fixtures/for-each-ref-2.40.1.json" with { type: "json" };
 import lsTree from "../fixtures/ls-tree-2.40.1.json" with { type: "json" };
-import { commitIdArb, ModelDiff } from "../History.test-support.ts";
+import {
+  commitIdArb,
+  flatSignatureArb,
+  messageVariants,
+  ModelDiff,
+  wordArb,
+  type FlatSignature,
+} from "../History.test-support.ts";
 import * as Ref from "../Ref.ts";
 import { expectFailure } from "../Repository.test-support.ts";
 import * as Repository from "../Repository.ts";
+import * as Tree from "../Tree.ts";
+import { joined } from "./bytes.ts";
+import { bytes as objectBytes } from "./object.ts";
 import * as Parse from "./parse.ts";
 
 const FAILURES = {
@@ -953,6 +964,158 @@ it.prop(
         if (Result.isSuccess(lost)) {
           expect(lost.success.length, "one entry fewer").toBe(rows.length - 1);
         }
+      }
+    }
+  },
+  { arbitrary: { runs: 300, seed: 119120 } },
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Ticket 1936, slice 2: the two readers `git replay` needs. The build exports `Parse.update(output, ref)`, which answers
+// `Option.some({ new, old })` for exactly one line `update <ref> <new> <old>` and its line end, with single spaces, the ref the call asked
+// for and two 40-digit ids, and `Option.none()` for any other text, never a throw; and `Parse.batch(output)`, which reads
+// `cat-file --batch` as `Parse.commits` does and answers each commit with the object's body bytes beside it: `{ commit, body }`.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const REBASE_REFS = "refs/kalfa/rebase/";
+
+const refFrom = (text: string): Ref.RefName => Schema.decodeUnknownSync(Ref.RefName)(text);
+
+// What a replay line is drawn from: the call's scratch ref, another scratch ref, and two ids.
+const replayLineArb = Arbitrary.all({ one: commitIdArb, two: commitIdArb, fresh: commitIdArb, old: commitIdArb });
+
+// Plant: split the line on any whitespace, so a tab and a doubled space read, (d) red; allow a missing line end, (d) red; read the
+// ref from the line and not from the call, so another ref's name reads, (d) red; take the first line of two, (d) red; accept an id of
+// any length, (d) red; skip the check that the line starts with `update`, (d) red.
+it.prop(
+  "P26 parse.update: for any drawn ref and ids, the one clean line reads back as its new and old ids; every other line of a replay's stdout reads as no answer and never throws",
+  { drawn: replayLineArb },
+  ({ drawn }) => {
+    const ref = refFrom(`${REBASE_REFS}${drawn.one.slice(1, 17)}`);
+
+    // A ref that is not the call's: the last digit changed.
+    const last = ref.at(-1) === "0" ? "1" : "0";
+    const other = `${ref.slice(0, -1)}${last}`;
+    const clean = `update ${ref} ${drawn.fresh} ${drawn.old}\n`;
+
+    const read = Parse.update(clean, ref);
+    expect(Option.isSome(read), "the clean line reads").toBe(true);
+
+    if (Option.isSome(read)) {
+      expect({ new: read.value.new, old: read.value.old }, "its new and old ids").toEqual({
+        new: drawn.fresh,
+        old: drawn.old,
+      });
+    }
+
+    const bent: ReadonlyArray<readonly [string, string]> = [
+      ["no output at all", ""],
+      ["only a line end", "\n"],
+      ["two lines", `${clean}${clean}`],
+      ["one line and a second that is empty text before its end", `${clean}\n`],
+      ["another ref's name", `update ${other} ${drawn.fresh} ${drawn.old}\n`],
+      ["a ref below the call's", `update ${ref}/x ${drawn.fresh} ${drawn.old}\n`],
+      ["a new id one digit short", `update ${ref} ${drawn.fresh.slice(1)} ${drawn.old}\n`],
+      ["an old id one digit short", `update ${ref} ${drawn.fresh} ${drawn.old.slice(1)}\n`],
+      ["a new id one digit long", `update ${ref} ${drawn.fresh}a ${drawn.old}\n`],
+      ["an id that is not hex", `update ${ref} ${drawn.fresh.slice(0, -1)}g ${drawn.old}\n`],
+      ["a tab for the first space", `update\t${ref} ${drawn.fresh} ${drawn.old}\n`],
+      ["a tab for the second space", `update ${ref}\t${drawn.fresh} ${drawn.old}\n`],
+      ["a tab for the third space", `update ${ref} ${drawn.fresh}\t${drawn.old}\n`],
+      ["a doubled space", `update ${ref}  ${drawn.fresh} ${drawn.old}\n`],
+      ["a space before the line end", `update ${ref} ${drawn.fresh} ${drawn.old} \n`],
+      ["no final line end", `update ${ref} ${drawn.fresh} ${drawn.old}`],
+      ["a carriage return before the line end", `update ${ref} ${drawn.fresh} ${drawn.old}\r\n`],
+      ["another word than update", `pick ${ref} ${drawn.fresh} ${drawn.old}\n`],
+      ["a line before it", `warning\n${clean}`],
+      ["a line after it", `${clean}warning\n`],
+      ["no old id", `update ${ref} ${drawn.fresh}\n`],
+      ["a third id", `update ${ref} ${drawn.fresh} ${drawn.old} ${drawn.old}\n`],
+    ];
+
+    for (const [label, text] of bent) {
+      expect(Option.isNone(Parse.update(text, ref)), `${label}: no answer`).toBe(true);
+    }
+  },
+  { arbitrary: { runs: 300, seed: 119120 } },
+);
+
+// What P27 draws: an id for each of four objects, a word, a signature, the committer's, and where in the message classes it starts.
+const batchArb = Arbitrary.all({
+  ids: Arbitrary.array(commitIdArb, { minLength: 4, maxLength: 4 }),
+  word: wordArb,
+  author: flatSignatureArb,
+  committer: flatSignatureArb,
+  start: int(0, 1_000),
+});
+
+const batchPerson = (flat: FlatSignature): Commit.Signature =>
+  new Commit.Signature({ name: flat.name, email: flat.email, at: { seconds: flat.seconds, offset: flat.offset } });
+
+const NEWLINE_BYTE = new TextEncoder().encode("\n");
+
+// Plant: keep the line end that follows each object in its body, (k) red; cut a body at its first blank line, so the message is lost, (k) red;
+// read the next header from the byte after the body and not after the line end, so two objects back to back misread, (k) red;
+// read `commits` from its own framing, so the two disagree on a body that holds a blank line, (k) red.
+it.prop(
+  "P27 parse.batch: for drawn commit bodies, each body is read byte for byte and the commits are the ones parse.commits reads, for a body that ends in a line end, one that holds a blank line, one with a message of no bytes, and objects back to back",
+  { drawn: batchArb },
+  ({ drawn }) => {
+    const messages = messageVariants(drawn.word).filter(([label]) => label !== "a NUL");
+    const at = (k: number): string => messages[(drawn.start + k) % messages.length]?.[1] ?? "";
+    const tree = Schema.decodeUnknownSync(Tree.TreeId)(drawn.ids[0]?.replace(/^a/, "b") ?? "");
+
+    // One object for each class, then every object back to back in one stream.
+    const classes: ReadonlyArray<readonly [label: string, messages: ReadonlyArray<string>]> = [
+      ["a body that ends in a line end", [`${drawn.word}\n`]],
+      ["a message that holds a blank line", [`${drawn.word}\n\n${drawn.word}\n`]],
+      ["a message of no bytes", [""]],
+      ["a message that ends with no line end", [drawn.word]],
+      ["two objects back to back", [at(0), at(1)]],
+      ["four objects back to back", [at(0), at(1), at(2), at(3)]],
+    ];
+
+    for (const [label, texts] of classes) {
+      const made = texts.map((message, i) => {
+        const id = drawn.ids[i] ?? "";
+
+        const body = objectBytes({
+          tree,
+          parents: i === 0 ? [] : [Schema.decodeUnknownSync(CommitId.CommitId)(drawn.ids[i - 1] ?? "")],
+          author: batchPerson(drawn.author),
+          committer: batchPerson(drawn.committer),
+          message,
+        });
+
+        return { id, body };
+      });
+
+      const output = joined(
+        made.flatMap(({ id, body }) => [new TextEncoder().encode(`${id} commit ${body.length}\n`), body, NEWLINE_BYTE]),
+      );
+
+      const read = Parse.batch(output);
+      const commits = Parse.commits(output);
+      expect(Result.isSuccess(read), `${label}: reads`).toBe(true);
+      expect(Result.isSuccess(commits), `${label}: parse.commits reads`).toBe(true);
+
+      if (Result.isSuccess(read) && Result.isSuccess(commits)) {
+        expect(read.success.length, `${label}: one entry for each object`).toBe(made.length);
+
+        expect(
+          read.success.map((entry) => [...entry.body]),
+          `${label}: each body, byte for byte`,
+        ).toEqual(made.map(({ body }) => [...body]));
+
+        expect(
+          read.success.map((entry) => entry.commit),
+          `${label}: the commits parse.commits reads`,
+        ).toEqual(commits.success);
+
+        expect(
+          read.success.map((entry) => entry.commit.id),
+          `${label}: the ids`,
+        ).toEqual(made.map(({ id }) => id));
       }
     }
   },
