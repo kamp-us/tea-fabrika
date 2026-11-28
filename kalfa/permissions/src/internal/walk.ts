@@ -82,16 +82,26 @@ export const holds = (
 ): boolean => {
   const data = declared.get(type);
   const held = relationships.index.get(object);
+  const subjectType = subject.slice(0, subject.indexOf(":"));
 
   const walk = (name: string, seen: ReadonlySet<string>): boolean => {
-    if (data?.relations.has(name) === true) {
-      return held?.get(name)?.has(subject) === true;
+    const relation = data?.relations.get(name);
+
+    if (relation !== undefined) {
+      // A fact is held under the model that read it, so a store seeded under another model may keep a subject whose type this relation does not list.
+      return relation.subjects.includes(subjectType) && held?.get(name)?.has(subject) === true;
     }
 
     const rule = data?.permissions.get(name);
 
     if (rule === undefined || seen.has(name)) {
       return false;
+    }
+
+    const kind: string = rule.kind;
+
+    if (kind !== "union") {
+      throw new Error(`${name} has a rule of kind "${kind}", which is no kind of rule`);
     }
 
     const next = new Set(seen).add(name);

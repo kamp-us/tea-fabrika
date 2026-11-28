@@ -112,6 +112,12 @@ export const declareType = (
 
   for (const [each, body] of Object.entries(permissions)) {
     const rule = body(rules);
+    // A rule body comes from a caller, and a value past the types may carry any kind: it is read as plain text and refused, never walked as a union.
+    const kind: string = rule.kind;
+
+    if (kind !== "union") {
+      throw refusal(model, `${name}.${each} has a rule of kind "${kind}", which is no kind of rule`);
+    }
 
     if (rule.names.length === 0) {
       throw refusal(model, `${name}.${each} names nothing`);

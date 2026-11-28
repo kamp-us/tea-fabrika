@@ -4,7 +4,8 @@
  * **Details**
  *
  * Only `mint` makes a proof, and it keeps the proof with the key of the class that checked it in a table nothing outside this module reads. A
- * value that only looks like a proof, a copy of one or the proof of another class is none. The three fields are public and plain, and the
+ * value that only looks like a proof, a copy of one or the proof of another class is none. Its type carries the id of the class that made it, so a proof of
+ * another class does not fit a class's slot, even when that class names the first as its `Self`. The three fields are public and plain, and the
  * proof is frozen: `object` stays a plain field for good, since another package reads it by that name.
  */
 
@@ -12,12 +13,12 @@
 declare const ProofTypeId: unique symbol;
 
 /**
- * What a passed check of the permission class `P` gives back: who was checked, the permission and the object.
+ * What a passed check of the permission class `P` gives back, made by the class whose id is `Id`: who was checked, the permission and the object.
  *
  * @category models
  */
-export interface Proof<out P> {
-  readonly [ProofTypeId]: (_: never) => P;
+export interface Proof<out P, out Id extends string = string> {
+  readonly [ProofTypeId]: (_: never) => readonly [P, Id];
   readonly subject: string;
   readonly permission: string;
   readonly object: string;
@@ -36,7 +37,7 @@ const kept = new WeakMap<object, string>();
  *
  * @internal
  */
-export function mint<P>(key: string, fields: Fields): Proof<P>;
+export function mint<P, Id extends string>(key: string, fields: Fields): Proof<P, Id>;
 export function mint(key: string, fields: Fields): Fields {
   const proof = Object.freeze({ subject: fields.subject, permission: fields.permission, object: fields.object });
 

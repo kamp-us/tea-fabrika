@@ -54,7 +54,7 @@ export const Permission =
     const body = Effect.fnUntraced(function* (
       subject: string,
       object: string,
-    ): Effect.fn.Return<Proof<Self>, Denied | PermissionsUnavailable, RelationshipStore> {
+    ): Effect.fn.Return<Proof<Self, Id>, Denied | PermissionsUnavailable, RelationshipStore> {
       Reference.check(model.name, subject, types);
       Reference.check(model.name, object, [on]);
 
@@ -65,7 +65,7 @@ export const Permission =
         return yield* new Denied({ subject, permission, object });
       }
 
-      return mint<Self>(id, { subject, permission, object });
+      return mint<Self, Id>(id, { subject, permission, object });
     });
 
     const attributes = (subject: string, object: string) =>
@@ -76,12 +76,12 @@ export const Permission =
         "kalfa.permissions.id": id,
       });
 
-    const Service = Context.Service<Self, Proof<Self>>()(id);
+    const Service = Context.Service<Self, Proof<Self, Id>>()(id);
 
     const check = Effect.fn("permissions.check")(function* (
       subject: Reference.Reference<keyof T & string>,
       object: Reference.Reference<On>,
-    ): Effect.fn.Return<Proof<Self>, Denied | PermissionsUnavailable, RelationshipStore> {
+    ): Effect.fn.Return<Proof<Self, Id>, Denied | PermissionsUnavailable, RelationshipStore> {
       yield* attributes(subject, object);
 
       return yield* body(subject, object);
@@ -102,7 +102,7 @@ export const Permission =
         Effect.flatMap(proving(subject, object), (proof) => Effect.provideService(self, Service, proof));
 
     const provide =
-      (proof: Proof<Self>) =>
+      (proof: Proof<Self, Id>) =>
       <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, Self>> =>
         Effect.suspend(() => {
           if (sealed(proof) !== id) {

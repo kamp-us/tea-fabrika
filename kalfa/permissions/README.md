@@ -92,7 +92,11 @@ PermissionsMemory.layer(model, [{ subject: "reader:ann", relation: "editor", obj
 - **`check(subject, object)`** gives a **proof** or fails `Denied`, which says the subject, the permission and the object. A store that cannot
   answer fails `PermissionsUnavailable`.
 - **A proof** is frozen and public: `subject`, `permission` and `object`, kept as plain fields for good, since another package reads `object`.
-  Only a check makes one, and a copy, a literal or the proof of another class is none. A proof is no Schema.
+  Only a check of its class makes one, and a copy, a literal or the proof of another class is none. A proof is no Schema. Its type names the
+  class and the class's id, `Proof<MayEdit, "library/MayEdit">`, and a class's slot takes that exact id. That closes one route: a class
+  that names another as its `Self` (`class Viewing extends Permission<MayEdit>()("library/Viewing", ...)`, the known hole) makes proofs of
+  `MayEdit` in the type system, but they carry `"library/Viewing"`, so `Effect.provideService(step, MayEdit, viewingProof)` and
+  `MayEdit.provide(viewingProof)` do not compile without a cast. At run time `provide` refuses it too.
 - **`guard(subject, object)`** checks, then provides the proof under the class's own key, so the class leaves the step's needs and the store
   joins them. A denied guard never runs the step.
 - **`provide(proof)`** takes a proof a check of this class made, and nothing else: any other value is a defect.
