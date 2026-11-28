@@ -64,6 +64,7 @@ const LOCAL: ReadonlyArray<readonly [name: string, call: (repo: Repo) => Effect.
   ["moveRef", (repo) => repo.moveRef({ ref: UNDER, from: Option.none(), to: ID })],
   ["mergeTrees", (repo) => repo.mergeTrees({ mergeBase: ID, ours: OTHER, theirs: THIRD })],
   ["rebase", (repo) => repo.rebase({ upstream: ID, commit: OTHER, onto: THIRD })],
+  ["squash", (repo) => repo.squash({ upstream: ID, commit: OTHER, onto: THIRD, author: SIGNED, message: "a message" })],
 ];
 
 /** Where a fetch hangs: in the adapter's URL, in the slot's answer, or in the adapter's read. */

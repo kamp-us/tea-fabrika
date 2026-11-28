@@ -44,7 +44,7 @@ import type { Seeded, Subject } from "./RepositoryTest.ts";
 import type * as Settings from "./Settings.ts";
 
 /** What `it.effect.prop` is given: the case count and seed, and the longest a law may take. */
-interface Run {
+export interface Run {
   readonly arbitrary: { readonly runs: number; readonly seed: number };
   readonly timeout: number;
 }
@@ -77,24 +77,24 @@ const ticking = (real: Clock.Clock, start: number): Clock.Clock => {
   };
 };
 
-const underTicking = <A, E>(effect: Effect.Effect<A, E>, start: number): Effect.Effect<A, E> =>
+export const underTicking = <A, E>(effect: Effect.Effect<A, E>, start: number): Effect.Effect<A, E> =>
   Effect.flatMap(Clock.clockWith(Effect.succeed), (real) =>
     Effect.provideService(effect, Clock.Clock, ticking(real, start)),
   );
 
 /** A time for case `k`: a whole second past 1.8 billion and a drawn part of a second, in milliseconds. */
-const startAt = (texture: Texture, k: number): number =>
+export const startAt = (texture: Texture, k: number): number =>
   (1_800_000_000 + (numAt(texture, k) % 1_000_000)) * 1000 + (numAt(texture, k + 1) % 1000);
 
 /** Every commit of the history, read in one walk from every tip: what the old commits hold, which no rebase may change. */
-const everyCommit = (seeded: Seeded, history: History) =>
+export const everyCommit = (seeded: Seeded, history: History) =>
   Effect.map(
     seeded.repository.walk({ include: [idAt(seeded.ids, history.nodes.length - 1), ...seeded.ids], exclude: [] }),
     (commits) => commits.map(encodeCommit),
   );
 
 /** The own commits of a case, by index, as the model finds them. */
-const ownCommits = (history: History, each: RebaseCase): ReadonlyArray<number> =>
+export const ownCommits = (history: History, each: RebaseCase): ReadonlyArray<number> =>
   walkModel(history, [each.commit], [each.upstream, each.onto]);
 
 /** What new commit `i` of an answer must read back as: the model's tree, the old commit's author and message, the settings' committer. */
@@ -193,7 +193,7 @@ const findCase = (made: RebaseCarrier, prefix: string): RebaseCase => {
 };
 
 /** Seeds the history under `config` and runs `check` once, for a law that needs a store of its own. */
-const seeding = <A, E>(
+export const seeding = <A, E>(
   subject: Subject,
   label: string,
   history: History,
@@ -599,7 +599,7 @@ const objectSize = (history: History, i: number): number => {
 };
 
 /** The size of the new commit for old commit `i`: git's empty tree, one parent id of the same length, and the committer given. */
-const newSize = (history: History, i: number, committer: Committer, seconds: number): number => {
+export const newSize = (history: History, i: number, committer: Committer, seconds: number): number => {
   const old = history.nodes[i];
 
   if (old === undefined) {

@@ -123,6 +123,7 @@ import * as Rebase from "./Rebase.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import type * as Settings from "./Settings.ts";
+import * as Squash from "./Squash.test-support.ts";
 import * as Tree from "./Tree.ts";
 
 /** A seeded store: the service to ask, the id each history commit got, and what the laws may look at. */
@@ -1219,6 +1220,7 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
     // leave `kalfa.git.from` out of `moveRef`, or put it in when `from` is none. Slice 2: annotate a diffed path, or a line's text,
     // (k) red; let `rangePatchId` call the wrapped calls, three spans: red; give `kalfa.git.files` the count of lines, or
     // `kalfa.git.lines` the count of files, red; put `kalfa.git.base` on a range that has no one merge base: red.
+    // Ticket 1937: let `squash` call the wrapped `walk` or `rebase`, so a child span shows: red; annotate the caller's message or name: red.
     // Ticket 1935, slice 1: annotate the path a read asked for, or the bytes, (a) red; let `readText` call the wrapped `readFile`, two spans:
     // red; set `kalfa.git.bytes` on a read that found no file: red; leave `kalfa.git.found` out: red.
     it.effect.prop(
@@ -1363,6 +1365,31 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                 wrote.spans,
                 "writeCommit",
                 { "kalfa.git.tree": tree, "kalfa.git.parents": [a], "kalfa.git.commit": wrote.answer.id },
+                secrets,
+              );
+
+              // A squash is one span too, however it ends: the caller's message and name are never an attribute, and no raw call has a span.
+              const squashed = yield* traced(
+                Effect.result(
+                  seeded.repository.squash({
+                    upstream: a,
+                    commit: b,
+                    onto: a,
+                    author: new Commit.Signature({
+                      name: `${CANARY}-squasher`,
+                      email: `${CANARY}-squasher@example.test`,
+                      at: { seconds: 1, offset: "+0000" },
+                    }),
+                    message: `${CANARY}-squash\n`,
+                  }),
+                ),
+              );
+
+              expectSpan(
+                `${shape.label}, squash`,
+                squashed.spans,
+                "squash",
+                { "vcs.ref.base.revision": a, "vcs.ref.head.revision": b, "kalfa.git.onto": a },
                 secrets,
               );
 
@@ -1522,11 +1549,12 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
     // Plant: add a `head` key to the service; let `readRefs` pack refs, so the object count changes; let `writeCommit`
     // point `refs/heads/main` at the commit it wrote; leave `diff` or `rangePatchId` out of the service, or let `rangePatchId` be a
     // call an adapter writes, so it is in `Raw` too. Ticket 1936, slice 1: leave `rebase` out of the service: red; let `rebase` point
-    // `refs/heads/main` at its tip: red. Ticket 1935, slice 1: leave `readFile` out of the service, or
+    // `refs/heads/main` at its tip: red. Ticket 1937: leave `squash` out of the service: red; let `squash` point `refs/heads/main` at its
+    // commit: red. Ticket 1935, slice 1: leave `readFile` out of the service, or
     // let `readText` be a call an adapter writes, so it is in `Raw` too; let a read write an object, so the fingerprint moves: red.
     // Ticket 1938, slice 1: leave `fetch` out of the service: red on the keys. `fetch` is in the keys but in neither list of calls, since it adds objects.
     it.effect.prop(
-      "S10 no working copy: the service has the ten read calls and the five write calls, no list of reads changes the store, and no list of writes, edits, merges or rebases moves a ref",
+      "S10 no working copy: the service has the ten read calls and the five write calls, no list of reads changes the store, and no list of writes, edits, merges, rebases or squashes moves a ref",
       { texture: textureArb },
       ({ texture }) =>
         seedEach(subject, everyShape(texture), DEFAULT, (seeded, shape) =>
@@ -1546,6 +1574,7 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
               "readRefs",
               "readText",
               "rebase",
+              "squash",
               "walk",
               "writeCommit",
             ]);
@@ -1624,6 +1653,36 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
             }
 
             yield* readRefsBack(seeded, shape.history, `${shape.label}: after rebases`);
+
+            // Squashes, most of them of commits that share no history or hold merge commits: a squash writes objects and moves no ref.
+            for (let k = 0; k < 6; k++) {
+              const [x, y, z] = [pick(k + 7), pick(k + 19), pick(k + 31)];
+
+              yield* Effect.exit(
+                seeded.repository.squash({
+                  upstream: x,
+                  commit: y,
+                  onto: z,
+                  author: toSignature(flatAt(texture, k)),
+                  message: `squash ${k}\n`,
+                }),
+              );
+            }
+
+            // And one that can answer: from the first commit to the last, onto the first.
+            if (n > 0) {
+              yield* Effect.exit(
+                seeded.repository.squash({
+                  upstream: idAt(seeded.ids, 0),
+                  commit: idAt(seeded.ids, n - 1),
+                  onto: idAt(seeded.ids, 0),
+                  author: toSignature(flatAt(texture, 7)),
+                  message: "squash\n",
+                }),
+              );
+            }
+
+            yield* readRefsBack(seeded, shape.history, `${shape.label}: after squashes`);
           }),
         ),
       run,
@@ -3396,5 +3455,8 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
 
     // Ticket 1936, slice 1: the laws of `rebase` (S37 to S41) are in their own file, as the call is written once over the raw calls.
     Rebase.laws(subject, run);
+
+    // Ticket 1937: the laws of `squash` (S42 to S46) are in their own file, as the call is written once over the raw calls.
+    Squash.laws(subject, run);
   });
 };
