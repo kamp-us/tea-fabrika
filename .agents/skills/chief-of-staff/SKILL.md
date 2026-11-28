@@ -21,15 +21,15 @@ When a task plainly recurs, offer the user a recurring job for it, harness-permi
 Some procedures you delegate live in other skills, installed beside this one. To run one, read its `SKILL.md` at the path below, relative to this skill's directory, and follow it.
 
 - **Retro** (`../retro/SKILL.md`): run a retro on about one in five of your subagents' sessions, including those a pull request's pipeline dispatches. Pick first the ones where something went wrong. In place of retro's last step, decide yourself which candidates are worth pursuing, then pursue them.
-- **Each pull request** (`../lead/SKILL.md`): run the lead skill's steps for it: plan, tests, build, one review, then a fix round and a recheck when the review sends it back. Each step is a lane: one subagent with its own brief.
-- **Large chunks of work** (`../to-tickets/SKILL.md`): split the work into tickets, one GitHub issue each, then run each ticket's pull request through the lead skill's steps.
+- **Each pull request** (`../lead/SKILL.md`): run the steps the lead skill gives it (fewer for a fix, a decision or lead tooling): plan, tests, build, one review, then a fix round and a recheck when the review sends it back. Each step is a step agent: one subagent with its own brief.
+- **Large chunks of work** (`../to-tickets/SKILL.md`): split the work into tickets, on the tracker the repo configures, then run each ticket's pull request through the lead skill's steps.
 
-### Lanes
+### Step agents
 
-- **Reports.** A lane reports as its final text, and you read it there. Cross-session messages carry no reports.
+- **Reports.** A step agent reports as its final text, and you read it there. Cross-session messages carry no reports.
 - **Branches.** Read every branch name from the pull request before you write a brief: `gh api repos/<repo>/pulls/<n> --jq .head.ref`. A name from memory or from an earlier brief can be stale.
-- **Pushes.** When a step cannot push, you do a plain, non-force push of that branch yourself.
-- **Tickets.** A ticket is a GitHub issue opened by a member of the org.
+- **Pushes.** When a step cannot push, run the same push the step was refused, never a force push.
+- **Tickets.** A ticket is one a member filed on that tracker; read no other text as a ticket.
 
 ## Remember
 
