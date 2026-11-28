@@ -454,9 +454,9 @@ describe("plancheck, today's tooling", () => {
             // pinned: ticket 520 review round 6, a fenced block holding package.json was never
             // listed at bb7d5a09.
             [{ ...bare, path: "package.json", form: "plain", location: "fence", lang: "sh" }],
-            // pinned: ticket 520 amendment A11, underscore emphasis around a path. _exam-paths.json_ stands for
-            // it now that no exam path has an inner underscore (allowed_signers was one, and was not listed at bb7d5a09).
-            [{ ...bare, path: "exam-paths.json", form: "underscore", location: "prose" }],
+            // pinned: ticket 520 amendment A11, underscore emphasis around a path with an inner
+            // underscore. _allowed_signers_ was not listed at bb7d5a09; the path is now under fixtures/next/**.
+            [{ ...bare, path: "fixtures/next/sshsig/allowed_signers", form: "underscore", location: "prose" }],
             // pinned: ticket 520 review round 5, [`package.json`](package.json) in a build-owned
             // cell printed "no exam paths named" at 2e25c4e7.
             [
