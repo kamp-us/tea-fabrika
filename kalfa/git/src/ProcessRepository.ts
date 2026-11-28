@@ -5,8 +5,20 @@
  *
  * No file of this package imports a Node module, this one included. The app provides the Node spawner and the file system at the top. Every command runs with an environment of `PATH` and a pinned set, so no repository config, hook or inherited `GIT_` variable steers a call. No call reads the text git says on stderr for its meaning: a missing commit is asked first with `cat-file --batch-check`, and a ref that could not be moved is read again with `for-each-ref`. It writes with `hash-object` and `update-ref`. Only `fetch` reaches a remote, and it runs in a git directory made for the call, so no key of the repository's config acts on it.
  */
-import type { Duration } from "effect";
-import { Array as Arr, Config, Effect, Fiber, Layer, Option, Predicate, Result, Schema, Stream } from "effect";
+import {
+  Array as Arr,
+  Clock,
+  Config,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Commit from "./Commit.ts";
@@ -356,6 +368,9 @@ const printedId = (output: Output): Effect.Effect<string, Repository.GitUnavaila
   return OBJECT_ID.test(id) ? Effect.succeed(id) : Effect.fail(unreadable(new Error("git printed no object id")));
 };
 
+// The name every fetch folder starts with. The sweep removes only folders with this name.
+const FETCH_FOLDER = "kalfa-fetch-";
+
 // What a fetch needs beside the repository's own runner: the file system for the folder it makes, a runner for the git directory made in it,
 // and how long the folder's removal may take.
 interface Disk {
@@ -502,7 +517,7 @@ const calls = (
   // whose release can be neither bounded nor dropped.
   const folder = (gitDir: string) =>
     Effect.acquireRelease(
-      Effect.mapError(disk.fs.makeTempDirectory({ directory: gitDir, prefix: "kalfa-fetch-" }), unreadable),
+      Effect.mapError(disk.fs.makeTempDirectory({ directory: gitDir, prefix: FETCH_FOLDER }), unreadable),
       (dir) => Effect.ignore(Effect.timeout(disk.fs.remove(dir, { recursive: true }), disk.kill)),
     );
 
@@ -993,6 +1008,104 @@ const calls = (
   };
 };
 
+// How one sweep ended, on its span: it went through the listing, the git directory could not be listed, `limits.kill` cut it,
+// or git printed no git directory it could use.
+type Ended = "swept" | "unlisted" | "cut" | "skipped";
+
+// What a sweep has done so far: how many folders it removed and how many removals failed.
+interface Tally {
+  readonly removed: number;
+  readonly failed: number;
+}
+
+const NOTHING_YET: Tally = { removed: 0, failed: 0 };
+
+// Whether the entry at `path` is a folder this adapter left behind: a folder by its own `lstat`, never a link, whose mtime is `stale` old or older, as git's
+// `prune` reads a temporary file. An `lstat` that fails, or an entry with no mtime, is no leftover. A clock that moved back makes a folder younger, never older.
+const isLeftover = (fs: FileSystem.FileSystem, path: string, stale: Duration.Duration, now: number) =>
+  Effect.map(Effect.option(fs.lstat(path)), (found) =>
+    Option.exists(
+      found,
+      (info) =>
+        info.type === "Directory" &&
+        Option.exists(info.mtime, (mtime) => now - mtime.getTime() >= Duration.toMillis(stale)),
+    ),
+  );
+
+// Removes each `kalfa-fetch-*` folder of the git directory that is `stale` old or older, as a layer opens. It never fails and never waits past `kill`: a failure is
+// counted or named by `kalfa.git.ended` on its span first, then dropped, and what a cut leaves is found by the next open. The span holds counts and how it ended,
+// never a path, a name or an error's text.
+const sweep = Effect.fn("git.sweep")(function* (
+  fs: FileSystem.FileSystem,
+  gitDir: Option.Option<string>,
+  stale: Duration.Duration,
+  kill: Duration.Duration,
+): Effect.fn.Return<void> {
+  const ended = (outcome: Ended) => Effect.annotateCurrentSpan({ "kalfa.git.ended": outcome });
+
+  if (Option.isNone(gitDir)) {
+    return yield* ended("skipped");
+  }
+
+  const dir = gitDir.value;
+
+  const counted = (tally: Tally) =>
+    Effect.as(
+      Effect.annotateCurrentSpan({ "kalfa.git.removed": tally.removed, "kalfa.git.failed": tally.failed }),
+      tally,
+    );
+
+  const through = Effect.gen(function* () {
+    yield* counted(NOTHING_YET);
+    const now = yield* Clock.currentTimeMillis;
+    const listed = yield* Effect.result(fs.readDirectoryEntries(dir));
+
+    if (Result.isFailure(listed)) {
+      return "unlisted" as const;
+    }
+
+    // In name order, so a cut sweep has done the same folders whatever order the listing came in.
+    const names = listed.success
+      .filter((entry) => entry.type === "Directory" && entry.name.startsWith(FETCH_FOLDER))
+      .map((entry) => entry.name)
+      .toSorted(byBytes);
+
+    yield* Effect.reduce(
+      names,
+      () => NOTHING_YET,
+      (tally, name) =>
+        Effect.gen(function* () {
+          const path = `${dir}/${name}`;
+
+          if (!(yield* isLeftover(fs, path, stale, now))) {
+            return tally;
+          }
+
+          const removed = yield* Effect.result(fs.remove(path, { recursive: true }));
+
+          return yield* counted(
+            Result.isSuccess(removed)
+              ? { ...tally, removed: tally.removed + 1 }
+              : { ...tally, failed: tally.failed + 1 },
+          );
+        }),
+    );
+
+    return "swept" as const;
+  });
+
+  yield* ended(Option.getOrElse(yield* Effect.timeoutOption(through, kill), () => "cut" as const));
+});
+
+// The git directory `rev-parse --absolute-git-dir` printed: one line of text git printed whole, not empty, ended by one line break. Anything else is
+// no directory the sweep can use, and never fails the open.
+const printedDirectory = (output: Output): Option.Option<string> =>
+  Option.flatMap(Option.getSuccess(Parse.lossless(output.stdout)), (text) => {
+    const line = text.endsWith("\n") ? text.slice(0, -1) : "";
+
+    return line === "" || line.includes("\n") ? Option.none() : Option.some(line);
+  });
+
 // git 2.38 is the oldest the calls are held to, and the oldest a layer opens on.
 const OPEN_NEEDS = "2.38";
 
@@ -1008,7 +1121,7 @@ const canMerge = ({ major, minor }: Parse.Version): boolean => major > 2 || (maj
  *
  * **Details**
  *
- * Building it runs `git version` (2.38 or newer, else `GitTooOld`; `mergeTrees` needs 2.40 and fails with `GitTooOld` as a `GitUnavailable` reason on older git) and `git rev-parse --git-dir` with `--git-dir` (else `NoRepository`), in a span named `git.open` that records the version. `PATH` is read once through `Config`, as the one inherited variable. It needs a `ChildProcessSpawner` and a `FileSystem`, which the app provides: a fetch makes its folder with the second.
+ * Building it runs `git version` (2.38 or newer, else `GitTooOld`; `mergeTrees` needs 2.40 and fails with `GitTooOld` as a `GitUnavailable` reason on older git) and `git rev-parse --absolute-git-dir` with `--git-dir` (else `NoRepository`), in a span named `git.open` that records the version. Once it has opened, and outside its time limit, it removes each `kalfa-fetch-*` folder of that printed git directory that is `limits.stale` old or older, by mtime: the folders a hard kill left behind. That sweep never fails the layer and never waits past one `limits.kill`; its span, `git.sweep`, holds counts and how it ended, and no path. `PATH` is read once through `Config`, as the one inherited variable. It needs a `ChildProcessSpawner` and a `FileSystem`, which the app provides: a fetch makes its folder with the second.
  *
  * @category layers
  */
@@ -1047,17 +1160,22 @@ export const layer = (options: {
           return yield* new Repository.GitTooOld({ found: printed.found, needs: OPEN_NEEDS });
         }
 
-        if ((yield* run(["rev-parse", "--git-dir"])).code !== 0) {
+        const probe = yield* run(["rev-parse", "--absolute-git-dir"]);
+
+        if (probe.code !== 0) {
           return yield* new Repository.NoRepository({ path: options.path });
         }
 
-        return printed;
+        return { version: printed, gitDir: printedDirectory(probe) };
       });
 
-      const version = yield* Effect.timeoutOrElse(open(), {
+      const { version, gitDir } = yield* Effect.timeoutOrElse(open(), {
         duration: after,
         orElse: () => Effect.fail(new Repository.TimedOut({ after })),
       });
+
+      // After the open, outside its time limit: it never turns into `TimedOut`, and no path is listed that git did not accept.
+      yield* sweep(fs, gitDir, Settings.staleAge(options.settings), kill);
 
       const runIn = (path: string, extra: Record<string, string> = {}): Run =>
         runner(spawner, path, { ...env, ...extra }, options.settings, kill);
