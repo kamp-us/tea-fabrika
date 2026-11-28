@@ -58,6 +58,13 @@ export const line = (diagnostic: Diagnostic.Reported): string =>
  */
 export const failure = (message: string): string => `kalfa: ${escape(message)}`;
 
+/**
+ * The line of a warning, for a run that goes on: `kalfa: warning: <message>`, the message escaped.
+ *
+ * @category formatting
+ */
+export const warning = (message: string): string => `kalfa: warning: ${escape(message)}`;
+
 const print = Effect.fn("cli.print")(function* (counts: Ref.Ref<Counts>, reported: Diagnostic.Reported) {
   // The code and the severity only: a message, a hint or a place may hold what a person typed.
   yield* Effect.annotateCurrentSpan({ "kalfa.cli.code": reported.code, "kalfa.cli.severity": reported.severity });

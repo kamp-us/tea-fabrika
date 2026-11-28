@@ -10,7 +10,8 @@ A remote that adds change requests, reviews, checks, rules and access grants on 
 _Avoid_: GitHub, forge, server, platform
 
 **Host account**:
-A name the host knows, a person's or the bot's. Identity says which human or agent is behind it.
+A name the host knows, a person's or the bot's, by the host's own numeric id. Its name is only shown; two are the same
+when their ids are. Identity says which human or agent is behind it.
 _Avoid_: user, account, login, app, installation
 
 **Repository path**:
@@ -22,6 +23,14 @@ _Avoid_: slug, full name, owner/repo
 **Change request**:
 A request on the host to bring the commits of one branch into another. Delivery uses the same word for the same thing.
 _Avoid_: pull request, PR, merge request, proposal
+
+**Change request id**:
+The repository path and the number the host gave a change request. Other packages name a change request by it.
+_Avoid_: PR number, ref, key, change id
+
+**Read**:
+A question to the host, as a value, whose answer has its own type: one change request, or a repository's list of them.
+_Avoid_: query, request, fetch
 
 **Source branch**:
 The branch whose commits a change request wants to bring in. It may sit in another repository than the target
