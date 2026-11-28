@@ -21,6 +21,7 @@ with a reason.
   and Configuration and below Code hosting, CI, Conversation and Identity, which reach GitHub through it
   ([0050](../.kalfa/decisions/0050-a-vendor-client-is-its-own-package.md)).
   Transport (`@kalfa/transport`) imports no kalfa package and ranks lowest, beside Source control.
-  Permissions (`@kalfa/permissions`) imports no kalfa package in its first slice and ranks lowest, beside Source control and Transport.
+  Permissions (`@kalfa/permissions`) imports only the Ledger's error classes, by name, and ranks just above the Ledger
+  ([0091](../.kalfa/decisions/0091-permissions-and-identity-cores-may-import-the-ledgers-error-classes.md)).
 - **Keep the import graph small.** Each new edge needs a reason. Fewer edges keep each package
   usable alone.
