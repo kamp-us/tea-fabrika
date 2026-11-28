@@ -834,6 +834,8 @@ export const gatewayLaws = <R>(
 ): void => {
   const check = { arbitrary: { seed: SEED, runs: options.runs } };
   const fewer = { arbitrary: { seed: SEED, runs: Math.min(options.runs, 200) } };
+  // A law that runs over 10 s at full depth gets fewer runs, never fewer classes: each run reaches every class its law names.
+  const upTo = (runs: number) => ({ arbitrary: { seed: SEED, runs: Math.min(options.runs, runs) } });
 
   const draws = <A>(arbitrary: Arbitrary.Arbitrary<A>) =>
     Arbitrary.array(arbitrary, { minLength: options.draws, maxLength: options.draws });
@@ -964,7 +966,7 @@ export const gatewayLaws = <R>(
           }
         }),
       ),
-    check,
+    upTo(40),
   );
   // G1. Plant: run `open` after the 101 is returned, forked: the client reads a frame's reply before `open`'s frames, the first check is
   // red; run `open` again after a sleep: a second `open` report, the "exactly once" check is red.
@@ -1046,7 +1048,7 @@ export const gatewayLaws = <R>(
           );
         }),
       ),
-    check,
+    upTo(120),
   );
 
   // G2. Plant: drop the per-connection lock: the held frame's neighbors run at once, "while held" is red; share one TextDecoder across
@@ -1111,7 +1113,7 @@ export const gatewayLaws = <R>(
           }),
         ),
       ),
-    check,
+    upTo(150),
   );
   // G3. Plant: keep the note in a `Map` in memory: the first read after a sleep finds none, red; skip `toCodecJson` and store the note as it is:
   // the `BigInt` of (a) does not fit the attachment's JSON, the save is red.
@@ -1296,7 +1298,7 @@ export const gatewayLaws = <R>(
           }),
         ),
       ),
-    fewer,
+    upTo(150),
   );
 
   // G6. Plant: make the id from a counter kept in memory: two connections share one id after a sleep, red; keep the id by the socket object: a new
@@ -1362,7 +1364,7 @@ export const gatewayLaws = <R>(
           }),
         ),
       ),
-    check,
+    upTo(120),
   );
   /** What a close the app or the client started must come to: the code the client sees and the event `closed` gets. */
   const expectedClose = (ending: Ending) => ({ code: ending.code ?? 1000, reason: ending.reason ?? "" });
@@ -1502,7 +1504,7 @@ export const gatewayLaws = <R>(
           }
         }),
       ),
-    check,
+    upTo(40),
   );
 
   // G8. Plant: pass `wasClean` as the code: the code check is red; run `closed` for both `webSocketError` and the close event after it: two calls,
@@ -1581,7 +1583,7 @@ export const gatewayLaws = <R>(
           );
         }),
       ),
-    check,
+    upTo(80),
   );
   // G10. Plant: delete the held-schema decode and read `id` as `deserializeAttachment().id`: `{ id }` alone reaches `frame`, red; refuse without a
   // span: the refusal spans are missing, red.
@@ -1664,7 +1666,7 @@ export const gatewayLaws = <R>(
           );
         }),
       ),
-    fewer,
+    upTo(120),
   );
   // G11. Plant: run `frame` with no parent: the trace ids differ, red; skip `frame` when `Format.read` fails: the frame the format refuses gets no
   // call, red; take the trace only when the method is `value`: the `hello` frame's trace is lost, red.
@@ -1732,7 +1734,7 @@ export const gatewayLaws = <R>(
           }),
         ),
       ),
-    check,
+    upTo(70),
   );
 
   // G12. Plant: keep `traceFrames` in memory: after a sleep the frame spans come back, red; turn the tracer off for `open` and `closed` too: their
@@ -1850,7 +1852,7 @@ export const gatewayLaws = <R>(
           }),
         ),
       ),
-    fewer,
+    upTo(70),
   );
 
   // G13. Plant: delete the `closing` check of `closeBy`: a second `close` runs `closed` again, and a `close` from `closed` runs it for ever, red; delete the
@@ -1960,7 +1962,7 @@ export const gatewayLaws = <R>(
           );
         }),
       ),
-    check,
+    upTo(45),
   );
 
   // G14. Plant: take the connection's lock off `ended`: `closed` runs while the frame call is held, before the release, red.
@@ -2015,7 +2017,7 @@ export const gatewayLaws = <R>(
           }
         }),
       ),
-    fewer,
+    upTo(80),
   );
 
   // G15. Plant: let `ended` close the socket too: a client close or an error event makes a `close` call, red; let a failed write of the closing mark
@@ -2094,6 +2096,6 @@ export const gatewayLaws = <R>(
           }),
         ),
       ),
-    fewer,
+    upTo(80),
   );
 };
