@@ -15,6 +15,7 @@ import { filePlace } from "./SettingGroup.edit.test-support.ts";
 import {
   editScenes,
   edited,
+  faulty,
   FAR,
   FILES,
   type File,
@@ -27,6 +28,7 @@ import {
   needed,
   number,
   places,
+  plains,
   Reach,
   ROOT,
   SharedDraw,
@@ -169,6 +171,104 @@ it.effect.prop(
               Exit.isSuccess(via) ? via.value : "",
             );
           }
+        }
+      }
+    }),
+  check,
+);
+
+// ---------------------------------------------------------------------------------------------
+// SH4c, the command's set and remove stay strict
+// ---------------------------------------------------------------------------------------------
+
+type Strict = "set" | "remove";
+
+const STRICT: ReadonlyArray<Strict> = ["set", "remove"];
+
+// Plants, one at a time on the product, each seen red: build the command's reader with `others: "ignore"` for the `set` call
+// alone, for the `remove` call alone, and for both (Cli.ts): the edit goes through the stray key, and the file changes.
+it.effect.prop(
+  "SH4c the command's set and remove stay strict: for a generated app, with one key one or two edits from B's name or far from every name in the shared text, `config(app, [A, B])` `set` and `remove` of a setting of A fail with exactly one `unknown` error at the key's line, naming it, leave every file as it was and print nothing; the same calls on the text with no such key succeed",
+  { draw: SharedDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const reach = new Reach<Strict>(STRICT);
+      const names = places(draw.app);
+      const name = layout(draw).a.shared.name;
+
+      for (const file of FILES) {
+        for (const move of STRICT) {
+          const args =
+            move === "set" ? ["set", name, String(number(draw, 20)), "--file", file] : ["remove", name, "--file", file];
+
+          const fine = shared(draw, { only: ["b"] });
+          const control = yield* run(worldFor(draw, { [file]: fine.text.text }), args);
+
+          expect(
+            Exit.isSuccess(control.exit),
+            `${move} in the ${file} file with no stray key: the command succeeds`,
+          ).toBe(true);
+
+          for (const id of ["p1", "p2", "q"] as const) {
+            const stray =
+              id === "q" ? { key: FAR, name: `${layout(draw).t0}.${FAR}` } : typo(draw, id === "p1" ? 1 : 2);
+
+            const label = `${move} with ${id} in the ${file} file`;
+
+            const doc = shared(draw, {
+              only: ["b"],
+              strays: [{ key: stray.key, text: `${stray.key} = ${number(draw, 14)}` }],
+            });
+
+            const ran = yield* run(worldFor(draw, { [file]: doc.text.text }), args);
+            const out = failure(ran);
+
+            expect(out.reason, `${label}: the reason`).toBe("unknown");
+            expect(out.place, `${label}: the place`).toEqual(
+              filePlace(file, names[file].name, doc.text.lineAt(stray.key)),
+            );
+            expect(out.message, `${label}: the message names the key`).toContain(`there is no setting ${stray.name}`);
+            expect(ran.files[names[file].path], `${label}: the file is as it was`).toBe(doc.text.text);
+            expect(ran.stdout, `${label}: nothing is printed`).toBe("");
+          }
+
+          reach.mark(move);
+        }
+      }
+
+      reach.done();
+    }),
+  check,
+);
+
+// ---------------------------------------------------------------------------------------------
+// SH2b, the command refuses a plain value where a table of settings belongs
+// ---------------------------------------------------------------------------------------------
+
+// Plant, run once on the product and never kept: leave a date as it is where a table belongs, in the strict check
+// (internal/check.ts), so the decode takes it for an empty table.
+it.effect.prop(
+  "SH2b the command refuses a plain value where a table of settings belongs: for a generated app and each plain value the draw makes (a number, a string, a boolean, a float, an array, each form of a TOML date) where A's table belongs, `config(app, [A, B])` `list` fails with exactly one `invalid` error at the key's line, saying it is a table of settings, not a value",
+  { draw: SharedDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const names = places(draw.app);
+
+      for (const file of FILES) {
+        for (const plain of plains(draw)) {
+          const label = `${plain} in the ${file} file`;
+          const one = faulty(draw, "g", file, plain);
+          const doc = one.docs[file];
+
+          expect(doc, `${label}: the fault has a text`).toBeDefined();
+
+          const ran = yield* run(worldFor(draw, { [file]: doc?.text.text }), ["list"]);
+          const out = failure(ran);
+
+          expect(out.reason, `${label}: the reason`).toBe("invalid");
+          expect(out.place, `${label}: the place`).toEqual(filePlace(file, names[file].name, doc?.text.lineAt("#g")));
+          expect(out.message, `${label}: a table, not a value`).toContain("is a table of settings, not a value.");
+          expect(ran.stdout, `${label}: nothing is printed`).toBe("");
         }
       }
     }),

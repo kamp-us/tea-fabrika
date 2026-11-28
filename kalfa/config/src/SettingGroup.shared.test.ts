@@ -38,12 +38,14 @@ import {
   layout,
   lineIn,
   loud,
+  lull,
   number,
   type Move,
   NEEDED,
   needed,
   onDisk,
   places,
+  plains,
   Reach,
   SharedDraw,
   shared,
@@ -156,7 +158,8 @@ const textsFor = (one: ReturnType<typeof faulty>, take: (doc: Doc) => string): P
 // value on: the hidden bad value starts; (g) `keep` drops a key on the way to a path whose value is not a table: the start
 // uses A's default; (h) `keep` goes on into a setting's value and drops the members no path names: the extra member passes;
 // (i) build the paths from the settings of the file's scope only: the key is left out and A starts; (j) leave
-// `<app>-version` out of the paths: the user file's version is dropped and A starts.
+// `<app>-version` out of the paths: the user file's version is dropped and A starts; (g) again, with the date forms:
+// `keep` goes into a date as it goes into a table, and A starts on its defaults.
 it.effect.prop(
   "SH2 an own fault still stops the start: for a generated app, each fault of A's (a value its schema refuses that a stronger source hides, a plain value place its table belongs, a member its value does not name, a setting in a file its scope leaves out, `<app>-version` in the user file, a required setting nothing sets, a variable that names a file-only setting) with B's keys around it makes `SettingGroup.layer(A)` fail with exactly one `SettingsError` of the reason, place and message the same fault has on the text with B's lines blank",
   { draw: SharedDraw },
@@ -173,36 +176,39 @@ it.effect.prop(
             continue;
           }
 
-          const label = `fault (${id}) in the ${file} file`;
-          const one = faulty(draw, id, file);
-          const env = environmentFor(draw, one);
-          const got = yield* startOn(a, { texts: textsFor(one, (doc) => doc.text.text), env });
-          const twin = yield* startOn(a, { texts: textsFor(one, (doc) => doc.text.twin("A")), env });
+          // Class (g) is every plain value the draw makes: a number, a string, a boolean, a float, an array, and each form of a TOML date.
+          for (const plain of id === "g" ? plains(draw) : [undefined]) {
+            const label = `fault (${id}${plain === undefined ? "" : ` = ${plain}`}) in the ${file} file`;
+            const one = faulty(draw, id, file, plain);
+            const env = environmentFor(draw, one);
+            const got = yield* startOn(a, { texts: textsFor(one, (doc) => doc.text.text), env });
+            const twin = yield* startOn(a, { texts: textsFor(one, (doc) => doc.text.twin("A")), env });
 
-          expect(got.started, `${label}: A does not start`).toBe(false);
-          expect(got.reason, `${label}: the reason`).toBe(one.reason);
+            expect(got.started, `${label}: A does not start`).toBe(false);
+            expect(got.reason, `${label}: the reason`).toBe(one.reason);
 
-          const place =
-            one.at !== undefined
-              ? filePlace(one.at.file, names[one.at.file].name, one.docs[one.at.file]?.text.lineAt(one.at.key))
-              : one.named
-                ? Diagnostic.Place.cases.environment.make({ name: variable(draw.app, layout(draw).a.fileOnly.name) })
-                : filePlace("repo", names.repo.name);
+            const place =
+              one.at !== undefined
+                ? filePlace(one.at.file, names[one.at.file].name, one.docs[one.at.file]?.text.lineAt(one.at.key))
+                : one.named
+                  ? Diagnostic.Place.cases.environment.make({ name: variable(draw.app, layout(draw).a.fileOnly.name) })
+                  : filePlace("repo", names.repo.name);
 
-          expect(got.place, `${label}: the place`).toEqual(place);
-          expect(twin.reason, `${label}: the reason with B's lines blank`).toBe(got.reason);
-          expect(twin.place, `${label}: the place with B's lines blank`).toEqual(got.place);
-          expect(twin.message, `${label}: the message with B's lines blank`).toBe(got.message);
+            expect(got.place, `${label}: the place`).toEqual(place);
+            expect(twin.reason, `${label}: the reason with B's lines blank`).toBe(got.reason);
+            expect(twin.place, `${label}: the place with B's lines blank`).toEqual(got.place);
+            expect(twin.message, `${label}: the message with B's lines blank`).toBe(got.message);
 
-          if (id === "g") {
-            expect(got.message, `${label}: a table, not a value`).toContain("is a table of settings, not a value.");
-          }
+            if (id === "g") {
+              expect(got.message, `${label}: a table, not a value`).toContain("is a table of settings, not a value.");
+            }
 
-          // B reads none of these keys, so it starts on every text that only A's keys are wrong in.
-          if (["f", "g", "h", "i"].includes(id)) {
-            const other = yield* startOn(b, { texts: textsFor(one, (doc) => doc.text.text) });
+            // B reads none of these keys, so it starts on every text that only A's keys are wrong in.
+            if (["f", "g", "h", "i"].includes(id)) {
+              const other = yield* startOn(b, { texts: textsFor(one, (doc) => doc.text.text) });
 
-            expect(other.started, `${label}: B starts: ${other.message}`).toBe(true);
+              expect(other.started, `${label}: B starts: ${other.message}`).toBe(true);
+            }
           }
 
           reach.mark(id);
@@ -314,8 +320,9 @@ type Moved = "change" | "add" | "remove" | "own";
 
 const MOVED: ReadonlyArray<Moved> = ["change", "add", "remove", "own"];
 
-// Plant: build the follower's `Setup` with `others: "refuse"` in `take` (internal/follow.ts): each of B's changes is
-// refused with a warning.
+// Plants: build the follower's `Setup` with `others: "refuse"` in `take` (internal/follow.ts): each of B's changes is
+// refused with a warning; take out `Stream.changesWith(same)` in `typed` (SettingGroup.ts): each of B's changes gives a
+// snapshot whose digest settles late, which only the real wait of `lull` lets a check see.
 it.effect.prop(
   "SH5 the follower ignores the others' keys: for a generated app, A runs with a live setting on a shared text; a change, an addition and a removal of B's keys are taken with no warning, no refused update, and nothing new published; then a change to A's live key is published once",
   { draw: SharedDraw },
@@ -362,6 +369,8 @@ it.effect.prop(
 
           yield* running.disk.write(site.path, text);
           yield* flush(running.disk);
+          // A late snapshot (its digest settles on the platform's crypto) gets real time to show before a check says none came.
+          yield* lull;
 
           const label = `${id} of B's keys in the ${file} file`;
 
@@ -382,6 +391,7 @@ it.effect.prop(
         yield* running.disk.write(site.path, bumped(moved, liveWord, number(draw, 12) + 1));
         yield* flush(running.disk);
         yield* until(() => running.snapshots.length >= 2);
+        yield* lull;
 
         expect(running.changes, `A's live key changed: published once`).toEqual([was, number(draw, 12) + 1]);
         expect(running.snapshots, `A's live key changed: one new snapshot`).toHaveLength(2);

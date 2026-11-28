@@ -778,6 +778,12 @@ const real = Effect.callback<void>((resume) => {
   later(() => resume(Effect.void));
 });
 
+/** Real milliseconds a late item is given to appear before a law says none came. */
+const LULL = 12;
+
+/** A short real wait: a snapshot's digest settles on the platform's crypto, so a law that says "no new snapshot" must give a late one the time to come, which the scheduler's turns and the test clock do not. */
+export const lull = Effect.forEach(Array.from({ length: LULL }), () => real, { discard: true, concurrency: 1 });
+
 /** Real milliseconds until `done` holds, or until they run out, so a late digest cannot fail a law and a missing item still does. */
 export const until = (done: () => boolean) =>
   Effect.gen(function* () {
@@ -856,8 +862,29 @@ interface Faulty {
 const rowsFor = (rows: ReadonlyArray<readonly [string, string?]>): ReadonlyArray<Row> =>
   rows.map(([text, key]) => ({ owner: "A", text, ...(key === undefined ? {} : { key }) }));
 
-/** One fault of class (f) to (j), or A's required setting nothing sets (k), or a variable that names a file-only setting (l), in the file given, with B's keys of classes (a) to (d) around it. */
-export const faulty = (draw: SharedDraw, id: FaultId, file: File): Faulty => {
+const two = (n: number): string => String(n).padStart(2, "0");
+
+/** The plain values (class (g)) a file may write where a table of settings belongs: a number, a string, a boolean, a float, an array, and each form of a TOML date (a local date, a local time, a local and an offset date and time), drawn from the numbers of the draw. */
+export const plains = (draw: SharedDraw): ReadonlyArray<string> => {
+  const day = `${1000 + pick(draw, 6)}-${two(1 + (pick(draw, 7) % 12))}-${two(1 + (pick(draw, 8) % 28))}`;
+  const time = `${two(pick(draw, 9) % 24)}:${two(pick(draw, 10) % 60)}:${two(pick(draw, 11) % 60)}`;
+
+  return [
+    String(number(draw, 4)),
+    JSON.stringify(word(draw, 26)),
+    pick(draw, 4) % 2 === 0 ? "true" : "false",
+    `${pick(draw, 5)}.5`,
+    `[ ${number(draw, 5)} ]`,
+    day,
+    time,
+    `${day}T${time}`,
+    `${day}T${time}Z`,
+    `${day} ${time}+02:00`,
+  ];
+};
+
+/** One fault of class (f) to (j), or A's required setting nothing sets (k), or a variable that names a file-only setting (l), in the file given, with B's keys of classes (a) to (d) around it. Class (g) writes `value` where A's table belongs: one of `plains`. */
+export const faulty = (draw: SharedDraw, id: FaultId, file: File, value = "1"): Faulty => {
   const { a } = layout(draw);
   const form = FORMS[pick(draw, 3) % FORMS.length] ?? "header";
   const around = { only: ["a", "b", "c", "d"], form } as const;
@@ -890,7 +917,7 @@ export const faulty = (draw: SharedDraw, id: FaultId, file: File): Faulty => {
     case "g":
       // A plain value place A's table belongs.
       return {
-        docs: { [file]: shared(draw, { ...around, top: rowsFor([[`${table(a.struct)} = 1`, "#g"]]) }) },
+        docs: { [file]: shared(draw, { ...around, top: rowsFor([[`${table(a.struct)} = ${value}`, "#g"]]) }) },
         reason: "invalid",
         at: { file, key: "#g" },
         need: true,
