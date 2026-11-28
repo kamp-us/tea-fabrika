@@ -1000,11 +1000,8 @@ const calls = (
           // Each must be byte for byte what `writeCommit` writes: its own tree as replay made it, the one before as parent (`onto` for the first), the old author and
           // message, and our committer. Replay copies extra headers, drops a message's leading blank lines and writes the committer the way git's ident does, so
           // any of those is a commit the merge path would not write.
-          const same = read.every((entry, i) => {
-            const own = commits[i];
-
-            return (
-              own !== undefined &&
+          const same = Arr.zip(commits, read).every(
+            ([own, entry], i) =>
               entry.commit.id === ids[i] &&
               sameBytes(
                 entry.body,
@@ -1015,9 +1012,8 @@ const calls = (
                   committer,
                   message: own.commit.message,
                 }),
-              )
-            );
-          });
+              ),
+          );
 
           const answer = read.map((entry) => entry.commit);
 
