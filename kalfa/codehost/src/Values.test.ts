@@ -11,15 +11,20 @@ import {
   changeId,
   passes,
   path,
+  CONTROLS,
   PATH_ACCEPT_CLASSES,
   PATH_REFUSE_CLASSES,
   pathAccepted,
   pathRefused,
+  pathRefusedWhole,
+  placement,
   plain,
   REACHED,
   reached,
   scene,
   SEED,
+  WHITE_SPACE,
+  WHOLE_CLASSES,
   wordPart,
   worldFrom,
 } from "./CodeHost.test-support.ts";
@@ -32,11 +37,12 @@ const RUNS = { arbitrary: { runs: 200, seed: SEED } };
 const decodesPath = Schema.decodeUnknownResult(RepositoryPath.RepositoryPath);
 
 // V1. Plant: allow an empty part, so `a//b` is accepted; trim the text before checking, so a space at an end is accepted; lower-case the text, so the
-// mixed-case class is not read back as written.
+// mixed-case class is not read back as written; forbid only U+0000 to U+001F and U+007F (the C1 controls pass); forbid every Cc but U+0085; forbid
+// only the ASCII space (U+00A0 and the other White_Space characters pass); leave U+2028 and U+2029 out of the spaces.
 it.prop(
   "V1 repository paths: RepositoryPath accepts each accepted class and refuses each refused class, and never trims or folds case",
-  { part: wordPart },
-  ({ part }) => {
+  { part: wordPart, place: placement },
+  ({ part, place }) => {
     expect(
       pathAccepted(part).map(([label]) => label),
       "the generator reaches every accepted class",
@@ -54,6 +60,25 @@ it.prop(
     }
 
     for (const [label, text] of pathRefused(part)) {
+      expect(Result.isFailure(decodesPath(text)), `${label} is refused: ${JSON.stringify(text)}`).toBe(true);
+    }
+
+    // The whole of each class, not a few members: every Unicode Cc character (U+0080 to U+009F too), every White_Space character and the
+    // line breaks past ASCII, at a drawn place of the path.
+    expect(CONTROLS.length, "the whole of Cc: 32 + 33 characters").toBe(65);
+    expect(CONTROLS, "and the C1 range is in it").toContain("\u0085");
+    expect(WHITE_SPACE, "the whole of White_Space reaches past ASCII").toEqual(
+      expect.arrayContaining([" ", "\u00A0", "\u0085", "\u2028", "\u2029", "\u3000"]),
+    );
+
+    const whole = pathRefusedWhole(part, place);
+
+    expect(
+      WHOLE_CLASSES.every((label) => whole.some(([each]) => each.startsWith(label))),
+      "the generator reaches every whole class",
+    ).toBe(true);
+
+    for (const [label, text] of whole) {
       expect(Result.isFailure(decodesPath(text)), `${label} is refused: ${JSON.stringify(text)}`).toBe(true);
     }
   },
@@ -106,8 +131,23 @@ it.prop(
 const hostAccount = (id: HostAccount.HostAccount["id"], name: string) =>
   new HostAccount.HostAccount({ id: accountId(id), name });
 
+/** Another class with the same fields as a host account: its value holds the same id, and is no host account. */
+class Lookalike extends Schema.Class<Lookalike, { readonly brand: unique symbol }>("@kalfa/codehost/test/Lookalike")({
+  id: HostAccount.AccountId,
+  name: Schema.String,
+}) {
+  [Equal.symbol](that: Equal.Equal): boolean {
+    return this === that;
+  }
+
+  [Hash.symbol](): number {
+    return Hash.number(this.id);
+  }
+}
+
 // V3. Plant: delete the `Equal.symbol` method, so two accounts of one id are two (l); hash by name, so equal accounts have two hashes (l); compare by
-// name, so two of one name and two ids are one (l).
+// name, so two of one name and two ids are one (l); drop the `Schema.is` check from the method, so a value of another class with the same id is equal;
+// replace `that.id === this.id` with `true`, so two accounts of two ids are equal.
 it.prop(
   "V3 host accounts: two accounts with one id are equal with one hash, whatever their names, and two with different ids are not, even with one name",
   { drawn: scene },
@@ -127,6 +167,15 @@ it.prop(
     expect(Equal.equals(a, hostAccount(a.id, a.name)), "and an account is equal to its own copy").toBe(true);
     expect(HashMap.has(HashMap.make([a, 1]), b), "an equal account is the same key").toBe(true);
     expect(HashMap.has(HashMap.make([c, 1]), d), "and another id is another key").toBe(false);
+
+    // The account's own method, called directly, since `Equal.equals` reads the hashes first and may never reach it.
+    expect(a[Equal.symbol](b), "its own method: one id is equal").toBe(true);
+    expect(a[Equal.symbol](a), "an account is equal to itself").toBe(true);
+    expect(c[Equal.symbol](d), "its own method: two ids are not, whatever the names").toBe(false);
+    expect(
+      a[Equal.symbol](new Lookalike({ id: a.id, name: a.name })),
+      "a value of another class that holds the same id is no host account",
+    ).toBe(false);
   },
   RUNS,
 );

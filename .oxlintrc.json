@@ -7683,8 +7683,8 @@
       }
     },
     {
-      // @kalfa/codehost's laws (ticket 1950, the `/test` entry point) import no kalfa package at all, and `@effect/vitest`, which a suite of laws needs: a runner of another host adapter loads them, so they hold nothing of ours but the package's own files. Everything else is the package override's above, repeated, since an override replaces a rule's options.
-      "files": ["kalfa/codehost/src/CodeHostTest.ts"],
+      // @kalfa/codehost's laws (ticket 1950, the `/test` entry point) and the test support they load (`CodeHost.test-support.ts`) import no kalfa package at all, and `@effect/vitest`, which a suite of laws needs: a runner of another host adapter loads them, so they hold nothing of ours but the package's own files. Everything else is the package override's above, repeated, since an override replaces a rule's options.
+      "files": ["kalfa/codehost/src/CodeHostTest.ts", "kalfa/codehost/src/CodeHost.test-support.ts"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",

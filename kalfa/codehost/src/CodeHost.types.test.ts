@@ -20,7 +20,7 @@ interface Parts {
   readonly either: Read.Read<Option.Option<ChangeRequest.ChangeRequest> | ReadonlyArray<ChangeRequest.ChangeRequest>>;
 }
 
-// T1. A read typed as the union of both answers gives the union. Plant: make the constructor public and add no private member, so the object literal compiles; type `get` as `(read: Read<unknown>) => Effect<unknown, ReadError>`, so the
+// T1. A read typed as the union of both answers gives the union, and `get<X | Y>` widens a read by a type argument. Plant: make the private member of `Read` public, so the made objects compile; type `get` as `(read: Read<unknown>) => Effect<unknown, ReadError>`, so the
 // answer lines fail; make `filter` optional, so the line with no filter compiles.
 const readTypes = ({ id, repository, filter, host, either }: Parts) => {
   expectTypeOf(host.get(Read.Read.changeRequest(id))).toEqualTypeOf<
@@ -36,17 +36,42 @@ const readTypes = ({ id, repository, filter, host, either }: Parts) => {
     >
   >();
 
+  // A one read can be widened with a type argument to the union of both answers; the answer is then that union.
+  expectTypeOf(
+    host.get<Option.Option<ChangeRequest.ChangeRequest> | ReadonlyArray<ChangeRequest.ChangeRequest>>(
+      Read.Read.changeRequest(id),
+    ),
+  ).toEqualTypeOf<
+    Effect.Effect<
+      Option.Option<ChangeRequest.ChangeRequest> | ReadonlyArray<ChangeRequest.ChangeRequest>,
+      Errors.ReadError
+    >
+  >();
+
   // A read has the type of its answer, and no other.
   expectTypeOf(Read.Read.changeRequest(id)).toEqualTypeOf<Read.Read<Option.Option<ChangeRequest.ChangeRequest>>>();
   expectTypeOf(Read.Read.changeRequests(repository, filter)).toEqualTypeOf<
     Read.Read<ReadonlyArray<ChangeRequest.ChangeRequest>>
   >();
 
+  // Objects made first and passed after, so no check of an object literal's extra keys hides the real one: they are refused only because a read is nominal.
+  const name: Read.Name = "changeRequest";
+  const answer = Effect.succeed(Option.none<ChangeRequest.ChangeRequest>());
+
+  const forged = { name, attributes: {}, from: (_reads: Read.Reads, _most: Settings.Most) => answer };
+
+  const forgedWithMarker = {
+    "~@kalfa/codehost/Read": { _A: (value: never) => value },
+    ...forged,
+  };
+
   const refused = [
     // @ts-expect-error a one read answers an Option of a change request, never a made-up type
     host.get<string>(Read.Read.changeRequest(id)),
-    // @ts-expect-error an object literal shaped like a read is no read: only the constructors of Read make one
-    host.get({ name: "changeRequest", attributes: {}, from: () => Effect.succeed("made up") }),
+    // @ts-expect-error an object with every public key of a read, right types and all, is no read: only the constructors of Read make one
+    host.get(forged),
+    // @ts-expect-error the same with the string marker key a read once held: no object can match a read by its keys
+    host.get(forgedWithMarker),
     // @ts-expect-error a one read takes a change request id, not a repository path
     Read.Read.changeRequest(repository),
     // @ts-expect-error a list read takes a repository path, not a change request id

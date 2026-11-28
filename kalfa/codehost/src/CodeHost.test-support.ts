@@ -4,8 +4,6 @@
 //
 // A generator's reach is part of its law: `reached` names the classes the plan's Generators section lists, each one read off the drawn value itself, so a
 // class dropped from a generator fails the law that names it, loudly.
-import * as CommitId from "@kalfa/git/CommitId";
-import * as Ref from "@kalfa/git/Ref";
 import { Arbitrary, Effect, Option, Predicate, Schema, type Tracer, Tracer as Trace } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Errors from "./Errors.ts";
@@ -60,9 +58,18 @@ const number = (value: number): ChangeRequest.ChangeNumber =>
 export const accountId = (value: number): HostAccount.AccountId =>
   Schema.decodeUnknownSync(HostAccount.AccountId)(value);
 
-const commit = (text: string): CommitId.CommitId => Schema.decodeUnknownSync(CommitId.CommitId)(text);
+// The commit id and the branch name are the schemas of the change request's own fields, so this file, which `/test` loads, imports no other package.
+const Commit = ChangeRequest.Draft.fields.newest;
 
-const branch = (text: string): Ref.BranchName => Schema.decodeUnknownSync(Ref.BranchName)(text);
+const Branch = ChangeRequest.Draft.fields.target;
+
+type CommitId = typeof Commit.Type;
+
+type BranchName = typeof Branch.Type;
+
+const commit = (text: string): CommitId => Schema.decodeUnknownSync(Commit)(text);
+
+const branch = (text: string): BranchName => Schema.decodeUnknownSync(Branch)(text);
 
 const most = (value: number): Settings.Most => Schema.decodeUnknownSync(Settings.Most)(value);
 
@@ -143,9 +150,9 @@ interface Spec {
   readonly repository: RepositoryPath.RepositoryPath;
   readonly number: number;
   readonly source: ChangeRequest.SourceBranch;
-  readonly target: Ref.BranchName;
-  readonly newest: CommitId.CommitId;
-  readonly mergedAs: CommitId.CommitId;
+  readonly target: BranchName;
+  readonly newest: CommitId;
+  readonly mergedAs: CommitId;
   readonly title: string;
   readonly description: string;
   readonly author: HostAccount.HostAccount;
@@ -234,7 +241,7 @@ export interface World {
   /** The marker word: every title, description and account name of the world holds it, and no span may. */
   readonly marker: string;
   /** The branch two change requests share by name: one is in `repository`, the other, a fork's, is in `other`. */
-  readonly shared: Ref.BranchName;
+  readonly shared: BranchName;
   /** Ids the host holds nothing for: a held number in a repository that has none (f), and a number the repository does not hold (g). */
   readonly unheld: { readonly f: ChangeRequest.ChangeRequestId; readonly g: ChangeRequest.ChangeRequestId };
   /** Two accounts with one id and two names, and two with one name and two ids (l). */
@@ -465,6 +472,50 @@ export const pathRefused = (p: string): ReadonlyArray<readonly [label: string, t
   ["a lone high surrogate", `a${p}\uD800/b`],
   ["a lone low surrogate", `a${p}/b\uDC00`],
 ];
+
+/** Every character of a Unicode class, read off the standard's own property: the classes below are in the Basic Multilingual Plane. */
+const charactersMatching = (pattern: RegExp): ReadonlyArray<string> =>
+  Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter((character) =>
+    pattern.test(character),
+  );
+
+/** The whole of the Unicode category Cc: U+0000 to U+001F and U+007F to U+009F. */
+export const CONTROLS = charactersMatching(/^\p{Cc}$/u);
+
+/** The whole of the White_Space property: the space, the tab and the other line breaks, U+0085, U+00A0, U+2028, U+2029, U+3000 and the rest. */
+export const WHITE_SPACE = charactersMatching(/^\p{White_Space}$/u);
+
+/** The line breaks past ASCII, which Cc or White_Space alone could each miss. */
+const LINE_BREAKS = ["\u0085", "\u2028", "\u2029"] as const;
+
+export const WHOLE_CLASSES = ["a Unicode Cc character", "a White_Space character", "a line break past ASCII"] as const;
+
+/** Where in a path a character of a whole class stands. */
+export const placement: Arbitrary.Arbitrary<"inside" | "start" | "end"> = pick(["inside", "start", "end"]);
+
+const PLACED: Readonly<Record<"inside" | "start" | "end", (word: string, character: string) => string>> = {
+  inside: (word, character) => `a${word}${character}x/b`,
+  start: (word, character) => `${character}a${word}/b`,
+  end: (word, character) => `a${word}/b${character}`,
+};
+
+const wholeClasses: ReadonlyArray<readonly [label: string, members: ReadonlyArray<string>]> = [
+  [WHOLE_CLASSES[0], CONTROLS],
+  [WHOLE_CLASSES[1], WHITE_SPACE],
+  [WHOLE_CLASSES[2], LINE_BREAKS],
+];
+
+/** Every member of every whole class, each put in a path at a drawn place, with the class it belongs to. */
+export const pathRefusedWhole = (
+  p: string,
+  place: "inside" | "start" | "end",
+): ReadonlyArray<readonly [label: string, text: string]> =>
+  wholeClasses.flatMap(([label, members]) =>
+    members.map((character): readonly [string, string] => [
+      `${label} U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")} (${place})`,
+      PLACED[place](p, character),
+    ]),
+  );
 
 export const PATH_ACCEPT_CLASSES = pathAccepted("").map(([label]) => label);
 
