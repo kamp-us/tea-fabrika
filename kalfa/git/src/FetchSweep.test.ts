@@ -449,7 +449,13 @@ it.effect.prop(
 );
 
 /** The scenarios of W2 and W4, each one a thing the sweep meets. */
-const SCENARIOS = ["a removal fails", "a removal hangs", "a listing fails", "an lstat fails"] as const;
+const SCENARIOS = [
+  "a removal fails",
+  "a removal hangs",
+  "the second removal hangs",
+  "a listing fails",
+  "an lstat fails",
+] as const;
 
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -466,6 +472,15 @@ const howIs = (world: World, scenario: Scenario): How => {
         removal: (entry) => (isLeftover(entry) ? "hangs" : "removes"),
         endsAt: Duration.seconds(world.killSeconds),
       };
+    case "the second removal hangs": {
+      // The smallest name in byte order removes, and every other leftover hangs: the first removal tried says the order the sweep goes in.
+      const [first] = leftovers.toSorted((a, b) => byBytes(a.name, b.name));
+
+      return {
+        removal: (entry) => (isLeftover(entry) && entry !== first ? "hangs" : "removes"),
+        endsAt: Duration.seconds(world.killSeconds),
+      };
+    }
     case "a listing fails":
       return { listing: "fails" };
     case "an lstat fails":
@@ -474,7 +489,7 @@ const howIs = (world: World, scenario: Scenario): How => {
 };
 
 // Plant (W2): stop the loop at the first failed removal, so (i) is red; leave the sweep unbounded, so (j) is red; bound each removal by `kill` in place of the whole sweep,
-// so (j) is red with two hanging removals; let the listing's failure out of the layer, so (k) is red; let an `lstat` failure end the loop, so (l) is red.
+// so (j) is red with two hanging removals; let the listing's failure out of the layer, so (k) is red; let an `lstat` failure end the loop, so (l) is red; count an `lstat` failure as nothing, so (l) is red at the failed count; drop `.toSorted` in the sweep, so the first removal tried is not the smallest name and the second-removal-hangs case is red.
 it.effect.prop(
   "W2 nothing the sweep meets fails the layer or holds it past one limits.kill wait: a removal that fails leaves every other leftover removed and counted, a removal that hangs ends the layer at limits.kill, a listing that fails leaves no lstat or removal, and an lstat that fails keeps that folder and removes the rest",
   { world: sweepWorldArb },
@@ -507,6 +522,21 @@ it.effect.prop(
             expect(removes(touched).length, `${scenario}: a removal was started`).toBeGreaterThan(0);
             expect(span, `${scenario}: the span says the wait cut it`).toMatchObject({ "kalfa.git.ended": "cut" });
             break;
+          case "the second removal hangs": {
+            const [first] = leftovers.toSorted((a, b) => byBytes(a.name, b.name));
+            expect(
+              removes(touched),
+              `${scenario}: the smallest name in byte order is tried first, then the one that hangs`,
+            ).toHaveLength(2);
+            expect(removes(touched)[0], `${scenario}: the first removal tried is the smallest name`).toBe(
+              first === undefined ? "" : entryPath(world, first),
+            );
+            expect(span, `${scenario}: the first one is counted, and the wait cut the rest`).toMatchObject({
+              "kalfa.git.removed": 1,
+              "kalfa.git.ended": "cut",
+            });
+            break;
+          }
           case "a listing fails":
             expect(
               touched.map((touch) => touch.op),
@@ -523,7 +553,14 @@ it.effect.prop(
                 leftovers.filter((entry) => entry !== one),
               ),
             );
-            expect(span, `${scenario}: the span still ends swept`).toMatchObject({ "kalfa.git.ended": "swept" });
+            expect(
+              span,
+              `${scenario}: the span counts the one it could not look at as failed, and ends swept`,
+            ).toMatchObject({
+              "kalfa.git.removed": leftovers.length - 1,
+              "kalfa.git.failed": 1,
+              "kalfa.git.ended": "swept",
+            });
             break;
         }
       }

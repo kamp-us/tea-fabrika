@@ -1,8 +1,7 @@
 // The sweep on real git and the real file system (W8). A stand-in cannot do this job: the point is what Node's `lstat` and directory listing really answer
 // for a symlink and a file, that `utimes` and mtime agree, and what real git prints for `--absolute-git-dir` through a gitfile. Real folders and real git run in
 // temp folders, so this file runs only in CI's full run and in a cloud box, never on the laptop (the host's test config refuses it by name).
-// Plant (W8): list `options.path` in place of the printed git directory, so the gitfile case removes nothing; use `stat` in place of `lstat`, so `kalfa-fetch-link`, a link to an old
-// folder outside, is followed and its target removed; read `birthtime` in place of `mtime`, so on Linux, where `birthtime` is often none, the old folder is kept.
+// Plant (W8): list `options.path` in place of the printed git directory, so the gitfile case removes nothing; read `birthtime` in place of `mtime`, so on Linux, where `birthtime` is often none, the old folder is kept.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
