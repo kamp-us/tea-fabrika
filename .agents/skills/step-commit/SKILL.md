@@ -41,7 +41,7 @@ sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one r
 - **Start with nothing staged.** If the index already holds changes, the script refuses (exit 4)
   before it stages anything, and lists them. Do not unstage another step's work: name the staged
   paths in your report, and finish the work that does not need the commit. A `git rm` you already
-  staged is no such change when you also name that path: name a deleted path and it commits, staged or not.
+  staged is no such change when you also name that path: name a deleted path and it commits, staged or not. A path staged as deleted that is on disk again commits its current content.
 - **A `build` that names an exam path is refused** (exit 3) and nothing is committed. The paths are in
   `exam-paths.json`. Do not work around it: answer `send` to tests with the paths.
 - **Each path must be the step's own in the plan's files table**, or the script refuses with
@@ -73,7 +73,7 @@ sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one r
 
 ## When it fails
 
-stepcommit.sh checks named paths, owners, exam paths and staged formatting. It also lints the committed JS and TS files with `oxlint-plugins/lint.ts`, the run `pnpm lint` makes, on those paths only (about a second), and refuses with exit 9 and the findings printed when one blocks, so fix them and commit again. For every step but tests (its laws are red on types until the build), it also runs the typecheck of each package that owns a committed .ts file.
+stepcommit.sh checks named paths, owners, exam paths and staged formatting. It also lints the committed JS and TS files with `oxlint-plugins/lint.ts` run on those paths only (about a second), and refuses with exit 9 and the findings printed when one blocks, so fix them and commit again. That path run is a subset of `pnpm lint`: it cannot cover CI's whole-repo checks (the script-reads check, stale warn lines, the anti-slop lock, ledger pruning, `lint:dead` and the like), so `pnpm lint` still runs before a push. For every step but tests (its laws are red on types until the build), it also runs the typecheck of each package that owns a committed .ts file.
 fetch --sign checks owners and signs missing notes in MAIN.
 A step that `drive.ts` runs in a box does not call this script: drive commits its tree and signs it.
 `--commit-only` runs the same checks and leaves signing to fetch.

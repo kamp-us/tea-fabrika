@@ -1833,6 +1833,28 @@ describe("a deleted path named on the command line commits, staged already or no
     }
   });
 
+  // Plant: count a named path as already deleted whenever it is staged deleted, even when the file is on disk again.
+  it("scenario: a named path staged as deleted that exists on disk commits its current content, not a deletion", () => {
+    for (const staging of ["rm then recreate", "rm --cached"] as const) {
+      withRepo([["src/old.ts", "build"]], (r) => {
+        if (staging === "rm then recreate") {
+          r.git("rm", "-q", "src/old.ts");
+          r.changed("src/old.ts", 'export const value = "again";\n');
+        } else {
+          r.git("rm", "-q", "--cached", "src/old.ts");
+          r.changed("src/old.ts", 'export const value = "again";\n');
+        }
+
+        const got = r.commit("build", ["src/old.ts"], true);
+        expect(got.code, `${staging}: ${got.text}`).toBe(0);
+        expect(existsSync(join(r.repo, "src/old.ts"))).toBe(true);
+        expect(r.git("ls-tree", "--name-only", "HEAD", "src/old.ts").trim()).toBe("src/old.ts");
+        expect(r.git("show", "HEAD:src/old.ts")).toBe('export const value = "again";\n');
+        expect(r.git("status", "--porcelain").trim()).toBe("");
+      });
+    }
+  });
+
   // Plant: let any staged deletion through.
   it("scenario: a staged deletion the commit does not name still refuses with exit 4, and nothing is committed", () => {
     withRepo(

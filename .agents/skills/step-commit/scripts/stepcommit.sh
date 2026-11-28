@@ -74,11 +74,13 @@ def staged_names(*against):
 # A merge in progress (a step ending a merge of origin/main) leaves the merged branch's files staged;
 # the commit that ends it is the step's own, so those files are read below, not refused here.
 merging = git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
-# A path the step names that an agent already staged as a deletion (a `git rm`) is the step's own change, so it is
-# no occupied index; any other staged change is. `git add` cannot stage it again: the path is gone from disk and index.
+# A path the step names that an agent already staged as a deletion (a `git rm`) is the step's own, so it is no occupied
+# index; any other staged change is. `git add` cannot stage a path that is gone from disk and index, so only a staged
+# deletion that is also missing from disk (`already`) skips it. One that exists on disk (a `git rm` then the file made
+# again, or a `git rm --cached`) is added like any named path, and commits its current content.
 gone = {p for p in git("diff", "--cached", "--name-only", "--diff-filter=D", "--no-renames", "-z").stdout.decode().split("\0") if p}
-already = [p for p in named if p in gone]
-if not merging and [p for p in staged_names() if p not in already]:
+already = [p for p in named if p in gone and not os.path.lexists(root / p)]
+if not merging and [p for p in staged_names() if p not in gone or p not in named]:
     refuse("the index already holds staged changes; commit only your own paths", 4)
 # Two empty links on one tree repeat a `from` and the commits check reads the chain as broken, and a rewrite is
 # never allowed, so the second one is refused here. All of a step's Survivor: lines go in one empty commit.
