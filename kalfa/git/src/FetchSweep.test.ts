@@ -481,6 +481,7 @@ const howIs = (world: World, scenario: Scenario): How => {
         endsAt: Duration.seconds(world.killSeconds),
       };
     }
+
     case "a listing fails":
       return { listing: "fails" };
     case "an lstat fails":
@@ -537,6 +538,7 @@ it.effect.prop(
             });
             break;
           }
+
           case "a listing fails":
             expect(
               touched.map((touch) => touch.op),
