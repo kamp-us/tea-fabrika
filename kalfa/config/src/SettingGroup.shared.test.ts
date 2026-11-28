@@ -44,12 +44,14 @@ import {
   needed,
   onDisk,
   places,
+  quiet,
   Reach,
   SharedDraw,
   shared,
   settingsFor,
   startOn,
   type Started,
+  until,
   updates,
   variable,
   WINDOW_NAME,
@@ -361,6 +363,7 @@ it.effect.prop(
 
           yield* running.disk.write(site.path, text);
           yield* flush(running.disk);
+          yield* quiet;
 
           const label = `${id} of B's keys in the ${file} file`;
 
@@ -380,6 +383,8 @@ it.effect.prop(
         // Then A's own live key changes beside B's keys: published once.
         yield* running.disk.write(site.path, bumped(moved, liveWord, number(draw, 12) + 1));
         yield* flush(running.disk);
+        yield* until(() => running.snapshots.length >= 2);
+        yield* quiet;
 
         expect(running.changes, `A's live key changed: published once`).toEqual([was, number(draw, 12) + 1]);
         expect(running.snapshots, `A's live key changed: one new snapshot`).toHaveLength(2);
