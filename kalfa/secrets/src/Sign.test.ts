@@ -3,7 +3,20 @@
 // first, and the real crypto agrees. Everything runs in memory on a stand-in `Signer` but K7, which runs Effect's own crypto, so all of it runs on every
 // pull request.
 import { expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Predicate, Redacted, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { KeyFormat, SecureRandom, Signature as EffectSignature } from "effect/crypto";
 import { Hex } from "effect/encoding";
 import { TestClock } from "effect/testing";
@@ -13,7 +26,8 @@ import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
 import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
-import { parsing, SEED, THROW_WAYS, watched } from "./Secrets.test-support.ts";
+import { parsing, pick, SEED, THROW_WAYS, watched } from "./Secrets.test-support.ts";
+import type * as Secrets from "./Secrets.ts";
 import {
   declareKey,
   failingSigning,
@@ -487,12 +501,67 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
-// K6. Plant: list the kept keys oldest first; read only the store's current key (the kept ones are lost); leave the current one out when it was never kept;
-// ask for a proof (the call needs a service it must not).
+// K8. Plant: read the store's current key outside `ask` in `publicKeys` (its throw is the store's own error); read it outside `ask` in `publicKey`; turn the defect
+// of a store into a typed failure in `publicKey`.
 it.effect.prop(
-  "K6 public keys: publicKey is the store's current one, publicKeys lists every kept version newest first with the current one at the front when it was never kept, a person who replaced the key twice sees three, and neither reads a proof or writes a fact",
+  "K8 throwing store: a publicKey and a publicKeys read from a store that throws still die, and the defect is a StoreFailed that holds the thrown error as a hidden cause, as a sign's does",
   { texture: signTexture },
   ({ texture }) =>
+    Effect.gen(function* () {
+      const secret = name(texture);
+      const key = declareKey(secret);
+
+      expect(THROW_WAYS.length, "the generator reaches every way a store throws").toBe(3);
+
+      const reads: ReadonlyArray<{
+        readonly id: string;
+        readonly read: Effect.Effect<unknown, unknown, Secrets.Secrets>;
+      }> = [
+        { id: "publicKey", read: key.publicKey },
+        { id: "publicKeys", read: key.publicKeys },
+      ];
+
+      for (const way of THROW_WAYS) {
+        for (const each of reads) {
+          const thrown = parsing(texture.value);
+          const store = throwingSigning(thrown, way);
+
+          // Neither read takes a proof: they need `Secrets` and nothing else.
+          const exit = yield* each.read.pipe(
+            Effect.provide(
+              signEnvironment([store], [key], [{ name: secret, store: store.id, item: ITEM }], signDeps()),
+            ),
+            Effect.exit,
+          );
+
+          expect(
+            Exit.isFailure(exit) && Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause),
+            `${each.id}: ${way}: the read still dies`,
+          ).toBe(true);
+
+          const dead = Exit.isFailure(exit)
+            ? Option.getOrUndefined(Result.getSuccess(Cause.findDefect(exit.cause)))
+            : undefined;
+
+          expect(
+            Schema.is(Errors.StoreFailed)(dead) && Redacted.value(dead.cause) === thrown,
+            `${each.id}: ${way}: a StoreFailed that holds the thrown error, hidden`,
+          ).toBe(true);
+        }
+      }
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
+/** What a person and the app do to a key, in any order: a sign with it, or a put of a new one in its place. */
+const moves = Arbitrary.array(pick(["sign", "put"] as const), { maxLength: 8 });
+
+// K6. Plant: list the kept keys oldest first; read only the store's current key (the kept ones are lost); leave the current one out when it was never kept;
+// ask for a proof (the call needs a service it must not); list the current key whatever was kept (its version comes twice after a sign with it).
+it.effect.prop(
+  "K6 public keys: publicKey is the store's current one, publicKeys lists every kept version newest first with the current one at the front when it was never kept and never twice when it was, after any order of signs and puts, a person who replaced the key twice sees three, and neither reads a proof or writes a fact",
+  { texture: signTexture, drawn: moves },
+  ({ texture, drawn }) =>
     Effect.gen(function* () {
       const secret = name(texture);
       const key = declareKey(secret);
@@ -552,6 +621,92 @@ it.effect.prop(
         Option.some({ tag: "SecretMissing", secret, store: "memory", item: ITEM, reason: "absent" }),
       );
       expect(empty.all, "and the list is empty").toEqual([]);
+
+      // Any order of signs and puts, ended with a sign (the store's current key is one that was kept), with a put (it never was) and with neither.
+      const reached = { keptCurrent: false, newCurrent: false };
+
+      for (const ending of [["sign"], ["put"], []] as const) {
+        const order = [...drawn, ...ending];
+
+        const made = Array.from({ length: order.filter((move) => move === "put").length + 1 }, (_, index) =>
+          stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)),
+        );
+
+        const [first] = made;
+
+        if (first === undefined) {
+          return yield* Effect.die("the generator draws no keys");
+        }
+
+        // What each move does, as the plan says: a version is kept the first time it signs, `Rotated` comes first when older ones are kept, and each put is a new version.
+        let version = 1;
+        const keptVersions: Array<string> = [];
+        const expectedFacts: Array<{ readonly tag: string; readonly version: string }> = [];
+
+        for (const move of order) {
+          if (move === "put") {
+            version += 1;
+          } else {
+            if (!keptVersions.includes(String(version))) {
+              if (keptVersions.length > 0) {
+                expectedFacts.push({ tag: "Rotated", version: String(version) });
+              }
+
+              keptVersions.push(String(version));
+            }
+
+            expectedFacts.push({ tag: "Signed", version: String(version) });
+          }
+        }
+
+        const seen = yield* Effect.gen(function* () {
+          const contents = yield* MemoryStore.Contents;
+          let putAt = 0;
+
+          for (const move of order) {
+            if (move === "sign") {
+              yield* signAs(key, objectFor(secret), bytes);
+            } else {
+              putAt += 1;
+              yield* contents.putKey(ITEM, made[putAt] ?? first);
+            }
+          }
+
+          return {
+            current: yield* key.publicKey,
+            all: yield* key.publicKeys,
+            facts: yield* MemoryStore.Recorded.use((recorded) => recorded.facts),
+          };
+        }).pipe(Effect.provide(memorySigning([key], [memoryRoute(secret)], { keys: { [ITEM]: first } })));
+
+        const now = String(version);
+        const newest = keptVersions.toReversed();
+        const wasKept = keptVersions.includes(now);
+        const expected = wasKept ? newest : [now, ...newest];
+        const label = `${order.join(", ")}`;
+
+        reached.keptCurrent ||= wasKept;
+        reached.newCurrent ||= !wasKept;
+
+        expect(seen.current.version, `${label}: the current key is the last one put`).toBe(now);
+        expect(
+          seen.all.map((each) => each.version),
+          `${label}: every kept version newest first, the current one in front when it was never kept`,
+        ).toEqual(expected);
+        expect(new Set(seen.all.map((each) => each.version)).size, `${label}: no version twice`).toBe(seen.all.length);
+        expect(
+          seen.all.map((each) => Hex.encode(each.spki)),
+          `${label}: each with its own public key`,
+        ).toEqual(expected.map((each) => Hex.encode((made[Number(each) - 1] ?? first).spki)));
+        expect(tags(seen.facts), `${label}: the signs and the new versions are the only facts`).toEqual(
+          expectedFacts.map((each) => ({ tag: each.tag, version: each.version })),
+        );
+      }
+
+      expect(reached, "the endings reach a current key that was kept and one that never was").toEqual({
+        keptCurrent: true,
+        newCurrent: true,
+      });
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );

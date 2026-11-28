@@ -267,6 +267,72 @@ it("C3 pinned: each of Signature.all has the name of the Effect value Signer.ts 
   ).toBe(false);
 });
 
+// C5. Plant: skip the zeroing of the body an Ed25519 key is written out as (the buffer WebCrypto gave keeps the key); skip the zeroing of the body of a key that is
+// only tried as another algorithm (the refused read leaves it); zero only the copy the import takes.
+it.effect(
+  "C5 scenario: the PKCS#8 body a read of an Ed25519 key is given by WebCrypto is all zeros once read returns, whether the key is kept or only tried as another algorithm than the one asked",
+  () =>
+    // scenario: the class is finite and each cell takes a real key, so every cell of (the text's algorithm and form, the algorithm asked) is run once. Only an
+    // Ed25519 key's body is ours to watch: Effect writes it out through WebCrypto and hands the very bytes to `Signer`. An RSA key's body is a copy of what
+    // Effect's own key holds, and nothing of ours reaches that one.
+    Effect.gen(function* () {
+      const real = yield* WebCrypto.WebCrypto;
+
+      const texts = Signature.all.flatMap((algorithm) =>
+        (algorithm === Signature.rsaPkcs1v15Sha256 ? (["pkcs1", "pkcs8"] as const) : (["pkcs8"] as const)).map(
+          (form) => ({ algorithm, form, text: realKey(algorithm, 0)[form] ?? "" }),
+        ),
+      );
+
+      const cells = texts.flatMap((each) => Signature.all.map((asked) => ({ ...each, asked })));
+
+      expect(cells.length, "every cell is run: each text, asked as each algorithm").toBe(
+        (Signature.all.length + 1) * Signature.all.length,
+      );
+
+      const watched: Array<string> = [];
+
+      for (const cell of cells) {
+        const { crypto, kept } = watchedCrypto(real);
+
+        const exit = yield* Effect.flatMap(Signer.Signer, (signer) =>
+          signer.read(cell.asked, Redacted.make(cell.text)),
+        ).pipe(
+          // The reference is read where `read` runs, as well as where the layer is built: Effect's `KeyFormat` takes its WebCrypto from the caller.
+          Effect.provide(Layer.provideMerge(Signer.layer, WebCrypto.layer(crypto))),
+          Effect.exit,
+        );
+
+        const label = `${cell.algorithm.name} ${cell.form} asked as ${cell.asked.name} (${exit._tag})`;
+
+        expect(
+          cell.algorithm === cell.asked ? exit._tag : "Failure",
+          `${label}: a key is kept when it is of the algorithm asked, and refused when it is not`,
+        ).toBe(exit._tag);
+
+        if (cell.algorithm === Signature.ed25519) {
+          watched.push(label);
+
+          // The last body written out is the one `encode` hands to `Signer`; the one before it is what Effect's decode keeps inside its own key.
+          const given = kept.exported.at(-1);
+
+          expect(
+            given?.length ?? 0,
+            `${label}: a body was written out, so the check has one to look at`,
+          ).toBeGreaterThan(0);
+          expect(
+            given?.every((byte) => byte === 0),
+            `${label}: the PKCS#8 body WebCrypto wrote out for the read is all zeros now`,
+          ).toBe(true);
+        }
+      }
+
+      expect(watched.length, "the cells that read an Ed25519 key are reached, kept and refused").toBe(
+        Signature.all.length,
+      );
+    }),
+);
+
 // C4. Plant: import with `extractable: true` (the key's bytes come back); skip the zeroing (the buffer the import took keeps the key); give
 // `PrivateKey` an enumerable `der` field (the fields check fails); leave the key unfrozen.
 it.effect(

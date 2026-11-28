@@ -465,8 +465,28 @@ export const keyStarts = (drawn: KeyStartDrawn): ReadonlyArray<KeyStart> => {
 
 // ---- the flows: what the leak law watches
 
-/** The flows of a sign: it works, and each class of the plan's generators that fails, and the held flows. */
-export const SIGN_FLOW_IDS = ["success", "e", "l", "m", "n", "r", "s", "t", "u", "w", "y", "proof", "held"] as const;
+/**
+ * The flows of a sign: it works, and each class of the plan's generators that fails, and the held flows: a sign over a key held as PKCS#8 text (`held`)
+ * and as PKCS#1 text (`heldPkcs1`), and the reads of the public keys of a key held as each (`reads`, `readsPkcs1`).
+ */
+export const SIGN_FLOW_IDS = [
+  "success",
+  "e",
+  "l",
+  "m",
+  "n",
+  "r",
+  "s",
+  "t",
+  "u",
+  "w",
+  "y",
+  "proof",
+  "held",
+  "heldPkcs1",
+  "reads",
+  "readsPkcs1",
+] as const;
 
 export type SignFlowId = (typeof SIGN_FLOW_IDS)[number];
 
@@ -523,6 +543,9 @@ const STORE_OF_FLOW: Readonly<Record<SignFlowId, string>> = {
   y: "throwing",
   proof: "memory",
   held: "held",
+  heldPkcs1: "held",
+  reads: "held",
+  readsPkcs1: "held",
 };
 
 /** The flow's declared name. */
@@ -550,6 +573,7 @@ export const signFlow = (id: SignFlowId, input: SignFlowInput): Effect.Effect<Si
     const key = declareKey(SIGN_NAME);
     const object = id === "proof" ? objectFor("transport/other-key") : objectFor(SIGN_NAME);
     const rsaText = source.text(Signature.rsaPkcs1v15Sha256, 0, "pkcs8");
+    const rsaPkcs1Text = source.text(Signature.rsaPkcs1v15Sha256, 0, "pkcs1");
     const edText = source.text(Signature.ed25519, 0, "pkcs8");
 
     const read = (algorithm: Signature.Algorithm, text: string) =>
@@ -599,8 +623,11 @@ export const signFlow = (id: SignFlowId, input: SignFlowInput): Effect.Effect<Si
           );
         }
 
-        case "held": {
-          held.put(ITEM, rsaText);
+        case "held":
+        case "heldPkcs1":
+        case "reads":
+        case "readsPkcs1": {
+          held.put(ITEM, id === "heldPkcs1" || id === "readsPkcs1" ? rsaPkcs1Text : rsaText);
 
           const store = Store.signingFromHeld(held.store);
 
@@ -676,6 +703,13 @@ export const signFlow = (id: SignFlowId, input: SignFlowInput): Effect.Effect<Si
 
     const sign = signAs(key, object, input.bytes).pipe(Effect.provide(context));
 
+    // The reads of the public keys take no proof: they need `Secrets` and, over a held key, the `Signer`.
+    const reads = Effect.gen(function* () {
+      yield* key.publicKey;
+
+      return yield* key.publicKeys;
+    }).pipe(Effect.provide(context));
+
     const run =
       id === "w"
         ? Effect.gen(function* () {
@@ -684,7 +718,9 @@ export const signFlow = (id: SignFlowId, input: SignFlowInput): Effect.Effect<Si
 
             return yield* sign;
           }).pipe(Effect.provide(context))
-        : sign;
+        : id === "reads" || id === "readsPkcs1"
+          ? reads
+          : sign;
 
     const facts = Context.getOrUndefined(context, MemoryStore.Recorded);
     const slot = Context.getOrUndefined(context, PublicKeys.PublicKeys);

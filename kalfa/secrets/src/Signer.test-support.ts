@@ -381,18 +381,20 @@ interface Import {
   readonly buffer: Uint8Array;
 }
 
-/** What a WebCrypto that is watched kept: each PKCS#8 import, and each key a sign was asked to use. */
+/** What a WebCrypto that is watched kept: each PKCS#8 import, each PKCS#8 body it wrote out, and each key a sign was asked to use. */
 interface Kept {
   readonly imports: Array<Import>;
+  /** The PKCS#8 bodies `exportKey` gave, each over the very bytes it handed out: Effect's crypto writes an Ed25519 key's body through it. */
+  readonly exported: Array<Uint8Array>;
   readonly signedWith: Array<CryptoKey>;
 }
 
 /**
- * The real `Crypto` with `importKey` and `sign` watched: it keeps the buffers and the keys they are given, and still does the work. Every other member
+ * The real `Crypto` with `importKey`, `exportKey` and `sign` watched: it keeps the buffers they are given or give, and the keys, and still does the work. Every other member
  * is the real one's, a method bound to the real object, since Node's methods refuse any other `this`.
  */
 export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly kept: Kept } => {
-  const kept: Kept = { imports: [], signedWith: [] };
+  const kept: Kept = { imports: [], exported: [], signedWith: [] };
 
   /** A method of an object that lives on its prototype, bound to the object, or nothing when the property is no method. */
   const method = (object: object, property: string | symbol): ((...args: ReadonlyArray<never>) => void) | undefined => {
@@ -412,6 +414,21 @@ export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly
     return real.subtle.importKey(...args);
   };
 
+  const exportKey = (...args: Parameters<SubtleCrypto["exportKey"]>) => {
+    const [format] = args;
+    const exported = real.subtle.exportKey(...args);
+
+    // oxlint-disable-next-line fabrika/no-promises -- edge: the watch reads the answer of WebCrypto as it passes, and the answer has to stay a Promise for the caller
+    return exported.then((body) => {
+      // A `jwk` answers with an object, which holds no buffer to watch.
+      if (format === "pkcs8" && body instanceof ArrayBuffer) {
+        kept.exported.push(new Uint8Array(body));
+      }
+
+      return body;
+    });
+  };
+
   const sign = (...args: Parameters<SubtleCrypto["sign"]>) => {
     kept.signedWith.push(args[1]);
 
@@ -422,6 +439,7 @@ export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly
     get: (target, property) =>
       Match.value(property).pipe(
         Match.when("importKey", () => importKey),
+        Match.when("exportKey", () => exportKey),
         Match.when("sign", () => sign),
         Match.orElse(() => method(target, property)),
       ),

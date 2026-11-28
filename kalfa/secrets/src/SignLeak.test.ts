@@ -1,5 +1,6 @@
 // X13, the law that a key, its text and what it signs show nowhere once a sign can run: for every flow of a sign (it works, each class of the plan's
-// generators that fails, a replaced key, the proof defect, and a key held as text) and every class of signed bytes, the key's PEM text, its DER body,
+// generators that fails, a replaced key, the proof defect, and a key held as PKCS#8 text and as PKCS#1 text, each signed with and each read for its public
+// keys) and every class of signed bytes, the key's PEM text, its DER body,
 // the signed bytes and the held values are looked for in every form another system writes them in, in every place they could land: the facts, the
 // kept public keys, the spans and what ends them, the logs, the rendered errors, the properties of the errors and the cause chain under them, and the
 // display of a declaration, a private key, the contents and the service. The signature is looked for everywhere but the result. A failing store, slot
@@ -71,6 +72,9 @@ const ENDS: Readonly<Record<SignFlowId, "value" | "SecretMissing" | "SecretsUnav
   y: "defect",
   proof: "defect",
   held: "value",
+  heldPkcs1: "value",
+  reads: "value",
+  readsPkcs1: "value",
 };
 
 /** How a flow ended, in the words of `ENDS`. */
@@ -148,7 +152,8 @@ const leakLaws = (
   // Plant: annotate the span with the signed bytes; put the held text into `KeyRefused`'s message (the real source); give `PrivateKey` an enumerable `der`
   // field; log the PEM at debug in `Signer.read` (the real source); keep the key's text in a kept public key; put the signature in a fact; keep the
   // text in the failure of a store that fails; end a failed span with a failure that quotes the text; leave the key's text in the `Signed` fact's
-  // version; log the signed bytes when the store fails; keep a copy of the key text in the declaration after a sign.
+  // version; log the signed bytes when the store fails; keep a copy of the key text in the declaration after a sign; log the text after the PKCS#1 decode
+  // (the held PKCS#1 flow); log the held text where the public key of a held key is read (the reads flows).
   it.effect.prop(
     `X13 ${label} secrets: [secrets] a sign flow shows no key text, DER body, signed bytes or held value, in any form, in its facts, kept public keys, spans, logs, rendered errors, error properties and displays, and its signature only in the result`,
     { texture: signTexture },
