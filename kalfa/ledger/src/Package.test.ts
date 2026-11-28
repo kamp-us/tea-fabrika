@@ -1,6 +1,6 @@
 // P1 and E1: what the package's own files say. P1 reads the manifest at head, E1 the root entry point. They run in memory on every pull request.
 // The package stands alone: it names one other package of this repository, the diagnostics package that holds the hidden cause, as a workspace dependency, and no
-// `@demlik/` package; its other dependency, the hash, is held at an exact version.
+// `@demlik/` package; its other dependency, the hash, is held at an exact version. Its peers are `effect`, and the two test tools `/test` loads, which are optional.
 // The words P1 looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,9 +40,9 @@ const EXACT = /^\d+\.\d+\.\d+$/u;
 const DIAGNOSTICS = part("@kal", "fa/diagnostics");
 
 // P1. Plant: add `@kalfa/config` to the dependencies; make `fast-sha256` a range (`^1.3.0`); make `@kalfa/diagnostics` a range (`^0.0.0`); move it to the dev dependencies;
-// drop it; name it in the peers; make the package public; add a second peer; mark `effect` an optional peer; point `.` at another file; name a `@demlik/`
-// package in the dev dependencies.
-it("P1 scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, one peer, effect, and the root and manifest exports, each to a file that exists, and no other package of this repository", () => {
+// drop it; name it in the peers; make the package public; add a fourth peer; mark `effect` an optional peer; make `vitest` a required peer; drop `./test`; point `.` at another file;
+// point `./memory` at a file that does not exist; name a `@demlik/` package in the dev dependencies.
+it("P1 scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest and vitest (optional), and the exports for the root, /memory, /test and the manifest, each to a file that exists, and no other package of this repository", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -71,11 +71,20 @@ it("P1 scenario: the manifest is a private package with two dependencies, the ha
   expect(found.dependencies[DIAGNOSTICS], "the diagnostics package is a workspace dependency").toBe("workspace:*");
   expect(found.dependencies["fast-sha256"], "the hash is held at an exact version").toMatch(EXACT);
   expect(Object.keys(found.devDependencies), "the diagnostics package is no dev dependency").not.toContain(DIAGNOSTICS);
-  expect(Object.keys(found.peerDependencies), "effect is the one peer").toEqual(["effect"]);
-  expect(found.peerDependenciesMeta?.["effect"]?.optional, "and it is not optional").not.toBe(true);
+  expect(Object.keys(found.peerDependencies).toSorted(), "three peers: effect and the two test tools").toEqual(
+    ["@effect/vitest", "effect", "vitest"].toSorted(),
+  );
+  expect(found.peerDependenciesMeta?.["effect"]?.optional, "effect is not optional").not.toBe(true);
+  expect(found.peerDependenciesMeta?.["vitest"]?.optional, "vitest is optional: only /test loads it").toBe(true);
+  expect(
+    found.peerDependenciesMeta?.["@effect/vitest"]?.optional,
+    "@effect/vitest is optional: only /test loads it",
+  ).toBe(true);
   expect(Object.keys(found.optionalDependencies ?? {}), "no optional dependency").toEqual([]);
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
+    "./memory": "./src/MemoryLedger.ts",
+    "./test": "./src/LedgerTest.ts",
     "./package.json": "./package.json",
   });
 

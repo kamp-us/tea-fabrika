@@ -1,5 +1,5 @@
-// MainFetch: origin's main, fetched into a ref of this call alone, for the two things that need main's commit as it is now: the merge
-// of main into a quest's branch (land.ts) and the signature read (./SignaturesGit.ts). Never FETCH_HEAD (every fetch in a checkout
+// MainFetch: origin's main, fetched into a ref of this call alone, for what needs main's commit as it is now: the merge
+// of main into a quest's branch (land.ts). Never FETCH_HEAD (every fetch in a checkout
 // writes it, and a session that fetched there at once swapped it before the read: "the fetched main is not a commit") and never a
 // shared ref. The ref is removed when the read ends. Today's lead tooling, run on our own laptop; it is not product.
 import { Effect, Random, Schema } from "effect";

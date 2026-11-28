@@ -207,3 +207,64 @@ export const layer = (
     },
     poll: Duration.fromInputUnsafe(options?.poll ?? POLL),
   });
+
+/**
+ * A fake answer for a list route: a list of pages, each part of the description's answer, with GitHub's `link` header written
+ * between them.
+ *
+ * **When to use**
+ *
+ * Use to test a caller of `GitHub.pages` over several pages, in the list `layer` takes.
+ *
+ * **Details**
+ *
+ * Page k of `list` answers a request whose `page` query is k (a request with no `page` is page 1). Each page but the last carries
+ * a `link` header with `rel="next"` and `rel="last"`, and each page after the first `rel="prev"` and `rel="first"`, each the
+ * request's path and query with `page` set, under `https://api.github.com`, as GitHub writes them. A request for a page past the
+ * end dies, naming the route and the page. The list holds at least one page, since GitHub answers an empty list with one page of
+ * `[]`. A route that is not a GET with a declared answer does not compile, and a key the description's answer lacks does not
+ * either, at any depth. A plain `answer` on a list route sends no `link` header, so `GitHub.pages` reads it as one page.
+ *
+ * @category constructors
+ */
+export const pages = <Op extends GitHub.AnyRoute, const L extends readonly [Answered<Op>, ...Array<Answered<Op>>]>(
+  op: Op & GitHub.Pageable<Op>,
+  list: L & { readonly [K in keyof L]: Check.ExactFake<OperationRoute<Op>, L[K]> },
+): Answer => ({
+  route: op.route,
+  reply: (request) => {
+    const given = request.query["page"];
+    const number = given === undefined ? 1 : Number(given);
+
+    if (!Number.isInteger(number) || number < 1 || number > list.length) {
+      throw new Error(`the fake list of ${op.route} has no page ${String(given)}`);
+    }
+
+    const written = (target: number, rel: string): string => {
+      const params = new URLSearchParams();
+
+      for (const [key, value] of Object.entries(request.query)) {
+        if (key !== "page") {
+          for (const each of Array.isArray(value) ? value : [value]) {
+            params.append(key, String(each));
+          }
+        }
+      }
+
+      params.set("page", String(target));
+
+      return `<https://api.github.com${request.path}?${params.toString()}>; rel="${rel}"`;
+    };
+
+    const links = [
+      ...(number < list.length ? [written(number + 1, "next"), written(list.length, "last")] : []),
+      ...(number > 1 ? [written(number - 1, "prev"), written(1, "first")] : []),
+    ];
+
+    return {
+      status: 200,
+      headers: { ...HEADERS, ...(links.length === 0 ? {} : { link: links.join(", ") }) },
+      body: JSON.stringify(list[number - 1]),
+    };
+  },
+});

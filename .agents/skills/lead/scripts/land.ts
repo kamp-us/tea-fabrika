@@ -1,18 +1,15 @@
 // land.ts: the lead session lands one quest. Today's lead tooling, run on our own laptop; it is not
 // product (ticket 652).
 //
-// A quest agent never runs a lead-only step: the session's permission check refuses it the lead
-// key, and rightly (the lead runs a refused push or merge of a step itself only in the named cases). So the quest agent's last act is `ready`, and the lead session runs the
+// A quest agent never runs a lead-only step: the session's permission check refuses it a push or a
+// merge, and rightly (the lead runs a refused push or merge of a step itself only in the named cases). So the quest agent's last act is `ready`, and the lead session runs the
 // mechanical tail with `run`:
 //
-//   land.ts ready <quest> --tree <dir> [--body <file> --loosening <file>]
-//       [--lead <sha>]... [--plan <file>]
+//   land.ts ready <quest> --tree <dir> [--body <file> --loosening <file>] [--plan <file>]
 //     the quest agent. Records "ready to land" in BOXES/state/<quest>.land.json and one line in
-//     BOXES/state/<quest>.md. The tree must be clean. `--lead` names the quest's own lead commits
-//     (field rows, plan rows, a lockfile), made with `stepcommit.sh --commit-only lead`. The two
-//     PR files come together or not at all: without them it is a mid-quest handover (a lockfile, a
-//     merge of main), which goes only to the branch's -wip backup. It reads no key, pushes nothing
-//     and opens nothing.
+//     BOXES/state/<quest>.md. The tree must be clean. The two PR files come together or not at all:
+//     without them it is a mid-quest handover (a lockfile, a merge of main), which goes only to the
+//     branch's -wip backup. It pushes nothing and opens nothing.
 //
 //   land.ts run <quest> <ticket> [--reviewed <sha> --reviewer <text>]
 //     the lead session, in the background:
@@ -22,8 +19,6 @@
 //       merge        main in as the bot, never a rebase; on a conflict, stop and name each file
 //                    with the step that owns it in the plan's files table
 //       leak         the branch's net change and each commit to send, through leakgrep.sh
-//       sign         each named lead commit, oldest first, then the merge, as lead, through main's
-//                    own signer; only that signer reads the key
 //       push         botpush.mjs, to the branch (to its -wip backup for a mid-quest handover, and
 //                    stop there)
 //       pr           open the PR from the body file, or update the open one
@@ -35,7 +30,7 @@
 //     the lead session, for any pull request whose steps passed (pr/Queue.ts, a pull request whose steps passed lands on green CI and a clean leak check alone): first the merge gate
 //     below, which refuses one that is closed, not into main, in conflict with main, a `can/` branch or titled `Plan:`, that leaks (the
 //     leak grep on its net change, each of its commits and its title and description, which become the squash commit's text), whose
-//     body fails the pr skill's checks, or with an unsigned commit; then marks a draft ready for
+//     body fails the pr skill's checks; then marks a draft ready for
 //     review, as `admin` does, which starts its real `ci-required`; reads `ci-required` at its
 //     head, once, or with --wait-ci again each minute for up to an hour, in the background (a draft just
 //     marked ready has no `ci-required` yet, so give it --wait-ci; a pull request that conflicts with main, or turns to
@@ -60,9 +55,7 @@
 //     refuses before it asks for CI or a merge. In order: not a `can/` branch; open, into main and not in conflict with main (a draft
 //     passes: `queue` marks it ready); no `Plan:` title; the leak grep on the net change and each commit; the leak grep on the title and
 //     description, the pr skill's sections and no draft placeholder, each new exported name named under `## New names`, and each
-//     `fabrika close ticket` line naming an open tracker ticket; and every commit on the branch since main signed (a note on
-//     refs/notes/fabrika, or a person's own signature) or made by `stepcommit.sh` (a `--commit-only` commit, signed at
-//     `land.ts run`, and a fix round's, which signs nothing), naming each one that is neither; and, last, that a pull request that changes a path that
+//     `fabrika close ticket` line naming an open tracker ticket; and, last, that a pull request that changes a path that
 //     needs a review (next/, kalfa/, a root config file) holds a review record on its head (`land.ts review`). The first refusal is the one printed.
 //     Changes nothing but the refs it fetches. Exits 1 on a refusal, naming what is wrong and the file it comes from; else prints
 //     one line that lists the checks it passed and exits 0. `queue`, `run`, `merge`, `admin` and `arm` print that same line
@@ -84,7 +77,7 @@
 //   land.ts arm <pr>
 //     the lead session, the one way merge when ready is turned on (the lead turns on merge when ready once the steps passed, and GitHub queues it on green; a pull request that changes no path needing a review has merge when ready on, and main's full run catches what slips, while one that does is queued with `land.ts queue`, never armed; pr/Arm.ts): runs the merge gate
 //     first, as `queue` does (so a `can/` branch, a `Plan:` title, a leak or a grep that could not run, a body the pr skill's checks
-//     refuse, an unsigned commit or a conflict with main refuses it; so does a pull request that changes a path that needs a review, record or
+//     refuse, or a conflict with main refuses it; so does a pull request that changes a path that needs a review, record or
 //     not: merge when ready merges whatever the head is later, so it is queued with `land.ts queue <pr> --wait-ci` instead); reads the proof run (scheduled.yaml) on its branch at its head, the
 //     full set or, since the proof-run rule, the changed set, and refuses one that is red or not ended, printing
 //     each job that is not green, its failed steps and its failing test lines. With no run at the
@@ -149,10 +142,10 @@
 // Every refusal of any command exits 1, after one line on stderr that names the check; a caller's `&&`
 // stops there.
 //
-// Every refusal before the push puts the tree's HEAD and refs/notes/fabrika back where they were,
-// so a refused run changes nothing. It never resolves a conflict and never reads a key.
+// Every refusal before the push puts the tree's HEAD back where it was, so a refused run changes
+// nothing. It never resolves a conflict.
 //
-// Each part is an exported Effect (readReady, checkTree, draftPr, mergeMain, leakCheck, signLead,
+// Each part is an exported Effect (readReady, checkTree, draftPr, mergeMain, leakCheck,
 // push, openPr, queue), so the lead's flows (the lead drives work by writing a flow that one program runs, and no agent holds a loop, ticket 656) can run them as steps; `run` only
 // calls them in order.
 
@@ -197,8 +190,6 @@ import * as Review from "./pr/Review.ts";
 import * as ReviewGit from "./pr/ReviewGit.ts";
 import * as ReviewsGh from "./pr/ReviewsGh.ts";
 import * as Sections from "./pr/Sections.ts";
-import { Signatures } from "./pr/Signatures.ts";
-import * as SignaturesGit from "./pr/SignaturesGit.ts";
 import * as SweepsProcess from "./pr/SweepsProcess.ts";
 import * as TicketsCli from "./pr/TicketsCli.ts";
 
@@ -209,7 +200,6 @@ const Check = Schema.Literals([
   "leak",
   "fetch",
   "merge",
-  "sign",
   "push",
   "pr",
   "queue",
@@ -234,14 +224,13 @@ const Sha = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
  */
 const PrFiles = Schema.Struct({ body: Schema.String, loosening: Schema.String });
 
-/** What a quest agent hands the lead: the quest, its tree and head, its lead commits, and the PR, if any. */
+/** What a quest agent hands the lead: the quest, its tree and head, and the PR, if any. */
 class Ready extends Schema.Class<Ready>("Ready")({
   quest: Schema.String,
   tree: Schema.String,
   branch: Schema.String,
   head: Sha,
   pr: Schema.optional(PrFiles),
-  lead: Schema.Array(Sha),
   plan: Schema.optional(Schema.String),
   sentAt: Schema.String,
 }) {}
@@ -252,7 +241,10 @@ class Ready extends Schema.Class<Ready>("Ready")({
  */
 const ReadyJson = Schema.fromJsonString(Schema.Union([Ready, Ready.pipe(Schema.encodeKeys({ quest: "lane" }))]));
 
-const BOT = ["-c", "user.name=fabrikalfa[bot]", "-c", `user.email=${SignaturesGit.BOT_EMAIL}`];
+/** The identity `stepcommit.sh` and the merge of main commit as. */
+const BOT_EMAIL = "353269643+fabrikalfa[bot]@users.noreply.github.com";
+
+const BOT = ["-c", "user.name=fabrikalfa[bot]", "-c", `user.email=${BOT_EMAIL}`];
 
 type Ran = { readonly code: number; readonly out: string; readonly err: string };
 
@@ -402,7 +394,6 @@ const ready = Command.make(
     tree: Flag.String("tree"),
     body: Flag.String("body").pipe(Flag.optional),
     loosening: Flag.String("loosening").pipe(Flag.optional),
-    lead: Flag.String("lead").pipe(Flag.atLeast(0)),
     plan: Flag.String("plan").pipe(Flag.optional),
   },
   Effect.fn("land.ready")(
@@ -461,18 +452,12 @@ const ready = Command.make(
       }
 
       const head = yield* must("ready", "HEAD does not read", tree, "git", ["rev-parse", "HEAD"]);
-      const lead: string[] = [];
-
-      for (const sha of ask.lead) {
-        lead.push(yield* must("ready", `--lead ${sha} is not a commit`, tree, "git", ["rev-parse", `${sha}^{commit}`]));
-      }
 
       const record = new Ready({
         quest: ask.quest,
         tree,
         branch,
         head,
-        lead,
         pr,
         plan: Option.getOrUndefined(Option.map(ask.plan, (p) => path.resolve(p))),
         sentAt: DateTime.formatIso(yield* DateTime.now),
@@ -606,7 +591,7 @@ export const mergeMain = Effect.fn("land.mergeMain")(function* ({ ready, env }: 
     }
   }
 
-  return { main, merged: behind };
+  return { main };
 });
 
 /** Leak-greps the branch's net change from main and each commit a push would send (the leak check reads each pushed commit on its own). */
@@ -631,80 +616,6 @@ export const leakCheck = Effect.fn("land.leakCheck")(function* ({ ready }: Quest
     "--not",
     "--remotes=origin",
   ]);
-});
-
-/**
- * Signs as lead through main's own signer, which alone reads the key: each named lead commit,
- * oldest first, each in the quest with one parent and no note yet, then the merge of main when there
- * is one. Gives back how many it signed.
- */
-export const signLead = Effect.fn("land.signLead")(function* (
-  { quest, ticket, ready, env }: Quest,
-  main: string,
-  merged: boolean,
-) {
-  const git = gitIn(ready.tree);
-
-  const commits = (yield* git(
-    "sign",
-    "the quest's commits do not read",
-    "rev-list",
-    "--reverse",
-    "--topo-order",
-    `${main}..HEAD`,
-  )).split("\n");
-
-  const missing = ready.lead.filter((sha) => !commits.includes(sha));
-
-  if (missing.length > 0) {
-    return yield* new Refused({
-      check: "sign",
-      reason: `lead commits not on the quest: ${missing.join(" ")}`,
-      output: "",
-    });
-  }
-
-  const signer = `${env.MAIN}/next/apps/fabrika/src/exam/commits.ts`;
-  const key = `${env.HOME}/.fabrika/step-keys/lead`;
-
-  const sign = (at: string, subject: string) =>
-    must("sign", `the sign script refused ${subject}`, at, "node", [
-      signer,
-      "sign",
-      "--step",
-      "lead",
-      "--ticket",
-      ticket,
-      "--key",
-      key,
-    ]);
-
-  for (const sha of commits.filter((c) => ready.lead.includes(c))) {
-    const parents = (yield* git("sign", `${sha} does not read`, "rev-list", "--parents", "-n", "1", sha)).split(" ");
-    const noted = yield* sh(ready.tree, "git", ["notes", "--ref=fabrika", "show", sha]);
-
-    if (parents.length !== 2 || noted.code === 0) {
-      return yield* new Refused({
-        check: "sign",
-        reason: `${sha} is a merge or already signed; name only unsigned lead commits`,
-        output: "",
-      });
-    }
-
-    // The signer signs HEAD, so each older commit gets a detached checkout of its own, given back after.
-    const at = `${env.BOXES}/land-${quest}-${sha.slice(0, 8)}`;
-    yield* Effect.acquireUseRelease(
-      git("sign", `no checkout of ${sha}`, "worktree", "add", "-q", "--detach", at, sha),
-      () => sign(at, `lead commit ${sha.slice(0, 8)}`),
-      () => sh(ready.tree, "git", ["worktree", "remove", "--force", at]),
-    );
-  }
-
-  if (merged) {
-    yield* sign(ready.tree, "the merge of main");
-  }
-
-  return ready.lead.length + (merged ? 1 : 0);
 });
 
 /** Pushes with botpush.mjs: to the branch, or to its -wip backup for a mid-quest handover. */
@@ -790,7 +701,6 @@ const queueServices = (env: Env) =>
     TicketsCli.layer(env.MAIN, env.TRACKER_HOME),
     ClosesFs.layer(`${env.BOXES}/state`),
     SweepsProcess.layer(HERE),
-    SignaturesGit.layer,
     ChangesGit.layer,
     ReviewsGh.layer(env.GH_REPO, env.MAIN),
   );
@@ -821,22 +731,12 @@ export const queue = Effect.fn("land.queue")(function* (
   );
 });
 
-/** Puts HEAD and the notes back as they were before the merge: the tree was clean, so nothing else is lost. */
-const rollback = Effect.fn("land.rollback")(function* ({ ready }: Quest) {
-  const notes = yield* sh(ready.tree, "git", ["rev-parse", "--verify", "-q", "refs/notes/fabrika"]);
-
-  return Effect.gen(function* () {
+/** Puts HEAD back as it was before the merge: the tree was clean, so nothing else is lost. */
+const rollback = ({ ready }: Quest) =>
+  Effect.gen(function* () {
     yield* sh(ready.tree, "git", ["merge", "--abort"]);
     yield* sh(ready.tree, "git", ["reset", "-q", "--hard", ready.head]);
-    yield* sh(
-      ready.tree,
-      "git",
-      notes.code === 0
-        ? ["update-ref", "refs/notes/fabrika", notes.out.trim()]
-        : ["update-ref", "-d", "refs/notes/fabrika"],
-    );
   });
-});
 
 const run = Command.make(
   "run",
@@ -859,18 +759,17 @@ const run = Command.make(
       const say = (line: string) => Effect.andThen(note(quest.env.BOXES, name, `land.ts: ${line}`), Console.log(line));
       yield* checkTree(quest);
       const draft = yield* draftPr(quest);
-      const back = yield* rollback(quest);
+      const back = rollback(quest);
 
       // Every refusal before the push changes nothing.
-      const { main, signed, target, tip } = yield* Effect.gen(function* () {
-        const { main, merged } = yield* mergeMain(quest);
+      const { main, target, tip } = yield* Effect.gen(function* () {
+        const { main } = yield* mergeMain(quest);
         yield* leakCheck(quest, main);
-        const signed = yield* signLead(quest, main, merged);
 
-        return { main, signed, ...(yield* push(quest)) };
+        return { main, ...(yield* push(quest)) };
       }).pipe(Effect.onError(() => back));
 
-      yield* say(`main at ${main.slice(0, 8)}, signed ${signed} lead commits, pushed ${target} at ${tip.slice(0, 8)}`);
+      yield* say(`main at ${main.slice(0, 8)}, pushed ${target} at ${tip.slice(0, 8)}`);
 
       if (draft === undefined) {
         return;
@@ -968,21 +867,6 @@ const waitCommand = Command.make(
   ),
 );
 
-/**
- * The commits on the branch since main (merges of main included, oldest first) that are unsigned: no note on
- * refs/notes/fabrika, no signature of a person's own, and not made by `stepcommit.sh` (a fix round's, which signs nothing, or a `--commit-only` commit, which `land.ts` signs later; its author is the bot's). A plain
- * `git commit` is the one that slips; CI never reads signatures on a PR branch, so the merge gate (pr/Gate.ts) is where it is found, on every path.
- * Fetches main and, when the head is not here, the head; changes nothing else. This is `Signatures.unsigned`, run on real git,
- * for `replay.ts`, whose child node runs it on a pull request's head.
- */
-export const unsignedCommits = Effect.fn("land.unsignedCommits")(
-  function* (tree: string, head: string) {
-    return yield* (yield* Signatures).unsigned(tree, head);
-  },
-  Effect.provide(SignaturesGit.layer),
-  Effect.mapError((e) => new Refused({ check: "check", reason: e.reason, output: "" })),
-);
-
 // The merge gate (pr/Gate.ts) alone: every check `queue` and the other merge paths run first, so a body and its commits are known good before
 // the queue is asked. A lead runs it after writing a body and before `queue`; it asks GitHub for reads only and changes nothing.
 const checkCommand = Command.make(
@@ -1010,7 +894,6 @@ const checkCommand = Command.make(
             PullRequestsGh.layer(env.GH_REPO, env.MAIN),
             PushesProcess.layer(HERE),
             TicketsCli.layer(env.MAIN, env.TRACKER_HOME),
-            SignaturesGit.layer,
             ChangesGit.layer,
             ReviewsGh.layer(env.GH_REPO, env.MAIN),
           ),
@@ -1021,11 +904,9 @@ const checkCommand = Command.make(
               check:
                 e._tag === "LeakGrepRefused"
                   ? "leak"
-                  : e._tag === "SignaturesError"
-                    ? "check"
-                    : e._tag === "ChangesError" || e._tag === "ReviewsError"
-                      ? "review"
-                      : "body",
+                  : e._tag === "ChangesError" || e._tag === "ReviewsError"
+                    ? "review"
+                    : "body",
               reason: e.reason,
               output: "",
             }),
@@ -1149,7 +1030,6 @@ const armCommand = Command.make(
             RunsGh.layer(env.GH_REPO, env.MAIN),
             ChecksGh.layer(env.GH_REPO),
             TicketsCli.layer(env.MAIN, env.TRACKER_HOME),
-            SignaturesGit.layer,
             ChangesGit.layer,
             ReviewsGh.layer(env.GH_REPO, env.MAIN),
           ),
