@@ -24,6 +24,7 @@ import { record } from "./workflow-lint/record.ts";
 import { relatedChecks } from "./workflow-lint/related.ts";
 import { lintScheduled } from "./workflow-lint/scheduled.ts";
 import { ends, legs, map, nextJob, numbered, type Require, type Rule } from "./workflow-lint/shared.ts";
+import { lintSurvivors } from "./workflow-lint/survivors.ts";
 import { timeTables } from "./workflow-lint/time-tables.ts";
 import { token } from "./workflow-lint/token.ts";
 import { triggers } from "./workflow-lint/triggers.ts";
@@ -99,6 +100,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       ...lintPlant(read(".github/workflows/plant.yaml")),
       ...lintL11(read(".github/workflows/l11-exercise.yaml")),
       ...lintMutation(read(".github/workflows/mutation.yaml"), read(".github/workflows/mutation-heartbeat.yaml")),
+      ...lintSurvivors(read(".github/workflows/survivors.yaml")),
     ];
 
     const manifest: unknown = JSON.parse(read("package.json"));
