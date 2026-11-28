@@ -96,7 +96,7 @@ PermissionsMemory.layer(model, [{ subject: "reader:ann", relation: "editor", obj
   class and the class's id, `Proof<MayEdit, "library/MayEdit">`, and a class's slot takes that exact id. That closes one route: a class
   that names another as its `Self` (`class Viewing extends Permission<MayEdit>()("library/Viewing", ...)`, the known hole) makes proofs of
   `MayEdit` in the type system, but they carry `"library/Viewing"`, so `Effect.provideService(step, MayEdit, viewingProof)` and
-  `MayEdit.provide(viewingProof)` do not compile without a cast. At run time `provide` refuses it too.
+  `MayEdit.provide(viewingProof)` do not compile without a cast. The id is invariant in the type, so widening a proof to `Proof<MayEdit>` does not make it fit either. At run time `provide` refuses it too.
 - **`guard(subject, object)`** checks, then provides the proof under the class's own key, so the class leaves the step's needs and the store
   joins them. A denied guard never runs the step.
 - **`provide(proof)`** takes a proof a check of this class made, and nothing else: any other value is a defect.
