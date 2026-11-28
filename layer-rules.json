@@ -438,6 +438,12 @@
       "imports": ["next-shared"]
     },
     {
+      "name": "kalfa-permissions",
+      "layer": 2,
+      "paths": ["kalfa/permissions/src"],
+      "imports": ["kalfa-ledger"]
+    },
+    {
       "name": "kalfa-config-cli",
       "layer": 2,
       "paths": ["kalfa/config/src/Cli*.ts", "kalfa/config/src/internal/cli"],
@@ -500,12 +506,6 @@
       "name": "kalfa-markdown",
       "layer": 0,
       "paths": ["kalfa/markdown/src"],
-      "imports": []
-    },
-    {
-      "name": "kalfa-permissions",
-      "layer": 0,
-      "paths": ["kalfa/permissions/src"],
       "imports": []
     },
     {

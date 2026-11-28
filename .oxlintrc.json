@@ -8105,10 +8105,241 @@
       }
     },
     {
-      // @kalfa/permissions (ticket 2092) declares a model of what a subject may do, and checks a permission against relationships. Slice 1 (the model) imports no kalfa or repo package (decision 0047: it is usable alone; slice 2 lets through the Ledger's error classes by name, decision 0091), no Telemetry (its spans are made with Effect's own), no Node module and no platform package, and prints nothing. `node:*` holds `node:fs` and not `node:fs/promises`, so both spellings are listed, and every name of Node 26's
-      // `require("node:module").builtinModules` is written bare below, subpaths included (regenerate the list with that call when Node moves). Its tests and test support are left out. An override replaces a rule's options, so this repeats the base entries.
+      // @kalfa/permissions (ticket 2092) declares a model of what a subject may do, and checks a permission against relationships. Its source imports no kalfa or repo package (decision 0047: it is usable alone) but one name list of the Ledger: `Unreachable`, `StorageFailed`, `BadRow` and `Failure` from `@kalfa/ledger`'s root, which `PermissionsUnavailable` names its reason with (decision 0091, slice 2). The `paths` entry below lets only those four names through, so `import * as` and `export *` of the Ledger are refused, and so is every other name and every Ledger subpath. It imports no Telemetry (its spans are made with Effect's own), no Node module and no platform package, and prints nothing. `node:*` holds `node:fs` and not `node:fs/promises`, so both spellings are listed, and every name of Node 26's
+      // `require("node:module").builtinModules` is written bare below, subpaths included (regenerate the list with that call when Node moves). Its tests and test support are left out. An override replaces a rule's options, so this repeats the base entries. `MemoryStore.ts` (the `/memory` entry point) has the override after this one: it imports no kalfa package at all, the Ledger included.
       "files": ["kalfa/permissions/src/**"],
       "excludeFiles": ["kalfa/permissions/src/**/*.test.ts", "kalfa/permissions/src/**/*.test-support.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@kalfa/ledger",
+                "allowImportNames": ["Unreachable", "StorageFailed", "BadRow", "Failure"],
+                "message": "@kalfa/permissions takes the Ledger's error classes `Unreachable`, `StorageFailed`, `BadRow` and `Failure` by name from its root and nothing else of it (decision 0091): no namespace import and no `export *`."
+              },
+              {
+                "name": "@radix-ui/colors",
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "name": "playwright",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@playwright/test",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@radix-ui/colors/*"],
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "group": ["@kalfa/**", "@kampus/**", "@tea-fabrika/**", "../../**", "!@kalfa/ledger"],
+                "message": "@kalfa/permissions imports no kalfa package and nothing of this repo (decision 0047: it is usable alone), but the Ledger's error classes by name from `@kalfa/ledger`'s root (decision 0091)."
+              },
+              {
+                "group": ["@opentelemetry/**", "@effect/opentelemetry", "@effect/opentelemetry/**"],
+                "message": "@kalfa/permissions imports no Telemetry: its spans are made with Effect's own."
+              },
+              {
+                "group": ["node:*", "node:*/**", "@effect/platform-*", "@effect/platform-*/**"],
+                "message": "@kalfa/permissions takes values and does no IO: no Node module and no platform package."
+              },
+              {
+                "group": [
+                  "_http_agent",
+                  "_http_agent/**",
+                  "_http_client",
+                  "_http_client/**",
+                  "_http_common",
+                  "_http_common/**",
+                  "_http_incoming",
+                  "_http_incoming/**",
+                  "_http_outgoing",
+                  "_http_outgoing/**",
+                  "_http_server",
+                  "_http_server/**",
+                  "_tls_common",
+                  "_tls_common/**",
+                  "_tls_wrap",
+                  "_tls_wrap/**",
+                  "assert",
+                  "assert/**",
+                  "assert/strict",
+                  "async_hooks",
+                  "async_hooks/**",
+                  "buffer",
+                  "buffer/**",
+                  "child_process",
+                  "child_process/**",
+                  "cluster",
+                  "cluster/**",
+                  "console",
+                  "console/**",
+                  "constants",
+                  "constants/**",
+                  "crypto",
+                  "crypto/**",
+                  "dgram",
+                  "dgram/**",
+                  "diagnostics_channel",
+                  "diagnostics_channel/**",
+                  "dns",
+                  "dns/**",
+                  "dns/promises",
+                  "domain",
+                  "domain/**",
+                  "events",
+                  "events/**",
+                  "fs",
+                  "fs/**",
+                  "fs/promises",
+                  "http",
+                  "http/**",
+                  "http2",
+                  "http2/**",
+                  "https",
+                  "https/**",
+                  "inspector",
+                  "inspector/**",
+                  "inspector/promises",
+                  "module",
+                  "module/**",
+                  "net",
+                  "net/**",
+                  "os",
+                  "os/**",
+                  "path",
+                  "path/**",
+                  "path/posix",
+                  "path/win32",
+                  "perf_hooks",
+                  "perf_hooks/**",
+                  "process",
+                  "process/**",
+                  "punycode",
+                  "punycode/**",
+                  "querystring",
+                  "querystring/**",
+                  "readline",
+                  "readline/**",
+                  "readline/promises",
+                  "repl",
+                  "repl/**",
+                  "stream",
+                  "stream/**",
+                  "stream/consumers",
+                  "stream/promises",
+                  "stream/web",
+                  "string_decoder",
+                  "string_decoder/**",
+                  "sys",
+                  "sys/**",
+                  "timers",
+                  "timers/**",
+                  "timers/promises",
+                  "tls",
+                  "tls/**",
+                  "trace_events",
+                  "trace_events/**",
+                  "tty",
+                  "tty/**",
+                  "url",
+                  "url/**",
+                  "util",
+                  "util/**",
+                  "util/types",
+                  "v8",
+                  "v8/**",
+                  "vm",
+                  "vm/**",
+                  "wasi",
+                  "wasi/**",
+                  "worker_threads",
+                  "worker_threads/**",
+                  "zlib",
+                  "zlib/**"
+                ],
+                "message": "@kalfa/permissions takes values and does no IO: no Node module, written without its node: prefix either."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
+              }
+            ]
+          }
+        ],
+        "eslint/no-console": "error",
+        "eslint/no-new-func": "error",
+        "eslint/no-restricted-globals": [
+          "error",
+          { "name": "console", "message": "@kalfa/permissions prints nothing." },
+          { "name": "process", "message": "@kalfa/permissions reads no process and no environment." },
+          { "name": "Buffer", "message": "@kalfa/permissions uses no Node global." },
+          {
+            "name": "globalThis",
+            "message": "A ban on `process` alone misses `globalThis.process`: no global object here."
+          },
+          { "name": "global", "message": "@kalfa/permissions uses no Node global." },
+          { "name": "self", "message": "@kalfa/permissions uses no global object." },
+          { "name": "window", "message": "@kalfa/permissions uses no global object." },
+          { "name": "Function", "message": "@kalfa/permissions builds no function from text." },
+          {
+            "name": "fetch",
+            "message": "@kalfa/permissions does no IO: no network of its own."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "@kalfa/permissions does no IO: no network of its own."
+          },
+          {
+            "name": "WebSocket",
+            "message": "@kalfa/permissions does no IO: no network of its own."
+          }
+        ]
+      }
+    },
+    {
+      // @kalfa/permissions' `/memory` entry point (ticket 2092, slice 2, L2): the same rows as the package's own override, less the Ledger's exception. It imports no kalfa package at all, the Ledger included: the memory store reads a model and relationships and never a failure. An override replaces a rule's options, so this repeats the base entries.
+      "files": ["kalfa/permissions/src/MemoryStore.ts"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -8149,7 +8380,7 @@
               },
               {
                 "group": ["@kalfa/**", "@kampus/**", "@tea-fabrika/**", "../../**"],
-                "message": "@kalfa/permissions imports no kalfa package and nothing of this repo in this slice (decision 0047): it is usable alone."
+                "message": "@kalfa/permissions/memory imports no kalfa package, the Ledger included, and nothing of this repo (decision 0047): it is usable alone."
               },
               {
                 "group": ["@opentelemetry/**", "@effect/opentelemetry", "@effect/opentelemetry/**"],

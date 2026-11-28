@@ -77,7 +77,7 @@
       "pure": false
     },
     "kalfa-permissions": {
-      "imports": [],
+      "imports": ["kalfa-ledger"],
       "pure": false
     },
     "kalfa-transport": {

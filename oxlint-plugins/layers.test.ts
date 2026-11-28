@@ -718,7 +718,7 @@ describe("the real rule file on planted trees", () => {
       "kalfa-cli": 2, // T2076's approved plan: it imports kalfa-diagnostics (0) only today, and kalfa-config (1) joins in ticket 2081, so it ranks above both
       "kalfa-secrets": 2, // T2053's approved plan: its settings read through kalfa-config (1), so secrets ranks one above it, beside github
       "kalfa-ledger": 1, // T2082's approved plan (the lead's call at signing of the hidden-cause plan): the Ledger imports kalfa-diagnostics (0) for `Hidden.Cause`, so it ranks one above it
-      "kalfa-permissions": 0, // T2092's approved plan, slice 1: it imports no other package, so it ranks with the lowest (slice 2 makes it 1, above the Ledger's error classes)
+      "kalfa-permissions": 2, // T2092's approved plan, slice 2: it imports the Ledger's error classes (decision 0091), and the Ledger (1) imports Diagnostics, so it ranks one above the Ledger
       "kalfa-transport": 0, // T2066's approved plan: transport imports no package of ours, so it ranks with the lowest
     });
   });
@@ -1030,6 +1030,34 @@ describe("the Ledger's rows in the two rule files", () => {
       BOUNDARIES.libraryTypes["kalfa-ledger"]?.imports,
       "the boundary file's row imports kalfa-diagnostics and nothing else",
     ).toEqual(["kalfa-diagnostics"]);
+    expect(BOUNDARIES.libraryRoots, "the folder's parent is a root of the boundary file").toContain("kalfa");
+  });
+});
+
+// L3's boundary half, T2092 slice 2 (Permissions imports `kalfa-ledger`, for its error classes only, and ranks above it). As the Ledger's pin above: the layer pin reads
+// `layer-rules.json` alone, so a package on the right layer and missing from `boundary-rules.json` passes it, and `lint:boundaries` then never checks its imports.
+// Plant: delete the `kalfa-permissions` row from `libraryTypes` and its line from `libraries` in `boundary-rules.json`; drop `kalfa-ledger` from the row's imports in
+// `boundary-rules.json` alone; drop it from `layer-rules.json` alone; add `kalfa-diagnostics` to either row's imports; rank the row at 1; remove `kalfa/permissions/src` from
+// the layer file's roots; point the folder at another name.
+describe("Permissions' rows in the two rule files", () => {
+  it("pinned: both files give kalfa-permissions the one import kalfa-ledger, the folder as a root, and a layer above it", () => {
+    const layer = REAL.layers.find((row) => row.name === "kalfa-permissions");
+    const ledger = REAL.layers.find((row) => row.name === "kalfa-ledger");
+
+    expect(layer?.paths, "the layer file's row covers the package's source").toEqual(["kalfa/permissions/src"]);
+    expect(layer?.imports, "the layer file's row imports kalfa-ledger and nothing else").toEqual(["kalfa-ledger"]);
+    expect(REAL.roots, "the source folder is a root of the layer file").toContain("kalfa/permissions/src");
+    expect(layer?.layer ?? 0, "Permissions ranks above the package it imports").toBeGreaterThan(
+      ledger?.layer ?? Infinity,
+    );
+
+    expect(BOUNDARIES.libraries["kalfa/permissions"], "the boundary file names the folder kalfa-permissions").toBe(
+      "kalfa-permissions",
+    );
+    expect(
+      BOUNDARIES.libraryTypes["kalfa-permissions"]?.imports,
+      "the boundary file's row imports kalfa-ledger and nothing else",
+    ).toEqual(["kalfa-ledger"]);
     expect(BOUNDARIES.libraryRoots, "the folder's parent is a root of the boundary file").toContain("kalfa");
   });
 });
