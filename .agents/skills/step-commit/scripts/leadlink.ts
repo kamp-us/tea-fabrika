@@ -8,14 +8,14 @@
 // any note on its commits, signed or not: a refusal here only asks for another ticket.
 import { Array as Arr, Effect, Option, Path, Predicate, Result, String as Str } from "effect";
 import { dig, isCount, isSha, parseJson, present } from "./json.ts";
-import { attempt, decode, git, home, refuse, text, words } from "./run.ts";
+import { attempt, git, home, refuse, words } from "./run.ts";
 
 /** A lead link is signed under a real ticket: an open one in the tracker, or an open GitHub issue of this repo (the kalfa build tickets are issues). */
 const realTicket = Effect.fn("leadlink.realTicket")(function* (ticket: string) {
   const path = yield* Path.Path;
   // A made-up number (ticket 0, 9902) is a link no ticket owns, and two such links collide as stale_link.
   // STEPCOMMIT_TICKETS names the command that lists the tracker's tickets (a test's stub); the default asks the app's own tracker.
-  const common = Str.trim(text(yield* git("rev-parse", "--path-format=absolute", "--git-common-dir")));
+  const common = Str.trim((yield* git("rev-parse", "--path-format=absolute", "--git-common-dir")).out);
   const mainDir = (process.env.MAIN ?? "") === "" ? path.dirname(common) : (process.env.MAIN ?? "");
   const stub = words(process.env.STEPCOMMIT_TICKETS);
 
@@ -26,7 +26,7 @@ const realTicket = Effect.fn("leadlink.realTicket")(function* (ticket: string) {
   const trackerHome = given ?? path.join(home, "Library/Application Support/@kampus/fabrika-app");
   const listed = yield* attempt(program, rest, { env: { FABRIKA_HOME: trackerHome } });
   const readable = Option.filter(listed, (ran) => ran.code === 0);
-  const open = Option.map(readable, (ran) => Arr.map([...text(ran).matchAll(/: #([0-9]+) open /g)], (m) => m[1]));
+  const open = Option.map(readable, (ran) => Arr.map([...ran.out.matchAll(/: #([0-9]+) open /g)], (m) => m[1]));
 
   if (Option.exists(open, (numbers) => numbers.includes(ticket))) {
     return;
@@ -37,7 +37,7 @@ const realTicket = Effect.fn("leadlink.realTicket")(function* (ticket: string) {
 
   const issue = Option.flatMap(
     Option.filter(viewed, (ran) => ran.code === 0),
-    (ran) => parseJson(text(ran)),
+    (ran) => parseJson(ran.out),
   );
 
   const url = Option.flatMap(issue, (i) => dig(i, "url"));
@@ -45,8 +45,7 @@ const realTicket = Effect.fn("leadlink.realTicket")(function* (ticket: string) {
   const issuePage = Option.exists(url, (u) => Predicate.isString(u) && u.includes("/issues/"));
 
   // GitHub answered "no such issue" (exit 1 and its own words), as against not answering at all.
-  const answered =
-    Option.isSome(issue) || Option.exists(viewed, (ran) => decode(ran.err).includes("Could not resolve"));
+  const answered = Option.isSome(issue) || Option.exists(viewed, (ran) => ran.err.includes("Could not resolve"));
 
   if (issuePage && Option.exists(state, (s) => s === "OPEN")) {
     return;
@@ -100,10 +99,10 @@ const readPrs = Effect.fn("leadlink.readPrs")(function* () {
   }
 
   if (listed.value.code !== 0) {
-    return yield* unreadable(Str.trim(decode(listed.value.err)));
+    return yield* unreadable(Str.trim(listed.value.err));
   }
 
-  const response = parseJson(text(listed.value));
+  const response = parseJson(listed.value.out);
 
   if (
     Option.isNone(response) ||
@@ -204,10 +203,10 @@ const comparePr = Effect.fn("leadlink.comparePr")(function* (pr: Pr) {
   }
 
   if (compared.value.code !== 0) {
-    return yield* unreadable(`compare request failed: ${Str.trim(decode(compared.value.err))}`);
+    return yield* unreadable(`compare request failed: ${Str.trim(compared.value.err)}`);
   }
 
-  const parsed = parseJson(text(compared.value));
+  const parsed = parseJson(compared.value.out);
 
   if (Option.isNone(parsed)) {
     return yield* unreadable("compare response was not valid JSON");
@@ -300,7 +299,7 @@ export const leadLink = Effect.fn("leadlink.leadLink")(function* (ticket: string
   yield* realTicket(ticket);
 
   const prs = yield* wholePrs();
-  const listing = text(yield* git("notes", "--ref=fabrika", "list"));
+  const listing = (yield* git("notes", "--ref=fabrika", "list")).out;
 
   // A line is `<note blob> <commit>`; a commit's note is its blob.
   const notes = new Map(
@@ -320,7 +319,7 @@ export const leadLink = Effect.fn("leadlink.leadLink")(function* (ticket: string
       return Option.none();
     }
 
-    return Option.flatMap(parseJson(text(yield* git("cat-file", "blob", blob))), (note) => dig(note, "ticket"));
+    return Option.flatMap(parseJson((yield* git("cat-file", "blob", blob)).out), (note) => dig(note, "ticket"));
   });
 
   for (const pr of prs) {

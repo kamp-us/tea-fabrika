@@ -1119,7 +1119,10 @@ const boxed = Effect.fnUntraced(function* (ask: Ask, started: number) {
       ? null
       : yield* decoded(
           Owners,
-          (yield* sh("sh", [
+          // plancheck.sh runs the exam command with `node`, which a PATH of its own (the box's) may not hold: this process's node is named in FABRIKA_NODE.
+          (yield* sh("env", [
+            `FABRIKA_NODE=${process.execPath}`,
+            "sh",
             path.join(here, "../../plan/scripts/plancheck.sh"),
             "--owners-json",
             path.resolve(ask.plan),

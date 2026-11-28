@@ -52,7 +52,7 @@ def norm(w):
 def hits(words):
     words = sorted(set(norm(w) for w in words if norm(w)))
     if not words: return {}
-    out = subprocess.run(["node", exam, "exam-paths.json", *words], capture_output=True, text=True).stdout
+    out = subprocess.run([os.environ.get("FABRIKA_NODE") or "node", exam, "exam-paths.json", *words], capture_output=True, text=True).stdout
     return dict(l.split("\t", 1) for l in out.splitlines())
 def plain(text):
     text = text.strip()

@@ -832,6 +832,23 @@ describe("T321 K4 named paths, ownership and format, today's tooling", () => {
     );
   });
 
+  // scenario: a failure that is no refusal (here a temp folder that cannot be made) ended with exit 1 and nothing on stderr.
+  // Plant: drop the catch-all in the script's last pipe; the run ends with no `stepcommit:` line.
+  it("scenario: a failure that is no refusal is one stepcommit line, exit 1, and leaves nothing staged", () => {
+    withRepo([["src/owned.ts", "tests"]], (r) => {
+      r.changed("src/owned.ts");
+      const kept = r.env.TMPDIR;
+      r.env.TMPDIR = join(r.dir, "no-such-folder");
+      const got = r.commit("tests", ["src/owned.ts"]);
+      r.env.TMPDIR = kept;
+      expect(got.code, got.text).toBe(1);
+      expect(got.text).toMatch(/^stepcommit: \S/m);
+      expect(got.text).toContain("no-such-folder");
+      expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
+      expect(r.git("diff", "--cached", "--name-only")).toBe("");
+    });
+  });
+
   // Plant: run oxfmt against the working file, ignoring the bytes git add actually staged.
   it("K4 a formatted working file cannot hide unformatted staged bytes", () => {
     fc.assert(

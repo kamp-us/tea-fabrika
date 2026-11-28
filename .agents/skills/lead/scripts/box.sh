@@ -340,7 +340,7 @@ def fetch_box():
                 changed = git("diff", "--name-only", "--no-renames", "-z", sha + "^1", sha)
                 if changed.returncode: refuse("paths unreadable " + sha)
                 paths = [p for p in changed.stdout.decode().split("\0") if p]
-                exam = call(["node", str(here / "../../step-commit/scripts/exam.ts"), str(main / "exam-paths.json"), *paths])
+                exam = call([os.environ.get("FABRIKA_NODE") or "node", str(here / "../../step-commit/scripts/exam.ts"), str(main / "exam-paths.json"), *paths])
                 if exam.returncode not in (0, 1): refuse("exam list unreadable")
                 if step == "build" and exam.returncode: refuse("build exam paths " + sha)
                 # The exam is the test writer's: a tests commit may hold an exam path the plan gives

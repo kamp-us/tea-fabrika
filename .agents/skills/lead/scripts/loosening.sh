@@ -30,6 +30,7 @@ python3 - "$(dirname "$0")/../../step-commit/scripts/exam.ts" "$@" <<'PY'
 from collections import Counter
 from pathlib import Path
 import json
+import os
 import re
 import subprocess
 import sys
@@ -37,6 +38,8 @@ import tempfile
 import unicodedata
 
 classifier, base, head, *mapping = sys.argv[1:]
+# The node that runs the classifier: a node program that starts this script names its own in FABRIKA_NODE, so a PATH without node still works.
+node = os.environ.get("FABRIKA_NODE") or "node"
 
 def git(*args):
     result = subprocess.run(["git", *args], capture_output=True)
@@ -369,19 +372,24 @@ try:
     added = {p.decode(errors="surrogateescape") for p in git("diff", "--name-only", "-z", "-C", "--diff-filter=A", base, head, "--").split(b"\0") if p}
     selected_paths = set(unsafe)
     with tempfile.TemporaryDirectory(prefix="exam-lists-") as temporary:
+        sources = []
         for ref in (base, head):
-            source = Path(temporary) / "exam-paths.json"
+            source = Path(temporary) / f"exam-paths-{len(sources)}.json"
             source.write_text(content(ref, "exam-paths.json") or "[]")
-            # One path per call: use the exit code, never a newline/tab-delimited
-            # path list. Git's input lists above and below are all NUL-delimited.
-            # Run even with no safe paths, so a broken classifier is an error.
-            for path in [p for p in paths if p not in unsafe] or [None]:
-                selected = subprocess.run(["node", classifier, str(source), *([path] if path is not None else [])], capture_output=True, text=True)
-                if (selected.returncode not in (0, 1) or selected.stderr or
-                        (selected.returncode == 0 and selected.stdout) or
-                        (selected.returncode == 1 and (path is None or not selected.stdout.startswith(path + "\t")))):
-                    raise ValueError("exam classifier failed: " + selected.stderr.strip())
-                if selected.returncode == 1: selected_paths.add(path)
+            sources.append(str(source))
+        # One classifier run for both refs and every safe path: the paths go in NUL-separated and the answer comes back as
+        # `<list>NUL<position>NUL<glob>NUL` rows, so no path is ever split on a space, tab or newline. Git's input lists above and
+        # below are NUL-delimited too. Run even with no safe paths, so a broken classifier is an error.
+        safe = [p for p in paths if p not in unsafe]
+        selected = subprocess.run([node, classifier, "--nul", *sources], input="\0".join(safe).encode(), capture_output=True)
+        rows = selected.stdout.decode().split("\0")[:-1]
+        if (selected.returncode not in (0, 1) or selected.stderr or
+                (selected.returncode == 0 and selected.stdout) or
+                (selected.returncode == 1 and (not rows or len(rows) % 3 or
+                    not all(i.isdecimal() and int(i) < len(sources) for i in rows[0::3]) or
+                    not all(i.isdecimal() and int(i) < len(safe) for i in rows[1::3])))):
+            raise ValueError("exam classifier failed: " + selected.stderr.decode().strip())
+        selected_paths.update(safe[int(i)] for i in rows[1::3])
     files = [path for path in paths if path in selected_paths]
     moved = replacements(mapping[0] if mapping else None)
     trees = [tree(ref) for ref in (base, head)]

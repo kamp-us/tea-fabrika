@@ -20,13 +20,13 @@
 // 5 a lead link under no real ticket or one another branch's PR holds, 6 committed but not pushed, 7 no plant record, 8 a package that does
 // not typecheck, 9 lint findings; any other refusal is 1. It leaves the index as it found it.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Array as Arr, Console, Effect, FileSystem, Option, Path, Result, Schema, String as Str } from "effect";
+import { Array as Arr, Cause, Console, Effect, FileSystem, Option, Path, Result, Schema, String as Str } from "effect";
 import { Digest } from "effect/crypto";
 import { notAnswers } from "../../mutation/scripts/answer.ts";
 import { examHits, parseGlobs } from "./exam.ts";
 import { dig, parseJson } from "./json.ts";
 import { leadLink } from "./leadlink.ts";
-import { attempt, decode, git, home, names, refuse, share, text, words } from "./run.ts";
+import { attempt, blob, git, home, names, refuse, share, words } from "./run.ts";
 
 const STEPS = ["tests", "build", "mutation", "lead", "fix"];
 
@@ -205,7 +205,7 @@ const namedPaths = Effect.fn("stepcommit.namedPaths")(function* (root: string, p
     const cached = yield* git("ls-files", "--cached", "--", `${n}/`);
     const tree = yield* git("ls-tree", "-r", "--name-only", "HEAD", "--", `${n}/`);
 
-    if (cached.out.length > 0 || tree.out.length > 0) {
+    if (cached.out !== "" || tree.out !== "") {
       return yield* refuse(`named file paths required, no folders: ${p}`);
     }
 
@@ -315,7 +315,7 @@ const boxState = Effect.fn("stepcommit.boxState")(function* (
     return yield* refuse("plan approval body hash mismatch");
   }
 
-  const line = decode(saved.value.subarray(0, first));
+  const line = new TextDecoder().decode(saved.value.subarray(0, first));
   const word = "[^ \\t\\n\\r\\f\\v]";
 
   if (
@@ -324,15 +324,16 @@ const boxState = Effect.fn("stepcommit.boxState")(function* (
     return yield* refuse("plan approval line mismatch");
   }
 
-  const checker = yield* attempt("sh", [
-    path.join(import.meta.dirname, "..", "..", "plan/scripts/plancheck.sh"),
-    "--owners-json",
-    plan,
-  ]);
+  // plancheck.sh runs the exam command with `node`: this process's own is named, so a PATH without node still works.
+  const checker = yield* attempt(
+    "sh",
+    [path.join(import.meta.dirname, "..", "..", "plan/scripts/plancheck.sh"), "--owners-json", plan],
+    { env: { FABRIKA_NODE: process.execPath } },
+  );
 
   const owners = Option.flatMap(
     Option.filter(checker, (ran) => ran.code === 0),
-    (ran) => Schema.decodeOption(Owners)(text(ran)),
+    (ran) => Schema.decodeOption(Owners)(ran.out),
   );
 
   if (Option.isNone(owners)) {
@@ -348,10 +349,6 @@ const ownerFor = (owners: Readonly<Record<string, string>>, p: string): string |
 
   if (direct !== undefined) {
     return direct;
-  }
-
-  if (Arr.some(Str.split(p, "/"), (part) => part === "" || part === "." || part === "..")) {
-    return null;
   }
 
   const under = Arr.filter(Object.keys(owners), (k) => k.endsWith("/") && p.startsWith(k));
@@ -383,7 +380,7 @@ const check = Effect.fn("stepcommit.check")(function* (a: Asked, box: Box, paths
 
   if ((a.step === "tests" || a.step === "fix") && unlisted.length > 0) {
     const listed = yield* git("show", `${box.facts.base ?? ""}:exam-paths.json`);
-    const globs = listed.code === 0 ? parseGlobs(decode(listed.out)) : null;
+    const globs = listed.code === 0 ? parseGlobs(listed.out) : null;
 
     exam = globs === null ? [] : Arr.map(examHits(globs, unlisted), ([p]) => p);
   }
@@ -418,15 +415,15 @@ const formatted = Effect.fn("stepcommit.formatted")(function* (root: string, sta
   const files: Array<string> = [];
 
   for (const p of staged) {
-    const blob = yield* git("show", `:${p}`);
+    const bytes = yield* blob(p);
 
-    if (blob.code !== 0) {
+    if (bytes === null) {
       continue;
     }
 
     const target = path.join(tmp, p);
     yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-    yield* fs.writeFile(target, blob.out);
+    yield* fs.writeFile(target, bytes);
     files.push(target);
   }
 
@@ -484,7 +481,7 @@ const linted = Effect.fn("stepcommit.linted")(function* (root: string, staged: R
     return yield* refuse("lint_failed: the linter could not start", 2);
   }
 
-  const said = decode(ran.value.out) + decode(ran.value.err);
+  const said = ran.value.out + ran.value.err;
 
   // Every file named is one the config ignores (a fixtures/ folder, vendor/): oxlint finds nothing to read, and nothing is wrong.
   if (ran.value.code !== 0 && !said.includes("No files found to lint")) {
@@ -563,7 +560,7 @@ const typechecked = Effect.fn("stepcommit.typechecked")(function* (root: string,
 
     if (Option.isNone(ran) || ran.value.code !== 0) {
       if (Option.isSome(ran)) {
-        yield* Console.error(decode(ran.value.out) + decode(ran.value.err));
+        yield* Console.error(ran.value.out + ran.value.err);
       }
 
       return yield* refuse(`typecheck_failed: ${d} does not typecheck; CI would fail it. Fix the errors above`, 8);
@@ -579,8 +576,8 @@ const coauthor = Effect.fn("stepcommit.coauthor")(function* () {
     return given;
   }
 
-  const name = Str.trim(text(yield* git("config", "--global", "user.name")));
-  const email = Str.trim(text(yield* git("config", "--global", "user.email")));
+  const name = Str.trim((yield* git("config", "--global", "user.name")).out);
+  const email = Str.trim((yield* git("config", "--global", "user.email")).out);
 
   return `${name} <${email}>`;
 });
@@ -619,7 +616,7 @@ const main = Effect.fn("stepcommit.main")(function* (argv: ReadonlyArray<string>
 
   yield* checkBody(a, body);
 
-  const root = Str.trim(text(yield* git("rev-parse", "--show-toplevel")));
+  const root = Str.trim((yield* git("rev-parse", "--show-toplevel")).out);
   const named = yield* namedPaths(root, a.paths);
 
   // A merge in progress (a step ending a merge of origin/main) leaves the merged branch's files staged;
@@ -667,7 +664,7 @@ const main = Effect.fn("stepcommit.main")(function* (argv: ReadonlyArray<string>
     }
   }
 
-  const branch = Str.trim(text(yield* git("branch", "--show-current")));
+  const branch = Str.trim((yield* git("branch", "--show-current")).out);
 
   if (step === "lead" && !only) {
     yield* leadLink(ticket, branch);
@@ -760,6 +757,10 @@ if (import.meta.main) {
   NodeRuntime.runMain(
     main(process.argv.slice(2)).pipe(
       Effect.catchTag("Refusal", (r) => Effect.as(Console.error(`stepcommit: ${r.reason}`), r.code)),
+      // Anything else (a folder that cannot be made, a file that cannot be read) is one line too, never a silent exit.
+      Effect.catchCause((cause) =>
+        Effect.as(Console.error(`stepcommit: ${Str.split(Cause.pretty(cause), "\n")[0]}`), 1),
+      ),
       Effect.tap((code) =>
         Effect.sync(() => {
           process.exitCode = code;
