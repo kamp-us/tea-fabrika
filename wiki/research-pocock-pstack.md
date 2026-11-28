@@ -16,3 +16,8 @@ Sources: https://github.com/mattpocock/skills and https://github.com/cursor/plug
 6. Run every unblocked ticket at once from blocking edges; one merger joins them (Pocock `implement-spec`).
 7. Retro on about 1 in 5 sessions, failures first (Pocock `chief-of-staff`).
 Needs an owner decision: review as two parallel axes (standards and spec) would change our "one review" rule.
+
+# Vitest 5.1 (studied 2026-11-28; repo on vitest 5.1.2)
+- Vitest 5.1 itself saves little: test legs spend 95 to 98% of 513 to 904 s running tests; setup, import and transform are 1 to 3% each.
+- Bigger wins found while reading, not in 5.1: (1) `.github/ci/legs.ts:277-284` drops `--changed` when any path matches a trigger, so the narrowing in `vitest.changed.ts` never runs in CI (70% sure); (2) `vitest.config.ts` imports `oxlint-plugins/*`, which makes those files select every test; (3) single long files no shard split can help: QuotaRunner 524 s, watch.laws.integration 403 s, resources.laws.visual 359 s; (4) try 4 workers in CI instead of 3.
+- Keep `--since-last-run` and `--last-failed` for local loops only. Skip `experimental.recordDependencies` in CI (it misses newly added imports). Nothing in 5.1 breaks the setup.
