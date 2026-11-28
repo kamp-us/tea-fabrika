@@ -1,0 +1,30 @@
+{
+  "name": "@kalfa/identity",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Identity: a project's keys, each change signed over exact bytes, and the pure value that applies them in order.",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0"
+  },
+  "peerDependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

@@ -718,6 +718,7 @@ describe("the real rule file on planted trees", () => {
       "kalfa-cli": 2, // T2076's approved plan: it imports kalfa-diagnostics (0) only today, and kalfa-config (1) joins in ticket 2081, so it ranks above both
       "kalfa-secrets": 2, // T2053's approved plan: its settings read through kalfa-config (1), so secrets ranks one above it, beside github
       "kalfa-ledger": 1, // T2082's approved plan (the lead's call at signing of the hidden-cause plan): the Ledger imports kalfa-diagnostics (0) for `Hidden.Cause`, so it ranks one above it
+      "kalfa-identity": 0, // T2110's approved plan: identity imports no package of ours in its first slice, so it ranks lowest (ticket 2111 makes it 2, above the Ledger (1), for the Ledger's error classes, decision 0091)
       "kalfa-permissions": 0, // T2092's approved plan, slice 1: it imports no other package, so it ranks with the lowest (slice 2 makes it 1, above the Ledger's error classes)
       "kalfa-transport": 0, // T2066's approved plan: transport imports no package of ours, so it ranks with the lowest
     });
@@ -1031,5 +1032,25 @@ describe("the Ledger's rows in the two rule files", () => {
       "the boundary file's row imports kalfa-diagnostics and nothing else",
     ).toEqual(["kalfa-diagnostics"]);
     expect(BOUNDARIES.libraryRoots, "the folder's parent is a root of the boundary file").toContain("kalfa");
+  });
+});
+
+// L3, T2110 (Identity imports no package of ours in its first slice, so it ranks lowest; ticket 2111 makes it 2, above the Ledger, for the Ledger's error classes). The pinned table above gives its
+// layer, and this reads both rule files for the rest: each gives `kalfa-identity` no import, the folder is a root of the layer file, and the boundary file names the folder.
+// Plant: give the layer row layer 1; remove `kalfa/identity/src` from the layer file's roots; delete the `kalfa-identity` row from `libraryTypes` or its line from `libraries` in `boundary-rules.json`;
+// give either row an import; point the folder at another name.
+describe("Identity's rows in the two rule files", () => {
+  it("pinned: both files give kalfa-identity no import, the folder as a root, and layer 0", () => {
+    const layer = REAL.layers.find((row) => row.name === "kalfa-identity");
+
+    expect(layer?.layer, "the layer file ranks it lowest").toBe(0);
+    expect(layer?.paths, "the layer file's row covers the package's source").toEqual(["kalfa/identity/src"]);
+    expect(layer?.imports, "the layer file's row imports nothing").toEqual([]);
+    expect(REAL.roots, "the source folder is a root of the layer file").toContain("kalfa/identity/src");
+
+    expect(BOUNDARIES.libraries["kalfa/identity"], "the boundary file names the folder kalfa-identity").toBe(
+      "kalfa-identity",
+    );
+    expect(BOUNDARIES.libraryTypes["kalfa-identity"]?.imports, "the boundary file's row imports nothing").toEqual([]);
   });
 });
