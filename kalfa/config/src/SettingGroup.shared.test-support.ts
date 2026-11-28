@@ -769,18 +769,19 @@ const settle = (disk: MemoryFiles.LiveDisk) =>
     yield* turns;
   });
 
-/** One turn of the real event loop, where a snapshot's digest settles: the scheduler's turns and the test clock do not reach it. */
+/** One real millisecond, where a snapshot's digest settles on the platform's crypto: the scheduler's turns and the test clock do not reach it. */
+const later = (done: () => void): void => {
+  setTimeout(done, 1);
+};
+
 const real = Effect.callback<void>((resume) => {
-  setImmediate(() => resume(Effect.void));
+  later(() => resume(Effect.void));
 });
 
-/** Real turns, for a law that waits for nothing to happen: a snapshot, if one was coming, has had them to arrive. */
-export const quiet = Effect.forEach(Array.from({ length: 50 }), () => real, { discard: true, concurrency: 1 });
-
-/** Real turns until `done` holds, or until they run out, so a late digest cannot fail a law and a missing item still does. */
+/** Real milliseconds until `done` holds, or until they run out, so a late digest cannot fail a law and a missing item still does. */
 export const until = (done: () => boolean) =>
   Effect.gen(function* () {
-    for (let left = 2000; left > 0 && !done(); left--) {
+    for (let left = 5000; left > 0 && !done(); left--) {
       yield* real;
     }
   });
