@@ -5,7 +5,7 @@
 // carries what must come out, worked out from the seed and from the same repo run without a store.
 import { Console, Context, Deferred, Effect, Fiber, Layer, Option, Path, Predicate, Schema, Tracer } from "effect";
 import { Command } from "effect/cli";
-import { TestConsole } from "effect/testing";
+import { TestClock, TestConsole } from "effect/testing";
 import { main } from "./internal/run.ts";
 import { buildWorld, endings, refusals } from "./run.cases.test-support.ts";
 import {
@@ -36,7 +36,7 @@ const SPANS = "./spans";
 type Build = "ok" | "fails" | "dies" | "needs-service" | "never";
 
 /** How a store's closing step ends. A finalizer cannot fail in a typed way, so it dies, dies with a text, or interrupts itself. */
-type Close = "ok" | "dies" | "dies-with-text" | "interrupts";
+type Close = "ok" | "dies" | "dies-with-text" | "interrupts" | "hangs";
 
 /** What a store's Layer does. A store that gives more than the tracer gives a `Console` and a `Path` beside it. */
 interface StoreSpec {
@@ -45,6 +45,8 @@ interface StoreSpec {
   readonly beside: boolean;
   /** Runs as the Layer starts to build, before it fails, dies or waits. */
   readonly onBuild: Effect.Effect<void>;
+  /** Runs as the closing step starts, before it waits for ever (`hangs`). */
+  readonly onClose: Effect.Effect<void>;
 }
 
 /** A service that Node's platform does not give: a Layer that needs it dies as it builds. */
@@ -79,7 +81,7 @@ interface Recorded {
 
 /** A store whose Layer gives a tracer that keeps every span, and whose closing step keeps what the tracer held. */
 export const makeStore = (spec: Partial<StoreSpec> = {}): Recorded => {
-  const { build = "ok", close = "ok", beside = false, onBuild = Effect.void } = spec;
+  const { build = "ok", close = "ok", beside = false, onBuild = Effect.void, onClose = Effect.void } = spec;
   const held = recording();
   const closed: Array<ReadonlyArray<SpanRecord>> = [];
   const written: Array<string> = [];
@@ -97,6 +99,8 @@ export const makeStore = (spec: Partial<StoreSpec> = {}): Recorded => {
         return Effect.die("the store could not close");
       case "interrupts":
         return Effect.interrupt;
+      case "hangs":
+        return Effect.andThen(onClose, Effect.never);
     }
   });
 
@@ -325,7 +329,7 @@ const MISSING_DEFAULT = (name: string, subpath: string) =>
 const BAD_FIELD = (name: string) => `${name}'s kalfa.spans field must be "." or a "./" path inside the package.`;
 
 const TWO = (names: ReadonlyArray<string>) =>
-  `Two packages name a store in their kalfa.spans field: ${names.toSorted().join(", ")}. Keep one.`;
+  `More than one package names a store in its kalfa.spans field: ${names.toSorted().join(", ")}. Keep one.`;
 
 /** One run that must stop the start: its repo, the one line it must print, and the specifiers of the stores that must not be loaded. */
 interface Refusing {
@@ -461,8 +465,12 @@ export const REFUSING_IDS: ReadonlyArray<string> = [
 
 // ---- the classes of a store that is broken, and a run goes on
 
+/** The short fixed reason the line about a store that did not load ends with: never the text of what was thrown. */
+type Reason = "its module threw" | "it exports no layer" | "its layer is not a Layer";
+
 /** What the line about a store that did not load says, before it is escaped. */
-const NOT_LOADED = (name: string): string => `The store in ${name} did not load, so this run's spans are dropped.`;
+const NOT_LOADED = (name: string, reason: Reason): string =>
+  `The store in ${name} did not load, so this run's spans are dropped (${reason}).`;
 
 /** One broken store in a repo: the repo with it, the same repo without any `kalfa.spans`, and what must follow. */
 interface Broken {
@@ -492,7 +500,12 @@ export const brokenStores = (seed: Seed, base: Base): ReadonlyArray<Broken> => {
   const name = packageName(seed, 8);
   const baseline = withoutStores(base.repo);
 
-  const put = (id: string, entry: Entry, options: { readonly name?: string; readonly shared?: boolean } = {}) => {
+  const put = (
+    id: string,
+    reason: Reason,
+    entry: Entry,
+    options: { readonly name?: string; readonly shared?: boolean } = {},
+  ) => {
     const named = options.name ?? name;
 
     return {
@@ -503,7 +516,7 @@ export const brokenStores = (seed: Seed, base: Base): ReadonlyArray<Broken> => {
           : withStore(base.repo, { name: named, list: at(LISTS, 8), field: SPANS, entry }),
       baseline,
       args: base.args,
-      warning: options.shared === true ? NOT_LOADED(packageName(seed, 0)) : NOT_LOADED(named),
+      warning: NOT_LOADED(options.shared === true ? packageName(seed, 0) : named, reason),
       journal: undefined,
       built: 0,
       closed: 0,
@@ -514,7 +527,7 @@ export const brokenStores = (seed: Seed, base: Base): ReadonlyArray<Broken> => {
     const recorded = makeStore(spec);
 
     return {
-      ...put(id, spansEntry(recorded.layer)),
+      ...put(id, "its module threw", spansEntry(recorded.layer)),
       warning: undefined,
       journal: recorded.journal,
       built: 1,
@@ -526,16 +539,22 @@ export const brokenStores = (seed: Seed, base: Base): ReadonlyArray<Broken> => {
   const inherited = makeStore({ build: "dies" });
 
   const loud: ReadonlyArray<Broken> = [
-    put("e/throws", Entry.Throws()),
-    put("e/throws-shared", Entry.Throws(), { shared: true }),
-    put("f/none", Entry.Module({ exports: { other: 1 } })),
+    put("e/throws", "its module threw", Entry.Throws()),
+    put("e/throws-shared", "its module threw", Entry.Throws(), { shared: true }),
+    put("f/none", "it exports no layer", Entry.Module({ exports: { other: 1 } })),
     {
-      ...put("f/inherited", Entry.Module({ exports: Object.create({ layer: inherited.layer }) })),
+      ...put(
+        "f/inherited",
+        "it exports no layer",
+        Entry.Module({ exports: Object.create({ layer: inherited.layer }) }),
+      ),
       journal: inherited.journal,
     },
-    ...notLayers().map(([id, value]) => put(id, spansEntry(value))),
+    ...notLayers().map(([id, value]) => put(id, "its layer is not a Layer", spansEntry(value))),
     // (t) A package name with a line break, an escape character and a right-to-left override, in a store whose import throws.
-    ...textVariants(at(seed.texts, 2)).map(({ id, text }) => put(`t/${id}`, Entry.Throws(), { name: text })),
+    ...textVariants(at(seed.texts, 2)).map(({ id, text }) =>
+      put(`t/${id}`, "its module threw", Entry.Throws(), { name: text }),
+    ),
   ];
 
   return [
@@ -592,6 +611,8 @@ export const holding = (root: string, started: Deferred.Deferred<void>) =>
 /** What a stopped run did: whether it got as far as the place it was to be stopped at, and what it wrote to standard error. */
 interface Stopped {
   readonly reached: boolean;
+  /** Whether the run ended within half a second of being interrupted. */
+  readonly ended: boolean;
   readonly err: ReadonlyArray<string>;
 }
 
@@ -607,7 +628,8 @@ export const runStopped = (repo: Repo, args: ReadonlyArray<string>, started: Def
     const fiber = yield* main(args).pipe(
       Effect.provide(Layer.mergeAll(world.layer, platform)),
       Effect.withTracer(recording().tracer),
-      Effect.forkChild,
+      // Detached, so a run that cannot be interrupted is a failed law, and not a test that waits for it for ever.
+      Effect.forkDetach,
     );
 
     const place = yield* Effect.raceFirst(
@@ -615,12 +637,22 @@ export const runStopped = (repo: Repo, args: ReadonlyArray<string>, started: Def
       Effect.as(Fiber.await(fiber), "over" as const),
     );
 
+    // A run that does not end once it is interrupted is a failure, found by the real clock, since the test clock never moves on its own. The interrupt is sent from a fiber of its own, since it waits for the run to end.
     if (place === "there") {
-      yield* Fiber.interrupt(fiber);
+      yield* Effect.forkDetach(Fiber.interrupt(fiber));
     }
+
+    const ended =
+      place === "there"
+        ? yield* Effect.raceFirst(
+            Effect.as(Fiber.await(fiber), true),
+            Effect.as(TestClock.withLive(Effect.sleep("500 millis")), false),
+          )
+        : false;
 
     return {
       reached: place === "there",
+      ended,
       err: (yield* TestConsole.errorLines).slice(before).map(String),
     } satisfies Stopped;
   });

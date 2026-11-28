@@ -48,10 +48,10 @@ const GOING_ON: ReadonlyArray<string> = ["finish/mixed", "fail/message", "parse/
 const KINDS: ReadonlyArray<Kind> = ["own", "shared"];
 
 // K9. Plant: build the store's Layer inside `cli.command`, and `cli.find` and `cli.load` reach the tracer the test runs
-// under; close the store before `cli.exit`, and `cli.exit` has not ended at the close; skip the store when a handler
-// fails, or when a subcommand's entry is refused, and the store sees nothing; read only `kalfa.cli` of a package that has
-// both fields, and a store in a subcommand's package is not built; refuse a repo with no store, and the run of class (a)
-// ends 2.
+// under; close the store before the run starts, and spans are made after the closing step; never close the store, and its
+// closing step does not run; run on the test's tracer in place of the store's, and every span reaches the test's tracer;
+// read only `kalfa.cli` of a package that has both fields, and a store in a subcommand's package is not built; refuse a
+// repo with no store, and the run of class (a) ends 2.
 it.effect.prop(
   "K9 property: with one store every span of the run is made by its tracer and has ended when its closing step runs once before main answers, and what the run prints and answers is what it is with no store",
   { seed },
@@ -239,9 +239,10 @@ it.effect.prop(
 );
 
 // K29. Plant: keep the interruption's line inside `cli.run` only, and a stop while the store builds prints none; add the
-// outer line and keep the inner one, and a stop while a handler waits prints two.
+// outer line and keep the inner one, and a stop while a handler waits prints two; close the store without making its
+// closing step interruptible, and a stop while the store closes never ends.
 it.effect.prop(
-  "K29 property: a run stopped from outside while its store builds or while a handler waits ends standard error with exactly one `kalfa was stopped.` line",
+  "K29 property: a run stopped from outside while its store builds, while a handler waits or while its store closes ends standard error with exactly one `kalfa was stopped.` line",
   { seed },
   ({ seed: drawn }) =>
     Effect.gen(function* () {
@@ -263,6 +264,7 @@ it.effect.prop(
 
         reached.add("building");
         expect(run.reached, "building: the run reached the store's Layer").toBe(true);
+        expect(run.ended, "building: the run ended once it was stopped").toBe(true);
         expect(run.err, "building: standard error").toEqual([stopped]);
       }
 
@@ -286,10 +288,28 @@ it.effect.prop(
         reached.add("handling");
         expect(run.reached, "handling: the run reached the handler").toBe(true);
         expect(store.journal.built(), "handling: the store's Layer was built").toBe(1);
+        expect(run.ended, "handling: the run ended once it was stopped").toBe(true);
         expect(run.err, "handling: standard error").toEqual([stopped]);
       }
 
-      expect(reachedAll(reached, ["building", "handling"])).toEqual([]);
+      // The run has ended and the store's closing step waits for ever.
+      {
+        const started = yield* Deferred.make<void>();
+        const store = makeStore({ close: "hangs", onClose: Effect.asVoid(Deferred.succeed(started, undefined)) });
+
+        const run = yield* runStopped(
+          storeIn("own", drawn, world.repo, spansEntry(store.layer)),
+          [root, "act"],
+          started,
+        );
+
+        reached.add("closing");
+        expect(run.reached, "closing: the run reached the store's closing step").toBe(true);
+        expect(run.ended, "closing: the run ended once it was stopped").toBe(true);
+        expect(run.err, "closing: standard error").toEqual([stopped]);
+      }
+
+      expect(reachedAll(reached, ["building", "handling", "closing"])).toEqual([]);
     }),
   check,
 );
