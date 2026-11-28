@@ -68,6 +68,24 @@ const sources = (): ReadonlyArray<string> =>
     (file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
   );
 
+/**
+ * The names of the inside: every value a source file marks `@internal` (written as the last tag of its comment), and every value of a file under `internal/`. No value of the root may hold one.
+ * Read from the files' text, so a name added later is covered with no edit here.
+ */
+const insideNames = (): ReadonlyArray<string> => {
+  const marked = /@internal\s*\*\/\s*export\s+(?:declare\s+)?(?:const|function|class)\s+(\w+)/g;
+  const every = /^export\s+(?:declare\s+)?(?:const|function|class)\s+(\w+)/gm;
+
+  return Arr.dedupe(
+    sources().flatMap((file) => {
+      const text = readFileSync(join(root, "src", file), "utf8");
+      const pattern = file.startsWith("internal") ? every : marked;
+
+      return Array.from(text.matchAll(pattern), (found) => found[1] ?? "");
+    }),
+  );
+};
+
 const APP_WORDS = [
   part("hum", "an"),
   part("ag", "ent"),
@@ -79,7 +97,7 @@ const APP_WORDS = [
 ];
 
 // P2. Plant: write a `project` type in a doc example in `Model.ts`; write `RelationshipsUnreachable` in a comment of `index.ts`; declare an error class with the tag
-// `Unreachable` in `Errors.ts`; export `mint` or `sealed` from the root; export `Proof` or `Reference` as a whole module (`export * as Proof`); leave `Permission` out of the root.
+// `Unreachable` in `Errors.ts`; export `mint` or `sealed` from the root; export `Proof` or `Reference` as a whole module (`export * as Proof`); export `Model` or `Reference` as a whole module of a file under `internal/` (`export * as Reference from "./internal/walk.ts"`); leave `Permission` out of the root.
 it("P2 scenario: the package names no app's words and no forbidden error name, declares no error tagged Unreachable, and its root exports its names and nothing else", () => {
   // scenario: the package's source files at head; no generated input says what a file says.
   const files = sources();
@@ -112,7 +130,19 @@ it("P2 scenario: the package names no app's words and no forbidden error name, d
   const named = ["Denied", "Model", "Permission", "PermissionsUnavailable", "Relation", "RelationshipStore"];
   // `Proof` and `Reference` are types; a package may make either a namespace of values too, and no other name is let in.
   const mayBe = [...named, "Proof", "Reference"].toSorted();
-  const inside = [part("mi", "nt"), part("sea", "led"), "check", part("isRefe", "rence"), part("refu", "sal")];
+  const inside = insideNames();
+
+  expect(inside, "the inside is read from the source, and holds the names this law began with").toEqual(
+    expect.arrayContaining([
+      part("mi", "nt"),
+      part("sea", "led"),
+      "check",
+      part("isRefe", "rence"),
+      part("refu", "sal"),
+      part("ho", "lds"),
+      part("decl", "areType"),
+    ]),
+  );
 
   expect(exported, "the root exports every name the plan gives it").toEqual(expect.arrayContaining(named));
   expect(
@@ -120,9 +150,10 @@ it("P2 scenario: the package names no app's words and no forbidden error name, d
     "and no other: not `mint`, `sealed`, `holds` or any name of the inside",
   ).toEqual([]);
 
-  // A namespace that is a value at the root, such as a whole module exported as a name, carries the inside of its file with it: `Proof` as `export * as Proof` would give `mint` and `sealed`.
+  // A namespace that is a value at the root, such as a whole module exported as a name, carries the inside of its file with it: `Proof` as `export * as Proof` would give `mint` and `sealed`,
+  // and `Model` as `export * as Model` of a file under `internal/` would give `holds` or `declareType`. Any value at the root that holds a name of the inside is refused, whatever module it came from.
   for (const [name, value] of Object.entries(Permissions)) {
-    if (Predicate.isObject(value)) {
+    if (Predicate.isObject(value) || Predicate.isFunction(value)) {
       expect(
         Object.keys(value).filter((key) => inside.includes(key)),
         `${name} holds no name of the inside`,

@@ -364,6 +364,14 @@ export const MISTAKE_IDS: ReadonlyArray<string> = [
   "rule: an arrow",
   "rule: an empty kind",
   "rule: a union written in capitals",
+  "rule: a union with a letter more",
+  "rule: a union with a letter less",
+  "rule: a union with a space after it",
+  "rule: a union with a space before it",
+  "rule: a union with a line break after it",
+  "rule: a drawn word",
+  "rule: an unknown kind that names nothing",
+  "rule: an unknown kind that names a missing name",
 ];
 
 /**
@@ -485,12 +493,31 @@ export const mistakes = (spec: ModelSpec, texture: Texture): ReadonlyArray<Mista
         ["rule: an arrow", "arrow"],
         ["rule: an empty kind", ""],
         ["rule: a union written in capitals", "Union"],
+        ["rule: a union with a letter more", "unions"],
+        ["rule: a union with a letter less", "unio"],
+        ["rule: a union with a space after it", "union "],
+        ["rule: a union with a space before it", " union"],
+        ["rule: a union with a line break after it", "union\n"],
+        ["rule: a drawn word", `${texture.word}_kind`],
       ] as const
     ).map(([id, kind]) =>
       made(
         id,
         { ...valid, permissions: [{ name: permission, names: [rel], kind }] },
         `${fresh}.${permission} has a rule of kind "${kind}", which is no kind of rule`,
+      ),
+    ),
+    // The kind is refused before the names are read: a rule of an unknown kind is refused for its kind whatever it names.
+    ...(
+      [
+        ["rule: an unknown kind that names nothing", []],
+        ["rule: an unknown kind that names a missing name", [`${rel}_missing`]],
+      ] as const
+    ).map(([id, named]) =>
+      made(
+        id,
+        { ...valid, permissions: [{ name: permission, names: named, kind: "intersection" }] },
+        `${fresh}.${permission} has a rule of kind "intersection", which is no kind of rule`,
       ),
     ),
   ];
@@ -662,7 +689,7 @@ export interface CheckCase {
   /** Every declared type's name. */
   readonly typeNames: ReadonlyArray<string>;
   /**
-   * Another model of the same types and permissions, in which the host's relations list the first type of subject only. A store seeded under the first model
+   * Another model of the same types and permissions, in which every relation of every type lists its first type of subject only. A store seeded under the first model
    * holds facts the other does not let a relation have.
    */
   readonly foreign: { readonly model: Loose; readonly types: ReadonlyArray<Declaration> };
@@ -743,12 +770,11 @@ export const checkCase = (draw: CheckTexture): CheckCase => {
 
   const { types, mirror } = withMirrors([...spec.types, typeA, typeB, typeH]);
 
-  // The same model with the host's relations listing the first type of subject only.
-  const narrowed = types.map((each) =>
-    each.name === host
-      ? { ...each, relations: each.relations.map((relation) => ({ ...relation, subjects: [subject] })) }
-      : each,
-  );
+  // The same model with every relation of every type listing its first type of subject only.
+  const narrowed = types.map((each) => ({
+    ...each,
+    relations: each.relations.map((relation) => ({ ...relation, subjects: relation.subjects.slice(0, 1) })),
+  }));
 
   // The ids the draw's own facts use hold a `_`, which no drawn id does, so they never meet a random relationship.
   const [A, B, H] = [
@@ -885,6 +911,39 @@ export const oracle = (
   }
 
   return held.has(probe.permission);
+};
+
+/**
+ * For every relation of every type, and for every type of subject it lists after the first, one fact on an object of its own, with the probe that asks the permission mirroring
+ * that relation. Under a model that lists the first type of subject only, each probe is a check that must fail, and under the draw's own model each passes.
+ */
+export const unlistedCase = (
+  made: CheckCase,
+): { readonly facts: ReadonlyArray<Fact>; readonly probes: ReadonlyArray<Probe> } => {
+  const pairs = made.types.flatMap((type) =>
+    type.relations.flatMap((relation) =>
+      Arr.dedupe(relation.subjects.slice(1)).flatMap((subject) =>
+        subject === relation.subjects[0] ? [] : [{ type: type.name, relation: relation.name, subject }],
+      ),
+    ),
+  );
+
+  const facts = pairs.map((each, index): Fact => ({
+    subject: ref(each.subject, `_u${index}`),
+    relation: each.relation,
+    object: ref(each.type, `_u${index}`),
+  }));
+
+  const probes = pairs.map((each, index): Probe => ({
+    id: "unlisted",
+    subject: ref(each.subject, `_u${index}`),
+    permission: made.mirror(each.type, each.relation),
+    object: ref(each.type, `_u${index}`),
+    objectType: each.type,
+    expect: true,
+  }));
+
+  return { facts, probes };
 };
 
 /** The facts a model lets stand: those whose relation the object's type declares and lists the subject's type for. */

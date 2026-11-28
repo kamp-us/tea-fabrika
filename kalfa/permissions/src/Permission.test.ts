@@ -26,6 +26,7 @@ import {
   REFERENCE_IDS,
   refusal,
   SEED,
+  unlistedCase,
 } from "./Permissions.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
@@ -266,32 +267,44 @@ it.effect.prop(
   check(300),
 );
 
-// X1. Plant: leave the subject-type test out of the walk's relation branch: the check of a subject whose type the relation does not list passes, red.
+// X1. Plant: leave the subject-type test out of the walk's relation branch: the check of a subject whose type the relation does not list passes, red; test it only for a
+// relation that holds many, and the `unlisted` line of a relation that holds one is red.
 it.effect.prop(
-  "X1 foreign store: a store seeded under another model cannot make a check pass for a subject whose type the relation does not list",
+  "X1 foreign store: a store seeded under another model cannot make a check pass for a subject whose type the relation does not list, for any relation of any type",
   { draw: checkTextures },
   ({ draw }) =>
     Effect.gen(function* () {
       const made = checkCase(draw);
       const other = made.foreign;
+      // One fact for every type of subject that any relation lists after its first, so the store holds a subject of every type the other model leaves out.
+      const extra = unlistedCase(made);
       let refused = 0;
+      let unlisted = 0;
 
       yield* Effect.gen(function* () {
-        for (const probe of made.probes) {
-          const holds = oracle(other.types, listedFacts(other.types, made.facts), probe);
+        for (const probe of [...made.probes, ...extra.probes]) {
+          const facts = [...made.facts, ...extra.facts];
+          const holds = oracle(other.types, listedFacts(other.types, facts), probe);
 
           // A check the store's own model passes and this one must not: the plain walk over the facts as they stand, kept apart from the model's lists.
-          refused += oracle(other.types, made.facts, probe) && !holds ? 1 : 0;
+          refused += oracle(other.types, facts, probe) && !holds ? 1 : 0;
 
           const exit = yield* classFor(other.model, probe.objectType, probe.permission)
             .check(probe.subject, probe.object)
             .pipe(Effect.exit);
 
           expect(Exit.isSuccess(exit), `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`).toBe(holds);
+
+          if (probe.id === "unlisted") {
+            // Every one of these is a subject the other model leaves out, so each is refused.
+            unlisted += holds ? 0 : 1;
+          }
         }
-      }).pipe(Effect.provide(memory(made.model, made.facts)));
+      }).pipe(Effect.provide(memory(made.model, [...made.facts, ...extra.facts])));
 
       expect(refused, "every draw holds a check that only the store's own model passes").toBeGreaterThan(0);
+      expect(extra.probes.length, "every draw lists a second type of subject somewhere").toBeGreaterThan(0);
+      expect(unlisted, "each type of subject a relation lists after its first is refused").toBe(extra.probes.length);
     }),
   check(300),
 );

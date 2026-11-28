@@ -3,7 +3,7 @@
 // `@ts-expect-error` above it, and each `it` only names its helper. Every refusal is one line, so the directive sits on the line the compiler blames. The
 // model is made up: the package names no app's words.
 import { expectTypeOf, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Context, Effect, Layer } from "effect";
 import type { Denied, PermissionsUnavailable } from "./index.ts";
 import { Model, Permission, Relation, type RelationshipStore, type Proof } from "./index.ts";
 
@@ -177,7 +177,8 @@ it("G1 type: guard types: a step that needs a proof does not compile until its g
   expectTypeOf(guardTypes).toBeFunction();
 });
 
-// H1. Plant: give `Proof` no id (`Proof<P>` only, and the slot typed `Proof<Self>`): the upgrade lines compile, red.
+// H1. Plant: give `Proof` no id (`Proof<P>` only, and the slot typed `Proof<Self>`): every upgrade line below compiles, red; make the id covariant again (`out Id`): the `widen` and `plain` lines compile, red. Every route that puts a proof into a class's slot is here: `Effect.provideService`,
+// the class's own `provide`, `Layer.succeed`, `Context.make` and `Context.add`, and for a proof of the other class, of no id (a proof widened to any id) and of an id nobody made, in both directions.
 const upgradeTypes = () => {
   // A class that names another as its `Self` is the known hole: its proof is of the other's class, and only the id tells them apart.
   class Viewing extends Permission<MayEdit>()("t/viewing", { model: library, on: "book", permission: "read" }) {}
@@ -188,24 +189,66 @@ const upgradeTypes = () => {
     return proof.object;
   });
 
+  const viewed = Effect.gen(function* () {
+    const proof = yield* Viewing;
+
+    return proof.object;
+  });
+
   type Viewer = Effect.Success<ReturnType<typeof Viewing.check>>;
 
   type Editor = Effect.Success<ReturnType<typeof MayEdit.check>>;
 
   // A viewer's proof is no editor's: the slot of MayEdit takes the proof of MayEdit's own id and no other, without a cast.
   expectTypeOf<Viewer>().not.toExtend<Editor>();
+  expectTypeOf<Editor>().not.toExtend<Viewer>();
   expectTypeOf<Editor>().toExtend<Effect.Success<typeof MayEdit>>();
+  expectTypeOf<Viewer>().toExtend<Effect.Success<typeof Viewing>>();
 
+  // Its own proof fits, by every route.
   const own = (proof: Editor) => Effect.provideService(rename, MayEdit, proof);
+  const ownProvided = (proof: Editor) => rename.pipe(MayEdit.provide(proof));
+  const ownLayer = (proof: Editor) => Layer.succeed(MayEdit, proof);
+  const ownContext = (proof: Editor) => Context.make(MayEdit, proof);
+  const ownAdded = (proof: Editor) => Context.add(Context.empty(), MayEdit, proof);
+
   // @ts-expect-error a proof made by another class does not fit the slot of MayEdit
   const upgrade = (proof: Viewer) => Effect.provideService(rename, MayEdit, proof);
   // @ts-expect-error nor does MayEdit's own provide take it
   const provided = (proof: Viewer) => rename.pipe(MayEdit.provide(proof));
+  // @ts-expect-error nor does a layer of it
+  const layered = (proof: Viewer) => Layer.succeed(MayEdit, proof);
+  // @ts-expect-error nor does a context made of it
+  const contexted = (proof: Viewer) => Context.make(MayEdit, proof);
+  // @ts-expect-error nor does a context it is added to
+  const added = (proof: Viewer) => Context.add(Context.empty(), MayEdit, proof);
+  // @ts-expect-error the other way, an editor's proof does not fit the slot of the class that names MayEdit as its Self
+  const downgrade = (proof: Editor) => Effect.provideService(viewed, Viewing, proof);
+  // @ts-expect-error nor does that class's own provide take it
+  const downProvided = (proof: Editor) => viewed.pipe(Viewing.provide(proof));
+  // @ts-expect-error a proof is not widened to any id, which a service key would take for its own
+  const widen = (proof: Viewer): Proof<MayEdit> => proof;
+  // @ts-expect-error a proof with no id, written as the root's type gives it, fits no slot
+  const plain = (proof: Proof<MayEdit>) => Effect.provideService(rename, MayEdit, proof);
+  // @ts-expect-error nor does a proof of an id no class has
+  const stranger = (proof: Proof<MayEdit, "t/nobody">) => rename.pipe(MayEdit.provide(proof));
 
-  expectTypeOf([own, upgrade, provided]).toBeArray();
+  expectTypeOf([own, ownProvided, ownLayer, ownContext, ownAdded]).toBeArray();
+  expectTypeOf([
+    upgrade,
+    provided,
+    layered,
+    contexted,
+    added,
+    downgrade,
+    downProvided,
+    widen,
+    plain,
+    stranger,
+  ]).toBeArray();
 };
 
-it("H1 type: upgrade: a proof made by a class that names another as its Self does not fit the other's slot, with provideService or with provide, and no cast", () => {
+it("H1 type: upgrade: a proof made by a class that names another as its Self does not fit the other's slot, nor the other way, nor a proof of no id or of a stranger's, by provideService, provide, a layer or a context, and no cast", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(upgradeTypes).toBeFunction();
 });
