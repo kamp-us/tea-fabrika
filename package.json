@@ -41,6 +41,7 @@
     "@effect/vitest": "catalog:",
     "@kalfa/ci": "workspace:*",
     "@kalfa/cli": "workspace:*",
+    "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
     "@kalfa/git": "workspace:*",
     "@kampus/vitest": "workspace:*",
