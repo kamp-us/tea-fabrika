@@ -6,7 +6,7 @@
  * This file holds the contract and the one wrap every adapter gets, and nothing that runs git. A call never reads HEAD and never changes the files of a working copy. `writeCommit` adds one commit and `moveRef` moves one ref, and `fetch` adds the objects of a remote's refs; no other call writes. Each adapter is its own entry point, `memory` and `process`, and `test` holds the laws they all pass.
  */
 import { Clock, Context, type Duration, Effect, Option, Order, Predicate, Schema, type Scope } from "effect";
-import { isReadonlyArrayNonEmpty, sort, type NonEmptyReadonlyArray } from "effect/Array";
+import { isReadonlyArrayNonEmpty, lastNonEmpty, sort, type NonEmptyReadonlyArray } from "effect/Array";
 import * as Commit from "./Commit.ts";
 import { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
@@ -550,6 +550,9 @@ export type Raw = Omit<
   }) => Effect.Effect<Fetched, Remote.FetchFailed | HistoryTooShort | TooMany | RefNotCommit | Fails, Scope.Scope>;
 };
 
+// An own commit of a rebase or a squash, and the one parent its change is merged over.
+type OwnCommit = { readonly commit: Commit.Commit; readonly parent: CommitId };
+
 // What a commit to write must pass before any command, so every commit written can be read back: no NUL byte in its message, and
 // no more than `limits.bytes` bytes. `writeCommit` and `rebase` both ask it.
 const refusal = (
@@ -601,7 +604,7 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       const own = yield* raw.walk({ include: [ask.commit], exclude: [ask.upstream, ask.onto] });
 
       // Each own commit is a line of one parent, or it is a merge commit or a root, which the call refuses.
-      const line: Array<{ readonly commit: Commit.Commit; readonly parent: CommitId }> = [];
+      const line: Array<OwnCommit> = [];
       const merges: Array<CommitId> = [];
       const roots: Array<CommitId> = [];
 
@@ -640,33 +643,30 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
     });
 
   // One merge and one write per own commit, oldest first, each on the commit before it: the new commits, with the first on `onto`.
-  const replay = (
-    line: ReadonlyArray<{ readonly commit: Commit.Commit; readonly parent: CommitId }>,
-    onto: CommitId,
-    committer: Commit.Signature,
-  ) =>
+  const replay = (first: OwnCommit, rest: ReadonlyArray<OwnCommit>, onto: CommitId, committer: Commit.Signature) =>
     Effect.gen(function* () {
-      let tip = onto;
-      const made: Array<Commit.Commit> = [];
+      const step = (tip: CommitId, { commit, parent }: OwnCommit) =>
+        Effect.gen(function* () {
+          const tree = yield* raw
+            .mergeTrees({ mergeBase: parent, ours: tip, theirs: commit.id })
+            .pipe(
+              Effect.tapError((error) =>
+                isConflict(error)
+                  ? Effect.annotateCurrentSpan({ "kalfa.git.conflicts": error.paths.length })
+                  : Effect.void,
+              ),
+            );
 
-      for (const { commit, parent } of line) {
-        const tree = yield* raw
-          .mergeTrees({ mergeBase: parent, ours: tip, theirs: commit.id })
-          .pipe(
-            Effect.tapError((error) =>
-              isConflict(error)
-                ? Effect.annotateCurrentSpan({ "kalfa.git.conflicts": error.paths.length })
-                : Effect.void,
-            ),
-          );
+          // The tree was just made, so a tree the repository lacks is a defect of the adapter and no failure of the call.
+          return yield* raw
+            .writeCommit({ tree, parents: [tip], author: commit.author, message: commit.message, committer })
+            .pipe(Effect.catchTag("NoSuchTree", Effect.die));
+        });
 
-        // The tree was just made, so a tree the repository lacks is a defect of the adapter and no failure of the call.
-        const written = yield* raw
-          .writeCommit({ tree, parents: [tip], author: commit.author, message: commit.message, committer })
-          .pipe(Effect.catchTag("NoSuchTree", Effect.die));
+      const made: [Commit.Commit, ...Array<Commit.Commit>] = [yield* step(onto, first)];
 
-        made.push(written);
-        tip = written.id;
+      for (const own of rest) {
+        made.push(yield* step(lastNonEmpty(made).id, own));
       }
 
       return made;
@@ -893,8 +893,9 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       const made = yield* limited(
         Effect.gen(function* () {
           const { line, committer } = yield* ownLine(rebase);
+          const [first, ...rest] = line;
 
-          return yield* replay(line, rebase.onto, committer);
+          return first === undefined ? [] : yield* replay(first, rest, rebase.onto, committer);
         }),
       );
 
@@ -924,7 +925,7 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       const { made, commits } = yield* limited(
         Effect.gen(function* () {
           const { line, committer } = yield* ownLine(squash);
-          const [first] = line;
+          const [first, ...rest] = line;
 
           // Nothing to squash: the caller's message is never used, so it is not checked.
           if (first === undefined) {
@@ -947,13 +948,7 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
             return yield* refused;
           }
 
-          const rebased = yield* replay(line, squash.onto, committer);
-          const last = rebased.at(-1);
-
-          // The own commits are not empty, so the replay made a commit for each.
-          if (last === undefined) {
-            return yield* Effect.die(new Error("a replay of own commits made no commit"));
-          }
+          const last = lastNonEmpty(yield* replay(first, rest, squash.onto, committer));
 
           // The tree was just made, so a tree the repository lacks is a defect of the adapter and no failure of the call.
           const written = yield* raw
