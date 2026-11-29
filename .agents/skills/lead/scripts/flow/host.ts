@@ -1,6 +1,6 @@
 // host.ts: the host step, which runs a quest's Electron laws and retakes its shots on the laptop,
-// outside any box. Today's lead tooling (the lead drives work by writing a flow that one program runs, and no agent holds a loop). A box has no screen and no network (a step that needs ports or its own processes and network isolation runs in a container), so a
-// ticket that changes a program's window names its host commands in the quest brief:
+// outside any box. Today's lead tooling. A box has no screen and no network, so a
+// ticket that changes a program's window names its host commands in the brief:
 //
 //   ## host
 //
@@ -12,16 +12,16 @@
 // Write plain `node` and `pnpm`: `boxEnv` puts their real bins first when discovery succeeds,
 // using the root package.json's pin. If discovery fails, it reports why and keeps the caller's PATH.
 //
-// chain.ts runs this step between build and review, and the flow runner can run it too
-// (`Step.act("host", args)`). It answers in the five verbs:
+// Nothing calls this step now that the laptop quest runner is gone; the plant catalog
+// (.github/ci/plants.ts) still breaks it to test its laws. It answers in four verbs:
 //
-//   skip   no command: the quest brief has no `## host` section
+//   skip   no command: the brief has no `## host` section
 //   done   every command exited 0 at the head; any file they changed is one build commit,
 //          pushed to the quest's -wip branch, so review sees it at the head it reviews
 //   send   to build, with the last lines of the command that failed or ran past its time limit
 //   stuck  the worktree, the commit or the push failed
 //
-// One run, all in one scope (anything that holds a resource is acquired in a scope, so the scope releases it): the laptop's Electron lock (drive.ts's `state/electron.lock`,
+// One run, all in one scope (anything that holds a resource is acquired in a scope, so the scope releases it): the laptop's Electron lock (`state/electron.lock`,
 // one pid in it: a live holder is waited on, a dead one's lock taken over), a worktree of the main
 // checkout at the head, a short temp folder for `FABRIKA_HOME` and `TMPDIR` (a socket path has a
 // 103-byte limit), and each command's process group, killed when its time limit ends. The window
@@ -35,19 +35,23 @@ import {
   Duration,
   Effect,
   FileSystem,
-  Formatter,
   Option,
   Path,
   Schedule,
   Schema,
   Stream,
 } from "effect";
-import { Digest } from "effect/crypto";
-import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+import { ChildProcess } from "effect/process";
 import { boxEnv, repoNode } from "../boxnode.ts";
-import { questKeyed, wipBranch } from "../quest.ts";
 import * as Outcome from "./Outcome.ts";
-import { type Runner, StepFailed } from "./Runners.ts";
+
+/** A host step that could not run: the reason says what failed to start or to be written. */
+export class StepFailed extends Schema.TaggedError<StepFailed, { readonly brand: unique symbol }>()("StepFailed", {
+  reason: Schema.String,
+}) {}
+
+/** The backup branch a quest's work is pushed to: its own name and `-wip`. */
+const wipBranch = (branch: string): string => `${branch.replace(/(-wip)+$/, "")}-wip`;
 
 /**
  * Minutes each host command may run, when the brief names none. The hand host runs of quest
@@ -56,7 +60,7 @@ import { type Runner, StepFailed } from "./Runners.ts";
  */
 export const MINUTES = 20;
 
-/** The install every fresh worktree needs before a command runs, as box.sh does it. */
+/** The install every fresh worktree needs before a command runs. */
 export const INSTALL = "nice -n 15 pnpm install --frozen-lockfile --silent";
 
 /** Lines of a failed command's output that ride in the reason. */
@@ -97,7 +101,7 @@ export const hostEnv = (tmp: string): Readonly<Record<string, string | undefined
   TYPESAFE_API_KEY: undefined,
 });
 
-/** Git with no hooks and no fsmonitor, as drive.ts runs it on a step's tree. */
+/** Git with no hooks and no fsmonitor. */
 const SAFE_GIT = {
   GIT_CONFIG_COUNT: "2",
   GIT_CONFIG_KEY_0: "core.hooksPath",
@@ -113,22 +117,15 @@ const HostFields = Schema.Struct({
   quest: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
   ticket: Schema.String,
   branch: Schema.String.check(Schema.isStartingWith("fabrikalfa/")),
-  /** The quest's approved plan, whose owner rows the step commit checks. */
-  plan: Schema.String,
   head: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/)),
-  /** The run's id, `<quest>-host<n>`: chain.ts takes it from `RunId.next`, and it names the worktree and log. */
+  /** The run's id, `<quest>-host<n>`; it names the worktree and log. */
   name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*-host[1-9][0-9]*$/)),
   commands: Schema.Array(Schema.String),
   minutes: Schema.Finite.check(Schema.isGreaterThan(0)),
 });
 
-/**
- * The host step's args, as a flow saves them. A flow saved before the rule that a lane is called a quest names the quest
- * `lane`: it reads as `quest`, and a new flow saves `quest`.
- */
-export const HostArgs = Schema.Union([HostFields, HostFields.pipe(Schema.encodeKeys({ quest: "lane" }))]);
-
-export type HostArgs = typeof HostArgs.Type;
+/** The host step's args. */
+export type HostArgs = typeof HostFields.Type;
 
 /** What the host step hands back: its outcome, the head after it, and its log. */
 export type Hosted = { readonly outcome: Outcome.Outcome; readonly head: string; readonly log: string | null };
@@ -143,7 +140,7 @@ const alive = (pid: number) =>
   );
 
 /**
- * One Electron app at a time on the laptop: drive.ts's lock file, holding the owner's pid. While a
+ * One Electron app at a time on the laptop: a lock file holding the owner's pid. While a
  * live process holds it, the take waits and tries again `every`; a dead owner's lock is taken
  * over. The scope gives it back.
  */
@@ -182,7 +179,7 @@ export const electronLock = Effect.fn("host.electronLock")(function* (lock: stri
 /** One command's end: its exit code, and stdout and stderr as one text. */
 export type Ran = { readonly code: number; readonly output: string };
 
-/** One command in `dir` with safe git, run to its end; ../ci/typecheck.ts runs it too. */
+/** One command in `dir` with safe git, run to its end. */
 export const exec = Effect.fn("host.exec")(
   function* (
     dir: string,
@@ -307,42 +304,6 @@ export const changedPaths = (porcelain: string): ReadonlyArray<string> =>
     Arr.map((entry) => pipe(entry, Str.slice(3))),
   );
 
-/**
- * The facts stepcommit.sh checks for a box, written for this run's name and removed with the scope,
- * so the step commit checks the plan's owner rows as a box's would. Its `plan-sha256` is box.sh's:
- * the plan's body after its first two lines.
- */
-const boxFacts = Effect.fn("host.boxFacts")(function* (a: HostArgs, name: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-
-  const plan = yield* fs
-    .readFile(a.plan)
-    .pipe(Effect.mapError(() => StepFailed.make({ reason: `the plan ${a.plan} cannot be read` })));
-
-  const first = plan.indexOf(10);
-  const second = first === -1 ? -1 : plan.indexOf(10, first + 1);
-  const body = second === -1 ? new Uint8Array() : plan.subarray(second + 1);
-  const digest = yield* Digest.Digest;
-  const sha = yield* digest.digestHex(Digest.sha256, body);
-  const facts = path.join(a.boxes, "state", `${name}.box`);
-
-  const text = [
-    `ticket: ${a.ticket}`,
-    `branch: ${a.branch}`,
-    `base: ${a.head}`,
-    `plan: ${a.plan}`,
-    `plan-sha256: ${sha}`,
-  ];
-
-  yield* Effect.acquireRelease(
-    fs
-      .writeFileString(facts, `${Arr.join(text, "\n")}\n`)
-      .pipe(Effect.mapError(() => StepFailed.make({ reason: `${facts} cannot be written` }))),
-    () => fs.remove(facts, { force: true }).pipe(Effect.ignore),
-  );
-});
-
 const short = (sha: string) => pipe(sha, Str.slice(0, 8));
 
 /** The host step, start to end in one scope. See the header for what each outcome means. */
@@ -397,16 +358,11 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
     } satisfies Hosted;
   }
 
-  // One build commit, as drive.ts commits a step whose tree a
-  // command wrote (the commands ran the branch's code).
-  yield* boxFacts(a, name);
+  // One build commit, for a tree a command wrote (the commands ran the branch's code).
   const subject = `T${a.ticket} build: the host run retook ${paths.length} files at ${short(a.head)}`;
   const stepcommit = path.join(scripts, "..", "..", "step-commit", "scripts", "stepcommit.sh");
 
-  const committed = yield* exec(dir, "sh", [stepcommit, "build", a.ticket, subject, ...paths], {
-    BOXES: a.boxes,
-    STEPCOMMIT_BOX: name,
-  });
+  const committed = yield* exec(dir, "sh", [stepcommit, "build", a.ticket, subject, ...paths]);
 
   if (committed.code !== 0) {
     return {
@@ -444,94 +400,3 @@ export const host = Effect.fn("host.run")(function* (a: HostArgs) {
     log,
   } satisfies Hosted;
 }, Effect.scoped);
-
-/**
- * The host step's outcome as drive.ts names a step's in the quest's state file: `verb:to:reason`,
- * so readers of that file need no second shape.
- */
-export const outcomeName = (o: Outcome.Outcome): string =>
-  Outcome.Outcome.matchOrElse(
-    o,
-    { done: () => "done", send: (o) => `send:${o.to}:host_failed` },
-    (o) => `${o._tag}:host`,
-  );
-
-/**
- * Write the host step's entry into the quest's state file (`state/<quest>.json`, drive.ts's), as a
- * step's: a done step that committed moves the quest's head, so the next step starts from it.
- */
-export const recordInQuest = Effect.fn("host.recordInQuest")(function* (
-  a: Pick<HostArgs, "boxes" | "quest" | "name" | "head">,
-  hosted: Hosted,
-  ended: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const state = path.join(a.boxes, "state", `${a.quest}.json`);
-  const text = yield* fs.readFileString(state).pipe(Effect.orElseSucceed(() => ""));
-
-  const saved: typeof QuestFile.Type = Schema.decodeOption(Schema.fromJsonString(Schema.Json))(text).pipe(
-    Option.map(questKeyed),
-    Option.flatMap(Schema.decodeUnknownOption(QuestFile)),
-    Option.getOrElse(() => ({ quest: a.quest, steps: [] })),
-  );
-
-  const done = hosted.outcome._tag === "done";
-
-  const entry = {
-    step: "host",
-    box: a.name,
-    run: a.name,
-    from: a.head,
-    head: hosted.head,
-    outcome: outcomeName(hosted.outcome),
-    // oxlint-disable-next-line eslint/id-denylist -- drive.ts writes this file with today's key, and its readers read one shape
-    why: hosted.outcome.reason,
-    exit: hosted.outcome._tag === "stuck" ? 30 : 0,
-    report: hosted.log,
-    kept: false,
-    ended,
-  };
-
-  const quest = { ...saved, head: done ? hosted.head : saved.head, steps: [...saved.steps, entry] };
-  yield* fs.writeFileString(`${state}.tmp`, `${Formatter.formatJson(quest, { space: "\t" })}\n`);
-  yield* fs.rename(`${state}.tmp`, state);
-});
-
-/** A host entry of the quest's state file, as `recordInQuest` writes it. */
-const HostEntry = Schema.Struct({
-  step: Schema.Literal("host"),
-  outcome: Schema.String,
-  head: Schema.String,
-  // oxlint-disable-next-line eslint/id-denylist -- drive.ts writes this file with today's key, and its readers read one shape
-  why: Schema.String,
-});
-
-/** The last host entry among the quest's state file's steps, as a review is told it; `null` when none ran. */
-export const lastHost = (steps: ReadonlyArray<unknown>): string | null =>
-  Option.match(Arr.findLast(steps, Schema.is(HostEntry)), {
-    onNone: () => null,
-    onSome: (last) => `${last.outcome} at ${last.head}: ${last.why}`,
-  });
-
-/**
- * The quest's state file, read loosely: what drive.ts wrote stays as it is, except a `lane` key
- * from before the rule that a lane is called a quest, which `questKeyed` reads as `quest`.
- */
-const QuestFile = Schema.StructWithRest(
-  Schema.Struct({ quest: Schema.String, head: Schema.optional(Schema.String), steps: Schema.Array(Schema.Unknown) }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
-);
-
-type Spawns = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Digest.Digest;
-
-/** The host runner for the flow runner, by step name: `Step.act("host", args)`. */
-export const runners: Readonly<Record<string, Runner<Spawns>>> = {
-  host: Effect.fn("host.runner")(function* (step) {
-    const args = yield* Schema.decodeUnknownEffect(HostArgs)(step.args).pipe(
-      Effect.mapError((e) => StepFailed.make({ reason: `${step.name}'s args do not parse: ${e.message}` })),
-    );
-
-    return Outcome.answer((yield* host(args)).outcome);
-  }),
-};

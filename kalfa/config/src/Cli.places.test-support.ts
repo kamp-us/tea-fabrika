@@ -303,12 +303,18 @@ export const placeCases = (draw: PlaceDraw): ReadonlyArray<PlaceCase> => {
       reason: "unknown",
       place: filePlace("user", userFileName(false), draw.pad + 2),
       fault: "there is no setting unrelated.keyword.",
-      closing: did(draw),
-      run: startOn(ordinaryGroup, {
-        files: { [userFilePath(false)]: `${notes(draw)}[unrelated]\nkeyword = 1\n` },
-        env: started(draw),
-        repo: draw.repo,
-      }),
+      // A start leaves a key no setting of its group names out (ticket 2057); the command, which joins every group, reports it.
+      closing: `${draw.app} would not start with these settings.`,
+      run: command(
+        {
+          app: draw.app,
+          groups: [ordinaryGroup],
+          files: { ...held.files, [userFilePath(false)]: `${notes(draw)}[unrelated]\nkeyword = 1\n` },
+          env: held.env,
+          repo: draw.repo,
+        },
+        ["list"],
+      ),
       needles: privates,
     },
     {

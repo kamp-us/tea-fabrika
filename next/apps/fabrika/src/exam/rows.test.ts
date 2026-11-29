@@ -1,6 +1,5 @@
 // The laws of the row reader (`rows.ts`): which rows of `layer-rules.json` claim a file, as
-// code-graph picks them. The lead's move checker (`movecheck.ts`) reads rows through it. These laws
-// moved here from `layers.test.ts` when the layer checks became `pnpm lint` (ticket 987).
+// code-graph picks them. These laws moved here from `layers.test.ts` when the layer checks became `pnpm lint` (ticket 987).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "@effect/vitest";

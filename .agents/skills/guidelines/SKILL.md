@@ -204,8 +204,8 @@ An approved page is done when the app shows it, so every study ends here.
   into the ticket's spec as user stories until it is built, then lives as a test whose name reads
   like the principle, so a reader finds it by the page's own words.
 - Bring it to the owner as one yes or no: approve the plan? On a yes, file the build as a tracker
-  ticket with `from` set to the page's pull request. The test writer starts as soon as a slot is
-  free, then the build and one review, as for every pull request.
+  ticket with `from` set to the page's pull request. The laws-and-build agent starts as soon as a slot is
+  free, then one review, as for every pull request.
 - The build folds the pick in properly, as the prototype skill says: rewritten, not promoted.
 
 **Done when** the quest is saved and the owner answered it.

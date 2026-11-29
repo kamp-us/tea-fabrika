@@ -37,24 +37,24 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    - Block only on a broken decision or AGENTS.md, lost data, or a broken law.
      Each blocker cites that source and shows the missed case.
    - It does what the plan and the notes' decided parts say, and nothing they leave undecided. Each
-     call the builder or test writer took that the plan did not spell out is judged against the
+     call the laws-and-build agent took that the plan did not spell out is judged against the
      notes, with your own percentage; a choice that should be a declared setting is a finding.
    - The data shape: name any fact this change loses forever (who, when on whose clock, what was
      seen, why something was refused).
    - "No rough first versions": no stub, dead button or "(not yet)".
    - Existing tools first: each helper, function
-     or tool the diff adds has its plan's `## Existing tools` line, and the line shows a real
-     search, with what was found or why none fits. One with no line, a search that could not have
-     found the one already in the repo, or a copy of one is sent back. `copies (advice)` in the
+     or tool the diff adds duplicates none already in the repo, in a package it installs or on npm.
+     Search for each one yourself. A copy of an existing one is sent back. `copies (advice)` in the
      check job names each clone the diff adds; say for each whether it is a real copy.
-   - Each new name (type, service, function, file, setting, record field) has its line under the
-     description's `## New names`: the industry's word, with a source that says it. Check each line
+   - Each new name (type, service, function, file, setting, record field) is the industry's word, with a
+     source that says it; the description's `## New names` section lists each exported one (no tool checks
+     it: the review does). Check each name
      against its context's `GLOSSARY.md` (the contexts are in `.kalfa/glossary/GLOSSARY-MAP.md`) and
      the names rule: one word per idea, the
      glossary's word where it has one, and a plain gloss for an obscure one. A line whose source
      does not name the thing is a finding.
    - Domain words are in the glossary ([domain-modeling skill](https://github.com/kamp-us/tea-fabrika/pull/1668)). A domain word names a thing the
-     project is about, not a library or industry term the pull request's `## New names` cites.
+     project is about, not a library or industry term.
      Every new domain word in the change (code names, plan text, examples) must be in its
      context's `GLOSSARY.md` with an `_Avoid_` line, or it is a finding. The plan lists these
      words and the build writes them; check both. The word is the industry's where one exists,
@@ -74,9 +74,11 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    - Each generator on a machine reads the state it is folding and picks the next move from what is
      possible there. A hand-written list of cases is a defect.
    - The tests report records a plant and its result for each new law. It is in the tests
-     commits' bodies: read them with `git log --format=%B <base>..HEAD`, since the tests step's
-     answer never reaches you. A law with no recorded plant run is not done. A committed plant test is a defect; a lint rule's own planted lines are not
-     one. Plant a break yourself where a law looks weak, and in at least three laws you pick: in
+     commits' bodies: read them with `git log --format=%B <base>..HEAD`, since the step's
+     answer never reaches you. A law with no recorded plant run is not done. Check the reach table
+     there against the plan's classes: each has a generator and a red plant (a class no generator
+     can draw has the plant alone), and a row missing the plant is a defect. A committed plant test
+     is a defect; a lint rule's own planted lines are not one. Plant a break yourself where a law looks weak, and in at least three laws you pick: in
      your head or in a scratch copy of the tree, never in the branch or its worktree. In a read-only box a command that writes
      ends your turn with no answer, so plant by reading there.
    - Delete at least one guarding check (a scope, a re-read, an equality, a schema, an own-key read)
@@ -120,9 +122,11 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    When the brief says the pull request waits for the owner, end the findings with a short plain
    list, "For the owner": the two or three things only the owner can decide, each with your lean
    and percentage.
+   Post the report as one comment on the pull request (`gh api repos/<repo>/issues/<n>/comments`),
+   ending with the answer line, so a later recheck reads it there.
    End with exactly one answer: line, as the last line.
-   It reads `answer: done <why>` when merge-ready, else `answer: send build <why>` (or `send tests`,
-   `send plan`). The verdict is never the answer.
+   It reads `answer: done <why>` when merge-ready, else `answer: send build <why>` (a law fault too, since one agent writes
+   both) or `send plan`. The verdict is never the answer.
    Other means it is wrong but blocks nothing by the rule in step 3, in this diff
    or beside it. Reading one function is not proof: run it, or show the two lines that disagree.
    With no proof, write nothing.

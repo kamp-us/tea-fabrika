@@ -10,7 +10,7 @@ name: host
 #
 #   gh workflow run host.yaml --ref <branch>
 #
-# By hand, `-f suite=<name>` runs one fixed suite: l13 (the default), e88-r6, box, p8 or config-watch. `p8` is the
+# By hand, `-f suite=<name>` runs one fixed suite: l13 (the default), e88-r6, p8 or config-watch. `p8` is the
 # SIGKILL law of .github/ci/progress-reporter.integration.test.ts (P8), on `ubuntu-latest`: a branch
 # proof run never starts an `.integration.` law (integration laws run only in main's full run), so this suite is where that law
 # runs on a disposable machine before main's full run does. `config-watch` is R3 of kalfa/config
@@ -33,7 +33,7 @@ on:
         type: choice
         required: true
         default: l13
-        options: [l13, e88-r6, box, p8, config-watch]
+        options: [l13, e88-r6, p8, config-watch]
 
 permissions:
   contents: read
@@ -158,31 +158,6 @@ jobs:
         with:
           name: e88-r6
           path: ${{ runner.temp }}/e88-r6*
-          if-no-files-found: error
-
-  box:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'box'
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Box laws
-        env:
-          FABRIKA_TEST_DEPTH: full
-        run: |
-          git rev-parse HEAD > "$RUNNER_TEMP/box-head.txt"
-          pnpm exec vitest run --project tooling --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/box.json" \
-            .agents/skills/lead/scripts/box.test.ts
-      - name: Box proof
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: box
-          path: ${{ runner.temp }}/box*
           if-no-files-found: error
 
   p8:

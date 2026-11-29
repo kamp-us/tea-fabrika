@@ -1,11 +1,12 @@
 # @kalfa/secrets
 
 Secrets by name: a value few may read, known to everyone else only by its name. The package so far holds the words a secret store is
-built from, the laws every store passes, and declaring, routing and fetching a secret. Signing comes in later slices of the same
-ticket (https://github.com/kamp-us/tea-fabrika/issues/2053). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+built from, the laws every store passes, declaring, routing and fetching a secret, and signing with a given signing key. Making and
+replacing a generated key comes in later slices of the same ticket (https://github.com/kamp-us/tea-fabrika/issues/2053). The words
+are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports `@kalfa/config` and no other package of this repository, no Node module and no telemetry. It never logs and never prints:
-a console line is a place a value could land.
+a console line is a place a value could land. Effect's `effect/crypto` is reached in one file only, `src/Signer.ts`.
 
 ## Names
 
@@ -61,6 +62,59 @@ item = "turn-key"
   `kalfa.secrets.version`.
 - **`secrets.routes`** is the one setting: the routes, at most one for each name.
 
+## Sign with a given key
+
+```ts
+import { Signature, SigningKey } from "@kalfa/secrets";
+
+// Declared once, by the app: a name, an algorithm, the loosest place its private key may sit, and the app's proof key.
+const AppKey = SigningKey.given("github/app-key", {
+  algorithm: Signature.rsaPkcs1v15Sha256,
+  sign: MaySignWith,
+  place: "memory",
+});
+
+// Used by yielding its call, with the app's guard piped on.
+const signed = yield* AppKey.sign(bytes).pipe(MaySignWith.guard(subject, AppKey.object));
+// { signature: Uint8Array, version: Version, algorithm: Signature.RsaPkcs1v15 }; fails SecretMissing | SecretsUnavailable
+
+yield* AppKey.publicKey; // the public key the store holds now: needs no proof, records nothing
+yield* AppKey.publicKeys; // every public key kept for the name, newest first
+```
+
+- **A signing key is not a secret.** It has its own declaration and its own port. `Secrets.layer` takes both in `declared`. A fetch of
+  a signing key is no call, and a sign of a secret is no call. A route to a store without `signs` is `RouteRefused` with port `signs`,
+  and a route to a store whose place is looser than the key accepts is `RouteRefused` with reason `place`.
+- **The checks are a fetch's.** A key that is not in `declared`, and a proof made for another object, die before any store is asked.
+  `SigningKey.given` throws at call for a name `SecretName` refuses, an algorithm that is none of `Signature.all` and a place that is none
+  of the three.
+- **What a sign does, in order.** The store signs. The first sign of a version in the process reads the kept public keys: a version not
+  kept is kept now, and `Rotated` is recorded first when older ones are kept. Then `Signed` is recorded, and only then the signature
+  comes back. A store, a keep or a record that fails gives no signature. A key's text and the signed bytes show nowhere: not in a
+  fact, a kept key, a span, a log or an error.
+- **A kept public key** holds a version, an algorithm and its SPKI bytes. The `PublicKeys` service is the slot an app fills with its
+  ledger; `SecretsMemory.publicKeys` keeps them in a list for tests. Every version stays readable, so a signature made before a
+  replacement still checks, with `Signer.verify`.
+- **A version is the fingerprint of the public key**, `sha256:` and the SHA-256 of its SPKI in base64url. It is never a hash of the
+  key's text, so a ledger holds nothing to test a guess against.
+- **Spans** are `secrets.sign`, `secrets.public-key` and `secrets.public-keys`, with `kalfa.secrets.name`, `kalfa.secrets.store` and,
+  on success, `kalfa.secrets.version`, and no other attribute.
+
+### Held keys and the non-extractable key
+
+`Store.signingFromHeld(store)` makes a store that only holds into one that signs: each sign reads the held text into a key, signs and
+drops it. Its place is `memory`, since the key is in our process while it signs. The `Signer` service does the reading: it takes a key
+as PKCS#8 or, for RSA, PKCS#1 PEM, imports it into WebCrypto as a key that cannot be exported (`extractable: false`, usage `sign`), zeroes
+the buffers it decoded, and hands back a `PrivateKey` that shows only its algorithm, its SPKI and a `sign`. The key is frozen, and every
+rendering of it, `JSON.stringify` and `util.inspect` included, shows only its algorithm.
+
+### Effect's crypto
+
+`effect/crypto` is unstable. This package reaches it in `src/Signer.ts` only, through a lint rule, so a change of Effect shows in one file:
+`Signature.all` holds our algorithms as plain data, and a pinned law checks each name against Effect's value of that name. A bump of
+Effect that moves a name, a format or a signature fails that law and the vector laws, which sign a known payload with a known key and
+compare the signature byte for byte.
+
 ## A store's side
 
 ```ts
@@ -84,11 +138,15 @@ what its ports need. `Store.Needs` of a store, or of a union of stores, is what 
   failure holds its cause as a `Hidden.Cause` (`@kalfa/diagnostics/Hidden`), a `Redacted` that no rendering shows and that every
   codec writes as `<redacted>`: make it with `Redacted.make(cause)`, and read it on purpose with `Redacted.value(error.cause)`. A
   cause that is not a `Redacted` does not compile.
+- **`signs`**, for a signing key, takes `sign(item, name, algorithm, bytes)` and `current(item, name, algorithm)`. A sign answers `Found` with
+  the signature, the version that made it and its public key, or `Missing` with `absent`, `kind` or `algorithm`. `current` answers the
+  public key now. A store that signs may hold nothing readable.
 - **`place`** is where a signing key's private key sits while it signs: `store`, `runtime` or `memory`, tight to loose.
 
 ## The Recorder
 
-A use of a secret leaves a fact. `Fetched` holds the name, the store and the version of one fetch, and nothing else; it is a Schema,
+A use of a secret leaves a fact. `Fetched` holds the name, the store and the version of one fetch, and nothing else; `Signed` is the same
+for one sign, and `Rotated` marks a name that met a version newer than the ones kept. Each is a Schema,
 so a ledger saves exactly those and refuses a name, a store id or a version that is none. The `Recorder` service takes a fact and
 fails with `RecordFailed` when it cannot write, which holds its cause as a `Hidden.Cause`, as `StoreFailed` does.
 

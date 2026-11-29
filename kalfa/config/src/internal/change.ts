@@ -7,7 +7,7 @@ import { Effect, Option, Schema } from "effect";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import type * as Setting from "../Declaration.ts";
-import { check, type Group, places, unfit, version } from "./check.ts";
+import { check, places, type Reader, unfit, version } from "./check.ts";
 import { at, drop, type Path, put, same } from "./document.ts";
 import { equal, prefix } from "./edit.ts";
 import { type SettingsError, stop } from "./error.ts";
@@ -55,7 +55,7 @@ const expected = (before: Document, after: Document, path: Path, written: Option
  * Edits one key of `text`: sets it to `value`, or takes it out when `value` is none. Fails with the first fault's error, and an answer is the whole new text.
  */
 const change = Effect.fnUntraced(function* (
-  group: Group,
+  group: Reader,
   format: Format,
   place: Place,
   text: string,
@@ -142,9 +142,9 @@ const change = Effect.fnUntraced(function* (
 });
 
 /** Sets one setting's value in `text`: the new text, with every other byte as it was. */
-export const set = (group: Group, format: Format, place: Place, text: string, setting: Setting.Any, value: unknown) =>
+export const set = (group: Reader, format: Format, place: Place, text: string, setting: Setting.Any, value: unknown) =>
   change(group, format, place, text, setting, Option.some(value));
 
 /** Takes one setting out of `text`: the new text, or the same text when the key is not there. */
-export const remove = (group: Group, format: Format, place: Place, text: string, setting: Setting.Any) =>
+export const remove = (group: Reader, format: Format, place: Place, text: string, setting: Setting.Any) =>
   change(group, format, place, text, setting, Option.none());

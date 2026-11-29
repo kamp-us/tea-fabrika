@@ -233,7 +233,7 @@ export const platformLaws = <R>(
   // M1. Plant: store the attachment by reference (no `structuredClone`): the change after the write is seen, "mutated" is red; clear
   // the value when a write is refused: the read after the big value finds nothing, "big" is red; give the reader the stored object and
   // not a clone: "changed" is red; read null or undefined as a value: "null" and "undefined" are red; give the encode or the decode
-  // failure another reason: "encode" or "decode" is red.
+  // failure another reason: "encode" or "decode" is red; read the attachment when the effect is built, not when it runs (the stand-in's own plant): "built before" is red.
   tester.prop(
     "M1 property: an attachment is stored by clone, read back equal after every sleep, and refused above 16384 bytes of JSON or holding a function, with the value before kept",
     { seeds: draws(attachments) },
@@ -339,6 +339,13 @@ export const platformLaws = <R>(
             (yield* ask(world, session, GateCommand.cases.getWhole.make({}))).body,
             "decode: a stored value the read schema refuses fails as a decode, an Alchemy error",
           ).toEqual({ refused: "decode", alchemy: true });
+
+          // A read built before a write and run after it sees the write: the platform reads when the effect runs, not when it is made.
+          const early = yield* ask(world, session, GateCommand.cases.getBuiltBeforePut.make({ value: nested }));
+
+          expect(early.body, "built before: a read built before a write and run after it sees the write").toEqual({
+            seen: nested,
+          });
 
           // An empty attachment is a missing one: Alchemy reads null and undefined as `missing`, and a value written after them is read.
           const empties: ReadonlyArray<readonly [string, typeof GateCommand.Type]> = [
