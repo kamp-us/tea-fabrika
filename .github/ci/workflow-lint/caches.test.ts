@@ -294,14 +294,31 @@ for (const [name, plant, error] of [
     (f: Files) => {
       reportStep(f, "merge the shard times")["if"] = "github.ref == 'refs/heads/main'";
     },
-    "C5b: the merge of the shard times runs on main alone, after a green run (success())",
+    "C5b: the merge of the shard times runs on main alone, after a green run (if: github.ref=='refs/heads/main' && success())",
   ],
+  // Plants of review round 1: an `if` that holds `success()` and still runs on a red run.
+  ...(
+    [
+      "github.ref == 'refs/heads/main' && (success() || failure())",
+      "github.ref == 'refs/heads/main' && !success()",
+      "github.ref == 'refs/heads/main' && success() || true",
+    ] as const
+  ).map(
+    (guard) =>
+      [
+        `C5b: the merge runs on a red run too, with if: ${guard}`,
+        (f: Files) => {
+          reportStep(f, "merge the shard times")["if"] = guard;
+        },
+        "C5b: the merge of the shard times runs on main alone, after a green run (if: github.ref=='refs/heads/main' && success())",
+      ] as const,
+  ),
   [
     "C5b: the restore without the main guard",
     (f: Files) => {
       reportStep(f, "restore the shard times")["if"] = "success()";
     },
-    "C5b: the restore of the shard times runs on main alone",
+    "C5b: the restore of the shard times runs on main alone, after a green run (if: github.ref=='refs/heads/main' && success())",
   ],
   [
     "C5b: the save fails the verdict when it fails",
@@ -382,7 +399,21 @@ for (const [name, plant, error] of [
     },
     "C5d: next restores the shard times before both test steps",
   ],
-  // C5e. One path under RUNNER_TEMP for every step that touches the table.
+  // C5e. One path under RUNNER_TEMP for every step that touches the table, and no other input.
+  [
+    "C5e: next restores with lookup-only, so a leg reads the seed while the size step read the cache",
+    (f: Files) => {
+      nextRestore(f).with!["lookup-only"] = true;
+    },
+    ".github/workflows/check.yaml: C5e: a shard times cache step takes no input but path, key, restore-keys, fail-on-cache-miss",
+  ],
+  [
+    "C5e: the report job saves with another input",
+    (f: Files) => {
+      reportStep(f, "save the shard times").with!["enableCrossOsArchive"] = true;
+    },
+    ".github/workflows/scheduled.yaml: C5e: a shard times cache step takes no input but path, key",
+  ],
   [
     "C5e: next restores to another file",
     (f: Files) => {

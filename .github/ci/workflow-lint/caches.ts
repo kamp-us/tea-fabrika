@@ -47,6 +47,11 @@ const TSC_SAVED = `\${{ steps.tsc.outputs.cache-primary-key }}`;
 // C5. The shard times table CI keeps in the Actions cache (shard-cache.mjs). Every step names it by
 // the same key, the prefix a restore matches and the path under RUNNER_TEMP, so the lint holds the
 // three together: a change to one would split the save from its readers.
+/** The inputs a shard times save and restore may take; any other changes what the step reads or writes. */
+const SHARD_SAVE_INPUTS: readonly string[] = ["path", "key"];
+
+const SHARD_RESTORE_INPUTS: readonly string[] = ["path", "key", "restore-keys", "fail-on-cache-miss"];
+
 const SHARD_KEY = `${PREFIX}\${{ github.run_id }}-\${{ github.run_attempt }}`;
 
 const SHARD_PATH = `\${{ runner.temp }}/${PATH}`;
@@ -221,6 +226,13 @@ export const lintCaches = (files: CacheFiles): string[] => {
 
   for (const { file, step } of found) {
     require(map(step["with"])["path"] === SHARD_PATH, `${file}: C5e: a shard times cache step's path is ${SHARD_PATH}`);
+    // Any other input changes what a step reads or writes: `lookup-only` restores nothing, so a leg
+    // splits by the seed while the size step split by the cache; `enableCrossOsArchive` changes the
+    // cache version, so a restore misses what the save wrote.
+    const allowed = saves(step) ? SHARD_SAVE_INPUTS : SHARD_RESTORE_INPUTS;
+    require(Rec.keys(map(step["with"])).every((input) =>
+      allowed.includes(input),
+    ), `${file}: C5e: a shard times cache step takes no input but ${allowed.join(", ")}`);
     require(!saves(step) ||
       file.endsWith("scheduled.yaml"), `${file}: C5a: only scheduled.yaml's report job saves the shard times table`);
   }
@@ -251,15 +263,14 @@ export const lintCaches = (files: CacheFiles): string[] => {
           saveTimes,
         ), "C5b: the report job restores, merges and saves the shard times after its report step, in that order");
 
+    // Exactly this guard: a looser `if` that only holds `success()`, as `success() || failure()` or
+    // `!success()`, would merge and save the timings of a red run.
     for (const [name, step] of [
       ["restore", restoreTimes],
       ["merge", merge],
     ] as const) {
-      require(compact(step["if"]).startsWith(`${ON_MAIN}&&`) &&
-        (name === "restore" ||
-          compact(step["if"]).includes(
-            "success()",
-          )), `C5b: the ${name} of the shard times runs on main alone${name === "merge" ? ", after a green run (success())" : ""}`);
+      require(compact(step["if"]) ===
+        `${ON_MAIN}&&success()`, `C5b: the ${name} of the shard times runs on main alone, after a green run (if: ${ON_MAIN} && success())`);
     }
 
     require(compact(saveTimes["if"]) ===

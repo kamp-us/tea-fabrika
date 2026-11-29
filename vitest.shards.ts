@@ -43,10 +43,10 @@ const readTable = (path: string): Readonly<Record<string, number>> => {
  * attempt 1, started by hand on that branch, read as `shard-times` reads a report. Each is one sample,
  * so it is that run's seconds, not a median.
  * A file with no row is placed by the fallback: the mean of the table's rows (`unmeasured`) where a
- * split reads a table, the median of these rows where `assign` is given no number. For a next/ file, the
- * `shard-times` step of check.yaml's next job prints its real seconds for a later row. No CI step
- * prints a tooling file's since 0539 took the tooling tests off the merge line: its seconds are in
- * the Vitest report the schedule's tooling legs upload (`results-tooling-1` and `-2`).
+ * split reads a table, the median of these rows where `assign` is given no number. These rows are
+ * the seed: CI reads them only at a cold cache. The table CI keeps in the Actions cache
+ * (shard-cache.mjs) takes in each file's real seconds at the next green full run on main, so no row
+ * here needs editing by hand.
  *
  * The rows live in vitest.shards.json and are read from disk, never imported. vitest.config.ts
  * imports this file, and Vitest selects every test when a file its config imports changes, so a
@@ -80,8 +80,8 @@ export const measured: Readonly<Record<string, number>> = readTable(join(import.
  * slowest keeps the row an older run gave it, which may be stale, and a file seen in one run only
  * leans heavy. The two Toml settings files under next/packages/libfabrika/src/settings are in no
  * sample and keep their rows, which pull request 1583 moves. A file with no row here falls back to
- * its row above, then to the mean of the rows read (`unmeasured`). Refresh a row from the report a scheduled
- * run's leg uploads, or from the leg's time table.
+ * its row above, then to the mean of the rows read (`unmeasured`). Like the rows above, these are
+ * the seed for a cold cache; the cached table refreshes itself, so no row here needs editing by hand.
  *
  * Runs 46124683233, 45991514997 and 46169525856 (scheduled.yaml on main, attempt 1, all five next
  * legs) added 41 `next`-project files that had no row and took 5 s or more, 36 of them under
