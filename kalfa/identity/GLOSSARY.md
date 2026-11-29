@@ -75,7 +75,7 @@ A client replacing its own key with a new one in one signed entry. The new key k
 _Avoid_: renew, roll, re-key
 
 **Revoke**:
-A signed entry that takes a key out, together with every key it let in and every agent it summoned.
+A signed entry that takes a key out, together with every client key (of kind window, agent, hands or command) it let in and every agent it summoned. A key of kind human it let in stays: the human's own keys are equal roots.
 _Avoid_: drop, remove, delete, ban
 
 **Sender**:
