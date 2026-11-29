@@ -4,7 +4,7 @@
 // before, except `diagnosticSeverity`, whose maps merge, and `overrides`, whose lists join. Each
 // override a file matches then applies in order, its globs read from its own tsconfig's folder. A
 // check no level names ends at its default from the checker's own schema.
-// oxlint-plugins/effect-checks.test.ts and effect-checks-held.test.ts both read the checker's levels through here.
+// oxlint-plugins/effect-checks.test.ts and effect-checks-held.repo.test.ts both read the checker's levels through here.
 import { readFileSync } from "node:fs";
 import { dirname, join, matchesGlob, relative, resolve } from "node:path";
 import { type Expression, parseSync } from "oxc-parser";

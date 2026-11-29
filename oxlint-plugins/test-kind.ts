@@ -98,7 +98,7 @@ const literal = (node: Argument | undefined): string | null =>
       : null;
 
 /** What one module's own code opens: oxc-parser's tree, fed to starters.ts's reader. */
-export const openers = (file: string, source: string) => {
+const openers = (file: string, source: string) => {
   const each = reader<null>();
   new Visitor({
     ImportDeclaration(node) {

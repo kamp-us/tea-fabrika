@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 // p32 and p65, strict layers: the law of `fabrika/package-imports`, the names of our own packages
-// each part of next/ may import (ticket 987, moved from the exam's `layers.test.ts`). Each generated
+// each part of next/ may import (ticket 987, moved from the exam's `layers.repo.test.ts`). Each generated
 // file sits at a path in one part, or in no part, and imports names drawn from every part's list and
 // from names no list holds. Each case runs in process through oxlint's RuleTester with the plan's
 // table; one oxlint run over every case's file then proves the repo's own `.oxlintrc.json` holds the

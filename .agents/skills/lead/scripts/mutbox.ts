@@ -60,11 +60,8 @@
 //                                                  then KILL), stuck docker_timeout; in gc, one
 //                                                  line and exit 0, so the chain goes on
 // 24. the host has CI set (GitHub's runner does)  `--env CI=<value>` is passed, the one host
-//                                                  variable that crosses, so the container's host
-//                                                  guard (vitest.hostrun.ts) lets `.integration.`
-//                                                  laws start on that disposable runner (safe checks run directly, and launchd, Electron and process-signal laws use disposable CI);
-//                                                  with no CI, or an empty one, none is passed and
-//                                                  the guard refuses, as on the laptop
+//                                                  variable that crosses; with no CI, or an empty
+//                                                  one, none is passed
 // 25. `--runs <n>` caps the cases a property law   `--env MUTATE_RUNS=<n>` is passed, and the baseline and Stryker's own
 //     draws in the box (ticket 1306)                config run through depth.ts's cap; no `--runs` passes none, each law keeps its count; a build with no
 //                                                   depth.config.ts is stuck no_depth, never a full-depth answer under a depth label

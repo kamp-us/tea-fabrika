@@ -10,7 +10,8 @@
     "./TestDatabase": "./src/TestDatabase.ts"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "lint": "node ../../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },

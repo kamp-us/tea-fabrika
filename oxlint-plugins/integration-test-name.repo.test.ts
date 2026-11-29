@@ -252,7 +252,7 @@ it("K1: every starter fires in a plain next/ or kalfa/ test file at its line, in
 
 /** Code that runs on a stand-in: it must never fire, whatever the plain file's name and folder. */
 const STAND_INS = [
-  // A spy on `spawn`, as alchemy-lifecycle.test.ts has it.
+  // A spy on `spawn`, as alchemy-lifecycle.repo.test.ts has it.
   'import childProcess from "node:child_process";\nimport { vi } from "vitest";\nconst mock = vi.spyOn(childProcess, "spawn").mockImplementation(() => child);',
   // A spawner made in memory.
   'import { ChildProcessSpawner } from "effect/process";\nconst fake = ChildProcessSpawner.make(() => Effect.succeed(handle));',

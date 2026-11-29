@@ -63,15 +63,15 @@ when to keep going and how to write for a reader who saw none of the work.
 - `plancheck.sh` lists every exam path the plan names, and `--draft` needs each in the files table.
 - A plan that adds a workspace package lists `pnpm-lock.yaml` in its files table, owned by `tests`,
   which writes it with one `pnpm install --offline`.
-- A plan that adds a row to `layer-rules.json` lists `oxlint-plugins/layers.test.ts` in its files table,
+- A plan that adds a row to `layer-rules.json` lists `oxlint-plugins/layers.repo.test.ts` in its files table,
   owned by `tests`, because that test pins every row with its layer.
 - When the plan changes a skill, a rule code checks or could check becomes a check and leaves the
   prose. Only judgment stays in prose.
 - Name each host-only law: one that can only run on the real machine (launchd, the real Electron
   app, a real OS process or socket, a real signal). Say it runs before the first review, and that on
   the owner's Mac it waits for the lead's read of its signal and launchd lines and the owner's yes. A test on a real resource is a
-  `*.integration.test.ts` file, and the laptop refuses every one by name (`vitest.hostrun.ts`), so
-  the plan never says one runs narrowly there: it runs in CI.
+  `*.integration.test.ts` file, which only its package's `test:integration` script runs, so the plan
+  never says one runs on the laptop: it runs in CI.
   A law that can run on a stand-in (an in-memory layer) runs on every pull request, so a new
   `.integration.` law says in the plan why no stand-in will do.
   Prove each behavior with a plain law on the stand-in, and keep the `.integration.` file as the

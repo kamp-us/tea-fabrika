@@ -10,7 +10,7 @@
     "./RunnerTest": "./src/RunnerTest.ts"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "lint": "node ../../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },

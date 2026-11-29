@@ -1,6 +1,6 @@
 // oxlint's own rules that went on with 0 hits on the tree (lint audit, 2026-11-09, ticket 438). A rule
 // with 0 hits has shown nothing yet, so each one gets a planted line here that it must refuse, and
-// most get one it must take. plants.test.ts runs them with the repository's own .oxlintrc.json.
+// most get one it must take. plants.repo.test.ts runs them with the repository's own .oxlintrc.json.
 
 export interface Plant {
   readonly code: string;
@@ -29,7 +29,7 @@ const REACT = 'import {Component, createContext, forwardRef, useEffect, useMemo,
 /**
  * L1 of the Reflect ban (a field is read through its type or a decode, never past it with Reflect): `Reflect.get`, `Reflect.set`, `Reflect.has` and
  * `globalThis.Reflect` are refused, in each form oxlint's `no-restricted-properties` resolves, and
- * the rest of `Reflect` passes. plants.test.ts runs these lines beside this file, a tooling path,
+ * the rest of `Reflect` passes. plants.repo.test.ts runs these lines beside this file, a tooling path,
  * and again in every folder a block of the config lists.
  * Plant: delete one entry from one block of `.oxlintrc.json`, and that folder's line is not refused.
  */
@@ -64,7 +64,7 @@ export const REFLECT: Plant = {
  * L10 of the Reflect ban (a field is read through its type or a decode, never past it with Reflect, after the fold): the base blocks of `.oxlintrc.json` hold the
  * ban for all of `next/`, so a folder no block names is refused too, a new package or program and a
  * new folder beside the named ones included. Each entry is a folder's path with `NAME` where
- * plants.test.ts puts a generated name; it plants REFLECT's lines in a file of that folder.
+ * plants.repo.test.ts puts a generated name; it plants REFLECT's lines in a file of that folder.
  * Plant: leave the four Reflect entries out of the base block for all of `next/` (its one glob is
  * `next/` then two stars, a slash and one star), and these folders are not refused.
  */
@@ -83,8 +83,8 @@ export const REFLECT_NEW_FOLDERS: readonly string[] = [
  * L1 of the trusted-rules swap (a trusted lint rule replaces ours where it catches as much): `Data.TaggedError` is refused in each value form
  * oxlint's `no-restricted-properties` resolves. It stands beside `fabrika/no-data-taggederror`,
  * which stays because only it refuses the name in a type position (`DATA_TAGGEDERROR` in
- * plants.test.ts), and the Effect checker's `preferSchemaTaggedError`, which holds every
- * type-checked class. plants.test.ts runs these lines and ours in every folder of every block that
+ * plants.repo.test.ts), and the Effect checker's `preferSchemaTaggedError`, which holds every
+ * type-checked class. plants.repo.test.ts runs these lines and ours in every folder of every block that
  * sets the rule, at the root and at a path under no block.
  * Plant: delete the `Data.TaggedError` entry from one block of `.oxlintrc.json`, and that folder's
  * lines are not refused.
@@ -100,7 +100,7 @@ export const TAGGED_ERROR: Plant = {
     ['export const indexed = Data["TaggedError"];', true],
     ["export const optional = Data?.TaggedError;", true],
     // Not the ban: another object's member, a comment, a string. A type position is not this
-    // rule's: `fabrika/no-data-taggederror` refuses it, and plants.test.ts holds that in every folder.
+    // rule's: `fabrika/no-data-taggederror` refuses it, and plants.repo.test.ts holds that in every folder.
     ['export class B extends Other.TaggedError("B") {}', false],
     ["// Data.TaggedError in a comment", false],
     ['export const text = "Data.TaggedError";', false],
@@ -158,7 +158,7 @@ const viPlant = (code: string, pick: (line: (typeof VI_LOCK)[number]) => boolean
 /**
  * M2 of the mock sweep's lock (a stand-in comes from a service's test layer, never from vi; a property law is it.prop with Schemas, and test hooks are not exported): what oxlint's `vitest/no-restricted-vi-methods`
  * refuses alone, in a test file under `oxlint-plugins/`, and in one of every folder a block of the
- * lock lists (M1 in plants.test.ts, `next/apps/fabrika/e2e` first). A chained call stays `false`
+ * lock lists (M1 in plants.repo.test.ts, `next/apps/fabrika/e2e` first). A chained call stays `false`
  * here: the rule does not see it, and `VI_PROPERTIES` refuses it.
  * Plant: delete the lock's block from `.oxlintrc.json`, and the refused lines are not refused.
  */
@@ -166,7 +166,7 @@ export const VI_METHODS: Plant = viPlant("vitest(no-restricted-vi-methods)", ([,
 
 /**
  * M2's second half (the lock's amendment of 2026-11-16): what `eslint/no-restricted-properties`
- * refuses alone, under the code `REFLECT` has. plants.test.ts holds a line when either plant refuses it.
+ * refuses alone, under the code `REFLECT` has. plants.repo.test.ts holds a line when either plant refuses it.
  * Plant: drop the block's `vi` entries from that rule, and the chained lines are not refused.
  */
 export const VI_PROPERTIES: Plant = viPlant("eslint(no-restricted-properties)", ([, , properties]) => properties);
@@ -507,7 +507,7 @@ const oxc: readonly Plant[] = [
       ["export const b = x | 1;", false],
     ],
   },
-  // No reduce callback or loop copies its running result on every pass: on for next/ and our tooling by an override, so plants.test.ts also plants it by path.
+  // No reduce callback or loop copies its running result on every pass: on for next/ and our tooling by an override, so plants.repo.test.ts also plants it by path.
   {
     code: "oxc(no-accumulating-spread)",
     prelude: [XS],
@@ -1255,7 +1255,7 @@ const react: readonly Plant[] = [
 /**
  * A plant at real `next/` paths, for oxlint's rules that `.oxlintrc.json` turns on only in `next/`'s
  * `.tsx` files, tests left out: React's `refs`, `immutability`, `display-name` and `purity`.
- * plants.test.ts lints the files whole through `plant.ts`, at these paths. `fires` names, for each
+ * plants.repo.test.ts lints the files whole through `plant.ts`, at these paths. `fires` names, for each
  * rule's code, the lines it must refuse in each file; a file it does not name must have none.
  */
 interface PathPlant {
@@ -1388,7 +1388,7 @@ export const GRANT_NO_CONSOLE = {
 /**
  * M12 (libfabrika writes output only through Effect's Console, so a test can see it): libfabrika's product code writes output through Effect's `Console`, so a raw
  * `console` call is refused in a libfabrika path that is not a `*.test.ts` file, by oxlint's own
- * `no-console`, and Effect's `Console` passes. plants.test.ts runs these lines in every folder of
+ * `no-console`, and Effect's `Console` passes. plants.repo.test.ts runs these lines in every folder of
  * `next/packages/libfabrika/src`, in a product path, a `*.test-support.ts` path and a `*.test.ts`
  * path, where the last must pass them.
  * Plant: drop the libfabrika glob from the `no-console` block of `.oxlintrc.json`, and a product path
@@ -1413,7 +1413,7 @@ export const LIBFABRIKA_NO_CONSOLE: Plant = {
 /**
  * M13 (libfabrika writes output only through Effect's Console, so a test can see it, owner ruling 2026-11-15): a raw `process.stdout` or `process.stderr` access is
  * refused in libfabrika's files but its `*.test.ts`, in each form oxlint's `no-restricted-properties`
- * resolves, and the rest of `process` passes. plants.test.ts runs these lines in every folder of
+ * resolves, and the rest of `process` passes. plants.repo.test.ts runs these lines in every folder of
  * `next/packages/libfabrika/src`, in a product path and a `*.test-support.ts` path, which must refuse
  * them, and in a `*.test.ts` path, which must pass them.
  * Plant: drop the two `process` entries from one block of `.oxlintrc.json` that reaches libfabrika,

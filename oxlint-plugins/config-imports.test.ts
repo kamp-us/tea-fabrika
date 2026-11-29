@@ -2,7 +2,7 @@
 // directly in a library's package root, may import a library whose type `configImports` lists by package name, with no
 // B12 finding. A relative import from it stays a B19 finding, no other file of its library may import it (or a config
 // file would open a path for any file), every other import and every file anywhere else, `src/` included, is judged as
-// before, and an unknown type name in `configImports` or a path in `configFiles` refuses the rules file. These laws run the real tool on planted trees, as layers.test.ts does,
+// before, and an unknown type name in `configImports` or a path in `configFiles` refuses the rules file. These laws run the real tool on planted trees, as layers.repo.test.ts does,
 // so the allowance is seen to hold and to stay narrow before `boundary-rules.json` trusts it. Plants are in the commit
 // body.
 import { spawnSync } from "node:child_process";

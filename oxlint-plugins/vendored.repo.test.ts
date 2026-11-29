@@ -9,19 +9,16 @@
 //
 // L6: nothing of this repo's runs their files. Their `src/` holds their own tests, one of which
 // starts oxlint as a child process and writes temp files (rules/require-readable-spacing-cli.test.ts),
-// and it comes in whole (we use the anti-slop plugin as it ships, never our own copy of its rules). So no vitest project and no tsconfig of the repo includes a path under
-// vendor/. Plants, each run once: `vendor/**` added to the tooling project's include, and
-// `../vendor/**/*.ts` added to oxlint-plugins/tsconfig.json's include. Each turns L6 red.
+// and it comes in whole (we use the anti-slop plugin as it ships, never our own copy of its rules). So no tsconfig of the repo includes a path under
+// vendor/. Plant, run once: `../vendor/**/*.ts` added to oxlint-plugins/tsconfig.json's include turns L6 red.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { Array as Arr, pipe, Option, Predicate, Record as Rec, Schema } from "effect";
 import fc from "fast-check";
 import { parseSync } from "oxc-parser";
 import { afterAll, describe, expect, it } from "vitest";
-import { projects } from "../vitest.projects.ts";
 import { verify } from "./vendored.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -177,22 +174,6 @@ describe("L1 the vendored folder is the pinned commit's code", () => {
   });
 });
 
-/** Vitest's installed matcher, read as vitest.config.ts reads it, so a glob matches here as it does there. */
-const picomatch: { isMatch: (path: string, globs: ReadonlyArray<string>, options: { dot: boolean }) => boolean } =
-  createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
-
-/** The project, if any, whose include takes this path. */
-const projectOf = (path: string): string | undefined =>
-  pipe(
-    Arr.findFirst(projects, (project) => picomatch.isMatch(path, project.test.include, { dot: true })),
-    Option.map((project) => project.test.name),
-    Option.getOrUndefined,
-  );
-
-/** Every file and folder under vendor/, from the top of the repo. */
-const vendored = (): ReadonlyArray<string> =>
-  Arr.map(readdirSync(join(ROOT, "vendor"), { recursive: true, encoding: "utf8" }), (path) => `vendor/${path}`);
-
 /** What `tsc --showConfig` resolves a project's include to, its files from the project's folder. */
 const Shown = Schema.fromJsonString(Schema.Struct({ files: Schema.optionalKey(Schema.Array(Schema.String)) }));
 
@@ -224,38 +205,7 @@ const extended = (config: string): ReadonlyArray<string> => {
   );
 };
 
-describe("L6 nothing of this repo's runs or checks the vendored files", () => {
-  it("no vitest project includes a generated path under vendor/", () => {
-    const kinds = [
-      ".ts",
-      ".tsx",
-      ".mjs",
-      ".test.ts",
-      ".test.tsx",
-      "Test.ts",
-      ".integration.test.ts",
-      ".visual.test.ts",
-    ];
-
-    fc.assert(
-      fc.property(
-        fc.array(fc.stringMatching(/^[a-z][a-z0-9.-]{0,7}$/), { maxLength: 4 }),
-        fc.stringMatching(/^[a-z][a-z0-9-]{0,7}$/),
-        fc.constantFrom(...kinds),
-        (folders, name, kind) => {
-          expect(projectOf(Arr.join(["vendor", ...folders, `${name}${kind}`], "/"))).toBeUndefined();
-        },
-      ),
-      { seed: 119120, numRuns: 100 },
-    );
-  });
-
-  it("scenario: no vitest project includes any file of vendor/, their spawning test among them", () => {
-    const files = vendored();
-    expect(files).toContain("vendor/anti-slop/src/rules/require-readable-spacing-cli.test.ts");
-    expect(Arr.filter(files, (path) => projectOf(path) !== undefined)).toEqual([]);
-  });
-
+describe("L6 nothing of this repo's checks the vendored files", () => {
   it("scenario: no tsconfig project of the repo includes a path under vendor/, as tsc --showConfig resolves it", () => {
     const listed = spawnSync("git", ["ls-files", "-z", "--", "*tsconfig*.json"], { cwd: ROOT, encoding: "utf8" });
     const all = Arr.filter(listed.stdout.split("\0"), (path) => /^tsconfig(?:\.[\w-]+)?\.json$/.test(basename(path)));

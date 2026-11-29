@@ -11,7 +11,9 @@
     "grant": "node grant.ts",
     "hands": "node hands.ts",
     "settings": "node cli.ts settings",
-    "test": "vitest run",
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
+    "test:visual": "vitest run visual.test --maxWorkers=1 --no-file-parallelism --testTimeout=120000 --hookTimeout=120000",
     "lint": "node ../../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
@@ -34,7 +36,7 @@
     "@demlik/tea": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
-    "electron": "catalog:",
+    "electron": "45.2.1",
     "rolldown": "catalog:",
     "fast-check": "catalog:",
     "playwright": "catalog:",
@@ -49,8 +51,7 @@
     "typescript": "catalog:",
     "vitest": "catalog:",
     "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
-    "electron": "45.2.1"
+    "@types/react-dom": "catalog:"
   },
   "volta": {
     "extends": "../../../package.json"
