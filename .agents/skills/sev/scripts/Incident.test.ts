@@ -13,6 +13,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
+  Option,
   Order,
   Record as Rec,
   Schema,
@@ -652,4 +653,35 @@ describe("summary", () => {
       );
     },
   );
+});
+
+describe("beatLine", () => {
+  const now = DateTime.makeUnsafe("2026-11-29T02:10:00Z");
+  const every = Duration.seconds(20);
+
+  it("vector: status says the loop's last heartbeat and how long ago, and a silent loop is read as dead after three beats", () => {
+    expect(Incident.beatLine(Option.some("2026-11-29T02:09:45.000Z"), now, every)).toBe(
+      "  loop: last heartbeat 2026-11-29T02:09:45.000Z, 15 s ago",
+    );
+    expect(Incident.beatLine(Option.some("2026-11-29T02:09:00.000Z"), now, every)).toBe(
+      "  loop: last heartbeat 2026-11-29T02:09:00.000Z, 60 s ago",
+    );
+    expect(Incident.beatLine(Option.some("2026-11-29T02:08:59.000Z"), now, every)).toBe(
+      "  loop: last heartbeat 2026-11-29T02:08:59.000Z, 61 s ago; no loop is beating: start one with sev.ts loop",
+    );
+    expect(Incident.beatLine(Option.none(), now, every)).toBe(
+      "  loop: no heartbeat yet; if no loop runs, start one: sev.ts loop",
+    );
+  });
+});
+
+describe("nextLine", () => {
+  it("vector: next names each branch it drops from the allow list, so an allow before it is never lost unseen", () => {
+    expect(Incident.nextLine("fabrikalfa/b", ["fabrikalfa/a", "fabrikalfa/b", "fabrikalfa/c"])).toBe(
+      "sev: next is fabrikalfa/b; nothing else is allowed; dropped from the allow list, so their runs are canceled from now: fabrikalfa/a, fabrikalfa/c",
+    );
+    expect(Incident.nextLine("fabrikalfa/b", ["fabrikalfa/b"])).toBe(
+      "sev: next is fabrikalfa/b; nothing else is allowed",
+    );
+  });
 });

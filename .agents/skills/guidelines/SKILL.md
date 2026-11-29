@@ -31,7 +31,7 @@ Every design, prototype and page in the study follows them.
   and read every hit. A guideline page is settled when its line one says Approved.
 - Write down each decided point with its source. A decided point stays decided in every later step:
   follow it, and ask nobody about it again.
-- Name the open pull requests on the same area (`gh pr list --search "<area>"`) and what each one
+- Name the open pull requests on the same area (`gh api -X GET search/issues -f q='repo:kamp-us/tea-fabrika is:pr is:open <area>' --jq '.items[] | [.number, .title]'`) and what each one
   already leans.
 - **Name the scope in one line:** which program or part the study changes. The chassis (the top
   bar, the bottom line, each tile's title bar, the desk) stays as it is unless the study is about
