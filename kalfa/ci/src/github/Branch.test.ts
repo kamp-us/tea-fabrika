@@ -3,15 +3,9 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import type { BuildId } from "../Build.ts";
 import { BuildId as BuildIdSchema } from "../Build.ts";
+import { branchTexture, buildIds, goodPrefixes, isRefName, strangeNames } from "./Branch.test-support.ts";
 import * as Branch from "./Branch.ts";
-import {
-  branchTexture,
-  buildIds,
-  goodPrefixes,
-  isRefName,
-  SEED,
-  strangeNames,
-} from "./GitHubBuildHost.test-support.ts";
+import { SEED } from "./GitHubBuildHost.test-support.ts";
 
 const asBuild = (text: string): BuildId => Schema.decodeUnknownSync(BuildIdSchema)(text);
 

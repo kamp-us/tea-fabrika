@@ -4,17 +4,17 @@ import { expect, it } from "@effect/vitest";
 import { DateTime, Effect, Option, Predicate, Schema } from "effect";
 import type { HostBuild } from "../BuildHost.ts";
 import { asBuildId, buildText, toJob } from "../CI.test-support.ts";
+import { SEED } from "./GitHubBuildHost.test-support.ts";
+import * as Routes from "./Routes.ts";
 import {
   cancelCases,
   cancelTexture,
   type Expected,
   type RunCase,
   runTexture,
-  SEED,
   tableCases,
   vector,
-} from "./GitHubBuildHost.test-support.ts";
-import * as Routes from "./Routes.ts";
+} from "./Translate.test-support.ts";
 import * as Translate from "./Translate.ts";
 
 const decodeRun = Schema.decodeUnknownSync(Routes.Run);

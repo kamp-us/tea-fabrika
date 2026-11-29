@@ -4,7 +4,9 @@
 import { expect, it } from "@effect/vitest";
 import type { SettingGroup } from "@kalfa/config";
 import { Cause, Effect, Exit, Option, Result } from "effect";
-import { badPrefixes, goodPrefixes, SEED, settingsTexture, started, toToml } from "./GitHubBuildHost.test-support.ts";
+import { badPrefixes, goodPrefixes } from "./Branch.test-support.ts";
+import { SEED } from "./GitHubBuildHost.test-support.ts";
+import { settingsTexture, started, toToml } from "./Settings.test-support.ts";
 import * as Settings from "./Settings.ts";
 
 /** The one error of a failed start, as the fields a person reads. */
