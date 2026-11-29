@@ -3,13 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The step-commit skill's scripts and their tests. A package of its own so a change to them runs only its tests and its dependents' (monorepo M7). It names each package its scripts and tests import; `.agents/` type-checks it.",
+  "description": "The step-commit skill's scripts and their tests. A package of its own so a change to them runs only its tests and its dependents' (monorepo M7). It names each package its scripts and tests import, and type-checks them.",
   "scripts": {
     "test": "vitest run",
-    "lint": "node ../../../../oxlint-plugins/lint.ts ."
+    "lint": "node ../../../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "fast-check": "catalog:",
+    "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "volta": {

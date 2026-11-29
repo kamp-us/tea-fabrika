@@ -3,10 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The skills and the lead's own scripts. A package only so `pnpm typecheck` reads the quest scripts (ticket 486), each skill's scripts/ included, which are packages of their own for their tests (monorepo M7); its imports resolve from the root's dependencies.",
-  "scripts": {
-    "typecheck": "tsc --noEmit -p ."
-  },
+  "description": "The skills and the lead's own scripts. Each skill's scripts/ is a package of its own, with its own tests and typecheck (monorepo M7); this one holds the shared tsconfig they extend, and names each of them.",
   "devDependencies": {
     "@tea-fabrika/skill-lead": "workspace:*",
     "@tea-fabrika/skill-mutation": "workspace:*",
