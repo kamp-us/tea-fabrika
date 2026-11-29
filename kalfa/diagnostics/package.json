@@ -6,7 +6,9 @@
   "scripts": {
     "build": "rslib build",
     "prepack": "rslib build",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run",
+    "lint": "node ../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

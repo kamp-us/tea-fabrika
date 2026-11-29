@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "rslib build",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run",
+    "lint": "node ../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalfa/config": "workspace:*"
