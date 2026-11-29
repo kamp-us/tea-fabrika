@@ -9,7 +9,7 @@ Written from the sev0s and sev1s of 2026-11-15 and 2026-11-18
 `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). On 2026-11-14 a sev0 stayed
 open in name for about two and a half hours after its fixes merged, and a rerun tested a main 40 minutes old.
-`sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run from the main checkout.
+`sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout.
 
 ## Trigger
 
@@ -18,7 +18,7 @@ open in name for about two and a half hours after its fixes merged, and a rerun 
 
 ## Roles
 
-- Incident commander: the lead session. It closes the sev0 and walks the list.
+- Incident commander: the lead session or the sev commander, in any session, laptop or cloud. It closes the sev0 and walks the list.
 - The owner: calls it off, if it did not end by itself.
 
 ## Steps
