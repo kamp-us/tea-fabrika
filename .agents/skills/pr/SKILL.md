@@ -175,7 +175,7 @@ People and the lead read the body, so it also holds:
 
 - **The title** is the first line of the body file, above `## Summary`. It says what is true after the merge.
 - **`## New names`**, when the diff exports a new name: one line per name, what the industry calls it, with a link to a source that says so. The review reads it.
-- **Closing:** only when the merge finishes it. A GitHub issue takes `Closes #<N>`, and GitHub closes it at the merge. A tracker ticket is named on a line of its own, `Ticket: <N>`, and the lead closes it with `tracker_close` after the merge.
+- **Closing:** only when the merge finishes it. A GitHub issue takes `Closes #<N>`, and GitHub closes it at the merge.
 - **A quest brief's `## pr` section** writes `### Summary`, `### Evidence` and `### Merge Danger`, because a one-word `## ` heading starts a new brief section and cuts the PR body short.
 - **The last line** is `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
 - **Never** quote a person's chat words, and never link a session.
