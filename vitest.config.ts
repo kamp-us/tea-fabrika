@@ -1,104 +1,41 @@
 import { spawnSync } from "node:child_process";
-import { globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
-import { basename, join, relative } from "node:path";
-import { configDefaults, defineConfig, type Plugin } from "vitest/config";
+import { join, relative } from "node:path";
+import { defineConfig, type Plugin } from "vitest/config";
 import { parseCLI } from "vitest/node";
+import { base } from "./kalfa/quality/src/vitest/index.ts";
 import { isScript, isTest, load, reached } from "./oxlint-plugins/script-reads.mjs";
 import packageJson from "./package.json" with { type: "json" };
 import { changedFiles } from "./vitest.changed.ts";
-import { broadRefusal, cloudBox, hostFiles } from "./vitest.hostrun.ts";
+import { broadRefusal, cloudBox } from "./vitest.hostrun.ts";
+import {
+  cliRun,
+  EXCLUDE,
+  FORCE_RERUN_TRIGGERS,
+  hostOnly,
+  INTEGRATION,
+  NEXT,
+  OWN_CONFIGS,
+  projects,
+  TODAY,
+  TOOLING,
+  VISUAL,
+} from "./vitest.projects.ts";
 import { Shards } from "./vitest.shards.ts";
-import sharedConfig from "./vitest.shared.ts";
-
-// Today's version's tests. It is frozen (today's version takes no new work), and no CI job runs them; they run on the laptop.
-const TODAY = ["apps/*/src/**/*.test.ts", "packages/*/src/**/*.test.ts", "programs/*/src/**/*.test.ts"];
-
-// The tooling tests: those of neither version's product code.
-const TOOLING = [
-  "oxlint-plugins/*.test.ts",
-  "vitest.shards.test.ts",
-  "vitest.changed.test.ts",
-  "vitest.hostrun.test.ts",
-  ".github/ci/*.test.ts",
-  // workflow-lint's families of laws, each test file beside its module.
-  ".github/ci/workflow-lint/*.test.ts",
-  "scripts/*.test.ts",
-  // Any depth, so the flow runner's tests under `lead/scripts/flow/` run, as the hourly
-  // mutation run reads them, since it tests the lead tooling's quest code too (`flow/**/*.test.ts`).
-  // A skill's `fixtures/` is excluded below.
-  ".agents/skills/*/scripts/**/*.test.ts",
-];
-
-// The tooling tests that reach a real thing, a process, a server or a file, named
-// `*.integration.test.ts` as in next/ (a test's kind follows what it uses, never its name;
-// oxlint-plugins/test-names.ts). They are a project of
-// their own, `tooling-integration`, since a project ignores `--exclude`, and only main's full run
-// runs them, as it runs every integration law: `tooling` leaves them out, as `next` leaves out `next-integration`'s.
-const TOOLING_INTEGRATION = TOOLING.map((glob) => glob.replace(/\.test\.ts$/, ".integration.test.ts"));
-
-// next/'s tests, by the layer they test against (a test that needs a real resource runs only in
-// main's full run). A file's name says which: a test that drives
-// a real resource (a SQLite file, git, workerd, a spawned process, a socket, a bundler, temp files)
-// is `*.integration.test.ts`, and one that drives a browser or Electron is `*.visual.test.ts`, each
-// beside the module it tests. Every other `next/` test runs on our interfaces' in-memory layers.
-// The lint rule `fabrika/integration-test-name` holds the names (oxlint-plugins/README.md).
-const NEXT = [
-  "kalfa/*/src/**/*.test.{ts,tsx}",
-  "next/packages/*/src/**/*.test.{ts,tsx}",
-  "next/programs/*/src/**/*.test.{ts,tsx}",
-  "next/apps/*/src/**/*.test.{ts,tsx}",
-];
-
-const INTEGRATION = ["next/**/*.integration.test.{ts,tsx}", "kalfa/**/*.integration.test.{ts,tsx}"];
-const VISUAL = ["next/**/*.visual.test.{ts,tsx}"];
-// A visual file under kalfa/ is in no vitest project yet: the `next` project's `kalfa/` glob would
-// take it, so that project leaves it out. `INTEGRATION` cannot reach one: its names end in
-// `.integration.test`, a visual file's in `.visual.test`.
-const KALFA_VISUAL = ["kalfa/**/*.visual.test.{ts,tsx}"];
-
-// A toy repo's tests under a skill's scripts are its subject, as with `fixtures/` above.
-const EXCLUDE = [
-  ...configDefaults.exclude,
-  ".agents/skills/*/scripts/**/fixtures/**",
-  "next/**/dist/**",
-  "kalfa/**/dist/**",
-];
-
-// A package of next/'s globs that has its own vitest.config.ts runs its own tests (its `test` script, turbo's `test`
-// task), so the `next` project leaves its folder out and the root lists its config as a project of its own: a root
-// `--changed` still runs its tests, and `--project next` does not. Found by a glob over the same package folders as
-// NEXT's, so a new package's config needs no edit here. `testConfig` below keeps its files, since Stryker reads that one
-// flat config and must keep reaching them; their settings are vitest.shared.ts's in both.
-const OWN_CONFIGS = globSync(
-  [...new Set(NEXT.map((glob) => `${glob.slice(0, glob.indexOf("/src/"))}/vitest.config.ts`))],
-  { cwd: import.meta.dirname },
-).toSorted();
-
-const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
-
-const { reporters: _reporters, outputFile: _outputFile, ...rootShared } = sharedConfig.test ?? {};
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
-  // The setup file and the time limits, shared with each package's own config (vitest.shared.ts). Its report settings
-  // are a package run's, so the root takes all but those.
-  ...rootShared,
+  // The shared base's setup file and time limits, which each package's own config takes too (vitest.shared.ts), and
+  // the root's own setup after it: the fabrika app's home, which the tests this config runs read.
+  ...base.test,
+  setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(import.meta.dirname, "scripts/vitest.setup.ts")],
   // A changed trigger selects every test in CI. Tests read these files without importing them.
   // `--changed` swaps a lockfile, `tsconfig*.json` or `package.json` it can tie to packages for
   // those packages' tests, and leaves the rest to select all (vitest.changed.ts).
   // `.github/` is not one (the merge line runs only the tests a change reaches): no next/ test reads it, so a CI change no longer runs all of
   // next/, and the tooling tests that read it reach it through `githubReads` below.
-  forceRerunTriggers: [
-    ...configDefaults.forceRerunTriggers,
-    "**/pnpm-lock.yaml",
-    "**/pnpm-workspace.yaml",
-    "**/tsconfig*.json",
-    "**/.oxfmtrc.json",
-    "**/fixtures/**",
-    "**/.gitattributes",
-  ],
+  forceRerunTriggers: [...FORCE_RERUN_TRIGGERS],
   // `--shard` gives each machine about the same seconds, from measured times, not the same count
   // of files (vitest.shards.ts).
   sequence: { sequencer: Shards },
@@ -118,10 +55,6 @@ const workers = Number(process.env.FABRIKA_MAX_WORKERS ?? 3);
 if (!Number.isInteger(workers) || workers < 1) {
   throw new Error("FABRIKA_MAX_WORKERS must be a positive integer");
 }
-
-// A person's or an agent's `vitest` command. Stryker and other programs that load this config go
-// their own way.
-const cliRun = () => /^vitest(?:\.[cm]?js)?$/.test(basename(process.argv[1] ?? ""));
 
 const localLimits = () => {
   if (!cliRun()) {
@@ -201,51 +134,6 @@ const localLimits = () => {
   return { test: { maxWorkers: requested } };
 };
 
-// A test that drives a real resource or a real window runs on CI, never on the laptop by accident
-// (a law that needs the real machine runs on disposable CI, and on the owner's Mac only with his
-// yes): twice on 2026-11-15 an agent started a real-Worker `.integration.` law here, once
-// through `--changed`. The include globs cannot say which files a run reaches, since `--changed`,
-// `--related`, `--project` and path filters narrow them later, so this asks Vitest itself. Vitest
-// Vitest awaits every project's `configureVitest` hook once its projects and its git provider are
-// set up, and before `run` or `list` resolves a file (`_attachProjectServers` in its cli-api
-// chunk). `getRelevantTestSpecifications` is the public call both commands make next: the include
-// globs, the path filters, then `--changed`'s import graph, so the files it returns are the files
-// the run would start.
-//
-// Plain tooling names can hide real signals too. hostFiles also parses the selected source using
-// the existing test-kind reader, without running it. Signals, real windows and real instances
-// stay off the laptop (launchd, Electron and process-signal laws use disposable CI); an owner marker cannot clear those source checks. This catches the
-// selected file's own calls, not arbitrary calls hidden inside its helpers or shell scripts.
-const checked = new WeakSet<object>();
-
-const hostOnly: Plugin = {
-  name: "fabrika-local-host-only",
-  async configureVitest({ vitest }) {
-    // Each project runs this hook; the files are the whole run's, so one look is enough.
-    if (!cliRun() || checked.has(vitest)) {
-      return;
-    }
-
-    checked.add(vitest);
-    const { filter } = parseCLI(["vitest", ...process.argv.slice(2)], { allowUnknownOptions: true });
-    const files = (await vitest.getRelevantTestSpecifications(filter)).map((spec) =>
-      relative(process.cwd(), spec.moduleId),
-    );
-    const reached = hostFiles(files, process.env, process.platform, (path) => readFileSync(path, "utf8"));
-
-    if (reached.length > 0) {
-      throw new Error(
-        [
-          `Local host-only test run refused (a law that needs the real machine runs on disposable CI). This run reaches ${reached.length} real-resource file(s):`,
-          ...reached.slice(0, 5).map((path) => `  ${path}`),
-          ...(reached.length > 5 ? [`  and ${reached.length - 5} more`] : []),
-          "Use eligible disposable CI for the selected laws (safe checks run directly, and launchd, Electron and process-signal laws use disposable CI). Portable signal laws may use Linux; Mac-specific laws need macOS.",
-        ].join("\n"),
-      );
-    }
-  },
-};
-
 const root = import.meta.dirname;
 
 // A lead-script test starts its scripts as child processes, which Vitest's import graph cannot see.
@@ -268,48 +156,6 @@ const scriptReads: Plugin = {
     return null;
   },
 };
-
-/** A visual test's limit: Vitest's own 5 s times 24, the one the end-to-end runner gave each file. */
-const VISUAL_LIMIT = 120_000;
-
-// One Vitest project per layer, picked by `--project`. Pull requests and the merge queue run
-// the `next` and `tooling` tests their change reaches, and a pull request with the `visual` label
-// its `next-visual` tests too (check.yaml); main's full run runs every project but `today`, and
-// only it runs `next-integration` and `tooling-integration`, as integration laws run only there. The tooling tests are their own
-// projects and today's version's theirs (`today`), so `--project tooling` leaves today's out. The
-// visual project starts one file at a time, since each starts a brain, Chromium or Electron, and
-// keeps no setup file, as the end-to-end runner did. A file is in exactly one project: `next`
-// leaves the other two next names out, and `tooling` leaves out `tooling-integration`'s.
-export const projects = [
-  { extends: true, test: { name: "today", include: [...TODAY], exclude: [...EXCLUDE] } },
-  { extends: true, test: { name: "tooling", include: [...TOOLING], exclude: [...EXCLUDE, ...TOOLING_INTEGRATION] } },
-  { extends: true, test: { name: "tooling-integration", include: [...TOOLING_INTEGRATION], exclude: [...EXCLUDE] } },
-  {
-    extends: true,
-    test: {
-      name: "next",
-      include: [...NEXT],
-      exclude: [...EXCLUDE, ...INTEGRATION, ...VISUAL, ...KALFA_VISUAL, ...OWN_FOLDERS],
-    },
-  },
-  { extends: true, test: { name: "next-integration", include: [...INTEGRATION], exclude: [...EXCLUDE] } },
-  {
-    extends: false,
-    // A project that does not extend the root gets none of its plugins, so `--project next-visual`
-    // alone would skip the host-only guard.
-    plugins: [hostOnly],
-    test: {
-      name: "next-visual",
-      root: import.meta.dirname,
-      include: [...VISUAL],
-      exclude: [...EXCLUDE],
-      maxWorkers: 1,
-      fileParallelism: false,
-      testTimeout: VISUAL_LIMIT,
-      hookTimeout: VISUAL_LIMIT,
-    },
-  },
-];
 
 // A tooling test that reads CI's files as text (check.yaml, the pnpm action, the CI scripts) names
 // them in its source: `.github/...` from the top, or `../workflows/...` beside it. Each such test
@@ -357,13 +203,15 @@ const shardTable: Plugin = {
   },
 };
 
+export { projects };
+
 export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
-    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above). By its path
-    // from this folder, not from the run's root, so a run with another `--root` (a stand-in tree) still finds it.
-    projects: [...projects, ...OWN_CONFIGS.map((path) => join(import.meta.dirname, path))],
+    // Each package with its own config is a project of its own, as that config says, by its path from the
+    // repo's top (vitest.projects.ts), so a run with another `--root` (a stand-in tree) still finds it.
+    projects: [...projects, ...OWN_CONFIGS],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },

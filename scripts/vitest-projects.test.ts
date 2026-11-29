@@ -104,3 +104,25 @@ afterAll(() => {
   // Every folder with its own config was drawn, on a full count.
   expect(vp1.cases === RUNS ? [...vp1.own].toSorted() : OWN_DRAWN.toSorted()).toEqual(OWN_DRAWN.toSorted());
 });
+
+// The test base's own setup (a fresh HOME, no XDG folders, one seed for both engines), by its path. A package's own run
+// starts from its own folder and reads only its own config, so the config itself must name the base.
+const BASE_SETUP = join(root, "kalfa/quality/src/vitest/Setup.ts");
+
+// scenario: each own config on disk, read as Vitest loads it; no generated input says what a config file holds.
+it("VP4 scenario: every package's own config runs the test base's setup and both 60 s limits, so its own run gets a fresh home and the one seed", async () => {
+  for (const folder of OWN_DRAWN) {
+    const own: {
+      readonly default: {
+        readonly test?: {
+          readonly setupFiles?: string | string[];
+          readonly testTimeout?: number;
+          readonly hookTimeout?: number;
+        };
+      };
+    } = await import(join(root, folder, "vitest.config.ts"));
+    const test = own.default.test ?? {};
+    expect([test.setupFiles ?? []].flat(), `${folder}'s config names the base's setup`).toContain(BASE_SETUP);
+    expect([test.testTimeout, test.hookTimeout], `${folder}'s limits`).toEqual([60_000, 60_000]);
+  }
+});

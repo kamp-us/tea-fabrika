@@ -5,8 +5,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    // Fresh homes for every test file, and one seed for both property engines (scripts/vitest.setup.ts). The path is
-    // absolute, so a package's config, whose root is its own folder, reaches the same file.
+    // The root's own setup (scripts/vitest.setup.ts: the fabrika app's home). The path is absolute, so a package's
+    // config, whose root is its own folder, reaches the same file. It takes nothing from the test base
+    // (@kalfa/quality/vitest), which a package merges itself.
     setupFiles: [join(import.meta.dirname, "scripts/vitest.setup.ts")],
     // One time limit for every test, chosen from measured times, not vitest's 5 s default,
     // which turned main red 6 times for slow tests and found no bug (experiment 125).
