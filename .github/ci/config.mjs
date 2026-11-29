@@ -3,7 +3,7 @@
 // `config` job runs this file on the runner's own Node (no install, no type stripping, like required.mjs): it reads
 // CI_CONFIG, resolves every key against its default, fails naming the key or the relation when a value is wrong, and
 // writes each resolved number as a step output, which the job hands on as its outputs. The turbo job reads those
-// outputs for its timeouts and counts, so check.yaml holds no number of its own (workflow-lint's config.ts, R3 and R4).
+// outputs for its timeouts and counts, so check.yaml holds no number of its own.
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

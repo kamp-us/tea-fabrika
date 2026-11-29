@@ -4,14 +4,14 @@ name: check
 # what runs: `--affected` selects each package a change reaches, from git's diff against TURBO_SCM_BASE, and the
 # packages that depend on one. Each package runs its own `test`, `lint` and `typecheck` scripts, and turbo's own
 # parallelism replaces the legs, the shards and the custom selection code that came before. The frozen folders (today's
-# version) are filtered out, so CI runs none of today's version's tests. workflow-lint.ts holds this shape.
+# version) are filtered out, so CI runs none of today's version's tests.
 on:
   # A push runs only on main, for what lands there without a pull request.
   push:
     branches:
       - main
   # A pull request that changes only signed plans starts no run (ticket 988). GitHub compares the whole pull request
-  # with its base, so a later push of any other path starts the run. workflow-lint.ts holds this list.
+  # with its base, so a later push of any other path starts the run.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
@@ -33,7 +33,7 @@ jobs:
   # The turbo job's numbers, resolved: config.mjs reads the CI_CONFIG repository variable, takes each key it leaves out
   # at the default config.mjs lists beside it, fails naming the key or the relation when a value is wrong, and writes
   # every resolved value as this job's outputs. A step's output cannot set its own job's timeout, so this is a job of its
-  # own, and check.yaml writes no number (workflow-lint's config.ts, R3 and R4). No install: the runner's own Node runs
+  # own, and check.yaml writes no number. No install: the runner's own Node runs
   # it, on the CI folder alone.
   config:
     runs-on: ubuntu-latest
@@ -46,7 +46,7 @@ jobs:
       turbo_test_max_workers: ${{ steps.resolve.outputs.turbo_test_max_workers }}
       fast_times_retention_days: ${{ steps.resolve.outputs.fast_times_retention_days }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/ci
           persist-credentials: false
@@ -61,8 +61,7 @@ jobs:
   # commit: a pull request's base, a merge queue group's base, or what main held before a push. The tests run apart from
   # lint and typecheck because turbo hands the arguments after `--` to every task of its run: each package's test run
   # writes its JSON report, which fast-times.ts tables and turbo caches with the task (turbo.json's `outputs`). Then
-  # the root's own checks, which read the whole repository and belong to no package. workflow-lint's turbo-job.ts holds
-  # all of this.
+  # the root's own checks, which read the whole repository and belong to no package.
   turbo:
     needs: [config]
     runs-on: ubuntu-latest
@@ -76,7 +75,7 @@ jobs:
     steps:
       # Every commit and tree, and only the head's files, so turbo can diff the base. The token stays out of
       # .git/config, so no test or install script can read it (ticket 990).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -86,7 +85,7 @@ jobs:
       # Any cache this ref or main saved: turbo replays a task only when its hash matches, so an older one is safe.
       - name: restore the turbo cache
         id: turbo-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ github.sha }}
@@ -107,7 +106,7 @@ jobs:
       # Turbo caches a task only once it passed, so a red run still saves the green ones.
       - name: save the turbo cache
         if: ${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
           key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
@@ -148,23 +147,38 @@ jobs:
         run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files '**/.turbo/test-report.json'
       - name: upload the fast times
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fast-times-${{ github.run_attempt }}
           path: ${{ runner.temp }}/fast-times
           if-no-files-found: warn
           retention-days: ${{ fromJSON(needs.config.outputs.fast_times_retention_days) }}
 
-  # The one required check (GitHub's ruleset for main requires it). It needs the config and turbo jobs and runs even when one
+  # Every workflow and action file, checked by actionlint (with the runner's shellcheck) and zizmor at their defaults.
+  # Their own config files are .github/actionlint.yaml and .github/zizmor.yml. Any finding fails the job.
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: |-
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint"
+      - name: zizmor
+        run: pipx run zizmor==1.33.1 .
+
+  # The one required check (GitHub's ruleset for main requires it). It needs the config, turbo and workflows jobs and runs even when one
   # failed or the run was canceled: a skipped required check counts as passed on GitHub, so this job never skips, and
-  # required.mjs fails unless the config and turbo jobs ended `success`. No install and no setup: the runner's own Node runs it. It sets no time limit, since check.yaml writes no number and
+  # required.mjs fails unless every job it needs ended `success`. No install and no setup: the runner's own Node runs it. It sets no time limit, since check.yaml writes no number and
   # this job must start even when the config job failed, so it cannot read that job's outputs.
   ci-required:
-    needs: [config, turbo]
+    needs: [config, turbo, workflows]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/ci
           persist-credentials: false
