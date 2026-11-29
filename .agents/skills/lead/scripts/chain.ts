@@ -37,7 +37,7 @@
 //   loosening  Check   loosening.sh on the quest's exam diff, its output posted on the PR (the lead merges once every step passed, and waits on the owner only for real loosening or a new design call):
 //                      0 hits goes on, any hit parks for the lead's hand check, an error is stuck
 //   landing    Act     ./pr/Queue.ts: the merge gate (./pr/Gate.ts: the leak checks on the change, each commit and the PR's title
-//                      and description, the branch, title and signature checks), a wait for `ci-required` at the head within
+//                      and description, the branch and title checks), a wait for `ci-required` at the head within
 //                      `CHAIN_QUEUE_MINUTES` (60), then one squash pinned to that head, which adds
 //                      the PR to GitHub's merge queue (a pull request whose steps passed lands on green CI and a clean leak check alone). GitHub tests it on newest main and
 //                      merges it later; the chain never merges main in and never waits for the merge
@@ -89,8 +89,10 @@
 // The quest's pull request is a draft from its first commit: drive's pushing phase pushes each
 // step's commit to the branch and opens the draft when the branch has none (./pr/Publish.ts). The
 // `opening` phase pushes the reviewed head, gives the pull request the brief's `## pr` words and
-// marks it ready (`Publish.ready`), through the typed PullRequests service.
-// The chain holds every right (the bot's push, the PR, the merge queue, the commit and its signature); a
+// marks it ready (`Publish.ready`), through the typed PullRequests service, and then writes the review record on that head (`recordReady`):
+// the quest's review ran at the head the chain pushed, so the record's `reviewed` is that head. A refused record ends the quest there, so
+// nothing is queued with no record.
+// The chain holds every right (the bot's push, the PR, the merge queue and the commit); a
 // box or the judgment agent holds only its model login
 // (.kalfa/decisions/0027-parent-holds-every-right.md). The steps run the unmodified harness
 // (.kalfa/decisions/0001-fabrika-never-owns-agent-loop.md).
@@ -167,11 +169,15 @@ import * as Host from "./flow/host.ts";
 import * as Outcome from "./flow/Outcome.ts";
 import * as Pin from "./pin.ts";
 import * as Plants from "./plants.ts";
+import * as BranchesGit from "./pr/BranchesGit.ts";
+import * as ChangesGit from "./pr/ChangesGit.ts";
 import * as Publish from "./pr/Publish.ts";
 import * as PullRequestsGh from "./pr/PullRequestsGh.ts";
 import * as PushesProcess from "./pr/PushesProcess.ts";
 import * as Queue from "./pr/Queue.ts";
-import * as SignaturesGit from "./pr/SignaturesGit.ts";
+import * as Review from "./pr/Review.ts";
+import * as ReviewGit from "./pr/ReviewGit.ts";
+import * as ReviewsGh from "./pr/ReviewsGh.ts";
 import * as TicketsCli from "./pr/TicketsCli.ts";
 import { pinFolder, stepOf, wipBranch } from "./quest.ts";
 import * as RunId from "./runid.ts";
@@ -511,7 +517,7 @@ export type Facts = {
   readonly plants: string | null;
 };
 
-/** One commit on the quest, and the step its `fabrika` note names (`unsigned` with none). */
+/** One commit on the quest, and the step its `fabrika` note names (`plain` with none). */
 export type StepCommit = { readonly step: string; readonly sha: string };
 
 /**
@@ -1005,7 +1011,7 @@ export const makeMachine = (limits: Limits) =>
         const { outcome, head, reason } = m.value;
 
         // A quest stops at its budget, or when its steps keep failing close together: the host step's mark joins the window like any step's. A send to build is a send
-        // back; a stuck is the tool's (git, the signer, the push), never counted against the quest.
+        // back; a stuck is the tool's (git, the push), never counted against the quest.
         const mark = Match.value(outcome).pipe(
           Match.when("send", (): Mark => "send"),
           Match.when("stuck", (): Mark => "tool"),
@@ -1185,6 +1191,69 @@ type Setup = {
   readonly beats: Beats;
 };
 
+/**
+ * Records the review the quest ran, on the pull request's pushed head (pr/Review.ts, decision 0093). The chain pushes the head its review read,
+ * so `reviewed` is that head. Writes a comment and a status, or refuses and writes nothing.
+ */
+export const recordReady = (a: {
+  readonly dir: string;
+  readonly pr: number;
+  readonly head: string;
+  readonly quest: string;
+  readonly ticket: number | null;
+}) =>
+  Review.record({
+    dir: a.dir,
+    pr: a.pr,
+    ask: Review.Ask.cases.fresh.make({
+      reviewed: a.head,
+      reviewer: `chain.ts quest ${a.quest}, its review step`,
+      ticket: a.ticket,
+    }),
+  });
+
+/** A quest's ticket as a tracker number: only digits make one; anything else is no ticket, and the record then names none. */
+export const ticketNumber = (ticket: string): number | null => (/^[0-9]+$/.test(ticket) ? Number(ticket) : null);
+
+/**
+ * The chain's ready step, which the quest's steps ended at: pushes the head the review read, gives the pull request the brief's words and marks it ready
+ * (`Publish.ready`), then records the review at that head (`recordReady`). It answers the pull request's number once all of it went through, and no pull
+ * request, with why, as soon as a part is refused: the quest then stops, so nothing is checked in CI or queued with no record. A record is never asked
+ * after a push or words that were refused.
+ */
+export const readyAndRecord = Effect.fn("chain.readyAndRecord")(function* (a: {
+  readonly dir: string;
+  readonly branch: string;
+  readonly head: string;
+  readonly text: { readonly title: string; readonly body: string };
+  readonly quest: string;
+  readonly ticket: number | null;
+}) {
+  const readied = yield* Publish.ready({
+    dir: a.dir,
+    branch: a.branch,
+    source: Publish.Source.cases.commit.make({ sha: a.head }),
+    text: a.text,
+  }).pipe(
+    Effect.map((p) => ({ pr: p.pr, detail: p.opened ? "opened" : "existing" })),
+    Effect.catch((e) => Effect.succeed({ pr: null, detail: `${a.branch} not marked ready: ${e.reason}` })),
+  );
+
+  if (readied.pr === null) {
+    return readied;
+  }
+
+  return yield* recordReady({ dir: a.dir, pr: readied.pr, head: a.head, quest: a.quest, ticket: a.ticket }).pipe(
+    Effect.as(readied),
+    Effect.catch((e) =>
+      Effect.succeed({
+        pr: null,
+        detail: `PR ${readied.pr} is ready, but its review record was refused: ${e.reason}`,
+      }),
+    ),
+  );
+});
+
 /** The last `n` lines of a file, or a line saying it is not there. */
 const lastLines = (path: string | null, n: number): string =>
   path !== null && existsSync(path)
@@ -1347,7 +1416,7 @@ const handlers = (s: Setup) => {
           Arr.map((sha) => {
             const r = sh("git", ["-C", env.MAIN, "notes", "--ref=fabrika", "show", sha]);
 
-            return { sha, step: (r.code === 0 ? stepOf(r.out)[0] : undefined) ?? "unsigned" };
+            return { sha, step: (r.code === 0 ? stepOf(r.out)[0] : undefined) ?? "plain" };
           }),
         );
   };
@@ -1608,15 +1677,14 @@ const handlers = (s: Setup) => {
           `review said merge-ready at ${pipe(cmd.head, Str.slice(0, 8))}; pushing ${s.branch} and marking its PR ready`,
         );
 
-        const readied = yield* Publish.ready({
+        const readied = yield* readyAndRecord({
           dir: env.MAIN,
           branch: s.branch,
-          source: Publish.Source.cases.commit.make({ sha: cmd.head }),
+          head: cmd.head,
           text: { title, body },
-        }).pipe(
-          Effect.map((p) => ({ pr: p.pr, detail: p.opened ? "opened" : "existing" })),
-          Effect.catch((e) => Effect.succeed({ pr: null, detail: `${s.branch} not marked ready: ${e.reason}` })),
-        );
+          quest: s.quest,
+          ticket: ticketNumber(s.ticket),
+        });
 
         if (readied.pr === null) {
           return readied;
@@ -1720,7 +1788,7 @@ const handlers = (s: Setup) => {
           report: hosted.log,
           box: name,
           exit: hosted.outcome._tag === "stuck" ? 30 : 0,
-          // A host stuck is the tool's (git, the signer, the push); the host step runs no agent.
+          // A host stuck is the tool's (git, the push); the host step runs no agent.
           fault: hosted.outcome._tag === "stuck" ? "tool" : null,
           listUsd: null,
         };
@@ -2064,7 +2132,10 @@ const services = (env: Env) =>
     PullRequestsGh.layer(env.GH_REPO, env.MAIN),
     ChecksGh.layer(env.GH_REPO),
     TicketsCli.layer(env.MAIN, TicketsCli.defaultHome()),
-    SignaturesGit.layer,
+    ChangesGit.layer,
+    ReviewsGh.layer(env.GH_REPO, env.MAIN),
+    BranchesGit.layer(env.MAIN),
+    ReviewGit.layer(env.MAIN),
   ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, Digest.layerWebCrypto)));
 
 /**

@@ -486,6 +486,16 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@radix-ui/colors",
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@radix-ui/colors/*"],
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
               }
             ]
           }
@@ -741,19 +751,9 @@
     },
     {
       // The config engine moved to kalfa/config (our tooling is a few @kalfa packages grouped by domain) keeps the next/** rule block below, as its own
-      // override, so the next/** block stays exactly next/** (edge-config.test.ts reads it by that).
-      "files": [
-        "kalfa/cli/src/**",
-        "kalfa/config/src/**",
-        "kalfa/config/*.ts",
-        "kalfa/diagnostics/src/**",
-        "kalfa/git/src/**",
-        "kalfa/github/src/**",
-        "kalfa/ledger/src/**",
-        "kalfa/markdown/src/**",
-        "kalfa/permissions/src/**",
-        "kalfa/transport/src/**"
-      ],
+      // override, so the next/** block stays exactly next/** (edge-config.test.ts reads it by that). The glob names no package, so a new package cannot be
+      // left out of the kalfa rules: oxlint-plugins/config-blocks.test.ts (K1) holds that every kalfa package's product files are reached.
+      "files": ["kalfa/*/src/**", "kalfa/config/*.ts"],
       "excludeFiles": ["kalfa/**/*.test.ts", "kalfa/**/*.test.tsx"],
       "rules": {
         "fabrika/no-promises": "error",
@@ -807,7 +807,7 @@
             ],
             "patterns": [
               {
-                "group": ["**/exam/plant.ts", "**/exam/plant"],
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
                 "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
               },
               {
@@ -886,7 +886,7 @@
             ],
             "patterns": [
               {
-                "group": ["**/exam/plant.ts", "**/exam/plant"],
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
                 "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
               },
               {
@@ -1306,7 +1306,7 @@
             ],
             "patterns": [
               {
-                "group": ["**/exam/plant.ts", "**/exam/plant"],
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
                 "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
               },
               {
@@ -1392,7 +1392,7 @@
                 "message": "T766 L2: the typecheck's port imports no @demlik/tea, so its own program (scripts/tsconfig.json) needs no duplicate-package allowance. Use Effect."
               },
               {
-                "group": ["**/exam/plant.ts", "**/exam/plant"],
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
                 "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
               },
               {
@@ -1552,6 +1552,18 @@
       "files": ["kalfa/**"],
       "excludeFiles": ["kalfa/**/*.test.ts", "kalfa/**/*.test.tsx", "kalfa/**/*.test-support.ts"],
       "rules": { "fabrika/hidden-cause": "error" }
+    },
+    {
+      // An error that holds an inner failure sets it as its `cause` (ticket 2018). Effect's printer follows `error.cause` and nothing else, so a wrapper that holds
+      // its inner failure in `reason` and has no `cause` prints as its tag alone, and so does the exception a failed span records. The rule refuses a kalfa error
+      // class that holds a failure in a field and has no `cause`, as hidden-cause's override above reads the same files. A test makes errors of any shape to
+      // probe them, so tests and test support are left out; a shared suite such as `StoreTest.ts` is held.
+      // `allow` names one class in one file (reflect-disables's `allow` is keyed by path too): `GitHubError` holds an inner failure and sets no cause, on purpose.
+      // Its reason holds GitHub's text and the caller's input, and a failed span renders only message and cause, so a cause would put them in a trace (law C9
+      // of kalfa/github/src/GitHub.test.ts; kalfa/github/README.md). An allowance is one class by name in one file, so another class there still fires.
+      "files": ["kalfa/**"],
+      "excludeFiles": ["kalfa/**/*.test.ts", "kalfa/**/*.test.tsx", "kalfa/**/*.test-support.ts"],
+      "rules": { "fabrika/inner-cause": ["error", { "allow": { "kalfa/github/src/GitHub.ts": ["GitHubError"] } }] }
     },
     {
       // A test that needs a real resource runs only in main's full run: a test file whose own code drives a real resource is named `*.integration.test.ts`, or
@@ -1969,7 +1981,7 @@
     },
     {
       // T664, L15: the adapter itself is the one file that imports the parser; in kalfa/config the file is the TOML format, `internal/toml.ts`, and the adapter `TomlParser.ts` only wraps it (ticket 1843 slice 1, L2).
-      "files": ["next/packages/libfabrika/src/settings/TomlParser.ts", "kalfa/config/src/internal/toml.ts"],
+      "files": ["kalfa/config/src/internal/toml.ts"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -2041,6 +2053,21 @@
               {
                 "name": "toml-eslint-parser",
                 "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "playwright",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@playwright/test",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -2415,6 +2442,11 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -2482,9 +2514,7 @@
       // T753 L15: service contracts hold no Layer and no mutable readiness field.
       "files": [
         "next/packages/libfabrika/src/settings/Starts.ts",
-        "kalfa/config/src/Starts.ts",
-        "next/packages/libfabrika/src/settings/RecordedStart.ts",
-        "kalfa/config/src/RecordedStart.ts"
+        "next/packages/libfabrika/src/settings/RecordedStart.ts"
       ],
       "rules": {
         "eslint/no-restricted-imports": [
@@ -2580,6 +2610,11 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -2704,6 +2739,11 @@
                 "name": "effect",
                 "importNames": ["Layer"],
                 "message": "P21 L12: PersonCheck holds only its contract. Its Layer is a sibling file."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -2816,6 +2856,15 @@
                 "name": "effect",
                 "importNames": ["Schedule"],
                 "message": "A scheduled job wakes through its Process alarm."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -2851,6 +2900,10 @@
                   "@kalfa/config/TomlParser"
                 ],
                 "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
               }
             ]
           }
@@ -3876,6 +3929,19 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -3890,6 +3956,29 @@
               {
                 "group": ["**/next/**", "**/packages/**", "**/.github/**"],
                 "message": "Q8 (testing, linting and formatting live in @kalfa/quality): @kalfa/quality imports no path into next/, packages/ or .github/. The repo's catalog and settings reach it as data, at the edge in .github/ci/plants.ts."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -3917,6 +4006,19 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -3935,6 +4037,295 @@
               {
                 "group": ["**/next/**", "**/packages/**", "**/.github/**"],
                 "message": "Q8 (testing, linting and formatting live in @kalfa/quality): @kalfa/quality imports no path into next/, packages/ or .github/. The repo's catalog and settings reach it as data, at the edge in .github/ci/plants.ts."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // V3 (@kalfa/quality/vitest): what the folder ships imports no kalfa package, so a repo's tests stay light. Its laws may import the package by its own name, so its `*.test.ts` and `*.test-support.ts` files are left out; a `*Test.ts` file is a shipped suite and is held to the rule. An override replaces a rule's options, so this repeats Q8's entries and adds its own.
+      "files": ["kalfa/quality/src/vitest/**"],
+      "excludeFiles": ["kalfa/**/*.test.ts", "kalfa/**/*.test.tsx", "kalfa/**/*.test-support.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@radix-ui/colors",
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "name": "playwright",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@playwright/test",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@radix-ui/colors/*"],
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "group": ["@kalfa/*", "@kalfa/*/**"],
+                "message": "V3 (@kalfa/quality/vitest): what this folder ships imports no kalfa package, so a repo's tests stay light. Its laws may import the package by its own name."
+              },
+              {
+                "group": ["@kampus/*", "@tea-fabrika/*"],
+                "message": "Q8 (testing, linting and formatting live in @kalfa/quality): @kalfa/quality reaches no product. It imports no @kampus or @tea-fabrika package; the repo's own values come in through its Settings, handed in at the edge."
+              },
+              {
+                "group": ["**/next/**", "**/packages/**", "**/.github/**"],
+                "message": "Q8 (testing, linting and formatting live in @kalfa/quality): @kalfa/quality imports no path into next/, packages/ or .github/. The repo's catalog and settings reach it as data, at the edge in .github/ci/plants.ts."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // V4 (@kalfa/quality/vitest): the root loads no native database module. The four files the root reads import neither node:sqlite nor sqlite nor ./TestDatabase. It repeats V3's entries, which it replaces for these files, and a fifth root file has to be added to this list by hand.
+      "files": [
+        "kalfa/quality/src/vitest/index.ts",
+        "kalfa/quality/src/vitest/Depth.ts",
+        "kalfa/quality/src/vitest/Recorder.ts",
+        "kalfa/quality/src/vitest/Stub.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@radix-ui/colors",
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "name": "playwright",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@playwright/test",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "node:sqlite",
+                "message": "V4 (@kalfa/quality/vitest): importing the root loads no native database module. Only TestDatabase.ts imports node:sqlite, and it is read through @kalfa/quality/vitest/TestDatabase."
+              },
+              {
+                "name": "sqlite",
+                "message": "V4 (@kalfa/quality/vitest): importing the root loads no native database module. Only TestDatabase.ts imports node:sqlite, and it is read through @kalfa/quality/vitest/TestDatabase."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@radix-ui/colors/*"],
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "group": ["@kalfa/*", "@kalfa/*/**"],
+                "message": "V3 (@kalfa/quality/vitest): what this folder ships imports no kalfa package, so a repo's tests stay light. Its laws may import the package by its own name."
+              },
+              {
+                "group": ["@kampus/*", "@tea-fabrika/*"],
+                "message": "Q8 (testing, linting and formatting live in @kalfa/quality): @kalfa/quality reaches no product. It imports no @kampus or @tea-fabrika package; the repo's own values come in through its Settings, handed in at the edge."
+              },
+              {
+                "group": ["**/next/**", "**/packages/**", "**/.github/**"],
+                "message": "Q8 (testing, linting and formatting live in @kalfa/quality): @kalfa/quality imports no path into next/, packages/ or .github/. The repo's catalog and settings reach it as data, at the edge in .github/ci/plants.ts."
+              },
+              {
+                "group": ["./TestDatabase", "./TestDatabase.ts"],
+                "message": "V4 (@kalfa/quality/vitest): importing the root loads no native database module. TestDatabase is read through @kalfa/quality/vitest/TestDatabase, never from the root."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // O15 (@kalfa/quality/oxlint): what the folder ships imports no kalfa package and no path into oxlint-plugins/, so any repo can load the entry point alone. Its laws may import the package by its own name, so its tests and test support are left out. It repeats V3's entries (which repeat Q8's) and adds its own.
+      "files": ["kalfa/quality/src/oxlint/**"],
+      "excludeFiles": ["kalfa/**/*.test.ts", "kalfa/**/*.test.tsx", "kalfa/**/*.test-support.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@radix-ui/colors",
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "name": "playwright",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@playwright/test",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@radix-ui/colors/*"],
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "group": ["@kalfa/*", "@kalfa/*/**"],
+                "message": "O15 (@kalfa/quality/oxlint): what this folder ships imports no kalfa package, so any repo can load the entry point alone. Its laws may import the package by its own name."
+              },
+              {
+                "group": ["**/oxlint-plugins/**"],
+                "message": "O15 (@kalfa/quality/oxlint): what this folder ships imports no path into oxlint-plugins/. The package carries its own copy of the helpers its rules share, in internal/Syntax.ts."
+              },
+              {
+                "group": ["@kampus/*", "@tea-fabrika/*"],
+                "message": "Q8 (testing, linting and formatting live in @kalfa/quality): @kalfa/quality reaches no product. It imports no @kampus or @tea-fabrika package; the repo's own values come in through its Settings, handed in at the edge."
+              },
+              {
+                "group": ["**/next/**", "**/packages/**", "**/.github/**"],
+                "message": "Q8 (testing, linting and formatting live in @kalfa/quality): @kalfa/quality imports no path into next/, packages/ or .github/. The repo's catalog and settings reach it as data, at the edge in .github/ci/plants.ts."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -4069,6 +4460,19 @@
               {
                 "name": "module",
                 "message": "D14 (@kalfa/diagnostics needs no Node module): it never prints, never picks an exit code and never touches the machine; a diagnostic is data."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -4091,6 +4495,29 @@
               {
                 "group": ["../../**"],
                 "message": "D13 (@kalfa/diagnostics ranks below every other package): it imports no path out of its own folder."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -4134,6 +4561,19 @@
               {
                 "name": "fast-check",
                 "message": "@kalfa/git: generators use Effect's Arbitrary, so this package needs no fast-check."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -4217,6 +4657,29 @@
               {
                 "group": ["**/next/**", "../../**"],
                 "message": "@kalfa/git imports no path out of its own folder."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -4263,6 +4726,19 @@
               {
                 "name": "fast-check",
                 "message": "@kalfa/git: generators use Effect's Arbitrary, so this package needs no fast-check."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -4343,6 +4819,29 @@
               {
                 "group": ["**/next/**", "../../**"],
                 "message": "@kalfa/git imports no path out of its own folder."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -4392,6 +4891,19 @@
               {
                 "name": "fast-sha256",
                 "message": "@kalfa/ledger: only EntryId.ts hashes (L2), so the one dependency is imported in one place."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -4486,6 +4998,29 @@
               {
                 "group": ["**/next/**", "../../**"],
                 "message": "@kalfa/ledger imports no path out of its own folder."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -4537,6 +5072,19 @@
               {
                 "name": "fast-check",
                 "message": "@kalfa/ledger: generators use Effect's Arbitrary, so this package needs no fast-check."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -4630,6 +5178,29 @@
               {
                 "group": ["**/next/**", "../../**"],
                 "message": "@kalfa/ledger imports no path out of its own folder."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -4671,6 +5242,19 @@
               {
                 "name": "fast-sha256",
                 "message": "@kalfa/ledger: only EntryId.ts hashes (L2), so the one dependency is imported in one place."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -4758,6 +5342,29 @@
               {
                 "group": ["**/next/**", "../../**"],
                 "message": "@kalfa/ledger imports no path out of its own folder."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -5308,7 +5915,7 @@
             ],
             "patterns": [
               {
-                "group": ["**/exam/plant.ts", "**/exam/plant"],
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
                 "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
               },
               {
@@ -5342,9 +5949,10 @@
                   "@kalfa/*",
                   "@kalfa/**",
                   "!@kalfa/diagnostics/Hidden",
+                  "!@kalfa/diagnostics/Diagnostic",
                   "**/next/**"
                 ],
-                "message": "The config engine imports no workspace package at runtime but `@kalfa/diagnostics/Hidden`, the hidden cause its errors hold (decision 0084 gave it Diagnostics); tests keep only their test toolbox."
+                "message": "The config engine imports no workspace package at runtime but `@kalfa/diagnostics/Hidden`, the hidden cause its errors hold, and `@kalfa/diagnostics/Diagnostic`, the shape its errors hand back as data (decision 0084 gave it Diagnostics); tests also take `@kalfa/diagnostics/Diagnostics` and `@kalfa/diagnostics/TestDiagnostics`, and keep only their test toolbox."
               }
             ]
           }
@@ -5393,7 +6001,7 @@
             ],
             "patterns": [
               {
-                "group": ["**/exam/plant.ts", "**/exam/plant"],
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
                 "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
               },
               {
@@ -5429,9 +6037,12 @@
                   "@kalfa/*",
                   "@kalfa/**",
                   "!@kalfa/diagnostics/Hidden",
+                  "!@kalfa/diagnostics/Diagnostic",
+                  "!@kalfa/diagnostics/Diagnostics",
+                  "!@kalfa/diagnostics/TestDiagnostics",
                   "**/next/**"
                 ],
-                "message": "The config engine imports no workspace package at runtime but `@kalfa/diagnostics/Hidden`, the hidden cause its errors hold (decision 0084 gave it Diagnostics); tests keep only their test toolbox."
+                "message": "The config engine imports no workspace package at runtime but `@kalfa/diagnostics/Hidden`, the hidden cause its errors hold, and `@kalfa/diagnostics/Diagnostic`, the shape its errors hand back as data (decision 0084 gave it Diagnostics); tests also take `@kalfa/diagnostics/Diagnostics` and `@kalfa/diagnostics/TestDiagnostics`, and keep only their test toolbox."
               }
             ]
           }
@@ -5458,11 +6069,16 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
               {
-                "group": ["**/exam/plant.ts", "**/exam/plant"],
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
                 "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
               },
               {
@@ -5532,6 +6148,19 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -5550,6 +6179,29 @@
               {
                 "group": ["node:*", "node:*/**", "@effect/platform-*", "@effect/platform-*/**"],
                 "message": "@kalfa/markdown takes text and does no IO: no Node module and no platform package."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -5594,6 +6246,19 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -5755,6 +6420,29 @@
                   "openapi-typescript/**"
                 ],
                 "message": "@kalfa/github reads GitHub's description through @octokit/openapi-types only, as types."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -5813,6 +6501,19 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -5980,6 +6681,29 @@
                   "openapi-typescript/**"
                 ],
                 "message": "@kalfa/github reads GitHub's description through @octokit/openapi-types only, as types."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -6066,6 +6790,19 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -6208,6 +6945,29 @@
                   "zlib/**"
                 ],
                 "message": "@kalfa/secrets takes values and does no IO: no Node module, written without its node: prefix either."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -6263,6 +7023,19 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -6398,6 +7171,29 @@
                   "zlib/**"
                 ],
                 "message": "@kalfa/secrets takes values and does no IO: no Node module, written without its node: prefix either."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -6428,6 +7224,722 @@
           {
             "name": "WebSocket",
             "message": "@kalfa/secrets does no IO: no network of its own."
+          }
+        ]
+      }
+    },
+    {
+      // @kalfa/codehost (ticket 1950) reads a change request from a code host. Its product files import `effect`, `@kalfa/config`'s root and `@kalfa/git/CommitId` and `@kalfa/git/Ref`, the commit and branch names a change request holds, and no other kalfa or repo package (decision 0047: it is usable alone). They import no Telemetry (its span is made with `Effect.withSpan`), no Node module, no platform package and no test tool, and print nothing. `MemoryHost.ts` and `CodeHostTest.ts` have their own overrides below, which refuse every kalfa package. An override replaces a rule's options, so this repeats the base entries; the Node module list is the one the secrets override holds.
+      "files": ["kalfa/codehost/src/**"],
+      "excludeFiles": [
+        "kalfa/codehost/src/**/*.test.ts",
+        "kalfa/codehost/src/**/*.test-support.ts",
+        "kalfa/codehost/src/CodeHostTest.ts",
+        "kalfa/codehost/src/MemoryHost.ts"
+      ],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@effect/vitest",
+                "message": "@kalfa/codehost: test tools load only in /test (CodeHostTest.ts) and in test files."
+              },
+              {
+                "name": "vitest",
+                "message": "@kalfa/codehost: test tools load only in /test (CodeHostTest.ts) and in test files."
+              },
+              {
+                "name": "@radix-ui/colors",
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "name": "playwright",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@playwright/test",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@effect/vitest/**", "vitest/**"],
+                "message": "@kalfa/codehost: test tools load only in /test (CodeHostTest.ts) and in test files."
+              },
+              {
+                "group": ["@radix-ui/colors/*"],
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "group": [
+                  "@kalfa/**",
+                  "@kampus/**",
+                  "@tea-fabrika/**",
+                  "../../**",
+                  "!@kalfa/config",
+                  "!@kalfa/git/CommitId",
+                  "!@kalfa/git/Ref"
+                ],
+                "message": "@kalfa/codehost imports `@kalfa/config`'s root, `@kalfa/git/CommitId` and `@kalfa/git/Ref`, and nothing else of ours: not their other entry points, not another kalfa package, not `@kampus/vitest`, and nothing of this repo (decision 0047)."
+              },
+              {
+                "group": ["@opentelemetry/**", "@effect/opentelemetry", "@effect/opentelemetry/**"],
+                "message": "@kalfa/codehost imports no Telemetry: its span is made with Effect.fn."
+              },
+              {
+                "group": ["node:*", "node:*/**", "@effect/platform-*", "@effect/platform-*/**"],
+                "message": "@kalfa/codehost takes values and does no IO: no Node module and no platform package."
+              },
+              {
+                "group": [
+                  "_http_agent",
+                  "_http_agent/**",
+                  "_http_client",
+                  "_http_client/**",
+                  "_http_common",
+                  "_http_common/**",
+                  "_http_incoming",
+                  "_http_incoming/**",
+                  "_http_outgoing",
+                  "_http_outgoing/**",
+                  "_http_server",
+                  "_http_server/**",
+                  "_tls_common",
+                  "_tls_common/**",
+                  "_tls_wrap",
+                  "_tls_wrap/**",
+                  "assert",
+                  "assert/**",
+                  "assert/strict",
+                  "async_hooks",
+                  "async_hooks/**",
+                  "buffer",
+                  "buffer/**",
+                  "child_process",
+                  "child_process/**",
+                  "cluster",
+                  "cluster/**",
+                  "console",
+                  "console/**",
+                  "constants",
+                  "constants/**",
+                  "crypto",
+                  "crypto/**",
+                  "dgram",
+                  "dgram/**",
+                  "diagnostics_channel",
+                  "diagnostics_channel/**",
+                  "dns",
+                  "dns/**",
+                  "dns/promises",
+                  "domain",
+                  "domain/**",
+                  "events",
+                  "events/**",
+                  "fs",
+                  "fs/**",
+                  "fs/promises",
+                  "http",
+                  "http/**",
+                  "http2",
+                  "http2/**",
+                  "https",
+                  "https/**",
+                  "inspector",
+                  "inspector/**",
+                  "inspector/promises",
+                  "module",
+                  "module/**",
+                  "net",
+                  "net/**",
+                  "os",
+                  "os/**",
+                  "path",
+                  "path/**",
+                  "path/posix",
+                  "path/win32",
+                  "perf_hooks",
+                  "perf_hooks/**",
+                  "process",
+                  "process/**",
+                  "punycode",
+                  "punycode/**",
+                  "querystring",
+                  "querystring/**",
+                  "readline",
+                  "readline/**",
+                  "readline/promises",
+                  "repl",
+                  "repl/**",
+                  "stream",
+                  "stream/**",
+                  "stream/consumers",
+                  "stream/promises",
+                  "stream/web",
+                  "string_decoder",
+                  "string_decoder/**",
+                  "sys",
+                  "sys/**",
+                  "timers",
+                  "timers/**",
+                  "timers/promises",
+                  "tls",
+                  "tls/**",
+                  "trace_events",
+                  "trace_events/**",
+                  "tty",
+                  "tty/**",
+                  "url",
+                  "url/**",
+                  "util",
+                  "util/**",
+                  "util/types",
+                  "v8",
+                  "v8/**",
+                  "vm",
+                  "vm/**",
+                  "wasi",
+                  "wasi/**",
+                  "worker_threads",
+                  "worker_threads/**",
+                  "zlib",
+                  "zlib/**"
+                ],
+                "message": "@kalfa/codehost takes values and does no IO: no Node module, written without its node: prefix either."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
+              }
+            ]
+          }
+        ],
+        "eslint/no-console": "error",
+        "eslint/no-new-func": "error",
+        "eslint/no-restricted-globals": [
+          "error",
+          { "name": "console", "message": "@kalfa/codehost prints nothing." },
+          { "name": "process", "message": "@kalfa/codehost reads no process and no environment." },
+          { "name": "Buffer", "message": "@kalfa/codehost uses no Node global." },
+          {
+            "name": "globalThis",
+            "message": "A ban on `process` alone misses `globalThis.process`: no global object here."
+          },
+          { "name": "global", "message": "@kalfa/codehost uses no Node global." },
+          { "name": "self", "message": "@kalfa/codehost uses no global object." },
+          { "name": "window", "message": "@kalfa/codehost uses no global object." },
+          { "name": "Function", "message": "@kalfa/codehost builds no function from text." },
+          {
+            "name": "fetch",
+            "message": "@kalfa/codehost does no IO: no network of its own."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "@kalfa/codehost does no IO: no network of its own."
+          },
+          {
+            "name": "WebSocket",
+            "message": "@kalfa/codehost does no IO: no network of its own."
+          }
+        ]
+      }
+    },
+    {
+      // @kalfa/codehost's memory host (ticket 1950, the `/memory` entry point) imports no kalfa package at all, `@kalfa/git` and `@kalfa/config` included, and no test tool: a host is swapped for another one, so it holds nothing of ours but the package's own files. Everything else is the package override's above, repeated, since an override replaces a rule's options.
+      "files": ["kalfa/codehost/src/MemoryHost.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@effect/vitest",
+                "message": "@kalfa/codehost: test tools load only in /test (CodeHostTest.ts) and in test files."
+              },
+              {
+                "name": "vitest",
+                "message": "@kalfa/codehost: test tools load only in /test (CodeHostTest.ts) and in test files."
+              },
+              {
+                "name": "@radix-ui/colors",
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "name": "playwright",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@playwright/test",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@effect/vitest/**", "vitest/**"],
+                "message": "@kalfa/codehost: test tools load only in /test (CodeHostTest.ts) and in test files."
+              },
+              {
+                "group": ["@radix-ui/colors/*"],
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "group": ["@kalfa/**", "@kampus/**", "@tea-fabrika/**", "../../**"],
+                "message": "MemoryHost.ts is a host any app may swap for another: it imports no kalfa package at all, `@kalfa/git` and `@kalfa/config` included, and nothing of this repo (decision 0047)."
+              },
+              {
+                "group": ["@opentelemetry/**", "@effect/opentelemetry", "@effect/opentelemetry/**"],
+                "message": "@kalfa/codehost imports no Telemetry: its span is made with Effect.fn."
+              },
+              {
+                "group": ["node:*", "node:*/**", "@effect/platform-*", "@effect/platform-*/**"],
+                "message": "@kalfa/codehost takes values and does no IO: no Node module and no platform package."
+              },
+              {
+                "group": [
+                  "_http_agent",
+                  "_http_agent/**",
+                  "_http_client",
+                  "_http_client/**",
+                  "_http_common",
+                  "_http_common/**",
+                  "_http_incoming",
+                  "_http_incoming/**",
+                  "_http_outgoing",
+                  "_http_outgoing/**",
+                  "_http_server",
+                  "_http_server/**",
+                  "_tls_common",
+                  "_tls_common/**",
+                  "_tls_wrap",
+                  "_tls_wrap/**",
+                  "assert",
+                  "assert/**",
+                  "assert/strict",
+                  "async_hooks",
+                  "async_hooks/**",
+                  "buffer",
+                  "buffer/**",
+                  "child_process",
+                  "child_process/**",
+                  "cluster",
+                  "cluster/**",
+                  "console",
+                  "console/**",
+                  "constants",
+                  "constants/**",
+                  "crypto",
+                  "crypto/**",
+                  "dgram",
+                  "dgram/**",
+                  "diagnostics_channel",
+                  "diagnostics_channel/**",
+                  "dns",
+                  "dns/**",
+                  "dns/promises",
+                  "domain",
+                  "domain/**",
+                  "events",
+                  "events/**",
+                  "fs",
+                  "fs/**",
+                  "fs/promises",
+                  "http",
+                  "http/**",
+                  "http2",
+                  "http2/**",
+                  "https",
+                  "https/**",
+                  "inspector",
+                  "inspector/**",
+                  "inspector/promises",
+                  "module",
+                  "module/**",
+                  "net",
+                  "net/**",
+                  "os",
+                  "os/**",
+                  "path",
+                  "path/**",
+                  "path/posix",
+                  "path/win32",
+                  "perf_hooks",
+                  "perf_hooks/**",
+                  "process",
+                  "process/**",
+                  "punycode",
+                  "punycode/**",
+                  "querystring",
+                  "querystring/**",
+                  "readline",
+                  "readline/**",
+                  "readline/promises",
+                  "repl",
+                  "repl/**",
+                  "stream",
+                  "stream/**",
+                  "stream/consumers",
+                  "stream/promises",
+                  "stream/web",
+                  "string_decoder",
+                  "string_decoder/**",
+                  "sys",
+                  "sys/**",
+                  "timers",
+                  "timers/**",
+                  "timers/promises",
+                  "tls",
+                  "tls/**",
+                  "trace_events",
+                  "trace_events/**",
+                  "tty",
+                  "tty/**",
+                  "url",
+                  "url/**",
+                  "util",
+                  "util/**",
+                  "util/types",
+                  "v8",
+                  "v8/**",
+                  "vm",
+                  "vm/**",
+                  "wasi",
+                  "wasi/**",
+                  "worker_threads",
+                  "worker_threads/**",
+                  "zlib",
+                  "zlib/**"
+                ],
+                "message": "@kalfa/codehost takes values and does no IO: no Node module, written without its node: prefix either."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
+              }
+            ]
+          }
+        ],
+        "eslint/no-console": "error",
+        "eslint/no-new-func": "error",
+        "eslint/no-restricted-globals": [
+          "error",
+          { "name": "console", "message": "@kalfa/codehost prints nothing." },
+          { "name": "process", "message": "@kalfa/codehost reads no process and no environment." },
+          { "name": "Buffer", "message": "@kalfa/codehost uses no Node global." },
+          {
+            "name": "globalThis",
+            "message": "A ban on `process` alone misses `globalThis.process`: no global object here."
+          },
+          { "name": "global", "message": "@kalfa/codehost uses no Node global." },
+          { "name": "self", "message": "@kalfa/codehost uses no global object." },
+          { "name": "window", "message": "@kalfa/codehost uses no global object." },
+          { "name": "Function", "message": "@kalfa/codehost builds no function from text." },
+          {
+            "name": "fetch",
+            "message": "@kalfa/codehost does no IO: no network of its own."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "@kalfa/codehost does no IO: no network of its own."
+          },
+          {
+            "name": "WebSocket",
+            "message": "@kalfa/codehost does no IO: no network of its own."
+          }
+        ]
+      }
+    },
+    {
+      // @kalfa/codehost's laws (ticket 1950, the `/test` entry point) and the test support they load (`CodeHost.test-support.ts`) import no kalfa package at all, and `@effect/vitest`, which a suite of laws needs: a runner of another host adapter loads them, so they hold nothing of ours but the package's own files. Everything else is the package override's above, repeated, since an override replaces a rule's options.
+      "files": ["kalfa/codehost/src/CodeHostTest.ts", "kalfa/codehost/src/CodeHost.test-support.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@radix-ui/colors",
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "name": "playwright",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@playwright/test",
+                "importNames": ["_electron"],
+                "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@radix-ui/colors/*"],
+                "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
+              },
+              {
+                "group": ["@kalfa/**", "@kampus/**", "@tea-fabrika/**", "../../**"],
+                "message": "CodeHostTest.ts is loaded by the runner of any host adapter: it imports no kalfa package at all, `@kalfa/git` and `@kalfa/config` included, and nothing of this repo (decision 0047)."
+              },
+              {
+                "group": ["@opentelemetry/**", "@effect/opentelemetry", "@effect/opentelemetry/**"],
+                "message": "@kalfa/codehost imports no Telemetry: its span is made with Effect.fn."
+              },
+              {
+                "group": ["node:*", "node:*/**", "@effect/platform-*", "@effect/platform-*/**"],
+                "message": "@kalfa/codehost takes values and does no IO: no Node module and no platform package."
+              },
+              {
+                "group": [
+                  "_http_agent",
+                  "_http_agent/**",
+                  "_http_client",
+                  "_http_client/**",
+                  "_http_common",
+                  "_http_common/**",
+                  "_http_incoming",
+                  "_http_incoming/**",
+                  "_http_outgoing",
+                  "_http_outgoing/**",
+                  "_http_server",
+                  "_http_server/**",
+                  "_tls_common",
+                  "_tls_common/**",
+                  "_tls_wrap",
+                  "_tls_wrap/**",
+                  "assert",
+                  "assert/**",
+                  "assert/strict",
+                  "async_hooks",
+                  "async_hooks/**",
+                  "buffer",
+                  "buffer/**",
+                  "child_process",
+                  "child_process/**",
+                  "cluster",
+                  "cluster/**",
+                  "console",
+                  "console/**",
+                  "constants",
+                  "constants/**",
+                  "crypto",
+                  "crypto/**",
+                  "dgram",
+                  "dgram/**",
+                  "diagnostics_channel",
+                  "diagnostics_channel/**",
+                  "dns",
+                  "dns/**",
+                  "dns/promises",
+                  "domain",
+                  "domain/**",
+                  "events",
+                  "events/**",
+                  "fs",
+                  "fs/**",
+                  "fs/promises",
+                  "http",
+                  "http/**",
+                  "http2",
+                  "http2/**",
+                  "https",
+                  "https/**",
+                  "inspector",
+                  "inspector/**",
+                  "inspector/promises",
+                  "module",
+                  "module/**",
+                  "net",
+                  "net/**",
+                  "os",
+                  "os/**",
+                  "path",
+                  "path/**",
+                  "path/posix",
+                  "path/win32",
+                  "perf_hooks",
+                  "perf_hooks/**",
+                  "process",
+                  "process/**",
+                  "punycode",
+                  "punycode/**",
+                  "querystring",
+                  "querystring/**",
+                  "readline",
+                  "readline/**",
+                  "readline/promises",
+                  "repl",
+                  "repl/**",
+                  "stream",
+                  "stream/**",
+                  "stream/consumers",
+                  "stream/promises",
+                  "stream/web",
+                  "string_decoder",
+                  "string_decoder/**",
+                  "sys",
+                  "sys/**",
+                  "timers",
+                  "timers/**",
+                  "timers/promises",
+                  "tls",
+                  "tls/**",
+                  "trace_events",
+                  "trace_events/**",
+                  "tty",
+                  "tty/**",
+                  "url",
+                  "url/**",
+                  "util",
+                  "util/**",
+                  "util/types",
+                  "v8",
+                  "v8/**",
+                  "vm",
+                  "vm/**",
+                  "wasi",
+                  "wasi/**",
+                  "worker_threads",
+                  "worker_threads/**",
+                  "zlib",
+                  "zlib/**"
+                ],
+                "message": "@kalfa/codehost takes values and does no IO: no Node module, written without its node: prefix either."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
+              }
+            ]
+          }
+        ],
+        "eslint/no-console": "error",
+        "eslint/no-new-func": "error",
+        "eslint/no-restricted-globals": [
+          "error",
+          { "name": "console", "message": "@kalfa/codehost prints nothing." },
+          { "name": "process", "message": "@kalfa/codehost reads no process and no environment." },
+          { "name": "Buffer", "message": "@kalfa/codehost uses no Node global." },
+          {
+            "name": "globalThis",
+            "message": "A ban on `process` alone misses `globalThis.process`: no global object here."
+          },
+          { "name": "global", "message": "@kalfa/codehost uses no Node global." },
+          { "name": "self", "message": "@kalfa/codehost uses no global object." },
+          { "name": "window", "message": "@kalfa/codehost uses no global object." },
+          { "name": "Function", "message": "@kalfa/codehost builds no function from text." },
+          {
+            "name": "fetch",
+            "message": "@kalfa/codehost does no IO: no network of its own."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "@kalfa/codehost does no IO: no network of its own."
+          },
+          {
+            "name": "WebSocket",
+            "message": "@kalfa/codehost does no IO: no network of its own."
           }
         ]
       }
@@ -6466,6 +7978,19 @@
               {
                 "name": "fast-check",
                 "message": "@kalfa/transport: generators use Effect's Arbitrary, so this package needs no fast-check."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -6603,6 +8128,29 @@
               {
                 "group": ["./cloudflare/**", "**/cloudflare/**"],
                 "message": "L2: the core of @kalfa/transport imports nothing from src/cloudflare/**: the Cloudflare entry points sit above the core."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -6660,6 +8208,19 @@
               {
                 "name": "fast-check",
                 "message": "@kalfa/transport: generators use Effect's Arbitrary, so this package needs no fast-check."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -6816,6 +8377,29 @@
               {
                 "group": ["../**", "!../index.ts", "!../MemorySocket.ts"],
                 "message": "L2: src/cloudflare/** reads the core only through `../index.ts` and `../MemorySocket.ts`."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -6860,6 +8444,19 @@
               {
                 "name": "fast-check",
                 "message": "@kalfa/transport: generators use Effect's Arbitrary, so this package needs no fast-check."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -7001,6 +8598,29 @@
               {
                 "group": ["./internal/jsonRpc*", "**/internal/jsonRpc*", "**/jsonRpc", "**/jsonRpc.ts"],
                 "message": "The stream functions and the hello call the format through `Format`, never the JSON-RPC frame's own writer: a test Layer replaces the format with no change to them."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -7040,6 +8660,19 @@
               {
                 "name": "fast-check",
                 "message": "@kalfa/transport: generators use Effect's Arbitrary, so this package needs no fast-check."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -7194,6 +8827,29 @@
                   "**/Transport"
                 ],
                 "message": "MemorySocket.ts is a socket and knows no format: it imports neither the JSON-RPC frame, Format.ts nor Transport.ts."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }
@@ -7223,6 +8879,19 @@
                 "name": "@playwright/test",
                 "importNames": ["_electron"],
                 "message": "Launch a test window through apps/fabrika/test-window.ts."
+              },
+              {
+                "name": "@decimalturn/toml-patch",
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "name": "toml-eslint-parser",
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "name": "react",
+                "importNames": ["useState"],
+                "message": "P14 L19: state lives in a tea machine, never useState (Elm first). Read it through tea's useRuntime."
               }
             ],
             "patterns": [
@@ -7358,6 +9027,29 @@
                   "zlib/**"
                 ],
                 "message": "@kalfa/permissions takes values and does no IO: no Node module, written without its node: prefix either."
+              },
+              {
+                "group": ["**/oxlint-plugins/plant.ts", "**/oxlint-plugins/plant"],
+                "message": "CI paths, law 20: only a test on the reader list in .github/ci/changes.mjs imports the exam's plant helper, so a comment-only change still runs it. Put the test on that list, and in the exemption override at the end of this file."
+              },
+              {
+                "group": ["@decimalturn/toml-patch/**"],
+                "message": "L10 (T877): only settings/TomlParser.ts imports the TOML serializer. Edit through the Toml service."
+              },
+              {
+                "group": ["toml-eslint-parser/**"],
+                "message": "L15 (T664): only settings/TomlParser.ts imports toml-eslint-parser. Read TOML through the settings module's Toml service."
+              },
+              {
+                "group": [
+                  "**/settings/TomlParser.ts",
+                  "**/settings/TomlParser",
+                  "@kampus/libfabrika/settings/TomlParser",
+                  "**/config/src/TomlParser.ts",
+                  "**/config/src/TomlParser",
+                  "@kalfa/config/TomlParser"
+                ],
+                "message": "L15 (T664): only the settings module, its Node loader and start code in next/apps choose the TOML adapter. A machine never reads a settings file: it is handed its values."
               }
             ]
           }

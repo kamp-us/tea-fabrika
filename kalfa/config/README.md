@@ -78,8 +78,9 @@ in-memory file service above. `TomlParser.layer` supplies the TOML service. Snap
 
 A setting made with `Setting.make` from `@kalfa/config` holds plain data only: text, numbers,
 booleans, and arrays and records of those, branded or not. A `Date`, a `Duration`, a `URL`, a `Map`
-or a class does not compile. Declare a length of time or an address as text, and decode it where it
-is read:
+or a class does not compile. A value type written as an `interface` is refused too, since the type
+cannot tell an interface from a class: write it as a `type`. Declare a length of time or an address
+as text, and decode it where it is read:
 
 ```ts
 import { Setting } from "@kalfa/config";
@@ -120,6 +121,17 @@ A `read` refusal says why the read failed, from the failure's kind and its POSIX
 ~/.demo/demo.toml: could not be read, because permission was denied (EACCES).
   demo did not start.
 ```
+
+A refusal also says where the fault is as data, so a program never reads a message to find out. `place` is a `Diagnostic.Place`
+(`@kalfa/diagnostics/Diagnostic`) of the kind the fault has: the repo file (`repo`), the user file (`home`), an environment variable
+(`environment`) or a flag (`flag`), with a file's line when it is known. A required setting nothing sets points at the first file
+it may be set in, with no line, since that is where the fix goes. `message` is made from `fault`, `place` and `closing`.
+
+An error with a place also carries a diagnostic, read with `Diagnostic.fromError`: the code of its reason (`config/version`,
+`config/syntax`, `config/unknown-setting`, `config/scope`, `config/invalid`, `config/missing`, `config/read`, `config/edit` or
+`config/write`), its `fault` as the message, its place, and one fixed hint for the reason. The hint holds no app, value, path or
+login. A fault with no place carries none: a snapshot that does not fit, a typed name that is no setting. A running `version`
+that is not a version is the program's own mistake and stops the program with a defect, not a refusal.
 
 The error's `cause` is kept, as a `Hidden.Cause` (`@kalfa/diagnostics/Hidden`), since a platform error prints the path it failed on:
 no rendering shows it, and every codec, `Schema.toCodecJson` included, writes it as `<redacted>`. `SnapshotError`'s cause is held the same
@@ -194,7 +206,8 @@ The file is written the way git writes its config:
   no lock.
 - **The folder.** A set makes `.<app>/` when it is missing, and no folder above it: a missing parent fails `write`. A
   `$<APP>_HOME` that names a folder that is not there fails `write` too, since a typo there should not make a new folder.
-  A remove of a file or folder that is not there succeeds and writes nothing.
+  A set that fails after it made `.<app>/` takes the folder away again, but only while it is empty: a lock or a file
+  another writer has put in it since stays. A remove of a file or folder that is not there succeeds and writes nothing.
 - **No home.** With neither `$<APP>_HOME` nor `HOME`, there is no user configuration: a set fails `write`, and a remove has
   nothing to take out.
 

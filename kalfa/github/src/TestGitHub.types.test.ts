@@ -5,6 +5,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import type { Layer } from "effect";
 import { CancelRun, Dispatch, ListCheckRuns, Zen } from "./GitHub.test-support.ts";
 import type * as GitHub from "./GitHub.ts";
+import { ListBranches } from "./Pages.test-support.ts";
 import { CreatedIssue, EchoIssue, RunLogs } from "./TestGitHub.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
@@ -166,4 +167,64 @@ const textRoute = () => {
 it("T16 type: the fake answers a text route with a text, and refuse takes errors as a text", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(textRoute).toBeFunction();
+});
+
+// T21, the fake's pages. Plant: type `list` as a plain array, and the empty list compiles; drop `ExactFake` from the list, and the
+// unknown key compiles.
+const pagesFake = () => {
+  const ok = [
+    // Each page is part of the description's answer, as `answer`'s is.
+    GitHubTest.pages(ListCheckRuns, [{}, {}]),
+    GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ id: 7 }] }, { total_count: 2 }]),
+    GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ id: 7, head_sha: "abc", app: { id: 1, slug: "x" } }] }]),
+    // A route whose answer is a list: each page is a list.
+    GitHubTest.pages(ListBranches, [[{ name: "a" }], []]),
+  ];
+
+  // @ts-expect-error a list with no page is a fake that cannot happen
+  const none = GitHubTest.pages(ListCheckRuns, []);
+  // @ts-expect-error a key the description's answer lacks, at the top
+  const top = GitHubTest.pages(ListCheckRuns, [{ check_rnus: [] }]);
+  // @ts-expect-error a key the description's answer lacks, inside an array item
+  const deep = GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ idd: 1 }] }]);
+  // @ts-expect-error a key the description's answer lacks, two objects down
+  const deeper = GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ app: { slugg: "x" } }] }]);
+  // @ts-expect-error a key the description's answer lacks, on a later page
+  const later = GitHubTest.pages(ListCheckRuns, [{}, { check_rnus: [] }]);
+  // @ts-expect-error a key the description's answer lacks, beside one it has, at the top
+  const beside = GitHubTest.pages(ListCheckRuns, [{ total_count: 1, check_rnus: [] }]);
+  // @ts-expect-error a key the description's answer lacks, beside one it has, inside an array item
+  const besideDeep = GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ id: 1, idd: 2 }] }]);
+  // @ts-expect-error a key the description's answer lacks, beside one it has, two objects down
+  const besideDeeper = GitHubTest.pages(ListCheckRuns, [{ check_runs: [{ app: { slug: "x", slugg: "x" } }] }]);
+  // @ts-expect-error a key the description's answer lacks, beside one it has, on a later page
+  const besideLater = GitHubTest.pages(ListCheckRuns, [{ total_count: 1 }, { total_count: 2, check_rnus: [] }]);
+  // @ts-expect-error a value of the wrong type
+  const wrong = GitHubTest.pages(ListCheckRuns, [{ total_count: "one" }]);
+  // @ts-expect-error a POST route has no pages
+  const post = GitHubTest.pages(CreatedIssue, [{ number: 1 }], { status: 201 });
+  // @ts-expect-error a GET with nothing declared to read has none either
+  const logs = GitHubTest.pages(RunLogs, [{}]);
+
+  expectTypeOf([
+    ok,
+    none,
+    top,
+    deep,
+    deeper,
+    later,
+    beside,
+    besideDeep,
+    besideDeeper,
+    besideLater,
+    wrong,
+    post,
+    logs,
+  ]).toBeArray();
+  expectTypeOf(GitHubTest.pages(ListCheckRuns, [{}])).toEqualTypeOf<GitHubTest.Answer>();
+};
+
+it("T21 type: pages takes a non-empty list of pages, each part of the description's answer at any depth, and only for a GET with a declared answer", () => {
+  // These compile-time laws need tsc, which the lead runs after the build.
+  expectTypeOf(pagesFake).toBeFunction();
 });

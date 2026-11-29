@@ -345,8 +345,8 @@ catalogs:
       specifier: 7.0.2
       version: 7.0.2
     vitest:
-      specifier: 5.0.5
-      version: 5.0.5
+      specifier: 5.1.2
+      version: 5.1.2
     yaml:
       specifier: 2.9.1
       version: 2.9.1
@@ -372,7 +372,6 @@ patchedDependencies:
   '@manti-ui/styles@0.13.0': 09f034efa447d755f779db1008ce64ea7787a3b2407951fd8c94b46513bba91e
   effect@4.1.3: 0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c
   ghostty-web@0.4.0: 28f943f1f6dce932fac5730afcbd278dfbbe017f43b896765d7146580f6dfb54
-  vitest@5.0.5: a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59
 
 importers:
 
@@ -383,7 +382,7 @@ importers:
         version: 0.15.0(patch_hash=2dd91ed537dd68f4b8b860974cedfdc84fa8e9dae3480db9a410d99734f3b59d)
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
@@ -399,49 +398,28 @@ importers:
     devDependencies:
       '@demlik/structure-sweep':
         specifier: 'catalog:'
-        version: 0.4.1(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.4.1(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/tsgo':
         specifier: 'catalog:'
         version: 0.63.0
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/ci':
         specifier: workspace:*
         version: link:kalfa/ci
       '@kalfa/cli':
         specifier: workspace:*
         version: link:kalfa/cli
+      '@kalfa/codehost':
+        specifier: workspace:*
+        version: link:kalfa/codehost
       '@kalfa/config':
         specifier: workspace:*
         version: link:kalfa/config
-      '@kalfa/diagnostics':
-        specifier: workspace:*
-        version: link:kalfa/diagnostics
       '@kalfa/git':
         specifier: workspace:*
         version: link:kalfa/git
-      '@kalfa/github':
-        specifier: workspace:*
-        version: link:kalfa/github
-      '@kalfa/ledger':
-        specifier: workspace:*
-        version: link:kalfa/ledger
-      '@kalfa/markdown':
-        specifier: workspace:*
-        version: link:kalfa/markdown
-      '@kalfa/permissions':
-        specifier: workspace:*
-        version: link:kalfa/permissions
-      '@kalfa/records':
-        specifier: workspace:*
-        version: link:kalfa/records
-      '@kalfa/secrets':
-        specifier: workspace:*
-        version: link:kalfa/secrets
-      '@kalfa/transport':
-        specifier: workspace:*
-        version: link:kalfa/transport
       '@kampus/vitest':
         specifier: workspace:*
         version: link:next/packages/vitest
@@ -489,7 +467,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -512,7 +490,7 @@ importers:
         version: 10.1.1
       '@stryker-mutator/vitest-runner':
         specifier: 'catalog:'
-        version: 10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       effect:
         specifier: 4.1.3
         version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
@@ -537,7 +515,7 @@ importers:
         version: 0.0.81
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
@@ -567,7 +545,7 @@ importers:
         version: 10.1.1
       '@stryker-mutator/vitest-runner':
         specifier: 'catalog:'
-        version: 10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@tea-fabrika/compare':
         specifier: workspace:*
         version: link:../../programs/compare
@@ -649,13 +627,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/ci:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../next/packages/vitest
@@ -673,7 +651,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/cli:
     dependencies:
@@ -686,7 +664,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@rslib/core':
         specifier: 'catalog:'
         version: 1.0.5(typescript@7.0.2)
@@ -704,7 +682,32 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+
+  kalfa/codehost:
+    dependencies:
+      '@kalfa/config':
+        specifier: workspace:*
+        version: link:../config
+      '@kalfa/git':
+        specifier: workspace:*
+        version: link:../git
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/config:
     dependencies:
@@ -723,7 +726,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../next/packages/vitest
@@ -753,7 +756,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/diagnostics:
     devDependencies:
@@ -762,7 +765,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@rslib/core':
         specifier: 'catalog:'
         version: 1.0.5(typescript@7.0.2)
@@ -777,7 +780,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/git:
     devDependencies:
@@ -786,7 +789,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -798,7 +801,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/github:
     dependencies:
@@ -811,7 +814,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@octokit/openapi-types':
         specifier: 'catalog:'
         version: 29.0.1
@@ -829,7 +832,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/ledger:
     dependencies:
@@ -842,7 +845,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -854,7 +857,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/markdown:
     dependencies:
@@ -879,7 +882,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@rslib/core':
         specifier: 'catalog:'
         version: 1.0.5(typescript@7.0.2)
@@ -894,13 +897,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/permissions:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -912,7 +915,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/quality:
     devDependencies:
@@ -921,7 +924,10 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@oxlint/plugins':
+        specifier: 'catalog:'
+        version: 1.90.0
       '@stryker-mutator/core':
         specifier: 'catalog:'
         version: 10.1.1(@types/node@26.6.6)
@@ -930,7 +936,7 @@ importers:
         version: 10.1.1
       '@stryker-mutator/vitest-runner':
         specifier: 'catalog:'
-        version: 10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -940,12 +946,15 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.90.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/records:
     dependencies:
@@ -967,7 +976,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../next/packages/vitest
@@ -988,7 +997,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/secrets:
     dependencies:
@@ -1004,7 +1013,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1016,7 +1025,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/transport:
     devDependencies:
@@ -1031,7 +1040,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1046,7 +1055,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/apps/fabrika:
     dependencies:
@@ -1092,10 +1101,10 @@ importers:
         version: 5.20261027.1
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/chaos':
         specifier: workspace:*
         version: link:../../programs/chaos
@@ -1143,7 +1152,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/packages/libfabrika:
     dependencies:
@@ -1155,7 +1164,7 @@ importers:
         version: 2.0.0-beta.85(patch_hash=14384a567c64fa21b5aa3aff50ba52e0f3e5c8ac403e5ad4e5b572fee1c62dc1)(@distilled.cloud/cloudflare@1.0.0-rc.18(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)))(@effect/platform-node@4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/node@26.6.6)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(rolldown@1.2.13)(typescript@7.0.2)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kalfa/config':
         specifier: workspace:*
         version: link:../../../kalfa/config
@@ -1189,7 +1198,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../vitest
@@ -1210,13 +1219,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/packages/tuval:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/platform-browser':
         specifier: 'catalog:'
         version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))
@@ -1244,7 +1253,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../vitest
@@ -1271,13 +1280,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/packages/vitest:
     dependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       effect:
         specifier: 'catalog:'
         version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
@@ -1286,7 +1295,7 @@ importers:
         version: 4.10.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1302,7 +1311,7 @@ importers:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1312,7 +1321,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../packages/vitest
@@ -1327,13 +1336,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/programs/checklist:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1352,7 +1361,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../packages/vitest
@@ -1373,13 +1382,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/programs/counter:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1398,7 +1407,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../packages/vitest
@@ -1416,13 +1425,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/programs/inbox:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1432,7 +1441,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1444,13 +1453,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/programs/pipeline:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1466,7 +1475,7 @@ importers:
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../packages/vitest
@@ -1484,13 +1493,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   next/programs/tezgah:
     dependencies:
       '@demlik/tea':
         specifier: 'catalog:'
-        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/libfabrika':
         specifier: workspace:*
         version: link:../../packages/libfabrika
@@ -1500,7 +1509,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1512,7 +1521,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   oxlint-plugins:
     devDependencies:
@@ -1545,7 +1554,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -1570,13 +1579,13 @@ importers:
         version: 0.0.81
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/opentelemetry':
         specifier: 'catalog:'
         version: 4.1.3(@opentelemetry/api-logs@0.223.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-logs@0.223.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-metrics@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.43.0)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0
@@ -1618,7 +1627,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   packages/fabrika-design:
     devDependencies:
@@ -1642,7 +1651,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   packages/ledger-server:
     dependencies:
@@ -1676,7 +1685,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   packages/pipeline:
     dependencies:
@@ -1701,7 +1710,7 @@ importers:
         version: 0.3.316(@anthropic-ai/sdk@0.133.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.1(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/opentelemetry':
         specifier: 'catalog:'
         version: 4.1.3(@opentelemetry/api-logs@0.223.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-logs@0.223.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-metrics@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.43.0)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))
@@ -1728,7 +1737,7 @@ importers:
         version: 10.1.1
       '@stryker-mutator/vitest-runner':
         specifier: 'catalog:'
-        version: 10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+        version: 10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1746,7 +1755,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/compare:
     dependencies:
@@ -1768,13 +1777,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/counter:
     dependencies:
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/fabrika-old':
         specifier: workspace:*
         version: link:../../packages/fabrika
@@ -1799,7 +1808,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/experiment:
     dependencies:
@@ -1821,7 +1830,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/experiments:
     dependencies:
@@ -1843,13 +1852,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/map:
     dependencies:
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/fabrika-old':
         specifier: workspace:*
         version: link:../../packages/fabrika
@@ -1886,13 +1895,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/markdown:
     dependencies:
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/fabrika-old':
         specifier: workspace:*
         version: link:../../packages/fabrika
@@ -1953,7 +1962,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/pipeline:
     dependencies:
@@ -1975,13 +1984,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/ticket:
     dependencies:
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/fabrika-old':
         specifier: workspace:*
         version: link:../../packages/fabrika
@@ -2018,13 +2027,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/trace:
     dependencies:
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/fabrika-old':
         specifier: workspace:*
         version: link:../../packages/fabrika
@@ -2064,13 +2073,13 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   programs/tracker:
     dependencies:
       '@demlik/tea':
         specifier: catalog:old
-        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+        version: 0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@kampus/fabrika-old':
         specifier: workspace:*
         version: link:../../packages/fabrika
@@ -2101,7 +2110,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   scripts: {}
 
@@ -4976,8 +4985,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@vitest/mocker@5.0.5':
-    resolution: {integrity: sha512-xLL3lkDegJZw+MGoGaCCsFayDZthGgpAtr3Vziyfc4p7xH89K7KRPcRBBh/kEYm0Aqkt5DtTmkYpBtRV/FrHZg==}
+  '@vitest/mocker@5.1.2':
+    resolution: {integrity: sha512-UGc97wUIy0Ji2+9GxzHEJiOhiwkaukgE7VYcUNnjpX3sWnwQ8XogmNXX4WyOukxYgKb8Nh2XFa7KId0ZjpmVhQ==}
     peerDependencies:
       msw: ^2.4.9 || ^3.0.0
       vite: ^6.0.0 || ^7.0.0 || ^8.0.0
@@ -4987,8 +4996,8 @@ packages:
       vite:
         optional: true
 
-  '@vitest/spy@5.0.5':
-    resolution: {integrity: sha512-lwJRExuH417257Q5wv9QYugN9IMJkoxcrKrYxGPQkBzl7wlNpTUxD/5yNX4ESKVUIShKPgkGchYPFMWOOk0wzw==}
+  '@vitest/spy@5.1.2':
+    resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
   '@xyflow/react@12.12.0':
     resolution: {integrity: sha512-74oXI0Rgm1Eu33cHQAd74J6oVgCH9mbFyTVQbsGgp2kmWwh0HdtBr2VP04z8mbPD+M/xO69nqG5dDEt7/EN2rQ==}
@@ -6485,8 +6494,8 @@ packages:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
     engines: {node: '>=18'}
 
-  tinybench@6.2.2:
-    resolution: {integrity: sha512-nIZ2N2dFpjBsg2hgitKu7mA+FvsIJuGJOwysRngmVRRmWgR/UyPjwJj8c/fT/dhm8EkHnF5EOogRf+0Z2qrimA==}
+  tinybench@6.2.5:
+    resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
     engines: {node: '>=20.0.0'}
 
   tinyexec@1.3.1:
@@ -6648,20 +6657,20 @@ packages:
       yaml:
         optional: true
 
-  vitest@5.0.5:
-    resolution: {integrity: sha512-cPODOMF8YnkiiYtDdHo6n4wWmBrOBBbOIYH2d33M4l3CdNn72h+qMmO6uXffUN6A5AZFXNND/d+krS9mgkXRfg==}
+  vitest@5.1.2:
+    resolution: {integrity: sha512-VIa2wXV208WraXUbzH+dQUrGcFpPuaiRA8HlhXS8R6/sy9cynw6OMqGj8fmAlH1hot7huTCtWUE14+FdXU3eLw==}
     engines: {node: ^22.12.0 || ^24.0.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       '@edge-runtime/vm': '*'
       '@opentelemetry/api': ^1.9.0
       '@types/node': ^22.0.0 || >=24.0.0
-      '@vitest/browser-playwright': 5.0.5
-      '@vitest/browser-preview': 5.0.5
+      '@vitest/browser-playwright': 5.1.2
+      '@vitest/browser-preview': 5.1.2
       '@vitest/browser-webdriverio': ^5.0.0-beta.5 || >=5.0.0
-      '@vitest/coverage-istanbul': 5.0.5
-      '@vitest/coverage-v8': 5.0.5
-      '@vitest/ui': 5.0.5
+      '@vitest/coverage-istanbul': 5.1.2
+      '@vitest/coverage-v8': 5.1.2
+      '@vitest/ui': 5.1.2
       happy-dom: '*'
       jsdom: '*'
       vite: ^6.4.0 || ^7.0.0 || ^8.0.0
@@ -7319,10 +7328,10 @@ snapshots:
       yaml: 2.9.0
       zod: 4.0.0
 
-  '@demlik/structure-sweep@0.4.1(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
+  '@demlik/structure-sweep@0.4.1(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
     dependencies:
       '@demlik/code-graph': 0.13.0
-      '@demlik/tea': 0.23.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
+      '@demlik/tea': 0.23.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       oxc-parser: 0.151.0
       oxc-resolver: 11.24.2
       smol-toml: 1.9.0
@@ -7339,7 +7348,7 @@ snapshots:
       - vitest
       - ws
 
-  '@demlik/tea@0.23.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
+  '@demlik/tea@0.23.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
     dependencies:
       '@standard-schema/spec': 1.1.0
     optionalDependencies:
@@ -7348,10 +7357,10 @@ snapshots:
       fast-check: 4.10.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      vitest: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       ws: 8.22.1
 
-  '@demlik/tea@0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
+  '@demlik/tea@0.25.0(patch_hash=a0705fe157e523553033f02a0e50155c9c1599c28f3825dc262e53089c5f75d3)(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
     dependencies:
       '@standard-schema/spec': 1.1.0
     optionalDependencies:
@@ -7360,10 +7369,10 @@ snapshots:
       fast-check: 4.10.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      vitest: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       ws: 8.22.1
 
-  '@demlik/tea@0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
+  '@demlik/tea@0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)':
     dependencies:
       '@standard-schema/spec': 1.1.0
     optionalDependencies:
@@ -7372,7 +7381,7 @@ snapshots:
       fast-check: 4.10.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
-      vitest: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       ws: 8.22.1
 
   '@distilled.cloud/acme@1.0.0-rc.18(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))':
@@ -7476,10 +7485,10 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.63.0
       '@effect/tsgo-win32-x64': 0.63.0
 
-  '@effect/vitest@4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))':
+  '@effect/vitest@4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))':
     dependencies:
       effect: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
-      vitest: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   '@electron-internal/extract-zip@1.0.6': {}
 
@@ -8774,14 +8783,14 @@ snapshots:
 
   '@stryker-mutator/util@10.1.1': {}
 
-  '@stryker-mutator/vitest-runner@10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))':
+  '@stryker-mutator/vitest-runner@10.1.1(@stryker-mutator/core@10.1.1(@types/node@26.6.6))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))':
     dependencies:
       '@stryker-mutator/api': 10.1.1
       '@stryker-mutator/core': 10.1.1(@types/node@26.6.6)
       '@stryker-mutator/util': 10.1.1
       semver: 7.8.5
       tslib: 2.8.1
-      vitest: 5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   '@swc/helpers@0.5.23':
     dependencies:
@@ -8965,16 +8974,16 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitest/mocker@5.0.5(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@vitest/spy': 5.0.5
+      '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
       vite: 8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)
 
-  '@vitest/spy@5.0.5': {}
+  '@vitest/spy@5.1.2': {}
 
   '@xyflow/react@12.12.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -11002,7 +11011,7 @@ snapshots:
 
   supports-color@10.2.2: {}
 
-  tinybench@6.2.2: {}
+  tinybench@6.2.5: {}
 
   tinyexec@1.3.1: {}
 
@@ -11137,10 +11146,10 @@ snapshots:
       fsevents: 2.3.3
       yaml: 2.9.1
 
-  vitest@5.0.5(patch_hash=a6bb69c3bcb136e22a97f79cea68a82a9d95f9fffeb606d2f216dc44c1536d59)(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.0.5(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -11148,7 +11157,7 @@ snapshots:
       obug: 3.0.0
       picomatch: 4.0.7
       std-env: 4.3.0
-      tinybench: 6.2.2
+      tinybench: 6.2.5
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       vite: 8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)

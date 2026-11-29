@@ -8,7 +8,7 @@
 //
 // and runs that file with the flow runner and `--lead` (its usage is in the runner's header).
 //
-// Without `--lead` it formats and lints, then parks on the lead sign with `ask`.
+// Without `--lead` it formats and lints, then parks on the lead commit with `ask`.
 
 import { String as Str, pipe } from "effect";
 import * as Flow from "../Flow.ts";

@@ -2,13 +2,27 @@
 // history, the marks read back for the ids, git's own `shallow` file for a shallow history. Real git runs in
 // temp folders, so only an integration law imports this file.
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Config, Context, Effect, Layer, Predicate, Schema, type Scope, Stream } from "effect";
+import {
+  Config,
+  ConfigProvider,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Ref as Cell,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as CommitId from "./CommitId.ts";
+import { holdGate, type FetchSeeded, type FetchSubject, type Hold } from "./Fetch.test-support.ts";
 import type { FileSpec, FlatSignature, History } from "./History.test-support.ts";
 import * as ProcessRepository from "./ProcessRepository.ts";
+import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
 import type { Seeded, Subject } from "./RepositoryTest.ts";
 import type { Settings } from "./Settings.ts";
@@ -169,21 +183,28 @@ export const fastImport = (dir: string, stream: Uint8Array): Effect.Effect<Reado
     return ids;
   }).pipe(Effect.orDie);
 
-/** The service on the repository at `dir`, built with the real spawner in the context. */
+/** The service on the repository at `dir`, built with the real spawner and the real file system in the context, or with `fileSystem` in its place. */
 export const openRepository = (
   dir: string,
   settings: Settings,
+  fileSystem: FileSystem.FileSystem | undefined = undefined,
 ): Effect.Effect<
   Repository.Repository["Service"],
   Repository.GitTooOld | Repository.NoRepository | Repository.GitUnavailable | Repository.TimedOut,
-  ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
 > =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const fs = fileSystem ?? (yield* FileSystem.FileSystem);
 
     const context = yield* Layer.build(
       ProcessRepository.layer({ path: dir, settings }).pipe(
-        Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(spawner)),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(spawner),
+            Layer.succeed(FileSystem.FileSystem)(fs),
+          ),
+        ),
       ),
     );
 
@@ -204,7 +225,11 @@ const treeIds = (
           .map((line) => Schema.decodeUnknownSync(Tree.TreeId)(line)),
       );
 
-const seed = (history: History, settings: Settings): Effect.Effect<Seeded, never, Needs | Scope.Scope> =>
+const seed = (
+  history: History,
+  settings: Settings,
+  wrap: (fs: FileSystem.FileSystem) => FileSystem.FileSystem = (fs) => fs,
+): Effect.Effect<Seeded, never, Needs | Scope.Scope> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -220,7 +245,7 @@ const seed = (history: History, settings: Settings): Effect.Effect<Seeded, never
     }
 
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const repository = yield* Effect.orDie(openRepository(dir, settings));
+    const repository = yield* Effect.orDie(openRepository(dir, settings, wrap(fs)));
 
     const fingerprint = Effect.all(
       [git(dir, ["for-each-ref", "--format=%(objectname) %(refname)"]), git(dir, ["count-objects", "-v"])],
@@ -299,3 +324,216 @@ export const setConfigTable = (dir: string): Effect.Effect<void, never, Needs> =
       yield* git(dir, ["config", key, value]);
     }
   }).pipe(Effect.orDie);
+
+const urlFrom = (text: string): Remote.Url => Schema.decodeUnknownSync(Remote.Url)(text);
+
+/** The kind of pack file a rename moves in, by its new name. */
+const packKind = (to: string): Hold | undefined => {
+  const kind = to.slice(to.lastIndexOf(".") + 1);
+
+  return kind === "pack" || kind === "rev" || kind === "idx" ? kind : undefined;
+};
+
+/**
+ * A subject for the laws of fetch: the remote and the local repository are two real bare repositories, and the local one's config names the remote
+ * `origin`, by its path. The remote is also reached by its path and by a `file://` URL, with no name. The local repository's file system is the real one,
+ * wrapped so a fetch can be held once after a call it names: the alternates file written, the stow's listing, and the rename of each pack file.
+ */
+export const processFetchSubject: FetchSubject = {
+  seed: (remote, local, settings) =>
+    Effect.gen(function* () {
+      const services = yield* Layer.build(NodeServices.layer);
+
+      return yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+
+        const armed = yield* Cell.make<Option.Option<{ readonly at: Hold; readonly hold: Effect.Effect<void> }>>(
+          Option.none(),
+        );
+
+        // The call that matches the armed place runs, and then waits there, once.
+        const reached = (at: Hold | undefined) =>
+          Effect.gen(function* () {
+            const now = yield* Cell.get(armed);
+
+            if (at !== undefined && Option.isSome(now) && now.value.at === at) {
+              yield* Cell.set(armed, Option.none());
+              yield* now.value.hold;
+            }
+          });
+
+        const gated = (real: FileSystem.FileSystem): FileSystem.FileSystem => ({
+          ...real,
+          writeFileString: (path, data, options) =>
+            Effect.tap(real.writeFileString(path, data, options), () =>
+              reached(path.endsWith("/objects/info/alternates") ? "alternates" : undefined),
+            ),
+          readDirectory: (path, options) =>
+            Effect.tap(real.readDirectory(path, options), () =>
+              reached(path.endsWith("/objects/pack") ? "listing" : undefined),
+            ),
+          rename: (from, to) => Effect.tap(real.rename(from, to), () => reached(packKind(to))),
+        });
+
+        const there = yield* seed(remote, settings);
+        const here = yield* seed(local, settings, gated);
+        const remoteDir = there.hidden[0] ?? "";
+        const localDir = here.hidden[0] ?? "";
+        yield* git(localDir, ["config", "remote.origin.url", remoteDir]);
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+        const seeded: FetchSeeded = {
+          repository: here.repository,
+          remote: there.repository,
+          ids: here.ids,
+          remoteIds: there.ids,
+          named: Remote.named(Schema.decodeUnknownSync(Remote.Name)("origin")),
+          configured: urlFrom(remoteDir),
+          urls: [Remote.url(urlFrom(remoteDir)), Remote.url(urlFrom(`file://${remoteDir}`))],
+          nowhere: urlFrom(`${remoteDir}-nowhere`),
+          shallow: git(localDir, ["rev-parse", "--is-shallow-repository"]).pipe(
+            Effect.map((printed) => printed.trim() === "true"),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          ),
+          fingerprint: here.fingerprint,
+          hidden: [localDir, remoteDir],
+          moveRemoteRef: (ref, commit) =>
+            git(remoteDir, ["update-ref", ref, there.ids[commit] ?? ""]).pipe(
+              Effect.asVoid,
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            ),
+          holds: ["alternates", "listing", "pack", "rev", "idx"],
+          hold: (at) =>
+            Effect.gen(function* () {
+              const { gate, hold } = yield* holdGate;
+              yield* Cell.set(armed, Option.some({ at, hold }));
+
+              return gate;
+            }),
+          packs: Effect.orDie(fs.readDirectory(`${localDir}/objects/pack`)),
+          garbage: git(localDir, ["count-objects", "-v"]).pipe(
+            Effect.map((printed) => Number(/^garbage: (\d+)$/m.exec(printed)?.[1] ?? Number.NaN)),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          ),
+        };
+
+        return seeded;
+      }).pipe(Effect.provide(services));
+    }),
+};
+
+/** What `git` printed on stdout and the code it ended with, for a command that may fail. */
+interface Ran {
+  readonly code: number;
+  readonly stdout: string;
+}
+
+/**
+ * git in a working copy, with a pinned environment and the given variables beside it: no user or system config, no prompt, no editor.
+ * It does not die on a code that is not 0, since `git rebase` ends 1 on a conflict.
+ */
+export const gitIn = (
+  dir: string,
+  args: ReadonlyArray<string>,
+  env: Readonly<Record<string, string>> = {},
+): Effect.Effect<Ran, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const path = yield* Config.String("PATH");
+
+      const handle = yield* spawner.spawn(
+        ChildProcess.make("git", args, {
+          cwd: dir,
+          extendEnv: false,
+          env: {
+            PATH: path,
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_CONFIG_SYSTEM: "/dev/null",
+            GIT_TERMINAL_PROMPT: "0",
+            GIT_EDITOR: "true",
+            LC_ALL: "C",
+            ...env,
+          },
+          stdin: "ignore",
+        }),
+      );
+
+      const [stdout, , code] = yield* Effect.all(
+        [
+          Stream.mkString(Stream.decodeText(handle.stdout)),
+          Stream.mkString(Stream.decodeText(handle.stderr)),
+          handle.exitCode,
+        ],
+        { concurrency: 3 },
+      );
+
+      return { code, stdout };
+    }),
+  ).pipe(Effect.orDie);
+
+/**
+ * The history in a temporary clone with a working copy, which goes away with the scope: every commit imported with the ids a bare
+ * repository gives them, and nothing checked out. `git rebase` needs a working copy, and no call of the package ever has one.
+ */
+export const workingCopy: (
+  history: History,
+) => Effect.Effect<
+  { readonly root: string; readonly ids: ReadonlyArray<CommitId.CommitId> },
+  never,
+  Needs | Scope.Scope
+> = (history) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped();
+    yield* gitIn(root, ["init", "--quiet", "-b", "scratch"]);
+
+    const ids = (yield* fastImport(path.join(root, ".git"), importStream(history))).map((id) =>
+      Schema.decodeUnknownSync(CommitId.CommitId)(id),
+    );
+
+    return { root, ids };
+  }).pipe(Effect.orDie);
+
+/**
+ * A `PATH` whose `git` says `version` for `git version` and runs the real git for every other command: a folder with one script, in front of the real
+ * `PATH`, which goes away with the scope. A law gives it to an adapter with `underPath`, so the adapter reads it as its own `PATH` and takes the
+ * git it opens for an older one, while every command it runs is the real binary's.
+ */
+export const pathSaying = (version: string): Effect.Effect<string, never, Needs | Scope.Scope> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const real = yield* Config.String("PATH");
+    const dir = yield* fs.makeTempDirectoryScoped();
+
+    // The first word that is no option and no `-c` pair is the command: only `version` is answered here, and the real git is found on the real `PATH`.
+    const script = [
+      "#!/bin/sh",
+      "skip=0",
+      'for word in "$@"; do',
+      '  if [ "$skip" = 1 ]; then skip=0; continue; fi',
+      '  case "$word" in',
+      "    -c) skip=1 ;;",
+      "    -*) ;;",
+      `    version) echo "git version ${version}"; exit 0 ;;`,
+      "    *) break ;;",
+      "  esac",
+      "done",
+      `PATH='${real.replaceAll("'", "'\\''")}'`,
+      'exec git "$@"',
+      "",
+    ].join("\n");
+
+    yield* fs.writeFileString(path.join(dir, "git"), script, { mode: 0o755 });
+
+    return `${dir}:${real}`;
+  }).pipe(Effect.orDie);
+
+/** Runs `effect` with `path` as the one `PATH` an adapter reads, as `Config.String("PATH")` does when it opens. */
+export const underPath =
+  (path: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.provide(effect, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: path } })));

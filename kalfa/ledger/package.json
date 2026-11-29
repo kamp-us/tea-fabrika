@@ -9,6 +9,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./memory": "./src/MemoryLedger.ts",
+    "./test": "./src/LedgerTest.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -16,7 +18,17 @@
     "fast-sha256": "1.3.0"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "@effect/vitest": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

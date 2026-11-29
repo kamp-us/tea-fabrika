@@ -7,23 +7,36 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Match, Option, Predicate, Result, Schema, Tracer } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as FileSystem from "effect/FileSystem";
+import type { ChildProcessSpawner } from "effect/process";
+import { TestClock } from "effect/testing";
 import * as Commit from "./Commit.ts";
 import * as CommitEditTest from "./CommitEdit.test-support.ts";
 import * as CommitEdit from "./CommitEdit.ts";
 import * as CommitId from "./CommitId.ts";
+import * as Credentials from "./Credentials.ts";
 import * as Diff from "./Diff.ts";
+import * as FetchTest from "./Fetch.test-support.ts";
 import {
+  AGAINST_GIT_CLASSES,
+  GIT_DROPS,
+  committerFrom,
+  rebaseCarrier,
+  refsModel,
   TREE_CARRIER_CLASSES,
+  againstGitCarrier,
   editCarrier,
   readCarrier,
   shapes,
   textureArb,
   treeCarrier,
   treeEditCarrier,
+  type Committer,
   type FlatSignature,
   type History,
+  type Texture,
 } from "./History.test-support.ts";
-import { editFrom, encodeCommit } from "./Laws.test-support.ts";
+import { byBytes } from "./internal/object.ts";
+import { editFrom, encodeCommit, flatAt, numAt, traced } from "./Laws.test-support.ts";
 import * as MemoryRepository from "./MemoryRepository.ts";
 import { memorySubject } from "./MemorySeed.test-support.ts";
 import * as MergeCommitTest from "./MergeCommit.test-support.ts";
@@ -31,13 +44,18 @@ import {
   bareRepository,
   fastImport,
   git,
+  gitIn,
   importCommit,
   openRepository,
+  pathSaying,
+  processFetchSubject,
   processSubject,
   setConfigTable,
+  underPath,
+  workingCopy,
 } from "./ProcessSeed.test-support.ts";
 import * as Ref from "./Ref.ts";
-import { expectFailure } from "./Repository.test-support.ts";
+import { COMMITTER, expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import * as RepositoryTest from "./RepositoryTest.ts";
 import * as Tree from "./Tree.ts";
@@ -77,6 +95,27 @@ MergeCommitTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 }
 
 // I1 for the commit edit helper (S34, S35), the same laws as on `/memory`, over real bare repositories.
 CommitEditTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 });
+
+// I1 for fetch (F1 to F9), the same laws as on `/memory`, over two real bare repositories each, a remote and a local one, at 3 runs. This file is
+// refused on the laptop by its name, so none of the plants below was run here: CI runs them, one edit of ProcessRepository.ts at a time, each
+// undone after its run, and each must turn the named law red. The suite's time is not measured here either; the lead's proof run measures it
+// and cuts the runs past 850 s of this file's 1020 s step.
+// Plant (F1): read back with `refs/fetched/${under}*` as the `for-each-ref` pattern, so `<under>-2` is answered; fetch `+${under}/*:refs/fetched/${under}/*`,
+// so the exact ref is missing; fetch `+refs/heads/*:refs/fetched/refs/heads/*`, so a ref outside the branches is missing; read back the exact ref only,
+// so a folder is missing; answer only the refs whose commit the repository lacked.
+// Plant (F2): fetch with git's default mapping, `+${under}*:${under}*`, so the local branch moves; run the transfer with `run` (the repository's own
+// `--git-dir`) in place of `there`, so the scratch refs land in the repository; drop the `shallow` question and fetch into a repository that is shallow.
+// Plant (F3): pass `remote.name` as the URL of a named remote, so git reads `origin` as a path; read an unknown name as a URL; map `FetchFailed` to `[]`;
+// look a URL up among the names first.
+// Plant (F4): drop `--update-shallow` from the transfer flags, so a cut remote answers without its ref; drop `whole(there)`, so a cut remote answers;
+// count with `>=` in place of `>`, so exactly the limit fails; skip the repository's shallow question, so the transfer runs and fails `FetchFailed`.
+// Plant (F5): keep each answer by URL and `under` in the layer. Plant (F6): fetch before the slot is asked. Plant (F7): put the user name in a span,
+// a log line or `FetchFailed.stderr`. Plant (F8): put the URL in the span; write `fetch` with `Effect.fnUntraced`. Plant (F9): rename the pack into the
+// repository before the shallow check and the limit check, so a commit of a fetch that failed `HistoryTooShort` or `TooMany` reads back.
+// Plant (F21), on real git, each red on its own hold: leave the stow inside the time limit, as it was before ticket 2385, so a limit that fires after the listing or a
+// rename answers `TimedOut`, red at `listing`, `pack`, `rev` and `idx`, with a `.pack` and no `.idx` and garbage 1 at `pack`; drop `pack.writeReverseIndex=true` from the transfer's pins, so on a git before 2.41 no `.rev` is written, the `rev` hold is never
+// reached and the law says so. F19 and F20 hold the rename order, not this law. The holds are the real file system wrapped in ProcessSeed.test-support.ts: the k-th call of a kind runs, then waits for the law to open it.
+FetchTest.suite("process", processFetchSubject, { runs: 3, timeout: 1_800_000 });
 
 const signature = (flat: FlatSignature): Commit.Signature =>
   new Commit.Signature({ name: flat.name, email: flat.email, at: { seconds: flat.seconds, offset: flat.offset } });
@@ -1049,4 +1088,608 @@ it.effect(
         (yield* git(dir, ["rev-parse", `${first}^{tree}`])).trim(),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+/** One kind of key, so each shows its effect alone: the programs a config names, a rewrite of the URL, the limits that decide loose objects or a pack, or all of them. */
+type WayGroup = "programs" | "rewrite" | "limits" | "all";
+
+const WAY_GROUPS: ReadonlyArray<WayGroup> = ["programs", "rewrite", "limits", "all"];
+
+/** The keys of a repository's config that could steer a fetch: a program to run for the remote, a rewrite of the URL, a login helper, and the rest. */
+const wayIn = (
+  local: string,
+  remote: string,
+  decoy: string,
+  tools: string,
+  markers: string,
+  group: WayGroup,
+): Effect.Effect<void, never, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const asUrl = `file://${remote}`;
+
+    // A program that leaves a mark where it ran, and then does what it was meant to.
+    const tool = (name: string, then: string) =>
+      Effect.gen(function* () {
+        const file = `${tools}/${name}`;
+        yield* fs.writeFileString(file, `#!/bin/sh\ntouch "${markers}/${name}"\n${then}\n`, { mode: 0o755 });
+
+        return file;
+      });
+
+    const upload = yield* tool("uploadpack", 'exec git-upload-pack "$@"');
+    const askpass = yield* tool("askpass", "echo x");
+    const nothing = yield* tool("quiet", "exit 0");
+    const hook = yield* tool("packobjects", 'exec "$@"');
+    const helper = yield* tool("helper", "exit 0");
+
+    const every: ReadonlyArray<readonly [WayGroup, string, string]> = [
+      ["programs", `remote.${remote}.uploadpack`, upload],
+      ["programs", `remote.${asUrl}.uploadpack`, upload],
+      ["programs", "remote.origin.uploadpack", upload],
+      ["programs", "credential.helper", `!${helper}`],
+      ["programs", "core.askPass", askpass],
+      ["programs", "fetch.recurseSubmodules", "true"],
+      ["programs", "core.alternateRefsCommand", nothing],
+      ["programs", "core.alternateRefsPrefixes", "refs/heads/nothing/"],
+      ["limits", "transfer.unpackLimit", "1000000"],
+      ["limits", "fetch.unpackLimit", "1000000"],
+      ["programs", "uploadpack.packObjectsHook", hook],
+    ];
+
+    const keys = every
+      .filter(([kind]) => group === "all" || group === kind)
+      .map(([, key, value]) => [key, value] as const);
+
+    const rewrite = group === "all" || group === "rewrite";
+
+    for (const [key, value] of keys) {
+      yield* git(local, ["config", key, value]);
+    }
+
+    // The same rewrite twice, for a path and for a file URL: the fetch would go to another repository.
+    if (rewrite) {
+      yield* git(local, ["config", "--add", `url.${decoy}.insteadOf`, remote]);
+      yield* git(local, ["config", "--add", `url.${decoy}.insteadOf`, asUrl]);
+    }
+
+    // The same keys again, in a file the config includes.
+    const included = `${tools}/included.config`;
+
+    for (const [key, value] of keys) {
+      yield* git(local, ["config", "--file", included, key, value]);
+    }
+
+    if (rewrite) {
+      yield* git(local, ["config", "--file", included, "--add", `url.${decoy}.insteadOf`, remote]);
+    }
+
+    yield* git(local, ["config", "include.path", included]);
+  }).pipe(Effect.orDie);
+
+// Plant (F12), one for each kind of key, each red in its own group and on its first check of it: run the transfer in the repository itself, with `-c`
+// pins only, and group `programs` fails on "no program of the config ran", the `uploadpack` program having left its mark; read `ls-remote --get-url` for
+// the URL, and group `rewrite` fails on "the given remote's refs", the `insteadOf` rewrite having sent the fetch to the other repository; drop
+// `transfer.unpackLimit=1` from the transfer's pins, and group `limits` fails on the read back of an answered commit, a small fetch having been
+// unpacked into loose objects and no pack renamed in. The credential helper and `core.askPass` can only act over HTTP, which F20 of slice 2 covers,
+// and the alternate-ref keys act only on a remote that has alternates: none of the three is seen here.
+it.effect.prop(
+  "F12 scenario: with a program to run for the remote, a rewrite of its URL, unpack limits and a pack hook in the repository's config, and all of them again in an included file, each kind alone and then all of them, a fetch by name and by URL ran no program of the config, answers the given remote's refs, and each answered commit and its history reads back as the remote's; the login helper, ask-pass and alternate-ref keys are set too, but only act over HTTP or on a remote with alternates, which this file does not reach",
+  { texture: textureArb },
+  ({ texture }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const carrier = FetchTest.fetchCarrier(texture);
+        const scenario = carrier.scenarios.plain;
+
+        // Another repository, whose refs are at a commit the remote does not hold.
+        const first = scenario.remote.nodes[0];
+
+        if (first === undefined) {
+          return yield* Effect.die(new Error("the remote history holds no commit"));
+        }
+
+        const decoy = yield* processSubject.seed(
+          {
+            nodes: [{ ...first, parents: [], message: "decoy" }],
+            refs: scenario.remote.refs.map((ref) => ({ ...ref, commit: 0 })),
+            shallow: [],
+          },
+          settings,
+        );
+
+        // Each kind of key in a repository of its own, so what it does shows alone, and then all of them together.
+        for (const group of WAY_GROUPS) {
+          const seeded = yield* processFetchSubject.seed(scenario.remote, scenario.local, settings);
+          const [local = "", remote = ""] = seeded.hidden;
+          const tools = yield* fs.makeTempDirectoryScoped();
+          const markers = yield* fs.makeTempDirectoryScoped();
+          yield* wayIn(local, remote, decoy.hidden[0] ?? "", tools, markers, group);
+
+          for (const under of ["refs/heads/main", "refs/heads"]) {
+            const expected = refsModel(scenario.remote, under).map((ref) => ({
+              name: ref.name,
+              commit: seeded.remoteIds[ref.commit],
+            }));
+
+            for (const via of [seeded.named, ...seeded.urls]) {
+              const place = `${group}, ${via._tag} ${under}`;
+
+              const answer = yield* seeded.repository
+                .fetch({ remote: via, under: refNameFrom(under) })
+                .pipe(Effect.provide(Credentials.none));
+
+              // First, whether any program ran, since a program that ran is the finding, whatever the answer was.
+              expect(yield* fs.readDirectory(markers), `${place}: no program of the config ran`).toEqual([]);
+
+              expect(
+                answer.map((ref) => ({ name: ref.name, commit: ref.commit })),
+                `${place}: the given remote's refs`,
+              ).toEqual(expected);
+
+              // The commits came as a pack the repository can read: a limit that wrote loose objects, or a rewrite that fetched another
+              // repository's commits, would fail here.
+              yield* FetchTest.readBack(seeded, scenario, refsModel(scenario.remote, under), place);
+            }
+          }
+        }
+      }).pipe(Effect.orDie),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  { arbitrary: { runs: 3, seed: 119120 }, timeout: 1_800_000 },
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// Ticket 1936, slice 1: `rebase` on real git. The plain laws (S37 to S41) run on `/process` above, in I1; these two hold git itself
+// to what the call and the stand-in say: a repository's own inputs steer no rebase (I13), and the call answers what `git rebase` does.
+// ---------------------------------------------------------------------------------------------------------
+
+/**
+ * One file of ten lines, so git's rename detection finds it again after a move and a change of one line. Two changes to one file merge
+ * clean only when an unchanged line lies between them: changes on neighboring lines conflict.
+ */
+const lines = (word: string, changed = -1): Uint8Array =>
+  new TextEncoder().encode(
+    Array.from({ length: 10 }, (_, i) => (i === changed ? `${word} changed\n` : `${word} line ${i}\n`)).join(""),
+  );
+
+const isConflict = Schema.is(Repository.Conflict);
+
+/** What a rebase answered, as data two answers can be compared as: the commits' ids, or the paths of the conflict. */
+const answered = <E>(result: Result.Result<ReadonlyArray<Commit.Commit>, E>) => {
+  if (Result.isSuccess(result)) {
+    return { kind: "commits", ids: result.success.map((made) => made.id) } as const;
+  }
+
+  return isConflict(result.failure)
+    ? ({ kind: "conflict", paths: result.failure.paths } as const)
+    : ({ kind: "other", error: result.failure } as const);
+};
+
+/** What the call's span said of whether git's replay made the commits: `kalfa.git.replayed`, true or false, on every call. */
+const replayedIn = (spans: ReadonlyArray<Tracer.NativeSpan>): boolean | undefined => {
+  const attribute = Object.fromEntries(spans.find((span) => span.name === "git.rebase")?.attributes ?? [])[
+    "kalfa.git.replayed"
+  ];
+
+  return Predicate.isBoolean(attribute) ? attribute : undefined;
+};
+
+/** The minor version of the git binary the repository at `dir` runs: `git version 2.<minor>.<patch>`. */
+const gitMinor = (dir: string) =>
+  Effect.map(git(dir, ["version"]), (text) => Number(/^git version 2\.(\d+)/.exec(text)?.[1] ?? Number.NaN));
+
+// Plants (I13), each an edit to a product file and the law it turns red. Each is checked by hand on git 2.40.1 for what git answers;
+// the law itself runs only here, in CI's full run.
+//   1. ProcessRepository.ts, in MERGE_PINS, delete the line `"merge.renameLimit=7000",`. The configured repository's limit of 1
+//      is then in force, git finds no rename of `one` to `uno` and `two` to `dos` (each changed by one line, so no exact rename), and
+//      the rebase of "a rename against a change" answers a Conflict on `one` and `two` (modify/delete) where the plain repository
+//      answers commits. The two sides change lines 7 and 2 of each file: neighboring lines would conflict as text, with or without
+//      the rename, which is how the first version of this law failed on CI.
+//   2. ProcessRepository.ts, in PINNED, delete the line `GIT_ATTR_SOURCE: EMPTY_TREE,`. On a git that reads a tree's attributes (2.43
+//      and newer; older gits ignore the variable, so this plant stays green there) `attr.tree` and HEAD's `* merge=union` merge the
+//      clash by union, and "a clash" answers commits where the plain repository answers a Conflict on `clash`.
+//   Ticket 1936, slice 2, the same law with replay in front, on git 2.44 and newer:
+//   3. ProcessRepository.ts, in the replay command, delete `-c replay.refAction=print`. On git 2.53 and newer, with `replay.refAction=update` set on
+//      the repository, replay moves the scratch ref itself and prints nothing, so the line is none, the merge path answers the same commits, and
+//      `kalfa.git.replayed` reads false where it must read true: the rename case answers `replayed` false instead of true.
+//   4. ProcessRepository.ts, delete the two `-c i18n.*=UTF-8` pins. With `i18n.commitEncoding=ISO-8859-1` on the repository, replay writes an `encoding`
+//      header, the bytes differ from the merge path's, and the same `replayed` reads false.
+// A repository's own inputs: two files renamed at once with `merge.renameLimit=1` and `diff.renameLimit=1`, `diff.renames=false`, and a
+// line both sides change with `* merge=union` read from `attr.tree` and from the tree `HEAD` names. The same commits are rebased in a
+// repository with none of it, and the answers are the same commit ids and the same conflict.
+it.effect(
+  "I13 scenario: with a rename limit, no rename detection, `attr.tree` and HEAD's attributes that merge by union set on the repository, a rebase of a rename against a change and a rebase of a clash answer what a plain repository answers, the same commit ids and the same Conflict",
+  () =>
+    Effect.gen(function* () {
+      const person = (name: string) => ({
+        name,
+        email: `${name}@example.test`,
+        seconds: 1_600_000_000,
+        offset: "+0000",
+      });
+
+      const file = (path: string, content: Uint8Array) => ({ path, mode: "100644" as const, content });
+      const text = (value: string) => new TextEncoder().encode(value);
+      const [one, two] = [lines("one"), lines("two")];
+
+      const node = (
+        parents: ReadonlyArray<number>,
+        files: ReadonlyArray<ReturnType<typeof file>>,
+        message: string,
+      ) => ({
+        parents,
+        author: person("ada"),
+        committer: person("ada"),
+        message,
+        files,
+      });
+
+      const history: History = {
+        nodes: [
+          node([], [file("one", one), file("two", two)], "base\n"),
+          node([0], [file("uno", lines("one", 7)), file("dos", lines("two", 7))], "onto\n"),
+          node([0], [file("one", lines("one", 2)), file("two", lines("two", 2))], "change\n"),
+          node([], [file("clash", text("x\n"))], "clash base\n"),
+          node([3], [file("clash", text("o\n"))], "clash onto\n"),
+          node([3], [file("clash", text("t\n"))], "clash change\n"),
+          node([], [file(".gitattributes", text("* merge=union\n"))], "attributes\n"),
+        ],
+        refs: [{ name: "refs/heads/attrs", commit: 6 }],
+        shallow: [],
+      };
+
+      const pairs = [
+        ["a rename against a change", 0, 2, 1],
+        ["a clash", 3, 5, 4],
+      ] as const;
+
+      yield* TestClock.setTime(1_700_000_000 * 1000);
+
+      const rebased = (configure: boolean) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const seeded = yield* processSubject.seed(history, settings);
+            const dir = seeded.hidden[0] ?? "";
+
+            if (configure) {
+              for (const [key, value] of [
+                ["merge.renameLimit", "1"],
+                ["diff.renameLimit", "1"],
+                ["diff.renames", "false"],
+                ["attr.tree", "refs/heads/attrs"],
+                ["i18n.commitEncoding", "ISO-8859-1"],
+                ["i18n.logOutputEncoding", "ISO-8859-1"],
+                ["replay.refAction", "update"],
+              ] as const) {
+                yield* git(dir, ["config", key, value]);
+              }
+
+              yield* git(dir, ["symbolic-ref", "HEAD", "refs/heads/attrs"]);
+            }
+
+            const answers = yield* Effect.forEach(
+              pairs,
+              ([, upstream, commit, onto]) =>
+                Effect.map(
+                  traced(
+                    Effect.result(
+                      seeded.repository.rebase({
+                        upstream: commitIdFrom(seeded.ids[upstream] ?? ""),
+                        commit: commitIdFrom(seeded.ids[commit] ?? ""),
+                        onto: commitIdFrom(seeded.ids[onto] ?? ""),
+                      }),
+                    ),
+                  ),
+                  (ran) => ({ ...answered(ran.answer), replayed: replayedIn(ran.spans) }),
+                ),
+              { concurrency: 1 },
+            );
+
+            return { answers, minor: yield* gitMinor(dir) };
+          }),
+        );
+
+      const plain = yield* rebased(false);
+      const steered = yield* rebased(true);
+
+      expect(plain.answers[0]?.kind, "a rename that git follows rebases clean").toBe("commits");
+      expect(plain.answers[1], "a line both sides change conflicts").toMatchObject({
+        kind: "conflict",
+        paths: ["clash"],
+      });
+      expect(steered.answers, "the repository's own inputs change no answer, and no way git made it").toEqual(
+        plain.answers,
+      );
+
+      // On git 2.44 and newer the rename case is made by replay, in the plain repository and in the steered one: a repository's `replay.refAction` and
+      // `i18n.*` change neither the commits nor which way they were made. A conflict is never replayed. Older git has no replay.
+      expect(
+        plain.answers.map((each) => each.replayed),
+        `git 2.${plain.minor}: only the clean rebase is replayed, and only where git can`,
+      ).toEqual([plain.minor >= 44, false]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+/** What `git rebase` made of one case in a working copy: the new commits oldest first, or the unmerged paths of its conflict. */
+const gitRebased = (
+  copy: { readonly root: string },
+  clone: Repository.Repository["Service"],
+  args: { readonly upstream: string; readonly commit: string; readonly onto: string },
+  flags: ReadonlyArray<string>,
+  committer: Record<string, string>,
+) =>
+  Effect.gen(function* () {
+    yield* gitIn(copy.root, ["checkout", "-q", "--detach", args.commit]);
+
+    const ran = yield* gitIn(
+      copy.root,
+      ["rebase", "--force-rebase", ...flags, "--onto", args.onto, args.upstream],
+      committer,
+    );
+
+    if (ran.code !== 0) {
+      // `-z` leaves a name as it is: with no `-z`, git quotes a name that holds a byte past ASCII.
+      const unmerged = (yield* gitIn(copy.root, ["diff", "--name-only", "-z", "--diff-filter=U"])).stdout;
+      yield* gitIn(copy.root, ["rebase", "--abort"]);
+
+      return {
+        kind: "conflict",
+        paths: unmerged
+          .split("\0")
+          .filter((path) => path !== "")
+          .toSorted(byBytes),
+      } as const;
+    }
+
+    const listed = (yield* gitIn(copy.root, ["rev-list", "--reverse", `${args.onto}..HEAD`])).stdout;
+    const ids = listed.split("\n").filter((line) => line !== "");
+
+    const made = yield* Effect.forEach(ids, (id) => Effect.orDie(clone.readCommit(commitIdFrom(id))), {
+      concurrency: 1,
+    });
+
+    return { kind: "commits", made } as const;
+  });
+
+/** A message without the lines `git rebase` removes from its start: each one empty or holding only spaces and tabs. */
+const withoutLeadingBlankLines = (message: string): string => message.replace(/^([ \t]*\n)+/, "");
+
+// Plants (I14), each an edit to Repository.ts, in `rebase`, and the case it turns red:
+//   1. After `const tree = yield* raw.mergeTrees(...)`, add `if (tree === (yield* raw.readCommit(tip)).tree) { continue; }`, so a commit
+//      that has no change is dropped: red at "a commit that starts empty" (the call keeps every commit, as git does with `--empty=keep`).
+//   2. In the `raw.writeCommit({ ... committer })` call, replace `committer` with `committer: commit.committer`: red at the first case,
+//      since git's committer is the one from its environment.
+//   3. In the same call, replace `author: commit.author` with `author: committer`: red at the first case.
+//   Ticket 1936, slice 2, the comparison runs twice, with git as it is and with a `git` on `PATH` that prints version 2.40.1 and runs the real one for
+//   every other command, which sends `/process` to the merge path:
+//   4. (p) In the `/process` rebase, take the replay's answer when `rev-list` lists one id fewer than the own commits (delete the count check): on git
+//      2.54 and newer, a commit that becomes empty is dropped by replay and the call answers one commit fewer, red at "a commit that becomes empty".
+//   5. (p) Read the version for replay's gate from `GIT_VERSION` or from anything but `git version`, so the stand-in cannot hold replay back: red in the
+//      second run, where a case is made by replay with git saying 2.40.1.
+// The cases are the ones the plan lists: git's rebase is run in a temporary clone with a working copy, with
+// `--force-rebase --empty=keep --reapply-cherry-picks`, which keeps every commit as the call does, and with `--force-rebase` alone,
+// which drops the commit that becomes empty and the patch the upstream holds. A message with leading blank lines, or leading lines of
+// only spaces and tabs, is the one place the commits themselves differ, since git strips them and the call keeps a message byte for
+// byte. A conflict's paths are read with `-z` and sorted by UTF-8 bytes, as the call names them.
+const againstGit = (texture: Texture) =>
+  Effect.gen(function* () {
+    const made = againstGitCarrier(texture);
+    expect(
+      made.cases.map((each) => each.label),
+      "the generator reaches every case",
+    ).toEqual(AGAINST_GIT_CLASSES);
+
+    const seeded = yield* processSubject.seed(made.history, settings);
+    const copy = yield* workingCopy(made.history);
+    const clone = yield* openRepository(`${copy.root}/.git`, settings);
+    expect(copy.ids, "both repositories hold the same commit ids").toEqual(seeded.ids);
+    const seconds = 1_700_000_000;
+    yield* TestClock.setTime(seconds * 1000);
+
+    // Which cases git's replay made the commits of, by label.
+    const replayed = new Map<string, boolean | undefined>();
+
+    const committer = {
+      GIT_COMMITTER_NAME: COMMITTER.name,
+      GIT_COMMITTER_EMAIL: COMMITTER.email,
+      GIT_COMMITTER_DATE: `${seconds} +0000`,
+    };
+
+    for (const each of made.cases) {
+      const wanted = {
+        upstream: seeded.ids[each.upstream] ?? "",
+        commit: seeded.ids[each.commit] ?? "",
+        onto: seeded.ids[each.onto] ?? "",
+      };
+
+      const ran = yield* traced(
+        Effect.result(
+          seeded.repository.rebase({
+            upstream: commitIdFrom(wanted.upstream),
+            commit: commitIdFrom(wanted.commit),
+            onto: commitIdFrom(wanted.onto),
+          }),
+        ),
+      );
+
+      const ours = ran.answer;
+      replayed.set(each.label, replayedIn(ran.spans));
+
+      const keeping = yield* gitRebased(copy, clone, wanted, ["--empty=keep", "--reapply-cherry-picks"], committer);
+      const dropping = yield* gitRebased(copy, clone, wanted, [], committer);
+
+      if (keeping.kind === "conflict") {
+        expect(answered(ours), `${each.label}: both conflict, on the same paths`).toEqual({
+          kind: "conflict",
+          paths: keeping.paths,
+        });
+        expect(dropping, `${each.label}: git conflicts the same way without the flags`).toEqual(keeping);
+        continue;
+      }
+
+      const own = Result.isSuccess(ours) ? ours.success : [];
+      expect(Result.isSuccess(ours), `${each.label}: the call rebases where git does`).toBe(true);
+      expect(own.length, `${each.label}: every commit is kept`).toBe(keeping.made.length);
+
+      for (const [i, mine] of own.entries()) {
+        const theirs = keeping.made[i];
+
+        if (theirs === undefined) {
+          return yield* Effect.die(new Error(`${each.label}: git made no commit ${i}`));
+        }
+
+        const same = withoutLeadingBlankLines(mine.message) === mine.message;
+
+        // The same tree, author, committer and message, and so the same id; a message with leading blank lines is the one difference.
+        expect(
+          {
+            tree: mine.tree,
+            author: mine.author,
+            committer: mine.committer,
+            message: withoutLeadingBlankLines(mine.message),
+          },
+          `${each.label}: commit ${i}`,
+        ).toEqual({
+          tree: theirs.tree,
+          author: theirs.author,
+          committer: theirs.committer,
+          message: theirs.message,
+        });
+
+        if (same) {
+          expect(mine.id, `${each.label}: commit ${i} has git's id`).toBe(theirs.id);
+        }
+      }
+
+      if (dropping.kind === "commits") {
+        const dropped = GIT_DROPS.includes(each.label);
+        expect(dropping.made.length < keeping.made.length, `${each.label}: git drops commits only for a cause`).toBe(
+          dropped,
+        );
+
+        if (!dropped) {
+          expect(
+            dropping.made.map((commit) => commit.id),
+            `${each.label}: nothing dropped`,
+          ).toEqual(keeping.made.map((commit) => commit.id));
+        }
+      }
+    }
+
+    return { replayed, minor: yield* gitMinor(`${copy.root}/.git`) };
+  });
+
+it.effect.prop(
+  "I14 against git rebase: for each case, the call's commit ids equal those of git rebase --force-rebase --empty=keep --reapply-cherry-picks, and against git rebase --force-rebase alone they differ only where git drops a commit that becomes empty or a patch the upstream holds, and where git strips a message's leading blank lines; this holds twice, with git as it is and with a git that says it is 2.40.1, so only the merge path runs, and replay made some of the commits only the first time, on git 2.44 and newer",
+  { texture: textureArb },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const asIs = yield* againstGit(texture);
+
+      // The version stand-in: git prints 2.40.1 for `git version` and is the real binary for every other command, so `/process` takes the merge path.
+      const older = yield* pathSaying("2.40.1");
+      const standIn = yield* underPath(older)(againstGit(texture));
+
+      expect(
+        [...standIn.replayed.values()].filter((each) => each !== false),
+        "with git saying 2.40.1, no case is made by replay",
+      ).toEqual([]);
+
+      expect(
+        [...asIs.replayed.values()].some((each) => each === true),
+        `git 2.${asIs.minor}: replay makes the commits of some case, exactly when git is 2.44 or newer`,
+      ).toBe(asIs.minor >= 44);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  { arbitrary: { runs: 3, seed: 119120 }, timeout: 1_800_000 },
+);
+
+/** The committers of I15: a name git writes as it is given, two it trims, one it keeps (a trailing dot), and an empty one it refuses. */
+const committerCases = (base: FlatSignature): ReadonlyArray<readonly [label: string, committer: Committer]> => [
+  ["a clean name", committerFrom(base)],
+  ["a space at the start of a name", { name: ` ${base.name}`, email: base.email }],
+  ["a space at the end of a name", { name: `${base.name} `, email: base.email }],
+  ["a name ending in a dot", { name: `${base.name}.`, email: base.email }],
+  ["an empty name", { name: "", email: base.email }],
+];
+
+// Plants (I15), each an edit to a product file and the law it turns red. Each is checked by hand on the stand-in (P25, which holds the same
+// classes); the law itself runs only here, in CI's proof run.
+//   1. ProcessRepository.ts, in the replay path, delete the byte check and answer replay's commits as they are read. For a committer whose name git's
+//      ident rewrites (a space at either end), replay writes the name as `n..z` where the settings say `n..z `, so the ids differ
+//      from `/memory`'s: red at those two committers. A trailing dot is kept by git's ident (found on CI), so it differs nowhere. An empty name
+//      is refused by git's ident, so replay exits 128 and nothing differs.
+//   2. ProcessRepository.ts, delete the release of the scratch ref after a good answer: `for-each-ref refs/kalfa/rebase/` is not empty, red.
+//   3. Repository.ts, set `kalfa.git.replayed` to true on the merge path: red at the two committers with a space at an end of the name and at the empty name.
+// Each committer's three cases are made on `/memory` and on `/process` with one clock, so the second in the committer is the same, and the ids are
+// the same only if every byte is. `kalfa.git.replayed` is true for the clean committer's plain cases, which git 2.44 and newer replay as they are, and
+// false where replay's bytes differ because git trims the name, and where git refuses the name. The law reads the git it opens, so a git older than 2.44 fails it loudly.
+it.effect.prop(
+  "I15 both paths on real git: for each committer of a clean name, a space at either end, a trailing dot and an empty name, S37's cases on /process answer /memory's ids; kalfa.git.replayed is true for the clean committer's plain cases and false for a name with a space at either end and for an empty name; for-each-ref refs/kalfa/rebase/ is empty after every call; the law fails, naming the version, when the git it opens is older than 2.44",
+  { texture: textureArb },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const made = rebaseCarrier(texture);
+      const wanted = ["(a) one commit", "(a) three commits", "(c) a commit that becomes empty"];
+      const plain = ["(a) one commit", "(a) three commits"];
+      const cases = wanted.map((label) => made.cases.find((each) => each.label === label));
+      const seconds = 1_800_000_000 + (numAt(texture, 6) % 1_000_000);
+
+      for (const [name, committer] of committerCases(flatAt(texture, 4))) {
+        const config = RepositoryTest.settings({}, committer);
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const real = yield* processSubject.seed(made.history, config);
+            const memory = yield* memorySubject.seed(made.history, config);
+            const dir = real.hidden[0] ?? "";
+            const minor = yield* gitMinor(dir);
+            expect(minor >= 44, `the git this law opens is 2.${minor}, older than 2.44, so replay never runs`).toBe(
+              true,
+            );
+
+            for (const [k, each] of cases.entries()) {
+              if (each === undefined) {
+                return yield* Effect.die(new Error(`the carrier holds no case ${wanted[k]}`));
+              }
+
+              const place = `${name}, ${each.label}`;
+
+              const asking = (seeded: typeof real) => ({
+                upstream: idAt(seeded.ids, each.upstream),
+                commit: idAt(seeded.ids, each.commit),
+                onto: idAt(seeded.ids, each.onto),
+              });
+
+              yield* TestClock.setTime(seconds * 1000 + (numAt(texture, 7 + k) % 1000));
+              const theirs = yield* Effect.result(memory.repository.rebase(asking(memory)));
+              const ours = yield* traced(Effect.result(real.repository.rebase(asking(real))));
+
+              expect(Result.isSuccess(theirs) && Result.isSuccess(ours.answer), `${place}: both answer`).toBe(true);
+              expect(
+                Result.isSuccess(ours.answer) ? ours.answer.success.map((commit) => commit.id) : undefined,
+                `${place}: /process answers /memory's ids`,
+              ).toEqual(Result.isSuccess(theirs) ? theirs.success.map((commit) => commit.id) : undefined);
+
+              // Git's ident trims a space at either end of a name, so replay writes another name than ours and the call answers by the merge path. It refuses an
+              // empty name (ident.c): replay exits 128 and the merge path writes the commits. It keeps a trailing dot as it is, found on CI's git, so replay's bytes
+              // equal ours there and either way is right.
+              if (name.startsWith("a space") || name === "an empty name") {
+                expect(
+                  replayedIn(ours.spans),
+                  `${place}: replay made nothing, since git writes this name another way`,
+                ).toBe(false);
+              } else if (plain.includes(each.label)) {
+                expect(replayedIn(ours.spans), `${place}: replay made the commits`).toBe(true);
+              }
+
+              expect(yield* git(dir, ["for-each-ref", "refs/kalfa/rebase/"]), `${place}: no scratch ref is left`).toBe(
+                "",
+              );
+            }
+          }),
+        );
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  { arbitrary: { runs: 6, seed: 119120 }, timeout: 1_800_000 },
 );

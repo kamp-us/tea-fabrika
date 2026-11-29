@@ -2,7 +2,7 @@
 // the settings, a path in a tree, a tree id, a blob id and a file mode, and a patch id. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
-import { Option, Result, Schema } from "effect";
+import { Duration, Option, Result, Schema, SchemaIssue } from "effect";
 import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
 import * as Diff from "./Diff.ts";
@@ -38,6 +38,7 @@ import {
   signatureRefusals,
   settingsArb,
   signatureVariants,
+  staleFloor,
   toPlain,
   wordArb,
 } from "./History.test-support.ts";
@@ -312,7 +313,7 @@ it.prop(
 
 const decoded = Schema.decodeUnknownResult(Settings.Settings);
 
-const KEYS = ["commits", "refs", "bytes", "files", "diff", "blob", "time"] as const;
+const KEYS = ["commits", "refs", "bytes", "files", "diff", "blob", "time", "remote", "kill", "stale"] as const;
 
 const NOT_A_TIME = [
   ["zero seconds", "0 seconds"],
@@ -329,7 +330,14 @@ const NOT_A_TIME = [
 
 // Plant: give `commits` a default; drop the text check on `time`, so `"ten"` is accepted; drop the finite check on `time`,
 // so `"Infinity"` is accepted; give `diff` a default; accept `files: 0` (a `files` that is any whole number); leave `files`
-// out of the limits. Ticket 1935: give `blob` a default; accept `blob: 0`; leave `blob` out of the limits.
+// out of the limits. Ticket 1935: give `blob` a default; accept `blob: 0`; leave `blob` out of the limits. Ticket 2011: give `kill`
+// a default (`Schema.withDecodingDefaultKey`), so a missing `kill` decodes; declare `kill` as plain `Schema.String`, so `"ten"`
+// decodes; leave `kill` out of the limits, so the drawn `kill` is not kept. Ticket 2375: give `remote` a default
+// (`Schema.withDecodingDefaultKey`), so a missing `remote` decodes; declare `remote` as plain `Schema.String`, so `"ten"`
+// decodes; leave `remote` out of the limits, so the drawn `remote` is not kept. Ticket 2376: give `stale` a default, so a missing `stale` decodes; declare `stale` as plain
+// `Schema.String`, so `"ten"` decodes; compare with `>=`, so a `stale` equal to `remote` plus two `kill` waits decodes; check against `time` in place of `remote`, so a `stale`
+// below `remote` plus two `kill` waits decodes; point the issue at the struct, so its path is `limits`; decode `staleAge` with `decodeSync` on the typed value, so a hand-built value with
+// no `stale` throws an error that does not name `limits.stale`; leave `stale` out of the limits, so the drawn `stale` is not kept.
 it.prop(
   "G5 settings: Settings accepts every positive count and duration text, refuses the rest, and has no default",
   { limits: limitsArb },
@@ -342,9 +350,23 @@ it.prop(
       diff: limits.diff,
       blob: limits.blob,
       time: limits.time,
+      remote: limits.remote,
+      kill: limits.kill,
+      stale: limits.stale,
     };
 
-    expect(Result.isSuccess(decoded({ limits: good, committer: COMMITTER })), `${limits.time} is accepted`).toBe(true);
+    const accepted = decoded({ limits: good, committer: COMMITTER });
+    expect(Result.isSuccess(accepted), `${limits.time} is accepted`).toBe(true);
+
+    if (Result.isSuccess(accepted)) {
+      expect(accepted.success.limits.kill, "the kill wait is kept as given").toBe(limits.kill);
+      expect(accepted.success.limits.remote, "the remote limit is kept as given").toBe(limits.remote);
+      expect(accepted.success.limits.stale, "the stale age is kept as given").toBe(limits.stale);
+      expect(
+        Duration.toMillis(Settings.staleAge(accepted.success)),
+        "the stale age reads as the length of time it says",
+      ).toBe(Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(limits.stale)));
+    }
 
     for (const key of KEYS) {
       const { [key]: _gone, ...without } = good;
@@ -352,7 +374,7 @@ it.prop(
         true,
       );
 
-      if (key !== "time") {
+      if (key !== "time" && key !== "remote" && key !== "kill" && key !== "stale") {
         for (const bad of [0, -limits.commits, limits.commits + 0.5]) {
           expect(
             Result.isFailure(decoded({ limits: { ...good, [key]: bad }, committer: COMMITTER })),
@@ -362,17 +384,58 @@ it.prop(
       }
     }
 
-    for (const [label, bad] of NOT_A_TIME) {
+    for (const key of ["time", "remote", "kill", "stale"] as const) {
+      for (const [label, bad] of NOT_A_TIME) {
+        expect(
+          Result.isFailure(decoded({ limits: { ...good, [key]: bad }, committer: COMMITTER })),
+          `${label} is refused as ${key}`,
+        ).toBe(true);
+      }
+
       expect(
-        Result.isFailure(decoded({ limits: { ...good, time: bad }, committer: COMMITTER })),
-        `${label} is refused as a time`,
+        Result.isFailure(decoded({ limits: { ...good, [key]: `-${limits[key]}` }, committer: COMMITTER })),
+        `the negative of a good ${key}`,
       ).toBe(true);
     }
 
-    expect(
-      Result.isFailure(decoded({ limits: { ...good, time: `-${limits.time}` }, committer: COMMITTER })),
-      "the negative of a good time",
-    ).toBe(true);
+    // A stale age at or below the longest a fetch holds its folder is refused, and the issue points at `limits.stale`. One millisecond above it is accepted.
+    const longest = staleFloor(limits);
+
+    for (const [label, millis] of [
+      ["the longest a fetch holds its folder", longest],
+      ["one millisecond below the longest a fetch holds its folder", longest - 1],
+      ["one millisecond", 1],
+      ["the remote limit alone", Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(limits.remote))],
+    ] as const) {
+      const tooLow = decoded({ limits: { ...good, stale: `${millis} millis` }, committer: COMMITTER });
+      expect(Result.isFailure(tooLow), `a stale age of ${label} is refused`).toBe(true);
+
+      if (Result.isFailure(tooLow)) {
+        expect(
+          SchemaIssue.makeFormatterStandardSchemaV1()(tooLow.failure.issue).issues.map((issue) =>
+            (issue.path ?? []).map(String).join("."),
+          ),
+          `the refusal of a stale age of ${label} points at limits.stale`,
+        ).toEqual(["limits.stale"]);
+      }
+    }
+
+    const just = `${longest + 1} millis`;
+    const justAccepted = decoded({ limits: { ...good, stale: just }, committer: COMMITTER });
+    expect(Result.isSuccess(justAccepted), "a stale age one millisecond above the longest is accepted").toBe(true);
+
+    if (Result.isSuccess(justAccepted)) {
+      expect(justAccepted.success.limits.stale, "and kept as given").toBe(just);
+    }
+
+    // A hand-built value with no `stale`: the type refuses it, and `staleAge` must too, naming `limits.stale`.
+    const { stale: _gone, ...others } = good;
+    // @ts-expect-error limits with no stale key is not `Settings`.
+    const noStale: Settings.Settings = { limits: others, committer: COMMITTER };
+    expect(() => Settings.staleAge(noStale), "staleAge of a value with no stale names limits.stale").toThrow(
+      /limits\W+stale/,
+    );
+
     expect(Result.isFailure(decoded({ committer: COMMITTER })), "no limits has no default").toBe(true);
     expect(Result.isFailure(decoded({ limits: {}, committer: COMMITTER })), "{ limits: {} } has no default").toBe(true);
   },

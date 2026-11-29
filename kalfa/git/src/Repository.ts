@@ -1,17 +1,19 @@
 /**
- * The service that reads commits and refs from one repository with no working copy, writes a commit and moves a ref, the failures it names, and `make`.
+ * The service that reads commits and refs from one repository with no working copy, writes a commit, moves a ref and fetches from a remote, the failures it names, and `make`.
  *
  * **Details**
  *
- * This file holds the contract and the one wrap every adapter gets, and nothing that runs git. A call never reads HEAD and never changes the files of a working copy. `writeCommit` adds one commit and `moveRef` moves one ref, and no other call writes. Each adapter is its own entry point, `memory` and `process`, and `test` holds the laws they all pass.
+ * This file holds the contract and the one wrap every adapter gets, and nothing that runs git. A call never reads HEAD and never changes the files of a working copy. `writeCommit` adds one commit and `moveRef` moves one ref, and `fetch` adds the objects of a remote's refs; no other call writes. Each adapter is its own entry point, `memory` and `process`, and `test` holds the laws they all pass.
  */
-import { Clock, Context, Effect, Option, Predicate, Schema } from "effect";
-import type { NonEmptyReadonlyArray } from "effect/Array";
+import { Clock, Context, type Duration, Effect, Option, Order, Predicate, Schema, type Scope } from "effect";
+import { isReadonlyArrayNonEmpty, lastNonEmpty, sort, type NonEmptyReadonlyArray } from "effect/Array";
 import * as Commit from "./Commit.ts";
 import { CommitId } from "./CommitId.ts";
+import * as Credentials from "./Credentials.ts";
 import type { Diff, PatchId } from "./Diff.ts";
 import { byBytes, bytes } from "./internal/object.ts";
 import * as Ref from "./Ref.ts";
+import type * as Remote from "./Remote.ts";
 import * as Settings from "./Settings.ts";
 import { Path, TreeId } from "./Tree.ts";
 
@@ -237,7 +239,21 @@ export class Conflict extends Schema.TaggedError<Conflict, { readonly brand: uni
 }) {}
 
 /**
- * A call took longer than `limits.time`.
+ * The own commits of a rebase cannot be rebased: `commits` are the merge commits among them, or, when there is no merge commit, the commits with no parent.
+ *
+ * **Details**
+ *
+ * `reason` says which. A merge commit has no one line to move, and a commit with no parent means the branch shares no history with the upstream or the new base. `commits` names every such commit, sorted by id, so both adapters name the same ones.
+ *
+ * @category errors
+ */
+export class CannotRebase extends Schema.TaggedError<CannotRebase, { readonly brand: unique symbol }>()(
+  "CannotRebase",
+  { reason: Schema.Literals(["merge", "root"]), commits: Schema.NonEmptyArray(CommitId) },
+) {}
+
+/**
+ * A call took longer than its time limit: `limits.remote` for a call that reaches a remote, `limits.time` for every other call. `after` is that limit.
  *
  * @category errors
  */
@@ -290,6 +306,10 @@ export class GitTooOld extends Schema.TaggedError<GitTooOld, { readonly brand: u
 /**
  * Git could not answer. The `reason` says how.
  *
+ * **Details**
+ *
+ * The reason is also the error's JavaScript `cause`, so a printed error and a failed span's exception name the reason and what is under it. The wire holds the reason alone.
+ *
  * @category errors
  */
 export class GitUnavailable extends Schema.TaggedError<GitUnavailable, { readonly brand: unique symbol }>()(
@@ -297,7 +317,9 @@ export class GitUnavailable extends Schema.TaggedError<GitUnavailable, { readonl
   {
     reason: Schema.Union([NotStarted, Exited, Unreadable, GitTooOld]),
   },
-) {}
+) {
+  override readonly cause = this.reason;
+}
 
 /**
  * The path holds no git repository.
@@ -363,8 +385,11 @@ type NewCommit = {
  *
  * - `editTree` answers the id of the tree of `base`'s files with each change of the edit applied, which the repository then holds. Every other path keeps its entry, byte for byte. A replaced file keeps its mode, a new file is `100644`, a folder left with no files goes, and an edit that changes nothing gives back `base`'s own tree. `"absent"` on a path that holds nothing is no change. It reads no history, so it answers in a shallow repository, and it moves no ref. It fails with `FileTooLarge` when a new content holds more than `limits.blob` bytes, naming the first such path by UTF-8 bytes, before anything else, then `NoSuchCommit`, then `NotAFile` for a path `readFile` refuses (removal included, so a link is never replaced or removed), then `PathInTheWay`. Nothing is written when it fails.
  * - `writeCommit` writes one commit and answers it. Its committer is the settings' one, at the clock's second and offset `+0000`. It fails when the message holds a NUL byte, when the object would pass `limits.bytes`, and when the tree is no tree or a parent is no commit. It moves no ref.
+ * - `rebase` makes a new commit for each of the own commits of a branch, on `onto`, and answers them oldest first. The own commits are those `commit` reaches that neither `upstream` nor `onto` reaches. Each new commit keeps the old one's author and message and has the settings' committer at one whole second for all. It fails `CannotRebase` naming every merge commit among the own commits, else every root, `Conflict` naming the paths of the first commit whose files cannot be combined, and `NulInMessage` or `TooLargeToWrite` before any commit is written. The old commits stay as they were and no ref moves. It is one call of the service, with one span and one time limit.
+ * - `squash` makes one new commit for the own commits of a branch, on `onto`, and answers it, or none when there are no own commits. The own commits are those `commit` reaches that neither `upstream` nor `onto` reaches. Its files are those of the last commit a `rebase` of the same commits makes, its one parent is `onto`, its author and message are the caller's, byte for byte, and its committer is the settings' one at one whole second, the second the rebase's commits get. It fails as `rebase` does, and `NulInMessage` for the caller's message or `TooLargeToWrite` for the squash commit before any commit is written. The commits the rebase makes on the way stay in the repository with no ref on them. The old commits stay as they were and no ref moves. It is one call of the service, with one span and one time limit.
  * - `mergeTrees` merges the trees of `ours` and `theirs` over the tree of `mergeBase`, file by file, and answers the id of the merged tree, which the repository then holds. It fails `Conflict` naming each path that cannot be combined. It reads no history, so a shallow repository answers, and it moves no ref. Merging needs git 2.40 in the git adapter.
  * - `moveRef` points `ref` at `to`, making it or moving it, only if the ref is at `from` now: `Option.none()` means it must not exist. It fails `RefMoved` when it is elsewhere and `RefInTheWay` when another ref is in the way, and then leaves every ref as it was. A call that ends in `TimedOut` may have moved the ref, so read it again.
+ * - `fetch` reads the refs of a remote at `under` and below `under/`, by the remote's name or by its URL, and answers them sorted by their UTF-8 bytes. The repository then holds each answered commit and its history. No ref of this repository moves, and its config, refs and `shallow` file are as they were. `[]` means git proved the remote holds none. It asks the `Credentials` slot once, with the URL git will use (the configured one for a named remote), so its requirement is the slot. It fails with `NoSuchRemote`, `BadRemoteUrl`, `NoCredential`, `FetchFailed`, `HistoryTooShort` (this repository is shallow, or the remote's history is cut below an answered ref), `TooMany` and `RefNotCommit`, and never answers `[]` for a failure. A fetch that fails adds no commit, `TimedOut` included. The remote limit covers the fetch up to stowing the objects; stowing is one step that neither the limit nor an interrupt cuts, so once it starts the call answers the refs, a few renames past `limits.remote` at most. A disk that refuses a rename part way fails `GitUnavailable` and can leave one `.pack` that no reader uses, never an `.idx` without its `.pack`. A call interrupted from outside answers nothing and may have added a whole pack.
  *
  * In a shallow repository `walk`, `mergeBases` and `isAncestor` fail with `HistoryTooShort`.
  *
@@ -432,38 +457,229 @@ export class Repository extends Context.Service<
       readonly ours: CommitId;
       readonly theirs: CommitId;
     }) => Effect.Effect<TreeId, NoSuchCommit | Conflict | Fails>;
+    readonly fetch: (request: {
+      readonly remote: Remote.Remote;
+      readonly under: Ref.RefName;
+    }) => Effect.Effect<
+      ReadonlyArray<Ref.Ref>,
+      | Remote.NoSuchRemote
+      | Remote.BadRemoteUrl
+      | Credentials.NoCredential
+      | Remote.FetchFailed
+      | HistoryTooShort
+      | TooMany
+      | RefNotCommit
+      | Fails,
+      Credentials.Credentials
+    >;
+    readonly rebase: (rebase: {
+      readonly upstream: CommitId;
+      readonly commit: CommitId;
+      readonly onto: CommitId;
+    }) => Effect.Effect<
+      ReadonlyArray<Commit.Commit>,
+      | CannotRebase
+      | Conflict
+      | NulInMessage
+      | TooLargeToWrite
+      | NoSuchCommit
+      | TooMany
+      | TooLarge
+      | UnreadableCommit
+      | HistoryTooShort
+      | Fails
+    >;
+    readonly squash: (squash: {
+      readonly upstream: CommitId;
+      readonly commit: CommitId;
+      readonly onto: CommitId;
+      readonly author: Commit.Signature;
+      readonly message: string;
+    }) => Effect.Effect<
+      Option.Option<Commit.Commit>,
+      | CannotRebase
+      | Conflict
+      | NulInMessage
+      | TooLargeToWrite
+      | NoSuchCommit
+      | TooMany
+      | TooLarge
+      | UnreadableCommit
+      | HistoryTooShort
+      | Fails
+    >;
   }
 >()("@kalfa/git/Repository") {}
 
 /**
- * What an adapter writes: the service's calls, except that `writeCommit` is handed the committer, which `make` sets, `rangePatchId`, which `make` writes once from `mergeBases` and `patchId`, and `readText`, which `make` writes once from `readFile`.
- *
- * @category models
- */
-export type Raw = Omit<Repository["Service"], "writeCommit" | "rangePatchId" | "readText"> & {
-  readonly writeCommit: (
-    commit: NewCommit & { readonly committer: Commit.Signature },
-  ) => ReturnType<Repository["Service"]["writeCommit"]>;
-};
-
-/**
- * Wraps an adapter's twelve calls with a span each and the time limit, writes `rangePatchId` from two of them and `readText` from one, checks the size of an edit's contents, and gives each commit written its committer.
- *
- * **When to use**
- *
- * Use when building an adapter's service, so each names its spans alike and stops a call at `limits.time`.
+ * What an adapter's `fetch` read and checked, and the one step that adds it to the repository.
  *
  * **Details**
  *
- * A span is named `git.<call>`. Its attributes follow OpenTelemetry's version control names where they exist and `kalfa.git.*` where they do not. No message, name, email or path is ever an attribute. A call that runs past the time limit is interrupted and fails with `TimedOut`. `writeCommit` fails before the adapter runs when the message holds a NUL byte or the object would pass `limits.bytes`, so every commit written can be read back, and it hands the adapter the settings' committer at the clock's whole second and offset `+0000`.
+ * `make` runs `stow` once, after the read answered, outside the remote limit and with interrupts held off, so no fetch is cut between its files. `stow` never fails `TimedOut`: its one failure is a disk that refuses.
+ *
+ * @category models
+ */
+export interface Fetched {
+  readonly refs: ReadonlyArray<Ref.Ref>;
+  /** Adds the fetched objects to the repository whole. */
+  readonly stow: Effect.Effect<void, GitUnavailable>;
+}
+
+/**
+ * What an adapter writes: the service's calls, except that `writeCommit` is handed the committer, which `make` sets, `rangePatchId`, which `make` writes once from `mergeBases` and `patchId`, `readText`, which `make` writes once from `readFile`, `rebase`, which `make` writes once from `walk`, `mergeTrees` and `writeCommit`, and `squash`, which `make` writes once from the same three. An adapter's own `rebase` may make every new commit at once, and answers them only when each is exactly what `writeCommit` would write: some commits, or none and `make` merges commit by commit. `fetch` is two calls, since `make` asks the slot between them: `remoteUrl` finds the URL git would use, and `fetch` reads from it with the credential the slot gave and answers a `Fetched`: the refs it read and the one `stow` step that `make` runs. Neither holds the slot.
+ *
+ * @category models
+ */
+export type Raw = Omit<
+  Repository["Service"],
+  "writeCommit" | "rangePatchId" | "readText" | "rebase" | "squash" | "fetch"
+> & {
+  readonly writeCommit: (
+    commit: NewCommit & { readonly committer: Commit.Signature },
+  ) => ReturnType<Repository["Service"]["writeCommit"]>;
+  /**
+   * The new commits when the adapter can make them all at once, each exactly as `writeCommit` would write it, or none. `commits` are the own commits oldest first, each with its one
+   * parent: `make` has checked there is no merge commit and no root, and that every new commit can be written. `committer` has its time, read once by `make`.
+   */
+  readonly rebase: (rebase: {
+    readonly onto: CommitId;
+    readonly commits: NonEmptyReadonlyArray<{ readonly commit: Commit.Commit; readonly parent: CommitId }>;
+    readonly committer: Commit.Signature;
+  }) => Effect.Effect<Option.Option<NonEmptyReadonlyArray<Commit.Commit>>, Fails>;
+  /** The URL git would use for the remote: a named one's from config, and a URL as given, each checked. */
+  readonly remoteUrl: (
+    remote: Remote.Remote,
+  ) => Effect.Effect<Remote.Url, Remote.NoSuchRemote | Remote.BadRemoteUrl | Fails>;
+  /** Reads the remote and checks what came. Anything it holds open (the git adapter's folder) lives in the scope `make` gives, so it is released after `stow`. */
+  readonly fetch: (request: {
+    readonly url: Remote.Url;
+    readonly under: Ref.RefName;
+    readonly credential: Option.Option<Credentials.Credential>;
+  }) => Effect.Effect<Fetched, Remote.FetchFailed | HistoryTooShort | TooMany | RefNotCommit | Fails, Scope.Scope>;
+};
+
+// An own commit of a rebase or a squash, and the one parent its change is merged over.
+type OwnCommit = { readonly commit: Commit.Commit; readonly parent: CommitId };
+
+// What a commit to write must pass before any command, so every commit written can be read back: no NUL byte in its message, and
+// no more than `limits.bytes` bytes. `writeCommit` and `rebase` both ask it.
+const refusal = (
+  commit: NewCommit & { readonly committer: Commit.Signature },
+  most: number,
+): NulInMessage | TooLargeToWrite | undefined => {
+  if (commit.message.includes("\0")) {
+    return new NulInMessage();
+  }
+
+  return bytes(commit).length > most ? new TooLargeToWrite({ most }) : undefined;
+};
+
+// The settings' committer at the clock's whole second, offset `+0000`.
+const committerAt = (settings: Settings.Settings): Effect.Effect<Commit.Signature> =>
+  Effect.map(
+    Clock.currentTimeMillis,
+    (millis) =>
+      new Commit.Signature({ ...settings.committer, at: { seconds: Math.floor(millis / 1000), offset: "+0000" } }),
+  );
+
+/**
+ * Wraps an adapter's calls with a span each and their time limits, writes `rangePatchId` from two of them, `readText` from one, `rebase` and `squash` from three and `fetch` from two, asks the `Credentials` slot once on each fetch, checks the size of an edit's contents, and gives each commit written its committer.
+ *
+ * **When to use**
+ *
+ * Use when building an adapter's service, so each names its spans alike and stops a call at `limits.time`, and a fetch at `limits.remote`.
+ *
+ * **Details**
+ *
+ * A span is named `git.<call>`. Its attributes follow OpenTelemetry's version control names where they exist and `kalfa.git.*` where they do not. No message, name, email or path is ever an attribute. A call that runs past its time limit is interrupted and fails with `TimedOut`: `limits.time` for every call but fetch, and `limits.remote` for a fetch, except that a fetch's stow is never cut. Both limits are decoded when `make` is called, so settings built by hand with no `remote`, or a `remote` that is no duration, throw there and name `limits.remote`. `writeCommit` fails before the adapter runs when the message holds a NUL byte or the object would pass `limits.bytes`, so every commit written can be read back, and it hands the adapter the settings' committer at the clock's whole second and offset `+0000`. `rebase` does the same checks for every new commit before it writes any, with the committer's time read once, and `squash` does them for the squash commit too, with the same time. `rebase` then asks the adapter's own `rebase` for every new commit at once: some commits are the answer as they are, and none runs the merge path. Its span says which with `kalfa.git.replayed`, on every call.
  *
  * @category constructors
  */
 export const make = (raw: Raw, settings: Settings.Settings): Repository["Service"] => {
-  const after = Settings.timeLimit(settings);
+  const limitedBy =
+    (after: Duration.Duration) =>
+    <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E | TimedOut, R> =>
+      Effect.timeoutOrElse(call, { duration: after, orElse: () => Effect.fail(new TimedOut({ after })) });
 
-  const limited = <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A, E | TimedOut, R> =>
-    Effect.timeoutOrElse(call, { duration: after, orElse: () => Effect.fail(new TimedOut({ after })) });
+  // Both limits are decoded here, once, so settings built by hand with no `remote`, or one that is no duration, throw when an adapter's layer calls `make`.
+  const limited = limitedBy(Settings.timeLimit(settings));
+  const remoteLimited = limitedBy(Settings.remoteLimit(settings));
+
+  // The own commits of a rebase or a squash, each a line of one parent, and the committer every commit written gets. It checks every
+  // commit a rebase will write and writes nothing: the walk, the refusal of a merge commit or a root, and each commit's NUL and size.
+  const ownLine = (ask: { readonly upstream: CommitId; readonly commit: CommitId; readonly onto: CommitId }) =>
+    Effect.gen(function* () {
+      const own = yield* raw.walk({ include: [ask.commit], exclude: [ask.upstream, ask.onto] });
+
+      // Each own commit is a line of one parent, or it is a merge commit or a root, which the call refuses.
+      const line: Array<OwnCommit> = [];
+      const merges: Array<CommitId> = [];
+      const roots: Array<CommitId> = [];
+
+      for (const commit of own) {
+        const [parent, ...others] = commit.parents;
+
+        if (others.length > 0) {
+          merges.push(commit.id);
+        } else if (parent === undefined) {
+          roots.push(commit.id);
+        } else {
+          line.push({ commit, parent });
+        }
+      }
+
+      if (isReadonlyArrayNonEmpty(merges)) {
+        return yield* new CannotRebase({ reason: "merge", commits: sort(Order.String)(merges) });
+      }
+
+      if (isReadonlyArrayNonEmpty(roots)) {
+        return yield* new CannotRebase({ reason: "root", commits: sort(Order.String)(roots) });
+      }
+
+      // Every new commit is checked before any is written. A tree id and a parent id are 40 characters, so the old ones weigh what the new ones will.
+      const committer = yield* committerAt(settings);
+
+      for (const { commit } of line) {
+        const refused = refusal({ ...commit, parents: [commit.id], committer }, settings.limits.bytes);
+
+        if (refused !== undefined) {
+          return yield* refused;
+        }
+      }
+
+      return { line, committer };
+    });
+
+  // One merge and one write per own commit, oldest first, each on the commit before it: the new commits, with the first on `onto`.
+  const rebaseLine = (first: OwnCommit, rest: ReadonlyArray<OwnCommit>, onto: CommitId, committer: Commit.Signature) =>
+    Effect.gen(function* () {
+      const step = (tip: CommitId, { commit, parent }: OwnCommit) =>
+        Effect.gen(function* () {
+          const tree = yield* raw
+            .mergeTrees({ mergeBase: parent, ours: tip, theirs: commit.id })
+            .pipe(
+              Effect.tapError((error) =>
+                isConflict(error)
+                  ? Effect.annotateCurrentSpan({ "kalfa.git.conflicts": error.paths.length })
+                  : Effect.void,
+              ),
+            );
+
+          // The tree was just made, so a tree the repository lacks is a defect of the adapter and no failure of the call.
+          return yield* raw
+            .writeCommit({ tree, parents: [tip], author: commit.author, message: commit.message, committer })
+            .pipe(Effect.catchTag("NoSuchTree", Effect.die));
+        });
+
+      const made: [Commit.Commit, ...Array<Commit.Commit>] = [yield* step(onto, first)];
+
+      for (const own of rest) {
+        made.push(yield* step(lastNonEmpty(made).id, own));
+      }
+
+      return made;
+    });
 
   return {
     readCommit: Effect.fn("git.readCommit")(function* (id: CommitId) {
@@ -592,20 +808,11 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
     }),
     writeCommit: Effect.fn("git.writeCommit")(function* (commit: NewCommit) {
       yield* Effect.annotateCurrentSpan({ "kalfa.git.tree": commit.tree, "kalfa.git.parents": commit.parents });
+      const signed = { ...commit, committer: yield* committerAt(settings) };
+      const refused = refusal(signed, settings.limits.bytes);
 
-      if (commit.message.includes("\0")) {
-        return yield* new NulInMessage();
-      }
-
-      const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-
-      const signed = {
-        ...commit,
-        committer: new Commit.Signature({ ...settings.committer, at: { seconds, offset: "+0000" } }),
-      };
-
-      if (bytes(signed).length > settings.limits.bytes) {
-        return yield* new TooLargeToWrite({ most: settings.limits.bytes });
+      if (refused !== undefined) {
+        return yield* refused;
       }
 
       const made = yield* limited(raw.writeCommit(signed));
@@ -647,6 +854,143 @@ export const make = (raw: Raw, settings: Settings.Settings): Repository["Service
       yield* Effect.annotateCurrentSpan({ "kalfa.git.tree": tree });
 
       return tree;
+    }),
+    fetch: Effect.fn("git.fetch")(function* (request: { readonly remote: Remote.Remote; readonly under: Ref.RefName }) {
+      // Neither the URL, the name nor the user name is an attribute: a URL can be a local path, and the user name is half of the credential.
+      yield* Effect.annotateCurrentSpan({
+        "kalfa.git.remote": Predicate.isTagged(request.remote, "Named") ? "named" : "url",
+        "kalfa.git.under": request.under,
+      });
+
+      const refs = yield* Effect.scoped(
+        Effect.gen(function* () {
+          // The remote limit covers everything up to the stow, the slot's answer included, so a slow filler still ends.
+          const fetched = yield* remoteLimited(
+            Effect.gen(function* () {
+              const url = yield* raw.remoteUrl(request.remote);
+              const slot = yield* Credentials.Credentials;
+              const credential = yield* slot.ask(url);
+              yield* Effect.annotateCurrentSpan({ "kalfa.git.credential": Option.isSome(credential) });
+
+              return yield* raw.fetch({ url, under: request.under, credential });
+            }),
+          );
+
+          // Stowing is one step that neither the limit nor an interrupt cuts. A rename Node has started cannot be called back, so a limit here would only make the answer disagree with the disk.
+          yield* Effect.uninterruptible(fetched.stow);
+
+          return fetched.refs;
+        }),
+      );
+
+      yield* Effect.annotateCurrentSpan({ "kalfa.git.refs": refs.length });
+
+      return refs;
+    }),
+    rebase: Effect.fn("git.rebase")(function* (rebase: {
+      readonly upstream: CommitId;
+      readonly commit: CommitId;
+      readonly onto: CommitId;
+    }) {
+      yield* Effect.annotateCurrentSpan({
+        "vcs.ref.base.revision": rebase.upstream,
+        "vcs.ref.head.revision": rebase.commit,
+        "kalfa.git.onto": rebase.onto,
+      });
+
+      // Set on every call: true only when the adapter's own rebase answered, so a reader never guesses from a missing key.
+      yield* Effect.annotateCurrentSpan({ "kalfa.git.replayed": false });
+
+      // One time limit around every raw call, and one span, so the raw calls are not wrapped again.
+      const made = yield* limited(
+        Effect.gen(function* () {
+          const { line, committer } = yield* ownLine(rebase);
+          const [first, ...rest] = line;
+
+          if (first === undefined) {
+            return [];
+          }
+
+          // The adapter may answer every new commit at once. Some are the answer, as they are; none, and the commits are made one by one.
+          const replayed = yield* raw.rebase({ onto: rebase.onto, commits: [first, ...rest], committer });
+
+          if (Option.isSome(replayed)) {
+            yield* Effect.annotateCurrentSpan({ "kalfa.git.replayed": true });
+
+            return replayed.value;
+          }
+
+          return yield* rebaseLine(first, rest, rebase.onto, committer);
+        }),
+      );
+
+      yield* Effect.annotateCurrentSpan({ "kalfa.git.commits": made.length });
+      const last = made.at(-1);
+
+      if (last !== undefined) {
+        yield* Effect.annotateCurrentSpan({ "kalfa.git.commit": last.id });
+      }
+
+      return made;
+    }),
+    squash: Effect.fn("git.squash")(function* (squash: {
+      readonly upstream: CommitId;
+      readonly commit: CommitId;
+      readonly onto: CommitId;
+      readonly author: Commit.Signature;
+      readonly message: string;
+    }) {
+      yield* Effect.annotateCurrentSpan({
+        "vcs.ref.base.revision": squash.upstream,
+        "vcs.ref.head.revision": squash.commit,
+        "kalfa.git.onto": squash.onto,
+      });
+
+      // One time limit around every raw call, and one span, so the raw calls are not wrapped again.
+      const { made, commits } = yield* limited(
+        Effect.gen(function* () {
+          const { line, committer } = yield* ownLine(squash);
+          const [first, ...rest] = line;
+
+          // Nothing to squash: the caller's message is never used, so it is not checked.
+          if (first === undefined) {
+            return { made: Option.none<Commit.Commit>(), commits: 0 };
+          }
+
+          // The squash commit is checked with the rebase's commits, before anything is written. A tree id is 40 characters, so the first
+          // commit's tree weighs what the real one will.
+          const commit = {
+            tree: first.commit.tree,
+            parents: [squash.onto],
+            author: squash.author,
+            message: squash.message,
+            committer,
+          };
+
+          const refused = refusal(commit, settings.limits.bytes);
+
+          if (refused !== undefined) {
+            return yield* refused;
+          }
+
+          const last = lastNonEmpty(yield* rebaseLine(first, rest, squash.onto, committer));
+
+          // The tree was just made, so a tree the repository lacks is a defect of the adapter and no failure of the call.
+          const written = yield* raw
+            .writeCommit({ ...commit, tree: last.tree })
+            .pipe(Effect.catchTag("NoSuchTree", Effect.die));
+
+          return { made: Option.some(written), commits: line.length };
+        }),
+      );
+
+      yield* Effect.annotateCurrentSpan({ "kalfa.git.commits": commits });
+
+      if (Option.isSome(made)) {
+        yield* Effect.annotateCurrentSpan({ "kalfa.git.commit": made.value.id });
+      }
+
+      return made;
     }),
   };
 };

@@ -4,6 +4,7 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Result, Schema, type Context, type Effect, type Layer, type Option } from "effect";
 import type { NonEmptyReadonlyArray } from "effect/Array";
 import type * as Digest from "effect/crypto/Digest";
+import type * as FileSystem from "effect/FileSystem";
 import type { ChildProcessSpawner } from "effect/process";
 import type { Commit, Signature } from "./Commit.ts";
 import type * as CommitEdit from "./CommitEdit.ts";
@@ -125,19 +126,19 @@ const rangesAndDiffs = (
   return [written, named, spread];
 };
 
-// Plant (T3): require `FileSystem` in `/process`.
+// Plant (T3): drop `FileSystem` from what `/process` requires, so its fetch has nowhere to make its folder and the equality fails.
 const layers = () => {
   expectTypeOf<ReturnType<typeof ProcessRepository.layer>>().toEqualTypeOf<
     Layer.Layer<
       Repository.Repository,
       Repository.GitTooOld | Repository.NoRepository | Repository.GitUnavailable | Repository.TimedOut,
-      ChildProcessSpawner.ChildProcessSpawner
+      ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
     >
   >();
 };
 
 // Plant (T6): give `MemoryRepository.layer` no requirement, so its `Digest` need is gone and the equality fails; or
-// require `FileSystem` in `/process`.
+// drop `FileSystem` from what `/process` requires.
 const layersWithDigest = () => {
   expectTypeOf<ReturnType<typeof MemoryRepository.layer>>().toEqualTypeOf<
     Layer.Layer<Repository.Repository | MemoryRepository.MemoryStore, never, Digest.Digest>
@@ -146,7 +147,7 @@ const layersWithDigest = () => {
     Layer.Layer<
       Repository.Repository,
       Repository.GitTooOld | Repository.NoRepository | Repository.GitUnavailable | Repository.TimedOut,
-      ChildProcessSpawner.ChildProcessSpawner
+      ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
     >
   >();
 };
@@ -362,6 +363,113 @@ const commitEdits = () => {
   >();
 };
 
+// Plant (T8, ticket 1936 slice 1): add `NoSuchTree` to `rebase`'s errors; type `reason` of `CannotRebase` as a string; leave `onto` out of the input; give `rebase` a requirement;
+// leave `Conflict` or `CannotRebase` out of its errors; make its answer a mutable array.
+const rebases = (raw: Repository.Raw, commit: CommitId, text: string) => {
+  expectTypeOf<Repository.Repository["Service"]["rebase"]>().toEqualTypeOf<
+    (rebase: {
+      readonly upstream: CommitId;
+      readonly commit: CommitId;
+      readonly onto: CommitId;
+    }) => Effect.Effect<
+      ReadonlyArray<Commit>,
+      | Repository.CannotRebase
+      | Repository.Conflict
+      | Repository.NulInMessage
+      | Repository.TooLargeToWrite
+      | Repository.NoSuchCommit
+      | Repository.TooMany
+      | Repository.TooLarge
+      | Repository.UnreadableCommit
+      | Repository.HistoryTooShort
+      | Fails,
+      never
+    >
+  >();
+  expectTypeOf<ConstructorParameters<typeof Repository.CannotRebase>[0]["reason"]>().toEqualTypeOf<"merge" | "root">();
+  expectTypeOf<ConstructorParameters<typeof Repository.CannotRebase>[0]["commits"]>().toEqualTypeOf<
+    readonly [CommitId, ...Array<CommitId>]
+  >();
+  // The service's `rebase` is written once in `make`. An adapter has its own, ticket 1936 slice 2's `Raw.rebase`, and T9 holds its types.
+  const written = raw.rebase;
+  // @ts-expect-error A refusal names at least one commit.
+  const nobody = new Repository.CannotRebase({ reason: "merge", commits: [] });
+  // @ts-expect-error A reason is one of the two words.
+  const other = new Repository.CannotRebase({ reason: text, commits: [commit] });
+  // @ts-expect-error The call names the commit the branch is moved onto.
+  const noOnto = (repo: Repository.Repository["Service"]) => repo.rebase({ upstream: commit, commit });
+
+  return [written, nobody, other, noOnto];
+};
+
+// Plant (T9, ticket 1936 slice 2): make `commits` a plain array, so the empty-list line compiles; add `Conflict` to its errors; answer an array and not an `Option`;
+// answer commits with no `NonEmptyReadonlyArray`; leave `parent` out of an entry; give it a requirement `Scope`; leave `committer` out of the input; make
+// `onto` a string.
+const adapterRebase = (raw: Repository.Raw, onto: CommitId, commit: Commit, parent: CommitId, signature: Signature) => {
+  expectTypeOf<Repository.Raw["rebase"]>().toEqualTypeOf<
+    (rebase: {
+      readonly onto: CommitId;
+      readonly commits: NonEmptyReadonlyArray<{ readonly commit: Commit; readonly parent: CommitId }>;
+      readonly committer: Signature;
+    }) => Effect.Effect<Option.Option<NonEmptyReadonlyArray<Commit>>, Fails, never>
+  >();
+
+  const asked = raw.rebase({ onto, commits: [{ commit, parent }], committer: signature });
+  // @ts-expect-error The adapter's `rebase` is never asked with no own commits.
+  const nothing = raw.rebase({ onto, commits: [], committer: signature });
+  // @ts-expect-error An own commit comes with its one parent.
+  const noParent = raw.rebase({ onto, commits: [{ commit }], committer: signature });
+  // @ts-expect-error The committer comes from `make`, with its time.
+  const noCommitter = raw.rebase({ onto, commits: [{ commit, parent }] });
+
+  return [asked, nothing, noParent, noCommitter];
+};
+
+it("T9 type: the adapter's rebase takes the new base, each own commit with its parent and the committer, and answers some commits or none; an empty list does not compile", () => {
+  // This compile-time law needs tsc, which the lead runs after build.
+  expectTypeOf(adapterRebase).toBeFunction();
+});
+
+// Plant (T9, ticket 1937): add `NoSuchTree` to `squash`'s errors; answer a `Commit` and not an `Option` of one; make `author` optional; require
+// `squash` of an adapter, so `Raw` has it and the `@ts-expect-error` is unused; give `squash` a requirement; leave `Conflict` or
+// `CannotRebase` out of its errors.
+const squashes = (raw: Repository.Raw, commit: CommitId, author: Signature) => {
+  expectTypeOf<Repository.Repository["Service"]["squash"]>().toEqualTypeOf<
+    (squash: {
+      readonly upstream: CommitId;
+      readonly commit: CommitId;
+      readonly onto: CommitId;
+      readonly author: Signature;
+      readonly message: string;
+    }) => Effect.Effect<
+      Option.Option<Commit>,
+      | Repository.CannotRebase
+      | Repository.Conflict
+      | Repository.NulInMessage
+      | Repository.TooLargeToWrite
+      | Repository.NoSuchCommit
+      | Repository.TooMany
+      | Repository.TooLarge
+      | Repository.UnreadableCommit
+      | Repository.HistoryTooShort
+      | Fails,
+      never
+    >
+  >();
+  // @ts-expect-error `squash` is written once in `make`: an adapter has none.
+  const written = raw.squash;
+
+  const noAuthor = (repo: Repository.Repository["Service"]) =>
+    // @ts-expect-error The call takes the author the caller gives.
+    repo.squash({ upstream: commit, commit, onto: commit, message: "a message" });
+
+  const noMessage = (repo: Repository.Repository["Service"]) =>
+    // @ts-expect-error The call takes the whole message the caller gives.
+    repo.squash({ upstream: commit, commit, onto: commit, author });
+
+  return [written, noAuthor, noMessage];
+};
+
 it("type: each call has the answer and errors the plan gives, and each layer the plan's types", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(calls).toBeFunction();
@@ -376,6 +484,24 @@ it("type: each call has the answer and errors the plan gives, and each layer the
   expectTypeOf(merges).toBeFunction();
   expectTypeOf(mergeCommits).toBeFunction();
   expectTypeOf(refNotCommit).toBeFunction();
+  expectTypeOf(rebases).toBeFunction();
+  expectTypeOf(squashes).toBeFunction();
+});
+
+// Plant (U2, ticket 2018): type the line `override readonly cause: unknown = this.reason`; leave `GitTooOld` out of the reason's union; give `cause` another type
+// than the reason's, such as `Error`.
+const unavailableCause = (error: Repository.GitUnavailable) => {
+  expectTypeOf<Repository.GitUnavailable["cause"]>().toEqualTypeOf<
+    Repository.NotStarted | Repository.Exited | Repository.Unreadable | Repository.GitTooOld
+  >();
+
+  // The cause is read by its tag with no cast.
+  return error.cause._tag;
+};
+
+it("U2 type: the cause of GitUnavailable is exactly the union of its reasons, so its tag is read with no cast", () => {
+  // This compile-time law needs tsc, which the lead runs after build.
+  expectTypeOf(unavailableCause).toBeFunction();
 });
 
 it("T4 scenario: RefNotCommit names the ref as a RefName, so text that is no ref name does not decode", () => {

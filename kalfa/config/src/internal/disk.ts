@@ -10,20 +10,23 @@ import * as change from "./change.ts";
 import type { Group } from "./check.ts";
 import { type SettingsError, stop } from "./error.ts";
 import type { Format } from "./format.ts";
-import { contents, type Names, repoPlace, userPlace } from "./place.ts";
+import { contents, inFile, type Names, repoPlace, userPlace } from "./place.ts";
+import { RemoveEmptyDir } from "./removeEmptyDir.ts";
 
 /** What one disk call is about: the edit it makes, and the file as a person reads it. */
 interface Call {
   readonly app: string;
   readonly kind: "set" | "remove";
+  /** Which file: the repo's or the user's. */
+  readonly file: Setting.File;
   readonly name: string;
   readonly names: Names;
   readonly edit: (text: string, names: Names) => Effect.Effect<string, SettingsError>;
 }
 
-/** The one error of a disk call: the file's own name, or another's, and the closing sentence that says the file was not changed. */
-const fail = (call: Call, reason: "read" | "write", text: string, cause?: unknown, file = call.name) =>
-  stop(call.app, reason, text, { file }, cause, `${call.name} was not changed.`);
+/** The one error of a disk call: the file's own name, or another's (its lock file), of the same kind, and the closing sentence that says the file was not changed. */
+const fail = (call: Call, reason: "read" | "write", text: string, cause?: unknown, name = call.name) =>
+  stop(call.app, reason, text, inFile(call.file, name), cause, `${call.name} was not changed.`);
 
 /** Why a write failed, as a sentence: a folder that is not there is the one reason a person can fix at once. */
 const unwritten = (call: Call, cause: PlatformError.PlatformError) =>
@@ -44,15 +47,15 @@ const folder = (fs: FileSystem.FileSystem, call: Call, path: string | undefined)
       );
 
 /**
- * Takes a folder this call made away again when it is still empty: another writer may have put its lock in it since.
+ * Takes a folder this call made away again, only while it is empty: one `rmdir` through `RemoveEmptyDir`, which the system refuses for a folder that holds anything, so a lock or a file another writer has put in it since stays. A folder left in place is no failure; any other refusal is logged.
  *
- * Known race: the listing and the remove are two calls, so a second writer can put its lock or its finished file in the folder between them, and the recursive remove then deletes it. Effect's `FileSystem.remove` has no remove-if-empty (Node's `fs.rm` without `recursive` refuses any folder, an empty one too), so no call removes only an empty folder.
+ * Two calls would not do: a list and then a recursive remove leave a gap, and a file that lands in it is deleted. Effect's `FileSystem.remove` cannot remove only an empty folder (without `recursive` it refuses every folder, an empty one too), which is why this goes through its own edge.
  */
-const unmake = (fs: FileSystem.FileSystem, call: Call, path: string) =>
-  fs.readDirectory(path).pipe(
-    Effect.flatMap((entries) => (entries.length === 0 ? fs.remove(path, { recursive: true }) : Effect.void)),
-    Effect.ignore({ log: "Warn", message: `${call.name}'s folder was not removed.` }),
-  );
+const unmake = Effect.fnUntraced(function* (call: Call, path: string) {
+  const remove = yield* RemoveEmptyDir;
+
+  yield* remove(path).pipe(Effect.ignore({ log: "Warn", message: `${call.name}'s folder was not removed.` }));
+});
 
 /** A remove with no file to take the key out of. The edit still checks the setting and the file's scope, on an empty text, so a remove refuses the same way whatever the disk holds. */
 const nothing = (call: Call) => call.edit("", call.names).pipe(Effect.as(false));
@@ -87,7 +90,12 @@ const take = (fs: FileSystem.FileSystem, call: Call, lock: string) =>
  * Runs the edit on the file's text under the lock: the answer goes into the lock, and one rename puts the lock over the file. Answers whether the file changed. An answer equal to the old text leaves the file alone.
  */
 const replace = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, call: Call, real: string, lock: string) {
-  const old = yield* contents(call.app, { path: real, name: call.name }, `${call.name} was not changed.`);
+  const old = yield* contents(
+    call.app,
+    { path: real, name: call.name, file: call.file },
+    `${call.name} was not changed.`,
+  );
+
   const next = yield* call.edit(old, call.names);
 
   if (next === old) {
@@ -148,14 +156,14 @@ const onDisk = Effect.fnUntraced(function* (call: Call, place: Place) {
   return yield* Effect.acquireUseRelease(
     call.kind === "set" ? folder(fs, call, place.folder) : Effect.undefined,
     () => locked,
-    (made, exit) => (made !== undefined && Exit.isFailure(exit) ? unmake(fs, call, made) : Effect.void),
+    (made, exit) => (made !== undefined && Exit.isFailure(exit) ? unmake(call, made) : Effect.void),
   );
 });
 
 /** The two files' names a person reads, and the one file a call is about. */
 export interface Located {
   readonly names: Names;
-  readonly place: Place & { readonly name: string };
+  readonly place: Place & { readonly name: string; readonly file: Setting.File };
 }
 
 /**
@@ -177,7 +185,7 @@ export const locate = Effect.fnUntraced(function* (app: string, format: Format, 
  */
 const write = Effect.fnUntraced(function* (app: string, found: Located, kind: "set" | "remove", edit: Call["edit"]) {
   const { names, place } = found;
-  const changed = yield* onDisk({ app, kind, name: place.name, names, edit }, place);
+  const changed = yield* onDisk({ app, kind, file: place.file, name: place.name, names, edit }, place);
 
   yield* Effect.annotateCurrentSpan("kalfa.config.changed", changed);
 });

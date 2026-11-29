@@ -68,7 +68,12 @@ const SUBPATHS = [
   "Cli",
 ];
 
-const STAGES = ["build", "pack", "install", "runtime", "imports", "private", "types"];
+/**
+ * The stages P2 records in its receipt: every one the installed archive passes, and no other. P2 adds one
+ * when the package gains a proof (`edit`, `config`), so the law "the stages P2 writes are these" in
+ * `related-selection.test.ts` reads P2's own source and fails the tooling tests (main's full run) the day the two differ.
+ */
+export const STAGES = ["build", "pack", "install", "runtime", "imports", "private", "edit", "config", "types"];
 
 const REFUSALS = ["source", "parser", "declarations", "workspace"];
 
@@ -431,7 +436,7 @@ class FaultError extends Schema.TaggedError<FaultError, { readonly brand: unique
 
 /**
  * The arguments of one P1 run of the `--fault` mode, after `pnpm`. The module cache is off: the tooling
- * step has just run P1 in this tree, and Vitest 5.0.5's file-system module cache (`fsModuleCache`, on by
+ * step has just run P1 in this tree, and Vitest's file-system module cache (`fsModuleCache`, on by
  * default, under node_modules/.vitest-cache) would hand the faulted run that step's cached resolution of
  * `@kalfa/config/App`, so the broken export would never be read and the fault would never show.
  */

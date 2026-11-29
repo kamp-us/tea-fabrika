@@ -209,8 +209,8 @@ it("property: one changed token never gives the same program", () => {
   );
 });
 
-// The tool-comment list, written from the installed tools' own docs and source (vitest 5.0.5,
-// vite 8.3.2, rolldown 1.2.13, esbuild 0.28.2, oxlint 1.90.0, oxfmt 0.75.0, TypeScript 7.0.2), apart
+// The tool-comment list, written from the installed tools' own docs and source (vitest,
+// vite, rolldown, esbuild, oxlint, oxfmt, TypeScript), apart
 // from program.ts. Each body is a comment's text, and each form is where it may stand.
 type Form = "line" | "block" | "doc";
 

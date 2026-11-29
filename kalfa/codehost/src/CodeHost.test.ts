@@ -1,0 +1,196 @@
+// G1 and G2: the guards of the core, on stand-in adapters that answer wrongly. Whatever adapter fills `Reads`, `get` checks the answer is about the ask
+// and counts a list itself. They run in memory on every pull request.
+import { expect, it } from "@effect/vitest";
+import { Effect, Option, Predicate, Result } from "effect";
+import * as ChangeRequest from "./ChangeRequest.ts";
+import {
+  byNumber,
+  type Handed,
+  listing,
+  longReads,
+  lying,
+  modelList,
+  plain,
+  REACHED,
+  reached,
+  scene,
+  SEED,
+  withMost,
+  traced,
+  truthfulReads,
+  worldFrom,
+} from "./CodeHost.test-support.ts";
+import * as CodeHost from "./CodeHost.ts";
+import type { ReadError } from "./Errors.ts";
+import * as Read from "./Read.ts";
+
+const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
+
+// G1. Plant: delete the id check in `Read.changeRequest` (m); delete the repository check in `Read.changeRequests` (n); delete the filter check in
+// `Read.changeRequests` (o).
+it.effect.prop(
+  "G1 the answer is about the ask: on a stand-in adapter, an answer for another id fails HostUnreadable, and so does a list item of another repository or one the filter does not pass",
+  { drawn: scene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = worldFrom(drawn);
+      expect(reached(world), "the generator reaches every class").toBe(REACHED);
+
+      const [asked] = world.held.filter((each) => each.id.repository === world.repository).toSorted(byNumber);
+
+      const next = world.held.find(
+        (each) => each.id.repository === world.repository && each.id.number === drawn.number + 1,
+      );
+
+      const there = world.held.find((each) => each.id.repository === world.other && each.id.number === drawn.number);
+
+      if (asked === undefined || next === undefined || there === undefined) {
+        return yield* Effect.die("the world holds the change requests the stand-ins answer with");
+      }
+
+      const open = new ChangeRequest.Filter({ states: ["Open"] });
+      const here = new ChangeRequest.Filter({ source: asked.source });
+      const all = new ChangeRequest.Filter({});
+
+      // A limit far above any list here, so a list is never too long and only the guard under test can refuse it.
+      const host = (reads: Read.Reads) => CodeHost.make(reads, withMost(1000));
+
+      /** An honest adapter's answer, and then three lies for each of the ones a stand-in can tell. */
+      const cases: ReadonlyArray<{
+        readonly place: string;
+        readonly lie: boolean;
+        readonly run: Effect.Effect<unknown, ReadError>;
+      }> = [
+        {
+          place: "an answer for another number (m)",
+          lie: true,
+          run: host(lying(world.held, { changeRequest: () => Effect.succeed(Option.some(next)) })).get(
+            Read.Read.changeRequest(asked.id),
+          ),
+        },
+        {
+          place: "an answer for another repository's change request of the same number (m)",
+          lie: true,
+          run: host(lying(world.held, { changeRequest: () => Effect.succeed(Option.some(there)) })).get(
+            Read.Read.changeRequest(asked.id),
+          ),
+        },
+        {
+          place: "a list item of another repository (n)",
+          lie: true,
+          run: host(
+            lying(world.held, {
+              changeRequests: (repository, filter) =>
+                Effect.succeed([...modelList(world.held, repository, filter), there]),
+            }),
+          ).get(Read.Read.changeRequests(world.repository, all)),
+        },
+        {
+          place: "a list item the states filter does not pass (o)",
+          lie: true,
+          run: host(
+            lying(world.held, {
+              changeRequests: (repository) => Effect.succeed(modelList(world.held, repository, all)),
+            }),
+          ).get(Read.Read.changeRequests(world.repository, open)),
+        },
+        {
+          place: "a list item the source filter does not pass (o)",
+          lie: true,
+          run: host(
+            lying(world.held, {
+              changeRequests: (repository) => Effect.succeed(modelList(world.held, repository, all)),
+            }),
+          ).get(Read.Read.changeRequests(world.repository, here)),
+        },
+        {
+          place: "an honest answer of one",
+          lie: false,
+          run: host(truthfulReads(world.held)).get(Read.Read.changeRequest(asked.id)),
+        },
+        {
+          place: "an honest list",
+          lie: false,
+          run: host(truthfulReads(world.held)).get(Read.Read.changeRequests(world.repository, open)),
+        },
+      ];
+
+      for (const { place, lie, run } of cases) {
+        const answer = yield* Effect.result(run);
+
+        if (lie) {
+          expect(Result.isFailure(answer), `${place} is refused`).toBe(true);
+          expect(
+            Result.isFailure(answer) ? answer.failure._tag : undefined,
+            `${place}: as an answer that is not about the ask`,
+          ).toBe("HostUnreadable");
+        } else {
+          expect(Result.isSuccess(answer), `${place} is given`).toBe(true);
+        }
+      }
+
+      expect(
+        Result.getOrUndefined(
+          yield* Effect.result(host(truthfulReads(world.held)).get(Read.Read.changeRequests(world.repository, open))),
+        )?.map(plain),
+        "and the honest list is the open ones",
+      ).toEqual(modelList(world.held, world.repository, open).map(plain));
+    }),
+  RUNS,
+);
+
+// G2. Plant: delete the length check in `Read.changeRequests` (i); hand the adapter the default 500 and not the settings' most (j).
+it.effect.prop(
+  "G2 the core counts: a stand-in adapter that answers most and one items or more fails TooMany though it never counts, and the adapter is handed the settings' most",
+  { drawn: scene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = worldFrom(drawn);
+      const { most } = drawn;
+
+      const asks = [
+        { place: "exactly most", count: most, fails: false },
+        { place: "most and one", count: most + 1, fails: true },
+        { place: "three times most", count: 3 * most, fails: true },
+      ] as const;
+
+      for (const { place, count, fails } of asks) {
+        const items = listing(world, world.repository, count, drawn.number);
+        const handed: Handed = { most: [] };
+
+        const answer = yield* Effect.result(
+          CodeHost.make(longReads(items, handed), withMost(most)).get(
+            Read.Read.changeRequests(world.repository, new ChangeRequest.Filter({})),
+          ),
+        );
+
+        expect(handed.most, `${place}: the adapter is handed the settings' most`).toEqual([most]);
+
+        if (fails) {
+          expect(Result.isFailure(answer), `${place}: too many`).toBe(true);
+          expect(Result.isFailure(answer) ? answer.failure._tag : undefined, `${place}: as TooMany`).toBe("TooMany");
+          expect(
+            Result.isFailure(answer) && Predicate.isTagged(answer.failure, "TooMany") ? answer.failure.most : undefined,
+            `${place}: holding most`,
+          ).toBe(most);
+        } else {
+          expect(Result.getOrUndefined(answer)?.map(plain), `${place}: given whole`).toEqual(
+            items.toSorted(byNumber).map(plain),
+          );
+        }
+      }
+
+      // A trace of the failing case ended its span: the guard is inside `get`, so a failure is traced too.
+      const { spans } = yield* traced(
+        Effect.result(
+          CodeHost.make(
+            longReads(listing(world, world.repository, most + 1, drawn.number), { most: [] }),
+            withMost(most),
+          ).get(Read.Read.changeRequests(world.repository, new ChangeRequest.Filter({}))),
+        ),
+      );
+
+      expect(spans.filter((span) => span.name === "codehost.get").length, "one span for the failed read").toBe(1);
+    }),
+  RUNS,
+);

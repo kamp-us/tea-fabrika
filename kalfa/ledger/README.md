@@ -1,7 +1,7 @@
 # @kalfa/ledger
 
-The Ledger: an append-only log of entries kept in named streams. This is the package's first slice: the shapes every user of the Ledger types
-against, and the errors it answers with. The memory ledger and the laws every provider passes come in the next slice of the same ticket
+The Ledger: an append-only log of entries kept in named streams. The package holds the shapes every user of the Ledger types against, the errors it
+answers with, the memory ledger (`@kalfa/ledger/memory`) and the laws every provider passes (`@kalfa/ledger/test`)
 (https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports one other package of this repository, `@kalfa/diagnostics`, for the hidden cause its failures hold (`Hidden.Cause`), and no Node module and no telemetry. Its other dependency is a hash, `fast-sha256`, used in one file.
@@ -63,10 +63,63 @@ A refusal says the Ledger will not keep this entry, and a failure says it could 
   make it with `Redacted.make(cause)`, read it on purpose with `Redacted.value(error.cause)`. In JSON a failure is its tag and its cause written as the
   text `<redacted>`, and it reads back with an empty hidden cause: a wire carries that a cause was held and never what it was.
 
-No error carries a body or metadata. A package above wraps the unions as its own errors, `class ChatUnavailable { reason: Failure }` with
-`override readonly cause = this.reason`, and `class ChatRefused { reason: Refusal }`, so it needs no list of its own. Only the Ledger says `Unreachable`.
+No error carries a body or metadata. A package above wraps the unions as its own errors, `class ChatUnavailable { reason: Failure }` and `class ChatRefused { reason: Refusal }`, each with
+`override readonly cause = this.reason`, so a printed error and a failed span's exception name the failure or the refusal, and it needs no list of its own. Only the Ledger says `Unreachable`.
 
 ## Settings
 
 `Settings` is `{ limits: { bytes } }`, the most bytes one entry counts, and `defaults` holds 2,000,000, a Cloudflare object's row limit. The package imports no
 settings engine, so the app that puts the Ledger together reads the value through its own settings and hands it to a provider's layer.
+
+## The memory ledger
+
+`@kalfa/ledger/memory` gives `layer(settings?)`, a new, empty Ledger kept in the process, for tests and small tools. `limits.bytes` defaults to 2,000,000. A
+setting the schema refuses, such as `0`, `1.5` or `NaN` sent past the types, dies with a defect naming `limits.bytes` when the layer is built. Each build of
+the layer starts empty.
+
+It keeps each entry's body and metadata as JSON text, as a SQLite row will, and parses them again on the way out, so a caller that changes what it sent or what
+it read changes nothing kept. Its whole state is one value, changed by one `Ref.modify` for each append, so the decision and the keep are one step. It logs
+nothing and raises no `Failure`: nothing in memory can fail to answer.
+
+`read` takes its entries when it runs, so an append made while a caller consumes the stream is not in it. A stream name that no append would take reads
+nothing. A bad `after` or a bad `types` sent past the types dies with a defect naming `after` or `types`.
+
+## One append, step by step
+
+Every provider keeps this order, and `internal/checks.ts` holds it as two pure functions, `check` (steps 1 to 8) and `decide` (steps 9 and 10), so no provider writes it again. The first
+refusal wins, and a refused append keeps nothing.
+
+1. The stream is non-empty text with no lone surrogate, else `BadEntry` for the `stream`.
+2. The id is an `EntryId`, else `BadEntry` for the `id`.
+3. The entry is a plain object whose own keys are `type`, `body` and maybe `metadata`, else `BadEntry` for the `entry`.
+4. The type is non-empty text with no lone surrogate, else `BadEntry` for the `type`.
+5. The body is JSON, else `BadEntry` for the `body`.
+6. The metadata is a record of JSON, and the text kept for it reads back as a record (a value that changes as it is read is refused here, never kept as text that kills a later read), else `BadEntry` for the `metadata`.
+7. `expectedRevision`, when given, is a `Revision`, else `BadEntry` for the `expectedRevision`.
+8. The entry counts the stream, id, type, body and metadata as UTF-8 text, and the count is at most `limits.bytes`, else `TooBig` with the count and the limit.
+9. The stream holds this id: with the same type and an equal body (as parsed JSON, so key order and `-0` do not matter) the answer is the first `Placed` and
+   nothing is kept; with another type or body it is `IdReused`. Metadata takes no part. This runs before step 10, so a writer that lost its answer is never refused
+   by its own entry, even with a stale `expectedRevision`.
+10. `expectedRevision` is given and is not the stream's head revision: `RevisionConflict` with the revision expected and the head now. The Ledger never tries again on its own.
+11. Otherwise the entry is kept at the revision after the head and the position after the log's, and `arrivedAt` is the Ledger's clock, never lower than the last one.
+
+## The laws every provider passes
+
+`@kalfa/ledger/test` gives `suite` and `spans`, which take a `Subject` (how to make an empty ledger of the provider's kind with some settings) and the number of
+runs and the time limit of each law. `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
+expected revision and the two callers at one head, and that no refusal holds a body or metadata). `spans` holds the span and log laws, which a provider that
+makes its spans on the Ledger's own side runs apart. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
+
+```ts
+LedgerTest.suite("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
+LedgerTest.spans("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 100, timeout: 60_000 });
+```
+
+## Spans
+
+An append makes one span, `ledger.append`, also when it is refused, and a read makes one, `ledger.read`, with the messaging names of OpenTelemetry
+(`messaging.system.name` `kalfa.ledger`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.name`, `messaging.message.id`,
+`messaging.batch.message_count`) and `kalfa.ledger.*` for the rest (the entry's type, the expected revision, the bytes, the answer, the revision and position,
+the limit, the actual revision, `after` and the types). An attribute is set only once the check for its value has passed, and `error.type` is the refusal's
+`_tag` when the call failed. A stream name, an id and a type are names, so they go into spans, and no secret may be one; a body, metadata and a slot never do.
+No log line holds them either. With the tracer off (`Effect.withTracerEnabled(false)`) no span is made.

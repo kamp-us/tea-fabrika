@@ -4,9 +4,9 @@
 //
 //   format      act     pnpm format in the worktree
 //   lint        check   pnpm lint: red is stuck
-//   lead-commit act     stepcommit.sh lead: commits and signs as the lead (a `lead` step)
+//   lead-commit act     stepcommit.sh lead: commits as the lead (a `lead` step)
 //   leak-grep   check   leakgrep.sh on each commit not on origin: a hit asks for the lead's hand check
-//   bot-push    act     botpush.mjs: the branch and the step notes, as the bot
+//   bot-push    act     botpush.mjs: the branch, as the bot
 //   open-pr     act     gh: finds the branch's open pull request, or opens one
 //   ci          listen  gh pr checks --watch: waits for CI; red is stuck
 //   queue       act     pr/Queue.ts: the merge gate (pr/Gate.ts), ci-required green, then one pinned squash that adds
@@ -21,12 +21,14 @@ import type { ChildProcessSpawner } from "effect/process";
 
 import { Checks } from "../ci/Checks.ts";
 import * as ChecksGh from "../ci/ChecksGh.ts";
+import * as ChangesGit from "../pr/ChangesGit.ts";
 import { PullRequests } from "../pr/PullRequests.ts";
 import * as PullRequestsGh from "../pr/PullRequestsGh.ts";
 import { LeakGrepRefused, Pushes } from "../pr/Pushes.ts";
 import * as PushesProcess from "../pr/PushesProcess.ts";
 import * as Queue from "../pr/Queue.ts";
-import * as SignaturesGit from "../pr/SignaturesGit.ts";
+import { Reviews } from "../pr/Reviews.ts";
+import * as ReviewsGh from "../pr/ReviewsGh.ts";
 import * as TicketsCli from "../pr/TicketsCli.ts";
 import * as Outcome from "./Outcome.ts";
 import { type Runner, StepFailed } from "./Runners.ts";
@@ -89,8 +91,8 @@ export const passOrStuck = (command: string, ran: Ran): Outcome.Outcome =>
 /** stepcommit.sh: 5 is a ticket the lead must pick again (an open PR holds it, or PRs cannot be read). */
 export const commitOutcome = (ran: Ran): Outcome.Outcome =>
   Match.value(ran.code).pipe(
-    Match.when(0, () => Outcome.done(`committed and signed: ${tail(ran.output, 1)}`)),
-    Match.when(5, () => Outcome.ask(`stepcommit.sh refused the lead link: ${tail(ran.output)}`)),
+    Match.when(0, () => Outcome.done(`committed: ${tail(ran.output, 1)}`)),
+    Match.when(5, () => Outcome.ask(`stepcommit.sh refused the lead ticket: ${tail(ran.output)}`)),
     Match.orElse(() => Outcome.stuck(`stepcommit.sh exited ${ran.code}: ${tail(ran.output)}`)),
   );
 
@@ -220,10 +222,11 @@ export const runners: Readonly<Record<string, Runner<Spawns>>> = {
         Effect.provideServiceEffect(PullRequests, PullRequestsGh.make(repo, dir)),
         Effect.provideServiceEffect(Pushes, PushesProcess.make(scripts)),
         Effect.provideServiceEffect(Checks, ChecksGh.make(repo)),
+        // The gate's review check reads the paths the head changes from git and the statuses on it from GitHub.
+        Effect.provideServiceEffect(Reviews, ReviewsGh.make(repo, dir)),
+        Effect.provide(ChangesGit.layer),
         // The body check reads the tracker's open tickets (a `fabrika close ticket` line must name one); the worktree holds the app that asks it, and the home is env.sh's.
         Effect.provide(TicketsCli.layer(dir, TicketsCli.defaultHome())),
-        // The gate also reads each commit's signature, from the worktree.
-        Effect.provide(SignaturesGit.layer),
         Effect.match({ onFailure: queueRefused, onSuccess: (added) => Outcome.done(Queue.line(added)) }),
       ),
     );
