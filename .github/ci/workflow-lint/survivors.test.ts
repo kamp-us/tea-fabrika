@@ -106,6 +106,16 @@ const secret = fc.constantFrom(
   expr("github['token']"),
 );
 
+// A line right after BASE that assigns `base` or `head` again, which would change what the call scores.
+const AFTER = {
+  append: 'base+="~9"',
+  export: 'export base="$head"',
+  rehead: "head=$(git rev-parse origin/main)",
+  declare: 'declare base="$head"',
+  local: 'local base="$head"',
+  readonly: 'readonly base="$head"',
+};
+
 const wider = fc.constantFrom<unknown>(
   { contents: "write" },
   { contents: "read", actions: "write" },
@@ -155,13 +165,13 @@ const forms = fc.oneof(
   }),
   fc.record({
     rule: fc.constantFrom("SV4"),
-    shape: fc.constantFrom("dropped", "before", "after", "echoed", "lookalike", "none"),
+    shape: fc.constantFrom("dropped", "before", "after", "echoed", "lookalike", "none", "dashes"),
     flag: fc.constantFrom("--answer", "--answered-all", "--no-answered"),
     where,
   }),
   fc.record({
     rule: fc.constantFrom("SV5"),
-    place: fc.constantFrom("run", "with", "nested", "shell", "name", "dir"),
+    place: fc.constantFrom("run", "with", "nested", "shell", "name", "dir", "workflow-shell", "job-shell"),
     input,
     step: fc.nat(4),
     key: fc.constantFrom("a", "token", "path"),
@@ -181,6 +191,8 @@ const forms = fc.oneof(
       "runner-head",
       "reassigned",
       "late",
+      "dashes",
+      ...(Object.keys(AFTER) as Array<keyof typeof AFTER>),
     ),
     where,
   }),
@@ -282,6 +294,8 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
             return run.replace(CALL, CALL.replace(" --answered", ` ${form.flag}`));
           case "none":
             return run.replace(CALL, `echo ${CALL}`);
+          case "dashes":
+            return run.replace(CALL, `${without} -- --answered`);
         }
       });
       break;
@@ -313,6 +327,12 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
           break;
         case "dir":
           step["working-directory"] = form.input;
+          break;
+        case "workflow-shell":
+          w["defaults"] = { run: { shell: `bash ${form.input}` } };
+          break;
+        case "job-shell":
+          job["defaults"] = { run: { shell: `bash ${form.input}` } };
           break;
       }
 
@@ -346,6 +366,15 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
             return run.replace(BASE, `${BASE}\nbase=origin/main`);
           case "late":
             return `${run.replace(`${BASE}\n`, "")}\n${BASE}`;
+          case "dashes":
+            return run.replace(CALL, `${dropped} -- --base "$base"`);
+          case "append":
+          case "export":
+          case "rehead":
+          case "declare":
+          case "local":
+          case "readonly":
+            return run.replace(BASE, `${BASE}\n${AFTER[form.shape]}`);
         }
       });
       break;
@@ -414,8 +443,9 @@ it("pinned: the good workflow these laws break passes, in any key order", () => 
   expect(lint(goodWorkflow("check"), true)).toEqual([]);
 });
 
-// Plant: weaken one rule's check (read only the job named survivors, match `if` by substring, find `--answered` anywhere
-// in a run, read only `run` for inputs, drop the permissions, persist-credentials, env or --base check): its form passes.
+// Plant: weaken one rule's check (read only the job named survivors, match `if` by substring, find `--answered` or
+// `--base` anywhere in a run or after a bare `--`, read only steps for inputs, count only `base=` lines after the
+// merge-base line, drop the permissions, persist-credentials, env or --base check): its form passes.
 it("each broken form, in the job named survivors or a second one and in any key order, is named by its one rule", () => {
   fc.assert(
     fc.property(forms, second, fc.boolean(), (form, name, reverse) => {
