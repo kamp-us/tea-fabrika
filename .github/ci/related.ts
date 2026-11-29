@@ -16,7 +16,7 @@ import { isIntegration } from "../../oxlint-plugins/test-names.ts";
 import { rowsAt } from "../../vitest.shards.ts";
 import { readers, validSha } from "./changes.mjs";
 import { E2E_SETUP, list, room, withReaders } from "./legs.ts";
-import { isTrigger, legsOf, whole } from "./proof.ts";
+import { legsOf, whole } from "./proof.ts";
 
 // T1076. The package's tested archive and its root consumer. P2 (`PACKAGE`) builds, packs and installs
 // the archive; main's full run keeps it, so the merge line never selects it, and the receipt
@@ -609,9 +609,7 @@ export const run = (step: Step) => {
           .split("\0")
           .filter(Boolean);
 
-  const triggers = changed?.filter(isTrigger) ?? [];
-
-  const full = changed === null || triggers.length > 0;
+  const full = changed === null;
 
   const narrowed = !full && base !== null ? [`--changed=${base}`] : [];
 
@@ -655,7 +653,7 @@ export const run = (step: Step) => {
   const selected = select(event, lists, sizing);
 
   return {
-    record: { event, base, head, at: new Date().toISOString(), changed, triggers, full, ...selected },
+    record: { event, base, head, at: new Date().toISOString(), changed, full, ...selected },
     lines: outputs(selected),
   };
 };

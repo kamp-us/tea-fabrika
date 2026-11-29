@@ -274,7 +274,7 @@ if (import.meta.main) {
   const limit = limits(nextMinutes(workflow), budgetOf(env.budget));
   const head = spawnSync("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root, encoding: "utf8" });
   const paths = head.status === 0 ? readPaths(run.base, head.stdout.trim(), run.event) : null;
-  const force = paths === null || paths.some(isTrigger);
+  const force = paths === null;
   // `--changed` from the base on a run of all of next/; none on a run of the reader tests alone.
   const changed = validSha(run.base) && !force ? [`--changed=${run.base}`] : [];
   const sized = sizes(run);

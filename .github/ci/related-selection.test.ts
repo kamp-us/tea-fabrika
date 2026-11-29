@@ -9,7 +9,6 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { projects } from "../../vitest.config.ts";
 import { classify } from "./changes.mjs";
-import { isTrigger } from "./legs.ts";
 import {
   checkDelivery,
   checkFault,
@@ -197,7 +196,7 @@ const envOf = (event: string, decoy: string) => ({
   HEAD,
   BASE,
   MOST_INTEGRATION: "5",
-  MOST_TOOLING: "2",
+  MOST_TOOLING: "6",
   LIMIT_INTEGRATION: "17",
   LIMIT_TOOLING: "30",
 });
@@ -609,9 +608,7 @@ it.prop(
       },
     });
 
-    const full = paths.some(isTrigger);
-
-    const wanted = full || drawn.some(keeps);
+    const wanted = drawn.some(keeps);
 
     expect(asked.filter((args) => args.includes(PACKAGE))).toEqual([]);
     expect(Object.values(record.legs).flat()).not.toContain(PACKAGE);
@@ -737,7 +734,7 @@ const selectorRun = (given: Selected) => {
       BASE: base,
       HEAD: head,
       MOST_INTEGRATION: "5",
-      MOST_TOOLING: "2",
+      MOST_TOOLING: "6",
       LIMIT_INTEGRATION: "17",
       LIMIT_TOOLING: "30",
       RECORD: record,
@@ -757,7 +754,7 @@ const expectSelector = (given: Selected) => {
 
   const kinds = new Set(given.changes.map((change) => change.kind));
 
-  const needed = given.trigger || given.changes.some(keeps);
+  const needed = given.changes.some(keeps);
 
   // Only a P1 Vitest cannot list fails the selector, with no output for the jobs to read. A P2 it cannot
   // list is no selector's business: the receipt of main's full run refuses it (D2).
@@ -785,9 +782,10 @@ const expectSelector = (given: Selected) => {
       .toSorted();
 
   // A package or next/ change adds the reader tests, which read the parser adapter under kalfa/config/src.
-  const readers = given.trigger || kinds.has("next") || kinds.has("package") || kinds.has("readme");
+  const readers = kinds.has("next") || kinds.has("package") || kinds.has("readme");
 
-  const full = given.trigger;
+  // A rerun trigger file no longer widens the run by path: Vitest's own `--changed` decides, so nothing here is full.
+  const full = false;
 
   const reached = (universe: readonly string[]) => universe.filter((file) => run.reachable.includes(file));
 
@@ -854,7 +852,7 @@ it.each([
   ["a record guard change, which is no route", chosen("record")],
   ["a docs change, which keeps no P1", chosen("docs")],
   ["a next/ change, which adds the readers and no P1", chosen("next")],
-  ["a rerun trigger, which runs everything and so P1", chosen("docs", { trigger: true })],
+  ["a rerun trigger file, which no longer widens the run by path", chosen("docs", { trigger: true })],
   ["a package change on a pull request, which lists no integration file", chosen("package", { event: "pull_request" })],
   ["a route change in a queue group", chosen("route", { event: "merge_group" })],
   ["a package change whose P2 Vitest cannot list, which no selector reads", chosen("package", { hidden: "package" })],
