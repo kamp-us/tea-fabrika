@@ -24,8 +24,8 @@
 // SIGKILL runs no release: the box cleanup removes a pin no running process names once it is 2 h old
 // (`decidePin`; the cleanup-timer rule's timer runs it).
 //
-// What the pin does not hold: files the scripts read through MAIN (the exam signer
-// `next/apps/fabrika/src/exam/commits.ts`, `exam-paths.json`, `local.env`'s settings) and the
+// What the pin does not hold: files the scripts read through MAIN (`exam-paths.json`,
+// `local.env`'s settings) and the
 // packages in node_modules. Uncommitted edits under `.agents/` in the main checkout are not in the
 // pin either; the launch prints one line when there are some.
 

@@ -21,11 +21,6 @@
 			"code": "afterAll(() => {"
 		},
 		{
-			"file": "next/apps/fabrika/src/exam/commits-git.test-support.ts",
-			"rule": "vitest(no-hooks)",
-			"code": "afterAll(() => rmSync(TOP, { recursive: true, force: true }));"
-		},
-		{
 			"file": "next/apps/fabrika/src/instance-one-file.integration.test.ts",
 			"rule": "vitest(no-hooks)",
 			"code": "afterEach(() => {"

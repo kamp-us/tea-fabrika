@@ -42,7 +42,6 @@ import type * as Queue from "./Queue.ts";
 import { Reviews } from "./Reviews.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
 import * as Sections from "./Sections.ts";
-import * as SignaturesTest from "./SignaturesTest.ts";
 import * as TicketsTest from "./TicketsTest.ts";
 
 const oid = "0123456789abcdef0123456789abcdef01234567";
@@ -115,7 +114,6 @@ const memory = (w: World = {}) => {
     PushesTest.layer(remote, leaking(w.leak ?? "clean")),
     ChecksTest.layer([Option.some(job)], ""),
     BranchesTest.layer({ branches: [], ahead: {}, empty: [], behind: { [oid]: w.behind ?? 0 } }),
-    SignaturesTest.layer(),
     ChangesTest.layer(ChangesTest.world()),
     ReviewsTest.layer(ReviewsTest.world()),
     TicketsTest.layer(TicketsTest.world()),
@@ -962,7 +960,6 @@ const overriding = (c: OverrideCase) => {
       "",
     ),
     BranchesTest.layer({ branches: [], ahead: {}, empty: [], behind: { [oid]: c.after === "behindFix" ? 3 : 0 } }),
-    SignaturesTest.layer(),
     TicketsTest.layer(TicketsTest.world()),
   );
 

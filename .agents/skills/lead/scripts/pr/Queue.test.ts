@@ -19,7 +19,6 @@ import * as PushesTest from "./PushesTest.ts";
 import * as Queue from "./Queue.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
 import * as Sections from "./Sections.ts";
-import * as SignaturesTest from "./SignaturesTest.ts";
 import * as SweepsTest from "./SweepsTest.ts";
 import { Tickets } from "./Tickets.ts";
 import * as TicketsCli from "./TicketsCli.ts";
@@ -93,7 +92,6 @@ const memory = (w: World = {}) => {
     ChecksTest.layer([job(w.required ?? "success")], ""),
     TicketsTest.layer(tracker, w.failing?.tickets),
     SweepsTest.layer(sweeps, w.failing?.sweep),
-    SignaturesTest.layer(),
     ChangesTest.layer(ChangesTest.world()),
     ReviewsTest.layer(ReviewsTest.world()),
     ClosesTest.layer(closes, w.failing?.closes),

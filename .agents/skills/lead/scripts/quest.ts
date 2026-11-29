@@ -81,10 +81,10 @@ export const startHead = (
 };
 
 /**
- * The quest's root: where its base left main, so a step's commits check reads every earlier step's
- * link from here. `fresh` is the merge base of main and the step's base. After a catch-up merges a
+ * The quest's root: where its base left main, so a step reads every earlier step's commits from
+ * here. `fresh` is the merge base of main and the step's base. After a catch-up merges a
  * newer main in, `fresh` moves past the saved root, and main's own squash commits would then sit in
- * the saved root's range and read as unsigned (ci375 tests6, ticket 391). So `fresh` wins whenever
+ * the saved root's range as the quest's own (ci375 tests6, ticket 391). So `fresh` wins whenever
  * it holds the saved root. A saved root the base holds and `fresh` does not is kept; any other saved
  * root came from a step off the quest, and `fresh` is found again.
  */
@@ -96,7 +96,7 @@ export const questRoot = (
 ): string =>
   saved !== undefined && saved !== "" && !isAncestor(saved, fresh) && isAncestor(saved, base) ? saved : fresh;
 
-/** The step a git note names, or none when it does not read. */
+/** The step a plain step note names, or none when it does not read. */
 export const stepOf = (note: string): string[] => {
   const read = parsed(note);
 
@@ -109,80 +109,6 @@ export const stepOf = (note: string): string[] => {
 
   return Predicate.isString(step) ? [step] : [];
 };
-
-const stuckIn = (out: string) =>
-  Arr.flatMap(pipe(out, Str.split("\n")), (line) => {
-    const read = parsed(line);
-
-    if (Option.isNone(read)) {
-      return [];
-    }
-
-    const a = read.value;
-
-    if (!Predicate.isTagged(a, "stuck")) {
-      return [];
-    }
-
-    // SAFETY: `a` is a non-null object whose `_tag` is "stuck", checked above; `reason` and `step`
-    // stay unknown, and questStuck's filter checks each before use.
-    const { reason, step } = a as { reason?: unknown; step?: unknown };
-
-    return [{ line, reason, step }];
-  });
-
-/**
- * The commits check's stuck answers that hold the step back. A missing signature never does: a
- * hand-run commit is plain (today's tooling signs no commit with a step key). A stale link counts only for a step the quest itself has signed:
- * a step it has not reached yet (lead, before catch-up) may hold a newer link from an older pull
- * request on the same ticket, and CI judges that on the pull request (themes tests, 2026-11-09:
- * PR 565's lead link on ticket 343). Lines that are not answers are left to the caller, which
- * reads the exit code too.
- */
-export const questStuck = (out: string, questSteps: ReadonlySet<string>): string[] =>
-  pipe(
-    stuckIn(out),
-    Arr.filter(({ reason }) => reason !== "unsigned_commit"),
-    Arr.filter(({ reason, step }) => !(reason === "stale_link" && !(Predicate.isString(step) && questSteps.has(step)))),
-    Arr.map((a) => a.line),
-  );
-
-/**
- * Each stuck answer that holds the step, as `<rule> <commit> [step <s>] [paths]`: the rule
- * (stale_link, broken_chain, build_touched_exam, ...) and the commit, so the lead can send the step to
- * the right place (ticket 429: 18 fetches on 2026-11-09 said only "commits check failed").
- */
-export const heldRules = (out: string, questSteps: ReadonlySet<string>): string[] =>
-  Arr.map(questStuck(out, questSteps), (line) => {
-    // SAFETY: questStuck returned only lines that parsed to an object, so this parse gives one; each
-    // field stays unknown and is checked below before use.
-    const a = JSON.parse(line) as {
-      reason?: unknown;
-      sha?: unknown;
-      step?: unknown;
-      paths?: unknown;
-    };
-
-    const paths = Arr.isArray(a.paths) ? Arr.map(a.paths.slice(0, 3), String) : [];
-
-    return Arr.join(
-      Arr.filter(
-        [
-          Predicate.isString(a.reason) ? a.reason : "stuck",
-          Predicate.isString(a.sha) ? pipe(a.sha, Str.slice(0, 8)) : "",
-          Predicate.isString(a.step) ? `step ${a.step}` : "",
-          ...paths,
-        ],
-        Boolean,
-      ),
-      " ",
-    );
-  });
-
-/** Whether the commits check's exit holds the step: 0 never; 1 unless it gave stuck answers and
- * every one was waived; any other exit always. */
-export const checkHolds = (code: number, out: string, questSteps: ReadonlySet<string>): boolean =>
-  code !== 0 && !(code === 1 && stuckIn(out).length > 0 && questStuck(out, questSteps).length === 0);
 
 /** The `packages:` globs of a pnpm-workspace.yaml: the block's `- glob` lines, comments dropped. */
 export const workspaceGlobs = (yaml: string): string[] => {

@@ -13,7 +13,7 @@ both tools.
 | [mutation](./mutation/SKILL.md) | the hourly StrykerJS run on what merged to main, a ticket per real gap; no step of a pull request |
 | [review](./review/SKILL.md) | the one read-only review of the whole diff |
 | [lead](./lead/SKILL.md) | start the boxes, approve plans, run e2e, push and land |
-| [step-commit](./step-commit/SKILL.md) | commit and sign a step's work in one command |
+| [step-commit](./step-commit/SKILL.md) | commit a step's work in one command |
 | [guidelines](./guidelines/SKILL.md) | study one design area, show the choices and plan the build |
 | [adr](./adr/SKILL.md) | write one hard-to-reverse owner decision to `.kalfa/decisions/` |
 | [write-pattern](./write-pattern/SKILL.md) | write or re-ground one `.kalfa/patterns/` doc on how the code is shaped now |
