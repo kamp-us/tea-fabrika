@@ -21,6 +21,7 @@ export const GateCommand = Schema.TaggedUnion({
   get: {},
   getWhole: {},
   getChanged: {},
+  getBuiltBeforePut: { value: Schema.Json },
   hold: {},
   release: {},
   ping: {},

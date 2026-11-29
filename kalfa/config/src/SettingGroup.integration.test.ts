@@ -28,7 +28,7 @@ interface Given {
 const CASES: ReadonlyArray<Given> = [
   { name: "no files", repo: undefined, user: undefined },
   { name: "a user file with a value on line 2", repo: undefined, user: "[net]\nport = 4100\n" },
-  { name: "a repo file with a mistyped key", repo: "[net]\npotr = 4100\n", user: undefined },
+  { name: "a repo file with a refused value on line 2", repo: "[net]\nport = 0\n", user: undefined },
 ];
 
 /** What a start left, as plain data both file systems must agree on. */
@@ -73,7 +73,7 @@ it.effect(
             origins: { "net.port": { _tag: "file", file: "~/.demo/demo.toml", line: 2 } },
           },
         },
-        { failed: { reason: "unknown", file: ".demo/demo.toml", line: 2 } },
+        { failed: { reason: "invalid", file: ".demo/demo.toml", line: 2 } },
       ];
 
       for (const [n, given] of CASES.entries()) {

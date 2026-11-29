@@ -67,9 +67,6 @@ const Table = Schema.String.check(Schema.isPattern(/^[a-z]{1,6}(-[a-z]{1,4})?$/u
 
 const Key = Schema.String.check(Schema.isPattern(/^[a-z]{2,6}(-[a-z]{1,4})?$/u), clean);
 
-/** A key with no hyphen, long enough to take two edits and stay a key. */
-const PlainKey = Schema.String.check(Schema.isPattern(/^[a-z]{4,6}$/u), clean);
-
 const Seed = Schema.Int.check(
   Schema.isBetween({ minimum: 1000, maximum: 60000 }),
   Schema.makeFilter((n) => Math.abs(n - DEFAULT) > 2),
@@ -78,10 +75,6 @@ const Seed = Schema.Int.check(
 const Entry = Schema.Struct({ table: Table, key: Key, seed: Seed });
 
 type Entry = typeof Entry.Type;
-
-const PlainEntry = Schema.Struct({ table: Table, key: PlainKey, seed: Seed });
-
-type PlainEntry = typeof PlainEntry.Type;
 
 interface Named {
   readonly table: string;
@@ -108,8 +101,6 @@ const Entries = Schema.Array(Entry).check(
   Schema.isMaxLength(4),
   Schema.makeFilter((entries) => apart(entries)),
 );
-
-const Trio = Schema.Tuple([PlainEntry, PlainEntry, PlainEntry]).check(Schema.makeFilter((entries) => apart(entries)));
 
 const Pair = Schema.Tuple([Entry, Entry]).check(Schema.makeFilter((entries) => apart(entries)));
 
@@ -282,10 +273,6 @@ const mustStart = (exit: Exit.Exit<{ values: Record<string, unknown>; origins: R
 };
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-
-/** Whether a message names `name` as a whole name, not as the start of a longer one. */
-const mentions = (text: string, name: string) =>
-  new RegExp(`(?<![a-z0-9.-])${escaped(name)}(?![a-z0-9-]|\\.[a-z0-9])`, "u").test(text);
 
 /** Whether a message names the repo file, not the user file whose name ends the same way. */
 const namesRepo = (text: string, app: string) => new RegExp(`(?<!~/)${escaped(`.${app}/${app}.toml`)}`, "u").test(text);
@@ -615,9 +602,10 @@ it.effect.prop(
 // B3 and B15, one error in order, and the words of every error
 // ---------------------------------------------------------------------------------------------
 
-const RepoFault = Schema.Literals(["none", "syntax", "version", "unknown", "scope", "invalid", "read"]);
+// A key no setting of the group names is no fault of a start (ticket 2057): the `config` command reports it (SH3).
+const RepoFault = Schema.Literals(["none", "syntax", "version", "scope", "invalid", "read"]);
 
-const UserFault = Schema.Literals(["none", "syntax", "unknown", "scope", "scope-version", "invalid", "read"]);
+const UserFault = Schema.Literals(["none", "syntax", "scope", "scope-version", "invalid", "read"]);
 
 const EnvFault = Schema.Literals(["none", "invalid", "missing"]);
 
@@ -658,8 +646,6 @@ const faulty = (fault: string, pad: number, app: string) => {
       return { ...at("[net]\nport = }\n", 2), reason: "syntax" };
     case "version":
       return { ...at(`${app}-version = "9.9.9"\n`, 1), reason: "version" };
-    case "unknown":
-      return { ...at("[zzzzz]\nkeykey = 1\n", 2), reason: "unknown" };
     case "scope":
       return { ...at("[mine]\ntheme = 4000\n", 2), reason: "scope" };
     case "repo-scope":
@@ -769,165 +755,9 @@ it.effect.prop(
 );
 
 // ---------------------------------------------------------------------------------------------
-// B4, a mistyped key stops the start
+// B4, a mistyped key, is SH3 of ticket 2057 (SettingGroup.shared.test.ts): a start of one group leaves out a key no setting
+// of the group names, since another package may own it, and the `config` command, which joins every group, catches it.
 // ---------------------------------------------------------------------------------------------
-
-/** Both files, the repo file only, the user file only: a group of one of each. */
-const SCOPES = [["repo", "user"], ["repo"], ["user"]] as const;
-
-const Edit = Schema.Struct({
-  op: Schema.Literals(["swap", "drop", "add", "change"]),
-  at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 })),
-  letter: Schema.String.check(Schema.isPattern(/^[a-z]$/u)),
-});
-
-type Edit = typeof Edit.Type;
-
-/** One edit of a key. It always changes the key. */
-const edit = (key: string, step: Edit) => {
-  const i = step.at % key.length;
-  const j = step.at % (key.length - 1);
-
-  switch (step.op) {
-    case "swap":
-      return key[j] === key[j + 1]
-        ? `${key.slice(0, j)}${key.slice(j + 1)}`
-        : `${key.slice(0, j)}${key[j + 1]}${key[j]}${key.slice(j + 2)}`;
-    case "add":
-      return `${key.slice(0, i)}${step.letter}${key.slice(i)}`;
-    case "change":
-      return `${key.slice(0, i)}${step.letter === key[i] ? (step.letter === "a" ? "b" : "a") : step.letter}${key.slice(i + 1)}`;
-    default:
-      return `${key.slice(0, i)}${key.slice(i + 1)}`;
-  }
-};
-
-/** A key at most two edits from `key`, never `key` itself. */
-const typo = (key: string, first: Edit, second: Edit | undefined) => {
-  const once = edit(key, first);
-  const twice = second === undefined ? once : edit(once, second);
-
-  return twice === key ? once : twice;
-};
-
-/** Edits from one name to another, a swap of two letters counting as one: what "within two edits" means. */
-const distance = (a: string, b: string) => {
-  const rows = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, k) => i + k));
-  const cell = (i: number, k: number) => rows[i]?.[k] ?? 0;
-
-  for (let i = 1; i <= a.length; i++) {
-    for (let k = 1; k <= b.length; k++) {
-      const swap = i > 1 && k > 1 && a[i - 1] === b[k - 2] && a[i - 2] === b[k - 1] ? cell(i - 2, k - 2) + 1 : Infinity;
-      const change = cell(i - 1, k - 1) + (a[i - 1] === b[k - 1] ? 0 : 1);
-      rows[i]?.splice(k, 1, Math.min(cell(i - 1, k) + 1, cell(i, k - 1) + 1, change, swap));
-    }
-  }
-
-  return cell(a.length, b.length);
-};
-
-const Digits = Schema.String.check(Schema.isPattern(/^[0-9]{5,8}$/u));
-
-const TypoCase = Schema.Struct({
-  app: Word,
-  trio: Trio,
-  first: Edit,
-  second: Schema.UndefinedOr(Edit),
-  far: Digits,
-  pad: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
-});
-
-// Plants: guess among every setting, whatever file it may be set in; take the first guess in the group's order, not the nearest.
-it.effect.prop(
-  "B4 a key within two edits of a setting the file may set fails `unknown` at its line and names a guess among those; a key farther away names none",
-  { input: TypoCase },
-  ({ input: { app, trio, first, second, far, pad } }) =>
-    Effect.gen(function* () {
-      const specs = trio.map((entry, n) => ({ entry, files: SCOPES[n] ?? SCOPES[0] }));
-
-      const group = makeGroup(
-        app,
-        specs.map(({ entry, files }) => declare(named(entry), { files })),
-      );
-
-      for (const [file, place] of [
-        ["repo", repoFile(app)],
-        ["user", userFile(app)],
-      ] as const) {
-        const within = specs.filter(({ files }) => files.some((f) => f === file));
-
-        const attempt = Effect.fnUntraced(function* (table: string, key: string, near: ReadonlyArray<string>) {
-          const text = `${comments(pad)}[${table}]\n${key} = 4000\n`;
-          const disk = { files: { [(file === "repo" ? repoFile(app) : userFile(app)).path]: text } };
-          const { exit } = yield* start(group, { disk });
-          const error = seen(exit);
-
-          expect(error.reason).toBe("unknown");
-          expect(error.file).toBe(place.name);
-          expect(error.line).toBe(pad + 2);
-
-          // The message in full: where, what is wrong, the nearest guess when there is one, and the closing.
-          const typed = `${table}.${key}`;
-
-          const nearest = near.reduce<string | undefined>(
-            (best, name) => (best === undefined || distance(name, typed) < distance(best, typed) ? name : best),
-            undefined,
-          );
-
-          expect(error.message, typed).toBe(
-            `${place.name}, line ${pad + 2}: there is no setting ${typed}.${nearest === undefined ? "" : ` Did you mean ${nearest}?`}\n  ${app} did not start.`,
-          );
-
-          const said = specs.map(({ entry }) => named(entry)).filter((name) => mentions(error.message, name));
-          // A guess is never a setting this file may not set, nor one more than two edits away.
-          expect(said.every((name) => near.includes(name))).toBe(true);
-          // And a setting within two edits that this file may set is named.
-          expect(said.length > 0).toBe(near.length > 0);
-        });
-
-        for (const { entry } of specs) {
-          const mistyped = typo(entry.key, first, second);
-          const path = `${entry.table}.${mistyped}`;
-
-          yield* attempt(
-            entry.table,
-            mistyped,
-            within.map(({ entry: other }) => named(other)).filter((name) => distance(name, path) <= 2),
-          );
-        }
-
-        yield* attempt(far, far, []);
-
-        // Two settings one edit apart in one table: the typed key is one edit from the longer name and two from the shorter,
-        // so the guess is the longer, whichever of the two is declared first.
-        const [one] = trio;
-
-        if (one !== undefined) {
-          const short = `${one.table}.${one.key}`;
-          const long = `${short}z`;
-
-          for (const names of [
-            [short, long],
-            [long, short],
-          ]) {
-            const pair = makeGroup(
-              app,
-              names.map((name) => declare(name, { files: ["repo", "user"] })),
-            );
-
-            const text = `[${one.table}]\n${one.key}zz = 4000\n`;
-            const { exit } = yield* start(pair, { disk: { files: { [place.path]: text } } });
-            const error = seen(exit);
-
-            expect(error.reason).toBe("unknown");
-            expect(error.message, `declared as ${names.join(", ")}`).toContain(`Did you mean ${long}?`);
-            expect(error.message, `declared as ${names.join(", ")}`).not.toContain(`Did you mean ${short}?`);
-          }
-        }
-      }
-    }),
-  check,
-);
 
 // ---------------------------------------------------------------------------------------------
 // B5, file scope
@@ -1149,8 +979,9 @@ const HiddenCase = Schema.Struct({ app: Word, other: Word, secret: Hidden }).che
 
 describe("B8 [secrets], values stay out", () => {
   for (const place of HIDDEN) {
-    // Plants: print the unknown key's value in the message; print the value a known setting refuses in its `invalid`
-    // message, once for a file's value and once for the environment's.
+    // Plants: print the value a known setting refuses in its `invalid` message, once for a file's value and once for the
+    // environment's; log each key a start leaves out with its value, so the left-out secrets show in a log line (SH6 holds
+    // the same plant).
     it.effect.prop(
       `a secret under ${place} reaches no error message, cause, span attribute or log line, raw, escaped or encoded`,
       { input: HiddenCase },
@@ -1192,16 +1023,18 @@ describe("B8 [secrets], values stay out", () => {
             ...spans.map((s) => s.name),
           ];
 
+          // A key no setting of the group names is left out (ticket 2057), as another app's files are: those start, and the
+          // secret is looked for in the values and origins they gave. A value the schema refuses, and a table where a value
+          // belongs, stop the start as `invalid`.
+          const left = place.endsWith("unknown") || place.endsWith("mistyped") || place === "other-app";
+
           if (Exit.isSuccess(exit)) {
-            expect(place).toBe("other-app");
+            expect(left, `${place} starts`).toBe(true);
             outputs.push(JSON.stringify(exit.value.values), JSON.stringify(exit.value.origins));
           } else {
             const error = seen(exit);
-            // A table where a value belongs is refused as one or the other, and a value the schema refuses is `invalid`;
-            // every other secret sits under an unknown key.
-            expect(
-              place.endsWith("table") ? ["invalid", "unknown"] : place.endsWith("refused") ? ["invalid"] : ["unknown"],
-            ).toContain(error.reason);
+            expect(left, `${place} stops the start`).toBe(false);
+            expect(error.reason).toBe("invalid");
             outputs.push(error.printed);
           }
 

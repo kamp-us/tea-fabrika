@@ -48,7 +48,7 @@ For every agent, whatever its step. A step's skill adds its own rules and its ow
 - **These need no approval,** in your own worktree and on your own files: `pnpm format` and `pnpm lint`; a fix for a
   lint, format or type error your own change caused; your own narrow test, run again after a change; a command tried
   again after a timeout; an install with `--frozen-lockfile`; a commit of your own paths with the step-commit skill,
-  which pushes it; `--commit-only` commits without pushing (in a box, `drive.ts` commits and pushes instead).
+  which pushes it; `--commit-only` commits without pushing.
 - **Report for a reader who saw none of the work.** Give the answer first, then what changed, what ran, and what could
   not run and why. Write full sentences in plain words, use no name you made up along the way, and give a path or a full
   URL for each thing you cite, so the report stands on its own.
@@ -59,7 +59,8 @@ For every agent, whatever its step. A step's skill adds its own rules and its ow
 ## How a change lands
 
 Every pull request takes the steps [the lead skill](./.agents/skills/lead/SKILL.md#how-a-change-lands) gives it: plan,
-test writer, build and one review for product code, and fewer for a fix command, a decision or lead tooling. No agent
+laws and build (one agent, laws committed first) and one review for product code, and fewer for a fix command, a
+decision or lead tooling. Landing relies on CI and the merge queue. No agent
 approves a pull request, and no agent answers a question the machine put to a person.
 
 ## Before you design anything
@@ -87,7 +88,7 @@ no local `pnpm typecheck`, and on no local run of more than about five minutes t
 |---|---|
 | Markdown that no program reads, or skill prose | `pnpm lint`, which runs `skillscheck.sh`, skill prose's one reader |
 | Code, a skill script, or Markdown that a program or skill reads | the block above |
-| A dependency's version, a tsconfig, `layer-rules.json` or `oxlint-plugins/**` | the block above, with the test files of what you touched in place of `--changed`: these select every test, so the laptop refuses it |
+| A dependency's version, a tsconfig, a vitest or oxfmt config, or a file under `fixtures/` | the block above, with the test files of what you touched in place of `--changed`: these select every test, so the laptop refuses it |
 
 `--since-last-run` keeps its record per worktree, so the first run in a new worktree runs every file you list. It misses
 files a test reads with `fs` and tsconfig edits. The end check stays `--changed origin/main`.
