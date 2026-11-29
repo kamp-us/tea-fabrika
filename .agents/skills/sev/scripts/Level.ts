@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str, DateTime, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Order, Result, Schema } from "effect";
 // Level: the level CI is in, as data (decision 0532 for sev0, 0542 for the two levels and sev1).
 // Today's lead tooling, run on our own laptop; it is not product.
 //
@@ -8,9 +8,11 @@ import { Array as Arr, String as Str, DateTime, Effect, FileSystem, Option, Path
 //          the log holds only one fact: which branch is the fix now landing (0611)
 //   none   neither
 //
-// The log is `runs/sev/log.jsonl` in the checkout (git ignores `runs/`): one line per fact, never
-// rewritten. The sev0 is folded from it, so two sev0s open at once cannot be written: `open` is
-// refused while one is open, and a log that holds two fails to fold.
+// The log is one line per fact, never rewritten, kept where Log.ts says: a GitHub issue when sev.ts
+// runs, so any session reads the same log, and a file in a folder for the laws. The sev0 is folded from it, so two sev0s open at once cannot be written: `open` is
+// refused while one is open. A line that does not follow (two sessions that close at once) is set
+// aside on a read and named, so one stray line never stops every command.
+import { Log } from "./Log.ts";
 import { Run } from "./WorkflowRuns.ts";
 
 /** A command was refused: the level does not stand the way it needs. The reason says how it does. */
@@ -44,16 +46,21 @@ export const Entry = Schema.TaggedUnion({
    */
   fix: { at: Schema.String, branch: Schema.NullOr(Schema.String), issues: Schema.Array(Schema.Finite) },
   /** A cancel loop started, in process `pid`. */
-  looping: { at: Schema.String, pid: Schema.Finite },
+  /**
+   * A cancel loop started, in process `pid`, beating every `every` seconds (left out by lines written
+   * before it was kept), so a reader judges its heartbeat by its own beat.
+   */
+  looping: { at: Schema.String, pid: Schema.Finite, every: Schema.optional(Schema.Finite) },
   canceled: { at: Schema.String, run: Run },
   /**
    * A call to GitHub that failed, and is asked again next beat: no answer came, GitHub answered a
-   * 5xx, or its answer was not one we read. `id` is the run it was for, `null` for a list. Lines
+   * 5xx, or its answer was not one we read. `id` is the run it was for, `null` for a list. `log` is
+   * a read of the sev log itself, which the loop goes on without, on the last log it read. Lines
    * written before `refused` and `limited` existed read the same way, whatever their reason says.
    */
   failed: {
     at: Schema.String,
-    call: Schema.Literals(["unfinished", "cancel"]),
+    call: Schema.Literals(["unfinished", "cancel", "log"]),
     id: Schema.NullOr(Schema.Finite),
     reason: Schema.String,
   },
@@ -71,6 +78,12 @@ export const Entry = Schema.TaggedUnion({
   ended: { at: Schema.String, by: Schema.Literals(["loop", "close"]) },
   /** The sev0 ended: every fix merged (the lead says so), or the owner called it off. */
   closed: { at: Schema.String, by: Schema.Literals(["owner", "lead"]) },
+  /** `sev.ts land` took pull request `pr` at head `sha` (its branch `branch`): its checks passed, and its merge is in flight. */
+  landing: { at: Schema.String, pr: Schema.Finite, sha: Schema.String, branch: Schema.String },
+  /** The land of `pr` merged; `merge` is the commit main holds for it. */
+  landed: { at: Schema.String, pr: Schema.Finite, sha: Schema.String, merge: Schema.String },
+  /** The land of `pr` ended with no merge, and why. */
+  unlanded: { at: Schema.String, pr: Schema.Finite, reason: Schema.String },
 });
 
 export type Entry = typeof Entry.Type;
@@ -182,6 +195,9 @@ export const step = (sev0: Sev0, entry: Entry, index: number): Result.Result<Sev
       return sev0._tag === "closed" ? Result.fail("no sev0 is open") : Result.succeed(Sev0.cases.closed.make({}));
     // What the loop writes and the sev1's fix change no sev0; a late cancel may follow a close.
     case "fix":
+    case "landing":
+    case "landed":
+    case "unlanded":
     case "looping":
     case "canceled":
     case "failed":
@@ -216,56 +232,109 @@ const EntryJson = Schema.fromJsonString(Entry);
 /** Now, as the log writes it. */
 export const now = Effect.map(DateTime.now, DateTime.formatIso);
 
-const file = (home: string) => Effect.map(Path.Path, (path) => path.join(home, "log.jsonl"));
+/** The lines a cancel loop writes: they follow any log, so they are added without a read (`step`). */
+const LOOP_LINES: ReadonlyArray<Entry["_tag"]> = ["looping", "canceled", "failed", "refused", "limited", "ended"];
 
-/** Every line of the log in folder `home`, oldest first; none before the first sev0 there. */
-export const log = Effect.fn("Level.log")(function* (home: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const at = yield* file(home);
+/** One line the log holds that is set aside: it is not one this script wrote, or it does not follow. */
+export type Skipped = { readonly line: number; readonly reason: string };
 
-  if (!(yield* fs.exists(at))) {
-    return [];
+/**
+ * The sev0 the log folds to, setting aside each line that does not follow and saying why. Two
+ * sessions that close at once both write a close; the second is set aside, so one stray line never
+ * stops every command. `fold` stays the strict check of a log one writer made.
+ */
+export const settle = (
+  entries: ReadonlyArray<Entry>,
+): { readonly sev0: Sev0; readonly kept: Array<Entry>; readonly skipped: Array<Skipped> } => {
+  let sev0: Sev0 = Sev0.cases.closed.make({});
+  // The lines that follow, so every reader of the log (the summary, the walk, the loops' count) sees
+  // only what the level was settled from; the sev0's `index` counts among them.
+  const kept: Array<Entry> = [];
+  const skipped: Array<Skipped> = [];
+
+  for (const [index, entry] of entries.entries()) {
+    const next = step(sev0, entry, kept.length);
+
+    if (Result.isFailure(next)) {
+      skipped.push({ line: index + 1, reason: `${entry._tag}: ${next.failure}` });
+    } else {
+      sev0 = next.success;
+      kept.push(entry);
+    }
   }
 
-  const lines = Arr.filter(Str.split(yield* fs.readFileString(at), "\n"), (line) => line !== "");
+  return { sev0, kept, skipped };
+};
 
-  return yield* Effect.forEach(
-    lines,
-    (line, index) =>
-      Schema.decodeEffect(EntryJson)(line).pipe(
-        Effect.mapError(() => Refused.make({ reason: `line ${index + 1} of ${at} is not one this script wrote` })),
-      ),
-    { concurrency: "unbounded" },
-  );
+/** The log's lines as entries, and the lines that do not read as one; `fresh` asks the store anew. */
+const decoded = Effect.fn("Level.entries")(function* (home: string, fresh: boolean) {
+  const lines = yield* (yield* Log).lines(home, fresh);
+
+  const read = yield* Effect.forEach(lines, (line) => Effect.result(Schema.decodeEffect(EntryJson)(line)), {
+    concurrency: "unbounded",
+  });
+
+  const entries: Array<Entry> = [];
+  // Where each entry stands among all the log's lines, so a line set aside is named by its place there.
+  const places: Array<number> = [];
+  const unread: Array<Skipped> = [];
+
+  for (const [index, r] of read.entries()) {
+    if (Result.isSuccess(r)) {
+      entries.push(r.success);
+      places.push(index + 1);
+    } else {
+      unread.push({ line: index + 1, reason: "not a line this script wrote" });
+    }
+  }
+
+  return { entries, places, unread };
 });
 
-/** The log and the sev0 it folds to; a log that does not fold is refused. */
-export const read = Effect.fn("Level.read")(function* (home: string) {
-  const entries = yield* log(home);
-  const sev0 = fold(entries);
-
-  if (Result.isFailure(sev0)) {
-    return yield* Refused.make({ reason: sev0.failure });
-  }
-
-  return { entries, sev0: sev0.success };
+/** Every line of the log of `home` that reads as an entry and follows, oldest first; none before the first sev0. */
+export const log = Effect.fn("Level.log")(function* (home: string) {
+  return settle((yield* decoded(home, false)).entries).kept;
 });
 
 /**
- * Adds one line to the log once it follows the log as it stands, so no command writes a second
- * sev0 or a close with none open. One small append is one write: a reader never sees half a line.
+ * The log's lines that follow, the sev0 they settle to, and each line set aside (named by its place
+ * among all the log's lines); `fresh` reads the store anew, past any kept read.
+ */
+export const read = Effect.fn("Level.read")(function* (home: string, fresh = false) {
+  const { entries, places, unread } = yield* decoded(home, fresh);
+  const { sev0, kept, skipped } = settle(entries);
+  const named = Arr.map(skipped, (s) => ({ ...s, line: places[s.line - 1] ?? s.line }));
+
+  return {
+    entries: kept,
+    sev0,
+    skipped: Arr.sort(
+      [...unread, ...named],
+      Order.mapInput(Order.Number, (s: Skipped) => s.line),
+    ),
+  };
+});
+
+/**
+ * Adds one line to the log once it follows the log as it stands, read anew, so no command writes a
+ * second sev0 or a close with none open. A loop's line follows any log and is added without a read,
+ * so a loop that cannot read the log can still say so.
  */
 export const write = Effect.fn("Level.write")(function* (home: string, entry: Entry) {
-  const fs = yield* FileSystem.FileSystem;
-  const { entries, sev0 } = yield* read(home);
+  if (LOOP_LINES.includes(entry._tag)) {
+    yield* (yield* Log).append(home, Schema.encodeSync(EntryJson)(entry), entry._tag);
+
+    return null;
+  }
+
+  const { entries, sev0 } = yield* read(home, true);
   const next = step(sev0, entry, entries.length);
 
   if (Result.isFailure(next)) {
     return yield* Refused.make({ reason: next.failure });
   }
 
-  yield* fs.makeDirectory(home, { recursive: true });
-  yield* fs.writeFileString(yield* file(home), `${Schema.encodeSync(EntryJson)(entry)}\n`, { flag: "a" });
+  yield* (yield* Log).append(home, Schema.encodeSync(EntryJson)(entry), entry._tag);
 
   return next.success;
 });
