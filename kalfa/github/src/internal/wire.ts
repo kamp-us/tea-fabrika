@@ -201,3 +201,187 @@ export const errorBody = (body: string): ErrorFields => {
     errors: field("errors", Schema.Union([Schema.String, Schema.Array(Schema.Json)])),
   };
 };
+
+// ---- the `link` header (RFC 8288)
+
+const TCHAR = /[!#$%&'*+\-.^_`|~0-9A-Za-z]/;
+
+const isBlank = (mark: string | undefined): boolean => mark === " " || mark === "\t";
+
+interface Link {
+  readonly uri: string;
+  readonly rels: ReadonlyArray<string>;
+}
+
+// Reads a header as its links, or says it is not one: the message names no part of the header.
+const links = (header: string): Result.Result<ReadonlyArray<Link>, string> => {
+  const broken = Result.fail("the link header is not one RFC 8288 describes");
+  const found: Array<Link> = [];
+  let at = 0;
+
+  const skip = () => {
+    while (isBlank(header[at])) {
+      at += 1;
+    }
+  };
+
+  const token = (): string => {
+    const from = at;
+
+    while (header[at] !== undefined && TCHAR.test(header[at] ?? "")) {
+      at += 1;
+    }
+
+    return header.slice(from, at);
+  };
+
+  // A quoted string is read to its closing mark, a backslash taking the mark after it as it is; `undefined` when it never closes.
+  const quoted = (): string | undefined => {
+    let value = "";
+    at += 1;
+
+    while (at < header.length) {
+      const mark = header[at] ?? "";
+
+      if (mark === "\\") {
+        value += header[at + 1] ?? "";
+        at += 2;
+      } else if (mark === '"') {
+        at += 1;
+
+        return value;
+      } else {
+        value += mark;
+        at += 1;
+      }
+    }
+
+    return undefined;
+  };
+
+  for (;;) {
+    skip();
+
+    if (header[at] !== "<") {
+      return broken;
+    }
+
+    const close = header.indexOf(">", at);
+
+    if (close === -1) {
+      return broken;
+    }
+
+    const uri = header.slice(at + 1, close);
+    at = close + 1;
+    let rel: string | undefined;
+
+    for (;;) {
+      skip();
+
+      if (header[at] !== ";") {
+        break;
+      }
+
+      at += 1;
+      skip();
+
+      const name = token().toLowerCase();
+
+      if (name === "") {
+        return broken;
+      }
+
+      skip();
+
+      let value: string | undefined;
+
+      if (header[at] === "=") {
+        at += 1;
+        skip();
+        value = header[at] === '"' ? quoted() : token();
+
+        if (value === undefined || (header[at - 1] !== '"' && value === "")) {
+          return broken;
+        }
+      }
+
+      if (name === "rel" && rel === undefined) {
+        rel = value ?? "";
+      }
+    }
+
+    found.push({
+      uri,
+      rels: (rel ?? "")
+        .toLowerCase()
+        .split(/[ \t]+/)
+        .filter((each) => each !== ""),
+    });
+    skip();
+
+    if (at >= header.length) {
+      return Result.succeed(found);
+    }
+
+    if (header[at] !== ",") {
+      return broken;
+    }
+
+    at += 1;
+  }
+};
+
+/**
+ * The query of the `rel="next"` link of a `link` header, or none. A header that breaks RFC 8288, two next links, or a next URL
+ * that does not parse is refused, with a message that names no part of the header.
+ */
+export const nextQuery = (link: string | undefined): Result.Result<Option.Option<QueryRecord>, string> => {
+  if (link === undefined) {
+    return Result.succeed(Option.none());
+  }
+
+  return Result.flatMap(links(link), (all) => {
+    const next = all.filter((each) => each.rels.includes("next"));
+
+    if (next.length === 0) {
+      return Result.succeed(Option.none());
+    }
+
+    if (next.length > 1 || next[0] === undefined) {
+      return Result.fail("the link header holds more than one next link");
+    }
+
+    const parsed = URL.canParse(next[0].uri) ? new URL(next[0].uri) : undefined;
+
+    if (parsed === undefined) {
+      return Result.fail("the next link is not a URL");
+    }
+
+    const grouped = new Map<string, Array<string>>();
+
+    for (const [key, value] of parsed.searchParams) {
+      grouped.set(key, [...(grouped.get(key) ?? []), value]);
+    }
+
+    return Result.succeed(
+      Option.some(
+        Object.fromEntries(
+          [...grouped].map(([key, values]) => [key, values.length === 1 ? (values[0] ?? "") : values] as const),
+        ),
+      ),
+    );
+  });
+};
+
+/** One text per query, the same for the same keys and values in any order of the keys. */
+export const queryKey = (query: QueryRecord): string =>
+  JSON.stringify(
+    Object.keys(query)
+      .sort()
+      .map((key) => {
+        const value = query[key];
+
+        return [key, (Array.isArray(value) ? value : [value]).map(String)];
+      }),
+  );
