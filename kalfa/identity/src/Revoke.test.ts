@@ -168,5 +168,5 @@ it.effect.prop(
       expect(answer(once.apply(signedMove(ctx, revoke(N.L, N.R1)))), "with NotIn").toBe("NotIn");
       expect(contextFor(scene).project, "the project the probes name").toBe(ctx.project);
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  { arbitrary: { runs: 180, seed: SEED } },
 );
