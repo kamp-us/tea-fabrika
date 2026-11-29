@@ -16,6 +16,9 @@ const RESOLVE = "node .github/ci/config.mjs";
 /** The keys config.mjs resolves, each with its default. */
 const KEYS = Rec.keys(defaults);
 
+/** Whether `text` names a key config.mjs resolves. */
+const isKey = (text: string): text is (typeof KEYS)[number] => Object.hasOwn(defaults, text);
+
 /** Any mention of the variable, in any letter case and spacing, by a dot or a bracket. */
 const MENTION = /vars\s*(?:\.\s*ci_config|\[\s*'\s*ci_config\s*'\s*\])(?![\w-])/i;
 
@@ -139,9 +142,7 @@ export const configChecks: Rule = ({ workflow, jobs }, require) => {
 
     for (const key of keys) {
       read.add(key);
-      require(KEYS.includes(
-        key,
-      ), `R3: ${place} reads the ${CONFIG_JOB} output ${key}, which config.mjs does not resolve`);
+      require(isKey(key), `R3: ${place} reads the ${CONFIG_JOB} output ${key}, which config.mjs does not resolve`);
     }
 
     require(!ANY_OUTPUT.test(
