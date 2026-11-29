@@ -451,6 +451,9 @@ layer(NodeServices.layer)("load", (it) => {
         yield* fs.makeDirectory(path.join(root, `${scripts}/node_modules/pkg`), { recursive: true });
         yield* fs.writeFileString(path.join(root, `${scripts}/node_modules/pkg/index.ts`), "export {};");
         yield* fs.symlink(path.join(root), path.join(root, `${scripts}/node_modules/up`));
+        // And a link outside node_modules, to a folder of real files: the walk follows no link, wherever it sits.
+        // Plant: follow a link to a folder, and data/rows.json is in the tree a second time, under scripts/.
+        yield* fs.symlink(path.join(root, "data"), path.join(root, `${scripts}/linked`));
 
         const { tree, exists, prose } = load(root);
         // Only files under a scripts/ folder, at any depth, each with its text.

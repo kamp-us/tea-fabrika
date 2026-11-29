@@ -11,10 +11,6 @@ export default mergeConfig(
     test: {
       name: "@tea-fabrika/oxlint-plugins",
       include: ["*.test.ts"],
-      // This package's run writes a JSON report beside it, which the turbo job's fast-times step tables and turbo
-      // caches with the task (turbo.json's `outputs`).
-      reporters: ["default", "json"],
-      outputFile: { json: ".turbo/test-report.json" },
       exclude: ["**/node_modules/**", "**/fixtures/**", "**/*.integration.test.ts", ...REPO_WIDE],
     },
   }),

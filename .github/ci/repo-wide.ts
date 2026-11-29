@@ -38,4 +38,10 @@ export const REPO_WIDE: ReadonlyArray<string> = [
   "workflow-lint/survivors.test.ts",
   // `git ls-files` over the repo, and `.kalfa/quests/`.
   "workflow-lint/triggers.test.ts",
+  // A real scheduled.yaml (the gate step's time limit, G7).
+  "gate.test.ts",
+  // A real check.yaml, turbo.json and each own package's vitest.config.ts (FT4).
+  "fast-times.test.ts",
+  // A real check.yaml (the turbo job).
+  "workflow-lint/turbo-job.test.ts",
 ];

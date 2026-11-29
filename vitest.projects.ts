@@ -123,22 +123,28 @@ export const hostOnly: Plugin = {
   },
 };
 
-// The tooling folders are packages with their own vitest.config.ts too (monorepo M7): `.github/ci`, `oxlint-plugins`,
-// `scripts` and each skill's `scripts/`, found by a glob, so a new skill's config needs no edit here. Each runs its own
-// tests, and the root lists its config as a project, as with next/'s. What the root `tooling` project keeps is the tests
-// that are no package's: the root's own files' tests, and the whole-repo tests each package names in its own
-// repo-wide.ts (`REPO_WIDE`), which its own config imports and leaves out of its own run.
+// The tooling folders are packages with their own vitest.config.ts too (monorepo M7). A TOOLING glob's folder (its path
+// up to the file pattern and any `**`) that holds a vitest.config.ts is one, found by a glob, so a new package's config
+// needs no edit here (decision 0098). Each runs its own tests, and the root lists its config as a project, as with
+// next/'s. The root `tooling` project keeps every TOOLING file but those a package runs itself: so a test in a folder with
+// no config of its own (a new skill's scripts/) still runs, and each package's whole-repo tests (its repo-wide.ts,
+// `REPO_WIDE`, which its own config leaves out) run here.
+const TOOLING_FOLDERS = [
+  ...new Set(
+    TOOLING.filter((glob) => glob.includes("/")).map((glob) =>
+      glob
+        .split("/")
+        .slice(0, -1)
+        .filter((segment) => segment !== "**")
+        .join("/"),
+    ),
+  ),
+];
+
 export const TOOLING_CONFIGS = globSync(
-  [
-    "oxlint-plugins/vitest.config.ts",
-    ".github/ci/vitest.config.ts",
-    "scripts/vitest.config.ts",
-    ".agents/skills/*/scripts/vitest.config.ts",
-  ],
+  TOOLING_FOLDERS.map((folder) => `${folder}/vitest.config.ts`),
   { cwd: import.meta.dirname },
 ).toSorted();
-
-const ROOT_TESTS = TOOLING.filter((glob) => !glob.includes("/"));
 
 /** Each tooling package's whole-repo tests, from the root. */
 const REPO_WIDE = (
@@ -153,6 +159,17 @@ const REPO_WIDE = (
     }),
   )
 ).flat();
+
+/** The TOOLING files a package runs itself: in a folder with its own config, and none of its whole-repo tests. */
+const PACKAGE_RUN = globSync(TOOLING, {
+  cwd: import.meta.dirname,
+  // A package's node_modules links back up the tree, and holds no test of this repo.
+  exclude: (path) => path.includes("node_modules"),
+}).filter(
+  (file) =>
+    TOOLING_CONFIGS.some((path) => file.startsWith(`${path.slice(0, -"vitest.config.ts".length)}`)) &&
+    !REPO_WIDE.includes(file),
+);
 
 /** A visual test's limit: Vitest's own 5 s times 24, the one the end-to-end runner gave each file. */
 const VISUAL_LIMIT = 120_000;
@@ -169,7 +186,7 @@ export const projects = [
   { extends: true, test: { name: "today", include: [...TODAY], exclude: [...EXCLUDE] } },
   {
     extends: true,
-    test: { name: "tooling", include: [...ROOT_TESTS, ...REPO_WIDE], exclude: [...EXCLUDE, ...TOOLING_INTEGRATION] },
+    test: { name: "tooling", include: [...TOOLING], exclude: [...EXCLUDE, ...TOOLING_INTEGRATION, ...PACKAGE_RUN] },
   },
   { extends: true, test: { name: "tooling-integration", include: [...TOOLING_INTEGRATION], exclude: [...EXCLUDE] } },
   {

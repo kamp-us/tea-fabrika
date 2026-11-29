@@ -1,6 +1,6 @@
-import { globSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Schema } from "effect";
@@ -103,22 +103,22 @@ it.prop(
 // no package's (D3 of the plan): a test that reads the whole repo (`git ls-files`, `.github/workflows/*`, all of
 // `.agents/` or `.kalfa/`) or tests a root file, until M4 moves them to an uncached `check` task.
 
-/** The tooling package folders M7 makes. diagnosing-bugs's `scripts/` holds one template and no test, so it is none. */
-const TOOLING_PACKAGES = [
-  ".agents/skills/lead/scripts",
-  ".agents/skills/mutation/scripts",
-  ".agents/skills/plan/scripts",
-  ".agents/skills/sev/scripts",
-  ".agents/skills/step-commit/scripts",
-  ".github/ci",
-  "oxlint-plugins",
-  "scripts",
-];
+/** The tooling package folders: each folder at the tooling places that holds its own vitest.config.ts, found on disk. */
+const TOOLING_PACKAGES = globSync(
+  ["*/vitest.config.ts", ".github/*/vitest.config.ts", ".agents/skills/*/scripts/vitest.config.ts"],
+  { cwd: root },
+)
+  .map((path) => path.slice(0, -"/vitest.config.ts".length))
+  .toSorted();
+
+/** The group of the tooling tests in no package: the root's own, and any in a folder with no config of its own. */
+const NONE = "(no package)";
 
 // The plain tooling tests on disk, found by this test's own globs (the ones the root `tooling` project read before
 // M7), never by reading the config under test.
 const TOOLING_FILES = globSync(
   [
+    "*.test.ts",
     "oxlint-plugins/*.test.ts",
     ".github/ci/*.test.ts",
     ".github/ci/workflow-lint/*.test.ts",
@@ -158,7 +158,7 @@ const WHOLE_REPO = [
 ];
 
 /** The tooling tests in `folder`'s package. */
-const filesIn = (folder: string) => TOOLING_FILES.filter((path) => packageOf(path) === folder);
+const filesIn = (folder: string) => TOOLING_FILES.filter((path) => (packageOf(path) ?? NONE) === folder);
 
 // pinned: the ticket's whole-repo tests, one of each kind, run from the root and not from their package. A separate case,
 // since the property's Schema draw takes no fast-check `examples` (a plant that dropped one of them stayed green there).
@@ -175,7 +175,7 @@ const vp3 = { cases: 0, root: 0, own: new Set<string>() };
 it.prop(
   "VP3: a tooling test file is run by exactly one of its package's own config and the root tooling project, a whole-repo test by the root, and the root lists each package config",
   {
-    folder: Schema.Literals(TOOLING_PACKAGES),
+    folder: Schema.Literals([...TOOLING_PACKAGES, NONE]),
     pick: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })),
   },
   ({ folder, pick }) => {
@@ -183,6 +183,15 @@ it.prop(
     const files = filesIn(folder);
     expect(files.length, `${folder} has tooling tests`).toBeGreaterThan(0);
     const path = files[pick % files.length] ?? "";
+
+    // A tooling test in no package is the root tooling project's: nothing else runs it.
+    if (folder === NONE) {
+      expect(picks(named("tooling") ?? {}, path), `${path} is in no package, so the root runs it`).toBe(true);
+      vp3.root++;
+
+      return;
+    }
+
     const own = ownTests.get(folder);
     expect(own, `${folder}/vitest.config.ts exists`).toBeDefined();
     expect(listed, `${folder}/vitest.config.ts is a root project`).toContain(resolve(root, folder, "vitest.config.ts"));
@@ -206,6 +215,8 @@ it.prop(
 );
 
 afterAll(() => {
+  // VP5's count, read when every property has run.
+  expect(vp5.cases).toBe(capped(RUNS));
   expect(vp1.cases).toBe(capped(RUNS));
   expect(vp2.cases).toBe(capped(RUNS));
   // Every folder with its own config was drawn, on a full count.
@@ -216,5 +227,85 @@ afterAll(() => {
   if (vp3.cases === RUNS) {
     expect([...vp3.own].toSorted()).toEqual(TOOLING_PACKAGES.toSorted());
     expect(vp3.root).toBeGreaterThan(0);
+  }
+});
+
+// The files a test reads, as it names them where it reads them: `new URL("<path>", import.meta.url)` from its own
+// folder, `join(<root>, "<path>")` from the repo's top, each on a line that reads (readFileSync, a dynamic import, or
+// new URL). The scan over-matches, which only asks a declaration that was not needed, and never misses those forms.
+const READ_LINE = /readFileSync\(|import\(|new URL\(/;
+
+const URL_READ = /new URL\(\s*[`"]([^`"$]+)[`"]\s*,\s*import\.meta\.url/g;
+
+const ROOT_READ = /join\(\s*(?:repo|root|ROOT)\s*,\s*"([^"]+)"/g;
+
+/** The files outside `folder` that `file` (from the repo's top) reads, each from the repo's top, that exist. */
+const readsOutside = (file: string, folder: string) =>
+  [
+    ...new Set(
+      readFileSync(join(root, file), "utf8")
+        .split("\n")
+        .flatMap((line) =>
+          !READ_LINE.test(line)
+            ? []
+            : [
+                ...[...line.matchAll(URL_READ)].map((m) => relative(root, resolve(root, dirname(file), m[1] ?? ""))),
+                ...[...line.matchAll(ROOT_READ)].map((m) => m[1] ?? ""),
+              ],
+        ),
+    ),
+  ].filter(
+    (path) => path !== "" && !path.startsWith(`${folder}/`) && !path.startsWith("..") && existsSync(join(root, path)),
+  );
+
+const CI = ".github/ci";
+
+/** .github/ci's own whole-repo tests, from its repo-wide.ts, and its test task's declared inputs from its turbo.json. */
+const ciWide: ReadonlyArray<string> = (
+  (await import(join(root, CI, "repo-wide.ts"))) as { readonly REPO_WIDE: ReadonlyArray<string> }
+).REPO_WIDE.map((path) => `${CI}/${path}`);
+
+const ciInputs: ReadonlyArray<string> = (
+  JSON.parse(readFileSync(join(root, CI, "turbo.json"), "utf8")) as { tasks: { test: { inputs: string[] } } }
+).tasks.test.inputs.flatMap((input) =>
+  input.startsWith("$TURBO_ROOT$/") ? [input.slice("$TURBO_ROOT$/".length)] : [],
+);
+
+const CI_TESTS = TOOLING_FILES.filter((path) => packageOf(path) === CI);
+
+const vp5 = { cases: 0, wide: 0, declared: 0 };
+
+it.prop(
+  "VP5: a .github/ci test that reads a file outside its package is a whole-repo test in repo-wide.ts, or its package's turbo.json declares each file it reads as a test input",
+  { path: Schema.Literals(CI_TESTS) },
+  ({ path }) => {
+    vp5.cases++;
+    const reads = readsOutside(path, CI);
+
+    if (ciWide.includes(path)) {
+      vp5.wide++;
+
+      return;
+    }
+
+    const undeclared = reads.filter((file) => !match.isMatch(file, [...ciInputs], { dot: true }));
+
+    if (reads.length > 0) {
+      vp5.declared++;
+    }
+
+    expect(undeclared, `${path} reads these, and is in neither repo-wide.ts nor turbo.json's inputs`).toEqual([]);
+  },
+  { arbitrary: { seed: 119122, runs: RUNS, size: 30 } },
+);
+
+// pinned: the three tests the review named (turbo-job, fast-times FT4, gate G7), each reading a real workflow or a root
+// config, are declared one way or the other.
+it("pinned: the review's three .github/ci tests that read root files are declared", () => {
+  for (const path of [`${CI}/workflow-lint/turbo-job.test.ts`, `${CI}/fast-times.test.ts`, `${CI}/gate.test.ts`]) {
+    const reads = readsOutside(path, CI);
+    expect(reads.length, `${path} reads outside its package`).toBeGreaterThan(0);
+    const undeclared = reads.filter((file) => !match.isMatch(file, [...ciInputs], { dot: true }));
+    expect(ciWide.includes(path) || undeclared.length === 0, `${path}: ${undeclared.join(", ")}`).toBe(true);
   }
 });
