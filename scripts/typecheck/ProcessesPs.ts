@@ -1,7 +1,5 @@
 // ProcessesPs.layer: the Processes service on pgrep, ps and kill(pid, 0). pgrep's exits are read as
-// `.agents/skills/lead/scripts/pgrep.ts` reads them, 0 and 1 listed and anything else refused; that
-// file sits in the `.agents` package, which `scripts/` does not import by path, so the rule is
-// copied here. A pid is alive unless kill(pid, 0) says ESRCH, as Mercurial's `posix.py` `testpid`
+// 0 and 1 listed and anything else refused. A pid is alive unless kill(pid, 0) says ESRCH, as Mercurial's `posix.py` `testpid`
 // reads it, so a refusal waits rather than breaks. Its start is now less ps's elapsed time.
 // Today's tooling (0113), following next/'s rules (0033).
 import { Clock, Effect, Layer, Predicate, Stream } from "effect";

@@ -91,7 +91,7 @@ tool's sessions. What kept the work moving on 2026-11-17, and what slowed it:
   lead admin-merges it in order. Only what needs the lead's machine waits.
 - **No native stacks**. Each layer is a plain pull request and lands on its own, bottom
   first: through the queue on a normal day, by admin merge in a sev0. On 2026-11-18 a three-layer
-  stack waited because `land.ts stack` needed every layer in one merge while the queue built two
+  stack waited because the old stack command needed every layer in one merge while the queue built two
   entries at once. Children stay current by merging their parent's head in, never by a rebase.
 - **Lead tooling and CI fixes take the fast track:** no plan step, one builder, one review.
 - **Proof comes from the automatic changed and related CI.** A hand-started proof run that the
@@ -125,7 +125,7 @@ node $S allow <branch>                           # one more ready pull request's
 node $S fix <branch>                             # a sev1's one fix landing now; --drop lets it go
 node $S close --by lead                          # every fix merged; --by owner when he called it off
 node $S loop                                     # only if the open 0 loop died with its shell
-node .agents/skills/lead/scripts/land.ts merge <n> --admin  # a fix, a ready pull request in a sev0, or a docs change
+gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/merge -f merge_method=squash -f sha=<head>  # admin merge: a fix or a ready pull request in a sev0, once ci-required is green at <head> and the leak grep is clean
 ```
 
 `SEV_SECONDS` sets the beat, 20 seconds by default; `close` waits three beats for the loop. The

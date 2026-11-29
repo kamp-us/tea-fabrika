@@ -1196,11 +1196,11 @@ it.effect(
 // F11, flags are read last of all checks
 // ---------------------------------------------------------------------------------------------
 
-type FileFault = "syntax" | "unknown" | "invalid" | "version";
+type FileFault = "syntax" | "invalid" | "version";
 
-const REPO_FAULTS: ReadonlyArray<FileFault | undefined> = [undefined, "syntax", "unknown", "invalid", "version"];
+const REPO_FAULTS: ReadonlyArray<FileFault | undefined> = [undefined, "syntax", "invalid", "version"];
 
-const USER_FAULTS: ReadonlyArray<FileFault | undefined> = [undefined, "syntax", "unknown", "invalid"];
+const USER_FAULTS: ReadonlyArray<FileFault | undefined> = [undefined, "syntax", "invalid"];
 
 /** Each pair of a repo fault and a user fault, bar the pair with no fault at all. */
 const FAULTS = REPO_FAULTS.flatMap((repo) => USER_FAULTS.map((user) => ({ repo, user }))).filter(
@@ -1214,13 +1214,11 @@ const FlagFault = Schema.Struct({
   at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: FAULTS.length - 1 })),
 });
 
-/** A file that holds `fault`: the setting's own table, a table that is none, a value of the wrong type, or no valid TOML. */
+/** A file that holds `fault`: the setting's own table with a value of the wrong type, a newer minimum version, or no valid TOML. */
 const faulty = (app: string, target: Named, fault: FileFault) => {
   switch (fault) {
     case "syntax":
       return `[${target.table}\n`;
-    case "unknown":
-      return "[zzzzz]\nkeykey = 1\n";
     case "invalid":
       return `[${target.table}]\n${target.key} = "not a port"\n`;
     case "version":

@@ -7,7 +7,7 @@ import * as Rec from "effect/Record";
 import type * as Setting from "../Declaration.ts";
 import { Origin, type Source } from "../Sources.ts";
 import * as Sources from "../Sources.ts";
-import { check, type Group, places, refused, version } from "./check.ts";
+import { check, places, type Reader, refused, version } from "./check.ts";
 import { stop, unread } from "./error.ts";
 import type { Format } from "./format.ts";
 import { frozen } from "./frozen.ts";
@@ -28,7 +28,7 @@ interface Placed extends Source {
 
 /** What a start and each later change share: the group, how its files are read, and the sources that are not files. */
 export interface Setup {
-  readonly group: Group;
+  readonly group: Reader;
   readonly format: Format;
   readonly provider: ConfigProvider.ConfigProvider;
   readonly flags: Readonly<Record<string, Option.Option<string> | undefined>>;

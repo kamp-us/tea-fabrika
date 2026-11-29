@@ -16,7 +16,7 @@ import { isIntegration } from "../../oxlint-plugins/test-names.ts";
 import { rowsAt } from "../../vitest.shards.ts";
 import { readers, validSha } from "./changes.mjs";
 import { E2E_SETUP, list, room, withReaders } from "./legs.ts";
-import { isTrigger, legsOf, whole } from "./proof.ts";
+import { legsOf, whole } from "./proof.ts";
 
 // T1076. The package's tested archive and its root consumer. P2 (`PACKAGE`) builds, packs and installs
 // the archive; main's full run keeps it, so the merge line never selects it, and the receipt
@@ -609,24 +609,26 @@ export const run = (step: Step) => {
           .split("\0")
           .filter(Boolean);
 
-  const triggers = changed?.filter(isTrigger) ?? [];
+  // History unreadable: list every file. A readable change always passes `--changed`, a lockfile, a
+  // `package.json` or a `tsconfig*.json` among it: Vitest runs vitest.changed.ts, which narrows those files
+  // to the tests they reach, then selects every file itself only when a rerun trigger survives.
+  const full = changed === null;
 
-  const full = changed === null || triggers.length > 0;
-
-  const narrowed = !full && base !== null ? [`--changed=${base}`] : [];
+  const narrowed = base !== null ? [`--changed=${base}`] : [];
 
   const event = env["GITHUB_EVENT_NAME"];
 
-  // P1 by path, on a full run or a change to the package or the fault's route, and only once Vitest lists
-  // it in tooling. P2 is never added by path: main's full run runs it. Each list stays lazy, so a
+  // P1 by path, on unreadable history or a change to the package or the fault's route, and only once Vitest
+  // lists it in tooling. A lockfile change that reaches the package lists it through `--changed`, as any
+  // change does. P2 is never added by path: main's full run runs it. Each list stays lazy, so a
   // project the event does not pick is never listed.
-  const need = full || wantsConsumerLaw(changed);
+  const need = wantsConsumerLaw(changed);
 
   const lists: Lists = {
     "next-integration": () =>
       withReaders(step.list(["--project", "next-integration", ...narrowed]), [
         // A reader test reads the parser adapter's location under kalfa/config/src as text.
-        ...(!full && changed?.some((path) => path.startsWith("next/") || path.startsWith("kalfa/"))
+        ...(changed?.some((path) => path.startsWith("next/") || path.startsWith("kalfa/"))
           ? step.list(["--project", "next-integration", ...readers])
           : []),
         ...(wantsChecklistLaw(changed) ? [checklistFixture] : []),
@@ -655,7 +657,7 @@ export const run = (step: Step) => {
   const selected = select(event, lists, sizing);
 
   return {
-    record: { event, base, head, at: new Date().toISOString(), changed, triggers, full, ...selected },
+    record: { event, base, head, at: new Date().toISOString(), changed, full, ...selected },
     lines: outputs(selected),
   };
 };

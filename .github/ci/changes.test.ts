@@ -691,8 +691,8 @@ it("scenario: a merge queue's group reads its paths from its base, as a push doe
   expect(calls).toEqual([["diff", "--no-renames", "--name-only", "-z", "b".repeat(40), "c".repeat(40), "--"]]);
 });
 
-// The plan for CI paths, case 4: no next/ test reads a file under .agents/skills/. Today's only
-// such file, the lead's gc.plist, is read by the lead's tooling tests, which the schedule runs.
+// The plan for CI paths, case 4: no next/ test reads a file under .agents/skills/, so a file there that is
+// neither a script nor prose runs the tooling tests, which the schedule runs.
 it("property: a skill file under .agents/skills/ that is no script and no prose runs check and typecheck, and no next", () => {
   fc.assert(
     fc.property(
@@ -706,11 +706,7 @@ it("property: a skill file under .agents/skills/ that is no script and no prose 
         expect(ci.jobs([...paths, claude], event, false)).toEqual({ ...heavy, ...off });
       },
     ),
-    {
-      ...options,
-      // pinned: .agents/skills/lead/gc.plist, the one such file today, read by gcloop.test.ts.
-      examples: [[[".agents/skills/lead/gc.plist"], ".claude/skills/guidelines/notes.md", "pull_request"]],
-    },
+    options,
   );
 });
 

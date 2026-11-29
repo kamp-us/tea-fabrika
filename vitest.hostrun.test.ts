@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { broadRefusal, HOST_RUN, hostRun } from "./vitest.hostrun.ts";
+import { broadRefusal, cloudBox, HOST_RUN, hostRun } from "./vitest.hostrun.ts";
 
 // Today's tooling, both versions: the host-only guard's decision (vitest.hostrun.ts, decision 0178).
 // A pure function of the environment and the platform, so these laws start nothing. Each plant was
@@ -28,6 +28,14 @@ describe("the host-only guard's decision", () => {
   // Plant: drop the cloud box's case, which is the bug this law came with.
   it("law: in a cloud box, a Linux run with CLAUDE_CODE_REMOTE=true, it allows", () => {
     expect(hostRun({ CLAUDE_CODE_REMOTE: "true" }, "linux")).toEqual({ _tag: "allow", reason: "box" });
+  });
+
+  // Plants: read the marker without the platform, or any value but `true`.
+  it("law: a cloud box is a Linux run with CLAUDE_CODE_REMOTE=true, and nothing else", () => {
+    expect(cloudBox({ CLAUDE_CODE_REMOTE: "true" }, "linux")).toBe(true);
+    expect(cloudBox({ CLAUDE_CODE_REMOTE: "true" }, "darwin")).toBe(false);
+    expect(cloudBox({ CLAUDE_CODE_REMOTE: "1" }, "linux")).toBe(false);
+    expect(cloudBox({}, "linux")).toBe(false);
   });
 
   // Plant: read CI only on Linux.
