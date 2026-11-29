@@ -1096,8 +1096,7 @@ it.live(
     }),
 );
 
-// The daily speed check's issue carries the same label (CI speed has a goal, and a daily job measures it), with its own title (`TITLE` in
-// `.agents/skills/lead/scripts/ci/Speed.ts`, written here again so this file reads no lead script).
+// Another issue under the same label, as the daily speed check used to open one, has its own title (written here so this file reads no lead script).
 const SPEED = "CI speed: a stage is over its goal";
 
 it("property: the report acts only on the open issue with its own title, never on the speed check's, which it leaves untouched", () =>

@@ -168,6 +168,17 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
                   }),
                   answer,
                 ),
+              getBuiltBeforePut: ({ value }) =>
+                Effect.gen(function* () {
+                  // The read is built before the write and run after it: the platform reads when the effect runs, not when it is made.
+                  const early = Effect.match(socket.getAttachment(Schema.Json), {
+                    onSuccess: (seen): Json => ({ seen }),
+                    onFailure: refusal,
+                  });
+
+                  yield* stored(value);
+                  yield* answer(yield* early);
+                }),
               getChanged: () =>
                 Effect.gen(function* () {
                   const first = yield* Effect.orDie(socket.getAttachment(Schema.Unknown));

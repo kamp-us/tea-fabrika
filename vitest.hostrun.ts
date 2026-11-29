@@ -29,6 +29,13 @@ import { openers } from "./oxlint-plugins/test-kind.ts";
 /** The owner's named yes for one command, after the lead's read (0178). */
 export const HOST_RUN = "FABRIKA_HOST_RUN_OWNER_APPROVED";
 
+/**
+ * Whether this is a cloud box: a Linux container whose runtime sets `CLAUDE_CODE_REMOTE=true`. A box is no one's laptop, so the
+ * host-only guard allows its tests and the config's laptop limits (the Node pin, the refusal of a broad run, the worker cap) do not apply.
+ */
+export const cloudBox = (env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform): boolean =>
+  env.CLAUDE_CODE_REMOTE === "true" && platform === "linux";
+
 /** Whether a host-only test may start here, and why. */
 type HostRun = { readonly _tag: "allow"; readonly reason: "ci" | "owner" | "box" } | { readonly _tag: "refuse" };
 
@@ -42,7 +49,7 @@ export const hostRun = (env: Readonly<Record<string, string | undefined>>, platf
     return { _tag: "allow", reason: "owner" };
   }
 
-  if (env.CLAUDE_CODE_REMOTE === "true" && platform === "linux") {
+  if (cloudBox(env, platform)) {
     return { _tag: "allow", reason: "box" };
   }
 
@@ -134,5 +141,5 @@ export const broadRefusal = (run: Broad, cwd: string, trigger: (path: string) =>
 
   return forced.length === 0
     ? undefined
-    : `Local broad test run refused: --changed would select every test, because ${forced.slice(0, 5).join(", ")}${forced.length > 5 ? ` and ${forced.length - 5} more` : ""} changed (a lockfile, a tsconfig, a vitest or oxlint config, layer-rules.json or oxlint-plugins/** each select all). ${INSTEAD}; CI runs the rest.`;
+    : `Local broad test run refused: --changed would select every test, because ${forced.slice(0, 5).join(", ")}${forced.length > 5 ? ` and ${forced.length - 5} more` : ""} changed (a lockfile, a tsconfig, a package.json, a vitest or oxfmt config or a fixture each select all). ${INSTEAD}; CI runs the rest.`;
 };

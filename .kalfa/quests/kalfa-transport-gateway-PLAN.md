@@ -1,7 +1,10 @@
-Approved by the lead agent, builds issues 1767, 2067; body 79b75c78561c
+Approved by the lead agent, builds ticket 2067 slice 2, serve, with NoteError on Hidden.Cause; body 137f1260111d
 Plancheck-Version: 3
 
 # Plan: @kalfa/transport/cloudflare, the gateway handles one frame at a time (ticket 2067)
+
+**Revised for slice 2 on 2026-11-28, unsigned.** Slice 1 landed; what changed since signing, and the doubts, are in
+"This revision", right after the sketch below.
 
 This is the kalfa packages (`kalfa/`), new work. It is not today's frozen version and not `next/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2067. Its parent is the settled protocol,
@@ -56,6 +59,49 @@ export class AppGateway extends Cloudflare.DurableObject<AppGateway>()("AppGatew
 })) {}
 ```
 
+## This revision: slice 2, after slice 1 landed (2026-11-28)
+
+This draft is the signed plan, revised for slice 2 and returned unsigned. Slice 1 landed in
+https://github.com/kamp-us/tea-fabrika/pull/2320 (merged 2026-11-27). Ticket 2068's slice 1 landed in
+https://github.com/kamp-us/tea-fabrika/pull/2318 (merged 2026-11-24). 2068's slice 2, the test app that sends its
+challenge from `open` and keeps it through a sleep, needs this slice's `serve`, so this slice goes first (section
+"What ticket 2068's slice 2 takes from this", below). Slice 2's branch is `fabrikalfa/kalfa-transport-gateway-serve`,
+cut from main; this draft was written in the worktree `../tf-2068`.
+
+What changed since signing, each from a source on main:
+
+- **`NoteError`'s cause is `Hidden.Cause` from `@kalfa/diagnostics/Hidden`.** Since
+  https://github.com/kamp-us/tea-fabrika/pull/2322 merged, the lint rule `fabrika/hidden-cause`
+  (`oxlint-plugins/hidden-cause.ts`) refuses `Schema.Redacted(Schema.Defect())` in a kalfa error class. The lead's
+  note on https://github.com/kamp-us/tea-fabrika/issues/2067 says slice 2 must use `Hidden.Cause`. So
+  `@kalfa/transport` gains its first kalfa dependency, `@kalfa/diagnostics` as `workspace:*`, and moves to layer 1,
+  as the Ledger did for the same reason (`.kalfa/quests/kalfa-hidden-cause-PLAN.md`, "Lead's calls at signing" (a);
+  `.kalfa/quests/kalfa-ledger-append-PLAN.md`, laws P1, L1 and L3). Laws D5 and X3 change with it, and P1b, L1b and L3 are new.
+- **Client close codes follow the browser rule.** 2068's slice 1 made the memory pair's client end refuse any close
+  code but 1000 and 3000 to 4999 (`kalfa/transport/src/MemorySocket.ts`), and R0 saw the same of a platform client
+  (section "R0's recorded facts", below). So class (g) draws no client close of 1001, and draws 4000 with an error
+  name, the refusal close code `connect` sends (`kalfa/transport/GLOSSARY.md`).
+- **After a server close the close event comes, with the attachment kept.** R0 settled it. Class (h) no longer draws
+  an attachment that is gone in that event, which no world can make. In its place it draws a socket the platform
+  reports broken after the close (`drop`, stand-in only).
+- **Slice 2's test files follow slice 1's layout.** Slice 1 split its test support into a laws file, a fixture file
+  the Worker bundles, a wire-words file and a Worker file (`kalfa/transport/src/cloudflare/PlatformLaws.test-support.ts`
+  and its three siblings). Slice 2 does the same, and the files table names the real paths.
+- **The core has three error classes now.** E1's list is `FormatError`, `NoSharedVersion` (from 2068) and `NoteError`.
+
+### Doubts, at the top
+
+- **The server's 1011 close on real workerd (80%).** A failed handler and a stranger close with 1011 (RFC 6455's
+  "internal error", from memory, not fetched). The stand-in's gateway end sends any code. No law has yet drawn a server
+  close of 1011 on real workerd (the lead's note on 2067). If workerd refuses it, `close` throws in the slot, and G9's
+  and G10's real runs go red. What would settle it: G9's real run, the first law of slice 2's proof run. If it is red,
+  the tests step stops and reports, and the fallback is 4011 with an empty reason, a code every world allows.
+- **A kalfa dependency for one error's cause (85%).** The other way was a `NoteError` with no cause, as `FormatError`
+  holds none. That costs no rule file, but it breaks the repo's pattern that an error keeps its cause
+  (`.kalfa/patterns/effect-errors-keep-their-cause.md`), and the lead's note asks for `Hidden.Cause`. A browser
+  client that installs `@kalfa/transport` now installs `@kalfa/diagnostics` too: a small package that needs only
+  `effect`.
+
 ## The platform questions, settled
 
 Each was under 80% in the first draft. Each is now settled from a source, or is the first law of slice 1, a probe on
@@ -104,7 +150,8 @@ Layer gives, the held `Connection` with `ConnectionId`, `CloseCode` and `CloseRe
 `Hibernation` service with its Cloudflare Layer. A second entry point, `@kalfa/transport/cloudflare/memory`
 (`src/cloudflare/MemoryGateway.ts`), is a stand-in Durable Object that keeps the platform's rules and sleeps on demand.
 The same law suites run on the stand-in on every pull request and on Alchemy's local workerd in CI. `serve` reaches
-Cloudflare only through Alchemy (decision 0018): no `cloudflare:*` import, no `WebSocketPair`, no raw socket. Out of
+Cloudflare only through Alchemy (decision 0018): no `cloudflare:*` import, no `WebSocketPair`, no raw socket. Slice 2
+gives the package its one kalfa dependency, `@kalfa/diagnostics`, for `NoteError`'s hidden cause. Out of
 scope, each its own ticket: the hello (2068), ping and the auto response (2069), the laws every socket Layer passes
 (2071), signal forwarding and the gateway relay (2072 to 2075).
 
@@ -118,7 +165,8 @@ scope, each its own ticket: the hello (2068), ping and the auto response (2069),
    alone: does the stand-in behave as real workerd does? Nothing in it knows of frames, notes or handlers.
 2. **Slice 2, `serve` and the held connection.** Branch `fabrikalfa/kalfa-transport-gateway-serve`, from slice 1's
    merge, `Closes #2067`. `Connection`, `ConnectionId`, `CloseCode`, `CloseReason`, `NoteError`, the attachment's
-   schema, and `serve`. Laws: B1, D1 to D3, D5, G1 to G12, S1, X1 to X4, I1, and P2 and E1 grown to slice 2's exports.
+   schema, and `serve`, with `@kalfa/diagnostics` as the package's one dependency (revised 2026-11-28). Laws: B1, D1 to
+   D3, D5, G1 to G12, S1, X1 to X4, I1, P1b, L1b, L3, and P2 and E1 grown to slice 2's exports.
    What a reviewer reads alone: does `serve` meet the ticket on a platform slice 1 already proved?
 
 Slice 1 lands first because slice 2's laws run on the stand-in slice 1 proves; the owner sees nothing new until slice
@@ -236,11 +284,12 @@ export const CloseCode = Schema.Int.check(Schema.makeFilter((n) => n === 1000 ||
 // At most 123 bytes of UTF-8, RFC 6455's limit for a close reason.
 export const CloseReason = Schema.String.check(/* UTF-8 length <= 123 */).pipe(Schema.brand("@kalfa/transport/CloseReason"))
 
+// import * as Hidden from "@kalfa/diagnostics/Hidden"   (revised 2026-11-28: was Schema.Redacted(Schema.Defect()))
 export class NoteError extends Schema.TaggedError<NoteError, { readonly brand: unique symbol }>()("NoteError", {
   // encode: the note does not fit its schema; decode: the saved note no longer fits it; write: the platform refused it
   // (too large, or not cloneable).
   reason: Schema.Literals(["encode", "decode", "write"]),
-  cause: Schema.Redacted(Schema.Defect()),                   // the one cause field, hidden; Alchemy's error inside
+  cause: Hidden.Cause,                                        // made with Redacted.make(alchemyError); JSON writes "<redacted>"
 }) {}
 
 export interface Connection<N> {
@@ -368,26 +417,35 @@ worth keeping, and a socket whose attachment no longer fits is refused and close
 ## Generators
 
 Every generator is an Effect `Arbitrary`. Slice 1's live in `kalfa/transport/src/cloudflare/Platform.test-support.ts`
-and slice 2's in `kalfa/transport/src/cloudflare/Gateway.test-support.ts`, both built on the pieces
+and `kalfa/transport/src/cloudflare/PlatformLaws.test-support.ts` (as landed). Slice 2's live in
+`kalfa/transport/src/cloudflare/GatewayLaws.test-support.ts`. All are built on the pieces
 `kalfa/transport/src/Transport.test-support.ts` already exports (`wellFormedText`, `validTraces`, `brokenMetas`, the
 secret forms), which they import and never edit. Each law makes, from each draw, one input for every class it names, so
 every class is reached in every run. Each class that targets a guarding check passes every check before it.
 
-Slice 1's laws run against a raw fixture Gateway (in `Platform.test-support.ts`) that only accepts, echoes, writes and
+Slice 1's laws run against a raw fixture Gateway (`rawGateway` in
+`kalfa/transport/src/cloudflare/platform-gateway.test-support.ts`, as landed) that only accepts, echoes, writes and
 reads attachments and closes when told, so they test the platform and the stand-in, not `serve`. Slice 2's fixture app
-(`fixture` in `Gateway.test-support.ts`) runs on `serve` and answers each frame with a JSON frame saying what it saw: its
-id, its note, the active-handler count, its current span's trace id, span id and name, whether the tracer is on, and
-the object's wake token.
+(`fixtureGateway` in `kalfa/transport/src/cloudflare/gateway-fixture.test-support.ts`, a file of its own because the
+real Worker bundles it, as slice 1's is) runs on `serve` and answers each frame with a JSON frame saying what it saw:
+its id, its note, the active-handler count, its current span's trace id, span id and name, whether the tracer is on,
+and the object's wake token. The words the client and the fixture say to each other are schemas in
+`kalfa/transport/src/cloudflare/gateway-wire.test-support.ts`, as slice 1's `platform-gate-wire.test-support.ts`. The
+world a suite runs on is slice 1's shape (`World` in `PlatformLaws.test-support.ts`: `open`, `stranger`, `sleep`,
+`settle`, `drop`, `maxSleeps`), made again in `GatewayLaws.test-support.ts` around the fixture app, since slice 1's
+world is built around the raw gateway's reports.
 
 - `attachments` (slice 1): (q) values to store: text with quotes and letters past ASCII, numbers, lists, nested
   objects, each under 4 KiB of JSON; values over 32 KiB of JSON; a value holding a function (not cloneable); and an
   object changed after it was written.
 - `platformCloses` (slice 1): (r) a server close with 1000 and with 3000 to 4999 and a reason, then a `send` after it,
-  then the client's reply; a client close with 1000, 1001 and 3000 to 4999; each read for whether a close event comes,
+  then the client's reply; a client close with 1000 and 3000 to 4999 (as landed: R0 showed a platform client may not send
+  1001); each read for whether a close event comes,
   in which wake, and what the attachment holds in it.
 - `notes` (slice 2): (a) notes under the fixture's note schema (a struct of text with quotes, CR and LF, letters past
   ASCII and an emoji, an `Int`, a `BigInt` and a list), each under 4 KiB of JSON; (b) notes over 32 KiB of JSON, and a
-  note whose schema encodes to a function (not cloneable); (m) a saved note the schema no longer reads: the
+  note whose schema encodes to a function (not cloneable; the platform's clone error quotes the function's source, so
+  (l) puts its secret there); (m) a saved note the schema no longer reads: the
   attachment's `note` holds a number where the schema wants a struct, every other key right (stand-in only, written
   through its socket's `setAttachment`).
 - `frames` (slice 2): (c) text frames: JSON-RPC notifications of the method `value` and of `hello`, text that is no
@@ -397,11 +455,15 @@ the object's wake token.
   `tracestate`), with each broken `_meta` of `brokenMetas`, with no `_meta`, and frames the format refuses.
 - `failures` (slice 2): (f) a handler that fails with its own error, and one that dies, in `open`, in `frame` at frame 0
   to 5, and in `closed`.
-- `clientCloses` (slice 2): (g) the client closing with 1000, 1001, 3000 to 4999, with and without a reason of up to
-  123 bytes; and an error event (stand-in only: `webSocketError`, read as 1006).
+- `clientCloses` (slice 2): (g) the client closing with 1000 and with 3000 to 4999, with and without a reason of up to
+  123 bytes, 4000 with the reason `FormatError` or `NoSharedVersion` (what 2068's `connect` sends) included; and an
+  error event (stand-in only: `drop`, read as 1006). No 1001: a browser or a platform client may not send it (revised
+  2026-11-28, from R0 and `MemorySocket.ts`).
 - `appCloses` (slice 2): (h) `connection.close` with no arguments, with 1000, and with 3000 to 4999 and a reason of 0 to
   123 bytes, from `open` and from `frame` k of 1 to 5; each followed by the platform's close event for the same socket,
-  with the attachment kept as `closing: true` and with it gone, and with no close event at all.
+  with the server's code, no reason and the attachment kept as `closing: true` (what R0 saw); and, stand-in only, a
+  `drop` of the client right after the close, so an error event comes as well. (Revised 2026-11-28: the signed plan
+  also drew an attachment gone in that event, which R0 showed no world gives.)
 - `strangers` (slice 2): (i) a socket accepted outside `serve`: with no attachment, with an attachment of another shape
   (an Alchemy RPC socket's `{ __alchemyRpcWebSocket: … }`), and with `{ id }` alone.
 - `sleeps` (both slices): (j) runs of 1 to 12 frames with a sleep at 0 to 3 drawn places: before the first frame,
@@ -418,8 +480,9 @@ the object's wake token.
 - `codes` (slice 2): (p) numbers `CloseCode` must refuse: 999, 1001 to 1015, 2000, 2999, 5000, 1000.5, `NaN`; and
   reasons `CloseReason` must refuse: 124 ASCII bytes, and 42 three-byte characters (126 bytes, 42 characters).
 - `secretFlows` (slice 2): (l) a generated secret text placed in a saved note, in a frame (its value and its `_meta`),
-  in a close reason from the client and from the app, in a handler's own error, and in a note that fails to save (b)
-  and to read (m); inspected as is, JSON-escaped, base64, base64url and `encodeURIComponent`.
+  in a close reason from the client and from the app, in a handler's own error, and in a note that fails to save (b,
+  the secret in the function's source too) and to read (m); inspected as is, JSON-escaped, base64, base64url and
+  `encodeURIComponent`.
 
 ## Laws
 
@@ -442,7 +505,7 @@ calls.
 | M5, strangers and upgrade: `stranger` gives a socket with no attachment whose events reach the slots; `connect` reaches `upgrade` with the options as given and gives a client end on which what the server sends arrives in order. Stand-in 200 runs; real 3 | test | Effect Arbitrary: sleeps | give the stranger an empty object as its attachment: `getAttachment` is not `missing`, red | kalfa/transport/src/cloudflare/Platform.test.ts |
 | P1, the manifest: exports exactly `.`, `./memory`, `./cloudflare`, `./cloudflare/memory` and `./package.json`, each a file; peers exactly `effect` (required), `@alchemy.run/cloudflare` and `alchemy` (both optional); no dependencies; no package of this repo and no `@demlik/` package named | test | scenario: the package's own manifest at head; no generated input says what a manifest holds | make `@alchemy.run/cloudflare` a required peer: red; add it to `dependencies`: red; drop `./cloudflare/memory`: red | kalfa/transport/src/Package.test.ts |
 | P2, the entry points' exports are exactly the slice's list: slice 1, `/cloudflare` gives `Gateway` and `Hibernation` (and the type `HeldSocket`), `/cloudflare/memory` gives `make`; slice 2 adds `serve`, `ConnectionId`, `CloseCode`, `CloseReason`, `NoteError` and the type `Connection`. No route, no sign-in, no challenge name | test | scenario: the two entry points' module objects at head | export a `challenge` helper from `Gateway.ts`: red; export slice 2's internal `Held` schema: red | kalfa/transport/src/Package.test.ts |
-| E1, Transport's own failures: no export or member of any of the four entry points is named `Unreachable` or `TransportUnavailable`; the error classes are exactly `FormatError` (slice 1), and `FormatError` and `NoteError` (slice 2) | test | scenario: the four entry points' module objects at head | rename `NoteError` to `TransportUnavailable`: red; add a `RefusedError` class to `Gateway.ts`: red | kalfa/transport/src/Package.test.ts |
+| E1, Transport's own failures: no export or member of any of the four entry points is named `Unreachable` or `TransportUnavailable`; the error classes are exactly `FormatError` (slice 1), and `FormatError`, `NoSharedVersion` (2068's, landed) and `NoteError` (slice 2) | test | scenario: the four entry points' module objects at head | rename `NoteError` to `TransportUnavailable`: red; add a `RefusedError` class to `Gateway.ts`: red | kalfa/transport/src/Package.test.ts |
 | L1, Cloudflare only through Alchemy: in `src/cloudflare/**` product files, `cloudflare:*`, `@cloudflare/**`, `miniflare`, `workerd`, `wrangler`, `@alchemy.run/cloudflare-runtime` and Alchemy's `RawWebSocket` name are refused imports, and `WebSocketPair`, `WebSocketRequestResponsePair` and `Response` are refused globals; every core rule of the package override still holds | lint | lint | in turn: import `cloudflare:workers` in `Hibernation.ts`, import `type { RawWebSocket }` in `Gateway.ts`, call `new WebSocketPair()` in `Hibernation.ts`, import `node:crypto` in `MemoryGateway.ts`: lint red each time, then undone | .oxlintrc.json |
 | L2, the core stays below: product files in `kalfa/transport/src/` outside `cloudflare/` import no `alchemy`, no `@alchemy.run/**` and no `./cloudflare/**`; `src/cloudflare/**` reads the core only through `../index.ts` and `../MemorySocket.ts` | lint | lint | import `@alchemy.run/cloudflare` in `Format.ts`: lint red; import `../internal/jsonRpc.ts` in `Gateway.ts`: lint red | .oxlintrc.json |
 | D4, no tie to one class: a `Gateway`'s four slots are spread into the shapes of two classes made with `Cloudflare.DurableObject<…>()`, an app gateway and a Ledger object, and each shape satisfies Alchemy's `DurableObjectShape`; an Alchemy `Cloudflare.WebSocket` is assignable to `HeldSocket`; the stand-in's socket is too | type | type | type a slot's socket as `Cloudflare.WebSocket`: the stand-in's socket line fails, red; give `upgrade` a class argument: red | kalfa/transport/src/cloudflare/Gateway.types.test.ts |
@@ -454,7 +517,7 @@ calls.
 | D1, `serve`'s handlers: `frame` is required (leaving it out is a type error); `open` and `closed` may each be left out; with all three given, their errors and needs are joined; the Layer is `Layer<Gateway, never, Hibernation \| Format \| R>`, its error `never` whatever the handlers fail with | type | type | make `frame` optional: the `@ts-expect-error` line compiles, red; put `E` in the Layer's error: red | kalfa/transport/src/cloudflare/Gateway.types.test.ts |
 | D2, the note's type holds for every way the options are typed: no `note` key (`Connection<never>`: `note` is `Option<never>`, and `save(x)` is a type error for every `x`); a struct schema; a tagged union; a schema needing an encoding service and one needing a decoding service (each shows in the Layer's needs); explicit type arguments; a schema typed `Schema.Top`; `note: undefined` (a type error under `exactOptionalPropertyTypes`) | type | type | default `S` to `Schema.Unknown`: `save(1)` with no note compiles, red; drop `S["EncodingServices"]`: the encoding-service line fails, red | kalfa/transport/src/cloudflare/Gateway.types.test.ts |
 | D3, `upgrade`'s options: no argument, `{}`, `{ traceFrames: true }` and `{ traceFrames: false }` compile; `{ traceFrames: undefined }`, `{ traceFrames: "no" }` and `{ other: 1 }` are type errors | type | type | widen `traceFrames` to `boolean \| undefined`: the `undefined` line compiles, red | kalfa/transport/src/cloudflare/Gateway.types.test.ts |
-| D5, the brands: a plain `string` is not a `ConnectionId`, a plain `number` not a `CloseCode`, a plain `string` not a `CloseReason`; `close()` and `close(code)` compile; `NoteError`'s `cause` is `Redacted.Redacted<unknown>` | type | type | type `ConnectionId` as `string`: the `@ts-expect-error` line compiles, red; type `cause` as `unknown`: red | kalfa/transport/src/cloudflare/Gateway.types.test.ts |
+| D5, the brands: a plain `string` is not a `ConnectionId`, a plain `number` not a `CloseCode`, a plain `string` not a `CloseReason`; `close()` and `close(code)` compile; `NoteError`'s `cause` is `Redacted.Redacted<unknown>` (the type `Hidden.Cause` gives), and a plain `Error` passed as `cause` is a type error | type | type | type `ConnectionId` as `string`: the `@ts-expect-error` line compiles, red; write `cause` as `Schema.Defect()`: the plain-`Error` line compiles, red | kalfa/transport/src/cloudflare/Gateway.types.test.ts |
 | B1, the close values refuse what the platform refuses: each code and reason of (p) fails `Schema.decodeUnknownExit` of its schema; 1000, 3000, 4999 and every drawn code from 3000 to 4999 pass; a reason of 123 bytes passes. 200 runs | test | Effect Arbitrary: codes | let `CloseCode` take any `Int`: (p) red; count `CloseReason` in characters: the 42-character reason passes, (p) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
 | G1, open first: for each connection of (j), `open` runs exactly once, before any `frame` call; the frames `open` sends are the client's first frames, in the order sent, before any frame a `frame` call sends; with `open` left out, the first frame still reaches `frame`. Stand-in 200 runs; real 3 | test | Effect Arbitrary: sleeps | run `open` after the 101 is returned, forked: the client reads a frame answer first, red; run `open` again after a sleep: (j) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
 | G2, one frame, one call, in order, one at a time: for each run of (c), (d) and (n), `frame` is called exactly once per frame, in the order sent, with the frame's text (bytes read as text, a decoder per frame, a cut character read as U+FFFD), and the fixture's active-handler count is never above 1. Stand-in 300 runs; real 3 | test | Effect Arbitrary: frames | drop the per-connection lock: (n) shows 2 at once, red; share one `TextDecoder` across frames: the cut character of (d) joins the next frame, red; key the lock on the socket object: the bridge wraps it anew per event, (n) red; trim each frame's text: the empty and spaced frames of (c) change, red | kalfa/transport/src/cloudflare/Gateway.test.ts |
@@ -462,8 +525,8 @@ calls.
 | G4, a note too big or not cloneable: for (b), `save` fails with `NoteError` of `write` (too big) or `encode` (not cloneable), the connection stays open, the next frame reads the note saved before, and no defect leaves the slot. Stand-in 200 runs; real 3 (the 32 KiB note only) | test | Effect Arbitrary: notes | map Alchemy's write error to a defect: red; clear the note on a failed save: the next read is `None`, (b) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
 | G5, a stale note: for (m), `note` fails with `NoteError` of `decode`, never a defect, and `save` of a fitting note then makes `note` read it. 200 runs | test | Effect Arbitrary: notes | read the note with `Schema.decodeUnknownSync`: (m) is a defect, red; skip the decode and give the raw value: (m) gives a number, red | kalfa/transport/src/cloudflare/Gateway.test.ts |
 | G6, the id: for (j), each connection's `id` decodes as a `ConnectionId`, is the same in `open`, every `frame` and `closed` of that connection across every sleep, and differs from the id of every other connection in the run, a reconnect after a close included. Stand-in 300 runs; real 3 | test | Effect Arbitrary: sleeps | make the id from a counter kept in memory: two connections share `c-0` after a sleep, (j) red; keep the id by the socket object: a new id after the sleep, red | kalfa/transport/src/cloudflare/Gateway.test.ts |
-| G7, a close from the handler: for (h), the client's `Transport.socket` stream ends cleanly for 1000 (and for no arguments) and fails with `SocketError` holding `SocketCloseError` of that code and reason otherwise; `closed` runs exactly once, in the wake that called `close`, with a `Socket.CloseEvent` of the same code and reason, whether the platform's close event then comes with the attachment kept, comes with it gone, or never comes; no `frame` call follows; a `send` after `close` in the same handler reaches no one and fails nothing. Stand-in 300 runs; real 3 | test | Effect Arbitrary: appCloses | delete the `closing` check in `webSocketClose`: `closed` runs twice for the kept attachment, (h) red; run `closed` only from the platform's event: zero calls where the event never comes, (h) red; close with 1000 always: (h) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
-| G8, a close from the client: for (g), `closed` runs exactly once with `CloseEvent(code, reason)` (1006 and no reason for the error event), no `frame` call follows, and a `send` from `closed` fails nothing. Stand-in 300 runs; real 3 (1000, 1001 and one drawn 3000 to 4999 code) | test | Effect Arbitrary: clientCloses | pass `wasClean` as the code: red; run `closed` for both `webSocketError` and the close event after it: 2 calls, (g) red; let `send` in `closed` die: the slot rejects, red | kalfa/transport/src/cloudflare/Gateway.test.ts |
+| G7, a close from the handler: for (h), the client's `Transport.socket` stream ends cleanly for 1000 (and for no arguments) and fails with `SocketError` holding `SocketCloseError` of that code and reason otherwise; `closed` runs exactly once, in the wake that called `close`, with a `Socket.CloseEvent` of the same code and reason, whether the platform's close event then comes with the attachment kept (the server's code, no reason) or an error event comes too; no `frame` call follows; a `send` after `close` in the same handler reaches no one and fails nothing. Stand-in 300 runs; real 3 | test | Effect Arbitrary: appCloses | delete the `closing` check in `webSocketClose`: `closed` runs twice for the kept attachment, (h) red; run `closed` only from the platform's event, with the event's code and reason: the reason is empty, (h) red; let `webSocketError` skip the `closing` check: `closed` runs twice after the `drop`, (h) red; close with 1000 always: (h) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
+| G8, a close from the client: for (g), `closed` runs exactly once with `CloseEvent(code, reason)` (1006 and no reason for the error event), no `frame` call follows, and a `send` from `closed` fails nothing. Stand-in 300 runs; real 3 (1000, one drawn 3000 to 4999 code, and 4000 `NoSharedVersion`) | test | Effect Arbitrary: clientCloses | pass `wasClean` as the code: red; run `closed` for both `webSocketError` and the close event after it: 2 calls, (g) red; let `send` in `closed` die: the slot rejects, red; drop the reason of a 4000 close: (g) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
 | G9, a failing handler: for (f) in `open` or `frame`, the connection closes with 1011 and an empty reason, `closed` runs exactly once with that event, the slot succeeds (no failure and no defect reaches the platform), and the object keeps serving a new connection; for (f) in `closed`, only its span records it. Stand-in 300 runs; real 3 (a failure in `frame` only) | test | Effect Arbitrary: failures | let a defect leave the slot: the stand-in's event is rejected, red; put the error's message in the close reason: a reason that is not empty, red; skip `closed` after a failure: 0 calls, (f) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
 | G10, a stranger: for (i), a message closes that socket with 1011 and calls no handler, a close event calls no handler, and each makes one `transport.serve` span with `event: refused` and a failure status, holding no attachment text. Stand-in 200 runs; real 3 (no attachment only) | test | Effect Arbitrary: strangers | delete the held-schema decode and read `id` as `deserializeAttachment().id`: `{ id }` alone reaches `frame`, (i) red; refuse without a span: (i) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
 | G11, the frame's trace: for each frame of (e) with a valid trace, the `frame` handler's current span is named `transport.serve`, has the frame's trace id, and its parent span id is the frame's span id; for a broken, missing or unreadable trace, the handler still runs once, no `FormatError` reaches anyone, and the trace id is not the one in the frame's broken text. Stand-in 300 runs; real 3 (one valid and one broken trace) | test | Effect Arbitrary: traces | run `frame` with no parent: the trace ids differ, (e) red; skip `frame` when `Format.read` fails: the unreadable frame gets no call, (e) red; take the trace only when the method is `value`: the `hello` frame's trace is lost, (e) red | kalfa/transport/src/cloudflare/Gateway.test.ts |
@@ -471,15 +534,26 @@ calls.
 | S1, the spans: each `open`, `frame`, `closed` and refusal makes exactly one span named `transport.serve`, ended when its handler returns, whose attributes are exactly `kalfa.transport.event` and `kalfa.transport.connection`, plus `kalfa.transport.frames` on `closed`; `send` makes none; a dropped `send` leaves one event `transport.send.dropped`, and a close event after a gateway close leaves one `transport.close.after`. 200 runs | test | Effect Arbitrary: sleeps | name it `transport.frame`: red; add the frame's length as an attribute: red; make a span per `send`: red; drop the `transport.close.after` event: (j) red | kalfa/transport/src/cloudflare/Spans.test.ts |
 | X1, [secrets] spans hold no secret: for every flow of (l), no span name, attribute, event or failure text as Effect's tracer writes it holds the secret in any form; the app's own error is the one place it may show, on its own handler's span. 300 runs | test | Effect Arbitrary: secretFlows | annotate the span with the frame: (l) red; add an event naming the close reason: (l) red | kalfa/transport/src/cloudflare/Leak.test.ts |
 | X2, [secrets] logs hold no secret: for every flow of (l), no line at any level of a recording logger holds it in any form. 300 runs | test | Effect Arbitrary: secretFlows | `Effect.logDebug` the refused attachment: (l) red | kalfa/transport/src/cloudflare/Leak.test.ts |
-| X3, [secrets] `NoteError` holds no secret: for each failed save and read of (l), `Cause.pretty` with its stack, `String`, `JSON.stringify`, `Inspectable.format`, every own property, and the JSON text of `Schema.encodeUnknownExit(Schema.toCodecJson(NoteError))` hold the secret in no form; that encode succeeds; `cause` is a `Redacted` whose value is Alchemy's `WebSocketAttachmentError`. 300 runs | test | Effect Arbitrary: secretFlows | keep Alchemy's error unwrapped as `cause`: `String` shows it, red; put the note's text in a `message` field: (l) red; declare `cause` with `disallowJsonEncode`: the encode fails, red | kalfa/transport/src/cloudflare/Leak.test.ts |
+| X3, [secrets] `NoteError` holds no secret: for each failed save and read of (l), `Cause.pretty` with its stack, `String`, `JSON.stringify`, `Inspectable.format`, every own property, and the JSON text of `Schema.encodeUnknownExit(Schema.toCodecJson(NoteError))` hold the secret in no form; that encode succeeds and writes `cause` as `Hidden.placeholder`; `cause` is a `Redacted` whose value is Alchemy's `WebSocketAttachmentError`. 300 runs | test | Effect Arbitrary: secretFlows | write `cause` as `Schema.Defect()`: the JSON text holds the clone error's message with the function's source, (l) red; keep Alchemy's error unwrapped as `cause`: `String` shows it, red; put the note's text in a `message` field: (l) red | kalfa/transport/src/cloudflare/Leak.test.ts |
 | X4, [secrets] the attachment holds only what it should: after every flow of (l) the stand-in's stored attachment has exactly the keys `id`, `traceFrames`, `closing`, `frames` and, after a save, `note`; no frame text and no trace text is in it in any form. 300 runs | test | Effect Arbitrary: secretFlows | keep the last frame in the attachment for a replay: (l) red | kalfa/transport/src/cloudflare/Leak.test.ts |
-| I1, the gateway suite on the real object: Alchemy's local dev runs `gateway-worker.test-support.ts`, a Worker with one Durable Object class that mounts `serve` with the fixture; a client on `NodeSocket.layerWebSocket` built from 2066's chain runs `gatewayLaws(world, 3)` with the classes the real world can make, and `sleep` waits for idle until the wake token changes, at most 20 s. 3 runs per law | test | Effect Arbitrary: sleeps | build the sleep law on a `Map` in memory (as G3's plant): red here too; key the lock on the socket's identity (as G2's plant): red | kalfa/transport/src/cloudflare/Gateway.integration.test.ts |
+| I1, the gateway suite on the real object: Alchemy's local dev runs `gateway-worker.test-support.ts`, a Worker with one Durable Object class that mounts `serve` with the fixture; a client on `NodeSocket.layerWebSocket` built from 2066's chain runs `gatewayLaws` with the classes the real world can make, as slice 1's `PlatformLaws.integration.test.ts` does: one run of three draws side by side, each on an object of its own, so the 12 idle seconds of a sleep are waited once within a test's 60 seconds; `sleep` waits until the wake token changes. G9 runs first | test | Effect Arbitrary: sleeps | build the sleep law on a `Map` in memory (as G3's plant): red here too; key the lock on the socket's identity (as G2's plant): red | kalfa/transport/src/cloudflare/GatewayLaws.integration.test.ts |
+| P1b, the manifest after slice 2: `dependencies` is exactly `{ "@kalfa/diagnostics": "workspace:*" }`; no other package of this repo and no `@demlik/` package is named anywhere in it; the peers and exports stay as slice 1's P1 says | test | scenario: the package's own manifest at head; no generated input says what a manifest holds | move `@kalfa/diagnostics` to the dev dependencies: red; write it as a range: red; add `@kalfa/config` to the dependencies: red | kalfa/transport/src/Package.test.ts |
+| L1b, the one kalfa import: in `src/cloudflare/**` product files `@kalfa/diagnostics/Hidden` passes, and the root `@kalfa/diagnostics`, its other entry points and every other `@kalfa/`, `@kampus/`, `@tea-fabrika/` and `@demlik/` package stay refused; in the core's product files (`src/**` outside `cloudflare/`) `@kalfa/diagnostics/Hidden` is refused too | lint | lint | in turn: import `@kalfa/diagnostics/Hidden` in `Connection.ts`: lint green; `@kalfa/diagnostics` in `Connection.ts`: lint red; `@kalfa/diagnostics/Diagnostic` in `Gateway.ts`: lint red; `@kalfa/diagnostics/Hidden` in `Format.ts`: lint red; each undone | .oxlintrc.json |
+| L3, the rank: `kalfa-transport` is a `layer-rules.json` row at layer 1 that imports `kalfa-diagnostics` only, a `boundary-rules.json` row that imports `kalfa-diagnostics` only, and `kalfa/transport/src` is a root in both; the layers test pins it at 1 with its reason, as it pins `kalfa-ledger` | test | pinned: the two rule files at head | write layer 0: the pin is red; drop the boundary row's `kalfa-diagnostics` edge alone: the both-files law is red; drop it from `layer-rules.json` alone: red | oxlint-plugins/layers.test.ts |
 
 Classes the real world can make: (q), (r), (j) with one sleep, (n), and in slice 2 (a), (b) (the 32 KiB note), (c), (d),
-(e), (f) in `frame`, (g) 1000, 1001 and one code of 3000 to 4999, (h), (i) with no attachment, (k). Stand-in only, each
+(e), (f) in `frame`, (g) 1000, one code of 3000 to 4999 and 4000 `NoSharedVersion`, (h) without its `drop`, (i) with no
+attachment, (k). Stand-in only, each
 with its reason: (m) needs an attachment written by another schema, and the real object cannot change its code under
-an open socket; the error event of (g) needs a broken TCP stream, which `NodeSocket.layerWebSocket` cannot make; (o)
+an open socket; the error event of (g) and the `drop` of (h) need a broken TCP stream, which `NodeSocket.layerWebSocket` cannot make; (o)
 and (p) are about values, not the platform.
+
+Lead amendment, 2026-11-28: law G16 and its class (ab), the note that fills the attachment as the frame count gains a digit,
+are stand-in only too. The stand-in limits the JSON text of the attachment, which gains a byte when the count gains a digit
+(9 to 10, 99 to 100). Workerd limits V8's serialized size, where a count takes the same bytes at those frames, so no note
+fills the attachment as the count gains a digit there, and the law could not fail on real workerd. Law M6 (the attachment's
+exact limit) is stand-in only for the same reason, as `PlatformLaws.test-support.ts` says. A boundary true in both worlds
+would need the stand-in to measure V8's serialized size, which no proof run has pinned, so it is left for a later ticket.
 
 ### Each acceptance criterion and its law
 
@@ -500,7 +574,9 @@ and (p) are about values, not the platform.
 
 ### The real-object laws
 
-R0, the slice 1 real run of M1 to M5 (`kalfa/transport/src/cloudflare/Platform.integration.test.ts`) and I1 run real
+R0 (`kalfa/transport/src/cloudflare/Platform.integration.test.ts`), the slice 1 real run of M1 to M5
+(`kalfa/transport/src/cloudflare/PlatformLaws.integration.test.ts`, as landed) and I1
+(`kalfa/transport/src/cloudflare/GatewayLaws.integration.test.ts`) run real
 workerd on the machine through Alchemy's local dev (`deploy` with `dev: true` and local state, as
 `next/apps/fabrika/src/sibling.laws.integration.test.ts` does), so they are `*.integration.test.ts` files. No stand-in
 will do: their point is that the stand-in keeps the platform's rules, so the same suites must run on the platform.
@@ -518,6 +594,13 @@ repeats the package entries without the Alchemy ones and adds L1's (an override 
 `Transport.ts` override already there stays as it is. Tests, `*.test-support.ts` and the integration files are left
 out. The two Worker fixtures' default exports take the same `import/no-default-export` edge line as
 `next/apps/fabrika/src/sibling-objects.test-support.ts`.
+
+Slice 2's tests step changes one pattern of the `kalfa/transport/src/cloudflare/**` override: the group that refuses
+`@kalfa/**`, `@kampus/**`, `@tea-fabrika/**` and `@demlik/**` gains `!@kalfa/diagnostics/Hidden`, exactly as the Ledger's
+override has it (`.oxlintrc.json`, the `kalfa/ledger/src/**` block), and its message and the block's comment say why:
+`NoteError`'s cause (L1b). The core's override keeps refusing it. `fabrika/hidden-cause` and `fabrika/inner-cause`
+already cover `kalfa/**` and need no change: `cause: Hidden.Cause` is one of the four forms the first allows, and a
+field named `cause` is what the second asks for. Slice 2's Worker fixture takes the same default-export edge line.
 
 ## Is this a setting?
 
@@ -544,49 +627,74 @@ out. The two Worker fixtures' default exports take the same `import/no-default-e
 
 ## Files
 
+Slice 1's rows are as it landed in https://github.com/kamp-us/tea-fabrika/pull/2320. The "Product lines expected"
+column counts slice 2 only.
+
 | File | Owner | Product lines expected | Change |
 |---|---|---|---|
-| kalfa/transport/src/cloudflare/index.ts | build | 15 | slice 1: new, the `/cloudflare` entry point; slice 2: its new exports |
-| kalfa/transport/src/cloudflare/Hibernation.ts | build | 45 | slice 1: new, `Hibernation`, `HeldSocket`, `Hibernation.layer` on Alchemy's `upgrade` |
-| kalfa/transport/src/cloudflare/Gateway.ts | build | 185 | slice 1: new, the `Gateway` service (25); slice 2: `serve`, the four slots, the lock, the spans, the frame count (160) |
-| kalfa/transport/src/cloudflare/MemoryGateway.ts | build | 150 | slice 1: new, the `/cloudflare/memory` stand-in, with R0's two close constants |
-| kalfa/transport/src/cloudflare/Connection.ts | build | 70 | slice 2: new, `Connection`, `ConnectionId`, `CloseCode`, `CloseReason`, `NoteError` |
+| kalfa/transport/src/cloudflare/index.ts | build | 10 | slice 1: landed; slice 2: exports `serve`, `ConnectionId`, `CloseCode`, `CloseReason`, `NoteError` and the type `Connection` |
+| kalfa/transport/src/cloudflare/Hibernation.ts | build | 0 | slice 1: landed; slice 2: no change |
+| kalfa/transport/src/cloudflare/Gateway.ts | build | 160 | slice 1: landed, the `Gateway` service; slice 2: `serve`, the four slots, the lock, the spans, the frame count |
+| kalfa/transport/src/cloudflare/MemoryGateway.ts | build | 0 | slice 1: landed, with R0's facts; slice 2: no change expected (a change found needed is a send-back with its reason) |
+| kalfa/transport/src/cloudflare/Connection.ts | build | 70 | slice 2: new, `Connection`, `ConnectionId`, `CloseCode`, `CloseReason`, `NoteError` with `Hidden.Cause` |
 | kalfa/transport/src/cloudflare/internal/held.ts | build | 60 | slice 2: new, the attachment's schema, its read and its write |
-| kalfa/transport/README.md | build | docs | slice 1: the stand-in and mounting a Gateway in a class; slice 2: the three handlers, the note, the close rules, the frame-span switch |
+| kalfa/transport/README.md | build | docs | slice 2: the three handlers, the note, the close rules, the frame-span switch, and one line that the package needs `@kalfa/diagnostics` |
 | kalfa/transport/GLOSSARY.md | build | docs | slice 2: the word **Note** |
-| kalfa/transport/package.json | tests | tests | slice 1: exports `./cloudflare` and `./cloudflare/memory`; optional peers `@alchemy.run/cloudflare` and `alchemy`; the same as dev dependencies, with `@cloudflare/workers-types` for Alchemy's types |
-| pnpm-lock.yaml | tests | tests | slice 1: the importer's new dev dependencies, written by one `pnpm install --offline` |
-| .oxlintrc.json | tests | tests | slice 1: L1 and L2, Alchemy refused in the core, the `src/cloudflare/**` override |
-| kalfa/transport/src/Package.test.ts | tests | tests | slice 1: P1, P2, E1 for slice 1's exports; slice 2: P2 and E1 grown |
-| kalfa/transport/src/cloudflare/Platform.test-support.ts | tests | tests | slice 1: generators (q), (r), (j), (n), the raw fixture Gateway, `platformLaws(world, runs)` |
-| kalfa/transport/src/cloudflare/Platform.test.ts | tests | tests | slice 1: M1 to M5 on the stand-in |
-| kalfa/transport/src/cloudflare/platform-worker.test-support.ts | tests | tests | slice 1: the Worker for R0 and the real M run: one class with the raw fixture |
-| kalfa/transport/src/cloudflare/Platform.integration.test.ts | tests | tests | slice 1: R0 first, then M1 to M5 on real workerd |
-| kalfa/transport/src/cloudflare/Gateway.types.test.ts | tests | tests | slice 1: D4; slice 2: D1 to D3, D5 |
-| kalfa/transport/src/cloudflare/Gateway.test-support.ts | tests | tests | slice 2: the generators, the fixture app, `gatewayLaws(world, runs)`, a tracer and a logger held in memory |
+| kalfa/AGENTS.md | build | docs | slice 2: the rank sentence: Transport imports Diagnostics for `Hidden.Cause` and no other kalfa package, so it ranks just above Diagnostics, beside the Ledger |
+| kalfa/transport/package.json | tests | tests | slice 2: `dependencies` gains `"@kalfa/diagnostics": "workspace:*"` (P1b) |
+| pnpm-lock.yaml | tests | tests | slice 2: the importer's new dependency, written by one `pnpm install --offline` |
+| .oxlintrc.json | tests | tests | slice 2: L1b, `!@kalfa/diagnostics/Hidden` in the `src/cloudflare/**` override's workspace group, with its message and comment |
+| layer-rules.json | tests | tests | slice 2: L3, `kalfa-transport` at layer 1, importing `kalfa-diagnostics` |
+| boundary-rules.json | tests | tests | slice 2: L3, `kalfa-transport` imports `kalfa-diagnostics` |
+| oxlint-plugins/layers.test.ts | tests | tests | slice 2: L3, the pin `"kalfa-transport": 1` with its reason, and a both-files law as the Ledger's |
+| kalfa/transport/src/Package.test.ts | tests | tests | slice 2: P1b, P2 and E1 grown to slice 2's exports; its header comment names the one dependency in place of "no dependencies" |
+| kalfa/transport/src/cloudflare/Gateway.types.test.ts | tests | tests | slice 1: landed, D4; slice 2: D1 to D3, D5 |
+| kalfa/transport/src/cloudflare/GatewayLaws.test-support.ts | tests | tests | slice 2: the generators, the world around the fixture app, `gatewayLaws(world, runs)`, a tracer and a logger held in memory |
+| kalfa/transport/src/cloudflare/gateway-fixture.test-support.ts | tests | tests | slice 2: the fixture app on `serve`, its own file because the Worker bundles it |
+| kalfa/transport/src/cloudflare/gateway-wire.test-support.ts | tests | tests | slice 2: the words the client and the fixture app say to each other |
+| kalfa/transport/src/cloudflare/gateway-worker.test-support.ts | tests | tests | slice 2: the Worker for I1, mounting `serve` with the fixture, and a route that accepts a stranger socket |
 | kalfa/transport/src/cloudflare/Gateway.test.ts | tests | tests | slice 2: the suite on the stand-in; B1, G5, G12 |
 | kalfa/transport/src/cloudflare/Spans.test.ts | tests | tests | slice 2: S1 |
 | kalfa/transport/src/cloudflare/Leak.test.ts | tests | tests | slice 2: X1 to X4 |
-| kalfa/transport/src/cloudflare/gateway-worker.test-support.ts | tests | tests | slice 2: the Worker for I1, mounting `serve` with the fixture, and a route that accepts a stranger socket |
-| kalfa/transport/src/cloudflare/Gateway.integration.test.ts | tests | tests | slice 2: I1 |
-| layer-rules.json | tests | tests | no change: Alchemy is no kalfa package, so the rank stays at layer 0 |
+| kalfa/transport/src/cloudflare/GatewayLaws.integration.test.ts | tests | tests | slice 2: I1, G9 first |
+| kalfa/transport/src/cloudflare/Platform.test-support.ts | tests | tests | slice 1: landed; slice 2: no change, imported for `clientOn`, `freePort` and the real client |
+| kalfa/transport/src/cloudflare/PlatformLaws.test-support.ts | tests | tests | slice 1: landed; slice 2: no change, read as the model for the world and the suite |
+| kalfa/transport/src/cloudflare/platform-gateway.test-support.ts | tests | tests | slice 1: landed; slice 2: no change, read as the model for the fixture file |
+| kalfa/transport/src/cloudflare/platform-gate-wire.test-support.ts | tests | tests | slice 1: landed; slice 2: no change, read as the model for the wire file |
+| kalfa/transport/src/cloudflare/platform-gateway-worker.test-support.ts | tests | tests | slice 1: landed; slice 2: no change, read as the model for the Worker |
+| kalfa/transport/src/cloudflare/Platform.test.ts | tests | tests | slice 1: landed, M1 to M5 on the stand-in; slice 2: no change |
+| kalfa/transport/src/cloudflare/PlatformLaws.integration.test.ts | tests | tests | slice 1: landed, M1 to M5 on real workerd; slice 2: no change, read as the model for I1 |
+| kalfa/transport/src/cloudflare/Platform.integration.test.ts | tests | tests | slice 1: landed, R0; slice 2: no change |
 | vitest.config.ts | tests | tests | no change: its kalfa globs already take the new unit and integration files |
 | package.json | tests | tests | no change: the root already names `@kalfa/transport` |
 | oxlint-plugins/law-ids.ts | tests | tests | no change: the tests step runs it on the new law ids |
 | kalfa/transport/src/Transport.test-support.ts | tests | tests | no change: imported for its generators and secret forms, never edited |
 | next/apps/fabrika/src/sibling-objects.test-support.ts | tests | tests | no change: read as the model for the Worker fixtures |
 | next/apps/fabrika/src/sibling.laws.integration.test.ts | tests | tests | no change: read as the model for Alchemy's local dev in the real runs |
+| oxlint-plugins/hidden-cause.ts | tests | tests | no change: its four allowed forms already take `cause: Hidden.Cause` |
 
 ### Files shared with the hello plan (2068)
 
-The plan for https://github.com/kamp-us/tea-fabrika/issues/2068 is being written on branch
-`fabrikalfa/kalfa-transport-hello`, draft https://github.com/kamp-us/tea-fabrika/pull/2318, which held no plan file
-when this was written. Every file under `src/cloudflare/` is this plan's alone, and 2068's `connect` and `accept` live
-in the core, which this plan does not touch. Four files will likely be edited by both: `kalfa/transport/README.md` (a
-section each), `kalfa/transport/GLOSSARY.md` (a word each), `kalfa/transport/src/Package.test.ts` (E1's list of error
-classes: this adds `NoteError`, 2068 adds `NoSharedVersion`) and `.oxlintrc.json` (a different override each). Each
-plan owns its own hunks; the pull request that lands second rebases and keeps both. 2068's gateway-side test needs
-slice 2's `open` handler and slice 1's `MemoryGateway`, so that test lands after slice 2.
+2068's slice 1 landed in https://github.com/kamp-us/tea-fabrika/pull/2318 and touched no file under `src/cloudflare/`.
+Its slice 2 (`.kalfa/quests/kalfa-transport-hello-PLAN.md`, "Slices" 2) adds a test file and one README paragraph
+after this slice lands. The files both slices edit are `kalfa/transport/README.md` (a section each) and, if 2068's law
+lives beside this slice's, nothing else. This slice lands first.
+
+## What ticket 2068's slice 2 takes from this
+
+2068's slice-2 row says it is amended once this plan names the sleep harness and its file. Here they are, for the lead
+to carry into that amendment:
+
+- **The harness is in memory.** `MemoryGateway.make(serve({ note: Challenge, open, frame }).pipe(Layer.provide(Format.layerJsonRpc)))`
+  gives `connect()` (the client's end, a `Socket`) and `sleep`. So 2068's G1 runs 50 runs on every pull request, as
+  that row allows, and needs no `.integration.` file.
+- **The test app's three steps** are `open` (save the challenge with `connection.save`, then
+  `connection.send(yield* Transport.challenge(Challenge)(value))`), `sleep`, and `frame` (`connection.note`, then
+  `Transport.accept`, then `connection.send` of `Transport.answer`). The client runs 2068's `Transport.connect` with
+  the memory end as its `Socket.Socket`.
+- **Its file** fits best under `src/cloudflare/`, beside this slice's laws, in place of the core folder the hello plan
+  names: a core test file that imports `./cloudflare/**` passes lint (tests are left out of L2), but it would be the
+  core's only test that needs Alchemy installed (75%; the lead's call in that amendment).
 
 ## Existing tools
 
@@ -605,7 +713,8 @@ slice 2's `open` handler and slice 1's `MemoryGateway`, so that test lands after
   memory), `kalfa/transport/src/MemorySocket.ts` (used for the client end), and `structuredClone` (a Web global, used).
 - `kalfa/transport/src/cloudflare/Connection.ts`: searched Alchemy for a connection record (none outside its internal
   RPC socket), Effect's `Socket.CloseEvent` (used for `closed`; its code has no range check, so `CloseCode` is new),
-  `Schema.brand` (used), `Schema.Redacted(Schema.Defect())` as `kalfa/secrets/src/Errors.ts` has it (followed), and
+  `Schema.brand` (used), `Hidden.Cause` from `@kalfa/diagnostics/Hidden` (used; revised 2026-11-28 from
+  `Schema.Redacted(Schema.Defect())`, which `fabrika/hidden-cause` now refuses), and
   Effect 4.1.3 for a UUID maker (none; `crypto.randomUUID` is a Web global in Workers, Node and browsers).
 - `kalfa/transport/src/cloudflare/internal/held.ts`: searched Alchemy's `getAttachment` and `setAttachment` (used) and
   `Schema.toCodecJson` (used for the note).
@@ -627,7 +736,10 @@ slice 2's `open` handler and slice 1's `MemoryGateway`, so that test lands after
 - A span-carrying connection keeps its `open`, `closed` and refusal spans, runs its frames with the tracer off, and
   counts them on `closed`; it says so with `upgrade({ traceFrames: false })` (85%).
 - Bytes are read as text, a decoder per frame, as `Transport.socket` reads them (85%).
-- `NoteError`'s only cause field is `Schema.Redacted(Schema.Defect())` (90%), as `@kalfa/secrets`.
+- `NoteError`'s only cause field is `Hidden.Cause` (85%), as `@kalfa/secrets` and `@kalfa/ledger` now hold theirs, so
+  `@kalfa/transport` depends on `@kalfa/diagnostics` and ranks at layer 1 (revised 2026-11-28; the doubt is at the top).
+- The server's close for a failed handler or a stranger stays 1011 (80%), with G9's real run as the first proof and 4011
+  as the fallback (revised 2026-11-28; the doubt is at the top).
 - Spans named `transport.serve` for all four events, told apart by `kalfa.transport.event` (80%): the ticket names one
   span, and four names would split one kind of work.
 - The stand-in is a product entry point, not test support (85%): 2068's test and any app's tests need it, as
@@ -644,17 +756,17 @@ slice 2's `open` handler and slice 1's `MemoryGateway`, so that test lands after
 
 ## Size
 
-1. Slice 1, the platform seam and the stand-in: 235 lines (`MemoryGateway.ts` 150, `Hibernation.ts` 45, `Gateway.ts`
-   25 for the service, `index.ts` 15), plus the manifest, the lockfile, the lint overrides and the laws.
-2. Slice 2, `serve` and the held connection: 290 lines (`Gateway.ts` 160 for `serve`, `Connection.ts` 70,
-   `internal/held.ts` 60), plus the laws.
+1. Slice 1, the platform seam and the stand-in: 235 lines planned (`MemoryGateway.ts` 150, `Hibernation.ts` 45,
+   `Gateway.ts` 25 for the service, `index.ts` 15). Landed in https://github.com/kamp-us/tea-fabrika/pull/2320.
+2. Slice 2, `serve` and the held connection: 300 lines (`Gateway.ts` 160 for `serve`, `Connection.ts` 70,
+   `internal/held.ts` 60, `index.ts` 10), plus the laws, the new dependency's four rule files and the lockfile.
 
-525 product lines in all, about 5 agent hours across both, 70% sure. The doubt is the real runs: the first kalfa laws
-on real workerd, with a sleep that waits on the platform's idle timer. Budget basis: the 2066 plan priced 284 lines at
-about $12 a step. Slice 1: tests $14, build $12, review $8. Slice 2: tests $16, build $16, review $9. One likely
-send-back across the two (a real run that differs from the stand-in) at about $13.
+This quest is slice 2 alone: about 3 agent hours, 75% sure. The doubt is the real run: the first `serve` laws on real
+workerd, with G9's 1011 close first. Budget basis: slice 2 was priced at signing at tests $16, build $16 and review $9;
+the dependency's rule files add about $2 to the tests step. One likely send-back (a real run that differs from the
+stand-in) at about $13. The signed figure for both slices was 7 steps and $88; slice 1 is spent.
 
-Estimate: 7 steps, $88
+Estimate: 4 steps, $56
 
 ## New names
 
@@ -670,6 +782,10 @@ Estimate: 7 steps, $88
 - `CloseCode`, `CloseReason`: RFC 6455's words. `NoteError`: a code name. `traceFrames`: a code name for the option.
 - `kalfa.transport.event`, `kalfa.transport.connection`, `kalfa.transport.frames`, and the span events
   `transport.send.dropped` and `transport.close.after`: under decision 0063's names.
+- `CloseOrigin`, `kalfa.transport.close.code`, `kalfa.transport.close.origin` (added 2026-11-28, from the build): the type that
+  says who started the end of a connection (`app`, `failure`, `client` or `error`), and the two attributes of the `closed`
+  span that carry the close code and that origin, under decision 0063's names. The word is **Close origin** in
+  `kalfa/transport/GLOSSARY.md`.
 - `MemoryGateway`, `make`, `connect`, `sleep`, `stranger`: the stand-in's code names.
 - `drop`: the stand-in's one call the platform has no word for, which says the platform reports a socket broken (an error event, and the client's end closes with 1006). `transport.upgrade`: the span of `Hibernation.upgrade`, made by `Hibernation.layer` and by the stand-in alike, under decision 0063's `<package>.<call>` name.
 
@@ -677,7 +793,10 @@ Estimate: 7 steps, $88
 
 - `kalfa/transport/GLOSSARY.md` gains **Note** (slice 2).
 - The README records the stand-in and mounting a Gateway (slice 1); the three handlers, the note and its limit, the
-  close rules (who runs `closed`, 1011 for a failure), and the frame-span switch (slice 2).
+  close rules (who runs `closed`, 1011 for a failure), the frame-span switch, and the one dependency (slice 2).
+- `kalfa/AGENTS.md`'s rank sentence says Transport imports Diagnostics for `Hidden.Cause` and no other kalfa package,
+  so it ranks just above Diagnostics, beside the Ledger (slice 2). The pin in `oxlint-plugins/layers.test.ts` carries
+  the same reason.
 - R0's two observed facts are written beside the stand-in's constants with the run that saw them, so a workerd bump
   that changes them turns R0 red.
 - A decision record is the lead's call for one rule other apps must follow: a gateway-started close runs `closed` in
@@ -686,13 +805,14 @@ Estimate: 7 steps, $88
 ## What this cannot tell us
 
 - Nothing here was built or type-checked. Alchemy's, workerd's config and Effect's sources were read; one probe ran.
-- The probe (a throwaway script in the scratch folder, Node against this worktree's Effect 4.1.3): a `Schema.TaggedError`
-  with `cause: Schema.Redacted(Schema.Defect())` encodes through `Schema.toCodecJson` with the whole cause inside, the
-  inner error's name, message and cause chain included. Effect's own schema messages did not quote the value in three
-  tries (a number, a literal and a length check), so X3 passes on them; an app schema whose own message quotes the value
-  would show it there (tracker ticket 1310 covers it).
-- Whether the attachment is still readable in the close event after a server close: the docs do not say; R0 records it,
-  and the design holds either way.
+- The probe of the first draft (a throwaway script, Node against Effect 4.1.3): a `Schema.TaggedError` with
+  `cause: Schema.Redacted(Schema.Defect())` encodes through `Schema.toCodecJson` with the whole cause inside. That is
+  why `Hidden.Cause` exists, and this revision uses it. No probe ran for this revision: `Hidden.Cause`'s JSON form
+  (`<redacted>`) was read in `kalfa/diagnostics/src/Hidden.ts` and is held by its own laws there. X3 is what proves
+  it for `NoteError`.
+- Whether the attachment is still readable in the close event after a server close: settled by R0, kept (section
+  "R0's recorded facts").
+- Whether workerd lets a server close with 1011: no law has drawn it yet; G9's real run is the first.
 - Whether Alchemy's local dev runs in CI's runner as it does on a laptop: the sibling law suggests so, and no run of it
   in CI was looked up. R0 is the first.
 - The stand-in's size check counts JSON bytes; the platform counts structured-clone bytes. The laws keep their values
@@ -717,9 +837,8 @@ the owner.
 
 ## Findings
 
-1. **`Schema.Redacted`'s JSON codec writes the hidden value.** Proof: the probe above, and Effect 4.1.3's `Schema.ts`,
-   where `Redacted`'s `toCodecJson` encodes with `Redacted_.value` unless `disallowJsonEncode` is set. Tracker ticket
-   1310 already covers it; nothing new is filed.
+1. **`Schema.Redacted`'s JSON codec writes the hidden value.** Settled: https://github.com/kamp-us/tea-fabrika/pull/2322
+   added `Hidden.Cause` and the lint rule `fabrika/hidden-cause`, and this revision uses them.
 2. **No call decodes one frame.** A `frame` handler gets one `Frame`, and Transport has only stream functions to read
    it, so the app writes `Stream.make(frame).pipe(Transport.decode(S), Stream.runHead)`. 2068's `accept` decodes the
    hello on its own; a small `Transport.read(schema)(frame)` beside `decode` would serve every handler. Proof: the

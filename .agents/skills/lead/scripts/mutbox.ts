@@ -2,7 +2,7 @@
 // nothing is opened in the laptop sandbox (a step that needs ports or its own processes and network isolation runs in a container). Today's lead tooling, not product.
 //
 //   node mutbox.ts run --checkout <repo> --ticket <n> --build <commit> --related <a.test.ts,b.test.ts>
-//                      --out <folder> --lock <file> [--base <commit>] [--seconds <n>] [--cap <n>] [--runs <n>] [--plan <file>]
+//                      --out <folder> --lock <file> [--base <commit>] [--seconds <n>] [--cap <n>] [--runs <n>]
 //                      [--wait <seconds>]
 //   node mutbox.ts gc --lock <file>
 //
@@ -56,9 +56,6 @@
 //  20. a base with none of the related tests, or   done no_arm_a:base_has_none or :none_pass,
 //      none of them passes on the build            narrowing "unknown": the lead hand-checks
 //  21. arm a was due and left no answer or failed  stuck arm_a_failed
-//  22. with --plan, the sample reached none of     stuck no_build_reach, naming them; a plan
-//      the plan's build-owned files that have      plancheck cannot read is stuck bad_plan
-//      a mutant on their changed lines
 //  23. a Docker call never answers                 stopped at its DOCKER_SECONDS bound (TERM,
 //                                                  then KILL), stuck docker_timeout; in gc, one
 //                                                  line and exit 0, so the chain goes on
@@ -152,7 +149,7 @@ export const KILL_GRACE_SECONDS = 2;
 
 /**
  * The most `mutbox gc` can take with every call hung: version, ps, rm and prune, each with its
- * kill grace, plus 10 s to start and stop Node. gc.ts stops it past this, as a second guard.
+ * kill grace, plus 10 s to start and stop Node. `mutbox.ts gc` stops it past this, as a second guard.
  */
 export const GC_SECONDS = 3 * DOCKER_SECONDS.call + DOCKER_SECONDS.prune + 4 * KILL_GRACE_SECONDS + 10;
 
@@ -353,23 +350,6 @@ export const reachLine = (files: ReadonlyArray<FileReach>): string => {
     "",
   );
 };
-
-/**
- * Whether the plan gives a file to the build step: its own row, else the longest folder row
- * (`dir/`) above it, as the box's own owner check reads the same table. Pure.
- */
-export const buildOwns = (owners: Readonly<Record<string, string>>, file: string): boolean => {
-  const folders = Arr.filter(
-    Rec.keys(owners),
-    (key) => pipe(key, Str.endsWith("/")) && pipe(file, Str.startsWith(key)),
-  );
-
-  const key = file in owners ? file : folders.sort((a, b) => b.length - a.length)[0];
-
-  return key !== undefined && owners[key] === "build";
-};
-
-const Owners = Schema.Record(Schema.String, Schema.String);
 
 const Baseline = Schema.Struct({
   testResults: Schema.Array(
@@ -589,8 +569,6 @@ export const judge = (seen: {
    * on the build and so ran in arm a. `null`: no base.
    */
   readonly base: { readonly a: Arm | null; readonly has: number; readonly kept: number } | null;
-  /** The plan's file owners, or `null` when no plan was given. */
-  readonly owners: Readonly<Record<string, string>> | null;
 }): Pick<Summary, "outcome" | "reason" | "detail"> => {
   if (seen.exit === 70) {
     return {
@@ -686,23 +664,7 @@ export const judge = (seen: {
     };
   }
 
-  const owners = seen.owners;
   const files = seen.sample.files;
-
-  const owned =
-    owners === null || files === undefined ? [] : Arr.filter(files, (f) => f.total > 0 && buildOwns(owners, f.file));
-
-  if (owned.length > 0 && Arr.every(owned, (f) => f.selected === 0)) {
-    return {
-      outcome: "stuck",
-      reason: "no_build_reach",
-      detail: `the sample reached none of the plan's build-owned files: ${pipe(
-        owned,
-        Arr.map((f) => f.file),
-        Arr.join(", "),
-      )}`,
-    };
-  }
 
   // Known gaps: the run is done, but what it cannot show is named, and narrowing is "unknown", so
   // the lead hand-checks the laws as for a loosening hit (ticket 655).
@@ -1067,8 +1029,6 @@ interface Ask {
   readonly cap: number | undefined;
   /** The most cases a property law draws in the box; none is each law's own count (depth.ts). */
   readonly runs: number | undefined;
-  /** The approved plan, from the current folder, as drive reads it; its build-owned files must get a mutant. */
-  readonly plan: string | undefined;
   /** Seconds this run waits in line for the box; none or 0 takes no place in line. */
   readonly wait: number | undefined;
 }
@@ -1110,26 +1070,6 @@ const boxed = Effect.fnUntraced(function* (ask: Ask, started: number) {
     return yield* Stuck.make({
       reason: "bad_related",
       detail: "--related takes test file paths inside the repo, separated by commas, and --ticket a number",
-    });
-  }
-
-  // The plan's owners, by plancheck's own table reader, the one the box's owner check uses.
-  const owners =
-    ask.plan === undefined
-      ? null
-      : yield* decoded(
-          Owners,
-          (yield* sh("sh", [
-            path.join(here, "../../plan/scripts/plancheck.sh"),
-            "--owners-json",
-            path.resolve(ask.plan),
-          ])).out,
-        );
-
-  if (ask.plan !== undefined && owners === null) {
-    return yield* Stuck.make({
-      reason: "bad_plan",
-      detail: "plancheck.sh --owners-json could not read the plan's files table",
     });
   }
 
@@ -1411,7 +1351,6 @@ const boxed = Effect.fnUntraced(function* (ask: Ask, started: number) {
       Arr.map((t) => t.name),
     ),
     base: base === null ? null : { a: a?.arm ?? null, has: onBase.length, kept: kept.length },
-    owners,
   });
 
   const summary: Summary = {
@@ -1455,7 +1394,6 @@ const run = Command.make(
     seconds: Flag.Int("seconds").pipe(Flag.withDefault(undefined)),
     cap: Flag.Int("cap").pipe(Flag.withDefault(undefined)),
     runs: Flag.Int("runs").pipe(Flag.withDefault(undefined)),
-    plan: Flag.String("plan").pipe(Flag.withDefault(undefined)),
     wait: Flag.Int("wait").pipe(Flag.withDefault(undefined)),
   },
   Effect.fn("mutbox.run")(function* (ask) {

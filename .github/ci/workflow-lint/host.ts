@@ -20,12 +20,6 @@ const R6 = [
   "next/apps/fabrika/src/worker-supervision.integration.test.ts",
 ].join(" ");
 
-const BOX = [
-  'git rev-parse HEAD > "$RUNNER_TEMP/box-head.txt"',
-  'pnpm exec vitest run --project tooling --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/box.json"',
-  ".agents/skills/lead/scripts/box.test.ts",
-].join(" ");
-
 const P8 = [
   'git rev-parse HEAD > "$RUNNER_TEMP/p8-head.txt"',
   'pnpm exec vitest run --project tooling-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json"',
@@ -67,15 +61,13 @@ export const lintHost = (text: string): string[] => {
       JSON.stringify([
         "l13",
         "e88-r6",
-        "box",
         "p8",
         "config-watch",
-      ]), "H1: dispatch selects only l13, e88-r6, box, p8 or config-watch and defaults to l13");
+      ]), "H1: dispatch selects only l13, e88-r6, p8 or config-watch and defaults to l13");
 
   const jobs = map(workflow["jobs"]);
   const launchd = map(jobs["launchd"]);
   const e88 = map(jobs["e88-r6"]);
-  const box = map(jobs["box"]);
   const p8 = map(jobs["p8"]);
   const watch = map(jobs["config-watch"]);
   const l13 = allSteps(launchd).find((step) => step["name"] === "L13");
@@ -90,8 +82,8 @@ export const lintHost = (text: string): string[] => {
       "pnpm exec vitest run --maxWorkers=1 --root e2e --fileParallelism=false --testTimeout=120000 --hookTimeout=120000 electron-launchd.visual.test.ts",
     ), "H2: L13 retains its automatic paths and default command");
   require(JSON.stringify(Object.keys(jobs).toSorted()) ===
-    JSON.stringify(["box", "config-watch", "e88-r6", "launchd", "p8"]) &&
-    [launchd, e88, box].every((job) => job["runs-on"] === "macos-15" && job["timeout-minutes"] === 20) &&
+    JSON.stringify(["config-watch", "e88-r6", "launchd", "p8"]) &&
+    [launchd, e88].every((job) => job["runs-on"] === "macos-15" && job["timeout-minutes"] === 20) &&
     compact(e88["if"]) ===
       "github.event_name=='workflow_dispatch'&&inputs.suite=='e88-r6'", "H3: E88 R6 is dispatch-only on the existing macOS runner and time limit");
 
@@ -121,35 +113,6 @@ export const lintHost = (text: string): string[] => {
         "if-no-files-found": "error",
       }),
     ), "H5: E88 R6 saves its exact head and JSON results after a failed law too");
-
-  const boxSteps = allSteps(box);
-  const boxRun = boxSteps.find((step) => step["name"] === "Box laws");
-  require(compact(box["if"]) === "github.event_name=='workflow_dispatch'&&inputs.suite=='box'" &&
-    String(boxRun?.["run"])
-      .replace(/\\\n\s*/g, " ")
-      .replace(/\s+/g, " ")
-      .trim() === BOX &&
-    JSON.stringify(boxRun?.["env"]) === JSON.stringify({ FABRIKA_TEST_DEPTH: "full" }) &&
-    Object.keys(map(workflow["env"])).length === 0 &&
-    Object.keys(map(box["env"])).length === 0 &&
-    box["continue-on-error"] === undefined &&
-    boxSteps.every(
-      (step) =>
-        step["continue-on-error"] === undefined && (step === boxRun || Object.keys(map(step["env"])).length === 0),
-    ) &&
-    boxRun?.["if"] ===
-      undefined, "H6: box dispatch runs only the fixed tooling file at full depth, with genuine CI and blocking failures");
-  const boxProof = boxSteps.find((step) => step["name"] === "Box proof");
-  require(compact(boxProof?.["if"]) === "always()" &&
-    boxProof?.["uses"] === "actions/upload-artifact@v7" &&
-    sameEntries(
-      Object.entries(map(boxProof?.["with"])),
-      Object.entries({
-        name: "box",
-        path: `\${{ runner.temp }}/box*`,
-        "if-no-files-found": "error",
-      }),
-    ), "H7: box saves its exact head and JSON results after a failed law too");
 
   const p8Steps = allSteps(p8);
   const p8Run = p8Steps.find((step) => step["name"] === "P8 law");
