@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { base } from "../../../../kalfa/quality/src/vitest/index.ts";
 
 // Today's tooling. Only the labeled package-import scenario starts real Stryker.
 const script = join(import.meta.dirname, "run.sh");
@@ -198,7 +199,7 @@ const alive = (pid: number) => {
 };
 
 describe("mutation command, today's tooling", () => {
-  // Plant: import the default config, which also installs the local CLI guard; drop the setup file from vitest.shared.ts.
+  // Plant: import the default config, which also installs the local CLI guard.
   // Resolve the emitted config in a fresh process without starting Stryker's socket server.
   it("T325 resolves shared settings without running the local CLI guard", () => {
     const dir = mkdtempSync(join(tmpdir(), "mut-config-"));
@@ -247,8 +248,8 @@ console.log(JSON.stringify(resolved.test));
       expect(JSON.parse(imported.stdout)).toMatchObject({
         include: ["math.test.ts"],
         maxWorkers: 1,
-        // vitest.shared.ts gives the setup file by its absolute path, so a package's own config reaches the same file.
-        setupFiles: [join(root, "scripts/vitest.setup.ts")],
+        // The shared base's setup first, which the root config reads by path from kalfa/quality, then the root's own.
+        setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(root, "scripts/vitest.setup.ts")],
         testTimeout: 10_000,
         hookTimeout: 10_000,
       });
