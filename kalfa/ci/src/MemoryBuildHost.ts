@@ -67,6 +67,8 @@ export class MemoryBuildHost extends Context.Service<
 interface State {
   readonly held: HashSet.HashSet<CommitId>;
   readonly builds: HashMap.HashMap<BuildId, HostBuild>;
+  /** The commit each build was started under. */
+  readonly commits: HashMap.HashMap<BuildId, CommitId>;
   readonly order: ReadonlyArray<BuildId>;
   readonly failing: HashMap.HashMap<Call, HostError>;
   readonly calls: ReadonlyArray<Asked>;
@@ -74,6 +76,11 @@ interface State {
 
 /**
  * A memory host that holds these commits and has started no build: the host and its controls. Each build starts on its own.
+ *
+ * **Details**
+ *
+ * It serves one repository and one CI: a build id names one build only inside it. So a `start` of a build it holds under another commit dies, naming the
+ * build and both commits, as a host shared by two repositories would otherwise build one of their commits and report it as both.
  *
  * @category layers
  */
@@ -83,6 +90,7 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
       const state = yield* Ref.make<State>({
         held: HashSet.fromIterable(held),
         builds: HashMap.empty(),
+        commits: HashMap.empty(),
         order: [],
         failing: HashMap.empty(),
         calls: [],
@@ -120,12 +128,22 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
             asked("holds", commit),
             Effect.map(Ref.get(state), (now) => HashSet.has(now.held, commit)),
           ),
-        start: (build, _commit, _jobs) =>
+        start: (build, commit, _jobs) =>
           lock.withPermit(
             Effect.gen(function* () {
               yield* asked("start", build);
+              const before = HashMap.get((yield* Ref.get(state)).commits, build);
+
+              if (Option.isSome(before) && before.value !== commit) {
+                return yield* Effect.die(
+                  new Error(
+                    `the memory host started ${build} under commit ${before.value}, not ${commit}: a host serves one repository`,
+                  ),
+                );
+              }
 
               if (Option.isNone(yield* current(build))) {
+                yield* Ref.update(state, (now) => ({ ...now, commits: HashMap.set(now.commits, build, commit) }));
                 yield* put(new HostRunning({ build, at: yield* DateTime.now }));
               }
             }),

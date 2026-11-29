@@ -56,7 +56,7 @@ export const HostBuild = Schema.Union([HostRunning, HostEnded, HostCanceled]);
 export type HostBuild = HostRunning | HostEnded | HostCanceled;
 
 /**
- * The build host.
+ * The build host. A host serves one repository and one CI: a build id names one build only inside that host, so two repositories never share a host.
  *
  * @category services
  */

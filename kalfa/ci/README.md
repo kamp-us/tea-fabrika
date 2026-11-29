@@ -61,7 +61,8 @@ fold refuses, fails the call as `CiUnavailable` with a `BadRow`.
 
 ## The build host
 
-`BuildHost` is what CI asks of the system that runs builds:
+`BuildHost` is what CI asks of the system that runs builds. A host serves one repository and one CI: a build id names
+one build only inside that host, so two repositories never share a host.
 
 | Call | What it does |
 |---|---|
@@ -74,7 +75,8 @@ fold refuses, fails the call as `CiUnavailable` with a `BadRow`.
 A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`.
 
 The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given and stamps each change with Effect's
-`Clock`. Its controls are on their own service, `MemoryBuildHost`, never on `BuildHost`: `hold` a commit from now on,
+`Clock`. A `start` of a build it holds under another commit dies, naming the build and both commits, so a host shared by
+mistake fails loudly. Its controls are on their own service, `MemoryBuildHost`, never on `BuildHost`: `hold` a commit from now on,
 `end` a build it started with a report, `fail` one call with an error (or with none, to answer again), and `calls`, the
 calls asked, in order. A failing `changes` also ends every reader that had joined.
 
@@ -123,7 +125,8 @@ that class. It is none while the running builds fill `ci.slots`, or while nothin
 
 A `Read` is a question answered from a value of `Slots`. `Read.build(id)` answers where a build stands, and
 `NoSuchBuild` when it is not on record. A build passes when every job that counts passed; a counting job missing from
-the host's report failed, and a job that does not count changes nothing. `read.answer(slots)` answers a read from any
+the host's report failed, and a job that does not count changes nothing. Until the verdict ticket 2157, a request naming
+only jobs that do not count passes whatever they do. `read.answer(slots)` answers a read from any
 fold.
 
 ## Errors
