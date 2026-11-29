@@ -146,13 +146,16 @@ const counted = <A, E, R>(body: Effect.Effect<A, E, R>) =>
  * a fiber sleeps on the test clock, or `done` holds (a loop that ended sleeps no more), at most two
  * seconds of real time.
  */
-const settle = Effect.fnUntraced(function* <E, R>(done: Effect.Effect<boolean, E, R> = Effect.succeed(false)) {
-  const asleep = yield* Asleep;
+const settle = <E = never, R = never>(
+  done: Effect.Effect<boolean, E, R> = Effect.succeed(false),
+): Effect.Effect<void, E, R> =>
+  Effect.gen(function* () {
+    const asleep = yield* Asleep;
 
-  for (let left = 2000; left > 0 && asleep.count === 0 && !(yield* done); left -= 1) {
-    yield* TestClock.withLive(Effect.sleep(Duration.millis(1)));
-  }
-});
+    for (let left = 2000; left > 0 && asleep.count === 0 && !(yield* done); left -= 1) {
+      yield* TestClock.withLive(Effect.sleep(Duration.millis(1)));
+    }
+  });
 
 /** Moves the test clock a second at a time until `holds` is true, at most two minutes. */
 const until = Effect.fnUntraced(function* <E, R>(holds: Effect.Effect<boolean, E, R>) {
