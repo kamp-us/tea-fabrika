@@ -213,6 +213,9 @@ export const turboRun = [
   `pnpm exec turbo run lint typecheck --affected --summarize ${frozen}`,
 ].join("\n");
 
+// Monorepo M4: the root's uncached `check` task, the whole-repo tests, on every run whatever the affected run picked.
+export const checkRun = "pnpm exec turbo run check --summarize";
+
 // The whole-repo measure the `fast-times` label asks for: every non-frozen package's typecheck and tests, forced, and
 // the root's `next` project, each at fast depth.
 export const wholeRepo = [
@@ -268,6 +271,7 @@ const turboJob = () => ({
       },
     },
     { name: "turbo", "timeout-minutes": 30, run: turboRun },
+    { name: "check", if: `\${{ !cancelled() }}`, run: checkRun },
     {
       name: "save the turbo cache",
       if: `\${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}`,

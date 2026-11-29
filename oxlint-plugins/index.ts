@@ -1,6 +1,7 @@
 // The repo's custom lint rules, one per file, loaded by `.oxlintrc.json`. README.md says where each
 // came from and what it was measured against.
 import type { Plugin } from "@oxlint/plugins";
+import { declaredReads } from "./declared-reads.ts";
 import { doorIsLibrary } from "./door-is-library.ts";
 import { edgeComment } from "./edge-comment.ts";
 import { effectFunctions } from "./effect-functions.ts";
@@ -63,6 +64,7 @@ import { writtenServiceType } from "./written-service-type.ts";
 const plugin: Plugin = {
   meta: { name: "fabrika" },
   rules: {
+    "declared-reads": declaredReads,
     "door-is-library": doorIsLibrary,
     "edge-comment": edgeComment,
     "effect-functions": effectFunctions,

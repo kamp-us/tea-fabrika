@@ -39,6 +39,7 @@ import { defaultExportTools, namedExports } from "@kalfa/quality/oxlint/config/e
 import { noChildrenProp, reactRules, rulesOfHooks } from "@kalfa/quality/oxlint/config/react";
 import { kalfaStyle, moduleWords } from "@kalfa/quality/oxlint/config/style";
 import {
+  declaredReads,
   integrationTestName,
   kalfaTestEdgeRules,
   kalfaTestRules,
@@ -219,6 +220,7 @@ export default packageConfig([
   { files: ["**"], excludeFiles: ["**/*.test.ts", "**/*.test.tsx", "**/*.test-support.ts"], rules: hiddenCause },
   { files: ["**"], excludeFiles: ["**/*.test.ts", "**/*.test.tsx", "**/*.test-support.ts"], rules: innerCause },
   { files: ["**/*.test.ts", "**/*.test.tsx"], rules: integrationTestName },
+  { files: ["**/*.test.ts", "**/*.test.tsx", "**/*.test-support.ts", "**/*Test.ts"], rules: declaredReads },
   { files: ["**/*.test.ts", "**/*.test.tsx", "**/*Test.ts", "**/*.test-support.ts"], rules: oneTestDatabase },
   { files: ["**/*.test.ts", "**/*.test.tsx", "**/*Test.ts", "**/*.test-support.ts"], rules: noSleepOnTestClock },
   { files: ["**/*.ts", "**/*.tsx"], rules: noHooks },

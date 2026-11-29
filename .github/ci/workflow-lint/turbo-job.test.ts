@@ -259,9 +259,52 @@ const plants: Plant[] = [
       });
     },
   ],
+  // TB8 (monorepo M4): the root's uncached check task, the whole-repo tests, runs on every run and fails the job.
+  [
+    "no check step",
+    (w) => {
+      turboSteps(w).splice(
+        turboSteps(w).findIndex((s) => s["name"] === "check"),
+        1,
+      );
+    },
+  ],
+  [
+    "the check step runs only what the change affects, so a kalfa change skips the whole-repo tests",
+    (w) => {
+      const found = step(w, "turbo", "check");
+      found["run"] = `${String(found["run"])} --affected`;
+    },
+  ],
+  [
+    "the check step skips when the affected run failed",
+    (w) => {
+      delete step(w, "turbo", "check")["if"];
+    },
+  ],
+  [
+    "a red check step leaves the job green",
+    (w) => {
+      step(w, "turbo", "check")["continue-on-error"] = true;
+    },
+  ],
+  [
+    "the check step runs the package tests in its place",
+    (w) => {
+      step(w, "turbo", "check")["run"] = "pnpm exec turbo run test --summarize";
+    },
+  ],
 ];
 
 rejects(plants);
+
+const rootJson = (file: string) => JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8"));
+
+it("TB8 scenario: the root turbo.json's check task is the root's own, uncached, and the root check script runs the tooling project and the next project, which holds only the whole-repo exam readers", () => {
+  const task = rootJson("turbo.json").tasks["//#check"];
+  expect(task?.cache).toBe(false);
+  expect(rootJson("package.json").scripts?.check).toBe("vitest run --project tooling --project next");
+});
 
 it("TB scenario: the checked-in check.yaml has the turbo job, which ci-required needs and lint accepts, and refuses it once not required, at full depth or deleted", () => {
   const real = (): Workflow => parse(readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8"));
