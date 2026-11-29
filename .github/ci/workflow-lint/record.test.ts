@@ -1,15 +1,4 @@
-import {
-  env,
-  place,
-  type Plant,
-  rejects,
-  step,
-  stepsOf,
-  type Timed,
-  timings,
-  token,
-  type Workflow,
-} from "./wiring.test-support.ts";
+import { env, place, type Plant, rejects, step, stepsOf, token, type Workflow } from "./wiring.test-support.ts";
 
 // Today's CI, serving both versions. Covers record.ts: the record a ready pull request run leaves
 // for the merge queue (Q1). Each plant is given to every generated valid workflow alone
@@ -117,7 +106,7 @@ const plants: Plant[] = [
     "Q1: next uploads an artifact too",
     (w) => {
       const upload = { name: "results", uses: "actions/upload-artifact@v7", with: { name: "next", path: "next.json" } };
-      stepsOf(w, "next").splice(place(w, "next", "shard times"), 0, upload);
+      stepsOf(w, "next").splice(place(w, "next", "install") + 1, 0, upload);
     },
   ],
   [
@@ -127,8 +116,8 @@ const plants: Plant[] = [
       stepsOf(w, "check").splice(place(w, "check", "lists only shrink"), 0, upload);
     },
   ],
-  // Q1 beside TT2: the one other upload is a test leg's timings file, exactly TT2's, in a test job.
-  // Anything else is still refused, and no allowed upload can carry a record's `tested-` name.
+  // Q1: since ticket 2496 took the timings uploads out, no test job uploads a file of its own
+  // beyond the related reports.
   [
     "Q1: typecheck uploads an artifact, before its stop step",
     (w) => {
@@ -137,25 +126,25 @@ const plants: Plant[] = [
     },
   ],
   [
-    "Q1: typecheck uploads a timings file, outside the test jobs",
-    (w) => stepsOf(w, "typecheck").splice(-1, 0, timings()),
-  ],
-  ...(["next"] as const).flatMap((job): [string, (w: Workflow) => void][] => {
-    // SAFETY: every step of next in `valid` is a `NextStep`, which has the fields of `Timed`.
-    const upload = (w: Workflow) => (stepsOf(w, job) as Timed[]).find((s) => s["name"] === "timings")!;
+    "Q1: next uploads the old timings file",
+    (w) => {
+      const upload = {
+        name: "timings",
+        if: "always()",
+        "continue-on-error": true,
+        "timeout-minutes": 1,
+        uses: "actions/upload-artifact@v7",
+        with: {
+          name: `timings-\${{ github.job }}-\${{ matrix.shard }}-attempt-\${{ github.run_attempt }}`,
+          path: `\${{ runner.temp }}/timings-\${{ github.job }}-\${{ matrix.shard }}.json`,
+          "if-no-files-found": "warn",
+          "retention-days": 90,
+        },
+      };
 
-    return [
-      [
-        `Q1: ${job}'s timings upload is named as a tested-tree record`,
-        (w) => (upload(w).with!["name"] = `tested-\${{ github.sha }}-\${{ github.event.pull_request.base.sha }}`),
-      ],
-      [`Q1: ${job}'s timings upload overwrites an artifact of its name`, (w) => (upload(w).with!["overwrite"] = true)],
-      [
-        `Q1: ${job}'s timings upload takes another file`,
-        (w) => (upload(w).with!["path"] = `\${{ runner.temp }}/x.json`),
-      ],
-    ];
-  }),
+      stepsOf(w, "next").splice(place(w, "next", "install") + 1, 0, upload);
+    },
+  ],
 ];
 
 rejects(plants);
