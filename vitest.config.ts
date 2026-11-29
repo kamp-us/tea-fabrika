@@ -18,6 +18,7 @@ import {
   INTEGRATION,
   NEXT,
   OWN_CONFIGS,
+  REPO_WIDE_LISTS,
   projects,
   TODAY,
   TOOLING,
@@ -205,6 +206,22 @@ const shardTable: Plugin = {
   },
 };
 
+// vitest.projects.ts imports each tooling package's whole-repo list (monorepo M7) by a path it builds, which the
+// import graph cannot follow. Each list is that module's watched file here, as with `shardTable`, so `--changed`
+// follows it as an edge: a list edit selects the tests that import vitest.projects.ts, the project-list law among them.
+const repoWideLists: Plugin = {
+  name: "fabrika-repo-wide-lists",
+  transform(_code, id) {
+    if (relative(root, id) === "vitest.projects.ts") {
+      for (const path of REPO_WIDE_LISTS) {
+        this.addWatchFile(join(root, path));
+      }
+    }
+
+    return null;
+  },
+};
+
 export { projects };
 
 /**
@@ -218,7 +235,7 @@ const toolingProject = (path: string) => {
   return {
     extends: join(root, path),
     root: folder,
-    plugins: [scriptReads, githubReads],
+    plugins: [scriptReads, githubReads, repoWideLists],
     test: { name: manifest.name },
   };
 };
@@ -244,5 +261,6 @@ export default defineConfig({
     scriptReads,
     githubReads,
     shardTable,
+    repoWideLists,
   ],
 });
