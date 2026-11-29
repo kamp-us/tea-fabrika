@@ -27,7 +27,7 @@
 // Rerun triggers are checked here on git's own diff: a change to any of them runs the full set (a branch's proof run runs only the tests its change reaches), as Vitest's own
 // `filterTestsBySource` does when a changed file matches `forceRerunTriggers` (Vitest,
 // dist/chunks/cli-api.De07GUeT.js). The match is vitest.config.ts's: Vitest's installed picomatch,
-// with `dot: true`, over `testConfig`'s triggers.
+// with `dot: true`, over vitest.projects.ts's `FORCE_RERUN_TRIGGERS`, the triggers the root config takes.
 //
 // A changed set of zero files is a green run with no test leg, and its record says so: the lead asked
 // for a proof of this head, the set Vitest gave is that proof, and main's full run, every test on
@@ -55,15 +55,14 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Config, DateTime, Result, Schema } from "effect";
 import vitestPackage from "vitest/package.json" with { type: "json" };
-import { testConfig } from "../../vitest.config.ts";
+import { FORCE_RERUN_TRIGGERS } from "../../vitest.projects.ts";
 import { list } from "./list.ts";
 import { readEnv, stepFiles } from "./step-env.ts";
 
 const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
 
 /** Whether a changed path is one of the config's rerun triggers, by Vitest's installed matcher. */
-export const isTrigger = (path: string): boolean =>
-  match.isMatch(path, testConfig.test.forceRerunTriggers, { dot: true });
+export const isTrigger = (path: string): boolean => match.isMatch(path, FORCE_RERUN_TRIGGERS, { dot: true });
 
 /** A full commit id, and never git's all-zero one. */
 const validSha = (sha: string) => /^[a-f0-9]{40}$/.test(sha) && !/^0+$/.test(sha);

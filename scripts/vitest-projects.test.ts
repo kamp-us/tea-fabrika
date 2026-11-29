@@ -13,7 +13,8 @@ import config, { projects, testConfig } from "../vitest.config.ts";
 // the root still lists that config as a project, so a root `--changed` runs them; and `testConfig`, the one flat config
 // Stryker reads, still reaches them, so mutation keeps testing the package. Monorepo M6 gives every next/ package its
 // own config too; a test there that reads the whole repo (the lockfile, the root lint config, layer-rules.json) stays in
-// the root next project until M4 moves it to an uncached check task, so its package's own config leaves it out. Plants
+// the root next project, which the root's uncached `check` task (turbo's `//#check`, monorepo M4) runs, so its package's
+// own config leaves it out. Plants
 // are in the commit body.
 
 const RUNS = runsFor({ fast: 100, full: 200 });
@@ -173,7 +174,8 @@ it("VP4 scenario: every package's own config runs the test base's setup and both
 // Monorepo M7: the tooling folders run their own tests. `.github/ci`, `oxlint-plugins`, `scripts` and each skill's
 // `scripts/` are packages with their own vitest.config.ts, and the root `tooling` project keeps only the tests that are
 // no package's (D3 of the plan): a test that reads the whole repo (`git ls-files`, `.github/workflows/*`, all of
-// `.agents/` or `.kalfa/`) or tests a root file, until M4 moves them to an uncached `check` task.
+// `.agents/` or `.kalfa/`) or tests a root file, which the root's uncached `check` task (turbo's `//#check`, monorepo M4)
+// runs.
 
 /** The tooling package folders: each folder at the tooling places that holds its own vitest.config.ts, found on disk. */
 const TOOLING_PACKAGES = globSync(

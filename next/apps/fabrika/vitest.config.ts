@@ -3,7 +3,7 @@ import { base } from "@kalfa/quality/vitest";
 // pull request runs them. The root config lists this file as a project of its own, and its `next` project leaves this
 // folder out, so a root `--changed` still runs these tests and `--project next` does not.
 // Its exam's whole-repo readers stay in the root `next` project (the root config's REPO_READERS), so this config
-// leaves them out; monorepo M4 moves them to an uncached `check` task.
+// leaves them out; the root's uncached `check` task (turbo's `//#check`, monorepo M4) runs them.
 import { defineConfig, mergeConfig } from "vitest/config";
 
 export default mergeConfig(
