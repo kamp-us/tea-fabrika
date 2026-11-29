@@ -3,6 +3,7 @@ import { Predicate, Record as Rec } from "effect";
 // ends with the stop step (F1), only ci-required runs on always() (F2), the token may cancel the run
 // and no job sets its own (F3), and no checkout keeps the token in .git/config (F4).
 import { allSteps, compact, isStop, map, type Rule } from "./shared.ts";
+import { TURBO } from "./turbo-job.ts";
 
 export const failFast: Rule = ({ workflow, jobs }, require) => {
   // Fail fast (ticket 990). F3: the stop step's token may cancel the run, and reads no more than
@@ -18,18 +19,22 @@ export const failFast: Rule = ({ workflow, jobs }, require) => {
   for (const [name, job] of Rec.toEntries(jobs).filter(([name]) => name !== "ci-required")) {
     const list = allSteps(map(job));
     const cancels = list.filter((step) => Predicate.isString(step["run"]) && step["run"].includes("run cancel"));
+    // Turbo is not required yet (monorepo M1): it cancels nothing, and its own read-only token is TB1's (turbo-job.ts).
+    const required = name !== TURBO;
     // F1. Last, so `failure()` has seen every other step of the job. The one step that cancels, so
     // no second one can stop a push to main.
-    require(list.length > 0 &&
-      isStop(list.at(-1) ?? {}) &&
-      cancels.length === 1, `F1: ${name} ends with the stop step, its one step that cancels the run`);
+    require(!required ||
+      (list.length > 0 &&
+        isStop(list.at(-1) ?? {}) &&
+        cancels.length === 1), `F1: ${name} ends with the stop step, its one step that cancels the run`);
     // F2. A job on `always()` survives the cancel and holds its runner to the end. Only ci-required,
     // which gives the verdict, may.
     require(!compact(map(job)["if"]).includes(
       "always()",
     ), `F2: ${name} stops with its run: only ci-required runs on always()`);
     // F3. A job's own `permissions` replaces the workflow's whole map, and its stop step needs that one.
-    require(!("permissions" in map(job)), `F3: ${name} keeps the workflow's token, which its stop step needs`);
+    require(!required ||
+      !("permissions" in map(job)), `F3: ${name} keeps the workflow's token, which its stop step needs`);
   }
 
   // F4. A checkout keeps the token in .git/config unless told not to, where any test or install

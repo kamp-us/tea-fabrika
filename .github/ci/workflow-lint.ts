@@ -27,6 +27,7 @@ import { ends, legs, map, nextJob, numbered, type Require, type Rule } from "./w
 import { timeTables } from "./workflow-lint/time-tables.ts";
 import { token } from "./workflow-lint/token.ts";
 import { triggers } from "./workflow-lint/triggers.ts";
+import { turboJob } from "./workflow-lint/turbo-job.ts";
 import { typecheckJob } from "./workflow-lint/typecheck-job.ts";
 
 /** The next job's full vitest legs in a workflow's text, for the law on how the table splits. */
@@ -55,6 +56,7 @@ const CHECK_RULES: readonly Rule[] = [
   relatedChecks,
   configChecks,
   timeTables,
+  turboJob,
 ];
 
 export const lintWorkflow = (text: string): string[] => {
