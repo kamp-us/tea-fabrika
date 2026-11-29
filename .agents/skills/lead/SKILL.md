@@ -514,8 +514,8 @@ visible, and never weaken the rules to hide this message.
    through `drive.ts`, except a step with Electron or socket work, which a Claude agent runs
    (above). No builder starts before tests that exist. Each brief names its skill.
    Before the build brief, read the tests report's reach table against the plan's `## Generators`
-   ids and any other class it names. A class with no generator that draws it and no plant seen red
-   goes back to tests; it is never a note in the build brief.
+   ids and any other class it names. A class with no plant seen red goes
+   back to tests, whatever generator draws it; it is never a note in the build brief.
    Start the review only once `node .agents/skills/mutation/scripts/survivors.ts --out <scratch> --head <build head> --answered`
    exits 0: every survivor is killed by a law or carried as a `Survivor:` line with its evidence. A
    survivor left goes back to the build.

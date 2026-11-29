@@ -84,11 +84,13 @@ this skill for the law. The reviewer reads that law on its recheck.
      names (a scope, a re-read, an equality, a schema, an own-key read) and show its deletion plant
      red, one `Plant:` line each. A class that fails an earlier check never reaches a later one, so it does not
      count as reaching it.
-   - **Reach table: each class the plan names is drawn or planted.** Before you commit, list every
+   - **Reach table: each class the plan names is drawn and planted.** Before you commit, list every
      class the plan names: each `## Generators` id, and any other class it names (a Law cell, a
-     guarding check's class, a `[secrets]` class). Give each one row: the law title and the
-     generator or arbitrary that draws that class, or a plant that goes red for it. A hand-picked
-     list of examples does not draw a class. A class with neither leaves its law not done. The
+     guarding check's class, a `[secrets]` class). Give each one row: the law title, the
+     generator or arbitrary that draws that class, and a plant seen red for it. A generator never
+     counts on its own: the plant shows the law fails when that class breaks. A class no generator
+     can draw (a plain example law) gets the plant alone. A hand-picked list of examples does not
+     draw a class. A class with no plant seen red leaves its law not done. The
      commit body and the report both carry this table.
    - A shape check (an import ban, a naming rule) is a lint rule, not a test.
    - If secrets must stay out of records, URLs or spans, require `[secrets]` in the plan's Law
