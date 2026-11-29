@@ -11,11 +11,14 @@ branch `fabrikalfa/kalfa-github-app-login`, and `.github/workflows/check.yaml` a
 with a fix class first: **2164** (the GitHub host), **2158** (cancel), **2165** (cancel on GitHub), and a new ticket for
 the small program that runs CI and asks it for builds. Preempt (2160) is not needed for a fix to go ahead of a normal
 build: admission already picks the highest class first whenever a slot frees, so a fix waits at most for the first
-running build to end. About 30 agent hours, 70% sure. Two owner calls (D1, D2) can cut about 9 of them.
+running build to end. About 30 agent hours, 70% sure. The owner's calls D1 and D2, both settled as leaned, cut about 14 of them.
 
 ## Doubts for the owner
 
-- **D1. Where CI runs, and with which login (owner's call).** `@kalfa/ci` is a long-running program with a Ledger and a
+All four are settled: the owner took every lean on pull request 2494 (2026-11-28, about 6:50 PM PST). Each lean below is
+now the call, and the percentages are kept as they were written.
+
+- **D1. Where CI runs, and with which login. Settled: (b), the owner's own token on the owner's Mac, for phase 1.** `@kalfa/ci` is a long-running program with a Ledger and a
   GitHub login that can make branches. A branch made with a workflow's own `GITHUB_TOKEN` starts no run (GitHub's rule,
   quoted in `.kalfa/research/github-actions-build-facts.md` on branch `research/github-actions-build-facts`), so it needs
   an App installation token or a person's token. Decision 0077 turned down a long-lived key in the repository's
@@ -28,18 +31,18 @@ running build to end. About 30 agent hours, 70% sure. Two owner calls (D1, D2) c
     `GitHub.Login.Token`. Builds then show as started by the owner's account, and (a) replaces it later with no code
     change in `@kalfa/ci/github`, since the login is the app's wiring, not the host's.
   - Lean: (b) for phase 1, 70%. What settles it: the owner's yes on a person's token for branch pushes.
-- **D2. Polling or `watch` (the lead can settle it; the owner may want a say).** Ticket 2164 asks `changes` to use
+- **D2. Polling or `watch`. Settled: poll now, switch to `watch` later.** Ticket 2164 asks `changes` to use
   `@kalfa/github`'s `watch`, which needs 1947 (remembered answers, ETags) and 1948 (watch), both open. Plain polling of
   one page of runs every `github.poll-interval` (30 seconds) costs 120 calls an hour, about 2.4% of an installation's
   5,000 an hour (GitHub's limit, from memory, not fetched here). Lean: 2164 polls with `GitHub.pages` and switches to
   `watch` when 1948 lands, one call changed, 75%. This takes 1947 and 1948 (about 5 agent hours) off the path.
-- **D3. The slot count is in builds, not runners (70%).** One build of `check.yaml` takes up to about 12 runners at once
+- **D3. The slot count is in builds, not runners (70%). Settled: `ci.slots` starts at 1.** One build of `check.yaml` takes up to about 12 runners at once
   (changes, check, typecheck, up to 5 `next` shards and 2 end-to-end legs, select, related legs, ci-required), and runs
   GitHub starts by itself (the merge queue, main's pushes, the hourly `scheduled`, `mutation` and `mutation-heartbeat`)
   are not counted in phase 1. With 20 runners, `ci.slots` of 1 leaves room for those; 2 risks a queue at GitHub again.
   Lean: start at `ci.slots = 1` and raise it from our own counts. What settles it: a week of `ci.admit` spans against
   GitHub's queued time per job.
-- **D4. A pull request's build tests its head, not its merge with main (75%).** Today `pull_request` runs on
+- **D4. A pull request's build tests its head, not its merge with main (75%). Settled: it tests the head.** Today `pull_request` runs on
   `refs/pull/<n>/merge`. A build CI starts runs on CI's branch at the head commit. The merge queue still tests the merged
   result before anything lands, so nothing unsafe lands; a pull request can only look green while it conflicts with main.
   What settles it: the owner's yes, or the runner asking for a build of `refs/pull/<n>/merge`'s commit instead (it is a
@@ -92,10 +95,10 @@ the fix label starts before the normal ones waiting with it.
 | 4 | new: the runner | the program that builds the layers, asks for builds and cancels superseded ones, plus the check.yaml and `changes.mjs` change | 6 |
 | 5 | phase 1 turned on | the owner's yes on D1, then the lead starts the runner | 1 |
 
-About 25 agent hours with D1 (b) and D2 as leaned. With D1 (a), add 1953 (3, partly done), 1956 (3) and 2102 or 2105
+About 25 agent hours with D1 (b) and D2, as settled. With D1 (a), add 1953 (3, partly done), 1956 (3) and 2102 or 2105
 (3): about 34. With `watch` as the ticket says, add 1947 and 1948: about 5 more.
 
-The new ticket, ready to file: **"CI: run @kalfa/ci for this repository's ready pull requests"**. It builds a `kalfa ci
+The new ticket, filed as https://github.com/kamp-us/tea-fabrika/issues/2495: **"CI: run @kalfa/ci for this repository's ready pull requests"**. It builds a `kalfa ci
 run` subcommand that joins the `ci`, `ci.github`, `ci.runner` and `github` settings groups, builds `CI.layer` over
 `@kalfa/ci/github` and the memory Ledger, asks for a build of each ready pull request's head and cancels a superseded
 one; and it changes check.yaml and `changes.mjs` as above. Acceptance: a law on the `@kalfa/github/test` fake that a

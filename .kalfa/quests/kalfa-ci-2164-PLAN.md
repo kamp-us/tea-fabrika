@@ -33,14 +33,16 @@ Each is a call this plan takes and builds on, with what would settle it. D1 and 
 reads them first; none is a new design call for the owner, since each picks how the code does what 2164 and 1893 already
 say.
 
-- **D1. The host takes any `GitHub` service and names no login (80%).** The ticket says `start` makes the branch "with an
+- **D1. The host takes any `GitHub` service and names no login (80%). Settled with the dogfood path's D1 (the owner,
+  2026-11-28 PST): phase 1 logs in with the owner's own token, so the login is the app's wiring.** The ticket says `start` makes the branch "with an
   installation token". Decision 0058 says the client names no operation and logins sit behind its calls, and
   `GitHub.call` sends with whatever the live Layer logged in as. So the installation token is the app's wiring
   (`GitHubLive.layer({ login: Login.Installation ... })`, ticket 1956), and this host never sees a token. That takes 1956
   off this ticket's blockers: the code needs none of it, and the README says which login the app must give. A test can
   only show that the fake was asked; that a workflow `GITHUB_TOKEN` would start nothing is GitHub's rule, quoted in the
   README. What settles it: the lead's read of 0058, or the review.
-- **D2. `changes` polls one page with `GitHub.pages`, not `watch`, until 1948 lands (75%).** The ticket asks for
+- **D2. `changes` polls one page with `GitHub.pages`, not `watch`, until 1948 lands (75%). Settled: the owner's yes
+  and the lead's approval, 2026-11-28 PST.** The ticket asks for
   `@kalfa/github`'s `watch`, which is ticket 1948, open, itself after 1947 (ETags), open. One page every
   `github.poll-interval` (default 30 seconds) is 120 calls an hour, about 2.4% of an installation's 5,000 (GitHub's
   limit, from memory, not fetched). The poll is one function, `poll`, so the switch to `watch` is one call changed and the
