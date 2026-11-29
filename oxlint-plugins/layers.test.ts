@@ -1048,7 +1048,7 @@ describe("CI's rows in the two rule files", () => {
     const wanted = ["kalfa-config", "kalfa-git", "kalfa-ledger", "next-vitest"];
 
     expect(layer?.paths, "the layer file's row covers the package's source").toEqual(["kalfa/ci/src"]);
-    expect(layer?.imports.toSorted(), "the layer file's row imports the three packages and the test package").toEqual(
+    expect(layer?.imports?.toSorted(), "the layer file's row imports the three packages and the test package").toEqual(
       wanted,
     );
     expect(REAL.roots, "the source folder is a root of the layer file").toContain("kalfa/ci/src");
