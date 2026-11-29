@@ -1616,7 +1616,24 @@ describe("an ignore comment names its rules and says why", () => {
 
 describe("a plain file cannot take a folder out of the checks", () => {
   const LINT = join(ROOT, "oxlint-plugins", "lint.ts");
-  const FORMAT = join(ROOT, "oxlint-plugins", "format.ts");
+
+  // `pnpm lint`'s format check is the root package.json's `lint:format`, oxfmt itself. It names its
+  // config and ignore file relative to the root, so it runs here in a folder that holds a copy of
+  // each, as the root does, with the root's own oxfmt first on the PATH.
+  const SCRIPTS: Readonly<Record<string, string>> = JSON.parse(
+    readFileSync(join(ROOT, "package.json"), "utf8"),
+  ).scripts;
+
+  const formatCheck = (cwd: string) => {
+    copyFileSync(join(ROOT, ".oxfmtrc.json"), join(cwd, ".oxfmtrc.json"));
+    copyFileSync(join(ROOT, ".gitignore"), join(cwd, ".gitignore"));
+
+    return spawnSync("sh", ["-c", SCRIPTS["lint:format"] ?? "exit 9"], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${join(ROOT, "node_modules", ".bin")}:${process.env["PATH"] ?? ""}` },
+    });
+  };
 
   const inFolder = (files: Readonly<Record<string, string>>) => {
     const folder = mkdtempSync(join(plant, "hide-"));
@@ -1643,19 +1660,33 @@ describe("a plain file cannot take a folder out of the checks", () => {
     expect(out.status).toBe(1);
   });
 
+  // Plant: drop `-c .oxfmtrc.json` from `lint:format`: the nested config hides sub/, red.
+  // Plant: drop `--ignore-path .gitignore` from `lint:format`: the .prettierignore hides sub/, red.
   it.each([
     ["a .prettierignore", ".prettierignore", "sub/\n"],
-    ["a nested .oxfmtrc.json", "sub/.oxfmtrc.json", '{"ignorePatterns": ["**"]}\n'],
+    ["a nested .oxfmtrc.json that ignores everything", "sub/.oxfmtrc.json", '{ "ignorePatterns": ["**"] }\n'],
   ])("oxfmt still refuses unformatted code beside %s", (_name, file, text) => {
     const cwd = inFolder({ "sub/a.ts": "export   const a   = 1\n", [file]: text });
-    const out = node(FORMAT, cwd, "--check", ".");
+    const out = formatCheck(cwd);
     expect(out.stdout).toContain("sub/a.ts");
     expect(out.status).toBe(1);
   });
 
-  it("oxfmt takes formatted code, so the two above fail for the right reason", () => {
+  // Plant: drop `-c .oxfmtrc.json` from `lint:format`: sub/'s own settings (tabs, no semicolons)
+  // judge sub/a.ts, red.
+  it("a nested .oxfmtrc.json cannot change the settings a file is held to", () => {
+    const cwd = inFolder({
+      "sub/a.ts": "export const a = 1;\n",
+      "sub/.oxfmtrc.json": '{ "semi": false, "useTabs": true }\n',
+    });
+
+    const out = formatCheck(cwd);
+    expect(out.stdout).not.toContain("sub/a.ts");
+  });
+
+  it("oxfmt takes formatted code, so the ones above fail for the right reason", () => {
     const cwd = inFolder({ "sub/a.ts": "export const a = 1;\n" });
-    expect(node(FORMAT, cwd, "--check", ".").status).toBe(0);
+    expect(formatCheck(cwd).status).toBe(0);
   });
 
   it("a .gitignore over a tracked file fails lint.ts, and names the file", () => {
