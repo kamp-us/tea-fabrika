@@ -110,7 +110,9 @@ export const manifestFaults = (root: string): ReadonlyArray<ManifestFault> => {
   return packages
     .flatMap(({ file, manifest: m }): ReadonlyArray<ManifestFault> => {
       const listed = [m.dependencies, m.peerDependencies, m.optionalDependencies, m.devDependencies].flatMap((names) =>
-        Object.entries(names ?? {}).map(([dependency, range]) => [dependency, range, names === m.devDependencies] as const),
+        Object.entries(names ?? {}).map(
+          ([dependency, range]) => [dependency, range, names === m.devDependencies] as const,
+        ),
       );
 
       return [
