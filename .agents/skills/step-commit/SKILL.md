@@ -27,8 +27,8 @@ sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one r
   refused. It leaves no step note; it still pushes.
 - **A `tests` commit carries its plant record.** `--body-file <file>` puts the file's text in the
   commit body. For `tests` the body needs a `Plant: <law title>: <what you broke>: <the failure's first line>`
-  line per new law, and the reach table when the plan has a `## Generators` section, or the script
-  refuses (exit 7) and commits nothing. A `fix` commit that names a test file (`*.test.ts`,
+  line per new law, or the script refuses (exit 7) and commits nothing. The tests skill's reach table
+  goes under those lines; the script does not check it. A `fix` commit that names a test file (`*.test.ts`,
   `*.test-support.ts`) needs the same line; a `fix` of product files only does not. The review reads
   the record from `git log`. A box's commit (drive's) needs none. Other steps may pass a body; none must.
 - **`--empty` makes a commit with no files.** The `lead` step uses it to open a slice's pull request. A
