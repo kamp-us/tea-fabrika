@@ -46,6 +46,10 @@ const CONFIG = "@kalfa/config";
 
 const CONFIG_TAKERS: ReadonlySet<string> = new Set(["@kampus/libfabrika", "@kampus/fabrika"]);
 
+/** The shared test settings a package's vitest.config.ts merges: any `next/` package may name it, as a dev dependency
+ *  only (the owner's yes of 2026-11-28; decisions 0098 and 0047). */
+const QUALITY = "@kalfa/quality";
+
 /** What is wrong with a manifest, as the command prints it. */
 const REASONS = {
   public: "not private",
@@ -82,8 +86,10 @@ export const manifestFaults = (root: string): ReadonlyArray<ManifestFault> => {
   const ours = new Set(packages.map((pkg) => pkg.manifest.name));
 
   return packages.flatMap(({ file, manifest: m }): ReadonlyArray<ManifestFault> => {
-    const listed = [m.dependencies, m.devDependencies, m.peerDependencies, m.optionalDependencies].flatMap((names) =>
-      Object.entries(names ?? {}),
+    const listed = [m.dependencies, m.peerDependencies, m.optionalDependencies, m.devDependencies].flatMap((names) =>
+      Object.entries(names ?? {}).map(
+        ([dependency, range]) => [dependency, range, names === m.devDependencies] as const,
+      ),
     );
 
     return [
@@ -91,12 +97,13 @@ export const manifestFaults = (root: string): ReadonlyArray<ManifestFault> => {
       ...(m.version === "0.0.0" ? [] : [{ file, reason: "version" as const }]),
       ...(m.sideEffects === false ? [] : [{ file, reason: "sideEffects" as const }]),
       ...(m.scripts?.["typecheck"] === undefined ? [{ file, reason: "typecheck" as const }] : []),
-      ...listed.flatMap(([dependency, range]) => [
+      ...listed.flatMap(([dependency, range, dev]) => [
         ...(dependency.endsWith("-old") ? [{ file, reason: "today" as const, dependency }] : []),
         ...(range.startsWith("workspace:") &&
         !ours.has(dependency) &&
         !(dependency === DESIGN && DESIGN_TAKERS.has(m.name)) &&
-        !(dependency === CONFIG && CONFIG_TAKERS.has(m.name))
+        !(dependency === CONFIG && CONFIG_TAKERS.has(m.name)) &&
+        !(dependency === QUALITY && dev)
           ? [{ file, reason: "outside" as const, dependency }]
           : []),
       ]),

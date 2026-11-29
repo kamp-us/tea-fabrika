@@ -5,6 +5,14 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 
+// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+const QUALITY = ["@kal", "fa/quality"].join("");
+
+/** The dev dependencies but the shared test settings. */
+const devOnly = (deps: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+
 const Manifest = Schema.Struct({
   dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -55,7 +63,7 @@ it.effect(
 
       const named = [
         ...Object.keys(found.dependencies ?? {}),
-        ...Object.keys(found.devDependencies ?? {}),
+        ...Object.keys(devOnly(found.devDependencies ?? {})),
         ...Object.keys(found.peerDependencies ?? {}),
         ...Object.keys(found.optionalDependencies ?? {}),
       ];

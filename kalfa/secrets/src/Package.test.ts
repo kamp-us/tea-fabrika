@@ -15,6 +15,14 @@ import * as Signer from "./Signer.ts";
 import * as SigningKey from "./SigningKey.ts";
 import * as Store from "./Store.ts";
 
+// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+const QUALITY = ["@kal", "fa/quality"].join("");
+
+/** The dev dependencies but the shared test settings. */
+const devOnly = (deps: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+
 const root = join(import.meta.dirname, "..");
 
 const Manifest = Schema.Struct({
@@ -41,7 +49,7 @@ it("P1 scenario: the manifest is a private package with two dependencies, the se
 
   const named = [
     ...Object.keys(found.dependencies ?? {}),
-    ...Object.keys(found.devDependencies),
+    ...Object.keys(devOnly(found.devDependencies)),
     ...Object.keys(found.peerDependencies),
     ...Object.keys(found.optionalDependencies ?? {}),
   ];
@@ -62,7 +70,7 @@ it("P1 scenario: the manifest is a private package with two dependencies, the se
     [part("@kal", "fa/diagnostics")]: "workspace:*",
   });
   expect(
-    [found.devDependencies, found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
+    [devOnly(found.devDependencies), found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
       Object.keys(each).filter((name) => name === part("@kal", "fa/config") || name === part("@kal", "fa/diagnostics")),
     ),
     "and only a dependency",

@@ -43,6 +43,7 @@
     "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
     "@kalfa/git": "workspace:*",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@oxlint/plugins": "catalog:",
     "@tea-fabrika/agents": "workspace:*",

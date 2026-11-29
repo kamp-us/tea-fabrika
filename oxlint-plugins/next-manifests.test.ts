@@ -77,6 +77,22 @@ const PLANTED: ReadonlyArray<{ readonly file: string; readonly text: string; rea
       faults: ["next/packages/design-taker/package.json outside @kampus/fabrika-design"],
     },
     {
+      // The shared test settings are any next/ package's, as a dev dependency only (the owner's yes of 2026-11-28).
+      file: "next/packages/quality-taker/package.json",
+      text: manifest("@kampus/quality-taker", { devDependencies: { "@kalfa/quality": "workspace:*" } }),
+      faults: [],
+    },
+    {
+      file: "next/packages/quality-runtime/package.json",
+      text: manifest("@kampus/quality-runtime", { dependencies: { "@kalfa/quality": "workspace:*" } }),
+      faults: ["next/packages/quality-runtime/package.json outside @kalfa/quality"],
+    },
+    {
+      file: "next/packages/kalfa-dev/package.json",
+      text: manifest("@kampus/kalfa-dev", { devDependencies: { "@kalfa/markdown": "workspace:*" } }),
+      faults: ["next/packages/kalfa-dev/package.json outside @kalfa/markdown"],
+    },
+    {
       file: "next/apps/fabrika/package.json",
       text: manifest("@kampus/fabrika", {
         dependencies: { electron: "catalog:", "@kampus/fabrika-design": "workspace:*" },
