@@ -136,7 +136,8 @@ gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/merge -f merge_method=squash -
 
 - **`next` replaces, `allow` adds.** An `allow` before a `next` is dropped by it: run `allow` again
   for any branch `next` printed as dropped that must keep its runs. The allow list holds only fix
-  branches and pull requests ready to land, never a lane that is still building. Tell a lane "hold" or
+  branches, allowed while they are built, and pull requests ready to land; never a lane that is not a fix
+  and still building. Tell a lane "hold" or
   "go" only after the allow-list command has run and printed its line.
 - **An admin merge, in full:** only the commander makes it, one at a time, at the `<head>` the fix
   owner's `ready <pr> <sha>` line names, once `ci-required` is a success at that head. A fix also needs

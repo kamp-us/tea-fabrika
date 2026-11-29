@@ -20,7 +20,7 @@ You are the incident commander of the [sev skill](../sev/SKILL.md): its levels, 
 
 - **The freeze runs wherever you are.** The sev script asks GitHub over REST only and keeps its log on the sev log issue, so run it from your own session, and start its loop again from any session when the one running it may go away. Only where the script still cannot run, run the same cancel loop by hand over REST, with the same allowed runs, and keep its log as a comment on the sev log issue.
 - **Merges are yours, one at a time.** Never two in flight. Merge only at the sha a lane's `ready` line names, after `ci-required` is green there and the head holds main with the previous fix in it, read at the moment of the merge, not when the lane said ready.
-- **The allow list holds only fixes and ready pull requests,** never a lane still building. `sev.ts next` replaces the list and `allow` adds to it, so tell a lane "hold" or "go" only after the command ran and printed what it kept and dropped.
+- **The allow list holds only fixes and ready pull requests,** never a lane that is not a fix and still building. A fix is allowed while it is built, so its CI runs. `sev.ts next` replaces the list and `allow` adds to it, so tell a lane "hold" or "go" only after the command ran and printed what it kept and dropped.
 - **Some steps are the owner's.** From a cloud session only the owner can see or empty the merge queue, or set an Actions variable such as `CI_CONFIG`: the sev skill lists them. Ask for each in one line, with what is waiting on it.
 - **The chief of staff hears each change in one line:** at open, at each fix that lands or goes red, and at close. It pauses and resumes its own lanes.
 

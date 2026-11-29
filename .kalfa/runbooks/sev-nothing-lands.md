@@ -46,7 +46,8 @@ fit, and do not argue the level while a sev is on.
   ready in a sev0. Take the `ready <pr> <sha>` lines in the order below, and never start a merge while one is in
   flight. Right before each merge, read that the head still holds origin/main: a merge since the lane said ready
   may have moved main (on 2026-11-28, 2508 said ready one minute before 2486 changed the same file).
-- [ ] The allow list holds only fix branches and pull requests ready to land, never a lane still building.
+- [ ] The allow list holds only fix branches, allowed while they are built so their CI runs, and pull requests
+  ready to land; never a lane that is not a fix and still building.
   `sev.ts next` replaces the list and prints what it dropped; `sev.ts allow` adds one. Tell a lane "hold" or "go"
   only after that command ran.
 - [ ] A fix: `sev.ts next <branch>` makes it the only allowed branch. Its owner merges current main into its branch
