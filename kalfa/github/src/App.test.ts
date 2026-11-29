@@ -212,18 +212,36 @@ const loginFailed = <A, E>(exit: Exit.Exit<A, E>) => {
 /** A cause that is a `GitHubError`, read as one. */
 const asGitHubError = (cause: unknown): GitHub.GitHubError | undefined => (isGitHubError(cause) ? cause : undefined);
 
+/** The span a run recorded whose id is a span's parent's id, or `undefined` when the run recorded no such span. */
+const parentIn = (spans: ReadonlyArray<Tracer.Span>, span: Tracer.Span | undefined): Tracer.Span | undefined => {
+  const parent = span === undefined ? undefined : Option.getOrUndefined(span.parent);
+
+  return parent === undefined ? undefined : spans.find((each) => each.spanId === parent.spanId);
+};
+
 /**
- * The name of the parent of each `github.app-login` span a run recorded, read from the spans the run itself recorded: a parent the run
- * did not record (the span the Layer was built in) is named for what it is.
+ * Which call each `github.app-login` span a run recorded is a child of, found by span id, never by name alone: the start check's
+ * `github.call` (route `GET /app`, a child of the span the Layer was built in, `build-and-run`), or a `github.call` that is a child of
+ * the span `later-request`. Any other parent is named for what it is, so a sign hung under a call that did not need it fails.
  */
 const signParents = (spans: ReadonlyArray<Tracer.Span>): ReadonlyArray<string> =>
   spans
     .filter((span) => span.name === "github.app-login")
-    .map((span) => {
-      const parent = Option.getOrUndefined(span.parent);
-      const recorded = spans.find((each) => each.spanId === parent?.spanId);
+    .map((sign) => {
+      const call = parentIn(spans, sign);
+      const above = parentIn(spans, call);
 
-      return recorded === undefined ? `not a span of the run's calls` : recorded.name;
+      if (call?.name !== "github.call") {
+        return `not a github.call: ${call?.name ?? "no span of the run"}`;
+      }
+
+      if (call.attributes.get("kalfa.github.operation") === GET_APP && above?.name === "build-and-run") {
+        return "the start check's call";
+      }
+
+      return above?.name === "later-request"
+        ? "a later request's call"
+        : `a github.call under ${above?.name ?? "no span"}`;
     });
 
 /** The time each law starts at: a drawn time, so the JWT's claims are of a real date. */
@@ -622,7 +640,7 @@ describe("A6, one token is reused, then made again", () => {
           expect(later, `${age.name}: a later call sends the same token`).toBe(first);
           expect([start, first].map(signedByFirst), `${age.name}: each token the key signed`).toEqual([true, true]);
           expect(signParents(run.spans), `${age.name}: each sign is a child of the call that needed it`).toEqual(
-            age.fresh ? ["github.call", "github.call"] : ["github.call"],
+            age.fresh ? ["the start check's call", "a later request's call"] : ["the start check's call"],
           );
           expect(
             run.facts.filter((fact) => Predicate.isTagged(fact, "Signed")),
@@ -645,9 +663,10 @@ describe("A6, one token is reused, then made again", () => {
             yield* Effect.all(
               Array.from({ length: texture.together }, () => GitHub.call(AppRead, {})),
               { concurrency: "unbounded" },
-            );
+            ).pipe(Effect.withSpan("later-request"));
           }),
           answering,
+          "build-and-run",
         );
 
         const [start, ...calls] = together.seen.map(bearer);
@@ -658,6 +677,10 @@ describe("A6, one token is reused, then made again", () => {
         expect(new Set(calls).size, `${label}: one token`).toBe(1);
         expect(calls[0] === start, `${label}: a new one`).toBe(false);
         expect([start, calls[0]].map(signedByFirst), `${label}: each token the key signed`).toEqual([true, true]);
+        expect(signParents(together.spans), `${label}: each sign is a child of a call that needed it`).toEqual([
+          "the start check's call",
+          "a later request's call",
+        ]);
         expect(
           together.facts.filter((fact) => Predicate.isTagged(fact, "Signed")),
           `${label}: one sign`,
