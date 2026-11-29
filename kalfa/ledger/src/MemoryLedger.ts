@@ -286,6 +286,9 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger | Remot
           onSome: Effect.succeed,
         });
 
+        // The publish of an append resumes this fiber on the append's own call stack, so the caller's code after the answer would run inside the append. A turn of the scheduler first sends it to run after the append has answered.
+        yield* Effect.yieldNow;
+
         yield* Effect.annotateCurrentSpan(Spans.Attribute.revision, revision);
 
         return revision;
