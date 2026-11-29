@@ -95,3 +95,26 @@ _Avoid_: kill, abort, bump
 A priority class the app sets and lifts. While it is set, no build below it is admitted, and setting it cancels every
 waiting and running build below it.
 _Avoid_: freeze, flush, drain, hold, cancel below a class
+
+### What CI keeps
+
+**Fact**:
+One thing that happened to a build, as CI keeps it, each one Ledger entry: a build request came, a build was admitted,
+the host said a build ended.
+_Avoid_: event, record, entry (the Ledger's word for where it is kept)
+
+**Build id**:
+CI's own name for one build, built from its request id, by which the host finds or starts it.
+_Avoid_: run id, build key, job id
+
+**Host build**:
+What the host says about one build now: running, ended with each job's verdict, or canceled.
+_Avoid_: run, workflow run, host status
+
+**Job verdict**:
+Whether one job passed or failed. Only the jobs that count decide the build's verdict.
+_Avoid_: job result, job status, conclusion
+
+**Work**:
+What CI must ask of the host after a fact is kept, such as starting a build.
+_Avoid_: command, effect, action, task
