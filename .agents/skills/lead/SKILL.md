@@ -264,7 +264,7 @@ fix. If you now think one of your findings was wrong, say so.
 A new fault you notice outside the fix is a finding or ticket text for the lead. It sends the
 quest back only if it breaks the slice's main job.
 End with exactly one answer: line, as the last line: `answer: done <why>`, or
-`answer: send build <why>` (or `send tests`, `send plan`).
+`answer: send build <why>` (or `send plan`).
 ```
 
 ## Who runs which step

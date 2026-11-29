@@ -37,7 +37,7 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    - Block only on a broken decision or AGENTS.md, lost data, or a broken law.
      Each blocker cites that source and shows the missed case.
    - It does what the plan and the notes' decided parts say, and nothing they leave undecided. Each
-     call the builder or test writer took that the plan did not spell out is judged against the
+     call the laws-and-build agent took that the plan did not spell out is judged against the
      notes, with your own percentage; a choice that should be a declared setting is a finding.
    - The data shape: name any fact this change loses forever (who, when on whose clock, what was
      seen, why something was refused).
@@ -74,7 +74,7 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    - Each generator on a machine reads the state it is folding and picks the next move from what is
      possible there. A hand-written list of cases is a defect.
    - The tests report records a plant and its result for each new law. It is in the tests
-     commits' bodies: read them with `git log --format=%B <base>..HEAD`, since the tests step's
+     commits' bodies: read them with `git log --format=%B <base>..HEAD`, since the step's
      answer never reaches you. A law with no recorded plant run is not done. A committed plant test is a defect; a lint rule's own planted lines are not
      one. Plant a break yourself where a law looks weak, and in at least three laws you pick: in
      your head or in a scratch copy of the tree, never in the branch or its worktree. In a read-only box a command that writes
@@ -123,8 +123,8 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    Post the report as one comment on the pull request (`gh api repos/<repo>/issues/<n>/comments`),
    ending with the answer line, so a later recheck reads it there.
    End with exactly one answer: line, as the last line.
-   It reads `answer: done <why>` when merge-ready, else `answer: send build <why>` (or `send tests`,
-   `send plan`). The verdict is never the answer.
+   It reads `answer: done <why>` when merge-ready, else `answer: send build <why>` (a law fault too, since one agent writes
+   both) or `send plan`. The verdict is never the answer.
    Other means it is wrong but blocks nothing by the rule in step 3, in this diff
    or beside it. Reading one function is not proof: run it, or show the two lines that disagree.
    With no proof, write nothing.

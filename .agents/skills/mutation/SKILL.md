@@ -18,7 +18,7 @@ A merge never waits on it, and a heartbeat opens an issue when merges wait too l
   survivor the run finds is not yet a ticket. A narrowing (arm a kills, arm b lets live) is a loosening,
   and is found the same way, by hand.
 - **A quest parked inside its mutation step before 0066** finishes it with the steps below, as the
-  ticket's test writer, test files only; then the quest goes on to review.
+  ticket's laws-and-build agent, test files only; then the quest goes on to review.
 
 A brief names the ticket or the merged range, and the build commit or files to mutate. This skill
 holds the rest. The fast check's settings: changed lines
@@ -118,7 +118,7 @@ It prints one JSON line and writes it to `<out>/mutbox.json`: `done`, `skip` (no
 
 ## The guard check
 
-The builder runs it once its laws are green, and the reviewer on the branch, as their skills say.
+The laws-and-build agent runs it once its laws are green, and the reviewer on the branch, as their skills say.
 It is the same container run on a smaller scope: `scripts/survivors.ts` picks the product files
 (those a change touches, or those `--files` names), finds the laws whose imports reach them, and
 hands mutbox a commit whose parent holds the base's version of those files, so the sampler draws

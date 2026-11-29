@@ -59,7 +59,8 @@ For every agent, whatever its step. A step's skill adds its own rules and its ow
 ## How a change lands
 
 Every pull request takes the steps [the lead skill](./.agents/skills/lead/SKILL.md#how-a-change-lands) gives it: plan,
-test writer, build and one review for product code, and fewer for a fix command, a decision or lead tooling. No agent
+laws and build (one agent, laws committed first) and one review for product code, and fewer for a fix command, a
+decision or lead tooling. Landing relies on CI and the merge queue. No agent
 approves a pull request, and no agent answers a question the machine put to a person.
 
 ## Before you design anything

@@ -39,7 +39,7 @@ sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one r
   paths in your report, and finish the work that does not need the commit. A `git rm` you already
   staged is no such change when you also name that path: name a deleted path and it commits, staged or not. A path staged as deleted that is on disk again commits its current content.
 - **A `build` that names an exam path is refused** (exit 3) and nothing is committed. The paths are in
-  `exam-paths.json`. Do not work around it: answer `send` to tests with the paths.
+  `exam-paths.json`. Do not work around it: commit those paths as a `tests` commit, with their plants, before the build commit.
 - **One commit per call.** Several commits mean several calls, in order.
 - **Never rewrite history.** No `reset`, `rebase`, `commit --amend` or force-push. A takeover is a
   new commit on top.
