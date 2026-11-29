@@ -9,7 +9,7 @@ name: survivors
 #
 # The same command a builder runs: `survivors.ts --head <head> --base <merge base with main> --answered`.
 # The base is the branch's merge base with main, so a branch behind main is not scored on main's
-# newer files. Main's copy of the tooling runs, never the branch's; the branch is only the thing it
+# newer files. A head already on main fails the run: its merge base is the head, so nothing would be checked. Main's copy of the tooling runs, never the branch's; the branch is only the thing it
 # checks, in a container with `--network none`. The survivor list is in the job log and in the
 # `survivors` artifact.
 on:
@@ -58,6 +58,7 @@ jobs:
             head=$(git rev-parse --verify "origin/$HEAD_INPUT^{commit}")
           fi
           base=$(git merge-base origin/main "$head")
+          if git merge-base --is-ancestor "$head" origin/main; then echo "head is on main; pass the PR's head sha" >&2; exit 1; fi
           files=()
           if [ -n "$FILES" ]; then files=(--files "$FILES"); fi
           node .agents/skills/mutation/scripts/survivors.ts --head "$head" --base "$base" --answered --out "$OUT" "${files[@]}"
