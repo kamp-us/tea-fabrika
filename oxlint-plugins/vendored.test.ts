@@ -17,14 +17,27 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, 
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Array as Arr, pipe, Option, Predicate, Record as Rec, Schema } from "effect";
 import fc from "fast-check";
 import { parseSync } from "oxc-parser";
 import { afterAll, describe, expect, it } from "vitest";
-import { projects } from "../vitest.config.ts";
 import { verify } from "./vendored.ts";
 
 const ROOT = join(import.meta.dirname, "..");
+
+/** One Vitest project of the root's config: its name and the globs its tests take. */
+interface Project {
+  readonly test: { readonly name: string; readonly include: ReadonlyArray<string> };
+}
+
+// The root's Vitest config, loaded by its path: imported by name, this package's typecheck would read the shared
+// test base's sources (@kalfa/quality) under this package's own rules, and each package checks only its own.
+const config: { readonly projects: ReadonlyArray<Project> } = await import(
+  pathToFileURL(join(ROOT, "vitest.config.ts")).href
+);
+
+const { projects } = config;
 
 const home = mkdtempSync(join(tmpdir(), "vendored-"));
 
