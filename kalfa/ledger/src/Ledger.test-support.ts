@@ -20,6 +20,7 @@ import {
   Tracer,
 } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
+import { type MockInstance, vi } from "vitest";
 import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
@@ -2532,28 +2533,52 @@ export const endStep =
   };
 
 /**
- * The step of (g) that is async: it appends, awaits, and appends again after its handle has closed. It keeps what the late append did in `later`, so its own promise
- * never rejects, and its promise in `done`, for the law to wait on.
+ * The step of (g) that is async: it appends, awaits, and appends again after its handle has closed. The late append is not caught, so the step's own promise rejects with
+ * what it threw. `watched` gets a spy on that promise's `then`, which shows whether the ledger gave the promise a rejection handler, and `later` what the late append threw.
+ * The promise in `done` settles once the late append was made, for the law to wait on, and never rejects.
  */
 export const asyncStep =
-  (texture: Drawn<typeof lateTexture>, stream: string, later: Array<Outcome>, done: Array<PromiseLike<number>>) =>
-  (tx: Ledger.Transaction): PromiseLike<number> => {
+  (
+    texture: Drawn<typeof lateTexture>,
+    stream: string,
+    later: Array<Outcome>,
+    watched: Array<MockInstance<Promise<number>["then"]>>,
+    done: Array<PromiseLike<void>>,
+  ) =>
+  (tx: Ledger.Transaction): Promise<number> => {
     for (let at = 0; at < texture.appended; at += 1) {
       tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
     }
+
+    let release = (): void => {};
+
+    done.push(
+      // oxlint-disable-next-line fabrika/no-promises -- edge: the law waits on this signal, which resolves when the late append was made and never rejects.
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
 
     // oxlint-disable-next-line fabrika/no-promises -- edge: the step this law hands the ledger is the async one it must refuse.
     const answer = (async () => {
       // oxlint-disable-next-line fabrika/no-promises -- edge: the await is what makes this step async.
       await Promise.resolve();
 
-      // The handle is closed by now, so this call throws, and the throw is kept.
-      later.push(attempt(() => tx.append(stream, asId("after-await"), { type: "T", body: {} })));
+      try {
+        // The handle is closed by now, so this call throws: the throw is kept and then let go, so this promise rejects.
+        tx.append(stream, asId("after-await"), { type: "T", body: {} });
+        later.push({ threw: false, value: undefined });
+      } catch (cause) {
+        later.push({ threw: true, value: cause });
+        throw cause;
+      } finally {
+        release();
+      }
 
       return texture.leaf;
     })();
 
-    done.push(answer);
+    watched.push(vi.spyOn(answer, "then"));
 
     return answer;
   };
