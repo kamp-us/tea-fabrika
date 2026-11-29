@@ -25,3 +25,12 @@
 - 2026-11-29: Owner decided: one agent writes the laws and the build for a PR, in separate commits (laws first, product second), replacing the separate tests and build steps; the 2026-11-08 one-step-one-agent rule goes. Plan, the combined step and review run on Opus at medium effort (test: count review rounds on the next 4 kalfa tickets against about 2.5 per PR tonight). Supersedes the Sonnet line for tests and build.
 - 2026-11-29: Owner: the lead uses its judgment to admin merge (REST merge through the admin bypass) to keep things moving, with [skip ci] for changes CI does not need to prove (settings, docs, wiki). The lead's rule: a PR is admin merged only after its review or recheck answered done and, for code, CI is green on that exact head; never a can/ PR.
 - 2026-11-29: Owner confirmed the flow: plan (Opus) → one tests-and-build agent (Opus; laws commit, then product commit) → a fresh reviewer (Opus) that wrote none of the code → if sent back, the SAME tests-and-build agent is resumed for the fix round and the same reviewer rechecks.
+
+## 2026-11-28, about 7:05 PM PST: a lane owns its PR to green
+
+From the [pipeline event storm](pipeline-event-storm-2026-11-29.md): 27.3 of 57.1 PR-hours on the day's kalfa merges were gaps between fix rounds, a lane waiting for the lead to read its report and start the next round. So every lane brief now says:
+
+- **The lane runs the whole loop with no stop at the lead:** plan (if any) → one agent writes laws then build → fresh reviewer → fix rounds by the same build agent and rechecks by the same reviewer, until the review answers done → merge origin/main if behind → mark ready → wait for CI on that head → fix red → report.
+- **It stops early only for an owner doubt,** a real blocker as AGENTS.md defines one, or three fix rounds without a done.
+- **One push per finished round,** not per commit, so CI is not cancelled by the lane's own next push.
+- **The lane's report goes to the lead; the merge belongs to the landing session,** which reads PR state and lane results itself.
