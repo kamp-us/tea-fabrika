@@ -1103,6 +1103,8 @@ export const hostScene = (texture: HostTexture): HostScene => {
   const build = (name: string) => asBuildId(buildText(`${texture.ids.slice(0, 20)}.${name}`));
   const jobs: Arr.NonEmptyReadonlyArray<JobName> = [toJob("check"), toJob("lint"), toJob("e2e.0")];
   const state = new Map<BuildId, "running" | "ended" | "canceled">();
+  // A host serves one repository, so a build is started again only under the commit it was started under.
+  const startedUnder = new Map<BuildId, CommitId>();
   const moves: Array<HostMove> = [];
   let made = 0;
   let roll = 0;
@@ -1111,9 +1113,11 @@ export const hostScene = (texture: HostTexture): HostScene => {
 
   const startNew = (): void => {
     const id = build(`b${made}`);
+    const under = commit();
     made += 1;
     state.set(id, "running");
-    moves.push({ kind: "start", build: id, commit: commit(), again: false });
+    startedUnder.set(id, under);
+    moves.push({ kind: "start", build: id, commit: under, again: false });
   };
 
   const running = (): ReadonlyArray<BuildId> => [...state].flatMap(([id, now]) => (now === "running" ? [id] : []));
@@ -1128,7 +1132,7 @@ export const hostScene = (texture: HostTexture): HostScene => {
     } else if (word === 1) {
       const known = [...state.keys()];
       const again = Arr.getUnsafe(known, next() % known.length);
-      moves.push({ kind: "start", build: again, commit: commit(), again: true });
+      moves.push({ kind: "start", build: again, commit: startedUnder.get(again) ?? commit(), again: true });
     } else if (word === 2) {
       const report = Object.fromEntries(
         jobs.flatMap((job, at) => (next() % 5 === 0 ? [] : [[job, Arr.getUnsafe(texture.verdicts, at)] as const])),
