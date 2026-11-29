@@ -180,3 +180,11 @@ export const kalfaTestEdgeRules: OxlintOverride["rules"] = {
 export const lawShape: OxlintOverride["rules"] = {
   "fabrika/law-shape": "error",
 };
+
+/**
+ * Tests, test support and shared suites: a literal path that leaves the package is declared, another package as a
+ * dependency and a root file as a `$TURBO_ROOT$/` input of the package's own turbo.json test task (monorepo M4).
+ *
+ * @category lint config
+ */
+export const declaredReads: OxlintOverride["rules"] = { "fabrika/declared-reads": "error" };

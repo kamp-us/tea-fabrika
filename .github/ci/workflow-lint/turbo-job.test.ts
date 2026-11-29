@@ -300,10 +300,10 @@ rejects(plants);
 
 const rootJson = (file: string) => JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8"));
 
-it("TB8 scenario: the root turbo.json's check task is the root's own, uncached, and the root check script runs the tooling project, where the whole-repo tests live", () => {
+it("TB8 scenario: the root turbo.json's check task is the root's own, uncached, and the root check script runs the tooling project and the next project, which holds only the whole-repo exam readers", () => {
   const task = rootJson("turbo.json").tasks["//#check"];
   expect(task?.cache).toBe(false);
-  expect(rootJson("package.json").scripts?.check).toBe("vitest run --project tooling");
+  expect(rootJson("package.json").scripts?.check).toBe("vitest run --project tooling --project next");
 });
 
 it("TB scenario: the checked-in check.yaml has the turbo job, which ci-required needs and lint accepts, and refuses it once not required, at full depth or deleted", () => {
