@@ -14,24 +14,8 @@ export const REPO_WIDE: ReadonlyArray<string> = [
   "receipt.test.ts",
   // Every code, workflow and config file in the repo.
   "selection-gone.test.ts",
-  // Each of these reads one or more real workflows under `.github/workflows/`.
-  "workflow-lint.test.ts",
-  "workflow-lint/caches.test.ts",
-  "workflow-lint/config.test.ts",
-  "workflow-lint/host.test.ts",
-  "workflow-lint/issues.test.ts",
-  "workflow-lint/l11.test.ts",
-  "workflow-lint/merge-line.test.ts",
-  "workflow-lint/mutation.test.ts",
-  "workflow-lint/plant.test.ts",
-  "workflow-lint/scheduled.test.ts",
-  "workflow-lint/survivors.test.ts",
-  // `git ls-files` over the repo, and `.kalfa/quests/`.
-  "workflow-lint/triggers.test.ts",
   // A real scheduled.yaml (the gate step's time limit, G7).
   "gate.test.ts",
   // A real check.yaml, turbo.json and each own package's vitest.config.ts (FT4).
   "fast-times.test.ts",
-  // A real check.yaml (the turbo job).
-  "workflow-lint/turbo-job.test.ts",
 ];

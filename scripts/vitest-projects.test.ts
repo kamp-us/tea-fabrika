@@ -195,7 +195,6 @@ const TOOLING_FILES = globSync(
     "*.test.ts",
     "oxlint-plugins/*.test.ts",
     ".github/ci/*.test.ts",
-    ".github/ci/workflow-lint/*.test.ts",
     "scripts/*.test.ts",
     ".agents/skills/*/scripts/**/*.test.ts",
   ],
@@ -225,7 +224,6 @@ const ownTests = new Map<string, Picker | undefined>(
 // workflow, and a test of a root file (the root config).
 const WHOLE_REPO = [
   "oxlint-plugins/config-blocks.test.ts",
-  ".github/ci/workflow-lint/config.test.ts",
   ".github/ci/selection-gone.test.ts",
   ".agents/skills/mutation/scripts/scope.test.ts",
   "scripts/vitest-projects.test.ts",
@@ -375,10 +373,10 @@ it.prop(
   { arbitrary: { seed: 119122, runs: RUNS, size: 30 } },
 );
 
-// pinned: the three tests the review named (turbo-job, fast-times FT4, gate G7), each reading a real workflow or a root
+// pinned: the tests the review named (fast-times FT4, gate G7), each reading a real workflow or a root
 // config, are declared one way or the other.
-it("pinned: the review's three .github/ci tests that read root files are declared", () => {
-  for (const path of [`${CI}/workflow-lint/turbo-job.test.ts`, `${CI}/fast-times.test.ts`, `${CI}/gate.test.ts`]) {
+it("pinned: the review's .github/ci tests that read root files are declared", () => {
+  for (const path of [`${CI}/fast-times.test.ts`, `${CI}/gate.test.ts`]) {
     const reads = readsOutside(path, CI);
     expect(reads.length, `${path} reads outside its package`).toBeGreaterThan(0);
     const undeclared = reads.filter((file) => !match.isMatch(file, [...ciInputs], { dot: true }));

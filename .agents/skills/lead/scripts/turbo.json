@@ -21,7 +21,6 @@
         "$TURBO_ROOT$/.github/workflows/mutation-heartbeat.yaml",
         "$TURBO_ROOT$/.github/ci/mutation-runs.mjs",
         "$TURBO_ROOT$/.github/ci/plants.ts",
-        "$TURBO_ROOT$/.github/ci/workflow-lint/scheduled.ts",
         "$TURBO_ROOT$/apps/fabrika/src/launch.ts"
       ]
     }

@@ -16,8 +16,6 @@ export const TOOLING = [
   "oxlint-plugins/*.test.ts",
   "vitest.hostrun.test.ts",
   ".github/ci/*.test.ts",
-  // workflow-lint's families of laws, each test file beside its module.
-  ".github/ci/workflow-lint/*.test.ts",
   "scripts/*.test.ts",
   // Any depth, so the flow runner's tests under `lead/scripts/flow/` run, as the hourly
   // mutation run reads them, since it tests the lead tooling's quest code too (`flow/**/*.test.ts`).
@@ -55,9 +53,6 @@ const KALFA_VISUAL = ["kalfa/**/*.visual.test.{ts,tsx}"];
 // A toy repo's tests under a skill's scripts are its subject, as with `fixtures/` above.
 export const EXCLUDE = [
   ...configDefaults.exclude,
-  // workflow-lint is unhooked until issue 2615 deletes it for actionlint and zizmor.
-  ".github/ci/workflow-lint.test.ts",
-  ".github/ci/workflow-lint/**",
   ".agents/skills/*/scripts/**/fixtures/**",
   "next/**/dist/**",
   "kalfa/**/dist/**",

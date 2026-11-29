@@ -372,8 +372,8 @@ it("pinned: the changed legs run every project proof.ts lists, and no other, and
 });
 
 // The hand start's inputs (ticket 1161): `scope` and `law`, as scheduled.yaml's inputs give them.
-// Three real test files stand for a full start's law.
-const LAWS = [".github/ci/proof.test.ts", ".github/ci/gate.test.ts", ".github/ci/workflow-lint/scheduled.test.ts"];
+// Two real test files stand for a full start's law.
+const LAWS = [".github/ci/proof.test.ts", ".github/ci/gate.test.ts"];
 
 // The property laws below draw their values from Schemas (a property law is it.prop with Schemas, and test hooks are not exported): no seed in a law, the setup holds it.
 const lawOptions = { arbitrary: { runs: runsFor({ fast: 100, full: 100 }) } };
@@ -672,12 +672,11 @@ it.prop(
   propertyOptions,
 );
 
-// The tooling laws that start a process, by their real names (a test's kind follows what it uses, never its name): the four tooling
+// The tooling laws that start a process, by their real names (a test's kind follows what it uses, never its name): the three tooling
 // `.integration.` files today.
 const TOOLING_REAL = [
   ".agents/skills/lead/scripts/records-readonly.integration.test.ts",
   ".github/ci/progress-reporter.integration.test.ts",
-  ".github/ci/workflow-lint/scheduled.integration.test.ts",
   "scripts/typecheck.integration.test.ts",
 ];
 
