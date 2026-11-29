@@ -110,8 +110,12 @@ export const layer = (options: {
       const runs = { ...repo, workflow_id: settings.workflow };
       // A checked setting, so it decodes; read here, where it is used, as `github.poll-interval` is.
       const lookback = yield* Schema.decodeEffect(Schema.DurationFromString)(settings.lookback).pipe(Effect.orDie);
-      // The jobs each build asked for, by build: the run does not say which were asked. Every call of `start` writes it and every reader reads it.
-      const asked = yield* Ref.make(new Map<BuildId, ReadonlyArray<JobName>>());
+
+      // The jobs each build asked for, and when this host first started it, by build: the run does not say which jobs were asked, and GitHub's times are
+      // whole seconds, too coarse to tell a start just after a reader joined from one just before. Every call of `start` writes it and every reader reads it.
+      const asked = yield* Ref.make(
+        new Map<BuildId, { readonly jobs: ReadonlyArray<JobName>; readonly at: DateTime.Utc }>(),
+      );
 
       const branchFor = (build: BuildId): string => Branch.branch(settings.branchPrefix, build);
 
@@ -145,7 +149,7 @@ export const layer = (options: {
         }
 
         // A build whose start this host never saw (before a restart's start) reads every job GitHub listed whose name a job can have.
-        const known = (yield* Ref.get(asked)).get(build);
+        const known = (yield* Ref.get(asked)).get(build)?.jobs;
         const names = known ?? jobs.flatMap((job) => (isJobName(job.name) ? [job.name] : []));
 
         return Translate.hostBuild({ build, run, jobs, timedOut, asked: names });
@@ -172,7 +176,8 @@ export const layer = (options: {
             "vcs.ref.head.revision": commit,
             "vcs.ref.head.name": name,
           });
-          yield* Ref.update(asked, (all) => new Map(all).set(build, jobs));
+          const at = yield* DateTime.now;
+          yield* Ref.update(asked, (all) => new Map(all).set(build, { jobs, at: all.get(build)?.at ?? at }));
 
           const found = yield* Effect.gen(function* () {
             // A run on CI's branch is the build, found: its branch may be gone already, and the run keeps the branch's name.
@@ -303,13 +308,22 @@ export const layer = (options: {
               const keys = new Map(runKeys);
               const now = new Map(reported);
 
+              const started = yield* Ref.get(asked);
+
               for (const { build, run } of ours(workflow_runs)) {
                 const key = runKey(run);
+
+                // A build this host started at or after the join is a change the reader must see, by the host's own clock. Any other run is told by GitHub's
+                // `updated_at`, which a change from before the join, written to the second, never reaches.
+                const startedSince = Option.exists(
+                  Option.fromUndefinedOr(started.get(build)),
+                  (each) => !DateTime.isLessThan(each.at, joinedAt),
+                );
 
                 if (keys.get(run.id) !== key) {
                   keys.set(run.id, key);
 
-                  if (!joined && DateTime.isLessThan(run.updated_at, joinedAt)) {
+                  if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, joinedAt)) {
                     // The first poll sets the baseline: what a run said before the reader joined is not a change it saw happen.
                     if (run.status !== "completed") {
                       Option.map(

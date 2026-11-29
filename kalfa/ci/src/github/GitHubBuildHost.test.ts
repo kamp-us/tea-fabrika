@@ -574,7 +574,8 @@ it.effect.prop(
 );
 
 // G9. Plant: set the baseline at the first poll that answers, and not at the time the reader joined, so a build started, or started and ended, while the
-// first poll failed is never reported: (o) red.
+// first poll failed is never reported: (o) red; compare GitHub's whole-second updated_at with the join time to the millisecond for a build this host
+// started (d6c1fde's rule), so a build started in the second the reader joined is lost: (o) red.
 it.effect.prop(
   "G9 a failed first poll: after a 500, a dropped connection or a rate limit on a reader's first poll, a build started, or started and ended, before the next poll that answers is reported as it is then, and one GitHub answered in between was reported then too",
   { drawn: failTexture },
@@ -611,6 +612,8 @@ it.effect.prop(
             const until = DateTime.toEpochMillis(yield* DateTime.now) + drawn.limitPolls * 10_000 + 3_000;
 
             yield* standIn.fail(Routes.ListRuns.route, trouble.give(until));
+            // The reader joins inside a second, and the build starts in that same second.
+            yield* TestClock.adjust(drawn.joinMillis);
             const watcher = yield* reader;
 
             yield* host.start(build, commit, JOBS);

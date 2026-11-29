@@ -776,7 +776,9 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as co
 /** What a branch push sends: the ref and its commit. */
 const decodeRefBody = Schema.decodeUnknownSync(Schema.Struct({ ref: Schema.String, sha: Schema.String }));
 
-const isoText = (millis: number): string => new Date(millis).toISOString();
+/** A time as GitHub writes it: to the whole second, as every vector holds it (`2026-11-29T02:27:50Z`). The clock the app reads keeps its milliseconds. */
+const isoText = (millis: number): string =>
+  new Date(Math.floor(millis / 1000) * 1000).toISOString().replace(".000Z", "Z");
 
 const reply = (
   status: number,
@@ -1243,6 +1245,8 @@ export const failTexture = Arbitrary.all({
   pool: text(HEX, 40, 40),
   word: text(LOWER, 1, 12),
   limitPolls: between(2, 5),
+  // Where in a second the reader joins: GitHub's times are whole seconds, so a join inside one is the hard case.
+  joinMillis: between(1, 999),
 });
 
 /** The plan's class (p): the page size, how many of each kind of run, and where `since` falls. */
