@@ -33,6 +33,17 @@ export type World = {
   readonly failing: Set<Method>;
   /** Every call, as `METHOD endpoint`, answered or refused. */
   readonly calls: Array<string>;
+  /** The pull requests a land reads, by number: their state, head and branch. A merge closes one. */
+  readonly pulls: Map<number, { state: "open" | "closed"; readonly sha: string; readonly ref: string }>;
+  /** How many commits main has that each head lacks, by sha; 0 when not named. */
+  readonly behind: Map<string, number>;
+  /** The check runs at each head, by sha. */
+  readonly checks: Map<
+    string,
+    Array<{ readonly id: number; readonly name: string; readonly conclusion: string | null }>
+  >;
+  /** Each merge GitHub made, in order. */
+  readonly merges: Array<{ readonly pr: number; readonly sha: string }>;
   /** GitHub's clock in ms: each write is stamped with it, then it moves a second. A law may set it. */
   clock: number;
 };
@@ -55,6 +66,10 @@ export const world = (issues: ReadonlyArray<Issue> = [], comments: ReadonlyArray
   labels: new Set(),
   failing: new Set(),
   calls: [],
+  pulls: new Map(),
+  behind: new Map(),
+  checks: new Map(),
+  merges: [],
   clock: START,
 });
 
@@ -163,6 +178,48 @@ const answer = (w: World, method: Method, endpoint: string, fields: Readonly<Rec
     found.value.updated_at = stamp(w);
 
     return Effect.succeed(json(found.value));
+  }
+
+  const pull = /^pulls\/([0-9]+)$/.exec(tail);
+
+  if (method === "GET" && pull !== null) {
+    const found = w.pulls.get(Number(pull[1]));
+
+    return found === undefined
+      ? refused(404, endpoint)
+      : Effect.succeed(json({ number: Number(pull[1]), state: found.state, head: { sha: found.sha, ref: found.ref } }));
+  }
+
+  const merge = /^pulls\/([0-9]+)\/merge$/.exec(tail);
+
+  if (method === "PUT" && merge !== null) {
+    const number = Number(merge[1]);
+    const found = w.pulls.get(number);
+
+    if (found === undefined || found.state !== "open") {
+      return refused(405, endpoint);
+    }
+
+    if (fields["sha"] !== found.sha) {
+      return refused(409, endpoint);
+    }
+
+    found.state = "closed";
+    w.merges.push({ pr: number, sha: found.sha });
+
+    return Effect.succeed(json({ sha: `${"m".repeat(39)}${w.merges.length}`, merged: true }));
+  }
+
+  const compare = /^compare\/main\.\.\.([0-9a-f]+)$/.exec(tail);
+
+  if (method === "GET" && compare !== null) {
+    return Effect.succeed(json({ behind_by: w.behind.get(compare[1] ?? "") ?? 0 }));
+  }
+
+  const runs = /^commits\/([0-9a-f]+)\/check-runs$/.exec(tail);
+
+  if (method === "GET" && runs !== null) {
+    return Effect.succeed(json({ check_runs: w.checks.get(runs[1] ?? "") ?? [] }));
   }
 
   return refused(404, endpoint);
