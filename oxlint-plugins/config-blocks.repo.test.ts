@@ -521,7 +521,7 @@ const UNREACHED: ReadonlyArray<Unreached> = [
   {
     glob: "next/programs/inbox/src/**/tile.ts",
     reason:
-      "programs get a tile.ts (next/programs/checklist/src/tile.ts), and S1 in oxlint-plugins/plants.test.ts pins one for inbox ahead of time",
+      "programs get a tile.ts (next/programs/checklist/src/tile.ts), and S1 in oxlint-plugins/plants.repo.test.ts pins one for inbox ahead of time",
   },
   {
     glob: "kalfa/**/*.test.tsx",

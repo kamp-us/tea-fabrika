@@ -244,15 +244,15 @@ The other is `no-bare-tell.grit`. A `tell` or `offer` to a program's input is an
 
 `pnpm typecheck` catches every other dropped Effect statement through Effect's own `floatingEffect` check (`@effect/tsgo`, set up in `tsconfig.base.json`). That check does not look inside callbacks, so the callback shape stays this rule's job.
 
-`plants.test.ts` plants one line per rule that no other test plants, and the built-in rules that must not be lost (unused imports and variables, non-null, ts-ignore), and sees each fire. It also runs `lint.ts`: a fire of an old advice rule in a folder at zero exits 1, and so does any other blocking fire. `advice.test.ts` runs `lint.ts` in a small repo of its own for the advice in a dirty folder and the stale warn line.
+`plants.repo.test.ts` plants one line per rule that no other test plants, and the built-in rules that must not be lost (unused imports and variables, non-null, ts-ignore), and sees each fire. It also runs `lint.ts`: a fire of an old advice rule in a folder at zero exits 1, and so does any other blocking fire. `advice.repo.test.ts` runs `lint.ts` in a small repo of its own for the advice in a dirty folder and the stale warn line.
 
 `builtin-plants.ts` holds a plant for each of oxlint's own rules that went on with 0 hits on 2026-11-09 (ticket 438): 124 rules from the eslint, oxc, unicorn, typescript, vitest, react, `import` and `promise` sets. With 0 hits a rule had shown nothing, so the plant is the only proof it works. Four quirks of oxlint 1.90.0 that the plants found: `no-implied-eval` reads `globalThis.setTimeout("...")` but not a bare `setTimeout("...")`; `no-non-null-asserted-nullish-coalescing` leaves a `declare const` alone; `promise/no-multiple-resolved` goes quiet when a second Promise follows in the file; and `require-awaited-expect-poll` and `import/no-commonjs` report one line twice. `react/preserve-manual-memoization` and `react/no-object-type-as-default-prop` stayed off: no plant made the first fire, and the second had 1 hit (`apps/fabrika/src/keys/window.tsx:98`). Two more stayed off after main moved on: `unicorn/prefer-type-error` had 12 hits once every `if` body got braces (it reads only a braced `throw`), and `eslint/no-unused-expressions` had 0 hits on the tree but refuses the bare `helper;` that `one-store-hook.test.ts` plants on purpose.
 
 The same change turned on, as errors, Effect's 35 diagnostics that fired 0 times on the tree (28 suggestions and 7 that were off), plus `globalErrorInEffectCatch` and `globalErrorInEffectFailure` for `next/` files that are not tests, through the plugin's `overrides` in `tsconfig.base.json`. `effect-tsgo diagnostics --file` does not apply an override's `exclude`; `tsc` does, and `pnpm typecheck` is what blocks.
 
-`oxc/no-accumulating-spread` went on on 2026-11-15, with its 11 hits rewritten, all in five `next/` test files. It is on by an override, the first in `.oxlintrc.json`'s `overrides`, for `next/`, `.agents/`, `oxlint-plugins/` and `.github/ci/` only: today's app keeps its hits. The Effect team has it on too, through oxlint's `perf` set. Its plant in `builtin-plants.ts` has the two `reduce` lines and four loop lines, and `plants.test.ts` plants it by path in each of the four folders and in `packages/`, `programs/` and `apps/`.
+`oxc/no-accumulating-spread` went on on 2026-11-15, with its 11 hits rewritten, all in five `next/` test files. It is on by an override, the first in `.oxlintrc.json`'s `overrides`, for `next/`, `.agents/`, `oxlint-plugins/` and `.github/ci/` only: today's app keeps its hits. The Effect team has it on too, through oxlint's `perf` set. Its plant in `builtin-plants.ts` has the two `reduce` lines and four loop lines, and `plants.repo.test.ts` plants it by path in each of the four folders and in `packages/`, `programs/` and `apps/`.
 
-The lock on `vi` went on for `oxlint-plugins/` on its mock-sweep slice: the folder's one `vi.fn` became a plain list the test owns, and a block in `.oxlintrc.json` whose `files` grows as each folder reaches zero now refuses `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv`. `fn` is banned too, beside the vi mock ban's four, since the it.prop rule says the Recorder replaces it. The lock is a pair of oxlint's own rules over the same files. `vitest/no-restricted-vi-methods` does not refuse a call chained onto the `vi` call (`vi.fn().mockReturnValue(1)`, oxc#29656), so the built-in `eslint/no-restricted-properties` holds the member access `vi.fn` itself, with the five entries it took before written out again beside the `vi` ones (an override replaces a rule's options). The probe on oxlint 1.90.0, the lockfile's, found that `vitest/no-restricted-vi-methods` does refuse `v.fn()` after `import { vi as v } from "vitest"`, so a renamed import is held by that half. Two plants in `builtin-plants.ts`, `VI_METHODS` and `VI_PROPERTIES`, hold the same lines, and `plants.test.ts` holds each line as refused when either refuses it, and plants the lock by path under `oxlint-plugins/`, `next/` and `packages/`. Not planted, so not known to be held: `vi["fn"]()` and a `vi` passed through a variable.
+The lock on `vi` went on for `oxlint-plugins/` on its mock-sweep slice: the folder's one `vi.fn` became a plain list the test owns, and a block in `.oxlintrc.json` whose `files` grows as each folder reaches zero now refuses `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv`. `fn` is banned too, beside the vi mock ban's four, since the it.prop rule says the Recorder replaces it. The lock is a pair of oxlint's own rules over the same files. `vitest/no-restricted-vi-methods` does not refuse a call chained onto the `vi` call (`vi.fn().mockReturnValue(1)`, oxc#29656), so the built-in `eslint/no-restricted-properties` holds the member access `vi.fn` itself, with the five entries it took before written out again beside the `vi` ones (an override replaces a rule's options). The probe on oxlint 1.90.0, the lockfile's, found that `vitest/no-restricted-vi-methods` does refuse `v.fn()` after `import { vi as v } from "vitest"`, so a renamed import is held by that half. Two plants in `builtin-plants.ts`, `VI_METHODS` and `VI_PROPERTIES`, hold the same lines, and `plants.repo.test.ts` holds each line as refused when either refuses it, and plants the lock by path under `oxlint-plugins/`, `next/` and `packages/`. Not planted, so not known to be held: `vi["fn"]()` and a `vi` passed through a variable.
 
 ## The new version's exam rules
 
@@ -799,14 +799,14 @@ Paths below are relative to `oxlint-plugins/`, except `.oxlintrc.json`.
 
 | Law and check | Injected break | Observed result |
 |---|---|---|
-| L1, `one-machine-per-file.test.ts:59` and `:80` | In `one-machine-per-file.ts:192`, count private calls too; separately, at `:194`, count only one call per export | Both L1 properties fail for each break. The reduced cases contain a private helper, or a factory with two calls. |
-| L2, `one-machine-per-file.test.ts:112` | At `one-machine-per-file.ts:223`, accept imported models; separately, reject calls that build a schema from imported fields | L2 fails on an imported model, then on `Schema.Struct({ f: Imported })`. |
-| L3, `one-machine-per-file.test.ts:206` | At `one-machine-per-file.ts:234`, require an exported call before checking imports; separately, at `:239`, check type-only declarations too | L3 fails on a private machine with a `workerd` import, then on a type-only import. |
-| L4, `one-machine-per-file.test.ts:247` | Remove `next/**/*Test.ts` from `.oxlintrc.json`'s shared-test override | L4 gets line 3 for `next/ExampleTest.ts`, where it expects no fire. |
-| L5, `one-machine-per-file.test.ts:290` | At `one-machine-per-file.ts:102`, skip `.agents/`; separately, at `:141`, ignore exports whose declaration is a factory | L5 misses the added second export in the flow machine, then in `processTable.ts`. |
-| L6, `plants.test.ts:628` | Add this rule to `lint.ts:14`'s `ADVICE` set | L6 gets exit 0 instead of exit 1 for its second-machine input. |
+| L1, `one-machine-per-file.repo.test.ts:59` and `:80` | In `one-machine-per-file.ts:192`, count private calls too; separately, at `:194`, count only one call per export | Both L1 properties fail for each break. The reduced cases contain a private helper, or a factory with two calls. |
+| L2, `one-machine-per-file.repo.test.ts:112` | At `one-machine-per-file.ts:223`, accept imported models; separately, reject calls that build a schema from imported fields | L2 fails on an imported model, then on `Schema.Struct({ f: Imported })`. |
+| L3, `one-machine-per-file.repo.test.ts:206` | At `one-machine-per-file.ts:234`, require an exported call before checking imports; separately, at `:239`, check type-only declarations too | L3 fails on a private machine with a `workerd` import, then on a type-only import. |
+| L4, `one-machine-per-file.repo.test.ts:247` | Remove `next/**/*Test.ts` from `.oxlintrc.json`'s shared-test override | L4 gets line 3 for `next/ExampleTest.ts`, where it expects no fire. |
+| L5, `one-machine-per-file.repo.test.ts:290` | At `one-machine-per-file.ts:102`, skip `.agents/`; separately, at `:141`, ignore exports whose declaration is a factory | L5 misses the added second export in the flow machine, then in `processTable.ts`. |
+| L6, `plants.repo.test.ts:628` | Add this rule to `lint.ts:14`'s `ADVICE` set | L6 gets exit 0 instead of exit 1 for its second-machine input. |
 | L7, registration lint | Remove the import and registration from `index.ts:35` and `:78` | `lint.ts` exits 2 because the configured rule is missing. `pnpm lint:dead` stays green, contrary to the plan's prediction; it does not enforce registration here. |
-| A1, `one-machine-per-file.test.ts:112` | At `one-machine-per-file.ts:124`, allow every imported Schema member as `msg`; separately, at `:224`, remove the exception, or allow `Schema.Never` in every part | L2 fails on `msg: Schema.String`, the pinned `msg: Schema.Never`, or `update: Schema["Never"]`, respectively. |
+| A1, `one-machine-per-file.repo.test.ts:112` | At `one-machine-per-file.ts:124`, allow every imported Schema member as `msg`; separately, at `:224`, remove the exception, or allow `Schema.Never` in every part | L2 fails on `msg: Schema.String`, the pinned `msg: Schema.Never`, or `update: Schema["Never"]`, respectively. |
 
 All property replays used seed 119120. Every replay ran on Node 26.13.0 with one Vitest worker.
 The box refused `nice`'s priority change, so subsequent test commands ran without it.
@@ -1010,7 +1010,7 @@ causes to `Hidden.Cause`, and the rule then has 0 fires.
 
 `hidden-cause.test.ts` holds the laws. L1 is a property through oxlint's `RuleTester`: an import spelling of `Schema`, one of
 `Hidden`, and one to six lines that fire or must pass (400 runs, seed 119120). L2 is one real oxlint run over one planted body per
-path kind, with the repo's config. L3 is the entry in `plants.test.ts`.
+path kind, with the repo's config. L3 is the entry in `plants.repo.test.ts`.
 
 ## An error that holds an inner failure sets it as its cause, ticket 2018
 
@@ -1065,7 +1065,7 @@ After the build the rule has 0 fires and the tree has no disable comment of it.
 
 `inner-cause.test.ts` holds the laws. L1 is a property through oxlint's `RuleTester`: an import spelling of `Schema` and one to six lines
 that fire or must pass (400 runs, seed 119120), in each of four places that decide what the allowance reaches. L2 is two real oxlint runs with the repo's config: one
-planted body per path kind, and one body at the allowed file and at others. L3 is the entry in `plants.test.ts`.
+planted body per path kind, and one body at the allowed file and at others. L3 is the entry in `plants.repo.test.ts`.
 
 ## A test's kind follows what it uses, an earlier decision
 
@@ -1149,7 +1149,7 @@ never count: reading the repository's own files in the process is plain.
   that stands in for a starter by its own name. Direction 2 errs toward passing, so these cost a
   missed name, never a false block.
 
-`integration-test-name.test.ts` holds the rule's laws: K1, a property over every starter, each
+`integration-test-name.repo.test.ts` holds the rule's laws: K1, a property over every starter, each
 import spelling, five folders (three in `next/`, two in `kalfa/`) and both extensions, that fires on a plain name at the call's line and
 never under either named one; each starter runs on its own and the error must name what it drives and the `.integration.test.ts`
 name; K2, that every stand-in above never fires, each on its own; one real oxlint run over a
@@ -1162,7 +1162,7 @@ planted trees, and K4, that advice never changes the exit. Their plants are name
 
 p32 and p65, strict layers (`docs/plan/tier-1-detail.md`, "Strict layers"). `fabrika/package-imports`
 holds the names of our own packages (`@kampus/*`) each part of `next/` may import, as written. It
-and `pnpm lint:layers` together replace the exam's `layers.test.ts` scan, which kept a second import
+and `pnpm lint:layers` together replace the exam's `layers.repo.test.ts` scan, which kept a second import
 reader (a check on the shape of code is a lint rule, never a test). `pnpm lint:layers` judges the
 file an import reaches, by `layer-rules.json`'s rows, `imports` lists and `roots`; this rule judges
 the name, which code-graph cannot do in three cases: two front files of one module
@@ -1286,7 +1286,7 @@ rule fired on each. Each moved the same way: the three stores to `make`, the han
 span read's planted files to `open`, and `LedgerTurnReads.integration.test.ts`, whose law needs WAL
 as a Durable Object keeps it, to `open` with its own pragma line.
 
-`test-database.test.ts` holds its law, a property through oxlint's `RuleTester` at seed 119120 over
+`test-database.repo.test.ts` holds its law, a property through oxlint's `RuleTester` at seed 119120 over
 the import form (named, renamed, namespace, default), the module (`node:sqlite`, `sqlite`, two
 look-alikes), the argument (`":memory:"` in three spellings, a variable, a literal or built path,
 with options) and the path (a test, a suite, a test kit, product code, outside `next/`). Its three
@@ -1349,10 +1349,10 @@ refuse the `JSON.parse` oracles too. It reports at the top of the file, as `no-b
 does, so a comment that also named it cannot silence it. `reflect-disables.test.ts` generates the
 files at `next/` and tooling paths and runs them with the real config.
 
-`plants.test.ts` reads the ban blocks from oxlint's own `--print-config` and plants `REFLECT` in
+`plants.repo.test.ts` reads the ban blocks from oxlint's own `--print-config` and plants `REFLECT` in
 every folder they list (L1). It also plants it in folders that no block names, at generated names
 (`REFLECT_NEW_FOLDERS`), and holds that the only blocks that hold the ban for `next/` are the
-three base blocks, in the order `next/**/*`, the warn block, `client/` (L10). `advice.test.ts` holds
+three base blocks, in the order `next/**/*`, the warn block, `client/` (L10). `advice.repo.test.ts` holds
 the runner's side: a `Reflect` fire at `warn` blocks, and it never keeps a `JSON.parse` warn line
 alive. Its L4 asks oxlint about the real files and models no glob: in a temp copy of the repo it
 writes one sample, a fire each of `JSON.parse`, the four `Reflect` forms, `Effect.retry` and
@@ -1423,7 +1423,7 @@ the two chained calls, a computed key and an optional call; not a renamed import
 `vi.waitFor`, a comment, a string or another object's `fn`. A line is held when either plant
 refuses it.
 
-`plants.test.ts` reads every block that sets the vitest rule from oxlint's own `--print-config` and
+`plants.repo.test.ts` reads every block that sets the vitest rule from oxlint's own `--print-config` and
 plants `VI_METHODS` and `VI_PROPERTIES` in a test file of every folder they list, as it does
 `REFLECT`. It also checks that every chained line `VI_METHODS` takes is one `VI_PROPERTIES`
 refuses, and that no `vi` fire is advice where the rule's level is `warn`.
@@ -1452,9 +1452,9 @@ Each count is at the swap: ours fired 0 times, since `pnpm lint` was green.
   files in no type-checked project included: 66 under `.agents/`, 5 under `scripts/`, and the root
   `vitest.shards.test.ts` and `vitest.changed.test.ts`. The entry is in the root rules and in every
   block that sets the rule, since an override replaces a rule's options.
-- **Its laws.** `plants.test.ts` plants `TAGGED_ERROR` (`builtin-plants.ts`) and ours'
+- **Its laws.** `plants.repo.test.ts` plants `TAGGED_ERROR` (`builtin-plants.ts`) and ours'
   `DATA_TAGGEDERROR`, type lines included, in every folder of every such block and under none (L1),
-  and fails when a block lacks the entry (L2). `effect-checks-held.test.ts` (L3) fails when a
+  and fails when a block lacks the entry (L2). `effect-checks-held.repo.test.ts` (L3) fails when a
   tracked tsconfig turns the checker's level down, sets its `diagnostics` to `false` or sets
   `ignoreEffectErrorsInTscExitCode`.
 - **Documented misses.** An alias of `Data` (`const D = Data; D.TaggedError`) passes oxlint's rule

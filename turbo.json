@@ -20,6 +20,8 @@
       "outputs": []
     },
     "test": { "dependsOn": ["transit"], "outputs": [".turbo/test-report.json"] },
+    "test:integration": { "dependsOn": ["transit"], "cache": false },
+    "test:visual": { "dependsOn": ["transit"], "cache": false },
     "//#check": { "cache": false }
   }
 }

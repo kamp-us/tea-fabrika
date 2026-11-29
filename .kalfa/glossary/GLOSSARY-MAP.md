@@ -5,8 +5,8 @@ will live, and says how the contexts relate. It defines no term. The rule for it
 
 **Draft.** This context list is being checked with Event Storming on real flows. Borders may move.
 
-Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-one exist so
-far: Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
+Each context gets its own `GLOSSARY.md` when its words are decided, and not before. Twenty-two exist so
+far: fabrikalfa, Shared names, Ledger, Program, Identity, Transport, Permissions, Delivery, Incidents, Reconciliation, Secrets, CI, Source control, Conversation, Code hosting, Configuration, Diagnostics, CLI, Code quality, Telemetry, Agents and Markdown. Its shape is in the `domain-modeling` skill's
 [`GLOSSARY-FORMAT.md`](../../.agents/skills/domain-modeling/GLOSSARY-FORMAT.md), adapted for this repo in
 [PR 1668](https://github.com/kamp-us/tea-fabrika/pull/1668). In short:
 
@@ -32,6 +32,9 @@ moves the line here if it does.
 
 ## Contexts
 
+- **fabrikalfa** ([`.kalfa/glossary/fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md)): the app that runs this
+  repo's own work, and the GitHub App identity it acts as. An app, not a kalfa package; its file moves beside the
+  app's code once that has a folder.
 - **Shared names** ([`kalfa/GLOSSARY.md`](../../kalfa/GLOSSARY.md)): the few words every context
   uses with one meaning, such as stream, platform and replica. A small shared kernel.
 - **Ledger** ([`kalfa/ledger/GLOSSARY.md`](../../kalfa/ledger/GLOSSARY.md)): the record of facts and the

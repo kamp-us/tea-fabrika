@@ -11,17 +11,15 @@ import { configChecks } from "./workflow-lint/config.ts";
 import { lintHost } from "./workflow-lint/host.ts";
 import { lintIssues } from "./workflow-lint/issues.ts";
 import { lintL11 } from "./workflow-lint/l11.ts";
-import { lintNoTooling, mergeLine } from "./workflow-lint/merge-line.ts";
 import { lintMutation } from "./workflow-lint/mutation.ts";
 import { lintPlant } from "./workflow-lint/plant.ts";
-import { lintScheduled } from "./workflow-lint/scheduled.ts";
 import { map, type Require, type Rule } from "./workflow-lint/shared.ts";
 import { lintSurvivors } from "./workflow-lint/survivors.ts";
 import { triggers } from "./workflow-lint/triggers.ts";
 import { turboJob } from "./workflow-lint/turbo-job.ts";
 
 // check.yaml's families of laws, in the order their messages print.
-const CHECK_RULES: readonly Rule[] = [triggers, turboJob, ciRequired, mergeLine, configChecks];
+const CHECK_RULES: readonly Rule[] = [triggers, turboJob, ciRequired, configChecks];
 
 export const lintWorkflow = (text: string): string[] => {
   const source = Result.try((): unknown => parse(text));
@@ -54,11 +52,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
     const errors = [
       ...lintWorkflow(check),
-      ...lintScheduled(read(".github/workflows/scheduled.yaml")),
-      // T1 on the other workflows a pull request or the merge queue starts; lintWorkflow holds check.yaml.
-      ...Rec.toEntries(files.workflows)
-        .filter(([path]) => path !== ".github/workflows/check.yaml")
-        .flatMap(([path, text]) => lintNoTooling(path, text)),
       ...lintIssues(files.workflows),
       ...lintCaches(files),
       ...lintHost(read(".github/workflows/host.yaml")),

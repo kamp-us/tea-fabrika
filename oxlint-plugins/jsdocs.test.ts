@@ -545,7 +545,7 @@ const off = [
 const linted = await plant(Rec.fromEntries(Arr.map([...on, ...off], (path) => [path, body])));
 
 // Ticket 948: the rule is on for every `next/packages/*/src/**` folder. A clean folder blocks and a
-// folder with fires left advises through its warn line (advice.test.ts L2 reads the severity); here
+// folder with fires left advises through its warn line (advice.repo.test.ts L2 reads the severity); here
 // both fire, and no warn line turns the rule on for a file that is not public.
 describe("law 9: the real config turns the rule on for every next/packages folder's public files only", () => {
   // scenario: one real lint run over one planted file per kind, since only the real config holds the scope.

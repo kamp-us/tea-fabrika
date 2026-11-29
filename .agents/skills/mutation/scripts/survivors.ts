@@ -66,8 +66,7 @@
 // relative imports and the package's own name and exports. Read from their parsed syntax, so a
 // type-only import loads nothing. A test of kind `integration`, `types` or `visual` is left out and
 // named: the container refuses the first, and the others kill no mutant. Hand-written, since Vitest's
-// own `related` walks every test file of the repo through Vite, and the laptop refuses a run that
-// names no test file (`vitest.hostrun.ts`).
+// own `related` walks every test file of the repo through Vite.
 //
 // A second way to a law, by name (ticket 1314): for a file `oxlint-plugins/<rule>.ts`, the test `oxlint-plugins/<rule>.test.ts` beside it
 // is a law too. Its cases lint through `plant.ts`, which runs oxlint in another process, so no import reaches the rule. The output

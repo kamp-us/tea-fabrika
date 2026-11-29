@@ -135,10 +135,9 @@ These hold in every build round, so the brief does not repeat them.
   touches included, by path under vitest as well as in the typecheck (only vitest runs its bodies); `pnpm format`; `pnpm lint` once;
   the list ratchet CI runs that local lint does not,
   `node next/apps/fabrika/src/exam/ratchet.ts --base "$(git merge-base origin/main HEAD)"`, exits 0;
-  `nice -n 15 pnpm exec vitest run --changed origin/main` once, as `AGENTS.md`, "Checks", asks, and
-  your report names each red in it that is not yours (a lockfile, tsconfig, `layer-rules.json` or
-  `oxlint-plugins/**` change makes it the full suite, so the laptop refuses it: run the test files of
-  what you touched, each by path, and leave the full run to CI);
+  `nice -n 15 pnpm exec turbo run test --affected` once, as `AGENTS.md`, "Checks", asks, and
+  your report names each red in it that is not yours (a lockfile or tsconfig change reaches every
+  package: run the test files of what you touched, each by path, and leave the full run to CI);
   one `pnpm typecheck`; then `sh .agents/skills/lead/scripts/loosening.sh <the brief's head> HEAD`,
   with your reading of each hit.
 - **Commit and push:** `git add` your own paths by name, `git commit`, `git push -u origin <branch>`,

@@ -5,7 +5,7 @@
   "type": "module",
   "description": "The Ledger: an append-only log of entries kept in named streams, each appended under an id its writer makes and read back by revision. The shapes every user of the Ledger types against, and the errors it answers with.",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "lint": "node ../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },

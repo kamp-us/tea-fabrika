@@ -79,7 +79,7 @@ export const base = {
     // preferSchemaTaggedError, as extra cover for the value forms in every file oxlint lints. Ours
     // stays, since only it refuses `Data.TaggedError` in a type position. An override replaces a
     // rule's options, so every block that sets this rule writes the entry out again
-    // (oxlint-plugins/plants.test.ts, L2).
+    // (oxlint-plugins/plants.repo.test.ts, L2).
     "eslint/no-restricted-properties": [
       "error",
       {
@@ -318,7 +318,7 @@ export const base = {
     "typescript/no-wrapper-object-types": "error",
     "typescript/no-unsafe-function-type": "error",
 
-    // Each fired 0 times on the tree when it went on (lint audit, 2026-11-09). oxlint-plugins/plants.test.ts
+    // Each fired 0 times on the tree when it went on (lint audit, 2026-11-09). oxlint-plugins/plants.repo.test.ts
     // plants a line for each, so a rule that stops working is seen.
     "eslint/no-constant-binary-expression": "error",
     "eslint/no-unassigned-vars": "error",

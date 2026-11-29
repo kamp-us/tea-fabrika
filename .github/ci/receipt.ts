@@ -35,7 +35,7 @@ const SUBPATHS = [
 /**
  * The stages P2 records in its receipt: every one the installed archive passes, and no other. P2 adds one
  * when the package gains a proof (`edit`, `config`), so the law "the stages P2 writes are these" in
- * `receipt.test.ts` reads P2's own source and fails the tooling tests (main's full run) the day the two differ.
+ * `receipt.repo.test.ts` reads P2's own source and fails the tooling tests (main's full run) the day the two differ.
  */
 export const STAGES = ["build", "pack", "install", "runtime", "imports", "private", "edit", "config", "types"];
 
@@ -137,7 +137,7 @@ export const checkDelivery = (input: {
   readonly event: string | undefined;
   /** `GITHUB_SHA`, the commit the leg checked out. */
   readonly head: string;
-  /** What `vitest list --project next-integration <P2>` named. */
+  /** What `vitest list --project @kalfa/config <P2>` named. */
   readonly listed: readonly string[];
   /** The delivery folder's files, or null when there is no folder. */
   readonly folder: Readonly<Record<string, Uint8Array>> | null;
@@ -148,7 +148,7 @@ export const checkDelivery = (input: {
     return refused("event");
   }
 
-  // Every leg proves P2 is a next-integration file: one leg cannot see the others, so a dropped or
+  // Every leg proves P2 is a @kalfa/config file: one leg cannot see the others, so a dropped or
   // renamed P2 turns every numbered leg red, not silently nothing.
   if (input.listed.length !== 1 || input.listed[0] !== PACKAGE) {
     return refused("discovery");
@@ -262,7 +262,7 @@ if (import.meta.main) {
     ref: process.env["GITHUB_REF"],
     event: process.env["GITHUB_EVENT_NAME"],
     head: process.env["GITHUB_SHA"] ?? "",
-    listed: list(root, ["--project", "next-integration", PACKAGE]),
+    listed: list(root, ["--project", "@kalfa/config", PACKAGE]),
     folder: files,
     report: existsSync(results) ? readJson(readFileSync(results, "utf8")) : null,
   });

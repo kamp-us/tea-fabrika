@@ -62,7 +62,7 @@
     // preferSchemaTaggedError, as extra cover for the value forms in every file oxlint lints. Ours
     // stays, since only it refuses `Data.TaggedError` in a type position. An override replaces a
     // rule's options, so every block that sets this rule writes the entry out again
-    // (oxlint-plugins/plants.test.ts, L2).
+    // (oxlint-plugins/plants.repo.test.ts, L2).
     "eslint/no-restricted-properties": [
       "error",
       {
@@ -320,7 +320,7 @@
     "typescript/no-wrapper-object-types": "error",
     "typescript/no-unsafe-function-type": "error",
 
-    // Each fired 0 times on the tree when it went on (lint audit, 2026-11-09). oxlint-plugins/plants.test.ts
+    // Each fired 0 times on the tree when it went on (lint audit, 2026-11-09). oxlint-plugins/plants.repo.test.ts
     // plants a line for each, so a rule that stops working is seen.
     "eslint/no-constant-binary-expression": "error",
     "eslint/no-unassigned-vars": "error",
@@ -761,8 +761,8 @@
     },
     {
       // The config engine moved to kalfa/config (our tooling is a few @kalfa packages grouped by domain) keeps the next/** rule block below, as its own
-      // override, so the next/** block stays exactly next/** (edge-config.test.ts reads it by that). The glob names no package, so a new package cannot be
-      // left out of the kalfa rules: oxlint-plugins/config-blocks.test.ts (K1) holds that every kalfa package's product files are reached.
+      // override, so the next/** block stays exactly next/** (edge-config.repo.test.ts reads it by that). The glob names no package, so a new package cannot be
+      // left out of the kalfa rules: oxlint-plugins/config-blocks.repo.test.ts (K1) holds that every kalfa package's product files are reached.
       "files": ["kalfa/*/src/**", "kalfa/config/*.ts"],
       "excludeFiles": ["kalfa/**/*.test.ts", "kalfa/**/*.test.tsx"],
       "rules": {
@@ -1256,7 +1256,7 @@
     {
       // The typecheck's port (no shell or Python script enters the repo, ticket 766) is lead tooling in scripts/, held to the same rules:
       // this rule block is the `.agents/` block above, repeated word for word, so change all three
-      // together. It is a block of its own because edge-config.test.ts holds the `.agents/` block to
+      // together. It is a block of its own because edge-config.repo.test.ts holds the `.agents/` block to
       // exactly its two globs. The T766 L2 block below then narrows its imports.
       "files": [
         "scripts/typecheck.ts",
@@ -1350,7 +1350,7 @@
     {
       // T766, L2: the typecheck's port is type-checked in a program of its own (scripts/tsconfig.json),
       // which holds no duplicate-package allowance: the base's one is `.agents/**` alone
-      // (oxlint-plugins/duplicate-packages.test.ts). So no typecheck file imports @demlik/tea, which
+      // (oxlint-plugins/duplicate-packages.repo.test.ts). So no typecheck file imports @demlik/tea, which
       // today's code pins at another version. An override replaces a rule's options whole, so this
       // repeats the lead-tooling block's list above: change both together.
       "files": [
@@ -1641,7 +1641,7 @@
     },
     {
       // kalfa/config's tests take what next/'s test override sets, less the three edge rules, which stay
-      // unset for them (edge-config.test.ts allows "off" for those only on next/ tests).
+      // unset for them (edge-config.repo.test.ts allows "off" for those only on next/ tests).
       "files": ["kalfa/**/*.test.ts", "kalfa/**/*.test.tsx"],
       "rules": {
         "fabrika/prefer-schema-arbitrary": "error",
@@ -2332,7 +2332,7 @@
     },
     {
       // kalfa/ (@kalfa is our namespace for tooling packages, which live in kalfa/) takes the block above as its own copy, so that block names next/ folders only
-      // (advice.test.ts, Reflect ban L4): the parse rule, the Reflect ban (a field is read through its type or a decode, never past it with Reflect) and the service ID rule.
+      // (advice.repo.test.ts, Reflect ban L4): the parse rule, the Reflect ban (a field is read through its type or a decode, never past it with Reflect) and the service ID rule.
       "files": ["kalfa/**/*"],
       "rules": {
         "eslint/no-restricted-properties": [
@@ -2377,7 +2377,7 @@
       // a child's output. Each of the three blocks that set this rule for libfabrika (next/**/*, the warn list and
       // client/**) has one copy of itself for those files, placed after it, with the two `process` entries added.
       // It is a copy, since an override replaces a rule's options and a file takes the last one that matches it
-      // (plants.test.ts, M13). This is the copy of the next/**/* block.
+      // (plants.repo.test.ts, M13). This is the copy of the next/**/* block.
       "files": ["next/packages/libfabrika/src/**"],
       "excludeFiles": ["next/packages/libfabrika/src/**/*.test.ts"],
       "rules": {
@@ -3473,7 +3473,7 @@
     },
     {
       // M13: the copy of the client/ block above for its files but its `*.test.ts`, with the two `process`
-      // entries added. It stays the last block that sets this rule for next/ (plants.test.ts, L10).
+      // entries added. It stays the last block that sets this rule for next/ (plants.repo.test.ts, L10).
       "files": ["next/packages/libfabrika/src/client/**"],
       "excludeFiles": ["next/packages/libfabrika/src/**/*.test.ts"],
       "rules": {
@@ -3597,7 +3597,7 @@
       // onto the `vi` call (`vi.fn().mockReturnValue(1)`), so `eslint/no-restricted-properties` holds
       // the member access itself (oxc#29656). The vitest rule keeps what only it sees, `v.fn()` after
       // `import { vi as v }`. An override replaces a rule's options, so this block writes out again
-      // the five entries the block above holds (L2 in plants.test.ts), then adds the `vi` entries.
+      // the five entries the block above holds (L2 in plants.repo.test.ts), then adds the `vi` entries.
       // It sits after that block, since a file takes the last block that matches it.
       "files": ["oxlint-plugins/**"],
       "rules": {

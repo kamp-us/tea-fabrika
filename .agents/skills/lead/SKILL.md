@@ -128,9 +128,8 @@ outside the fix sends the quest back only if it breaks the slice's main job. Ans
 4. **Laws and build,** in the background. Read its reach table against the plan's generators: a class with no plant
    seen red goes back to the same agent.
 5. **Proof the laptop cannot give,** before the review. Launchd, real Electron and process-signal laws run on
-   disposable CI, never the owner's laptop: `gh workflow run scheduled.yaml --ref <branch> -f integration=<path>`
-   runs named `.integration.` files; `node .agents/skills/lead/scripts/ci/preflight.ts` reads, starting nothing,
-   whether the branch can run one. The mutation guard check runs with
+   disposable CI, never the owner's laptop: `gh workflow run scheduled.yaml --ref <branch>` runs the full set,
+   `.integration.` files included, on the branch. The mutation guard check runs with
    `gh workflow run survivors.yaml -f head=<branch> -f files=<a.ts>` (decision 0095): every survivor killed or
    answered, or the build gets it back.
 6. **Review.** After each step, read its report and the diff. Send a fix to the step that owns the file. A test that
@@ -211,8 +210,8 @@ and say whether it walks one back.
 
 Everything runs on a laptop a person is using, and a prompt cannot see the load, so every brief carries these caps:
 
-- **Tests:** `nice -n 15 pnpm exec vitest run <test file> ...` while you work, `--changed origin/main` once at the
-  end. With two or more code agents running: `nice -n 19` and `--maxWorkers=1`.
+- **Tests:** `nice -n 15 pnpm exec vitest run <test file> ... --maxWorkers=3` while you work,
+  `pnpm exec turbo run test --affected` once at the end. With two or more code agents running: `nice -n 19` and `--maxWorkers=1`.
 - **One at a time:** one `pnpm typecheck` (`tsgo` takes about 8 cores), one Electron test app, one Docker box.
 - **Searches:** `nice -n 19 rg`, one repo at a time; never `git grep` across all branches.
 - **Mutation runs:** a fixed-seed sample of about 150 (seed 119120), under `nice -n 15`. Ask before you scale up.

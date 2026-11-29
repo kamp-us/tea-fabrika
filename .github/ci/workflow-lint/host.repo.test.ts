@@ -154,7 +154,7 @@ for (const [name, plant, rule] of [
   [
     "R6 loses a target",
     (w) => {
-      run(w)["run"] = String(run(w)["run"]).replace("next/apps/fabrika/src/brain-life.integration.test.ts", "");
+      run(w)["run"] = String(run(w)["run"]).replace("src/brain-life.integration.test.ts", "");
     },
     "H4",
   ],

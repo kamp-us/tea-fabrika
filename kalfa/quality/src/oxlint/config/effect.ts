@@ -26,9 +26,9 @@ export const noAccumulatingSpread: OxlintOverride["rules"] = { "oxc/no-accumulat
 
 /**
  * The config engine moved to kalfa/config (our tooling is a few @kalfa packages grouped by domain) keeps the
- * next/** rule block below, as its own override, so the next/** block stays exactly next/** (edge-config.test.ts
+ * next/** rule block below, as its own override, so the next/** block stays exactly next/** (edge-config.repo.test.ts
  * reads it by that). The glob names no package, so a new package cannot be left out of the kalfa rules:
- * oxlint-plugins/config-blocks.test.ts (K1) holds that every kalfa package's product files are reached.
+ * oxlint-plugins/config-blocks.repo.test.ts (K1) holds that every kalfa package's product files are reached.
  *
  * @category lint config
  */

@@ -184,9 +184,8 @@ describe("mutbox, the pure parts", () => {
   // Plant: pass CAP_SECONDS when no cap was asked, or leave it out when one was. Ticket 1306's plants, in the same law: pass
   // MUTATE_RUNS when no depth was asked (the hourly run would lose its full depth), or leave it out when one was.
   // Q18, slice 2 of .kalfa/quests/kalfa-quality-stryker-PLAN.md (testing, linting and formatting live in @kalfa/quality): `CI` crosses into the container only
-  // from CI. The hourly run on GitHub's runner sets `CI`, and the container's host guard (vitest.hostrun.ts)
-  // lets `.integration.` laws start there; on the laptop mutbox has no `CI`, passes none, and the guard still
-  // refuses. Plants: always pass `CI=true`, or pass the whole environment.
+  // from CI. The hourly run on GitHub's runner sets `CI`; on the laptop mutbox has no `CI` and passes none.
+  // Plants: always pass `CI=true`, or pass the whole environment.
   it("Q18: the run line carries --env CI=<value> exactly when the ask has one, and no other variable of the host", () => {
     fc.assert(
       fc.property(

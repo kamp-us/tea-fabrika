@@ -179,7 +179,7 @@ const valid = (gap: string) => {
             run: [
               `pnpm exec turbo run typecheck --force --summarize ${frozen}`,
               `pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY" ${frozen} -- --maxWorkers="$MAX_WORKERS" ${report}`,
-              'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
+              'pnpm exec vitest run --project repo --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
             ].join("\n"),
           },
           {
