@@ -27,6 +27,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/mdast": "catalog:",
     "@types/node": "catalog:",

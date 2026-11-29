@@ -37,6 +37,11 @@ A stand-in for a platform object, such as a storage bucket, that answers the mem
 other member to one fallback.
 _Avoid_: mock, fake, double
 
+**Test base**:
+The test settings a package's Vitest config merges: one time limit for every test and hook, and a setup file that
+gives each test file a fresh home and one seed for both property engines. A package takes it; it never copies it.
+_Avoid_: shared config, preset, defaults
+
 **Test database**:
 A database file a test opens, either one the test owns and throws away, or one something else owns, which the test
 only reads.

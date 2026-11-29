@@ -15,6 +15,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@octokit/openapi-types": "catalog:",
     "@rslib/core": "catalog:",
     "@types/node": "catalog:",

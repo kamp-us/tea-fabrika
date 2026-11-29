@@ -273,12 +273,18 @@ const TOOLING_PROJECTS = `\${{ ${ON_MAIN} && '--project tooling --project toolin
 // left out (CI runs none of today's version's tests). No `--changed` and no `--shard`: the list is the leg.
 const CHANGED_RUN = `pnpm exec vitest run --project next --project next-integration --project next-visual --project tooling --project tooling-integration $FILES ${REPORTERS}`;
 
+// The packages that run their own tests (monorepo M1): turbo's test task over every non-frozen package, never narrowed,
+// on one numbered leg (SC23). The `next` project leaves their folders out, so this is where main's full run reaches them.
+const PACKAGE_TESTS = "pnpm exec turbo run test --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'";
+
+const PACKAGE_LEG = "matrix.shard=='4'";
+
 // The schedule's test depth (pull request 1274): its laws run their full case count.
 const DEPTH = "full";
 
 // Each suite's test commands, which carry its time limit on their own steps (SC13). The report reads
 // each limit as `LIMIT_<SUITE>` (SC5).
-const SUITES = { next: [WHOLE_NEXT, WHOLE_E2E], tooling: [WHOLE_TOOLING] } as const;
+const SUITES = { next: [WHOLE_NEXT, WHOLE_E2E, PACKAGE_TESTS], tooling: [WHOLE_TOOLING] } as const;
 
 // The test job's own limit is a leg's test step limit and this many minutes more. In green runs
 // 43765797242, 43734956911 and 43734841211 the steps before a test step took at most 56 s in all
@@ -977,9 +983,33 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // SC9. The commands are only these: no step runs another test command or narrows one.
   require(JSON.stringify(commandsOf(tests).toSorted()) ===
     JSON.stringify(
-      ["pnpm install --frozen-lockfile", WHOLE_NEXT, RECEIPT, chromium, WHOLE_E2E, WHOLE_TOOLING].toSorted(),
-    ), "SC9: the test job runs only its install, its whole-suite commands and the package receipt");
+      [
+        "pnpm install --frozen-lockfile",
+        WHOLE_NEXT,
+        RECEIPT,
+        chromium,
+        WHOLE_E2E,
+        WHOLE_TOOLING,
+        PACKAGE_TESTS,
+      ].toSorted(),
+    ), "SC9: the test job runs only its install, its whole-suite commands, the package receipt and the packages' own tests");
   keptArchive(jobs, require);
+
+  // SC23. The packages that run their own tests, once, on numbered leg 4, at full depth and with no telemetry, in the
+  // test job alone: a changed set runs a list, which never names a package's own run.
+  const packageRuns = Rec.values(jobs).flatMap((job) =>
+    steps(map(job)).filter((s) => Predicate.isString(s["run"]) && /\bturbo\s+run\b/.test(s["run"])),
+  );
+
+  require(packageRuns.length === 1 &&
+    testSteps.includes(packageRuns[0] ?? {}) &&
+    packageRuns[0]?.["run"] === PACKAGE_TESTS &&
+    compact(packageRuns[0]?.["if"]) === PACKAGE_LEG &&
+    JSON.stringify(packageRuns[0]?.["env"]) ===
+      JSON.stringify({
+        FABRIKA_TEST_DEPTH: DEPTH,
+        TURBO_TELEMETRY_DISABLED: "1",
+      }), `SC23: ${TESTS_JOB} runs ${PACKAGE_TESTS} once, on numbered leg 4, at full depth and with no telemetry`);
 
   // SC10. The test job keeps each leg's Vitest report after a red step, so the report job can name
   // the failing tests.
@@ -999,6 +1029,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
     ["next's vitest legs", WHOLE_NEXT],
     ["the e2e legs", WHOLE_E2E],
     ["the tooling legs", WHOLE_TOOLING],
+    ["the package tests", PACKAGE_TESTS],
   ] as const) {
     const found = Rec.values(jobs).flatMap((job) => steps(map(job)).filter((s) => s["run"] === command));
     require(found.length > 0 &&

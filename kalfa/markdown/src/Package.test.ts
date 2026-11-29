@@ -5,6 +5,14 @@ import { join, relative } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
+// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+const QUALITY = ["@kal", "fa/quality"].join("");
+
+/** The dev dependencies but the shared test settings. */
+const devOnly = (deps: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+
 const root = join(import.meta.dirname, "..");
 
 const Manifest = Schema.Struct({
@@ -50,7 +58,7 @@ it("scenario: P1 the manifest: the Markdown reader's four packages and yaml are 
   const named = [
     ...Object.keys(manifest.dependencies),
     ...Object.keys(manifest.peerDependencies),
-    ...Object.keys(manifest.devDependencies ?? {}),
+    ...Object.keys(devOnly(manifest.devDependencies ?? {})),
     ...Object.keys(manifest.optionalDependencies ?? {}),
   ];
 

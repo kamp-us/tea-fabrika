@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Our testing, linting and formatting tooling, one subpath per tool: /stryker, the plant runner (a Stryker-made mutant named by its code shape, with the law that must kill it), /vitest, the test helpers (the test depth, the Recorder, the Stub and the test database), and /oxlint, the Effect lint rules an oxlint config loads as one plugin.",
+  "description": "Our testing, linting and formatting tooling, one subpath per tool: /stryker, the plant runner (a Stryker-made mutant named by its code shape, with the law that must kill it), /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), and /oxlint, the Effect lint rules an oxlint config loads as one plugin.",
   "scripts": {
     "test": "vitest run",
     "lint": "node ../../oxlint-plugins/lint.ts .",
@@ -30,7 +30,9 @@
     "@stryker-mutator/instrumenter": "catalog:",
     "@stryker-mutator/vitest-runner": "catalog:",
     "effect": "catalog:",
-    "oxlint": "catalog:"
+    "fast-check": "catalog:",
+    "oxlint": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
     "@oxlint/plugins": {
@@ -45,7 +47,13 @@
     "@stryker-mutator/vitest-runner": {
       "optional": true
     },
+    "fast-check": {
+      "optional": true
+    },
     "oxlint": {
+      "optional": true
+    },
+    "vitest": {
       "optional": true
     }
   },

@@ -2,13 +2,12 @@
 // pull request runs them. The root config lists this file as a project of its own, and its `next` project leaves this
 // folder out, so a root `--changed` still runs these tests and `--project next` does not.
 import { defineConfig, mergeConfig } from "vitest/config";
-// The shared settings by path, with no dependency on the root package: a link to the root in node_modules puts the whole
-// repo under this folder and under every package that depends on this one, and the laws that walk a package folder
-// (Package.test.ts) then walk all of it.
-import shared from "../../vitest.shared.ts";
+// The shared test base this package holds (./vitest), by its own path: a fresh home, one seed for both property
+// engines, one time limit for every test and hook.
+import { base } from "./src/vitest/index.ts";
 
 export default mergeConfig(
-  shared,
+  base,
   defineConfig({
     test: {
       name: "@kalfa/quality",

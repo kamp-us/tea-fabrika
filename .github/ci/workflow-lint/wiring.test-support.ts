@@ -203,6 +203,95 @@ export const tokenElsewhere = (): Record<string, unknown> => ({
   env: { GITHUB_TOKEN: token },
 });
 
+// The turbo job (monorepo M1): beside the old jobs, not required, at fast depth, on turbo's local cache alone.
+export const frozen = "--filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'";
+
+export const turboRun = `pnpm exec turbo run test lint typecheck --affected --summarize ${frozen}`;
+
+// The whole-repo measure the `fast-times` label asks for: every non-frozen package's typecheck and tests, forced, and
+// the root's `next` project, each at fast depth.
+export const wholeRepo = [
+  `pnpm exec turbo run typecheck --force --summarize ${frozen}`,
+  `pnpm exec turbo run test --force --summarize ${frozen}`,
+  'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
+].join("\n");
+
+export const fastTimesLabel = "contains(github.event.pull_request.labels.*.name, 'fast-times')";
+
+export const fastTimes =
+  'node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files \'**/.turbo/test-report.json\'';
+
+export const selection = [
+  "{",
+  "  echo '### Packages turbo picks (turbo query affected --packages)'",
+  "  echo '```json'",
+  "  pnpm exec turbo query affected --packages",
+  "  echo '```'",
+  "  echo '### What the old jobs picked (the changes and select outputs)'",
+  "  echo '```json'",
+  '  echo "$CHANGES"',
+  '  echo "$SELECT"',
+  "  echo '```'",
+  '} >> "$GITHUB_STEP_SUMMARY"',
+].join("\n");
+
+const turboJob = () => ({
+  needs: ["changes", "select"],
+  if: `\${{ !cancelled() }}`,
+  "runs-on": "ubuntu-latest",
+  "timeout-minutes": 90,
+  // SAFETY: the job's grant and env are widened to unknown maps so a plant can set any shape there.
+  permissions: { contents: "read" } as unknown,
+  env: { TURBO_TELEMETRY_DISABLED: "1", TURBO_SCM_BASE: env.BASE } as Record<string, unknown>,
+  // SAFETY: turbo's steps are object literals, widened to plain maps so a plant can edit any field.
+  steps: [
+    {
+      name: "checkout",
+      uses: "actions/checkout@v7",
+      with: { "fetch-depth": 0, filter: "blob:none", "persist-credentials": false },
+    },
+    { name: "pnpm", uses: "./.github/actions/pnpm" },
+    { name: "install", run: "pnpm install --frozen-lockfile" },
+    {
+      name: "restore the turbo cache",
+      id: "turbo-cache",
+      uses: "actions/cache/restore@v6",
+      with: {
+        path: ".turbo/cache",
+        key: `turbo-\${{ runner.os }}-\${{ github.sha }}`,
+        "restore-keys": `turbo-\${{ runner.os }}-`,
+      },
+    },
+    { name: "turbo", "timeout-minutes": 30, run: turboRun },
+    {
+      name: "save the turbo cache",
+      if: `\${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}`,
+      uses: "actions/cache/save@v6",
+      with: { path: ".turbo/cache", key: `\${{ steps.turbo-cache.outputs.cache-primary-key }}` },
+    },
+    {
+      name: "selection beside the old one",
+      if: `\${{ !cancelled() }}`,
+      "continue-on-error": true,
+      env: { CHANGES: `\${{ toJSON(needs.changes.outputs) }}`, SELECT: `\${{ toJSON(needs.select.outputs) }}` },
+      run: selection,
+    },
+    { name: "whole-repo times", if: fastTimesLabel, "continue-on-error": true, "timeout-minutes": 60, run: wholeRepo },
+    { name: "fast times", if: `\${{ !cancelled() }}`, "continue-on-error": true, "timeout-minutes": 2, run: fastTimes },
+    {
+      name: "upload the fast times",
+      if: `\${{ !cancelled() }}`,
+      uses: "actions/upload-artifact@v7",
+      with: {
+        name: `fast-times-\${{ github.run_attempt }}`,
+        path: `\${{ runner.temp }}/fast-times`,
+        "if-no-files-found": "warn",
+        "retention-days": 90,
+      } as Record<string, unknown>,
+    },
+  ] as Record<string, unknown>[],
+});
+
 const valid = (label: string, extra: string) => ({
   name: label,
   // SAFETY: the top-level grant is widened to unknown on purpose, so a plant can set it to any shape GitHub might read.
@@ -394,9 +483,10 @@ const valid = (label: string, extra: string) => ({
         { name: "install", run: "pnpm install --frozen-lockfile" },
       ]),
     },
+    turbo: turboJob(),
     "ci-required": {
       name: `\${{ github.event.pull_request.draft && 'ci-required (draft)' || 'ci-required' }}`,
-      needs: ["changes", "check", "typecheck", "next", "select", "related"],
+      needs: ["changes", "check", "typecheck", "next", "select", "related", "turbo"],
       if: "always()",
       "timeout-minutes": 5,
       // SAFETY: ci-required's grant is widened to unknown so a plant can set any shape there.
