@@ -141,5 +141,5 @@ export const broadRefusal = (run: Broad, cwd: string, trigger: (path: string) =>
 
   return forced.length === 0
     ? undefined
-    : `Local broad test run refused: --changed would select every test, because ${forced.slice(0, 5).join(", ")}${forced.length > 5 ? ` and ${forced.length - 5} more` : ""} changed (a lockfile, a tsconfig, a vitest or oxlint config, layer-rules.json or oxlint-plugins/** each select all). ${INSTEAD}; CI runs the rest.`;
+    : `Local broad test run refused: --changed would select every test, because ${forced.slice(0, 5).join(", ")}${forced.length > 5 ? ` and ${forced.length - 5} more` : ""} changed (a lockfile, a tsconfig, a package.json, a vitest or oxfmt config or a fixture each select all). ${INSTEAD}; CI runs the rest.`;
 };

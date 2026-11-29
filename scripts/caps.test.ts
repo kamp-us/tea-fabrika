@@ -663,7 +663,7 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
     await fc.assert(
       fc.asyncProperty(
         fc.record({
-          trigger: fc.constantFrom("pnpm-lock.yaml", "oxlint-plugins/index.ts", "fixtures/toy/input.txt"),
+          trigger: fc.constantFrom("pnpm-lock.yaml", "tsconfig.base.json", "fixtures/toy/input.txt"),
           form: fc.constantFrom("--changed=origin/main", "--changed", "--changed", "--changed=origin/main"),
         }),
         async ({ trigger, form }) => {
@@ -747,7 +747,7 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
           }),
           args: fc.constantFrom([], ["run"], ["run", "stryker.config.json"]),
           ci: fc.constantFrom(undefined, "1"),
-          trigger: fc.constantFrom("pnpm-lock.yaml", "fixtures/toy/input.txt", ".oxlintrc.json"),
+          trigger: fc.constantFrom("pnpm-lock.yaml", "fixtures/toy/input.txt", ".oxfmtrc.json"),
         }),
         ({ paths, args, ci, trigger }) => {
           const dir = mkdtempSync(join(tmpdir(), "caps-config-"));
