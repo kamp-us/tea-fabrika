@@ -87,7 +87,7 @@ no local `pnpm typecheck`, and on no local run of more than about five minutes t
 |---|---|
 | Markdown that no program reads, or skill prose | `pnpm lint`, which runs `skillscheck.sh`, skill prose's one reader |
 | Code, a skill script, or Markdown that a program or skill reads | the block above |
-| A dependency's version, a tsconfig, `layer-rules.json` or `oxlint-plugins/**` | the block above, with the test files of what you touched in place of `--changed`: these select every test, so the laptop refuses it |
+| A dependency's version, a tsconfig, a vitest or oxfmt config, or a file under `fixtures/` | the block above, with the test files of what you touched in place of `--changed`: these select every test, so the laptop refuses it |
 
 `--since-last-run` keeps its record per worktree, so the first run in a new worktree runs every file you list. It misses
 files a test reads with `fs` and tsconfig edits. The end check stays `--changed origin/main`.
