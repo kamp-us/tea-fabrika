@@ -6,7 +6,9 @@
  * A program is declared with `make`, then given what it reads with `inputs` and what it shows with `outputs`, each once. Calling the
  * program with its args gives a function from the input stream to the output stream. The stream needs a `Journal` and whatever the steps
  * use, and nothing per state. A step's typed error drops its writes and goes to Effect's `ErrorReporter`, and the process goes on; a
- * defect, a step that interrupts itself among them, ends the stream. The stream's error is the input's alone.
+ * defect, a step that interrupts itself among them, ends the stream. The stream's error is the input's alone, with one exception, as in
+ * `Effect.orDie`: a defect beside a typed error ends the stream with the step's `Cause` untouched, so that typed error is still in it,
+ * and a `mapError` or `tapError` on the stream may see it.
  *
  * A program lists no states, so two declarations of one name are found when their types differ (the run call does not compile) and
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.

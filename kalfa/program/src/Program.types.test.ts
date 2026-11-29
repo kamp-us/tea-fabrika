@@ -1,4 +1,4 @@
-// T1 to T5, T7, T8 and T10, a program's types: what a program, its inputs and its outputs accept at compile time and what they refuse. They are checked by
+// T1 to T5, T7, T8, T10 and T11, a program's types: what a program, its inputs and its outputs accept at compile time and what they refuse. They are checked by
 // the compiler (`tsc`, and the root `typecheck`), and the file also runs under vitest by path: the lines that must compile run for real in the
 // helpers, and each line that must not compile sits in a thunk the helper never calls, with its `@ts-expect-error` above it, so a refusal that stops
 // being a compile error fails `tsc` as an unused directive. Every refusal is one line, so the directive sits on the line the compiler blames; a body
@@ -343,9 +343,24 @@ const openedTypes = () => {
   return [empty, written, own];
 };
 
+// ---- T11: a program's step errors are covariant
+
+/** A program of `asGenerator`'s shape whose steps may fail with `E`. */
+type SeenProgram<E> = Program.Program<"p", never, number, never, E, State.State<"seen", number> | State.Write>;
+
+// T11. Plant: delete the `error` slot of the program's marker, and the refusal compiles; make it `Types.Invariant<E>`, and the wider line is red.
+const errorTypes = () => {
+  const wider: SeenProgram<"no" | "other"> = asGenerator;
+
+  // @ts-expect-error a program whose step fails with "no" where a program whose steps never fail is wanted
+  const narrower = (): SeenProgram<never> => asGenerator;
+
+  return [wider, narrower];
+};
+
 // The positive lines run once when the file loads, so vitest by path runs them for real; each refusal is a thunk, kept and never called, since its line
 // is the compile error.
-const refusals = [journalTypes(), clashTypes(), outputTypes(), argsTypes(), onceTypes(), openedTypes()];
+const refusals = [journalTypes(), clashTypes(), outputTypes(), argsTypes(), onceTypes(), openedTypes(), errorTypes()];
 
 stateTypes();
 
@@ -383,6 +398,10 @@ it("T9 type: a journal's place cannot be made by hand: a literal with no key, wi
 
 it("T8 type: a generator step and a step that gives an Effect infer the same error and requirements", () => {
   expectTypeOf(formTypes).toBeFunction();
+});
+
+it("T11 type: a program's step errors are covariant: a program that fails with no fits where its error may be no or other, and not where its steps may never fail", () => {
+  expectTypeOf(errorTypes).toBeFunction();
 });
 
 it("T10 type: the stream's error is the input's alone: the hacker's stream has error never, and a program whose step fails with no, run on an input of error in, gives a stream of error exactly in", () => {
