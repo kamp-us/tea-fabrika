@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { defineConfig, type Plugin } from "vitest/config";
 import { parseCLI } from "vitest/node";
 import { base } from "./kalfa/quality/src/vitest/index.ts";
@@ -206,14 +207,32 @@ const shardTable: Plugin = {
 
 export { projects };
 
+/**
+ * A tooling package's project: its own config, from its own folder, with the root's read plugins. Vitest's `--project`
+ * filter reads the name before it loads `extends`, so the name is the package's own, as its config names it too.
+ */
+const toolingProject = (path: string) => {
+  const folder = join(root, dirname(path));
+  const manifest: { readonly name: string } = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
+
+  return {
+    extends: join(root, path),
+    root: folder,
+    plugins: [scriptReads, githubReads],
+    test: { name: manifest.name },
+  };
+};
+
 export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
     // Each package with its own config is a project of its own, as that config says, by its path from the
     // repo's top (vitest.projects.ts), so a run with another `--root` (a stand-in tree) still finds it.
-    // And each tooling package's own config (monorepo M7), by its path from the repo's top as well.
-    projects: [...projects, ...OWN_CONFIGS, ...TOOLING_CONFIGS.map((path) => join(import.meta.dirname, path))],
+    // And each tooling package's own config (monorepo M7), from its own folder, with the two read plugins above: a
+    // project listed by its file alone gets none of the root's plugins, so a script or a CI file that changed would
+    // select none of the package's tests that read it (.github/ci/related.test.ts).
+    projects: [...projects, ...OWN_CONFIGS, ...TOOLING_CONFIGS.map(toolingProject)],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },
