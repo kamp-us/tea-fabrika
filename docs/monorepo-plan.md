@@ -18,49 +18,53 @@ This round folds in four follow-ups from the lead: the RTFM audit (`wiki/audits/
 `fabrikalfa/twin-handoff`, read at `7bca6a6`), the owner's Turborepo decision (`wiki/decision-monorepo-turbo.md`, same
 branch), the self-hosted cache, and the twelve-factor rules.
 
-## Doubts the owner must settle
+## Settled by the owner
 
-Settled already: the remote cache is self-hosted on Cloudflare, and no Vercel service is used (the owner, 2026-11-29).
-The hosting choice below is mine within that.
+The owner settled D1 to D6 on 2026-11-28, about 6:50 PM PST, taking every lean as written below. Each "Lean" is now the
+decision. Before that, the owner had settled that the remote cache is self-hosted on Cloudflare, with no Vercel service.
+The hosting pick within that is mine.
 
-- **D1. Pull requests and the merge queue run at `fast` depth, and only main's scheduled run goes `full`.**
-  `next/packages/vitest/src/Depth.ts:1` already says so ("A pull request and the merge queue run `fast`"). But
-  `.github/workflows/check.yaml` sets `FABRIKA_TEST_DEPTH: full` on every `next` and `related` leg. The 1-minute goal
-  needs `fast`. The cost: a deep property failure is found after merge, by the hourly full run. Lean: yes, 85% sure this
-  is what the depth note meant. It stays the owner's call, because it moves when a class of bug is caught.
-- **D2. What happens to PR 2470 and PR 2484.** Both add to code this plan deletes. PR 2470's slice 1 (1,392 lines)
-  teaches `vitest.changed.ts` which tests read the lint config. PR 2484 (17 lines) narrows `legs.ts` and `related.ts`.
-  Lean: land PR 2484 now, because it is small and brings relief during the migration. Close PR 2470's slice 1, and turn
-  the PR into M2 and M3 below (lint blocks per package), which was its slice 2 anyway. 75% sure: if the migration
-  stalls, slice 1 would have helped for longer.
-- **D3. A time budget for one plain test file, and `.agents/` split into one package per skill.** No selection beats the
-  slowest file it selects. On main's last full run (depth `full`), 29 plain test files took over 60 s each; the slowest
-  took 427 s (`kalfa/git/src/MemoryRepository.test.ts`). 56 of the last 177 merges changed `.agents/` (lead tooling).
-  `.agents/` is one package, so each of those runs all 90 of its test files (590 s of wall time on 4 workers), and turbo
-  caches the whole package as one task. Lean: a plain test file must finish in 20 s at `fast` depth on CI, or it is
-  split or becomes `.integration.`. And each skill's `scripts/` becomes its own package. This is a new blocking rule, so
-  by the design reference its false alarms are measured first, on the `fast` timings M1 records. 70% sure that 20 s is
-  the right number; M1's data settles it.
-- **D4. The laptop's broad-run refusal (`vitest.hostrun.ts`) becomes a concurrency limit set in the environment.**
-  `TURBO_CONCURRENCY` (turbo) and pnpm's `concurrencyGroups` (12.5) cap how much runs at once. A broad run is then slow,
-  not refused, and its cap is a value in the laptop's environment, not a rule in code (twelve-factor rule III). The
-  refusal of `.integration.` files on the laptop stays. Lean: yes, 70% sure. Each cap in the lead skill came from a
-  laptop that froze, so the owner should say whether "queued" is as safe as "refused" there. The audit's two lanes
-  disagree on the typecheck lock (see [What still needs custom code](#what-still-needs-custom-code)).
-- **D5. Who may write to the remote cache.** The chosen server has one token, which grants both read and write. Lean: CI
-  runs on this repository write (pull requests, the queue, main). Agent boxes and the laptop only read
-  (`TURBO_REMOTE_CACHE_READ_ONLY=1`, set in their environment). Fork pull requests get no secrets, so they get no cache.
-  The weakness: read-only is honored by the client, so anyone who holds the token could still write. A Cloudflare WAF
-  rule that refuses `PUT` and `POST` without a second header would enforce it on the server, with no code. 70% sure this
-  is enough for a public repo; the owner decides how much poisoning risk is acceptable.
-- **D6. Package-level selection is coarser than Vitest's import-level `--changed`.** The audit's main objection, and it
-  is real. `next/packages/libfabrika` has 270 test files. Today `--changed` runs only the ones a change imports. Under
-  turbo, any change to the package runs all 270, plus its 9 dependents' tests. Lean: accept it and make the package
-  smaller over time, because a task's result is then honest and cacheable. Running `vitest --changed` inside a task
-  would make its cached "pass" mean "passed for some files", which breaks the cache. 65% sure: on a libfabrika pull
-  request this costs minutes until D1 and D3 land, and M1's numbers will show how many.
+- **D1 (settled 2026-11-28, the owner).** **Pull requests and the merge queue run at `fast` depth, and only main's
+  scheduled run goes `full`.** `next/packages/vitest/src/Depth.ts:1` already says so ("A pull request and the merge
+  queue run `fast`"). But `.github/workflows/check.yaml` sets `FABRIKA_TEST_DEPTH: full` on every `next` and `related`
+  leg. The 1-minute goal needs `fast`. The cost: a deep property failure is found after merge, by the hourly full run.
+  Lean: yes, 85% sure this is what the depth note meant. It stays the owner's call, because it moves when a class of bug
+  is caught.
+- **D2 (settled 2026-11-28, the owner).** **What happens to PR 2470 and PR 2484.** Both add to code this plan deletes.
+  PR 2470's slice 1 (1,392 lines) teaches `vitest.changed.ts` which tests read the lint config. PR 2484 (17 lines)
+  narrows `legs.ts` and `related.ts`. Lean: land PR 2484 now, because it is small and brings relief during the
+  migration. Close PR 2470's slice 1, and turn the PR into M2 and M3 below (lint blocks per package), which was its
+  slice 2 anyway. 75% sure: if the migration stalls, slice 1 would have helped for longer.
+- **D3 (settled 2026-11-28, the owner).** **A time budget for one plain test file, and `.agents/` split into one package
+  per skill.** No selection beats the slowest file it selects. On main's last full run (depth `full`), 29 plain test
+  files took over 60 s each; the slowest took 427 s (`kalfa/git/src/MemoryRepository.test.ts`). 56 of the last 177
+  merges changed `.agents/` (lead tooling). `.agents/` is one package, so each of those runs all 90 of its test files
+  (590 s of wall time on 4 workers), and turbo caches the whole package as one task. Lean: a plain test file must finish
+  in 20 s at `fast` depth on CI, or it is split or becomes `.integration.`. And each skill's `scripts/` becomes its own
+  package. This is a new blocking rule, so by the design reference its false alarms are measured first, on the `fast`
+  timings M1 records. 70% sure that 20 s is the right number; M1's data settles it.
+- **D4 (settled 2026-11-28, the owner).** **The laptop's broad-run refusal (`vitest.hostrun.ts`) becomes a concurrency
+  limit set in the environment.** `TURBO_CONCURRENCY` (turbo) and pnpm's `concurrencyGroups` (12.5) cap how much runs at
+  once. A broad run is then slow, not refused, and its cap is a value in the laptop's environment, not a rule in code
+  (twelve-factor rule III). The refusal of `.integration.` files on the laptop stays. Lean: yes, 70% sure. Each cap in
+  the lead skill came from a laptop that froze, so the owner should say whether "queued" is as safe as "refused" there.
+  The audit's two lanes disagree on the typecheck lock (see [What still needs custom
+  code](#what-still-needs-custom-code)).
+- **D5 (settled 2026-11-28, the owner).** **Who may write to the remote cache.** The chosen server has one token, which
+  grants both read and write. Lean: CI runs on this repository write (pull requests, the queue, main). Agent boxes and
+  the laptop only read (`TURBO_REMOTE_CACHE_READ_ONLY=1`, set in their environment). Fork pull requests get no secrets,
+  so they get no cache. The weakness: read-only is honored by the client, so anyone who holds the token could still
+  write. A Cloudflare WAF rule that refuses `PUT` and `POST` without a second header would enforce it on the server,
+  with no code. 70% sure this is enough for a public repo; the owner decides how much poisoning risk is acceptable.
+- **D6 (settled 2026-11-28, the owner).** **Package-level selection is coarser than Vitest's import-level `--changed`.**
+  The audit's main objection, and it is real. `next/packages/libfabrika` has 270 test files. Today `--changed` runs only
+  the ones a change imports. Under turbo, any change to the package runs all 270, plus its 9 dependents' tests. Lean:
+  accept it and make the package smaller over time, because a task's result is then honest and cacheable. Running
+  `vitest --changed` inside a task would make its cached "pass" mean "passed for some files", which breaks the cache.
+  65% sure: on a libfabrika pull request this costs minutes until D1 and D3 land, and M1's numbers will show how many.
 
-Every other choice below is a call, with its percentage.
+Every other choice below is a call, with its percentage. The percentages on D1 to D6 are kept as the record of how sure
+the plan was before the owner decided.
 
 ## The whole idea in one block
 
