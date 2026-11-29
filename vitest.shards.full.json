@@ -1,9 +1,4 @@
 {
-  ".agents/skills/lead/scripts/box.test.ts": 358.9,
-  ".agents/skills/lead/scripts/boxrm.guards.test.ts": 167,
-  ".agents/skills/lead/scripts/boxrm.storage.test.ts": 204.8,
-  ".agents/skills/lead/scripts/boxrm.test.ts": 171.6,
-  ".agents/skills/lead/scripts/land.test.ts": 45.2,
   ".agents/skills/lead/scripts/leakgrep.patches.test.ts": 166.1,
   ".agents/skills/lead/scripts/leakgrep.test.ts": 29.4,
   ".agents/skills/lead/scripts/loosening.test.ts": 196.3,

@@ -11,21 +11,19 @@
  * `name.laws.test.ts` or `name.integration.test.ts` (decision 0600: 61 of libfabrika's product
  * files have only those). Without it the pick is `name.test.ts` and `name.test.tsx` alone.
  *
- * Of the lead tooling under `.agents/`, only the code that runs quests is in (0089): the lead's
- * chain and drive scripts and the flow runner under `flow/`, each with the tests beside it.
+ * Of the lead tooling under `.agents/`, only the host step under the lead's `flow/` folder is in (0089),
+ * with the tests beside it.
  * Everything outside `.agents/` is in as before. Script names here are built from their stems, so
  * the script-reads lint does not take this file for a reader of those scripts.
  *
  * Hand-written, since no tool here fits (0040). A git pathspec cannot do it: an exclude always
  * wins over an include, so "not `.agents/`, but the chain script" needs two diffs, and the
- * workflow's shell could not share them. The rule is four exact paths and one folder, so plain
+ * workflow's shell could not share them. The rule is one folder, so plain
  * string tests are enough; picomatch is only a transitive dependency here. Its edge cases, each in
  * the test:
  *
  * - `.agents/` only at the top: an `.agents/` folder inside `apps/` is product code.
  * - `flow/` is a folder: a `flow` file or a `flowers/` folder beside it is out.
- * - The chain and drive scripts only in the lead skill: the same names in another skill are out.
- * - Only the exact names: a `chain.cleanup` test or a `chain` `.tsx` file is out.
  * - A test of an in-scope file is in, and a test of an out-of-scope file is out.
  * - A kind sibling is `name.<kind>.test.ts(x)` in the same folder: the stem, then a dot. A file that
  *   only starts with the stem (`name-x.laws.test.ts`) is not one. A kind is a word of letters,
@@ -37,9 +35,6 @@ import { Array as Arr, String as Str, pipe, Console, Effect, FileSystem, Option,
 import { Command, Flag } from "effect/cli";
 
 const LEAD = ".agents/skills/lead/scripts/";
-
-/** The quest code's own files and tests (0089's table); the flow runner is a folder. */
-const QUEST = Arr.flatMap(["chain", "drive"], (stem) => Arr.map([".ts", ".test.ts"], (end) => `${LEAD}${stem}${end}`));
 
 const FLOW = `${LEAD}flow/`;
 
@@ -68,9 +63,8 @@ export const product = (path: string) =>
 
 const test = (path: string) => Arr.some(TESTS, (extension) => pipe(path, Str.endsWith(extension)));
 
-/** Whether the run may mutate this path, or run it as a test: all but lead tooling, quest code kept. */
-export const inScope = (path: string) =>
-  !pipe(path, Str.startsWith(".agents/")) || QUEST.includes(path) || pipe(path, Str.startsWith(FLOW));
+/** Whether the run may mutate this path, or run it as a test: all but lead tooling, the flow folder kept. */
+export const inScope = (path: string) => !pipe(path, Str.startsWith(".agents/")) || pipe(path, Str.startsWith(FLOW));
 
 /** The changed paths in scope, in their order. */
 export const pick = (paths: ReadonlyArray<string>) => Arr.filter(paths, inScope);

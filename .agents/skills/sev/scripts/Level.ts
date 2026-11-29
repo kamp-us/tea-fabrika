@@ -5,7 +5,7 @@ import { Array as Arr, String as Str, DateTime, Effect, FileSystem, Option, Path
 //   sev0   the owner called it; the log below holds it, from `opened` to `closed`
 //   sev1   no sev0 is open, and at least one `ci-scheduled` issue is open: the full run is red,
 //          or a CI speed number is over its goal. Nobody calls it. The issues are its record, and
-//          the log holds only the one fact land.ts needs: which branch is the fix now landing (0611)
+//          the log holds only one fact: which branch is the fix now landing (0611)
 //   none   neither
 //
 // The log is `runs/sev/log.jsonl` in the checkout (git ignores `runs/`): one line per fact, never
