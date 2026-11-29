@@ -11,7 +11,7 @@
   "scripts": {
     "test": "vitest run",
     "lint": "node ../../../oxlint-plugins/lint.ts .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@demlik/tea": "catalog:",
