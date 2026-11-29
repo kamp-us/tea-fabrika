@@ -19,10 +19,12 @@ caught, and because the queue and required CI already stand in front of every me
 ## What stays
 
 - The steps (plan, laws and build, one review), the whole-class laws, the mutation guard check (`survivors.ts`),
-  required CI, and the leak grep script, which the lead runs before turning on auto-merge. No new CI job runs it.
+  and required CI. The leak grep script stayed here at first; decision 0097 removed it the same day, so nothing runs
+  before turning on auto-merge but the steps and required CI.
 - `publish.ts` and the `pr/` modules it and the sev scripts use.
 - An admin merge past the queue, only for a sev fix or a ready pull request in a sev0, now a plain `gh api` merge pinned
-  to the head, run after the lead reads `ci-required` green there and the leak grep clean.
+  to the head, run after the lead reads `ci-required` green there (the leak grep it once also waited on went with
+  decision 0097).
 
 ## Consequences
 
