@@ -525,6 +525,13 @@ Skills and the lead scripts run on our own laptop, so they are not product work
 changes them directly, keeps each change small, and merges on green CI.
 Product code (`next/` and today's app) keeps its steps.
 
+A pull request that changes only Markdown no program reads, or skill prose, does not wait for CI
+(owner, 2026-11-29): `pnpm lint` is the only check that reads it, so run it locally, and on 0
+blocking findings mark the pull request ready and admin merge it
+(`gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/merge -f merge_method=squash -f sha=<head>`).
+Markdown a program reads (a decision or another record `.kalfa/kalfa.toml` names, a file a script
+parses) still merges on green CI.
+
 ## Decisions land at once
 
 Decisions live in `.kalfa/decisions/`, one file per decision
