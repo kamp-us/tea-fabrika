@@ -983,7 +983,15 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // SC9. The commands are only these: no step runs another test command or narrows one.
   require(JSON.stringify(commandsOf(tests).toSorted()) ===
     JSON.stringify(
-      ["pnpm install --frozen-lockfile", WHOLE_NEXT, RECEIPT, chromium, WHOLE_E2E, WHOLE_TOOLING, PACKAGE_TESTS].toSorted(),
+      [
+        "pnpm install --frozen-lockfile",
+        WHOLE_NEXT,
+        RECEIPT,
+        chromium,
+        WHOLE_E2E,
+        WHOLE_TOOLING,
+        PACKAGE_TESTS,
+      ].toSorted(),
     ), "SC9: the test job runs only its install, its whole-suite commands, the package receipt and the packages' own tests");
   keptArchive(jobs, require);
 

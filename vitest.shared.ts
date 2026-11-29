@@ -1,9 +1,9 @@
+import { defineConfig, mergeConfig } from "vitest/config";
 // What every package's own Vitest config in this repo shares (a package merges it with `mergeConfig`): the shared base
 // from @kalfa/quality/vitest (a fresh home, one seed for both property engines, one time limit for every test and
 // hook; decisions 0098 and 0047), and this repo's package-run report. It is in turbo.json's `globalDependencies`, since
 // a change here changes every test. Importing it runs nothing.
-import { base } from "@kalfa/quality/vitest";
-import { defineConfig, mergeConfig } from "vitest/config";
+import { base } from "./kalfa/quality/src/vitest/index.ts";
 
 export default mergeConfig(
   base,

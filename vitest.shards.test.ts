@@ -9,7 +9,7 @@ import { BaseSequencer, createVitest, type TestSpecification } from "vitest/node
 import { E2E_SETUP, room, split } from "./.github/ci/legs.ts";
 import { nextFiles, visualFiles } from "./.github/ci/shard-rows.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./.github/ci/workflow-lint.ts";
-import { projects } from "./vitest.config.ts";
+import { projects } from "./vitest.projects.ts";
 import { assign, full, measured, median, rowsAt, Shards } from "./vitest.shards.ts";
 
 /** A file's row in `rows`, or undefined when the table has none, as `Shards` reads it. */

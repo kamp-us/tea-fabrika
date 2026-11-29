@@ -8,7 +8,7 @@ import { it, expect } from "@effect/vitest";
 import { Effect, Schema, Record as Rec } from "effect";
 import * as fc from "fast-check";
 import { createVitest } from "vitest/node";
-import { projects } from "../../vitest.config.ts";
+import { projects } from "../../vitest.projects.ts";
 import { full, measured } from "../../vitest.shards.ts";
 import { main, nextFiles, stale, visualFiles } from "./shard-rows.ts";
 
