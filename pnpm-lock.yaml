@@ -1375,6 +1375,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1421,6 +1424,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1464,6 +1470,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1492,6 +1501,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1532,6 +1544,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1560,6 +1575,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
