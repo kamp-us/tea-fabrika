@@ -48,7 +48,11 @@ export const TABLE: readonly Row[] = [
     paths: [".agents/skills/lead/scripts/land.ts"],
     docsOnly: false,
   },
-  { pr: ".agents/skills/lead/gc.plist", paths: [".agents/skills/lead/gc.plist"], docsOnly: false },
+  {
+    pr: ".agents/skills/lead/scripts/botpush.mjs",
+    paths: [".agents/skills/lead/scripts/botpush.mjs"],
+    docsOnly: false,
+  },
   {
     pr: "next/packages/libfabrika/README.md",
     paths: ["next/packages/libfabrika/README.md"],

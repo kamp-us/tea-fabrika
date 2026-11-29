@@ -17,8 +17,6 @@ const skill = (name: string, stem: string, end = ".ts") => `.agents/skills/${nam
 
 const lead = (stem: string, end = ".ts") => skill("lead", stem, end);
 
-const QUEST = Arr.flatMap(["chain", "drive"], (stem) => [lead(stem), lead(stem, ".test.ts")]);
-
 const segment = fc.stringMatching(/^[a-z][a-z0-9-]{0,7}$/);
 
 const ending = fc.constantFrom(
@@ -49,7 +47,7 @@ const product = fc
 /** Lead tooling that is not quest code: any skill's files, and the lead's other scripts. */
 const otherLead = fc.oneof(
   fc.tuple(segment, file).map(([name, file]) => `.agents/skills/${name === "lead" ? "leads" : name}/scripts/${file}`),
-  file.map((name) => lead("", name)).filter((path) => !QUEST.includes(path)),
+  file.map((name) => lead("", name)),
   fc.constantFrom(
     ".agents/skills/lead/SKILL.md",
     lead("mutbox"),
@@ -59,19 +57,16 @@ const otherLead = fc.oneof(
     skill("mutation", "sample"),
     lead("flow"),
     lead("flowers/a"),
-    lead("chain", ".tsx"),
-    lead("chain", ".cleanup.test.ts"),
+    lead("chain"),
+    lead("drive", ".test.ts"),
     ".agents/tsconfig.json",
   ),
 );
 
-/** Quest code: the chain and drive scripts and the flow runner's folder, with their tests. */
-const quest = fc.oneof(
-  fc.constantFrom(...QUEST),
-  fc
-    .tuple(fc.array(segment, { maxLength: 2 }), file)
-    .map(([folders, name]) => Arr.join([".agents/skills/lead/scripts/flow", ...folders, name], "/")),
-);
+/** The flow folder's files and tests. */
+const quest = fc
+  .tuple(fc.array(segment, { maxLength: 2 }), file)
+  .map(([folders, name]) => Arr.join([".agents/skills/lead/scripts/flow", ...folders, name], "/"));
 
 const leadCode = fc.oneof(quest, otherLead);
 
@@ -169,14 +164,14 @@ describe("the mutation run's file pick (0089)", () => {
     // vector: `.agents/` counts only at the top of the repo.
     [`apps/x/${lead("gc")}`, true],
     // vector: the flow runner is a folder; files named like it beside it are out.
-    [lead("flow/machine"), true],
-    [lead("flow/flows/land-decision"), true],
+    [lead("flow/host"), true],
+    [lead("flow/host", ".test.ts"), true],
     [lead("flow"), false],
     [lead("flowers/a"), false],
-    // vector: the chain and drive scripts only in the lead skill, by their exact names.
+    // vector: the deleted quest scripts are out, wherever their names turn up.
+    [lead("chain"), false],
+    [lead("drive", ".test.ts"), false],
     [skill("mutation", "chain"), false],
-    [lead("chain", ".cleanup.test.ts"), false],
-    [lead("drive", ".tsx"), false],
     // vector: 0089's out list by name.
     [lead("mutbox"), false],
     [lead("gc"), false],

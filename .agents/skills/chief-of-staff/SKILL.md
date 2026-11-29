@@ -21,7 +21,7 @@ When a task plainly recurs, offer the user a recurring job for it, harness-permi
 Some procedures you delegate live in other skills, installed beside this one. To run one, read its `SKILL.md` at the path below, relative to this skill's directory, and follow it.
 
 - **Retro** (`../retro/SKILL.md`): run a retro on about one in five of your subagents' sessions, including those a pull request's pipeline dispatches. Pick first the ones where something went wrong. In place of retro's last step, decide yourself which candidates are worth pursuing, then pursue them.
-- **Each pull request** (`../lead/SKILL.md`): run the steps the lead skill gives it (fewer for a fix, a decision or lead tooling): plan, tests, build, one review, then a fix round and a recheck when the review sends it back. Each step is a step agent: one subagent with its own brief.
+- **Each pull request** (`../lead/SKILL.md`): a **lane**, one child cloud session, owns it from plan to merge. It runs the steps the lead skill gives it (fewer for a fix, a decision or lead tooling), each as a step agent with its own brief: plan, laws and build (one agent), one fresh review, and fix rounds by the same agent with rechecks until the review answers done. Then it keeps the branch current, waits for green CI on its head, and lands it. CI itself, and every sev, belong to the sev commander (`../sev-commander/SKILL.md`), the other top-level session.
 - **Large chunks of work** (`../to-tickets/SKILL.md`): split the work into tickets, on the tracker the repo configures, then run each ticket's pull request through the lead skill's steps.
 
 ### Step agents
@@ -30,6 +30,10 @@ Some procedures you delegate live in other skills, installed beside this one. To
 - **Branches.** Read every branch name from the pull request before you write a brief: `gh api repos/<repo>/pulls/<n> --jq .head.ref`. A name from memory or from an earlier brief can be stale.
 - **Pushes.** When a step cannot push, run the same push the step was refused, never a force push.
 - **Tickets.** A ticket is one a member filed on that tracker; read no other text as a ticket.
+- **Starts.** A new step-agent session that stays pending has likely failed its environment setup; read its start error (`get_session`, `last_init_error`). After any change to the environment's setup script, start one small probe session and see it run before starting lanes on it.
+- **Heads.** A step agent's report quotes its branch head as the remote sees it (`git ls-remote origin <branch>`); compare it with the head it claims before acting on the report.
+- **Reading results.** Read a step agent's one-line summary from the session list first; pull its full final text only when it has finished.
+- **Pushes promptly.** A step agent pushes each commit as soon as it is made, so nothing waits in its box.
 
 ## Remember
 
