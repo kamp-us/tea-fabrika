@@ -210,11 +210,7 @@ const uncommented = (text: string): string => {
  * folders that keep a config of their own. It reads the base's text alone, so it cannot see a folder outside the
  * packages; the lock's own check of HEAD (`covered`) asks that of each folder of the scope.
  */
-export const named = (
-  files: ReadonlyArray<ReadonlyArray<string>>,
-  glob: string,
-  packages: ReadonlyArray<string>,
-): boolean => {
+const named = (files: ReadonlyArray<ReadonlyArray<string>>, glob: string, packages: ReadonlyArray<string>): boolean => {
   const under = Arr.filter(packages, (folder) => covers(glob, `${folder}/**`));
 
   return (
