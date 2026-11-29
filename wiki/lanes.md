@@ -2,7 +2,7 @@
 
 The orchestrator's record (software-factory term): one row per run. Rewritten on every lane check; history lives in git. A row whose lane says done gets its next action at once: land (auto-merge), recheck, or archive.
 
-## 2026-11-29 00:50 UTC
+## 2026-11-29 00:51 UTC
 
 | PR | Work | Step | Next |
 |---|---|---|---|
@@ -15,7 +15,7 @@ The orchestrator's record (software-factory term): one row per run. Rewritten on
 | https://github.com/kamp-us/tea-fabrika/pull/2405 | Permissions 2092 | fix round | subagent in lead box |
 | https://github.com/kamp-us/tea-fabrika/pull/2408 | Identity 2110 | tests round (verify.ts law) | subagent in lead box |
 | https://github.com/kamp-us/tea-fabrika/pull/2471 | Ledger 2083 | laws pushed (7a9f37a05); build + review | child session |
-| https://github.com/kamp-us/tea-fabrika/pull/2472 | Ledger 2086 | tests | subagent in lead box |
+| https://github.com/kamp-us/tea-fabrika/pull/2472 | Ledger 2086 | laws pushed (df648a2f0); build + review, after 2471 | child session |
 | https://github.com/kamp-us/tea-fabrika/pull/2473 | CI 2156 | tests (slice 1) | subagent in lead box |
 | https://github.com/kamp-us/tea-fabrika/pull/2415 | guard check in Actions | last fix round | child session |
 | https://github.com/kamp-us/tea-fabrika/pull/2476 | CI keeps --changed (#2457) | tests, build, review | child session |
@@ -25,5 +25,5 @@ The orchestrator's record (software-factory term): one row per run. Rewritten on
 | #2479 | CI timings in the Actions cache | plan onward | child session |
 | branch fabrikalfa/ci-drafts | CI test legs on drafts | build + review | child session |
 | branch fabrikalfa/ci-hotfix | narrow kalfa PRs, 6 tooling legs | build, 15-min cap | subagent in lead box |
-| branch fabrikalfa/retro-fixes | retro skill fixes | build | subagent in lead box |
+| https://github.com/kamp-us/tea-fabrika/pull/2480 | retro skill fixes | open, 7 lines of skill prose | needs review, then auto-merge |
 | branch fabrikalfa/delete-guards | guard and land.ts deletions | build | subagent in lead box |
