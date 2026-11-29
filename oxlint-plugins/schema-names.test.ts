@@ -1,10 +1,10 @@
 // A lint message that tells an agent to use `Schema.<name>` must name something the installed
 // Effect exports. Seventeen messages said `Schema.TaggedErrorClass` while Effect 4.1.3, the
 // lockfile's version, has `Schema.TaggedError` only, so an agent that followed the message wrote
-// code that did not compile. The law reads every string in `.oxlintrc.json` and in each rule's own
+// code that did not compile. The law reads every string in `oxlint.config.ts` and in each rule's own
 // file (comments are not strings, so they are left out) and checks each `Schema.<name>` in them
 // against what `effect` exports now, so a later Effect bump that renames one is red here.
-// Plant: put `Schema.TaggedErrorClass` back in one message of `.oxlintrc.json` or one rule, red.
+// Plant: put `Schema.TaggedErrorClass` back in one message of `oxlint.config.ts` or one rule, red.
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
@@ -38,11 +38,9 @@ const strings = (node: unknown): readonly string[] => {
   return Object.values(node).flatMap(strings);
 };
 
-/** The strings a file writes, `.oxlintrc.json` read as one JS expression since it has comments. */
+/** The strings a file writes. */
 const stringsOf = (path: string): readonly string[] => {
-  const json = path.endsWith(".json");
-  const text = readFileSync(join(ROOT, path), "utf8");
-  const parsed = parseSync(json ? "oxlintrc.ts" : path, json ? `(${text})` : text);
+  const parsed = parseSync(path, readFileSync(join(ROOT, path), "utf8"));
 
   if (parsed.errors.length > 0) {
     throw new Error(`${path} did not parse: ${parsed.errors.map((error) => error.message).join("; ")}`);
@@ -52,7 +50,7 @@ const stringsOf = (path: string): readonly string[] => {
 };
 
 const FILES = [
-  ".oxlintrc.json",
+  "oxlint.config.ts",
   ...globSync("oxlint-plugins/*.ts", { cwd: ROOT }).filter((file) => !file.endsWith(".test.ts")),
 ].sort();
 
@@ -70,6 +68,6 @@ it("scenario: every Schema.<name> a lint message names is an export of the insta
 });
 
 it("scenario: the read finds the names it checks, so the law above is not empty", () => {
-  expect(named.some(({ file }) => file === ".oxlintrc.json")).toBe(true);
+  expect(named.some(({ file }) => file === "oxlint.config.ts")).toBe(true);
   expect(named.some(({ file }) => file.startsWith("oxlint-plugins/"))).toBe(true);
 });

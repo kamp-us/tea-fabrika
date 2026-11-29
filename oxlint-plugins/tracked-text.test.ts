@@ -63,7 +63,7 @@ describe("T1: the pass reads each tracked text file oxlint does not lint, once, 
 
     const pass = Result.getOrThrow(trackedText(root));
 
-    expect([...pass.read].toSorted()).toEqual([".oxlintrc.json", ...Object.keys(READ)].toSorted());
+    expect([...pass.read].toSorted()).toEqual(Object.keys(READ).toSorted());
     expect(Arr.map(pass.hits, (h) => `${h.file}:${h.line} ${h.rule}`).toSorted()).toEqual(
       Arr.map(Object.keys(READ), (file) => `${file}:1 fabrika/no-em-dash`).toSorted(),
     );
@@ -211,7 +211,7 @@ describe("T3: a lint.ts path run on files oxlint does not read runs the text pas
   }, 120_000);
 });
 
-/** A rule's level as `.oxlintrc.json` may write it, and whether it turns the rule on. */
+/** A rule's level as `oxlint.config.ts` may write it, and whether it turns the rule on. */
 const LEVELS: ReadonlyArray<readonly [unknown, boolean]> = [
   ["error", true],
   ["warn", true],

@@ -1,7 +1,7 @@
 import { Array as Arr, Record as Rec } from "effect";
 // Ticket 688, next/. The rule that a folder of libfabrika's src/ is a module and its rank is a layer: a folder of libfabrika is a module and its rank is a layer, so
 // the old words do not come back as names in next/. oxlint's own `eslint/id-denylist` holds it
-// (an existing, widely used tool comes before a hand-written one), from `.oxlintrc.json`'s `next/**` override, and this suite plants each edge case of the
+// (an existing, widely used tool comes before a hand-written one), from `oxlint.config.ts`'s `next/**` override, and this suite plants each edge case of the
 // plan at a real path with the repo's own config.
 //
 // The rule reads names only. It reports a declaration, a reference to a declared name, an object
@@ -95,7 +95,7 @@ const files = {
 const linted = await plant(files);
 
 describe("eslint/id-denylist: the old library words as names in next/", () => {
-  // Plant: drop the `next/**` override from `.oxlintrc.json`, or drop a name from its list.
+  // Plant: drop the `next/**` override from `oxlint.config.ts`, or drop a name from its list.
   it("scenario: each listed name is reported where it is declared and as an object key, the config's closed list", () => {
     for (const name of OLD) {
       expect(linted(denylist, `${APP}/old-${name}.ts`), name).toEqual([2, 3]);
@@ -147,7 +147,7 @@ describe("eslint/id-denylist: the old library words as names in next/", () => {
     expect(linted(denylist, `${APP}/conversation.ts`)).toEqual([4]);
   });
 
-  // Plant: register the rule under its old name, or leave `fabrika/rooms` in `.oxlintrc.json`.
+  // Plant: register the rule under its old name, or leave `fabrika/rooms` in `oxlint.config.ts`.
   it("scenario: the module checks fire under fabrika/modules and nothing answers to fabrika/rooms", () => {
     expect(linted("fabrika(modules)", `${SRC}/processes/Mailbox.ts`)).toEqual([2]);
     expect(linted("fabrika(rooms)", `${SRC}/processes/Mailbox.ts`)).toEqual([]);

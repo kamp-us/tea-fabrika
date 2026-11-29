@@ -1,5 +1,5 @@
 // The anti-slop rules the owner took (we use the anti-slop plugin as it ships, never our own copy of its rules) are the exam, so each is seen to fire through the
-// repository's own .oxlintrc.json, everywhere in the scope but the folders its block excludes (L2,
+// repository's own oxlint.config.ts, everywhere in the scope but the folders its block excludes (L2,
 // L3). The config names no other rule of the two plugins, and never turns a taken one down (L3, L5).
 // The zero lock in anti-slop.ts is a property of its own (L4), and no block may set a taken rule
 // below error (L9). The config loads the two plugins from vendor/anti-slop/ and from nowhere else (L7).
@@ -13,17 +13,19 @@
 //   hits in place of `loose`.
 // - L9: `lowered` reads only the blocks that set a taken rule at error.
 // - L5: add `{ "files": ["next/**"], "rules": { "anti-slop/no-runtime-typeof": "off" } }` at the end.
-// - L7: load `anti-slop` from `./oxlint-plugins/fixtures/edited-copy/index.ts` in `.oxlintrc.json`.
+// - L7: load `anti-slop` from `./oxlint-plugins/fixtures/edited-copy/index.ts` in `oxlint.config.ts`.
 //   The scenario then reads a line naming that path.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { it as effectIt } from "@effect/vitest";
 import { Array as Arr, Effect, pipe, Option, Order, Predicate, Record as Rec, Schema } from "effect";
 import fc from "fast-check";
 import { parseSync } from "oxc-parser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { baseLists, countFile, folders, lock, lowered, SCOPE, strays, TAKEN, WHOLE } from "./anti-slop.ts";
+import { baseConfig, baseLists, countFile, folders, lock, lowered, SCOPE, strays, TAKEN, WHOLE } from "./anti-slop.ts";
+import { CONFIG, configText } from "./config.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -52,7 +54,7 @@ const Printed = Schema.fromJsonString(
  * no-static-layer.test.ts reads it: `--print-config` leaves every JS plugin's rule out of the root.
  */
 const rootRules = (): ReadonlyArray<string> => {
-  const text = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+  const text = configText(ROOT);
   const [statement] = parseSync("oxlintrc.ts", `(${text})`).program.body;
   const top = statement?.type === "ExpressionStatement" ? statement.expression : undefined;
   const config = top?.type === "ParenthesizedExpression" ? top.expression : top;
@@ -85,7 +87,7 @@ const Report = Schema.fromJsonString(
 );
 
 /** The text of `oxlint --print-config` for the repository's own config. */
-const printout = spawnSync(OXLINT, [`--config=${join(ROOT, ".oxlintrc.json")}`, "--print-config"], {
+const printout = spawnSync(OXLINT, [`--config=${join(ROOT, CONFIG)}`, "--print-config"], {
   cwd: ROOT,
   encoding: "utf8",
   maxBuffer: 2 ** 28,
@@ -424,7 +426,7 @@ describe("L4 the zero lock names the excluded folders with no hit and the folder
     expect(reached).toEqual({ added: true, none: true, dirty: true, noBase: true });
 
     // The repository's own lists, read as the base branch's text is read, grow past nothing.
-    const base = Option.getOrThrow(baseLists(readFileSync(join(ROOT, ".oxlintrc.json"), "utf8")));
+    const base = Option.getOrThrow(baseLists(configText(ROOT)));
 
     for (const rule of TAKEN) {
       const list = base.get(rule);
@@ -686,3 +688,67 @@ effectIt.effect.prop(
     }),
   { arbitrary: { seed: 119120, runs: 100, size: 100 } },
 );
+
+// T2498: the base branch's lists come from its `oxlint.config.ts`, run from a temp folder, or from a base before the port
+// that still holds `.oxlintrc.json`. Plant: `baseConfig` read only `.oxlintrc.json`: red, a base with the code config read
+// as no config. Plant: `baseConfig` read the code config's own text in place of running it: red, its lists did not decode.
+it("L10: the lists read at the merge base are the base config's own, written as code or as the old JSON", () => {
+  const home = mkdtempSync(join(tmpdir(), "anti-slop-base-law-"));
+  const RUNS = 6;
+  const kinds = new Set<string>();
+  let drawn = 0;
+
+  const git = (at: string, ...args: ReadonlyArray<string>) => {
+    const ran = spawnSync("git", ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", ...args], {
+      cwd: at,
+      encoding: "utf8",
+    });
+
+    expect(ran.status, ran.stderr).toBe(0);
+  };
+
+  try {
+    fc.assert(
+      fc.property(
+        fc.array(fc.subarray([...SCOPE]), { minLength: TAKEN.length, maxLength: TAKEN.length }),
+        fc.boolean(),
+        (excludes, code) => {
+          drawn += 1;
+          kinds.add(code ? "code" : "json");
+          const at = join(home, String(drawn));
+
+          const config = {
+            overrides: Arr.map(TAKEN, (rule, i) => ({
+              files: [...SCOPE],
+              excludeFiles: excludes[i] ?? [],
+              rules: { [rule]: "error" },
+            })),
+          };
+
+          git(home, "init", "-q", at);
+          writeFileSync(
+            join(at, code ? CONFIG : ".oxlintrc.json"),
+            code
+              ? `import type { OxlintConfig } from "oxlint";\nexport default ${JSON.stringify(config)} as OxlintConfig;\n`
+              : `// The old config, with a comment.\n${JSON.stringify(config, null, 2)}\n`,
+          );
+          git(at, "add", "-A");
+          git(at, "commit", "-q", "-m", "base");
+          git(at, "update-ref", "refs/remotes/origin/main", "HEAD");
+          git(at, "commit", "-q", "--allow-empty", "-m", "head");
+
+          const base = baseConfig(at);
+          expect(base).not.toBeNull();
+          expect(baseLists(base ?? "")).toEqual(baseLists(JSON.stringify(config)));
+          expect(Option.getOrThrow(baseLists(base ?? "")).size).toBe(TAKEN.length);
+        },
+      ),
+      { seed: 119120, numRuns: RUNS },
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+
+  expect(drawn).toBe(RUNS);
+  expect([...kinds].toSorted()).toEqual(["code", "json"]);
+});

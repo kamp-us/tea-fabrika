@@ -1,6 +1,6 @@
 // `fabrika/prefer-namespace-import`, E2 of the Effect-check sweep (libraries import Effect by namespace, programs and apps by the barrel). Laws 1 to 4 run in process
 // through oxlint's RuleTester on generated import lines and read the exact text the fix writes.
-// Law 5 lints planted files at their real paths with the repo's own `.oxlintrc.json`, so the scope is
+// Law 5 lints planted files at their real paths with the repo's own `oxlint.config.ts`, so the scope is
 // the config's: the 13 libfabrika folders and tuval fire, the folders still to come and every other
 // path do not.
 import * as fc from "fast-check";
@@ -198,7 +198,7 @@ describe("law 5: with the real config the rule fires in the folders the tsconfig
   const body = `import { Effect } from "effect";\n\nexport const planted = Effect.succeed(1);\n`;
   const linted = await plant(Object.fromEntries([...IN_SCOPE, ...OUTSIDE].map((path) => [path, body])));
 
-  // plant: a folder dropped from the `.oxlintrc.json` block, so its planted file stays silent. Each
+  // plant: a folder dropped from the `oxlint.config.ts` block, so its planted file stays silent. Each
   // run takes every path, in a generated order, so no folder can be missed by the draw.
   it("fires on the import line in each locked folder, tests and internal/ included", () => {
     fc.assert(

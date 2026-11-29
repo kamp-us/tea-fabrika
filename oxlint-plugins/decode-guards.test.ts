@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { Array as Arr, pipe, Record as Rec } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { CONFIG } from "./config.ts";
 import { plant } from "./plant.ts";
 
 const CODE = "eslint(no-restricted-properties)";
@@ -85,7 +86,7 @@ describe("T737 G1 a bare JSON.parse in next/ is reported", () => {
 
     const ran = spawnSync(
       join(root, "node_modules/.bin/oxlint"),
-      [`--config=${join(root, ".oxlintrc.json")}`, "--disable-nested-config", "--no-ignore", "--format=json", ...sites],
+      [`--config=${join(root, CONFIG)}`, "--disable-nested-config", "--no-ignore", "--format=json", ...sites],
       { cwd: root, encoding: "utf8", maxBuffer: 2 ** 30, timeout: 120_000 },
     );
 

@@ -4,7 +4,7 @@ import { it } from "@effect/vitest";
 // each part of next/ may import (ticket 987, moved from the exam's `layers.test.ts`). Each generated
 // file sits at a path in one part, or in no part, and imports names drawn from every part's list and
 // from names no list holds. Each case runs in process through oxlint's RuleTester with the plan's
-// table; one oxlint run over every case's file then proves the repo's own `.oxlintrc.json` holds the
+// table; one oxlint run over every case's file then proves the repo's own `oxlint.config.ts` holds the
 // same table at the same paths.
 import { Array as Arr, Effect, pipe, Record as Rec, Schema } from "effect";
 import * as fc from "fast-check";
@@ -329,7 +329,7 @@ const check = (filename: string, { text: code, lines }: Case) => {
  */
 const numbered = (path: string, n: number) => path.replace(/\/([^/]+)$/, `/N${n}$1`);
 
-// Plants, each run once and recorded in PR 1251: give the window part's `may` in `.oxlintrc.json`
+// Plants, each run once and recorded in PR 1251: give the window part's `may` in `oxlint.config.ts`
 // `transport/Connection`; drop the library part's `tests` there; put the library part's glob back
 // to `src/**`; make the rule skip every test again. Each turns this law red.
 it.live("each part fires on exactly the names of ours its table refuses, wherever its file sits", () =>
@@ -383,9 +383,9 @@ const SUITE_PLACES = ["library suites", "program suites"] as const;
 const pathAt = new Map(PLACES);
 
 // Plant, run once and recorded in PR 1274: give the library and program parts' `may` in
-// `.oxlintrc.json` `@kampus/vitest` again, as the PR first had it. This law turns red. Ticket 1029
+// `oxlint.config.ts` `@kampus/vitest` again, as the PR first had it. This law turns red. Ticket 1029
 // draws the SQLite module's subpath too; its plant, run once and restored: leave it out of the
-// "program suites" `may` in `.oxlintrc.json` (red: a program suite's import of it fired).
+// "program suites" `may` in `oxlint.config.ts` (red: a program suite's import of it fired).
 it.live("the library's and a program's code may not import the test primitives, and their shared suites may", () =>
   Effect.gen(function* () {
     let n = 0;

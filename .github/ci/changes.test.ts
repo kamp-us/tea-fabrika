@@ -287,7 +287,7 @@ it("Markdown a check reads runs check, typecheck and next, alone or beside safe 
 // The every-run-follows-its-paths rule narrowed this law: a shared path that is no file of today's version, the lockfile among
 // them, no longer starts today's build.
 // The plan for CI paths narrowed it again, with the owner's yes (its answered question 2): lint rule
-// files (`.oxlintrc.json`, `oxlint-plugins/`) are no longer shared paths. They give scope readers,
+// files (`oxlint.config.ts`, `oxlint-plugins/`) are no longer shared paths. They give scope readers,
 // so next runs only the next/ tests that lint, read or bundle source, and the lint rule files law
 // below says so. This law keeps its generators, which hold no lint rule file; its `next` means
 // every next/ test only for the paths those generators make.
@@ -745,7 +745,7 @@ const rank: Record<Scope, number> = { none: 0, readers: 1, all: 2 };
 
 // Lint rule files: the config and the plugin folder, which the exam's lint tests copy and run.
 const lintFile = fc.oneof(
-  fc.constant(".oxlintrc.json"),
+  fc.constant("oxlint.config.ts"),
   fc
     .tuple(fc.array(word, { maxLength: 2 }), word, fc.constantFrom("mjs", "ts", "json"))
     .map(([dirs, name, ext]) => ["oxlint-plugins", ...dirs, `${name}.${ext}`].join("/")),
@@ -807,8 +807,8 @@ it("property: adding paths never lowers the scope or turns a flag off, and addin
       ...options,
       examples: [
         // pinned: a lint file needs readers and a next/ file nobody proved needs all, whatever the order.
-        [["next/packages/libfabrika/src/a.ts"], [".oxlintrc.json"], [], [], "pull_request"],
-        [[".oxlintrc.json"], ["next/packages/libfabrika/src/a.ts"], [], [], "pull_request"],
+        [["next/packages/libfabrika/src/a.ts"], ["oxlint.config.ts"], [], [], "pull_request"],
+        [["oxlint.config.ts"], ["next/packages/libfabrika/src/a.ts"], [], [], "pull_request"],
       ],
     },
   );
@@ -864,7 +864,7 @@ it("property: lint rule files alone run check and typecheck, with scope readers"
       ...options,
       examples: [
         // pinned: the config alone, the commonest case 2 change.
-        [[".oxlintrc.json"], [], "pull_request"],
+        [["oxlint.config.ts"], [], "pull_request"],
       ],
     },
   );
@@ -987,8 +987,8 @@ it.live("scenario: with no parser to import, --same prints what the first pass p
     for (const [paths, event] of [
       [nextPaths, "pull_request"],
       [nextPaths, "merge_group"],
-      [[".oxlintrc.json"], "push"],
-      [[...nextPaths, ".oxlintrc.json"], "pull_request"],
+      [["oxlint.config.ts"], "push"],
+      [[...nextPaths, "oxlint.config.ts"], "pull_request"],
     ] as [readonly string[], string][]) {
       const run = git(paths, comments);
       const env = envOf(event, false);
@@ -2207,7 +2207,7 @@ const OtherPath = Schema.Union([
   Schema.String.check(Schema.isPattern(/^(?:apps|programs)\/[a-z]{1,12}\.ts$/)),
   Schema.String.check(Schema.isPattern(/^unknown\/[a-z]{1,12}$/)),
   Schema.String.check(Schema.isPattern(/^oxlint-plugins\/[a-z]{1,12}\.mjs$/)),
-  Schema.Literals(["pnpm-lock.yaml", ".oxlintrc.json", ".agents/skills/lead/SKILL.md"]),
+  Schema.Literals(["pnpm-lock.yaml", "oxlint.config.ts", ".agents/skills/lead/SKILL.md"]),
 ]);
 
 const PrintedFilter = Schema.Union([

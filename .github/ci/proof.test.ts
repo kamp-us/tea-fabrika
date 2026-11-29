@@ -80,7 +80,7 @@ const TRIGGERS = [
 // Files that reach tests only through the import graph or a watched file, never every test. The lint config,
 // the lint plugins and the layer rules are no rerun triggers: Vitest's `--changed` finds the tests that import them.
 const PLAIN = [
-  ".oxlintrc.json",
+  "oxlint.config.ts",
   "oxlint-plugins/script-reads.mjs",
   "layer-rules.json",
   "next/packages/libfabrika/src/node/Watchers.ts",

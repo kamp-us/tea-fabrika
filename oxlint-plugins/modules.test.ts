@@ -6,7 +6,7 @@
 //   - oxlint's own `eslint/no-restricted-imports`: nobody outside a module imports its `internal/`.
 //   - oxlint's own `unicorn/filename-case`: a front file is PascalCase and an `internal/` file is
 //     camelCase (an existing, widely used tool comes before a hand-written one: an existing rule before a hand-written one).
-// The planted files are linted with the repository's own `.oxlintrc.json`, at their real paths, so
+// The planted files are linted with the repository's own `oxlint.config.ts`, at their real paths, so
 // the config's lists and path globs are under test with the rule.
 //
 // A law about the whole file (a folder nobody listed, a file name) may report on any line, so those

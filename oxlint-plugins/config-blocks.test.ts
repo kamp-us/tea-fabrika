@@ -1,4 +1,4 @@
-// T2369 and T2380: a block of `.oxlintrc.json` that names `eslint/no-restricted-imports` drops the bans of the blocks above it unless it writes them
+// T2369 and T2380: a block of `oxlint.config.ts` that names `eslint/no-restricted-imports` drops the bans of the blocks above it unless it writes them
 // again. This test asks oxlint itself whether every import ban still holds, for every tracked file, and reads which kalfa packages the kalfa product block
 // reaches.
 //
@@ -22,11 +22,11 @@
 //
 // Each law was planted once (the config or a function broken, the law seen red), then undone. The plants are in the commit that adds this file.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
 import { Array as Arr, Cause, Exit, Record as Rec, Schema } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { configText } from "./config.ts";
 import { ruleBlocks } from "./one-rule.test-support.ts";
 import { plant } from "./plant.ts";
 
@@ -36,7 +36,7 @@ const RULE = "eslint/no-restricted-imports";
 
 const CODE = "eslint(no-restricted-imports)";
 
-/** One block of `.oxlintrc.json` that sets the rule: the root `rules` is a block for every file. */
+/** One block of `oxlint.config.ts` that sets the rule: the root `rules` is a block for every file. */
 interface Block {
   readonly files: ReadonlyArray<string>;
   readonly excludeFiles: ReadonlyArray<string>;
@@ -533,7 +533,7 @@ const tracked = (): ReadonlyArray<string> =>
 const source = (files: ReadonlyArray<string>): ReadonlyArray<string> =>
   files.filter((file) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file));
 
-const config = readBlocks(readFileSync(join(ROOT, ".oxlintrc.json"), "utf8"));
+const config = readBlocks(configText(ROOT));
 
 /** One oxlint run over the whole config, shared by the laws that read it. */
 const run = (() => {

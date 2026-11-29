@@ -3,10 +3,10 @@
 // module and `node/settings/`; and only one file per package imports the parser: `settings/TomlParser.ts` in
 // libfabrika, and `internal/toml.ts` in `kalfa/config/src` (ticket 1843 slice 1, L2: the kalfa adapter `TomlParser.ts`
 // no longer may, it wraps the format that lives in `internal/toml.ts`). oxlint's own
-// `no-restricted-imports` says so, in `.oxlintrc.json`, so this law is that rule's plant test, through
+// `no-restricted-imports` says so, in `oxlint.config.ts`, so this law is that rule's plant test, through
 // the real config at generated next/ and kalfa/ paths. It was in next/apps/fabrika/src/settings-generated.test.ts
 // until the exam-to-lint rule moved it here, beside the other lint rules' tests. Plant: drop
-// `src/settings-start.integration.test.ts` from the adapter's allowed files in `.oxlintrc.json`, and a
+// `src/settings-start.integration.test.ts` from the adapter's allowed files in `oxlint.config.ts`, and a
 // drawn start file is refused. L2's plant: put `kalfa/config/src/TomlParser.ts` back as the parser's exempt file in
 // place of `kalfa/config/src/internal/toml.ts`, and the parser's own file is refused while the adapter is let in.
 import * as fc from "fast-check";
