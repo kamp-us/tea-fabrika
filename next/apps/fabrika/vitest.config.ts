@@ -11,8 +11,6 @@ export default mergeConfig(
   defineConfig({
     test: {
       name: "@kampus/fabrika",
-      // After the base's own setup file, as mergeConfig appends: the app's fabrika home (vitest.setup.ts).
-      setupFiles: ["./vitest.setup.ts"],
       include: ["src/**/*.test.{ts,tsx}"],
       exclude: [
         "**/node_modules/**",
