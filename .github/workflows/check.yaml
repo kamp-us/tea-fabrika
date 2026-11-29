@@ -27,8 +27,8 @@ on:
   # tests their change reaches (the related job), and neither runs an `.integration.` law, of
   # next/ or of tooling: only main's full run carries those (integration laws run only in main's full run, related.ts's `onMergeLine`), and
   # a branch's proof run, which the lead starts by hand, runs those its change reaches (proof.ts). A group whose tree
-  # and base tree a ready pull request run already tested green runs no tests (the changes job
-  # below).
+  # and base tree a ready pull request run already tested green runs no tests, and so does a push
+  # to main whose tree a merge queue run already passed (the changes job below).
   merge_group:
     types: [checks_requested]
 
@@ -70,12 +70,15 @@ jobs:
   # comments; else all of next/. The parser's pass (`same`) proves the second case. It runs only when
   # every changed line looks like a comment (`probe`), and its install and run may fail without
   # failing changes: then the first pass's `next` and `filter` stand, which run all of next/.
-  # On a push to main, changes also asks GitHub whether a merge queue run already passed the same
-  # change: a run whose head has this push's tree and whose head's parent has the tree main held
-  # before. The queue moves main to the very commit it tested, so that run's jobs were this push's
-  # jobs on the same files, and next skips (changes.mjs's `tested`); a push never starts test
-  # (the merge line runs only the tests a change reaches, and a schedule runs every test). Push run 43625168838 repeated queue run 43623078615 on tree 758c5cf5 that way: 61
-  # machine-min of next and 26 of test. check and typecheck run, and typecheck saves main's tsc cache. An admin
+  # On a push to main, changes also asks GitHub whether a merge queue run of this workflow already
+  # passed the same tree: a run that ended `success` whose head has this push's tree. The tree alone
+  # is the match, since the queue moves main to the very commit it tested and a squash merge from
+  # the queue has that same tree. Then the push runs no job but changes and ci-required, and the job
+  # summary links the queue run it trusts (changes.mjs's `tested`); a push never starts test
+  # (the merge line runs only the tests a change reaches, and a schedule runs every test). Before this, on 2026-11-29,
+  # three push runs that repeated a green queue run sat queued while sev0 fixes waited for runners.
+  # A push that skips this way saves no tsc cache for main, since typecheck does not run: pull
+  # requests restore the newest one an earlier push saved. An admin
   # merge, a direct push, a failed or canceled queue run, or any error asking runs every job.
   # In a merge queue group, changes asks the same way whether a ready pull request run already tested
   # the group's tree from its base's tree: a pull request runs on `refs/pull/<n>/merge`, itself merged
@@ -383,7 +386,8 @@ jobs:
           restore-keys: tsc-${{ runner.os }}-${{ steps.tsc-key.outputs.hash }}-
       - name: typecheck
         run: pnpm typecheck
-      # Each push to main saves its own, so the next pull request starts from the newest.
+      # Each push to main that runs typecheck saves its own, so the next pull request starts from the
+      # newest. A push the merge queue already tested runs no typecheck and saves none (changes).
       - name: save the tsc cache
         if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6

@@ -381,7 +381,7 @@ export const displayOnly = (from, head, paths, run) => {
 
 /**
  * A merge queue's run of this workflow, as GitHub's API lists it: the fields `tested` reads.
- * @typedef {{id: number, status: string, conclusion: string | null, head_sha: string, head_commit: {tree_id: string} | null}} QueueRun
+ * @typedef {{id: number, status: string, conclusion: string | null, head_commit: {tree_id: string} | null, html_url: string}} QueueRun
  */
 
 /**
@@ -406,13 +406,12 @@ export const displayOnly = (from, head, paths, run) => {
 
 /**
  * What a push or a merge queue's group asks GitHub. Each call may reject, and any rejection runs
- * every job. `runs` lists this workflow's passed merge queue runs, and `commit` reads one commit's
- * tree and parents: a push asks those. `artifacts` lists the artifacts of one name, `run` reads one
- * run and `jobs` lists its jobs: a group asks those. `workflow` is this run's workflow file.
+ * every job. `runs` lists this workflow's passed merge queue runs: a push asks that. `artifacts`
+ * lists the artifacts of one name, `run` reads one run and `jobs` lists its jobs: a group asks
+ * those. `workflow` is this run's workflow file.
  * @typedef {{
  *   workflow: string,
  *   runs: () => Promise<readonly QueueRun[]>,
- *   commit: (sha: string) => Promise<{tree: string, parents: readonly string[]}>,
  *   artifacts: (name: string) => Promise<readonly Artifact[]>,
  *   run: (id: number) => Promise<WorkflowRun>,
  *   jobs: (id: number) => Promise<readonly Job[]>,
@@ -467,11 +466,6 @@ export const github = (env, get = globalThis.fetch) => {
           `actions/workflows/${workflow}/runs?event=merge_group&status=success&exclude_pull_requests=true&per_page=50`,
         )
       ).workflow_runs,
-    commit: async (sha) => {
-      const commit = await read(`git/commits/${sha}`);
-
-      return { tree: commit.tree.sha, parents: commit.parents.map((/** @type {{sha: string}} */ p) => p.sha) };
-    },
     artifacts: async (name) => (await read(`actions/artifacts?name=${encodeURIComponent(name)}&per_page=20`)).artifacts,
     run: (id) => read(`actions/runs/${id}`),
     jobs: async (id) => (await read(`actions/runs/${id}/jobs?per_page=100`)).jobs,
@@ -491,37 +485,39 @@ const treeOf = (sha, run) => {
 };
 
 /**
- * The merge queue run that already tested what this push brings, or `null`. A queue run counts
- * only when it passed, its head has the push's tree, and its head's first parent, the commit the
- * queue built it on, has the tree main held before the push. Same base tree and same head tree
- * give the same changed paths and the same `--changed` tests, so its jobs were this push's jobs on
- * the same files. The match is by tree, never by commit message. Any doubt is `null`: a tree git
- * cannot read, a rejected or malformed answer, or no such run (an admin merge, a direct push, a
- * queue run that failed or was canceled, or a push of more than one queue entry at once).
- * @param {string} before what main held before the push
+ * The merge queue run that already tested the tree this push brings, or `null`. A queue run counts
+ * when it ended `success` and its head has the push's tree. The tree alone is the match, never the
+ * commit message: the queue moves main to the very commit it tested, and a squash merge from the
+ * queue makes a new commit with that same tree, so the push would test files the queue already
+ * passed. When several entries land at once, each entry's own run passed its part, and main's full
+ * run (scheduled.yaml) still runs every test within the hour. A matched push saves no tsc cache for
+ * main, since typecheck does not run: pull requests restore the newest one an earlier push saved.
+ * Any doubt is `null`: a tree git cannot read, a rejected or malformed answer, a run with no link
+ * to name, or no such run (an admin merge, a direct push, or a queue run that failed or was
+ * canceled).
  * @param {string} head the push's commit
  * @param {Runner} run
  * @param {Api} api
- * @returns {Promise<number | null>}
+ * @returns {Promise<{id: number, url: string, tree: string} | null>}
  */
-const tested = async (before, head, run, api) => {
+const tested = async (head, run, api) => {
   const tree = treeOf(head, run);
-  const from = treeOf(before, run);
 
-  if (tree === null || from === null) {
+  if (tree === null) {
     return null;
   }
 
   try {
     for (const queued of await api.runs()) {
-      if (queued.status !== "completed" || queued.conclusion !== "success" || queued.head_commit?.tree_id !== tree) {
-        continue;
-      }
-
-      const [base] = (await api.commit(queued.head_sha)).parents;
-
-      if (base !== undefined && validSha(base) && (await api.commit(base)).tree === from) {
-        return queued.id;
+      if (
+        queued.status === "completed" &&
+        queued.conclusion === "success" &&
+        queued.head_commit?.tree_id === tree &&
+        typeof queued.id === "number" &&
+        typeof queued.html_url === "string" &&
+        queued.html_url !== ""
+      ) {
+        return { id: queued.id, url: queued.html_url, tree };
       }
     }
   } catch {
@@ -531,15 +527,6 @@ const tested = async (before, head, run, api) => {
   return null;
 };
 
-/**
- * A push whose tree and base tree a passed queue run already tested skips the jobs that would
- * repeat it: next. check and typecheck run: they
- * are light, and typecheck saves main's tsc cache. A skip only turns a flag off.
- * @param {Flags} flags
- * @returns {Flags}
- */
-const skipTested = (flags) => ({ ...flags, next: false });
-
 // A merge queue's group whose tree a ready pull request run already tested green passes at once
 // (experiment 293, change 5). GitHub runs a pull request's checks on `refs/pull/<n>/merge`: the pull
 // request merged onto main as main was then. A group of one entry is the same pull request merged
@@ -547,7 +534,8 @@ const skipTested = (flags) => ({ ...flags, next: false });
 // byte-identical files. But GitHub lists a pull request run under its branch's head, whose tree is
 // not the one it tested, so the run records it: the changes job's record step (`--record`) uploads
 // an artifact named for the tree it tested and the tree of the base it picked its tests from. A
-// group asks for the artifact of its own two trees, the same pair `tested` matches for a push.
+// group asks for the artifact of its own two trees: the base tree matters here, since a group's
+// tests are picked from its base, and a pull request run's from an older one.
 
 /** @typedef {Flags & {scope: Scope}} Selection */
 
@@ -712,7 +700,10 @@ const matched = async (base, head, run, api) => {
   return null;
 };
 
-/** A group a pull request run already tested runs no job but changes and ci-required. @type {Flags} */
+/**
+ * A group a pull request run already tested, and a push a queue run already tested, run no job but
+ * changes and ci-required. @type {Flags}
+ */
 const none = { check: false, typecheck: false, next: false, build: false };
 
 /** What the next job runs: its path arguments, the reader tests or both roots of the `next` project. @param {Scope} need */
@@ -796,7 +787,7 @@ const parserVersion = () => {
  * program.ts cannot load, it prints what the first pass printed, so a failed install runs every
  * next/ test. `note` hears one line per candidate file and the parser's version.
  * On a push, the first pass also asks `api` whether a merge queue run already passed the same
- * change (`tested`), and then prints next off and that run's id as `tested`. On a merge queue's
+ * tree (`tested`), and then prints every job off and that run's id as `tested`. On a merge queue's
  * group, it asks for a pull request run's record of the group's two trees (`matched`), and when a
  * run vouches for it prints every job off and that run's id as `tested`. With no `api`, as when the
  * run gave no token, it asks nothing. Since next is then off, `probe` is false and the parser's
@@ -829,15 +820,17 @@ export const outputs = async ({
   const first = scope(paths, event, [], shown);
 
   if (!same) {
-    const queued = event === "push" && paths !== null && api !== null ? await tested(base, head, run, api) : null;
+    const queued = event === "push" && paths !== null && api !== null ? await tested(head, run, api) : null;
 
     const pulled =
       event === "merge_group" && paths !== null && api !== null ? await matched(base, head, run, api) : null;
 
-    const flags = pulled !== null ? none : queued === null ? changed : skipTested(changed);
+    const flags = pulled !== null || queued !== null ? none : changed;
 
     if (queued !== null) {
-      note(`merge queue run ${queued} passed this tree from the same base tree, so next skips`);
+      note(
+        `merge queue run ${queued.url} passed tree ${queued.tree}, so this push runs no job but changes and ci-required`,
+      );
     }
 
     if (pulled !== null) {
@@ -852,7 +845,7 @@ export const outputs = async ({
       ...Object.fromEntries(Object.entries(flags).map(([job, on]) => [job, String(on)])),
       filter: filterOf(first),
       probe: String(worth),
-      tested: pulled !== null ? String(pulled.id) : queued === null ? "" : String(queued),
+      tested: String(pulled?.id ?? queued?.id ?? ""),
     };
   }
 
