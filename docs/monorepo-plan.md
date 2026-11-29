@@ -21,13 +21,13 @@ D1 and D3 settle. Measured numbers and how sure I am are in [CI speed](#ci-speed
 - **D2. What happens to PR 2470 and PR 2484.** Both add to code this plan deletes. PR 2470's slice 1 (1,392 lines)
   teaches `vitest.changed.ts` which tests read the lint config. PR 2484 (17 lines) narrows `legs.ts` and `related.ts`.
   Lean: land PR 2484 now, because it is small and gives relief during the migration. Close PR 2470's slice 1, and turn
-  the PR into ticket M3 below (lint blocks per package), which was its slice 2 anyway. 75% sure: if the migration
-  stalls, slice 1 would have helped for longer.
+  the PR into tickets M1 and M2 below (lint blocks per package), which was its slice 2 anyway. 75% sure: if the
+  migration stalls, slice 1 would have helped for longer.
 - **D3. A time budget for one plain test file, and `.agents/` split into one package per skill.** Selection cannot beat
   the slowest file it selects. On main's last full run (depth `full`), 29 plain test files took over 60 s each, the
-  slowest 427 s (`kalfa/git/src/MemoryRepository.test.ts`). Lead tooling changes make up 56 of the last 177 merges, and
-  `.agents/` is one package, so each of them runs all 90 of its test files (590 s of wall time on 4 workers). Lean: a
-  plain test file must finish in 20 s at `fast` depth on CI, else it is split or becomes `.integration.`; and each
+  slowest 427 s (`kalfa/git/src/MemoryRepository.test.ts`). 56 of the last 177 merges changed `.agents/` (lead tooling),
+  and `.agents/` is one package, so each of them runs all 90 of its test files (590 s of wall time on 4 workers). Lean:
+  a plain test file must finish in 20 s at `fast` depth on CI, else it is split or becomes `.integration.`; and each
   skill's `scripts/` becomes its own workspace package. This is a new rule that blocks, so by the design reference its
   false alarms are measured first, on the `fast` timings M1 records. 70% sure 20 s is the right number; M1's data
   settles it.
@@ -382,3 +382,4 @@ has its own `vitest.config.ts`, found by a glob, so no list of moved packages is
 - `wiki/research/` on `fabrikalfa/twin-handoff`, named in the brief, does not exist on that branch: it has `wiki/` with
   `lint-audit-2026-11-29.md` and `ci-event-storm-2026-11-28.md`, and no pnpm or Vitest notes. I read the makers' docs
   from their GitHub repositories instead, since `pnpm.io`, `vitest.dev` and `oxc.rs` are blocked from this box.
+
