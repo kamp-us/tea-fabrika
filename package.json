@@ -57,6 +57,7 @@
     "oxlint": "catalog:",
     "smol-toml": "catalog:",
     "stylelint": "catalog:",
+    "turbo": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:"
