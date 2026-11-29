@@ -118,7 +118,9 @@ number): a comment per command, and a comment per cancel loop that the loop edit
 outlives the container or laptop it began in, and any session reads it, writes it, or takes over its
 loop. The log keeps each sev0's open, fixes, cancels and close, and a sev1's named fix; the open
 `ci-scheduled` issues are the record of the level itself. The first write makes the issue when none
-is open. Only comments by someone who can push are read. The runbooks say when each command runs.
+is open; a closed one is refused, never replaced, so do not close it. Only comments whose author GitHub calls the
+repo's `OWNER`, a `MEMBER` of its organization or a `COLLABORATOR` are read, so a stranger's comment opens,
+closes or allows nothing. The runbooks say when each command runs.
 
 ```sh
 S=.agents/skills/sev/scripts/sev.ts
@@ -129,20 +131,35 @@ node $S allow <branch>                           # one more ready pull request's
 node $S fix <branch>                             # a sev1's one fix landing now; --drop lets it go
 node $S close --by lead                          # every fix merged; --by owner when he called it off
 node $S loop                                     # the cancel loop again, from any session; the loop before it ends on its next read
-gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/merge -f merge_method=squash -f sha=<head>  # admin merge: a fix or a ready pull request in a sev, once ci-required is green at <head>
+gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/merge -f merge_method=squash -f sha=<head>  # admin merge: see below
 ```
 
+- **An admin merge, in full:** only the commander makes it, one at a time, at the `<head>` the fix
+  owner's `ready <pr> <sha>` line names, once `ci-required` is a success at that head. A fix also needs
+  a branch the log names (`next`, or `open --allow`) and origin/main, with the fix before it, in its
+  head; a ready pull request that is not a fix needs `allow`. Nothing else gates it: the leak grep is
+  gone (decision 0097).
 - **The loop is safe to start again from anywhere.** The newest loop wins: a loop that reads a
   newer loop's start in the log ends at once, so a loop in a container that went away never cancels
-  beside the new one. `status` prints the loop's last heartbeat. Silent for more than three beats,
-  it is read as dead, and `node $S loop` in any session takes over. Start it in the background, since it
+  beside the new one. `status` prints the loop's last heartbeat, and the loop beats while it waits out a
+  rate limit. Silent for more than three of its own beats (its start line names its beat), it is read as dead, and `node $S loop` in any session takes over. Start it in the background, since it
   runs until the close.
 - **Run each command bare from the repo root.** A chain such as `cd <dir> && gh api ...` misses the
   repo's allow rules for `gh api` and `node`, and asks a person each time.
 - `SEV_SECONDS` sets the beat, 20 seconds by default; `close` waits three beats for the loop. A read
-  of the log issue is kept 10 seconds, so a close, `next` or `allow` from another session counts
-  within about 10 seconds. A beat costs about seven REST calls: five lists, a log read and the
-  heartbeat edit. The script never reruns a run, and it only reads `ci-scheduled` issues.
+  of the log issue is kept 10 seconds and asks only for comments changed since the last read, so a
+  close, `next` or `allow` from another session counts within about 10 seconds. A 20-second beat
+  costs about nine REST calls: five run lists, two log reads, the heartbeat edit and one edit per line
+  the loop wrote; a cancel is one more. That is under 2,000 an hour, of a limit shared by every agent on
+  the login. A command reads the log anew before it writes.
+- **A log read that fails does not stop the loop.** It writes one `failed` line with `call: "log"` and
+  goes on with the last log it read until GitHub answers; it asks again 10 seconds after each failure.
+  Only a log that reads closed, or a newer loop, ends it. A loop started while the log cannot be read
+  asks again each beat.
+- **A line that does not follow is set aside, never a reason to refuse.** Two sessions that close at
+  once both write a close; `status` names the second as set aside, and every command goes on. Lines
+  are ordered on GitHub's clock, so a machine whose clock is off cannot reorder them.
+- The script never reruns a run, and it only reads `ci-scheduled` issues.
 - `GH_REPO=<owner>/<name>` names the repo when the checkout's origin is not a github.com URL.
 
 ## What only the owner can do from a cloud session
