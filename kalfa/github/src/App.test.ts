@@ -6,20 +6,7 @@ import { describe, expect, it } from "@effect/vitest";
 // GitHub is I3's and I4's, in GitHubLive.integration.test.ts; the types are T22's and T23's.
 import * as Secrets from "@kalfa/secrets";
 import * as MemoryStore from "@kalfa/secrets/memory";
-import {
-  Cause,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  Option,
-  Predicate,
-  Redacted,
-  References,
-  Result,
-  Schema,
-  Tracer,
-} from "effect";
+import { Cause, Effect, Exit, Layer, Option, Predicate, Redacted, Result, Schema, type Tracer } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
@@ -57,44 +44,17 @@ import {
 } from "./App.test-support.ts";
 import { reachable, SEED, spanText, tokenForms, untyped } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import { liveSettings, reply, showsAny } from "./GitHubLive.test-support.ts";
+import {
+  liveSettings,
+  recording,
+  reply,
+  type Script,
+  type Seen,
+  showsAny,
+  standIn,
+} from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import { GET_APP, INSTALLATION_TOKEN } from "./Octokit.test-support.ts";
-
-// ---- the stand-in for `fetch`, as GitHubLive.test.ts has it
-
-/** What the stand-in `fetch` was handed for one request, read back from the real `Request` it made. */
-interface Seen {
-  readonly url: string;
-  readonly method: string;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body: string | undefined;
-}
-
-/** What the stand-in answers for a request: a `Response`, or a rejection, which `fetch` does for a failed exchange. */
-type Script = (seen: Seen, index: number) => Response | Promise<Response>;
-
-const standIn = (script: Script) => {
-  const seen: Array<Seen> = [];
-
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
-    const body = request.body === null ? undefined : await request.text();
-
-    const entry: Seen = {
-      url: request.url,
-      method: request.method,
-      headers: Object.fromEntries(request.headers),
-      body,
-    };
-
-    seen.push(entry);
-
-    return script(entry, seen.length - 1);
-  };
-
-  return { fetch, seen };
-};
 
 /** GitHub's answer to the start check when the App logged in: the App's record. */
 const APP_RECORD = () => reply(JSON.stringify({ id: 5640348, slug: "an-app" }));
@@ -146,39 +106,19 @@ const through = <A, E>(
 ): Effect.Effect<Run<A, E | GitHub.GitHubError>> =>
   Effect.gen(function* () {
     const stand = standIn(script);
-    const spans: Array<Tracer.Span> = [];
-    const logs: Array<string> = [];
-    const delegate = yield* Tracer.Tracer;
 
-    const tracer = Tracer.make({
-      span(options) {
-        const span = delegate.span(options);
-        spans.push(span);
+    const watched = yield* recording(
+      Effect.gen(function* () {
+        yield* setup;
 
-        return span;
-      },
-    });
+        const built = program.pipe(Effect.provide(live.pipe(Layer.provide(FetchHttpClient.layer))));
+        const exit = yield* (within === undefined ? built : Effect.withSpan(built, within)).pipe(Effect.exit);
 
-    const logger = Logger.map(Logger.formatStructured, (entry) => {
-      logs.push(JSON.stringify(entry));
-    });
-
-    const done = yield* Effect.gen(function* () {
-      yield* setup;
-
-      const built = program.pipe(Effect.provide(live.pipe(Layer.provide(FetchHttpClient.layer))));
-      const exit = yield* (within === undefined ? built : Effect.withSpan(built, within)).pipe(Effect.exit);
-
-      return { exit, facts: yield* allFacts, signs: yield* signsAsked };
-    }).pipe(
-      Effect.provide(world),
-      Effect.provideService(FetchHttpClient.Fetch, stand.fetch),
-      Effect.withTracer(tracer),
-      Effect.provide(Logger.layer([logger])),
-      Effect.provideService(References.MinimumLogLevel, "All"),
+        return { exit, facts: yield* allFacts, signs: yield* signsAsked };
+      }).pipe(Effect.provide(world), Effect.provideService(FetchHttpClient.Fetch, stand.fetch)),
     );
 
-    return { ...done, seen: stand.seen, spans, logs };
+    return { ...watched.value, seen: stand.seen, spans: watched.spans, logs: watched.logs };
   });
 
 /** The token a request was sent with, or `undefined` when it went with none. */

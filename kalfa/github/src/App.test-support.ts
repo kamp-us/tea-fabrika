@@ -1,7 +1,7 @@
 // What the laws of the App login share (ticket 1953): two throwaway RSA keys and one Ed25519 key made once per process, the app's
 // declared signing keys and their proof keys, a memory Secrets world whose one store can be made to fail and counts each sign, a guard
 // whose own error refuses a sign, the routes the laws call, the classes of the plan's generators, and the JWT checks. The stand-in for
-// `fetch` is in App.test.ts, since it makes Promises. Each law applies, to each value it draws, one made from it for every class, so every
+// `fetch` and the recording tracer and logger are GitHubLive.test-support.ts's, shared with the live Layer's laws. Each law applies, to each value it draws, one made from it for every class, so every
 // class is reached in every run.
 import { generateKeyPairSync, type KeyObject, verify } from "node:crypto";
 import * as Secrets from "@kalfa/secrets";

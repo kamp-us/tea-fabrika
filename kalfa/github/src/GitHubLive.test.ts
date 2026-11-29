@@ -10,14 +10,12 @@ import {
   Exit,
   Inspectable,
   Layer,
-  Logger,
   Option,
   Predicate,
   Redacted,
-  References,
   Schema,
   Stream,
-  Tracer,
+  type Tracer,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
@@ -49,54 +47,17 @@ import {
   queryText,
   liveSettings,
   makeRequest,
+  recording,
   reply,
+  type Script,
+  type Seen,
   send,
   showsAny,
+  standIn,
 } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import { ListBranches } from "./Pages.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
-
-// ---- the stand-in for `fetch`
-
-/** What the stand-in `fetch` was handed for one request, read back from the real `Request` it made. */
-interface Seen {
-  readonly url: string;
-  readonly method: string;
-  /** Each header by its lowercase name, as a real `Request` holds them. */
-  readonly headers: Readonly<Record<string, string>>;
-  /** How the request said a redirect is followed: `fetch` follows by itself unless it is `manual`. */
-  readonly redirect: string;
-  readonly body: string | undefined;
-}
-
-/** What the stand-in answers for a request: a `Response`, or a throw or a rejection, which `fetch` does for a failed exchange. */
-type Script = (seen: Seen, index: number) => Response | Promise<Response>;
-
-/** A `fetch` that makes a real `Request`, records it, and answers as `script` says, with every request it saw. */
-const standIn = (script: Script) => {
-  const seen: Array<Seen> = [];
-
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    // As the real `fetch` does first: a header value it cannot carry throws here, and the message holds the value.
-    const request = new Request(input, init);
-    const body = request.body === null ? undefined : await request.text();
-
-    const entry: Seen = {
-      url: request.url,
-      method: request.method,
-      headers: Object.fromEntries(request.headers),
-      redirect: request.redirect,
-      body,
-    };
-
-    seen.push(entry);
-
-    return script(entry, seen.length - 1);
-  };
-
-  return { fetch, seen };
-};
 
 // ---- running a program over the live Layer
 
@@ -135,34 +96,16 @@ const through = <A, E>(
 ): Effect.Effect<Run<A, E>> =>
   Effect.gen(function* () {
     const stand = standIn(script);
-    const spans: Array<Tracer.Span> = [];
-    const logs: Array<string> = [];
 
-    const delegate = yield* Tracer.Tracer;
-
-    const tracer = Tracer.make({
-      span(spanOptions) {
-        const span = delegate.span(spanOptions);
-        spans.push(span);
-
-        return span;
-      },
-    });
-
-    const logger = Logger.map(Logger.formatStructured, (entry) => {
-      logs.push(JSON.stringify(entry));
-    });
-
-    const exit = yield* program.pipe(
-      Effect.provide(liveLayer(options)),
-      Effect.provideService(FetchHttpClient.Fetch, stand.fetch),
-      Effect.withTracer(tracer),
-      Effect.provide(Logger.layer([logger])),
-      Effect.provideService(References.MinimumLogLevel, "All"),
-      Effect.exit,
+    const watched = yield* recording(
+      program.pipe(
+        Effect.provide(liveLayer(options)),
+        Effect.provideService(FetchHttpClient.Fetch, stand.fetch),
+        Effect.exit,
+      ),
     );
 
-    return { exit, seen: stand.seen, spans, logs };
+    return { exit: watched.value, seen: stand.seen, spans: watched.spans, logs: watched.logs };
   });
 
 const API_VERSION = "2022-11-28";

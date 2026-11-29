@@ -1,10 +1,91 @@
-// What the laws of the live Layer share: the generators, and the helpers that build a reply, the settings and a request. The stand-in for
-// `fetch` is in GitHubLive.test.ts, since it makes Promises. Each law applies, to each value it draws, one made from it for every class of odd value, so every case a law must reach is
+// What the laws of the live Layer share: the generators, the helpers that build a reply, the settings and a request, the stand-in for
+// `fetch`, and the recording tracer and logger a run is watched with. GitHubLive.test.ts and App.test.ts both use them. Each law applies, to each value it draws, one made from it for every class of odd value, so every case a law must reach is
 // in every run and no run can pass on less.
-import { Arbitrary, Array as Arr, Schema } from "effect";
+import { Arbitrary, Array as Arr, Effect, Logger, References, Schema, Tracer } from "effect";
 import { between, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import * as Settings from "./Settings.ts";
+
+// ---- the stand-in for `fetch`
+
+/** What the stand-in `fetch` was handed for one request, read back from the real `Request` it made. */
+export interface Seen {
+  readonly url: string;
+  readonly method: string;
+  /** Each header by its lowercase name, as a real `Request` holds them. */
+  readonly headers: Readonly<Record<string, string>>;
+  /** How the request said a redirect is followed: `fetch` follows by itself unless it is `manual`. */
+  readonly redirect: string;
+  readonly body: string | undefined;
+}
+
+/** What the stand-in answers for a request: a `Response`, or a throw or a rejection, which `fetch` does for a failed exchange. */
+export type Script = (seen: Seen, index: number) => Response | Promise<Response>;
+
+/** A `fetch` that makes a real `Request`, records it, and answers as `script` says, with every request it saw. */
+export const standIn = (script: Script) => {
+  const seen: Array<Seen> = [];
+
+  // oxlint-disable-next-line fabrika/no-promises -- edge: the stand-in takes the place of `fetch`, whose answer is a Promise
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    // As the real `fetch` does first: a header value it cannot carry throws here, and the message holds the value.
+    const request = new Request(input, init);
+    // oxlint-disable-next-line fabrika/no-promises -- edge: a real `Request` gives its body only as a Promise
+    const body = request.body === null ? undefined : await request.text();
+
+    const entry: Seen = {
+      url: request.url,
+      method: request.method,
+      headers: Object.fromEntries(request.headers),
+      redirect: request.redirect,
+      body,
+    };
+
+    seen.push(entry);
+
+    return script(entry, seen.length - 1);
+  };
+
+  return { fetch, seen };
+};
+
+// ---- watching a run
+
+/** Runs `effect` under a tracer that records every span it makes and a logger that records every line at every level. */
+export const recording = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<
+  { readonly value: A; readonly spans: ReadonlyArray<Tracer.Span>; readonly logs: ReadonlyArray<string> },
+  E,
+  R
+> =>
+  Effect.gen(function* () {
+    const spans: Array<Tracer.Span> = [];
+    const logs: Array<string> = [];
+
+    const delegate = yield* Tracer.Tracer;
+
+    const tracer = Tracer.make({
+      span(spanOptions) {
+        const span = delegate.span(spanOptions);
+        spans.push(span);
+
+        return span;
+      },
+    });
+
+    const logger = Logger.map(Logger.formatStructured, (entry) => {
+      logs.push(JSON.stringify(entry));
+    });
+
+    const value = yield* effect.pipe(
+      Effect.withTracer(tracer),
+      Effect.provide(Logger.layer([logger])),
+      Effect.provideService(References.MinimumLogLevel, "All"),
+    );
+
+    return { value, spans, logs };
+  });
 
 /** One of the choices. */
 export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
