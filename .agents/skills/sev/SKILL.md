@@ -87,8 +87,10 @@ tool's sessions. What kept the work moving on 2026-11-17, and what slowed it:
   coordinator that relays status adds a wait to every question; it fills slots and keeps one
   writer per file instead.
 - **No agent waits on CI or on a reply.** It keeps building, reviews, and arms its own pull request
-  when the checks are green; in a sev0 it marks it ready instead, and the
-  lead admin-merges it in order. Only what needs the lead's machine waits.
+  when the checks are green. In a sev, merges are serialized: a fix owner marks its pull request
+  ready and sends the incident commander one line, `ready <pr> <full head sha>`, and the commander
+  admin-merges each in order, never two at once. Only what needs the owner's own GitHub login waits
+  ([what only the owner can do](#what-only-the-owner-can-do-from-a-cloud-session)).
 - **No native stacks**. Each layer is a plain pull request and lands on its own, bottom
   first: through the queue on a normal day, by admin merge in a sev0. On 2026-11-18 a three-layer
   stack waited because the old stack command needed every layer in one merge while the queue built two
@@ -109,21 +111,64 @@ level. For a sev0, paste the summary `close` prints.
 
 ## The commands
 
-Run every command from the main checkout, so they share one log, `runs/sev/log.jsonl`. It keeps
-each sev0's open, fixes, cancels and close, and a sev1's named fix; the open issues are the record
-of the level itself. The runbooks say when each runs.
+Run them from any checkout, on a laptop or in a cloud session, with `gh api` as the GitHub login.
+Every call is GitHub's REST API, since a cloud session's GitHub proxy refuses GraphQL. They share one
+log, kept on the one open GitHub issue labeled `sev-log` (`SEV_LOG_ISSUE=<number>` picks one by
+number): a comment per command, and a comment per cancel loop that the loop edits each beat. So a sev
+outlives the container or laptop it began in, and any session reads it, writes it, or takes over its
+loop. The log keeps each sev0's open, fixes, cancels and close, and a sev1's named fix; the open
+`ci-scheduled` issues are the record of the level itself. The first write makes the issue when none
+is open. Only comments by someone who can push are read. The runbooks say when each command runs.
 
 ```sh
 S=.agents/skills/sev/scripts/sev.ts
-node $S status                                   # the level now, since when, why, and a sev1's named fix
+node $S status                                   # the level now, since when, why, a sev1's named fix, a sev0 loop's last heartbeat
 node $S open 0 --reason "..." --allow <branch>   # a sev0, on the owner's call; in the background
 node $S next <branch>                            # that fix alone is allowed; the one before is canceled from now
 node $S allow <branch>                           # one more ready pull request's branch, without replacing the list
 node $S fix <branch>                             # a sev1's one fix landing now; --drop lets it go
 node $S close --by lead                          # every fix merged; --by owner when he called it off
-node $S loop                                     # only if the open 0 loop died with its shell
-gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/merge -f merge_method=squash -f sha=<head>  # admin merge: a fix or a ready pull request in a sev0, once ci-required is green at <head>
+node $S loop                                     # the cancel loop again, from any session; the loop before it ends on its next read
+gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/merge -f merge_method=squash -f sha=<head>  # admin merge: a fix or a ready pull request in a sev, once ci-required is green at <head>
 ```
 
-`SEV_SECONDS` sets the beat, 20 seconds by default; `close` waits three beats for the loop. The
-script never reruns a run, and it only reads `ci-scheduled` issues.
+- **The loop is safe to start again from anywhere.** The newest loop wins: a loop that reads a
+  newer loop's start in the log ends at once, so a loop in a container that went away never cancels
+  beside the new one. `status` prints the loop's last heartbeat. Silent for more than three beats,
+  it is read as dead, and `node $S loop` in any session takes over. Start it in the background, since it
+  runs until the close.
+- **Run each command bare from the repo root.** A chain such as `cd <dir> && gh api ...` misses the
+  repo's allow rules for `gh api` and `node`, and asks a person each time.
+- `SEV_SECONDS` sets the beat, 20 seconds by default; `close` waits three beats for the loop. A read
+  of the log issue is kept 10 seconds, so a close, `next` or `allow` from another session counts
+  within about 10 seconds. A beat costs about seven REST calls: five lists, a log read and the
+  heartbeat edit. The script never reruns a run, and it only reads `ci-scheduled` issues.
+- `GH_REPO=<owner>/<name>` names the repo when the checkout's origin is not a github.com URL.
+
+## What only the owner can do from a cloud session
+
+A cloud session reaches GitHub through a proxy that lets `gh api` REST through and refuses the rest.
+Measured on 2026-11-28 and 2026-11-29 (Pacific), these need the owner, from the owner's own machine or the
+GitHub site:
+
+- **See and empty the merge queue.** It exists only in GraphQL, which the proxy refuses with HTTP 403.
+  In a sev0 the commander asks the owner to empty it, and names what is queued when it can tell from
+  the pull requests' own state.
+- **Read or set an Actions variable,** such as `CI_CONFIG`. The proxy refuses `actions/variables` with
+  HTTP 403, "Access to this GitHub Actions path is not permitted through this proxy", and reconnecting
+  GitHub does not change it.
+- **Write a check run or a check suite.** The proxy refuses every write under `check-runs` and
+  `check-suites`.
+- **Remove an old native stack** (`gh stack unstack`), which asks GraphQL.
+
+`gh pr ...` and `gh issue ...` ask GraphQL too, so a session uses their REST routes
+(`repos/<owner>/<name>/pulls`, `.../issues`). The proxy has its own routes for what GraphQL alone does:
+`gh api -X POST repos/<owner>/<name>/pulls/<n>/ccr/ready_for_review` marks a pull request ready, and
+`.../pulls/<n>/ccr/auto_merge` (PUT or DELETE) turns merge when ready on or off.
+
+What does work from a cloud session, measured the same nights: `gh run list`, listing and cancelling
+runs, starting a workflow (`actions/workflows/<file>/dispatches`), reading a job's log
+(`actions/jobs/<id>/logs`), reading the rate limit, reading check runs, and issues and comments over
+REST. The admin merge call
+above reaches GitHub through the proxy (a call on an old, already merged pull request got GitHub's own answer), but
+no session has yet landed an open pull request that way. The first sev to do it says here whether it worked.

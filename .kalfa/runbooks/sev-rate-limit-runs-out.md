@@ -8,7 +8,7 @@ Written from 2026-11-18, when the sev loop kept asking GitHub to cancel runs it 
 REST limit for the login reached 0 of 5,000 at 02:01 Pacific: 1,522 GitHub calls failed, and nothing landed from
 02:00 to 03:50. Pull request 1617 made the loop ask each refused run once and wait out a limit
 (`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 
@@ -17,18 +17,21 @@ Every agent on the login shares the limit.
 
 ## Roles
 
-- Incident commander: the lead session. It reads the limit and the log.
+- Incident commander: the lead session or the sev commander, in any session, laptop or cloud. It reads the limit and the log.
 - Every agent on the login: its GitHub calls spend the same limit as everyone else's.
 
 ## Steps
 
 - [ ] Read the limit with `gh api rate_limit`, which does not count against it. It names when the limit resets.
-- [ ] Read the sev log, `runs/sev/log.jsonl`. `Freeze.ts` writes three kinds of line:
+- [ ] Read the sev log: the cancel loop's comments on the open issue labeled `sev-log`, each a block of JSON
+  lines. `Freeze.ts` writes three kinds of line:
   - `limited` holds `until`, the time GitHub takes calls again. The loop asks nothing before it.
   - `refused` is a cancel GitHub answered with a 4xx that is not its rate limit. The loop asks that run only once in a sev0.
   - `failed` is a call with no answer, or a 5xx. The loop asks again on its next beat.
-- [ ] `sev.ts loop` starts the loop again when the one before died. A loop started inside a rate limit waits it out
-  before its first call.
+- [ ] `sev.ts loop` starts the loop again when the one before died, from any session. A loop started inside a rate
+  limit waits it out before its first call.
+- [ ] The log issue counts against the same limit: each beat reads it once in 10 seconds and edits the loop's
+  comment once. A loop that cannot edit its comment keeps the lines and sends them with its next edit.
 - [ ] An admin merge and its checks read GitHub too, so they spend the same limit.
 
 ## Exit

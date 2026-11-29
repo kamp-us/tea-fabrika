@@ -7,7 +7,7 @@ summary: Main goes red while a sev0 freeze runs; main's own check run is kept, s
 Written from 2026-11-18, when pull request 1517 left a deleted script listed after 1506 removed it, the freeze
 canceled main's own check runs, and nobody saw main red until pull requests that merged main turned red; pull request
 1630 fixed it (`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 
@@ -16,12 +16,12 @@ touched.
 
 ## Roles
 
-- Incident commander: the lead session. It reads main's run and decides whether the red is a fix to land now.
+- Incident commander: the lead session or the sev commander, in any session, laptop or cloud. It reads main's run and decides whether the red is a fix to land now.
 - Fix owner: one agent for this red, on its own branch.
 
 ## Steps
 
-- [ ] Read main's newest `check` run on a push: `gh run list --workflow check --branch main --event push`. The freeze
+- [ ] Read main's newest `check` run on a push: `gh run list --workflow check --branch main --event push`, which runs over REST in a cloud session too. The freeze
   keeps it, since it cancels every run but the merge queue's, the allowed branches' and main's own `check` push run. Main's full run is canceled, and `close` starts it.
 - [ ] Read which merge turned it red, and its failing job's steps. Ticket the cause the same turn.
 - [ ] Start a fix owner on its own branch. It is one more fix: it goes in front of the sweeps and the rest, by the

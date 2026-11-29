@@ -6,7 +6,7 @@ summary: A second sev fix is ready while one is landing, or two fixes touch the 
 
 Written from 2026-11-18, when the merge queue built two entries at once and a three-layer native stack could not
 land whole (`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 
@@ -14,8 +14,9 @@ A second sev fix is ready while one is landing, or two fixes touch the same file
 
 ## Roles
 
-- Incident commander: the lead session. It picks the order and names one fix at a time.
-- Fix owner: each fix has one agent, fixed until it lands. A new owner only takes work nobody holds.
+- Incident commander: the lead session or the sev commander, in any session, laptop or cloud. It picks the order and names one fix at a time.
+- Fix owner: each fix has one agent, fixed until it lands. A new owner only takes work nobody holds. A fix owner
+  never merges: when its fix is ready it sends the commander `ready <pr> <full head sha>`.
 
 ## Steps
 
@@ -23,10 +24,11 @@ A second sev fix is ready while one is landing, or two fixes touch the same file
   in a sev1 `sev.ts fix <branch>` names the one fix landing now and refuses a second until the first has merged or
   `sev.ts fix --drop`.
 - [ ] The order: the fix the others wait on goes first; with an order from the owner, that order. In a sev0 the sev fixes go before the sweeps and the rest.
-- [ ] Land the first: current main in its head, `ci-required` green there, then admin-merge it. Read the
-  answer.
+- [ ] The commander merges, never a fix owner, and never two at once. Land the first: current main in its head,
+  `ci-required` green there, its owner's `ready <pr> <sha>`, then admin-merge it at that sha. Read the answer.
 - [ ] Then name the second. Its head must hold main with the first fix in it, so merge main into its branch and push,
-  and wait for `ci-required` at the new head. Never admin-merge a fix whose head lacks origin/main. That
+  and wait for `ci-required` at the new head; its owner sends a new `ready <pr> <sha>`. Never admin-merge a fix
+  whose head lacks origin/main, or at any sha but the one in the owner's line. That
   is the check that two fixes which each pass alone also pass together.
 - [ ] Two fixes in one file: the second owner merges main in and resolves the conflict on its own branch.
 - [ ] A chain of pull requests is plain pull requests, never a native stack: a child targets its parent's branch, the

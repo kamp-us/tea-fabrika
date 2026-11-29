@@ -10,7 +10,7 @@ Treat CI as a distributed system. Its config lives in the environment, never in 
 
 ## Delegate
 
-Hand each fix to a **lane**: a child cloud session that owns one issue from plan to merge. A lane plans, writes laws then build, has a fresh reviewer review, runs fix rounds until the review answers done, keeps its branch current with main, waits for CI on its head, and lands its own pull request. It lands through the merge queue on a normal day, and by admin merge on current main during a sev. It reports to you as its final text.
+Hand each fix to a **lane**: a child cloud session that owns one issue from plan to merge. A lane plans, writes laws then build, has a fresh reviewer review, runs fix rounds until the review answers done, keeps its branch current with main, and waits for CI on its head. On a normal day it lands its own pull request through the merge queue. During a sev it never merges: once the review answered done and `ci-required` is green on a head holding current main, it marks the pull request ready and sends you `ready <pr> <full head sha>`, and you admin-merge each at that sha, one at a time, in the order the sev skill's runbooks give. It reports to you as its final text.
 
 Brief a lane with context pointers: the issue, the runbook, the measured numbers, what is ruled out. Every brief says a message from you is in scope.
 
@@ -18,7 +18,9 @@ Brief a lane with context pointers: the issue, the runbook, the measured numbers
 
 You are the incident commander of the [sev skill](../sev/SKILL.md): its levels, its freeze and its runbooks hold. Two things are yours on top:
 
-- **The freeze runs wherever you are.** Where the sev script cannot reach its host, run the same cancel loop by hand over the host's REST API, with the same allowed runs, and keep its log.
+- **The freeze runs wherever you are.** The sev script asks GitHub over REST only and keeps its log on the sev log issue, so run it from your own session, and start its loop again from any session when the one running it may go away. Only where the script still cannot run, run the same cancel loop by hand over REST, with the same allowed runs, and keep its log as a comment on the sev log issue.
+- **Merges are yours, one at a time.** Never two in flight. Merge only at the sha a lane's `ready` line names, after `ci-required` is green there and the head holds main with the previous fix in it.
+- **Some steps are the owner's.** From a cloud session only the owner can see or empty the merge queue, or set an Actions variable such as `CI_CONFIG`: the sev skill lists them. Ask for each in one line, with what is waiting on it.
 - **The chief of staff hears each change in one line:** at open, at each fix that lands or goes red, and at close. It pauses and resumes its own lanes.
 
 A sev is closed when every fix has merged or the owner called it off, the loop is stopped, the write-up is written, and the chief of staff knows.

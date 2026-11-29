@@ -8,7 +8,7 @@ Written from the sev1s of 2026-11-15 (issues 1297 and 1308) and 2026-11-18 (issu
 are `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json`,
 `field/notes/2026-11-15-ci-sev1-the-workspace-program-broke-the-saved-home-law.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`.
-Below, `sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run from the main checkout, and
+Below, `sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and
 an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
@@ -21,7 +21,7 @@ an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f m
 
 ## Roles
 
-- Incident commander: the lead session. It holds the state, finds each cause, picks the order of fixes and lands
+- Incident commander: the lead session or the sev commander, in any session, laptop or cloud. It holds the state, finds each cause, picks the order of fixes and lands
   them, and tells the owner.
 - Fix owner: one agent per cause, on its own branch, until its fix lands. Only fix owners change code.
 - The owner: told, and the only one who can raise it to a sev0.
@@ -29,7 +29,8 @@ an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f m
 ## Steps
 
 - [ ] `sev.ts status` lists the open issues. With none open and main looking red, start the full run once,
-  `gh workflow run scheduled.yaml --ref main`, so the check opens its own issue. Never open, close or label a
+  `gh api -X POST repos/kamp-us/tea-fabrika/actions/workflows/scheduled.yaml/dispatches -f ref=main`, so the check
+  opens its own issue. Never open, close or label a
   `ci-scheduled` issue by hand.
 - [ ] Read the full run's report job and its first red leg. A red leg stops the other legs, so a second file with
   the same cause can hide behind the first: on 2026-11-15 it was found only by running the files that boot the app.

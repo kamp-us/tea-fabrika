@@ -8,7 +8,7 @@ Written from 2026-11-15, when issue 1297 took four full runs for three causes, a
 found real faults in every CI fix but one and each landed after one fix round, two at most. Their field notes are
 `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`. `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 
@@ -18,7 +18,7 @@ from `sev-main-is-red.md`.
 
 ## Roles
 
-- Incident commander: the lead session. It reads the refusal or the red job, decides whether to send the fix back,
+- Incident commander: the lead session or the sev commander, in any session, laptop or cloud. It reads the refusal or the red job, decides whether to send the fix back,
   and tells the owner.
 - Fix owner: the agent that owns the fix, which fixes it on the same branch.
 - Reviewer: one review of the whole diff; the lead does not approve a pull request in its place.
