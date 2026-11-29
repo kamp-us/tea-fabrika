@@ -423,9 +423,6 @@ importers:
       '@kalfa/git':
         specifier: workspace:*
         version: link:kalfa/git
-      '@kalfa/quality':
-        specifier: workspace:*
-        version: link:kalfa/quality
       '@kampus/vitest':
         specifier: workspace:*
         version: link:next/packages/vitest
