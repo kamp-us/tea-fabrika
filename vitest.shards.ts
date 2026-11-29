@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { depth } from "@kampus/vitest";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
+import { decode, PATH } from "./.github/ci/shard-cache.mjs";
 
 // How `--shard k/n` splits the test files over the check's machines: each machine gets about the
 // same seconds, not the same count of files. vitest's own split gives each the same count, so two
@@ -11,20 +12,15 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
 
 const LANE = "packages/pipeline/src/stages/pipeline/lane";
 
-/** The table at `path`: an object of seconds, each a finite number of zero or more, or it throws. */
-const readTable = (path: string): Record<string, number> => {
-  const table: unknown = JSON.parse(readFileSync(path, "utf8"));
+/** The table at `path`: an object of seconds, each a finite number of zero or more, with at least one row, or it throws. */
+const readTable = (path: string): Readonly<Record<string, number>> => {
+  const table = decode(JSON.parse(readFileSync(path, "utf8")));
 
-  if (
-    typeof table !== "object" ||
-    table === null ||
-    Array.isArray(table) ||
-    !Object.values(table).every((seconds) => typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0)
-  ) {
+  if (table === undefined) {
     throw new Error(`${path}: not an object of seconds per test file`);
   }
 
-  return Object.fromEntries(Object.entries(table));
+  return table;
 };
 
 /**
@@ -46,7 +42,8 @@ const readTable = (path: string): Record<string, number> => {
  * PR 1252's split files, and the rows of the files it changed, come from one run: scheduled run 43728081584,
  * attempt 1, started by hand on that branch, read as `shard-times` reads a report. Each is one sample,
  * so it is that run's seconds, not a median.
- * A file with no row is placed by the fallback at the median measured time. For a next/ file, the
+ * A file with no row is placed by the fallback: the mean of the table's rows (`unmeasured`) where a
+ * split reads a table, the median of these rows where `assign` is given no number. For a next/ file, the
  * `shard-times` step of check.yaml's next job prints its real seconds for a later row. No CI step
  * prints a tooling file's since 0539 took the tooling tests off the merge line: its seconds are in
  * the Vitest report the schedule's tooling legs upload (`results-tooling-1` and `-2`).
@@ -88,9 +85,83 @@ export const measured: Readonly<Record<string, number>> = readTable(join(import.
  */
 export const full: Readonly<Record<string, number>> = readTable(join(import.meta.dirname, "vitest.shards.full.json"));
 
-/** The rows a run at `at` splits and orders by: at full depth a file's full row comes first. */
+/** Where a run's rows came from, for the note legs.ts prints. */
+type Source =
+  | { readonly _tag: "cache"; readonly rows: number }
+  | { readonly _tag: "seed"; readonly reason: "no cache" | "not a table" };
+
+/** The cached table's text, `$RUNNER_TEMP/<PATH>` when the variable is set and the file can be read; else undefined. */
+const cachedText = (env: Readonly<Record<string, string | undefined>>): string | undefined => {
+  const temp = env["RUNNER_TEMP"];
+
+  if (temp === undefined || temp === "") {
+    return undefined;
+  }
+
+  try {
+    return readFileSync(join(temp, PATH), "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The rows a run at `at` splits and orders by, and where they came from. At full depth the cached
+ * table `text` when it decodes, as its own rows and not laid over the seed, since a warm cache has a
+ * row for every file a green full run ran; else the seed, a file's full row over its merge-line row.
+ * At fast depth the merge-line rows alone, since the cache holds full-depth seconds.
+ */
+export const tableFor = (
+  at: typeof depth,
+  text: string | undefined,
+  seed: {
+    readonly measured: Readonly<Record<string, number>>;
+    readonly full: Readonly<Record<string, number>>;
+  },
+): { readonly table: Readonly<Record<string, number>>; readonly source: Source } => {
+  if (at !== "full") {
+    return { table: seed.measured, source: { _tag: "seed", reason: "no cache" } };
+  }
+
+  const both = { ...seed.measured, ...seed.full };
+
+  if (text === undefined) {
+    return { table: both, source: { _tag: "seed", reason: "no cache" } };
+  }
+
+  let table: Readonly<Record<string, number>> | undefined;
+
+  try {
+    table = decode(JSON.parse(text));
+  } catch {
+    table = undefined;
+  }
+
+  return table === undefined
+    ? { table: both, source: { _tag: "seed", reason: "not a table" } }
+    : { table, source: { _tag: "cache", rows: Object.keys(table).length } };
+};
+
+/** The cached table's text, read once, as the seed tables are. */
+const cached = cachedText(process.env);
+
+/** The rows a run at `at` splits and orders by: the cache first at full depth, else the seed. */
 export const rowsAt = (at: typeof depth): Readonly<Record<string, number>> =>
-  at === "full" ? { ...measured, ...full } : measured;
+  tableFor(at, cached, { measured, full }).table;
+
+/** Where `rowsAt(at)` found its rows. */
+export const sourceAt = (at: typeof depth): Source => tableFor(at, cached, { measured, full }).source;
+
+/**
+ * What a file with no row counts as in `table`: the mean of its rows, so a table of many fast files
+ * and a few slow ones does not make a new file nearly free, as its median would. With no rows there
+ * is no mean, so 1 s.
+ */
+export const unmeasured = (table: Readonly<Record<string, number>>): number => {
+  const seconds = Object.values(table);
+
+  return seconds.length === 0 ? 1 : seconds.reduce((sum, value) => sum + value, 0) / seconds.length;
+};
 
 /**
  * The middle of `seconds` once sorted; of an even count, the lower middle, so no two rows are
@@ -99,14 +170,14 @@ export const rowsAt = (at: typeof depth): Readonly<Record<string, number>> =>
 export const median = (seconds: readonly number[]): number =>
   seconds.toSorted((a, b) => a - b)[Math.floor((seconds.length - 1) / 2)] ?? 1;
 
-/** What a file with no row counts as: the median of every row, read once. */
+/** What `assign` counts a file with no row as when its caller names no number: the median of every row, read once. */
 const guess = median(Object.values(measured));
 
 /**
  * Each file's machine, `0` to `count - 1`, in the order the files came. Each measured file,
  * heaviest first (ties by path), goes to the machine with the least seconds so far (ties: the
  * first). Then each file with no seconds, in path order, goes the same way and counts as
- * `unmeasured` seconds, the table's median by default, so several new files spread over the
+ * `fallback` seconds, the median of the seed's rows by default, so several new files spread over the
  * machines. The same files in any order get the same machines, so every machine computes the same
  * split.
  */
@@ -114,7 +185,7 @@ export const assign = (
   files: readonly { readonly path: string; readonly seconds?: number | undefined }[],
   count: number,
   start: readonly number[] = [],
-  unmeasured: number = guess,
+  fallback: number = guess,
 ): number[] => {
   const byPath = (x: { readonly path: string }, y: { readonly path: string }) =>
     x.path < y.path ? -1 : x.path > y.path ? 1 : 0;
@@ -133,7 +204,7 @@ export const assign = (
   for (const file of order) {
     const least = load.indexOf(Math.min(...load));
     machines[file.at] = least;
-    load[least] = (load[least] ?? 0) + (file.seconds ?? unmeasured);
+    load[least] = (load[least] ?? 0) + (file.seconds ?? fallback);
   }
 
   return machines;
@@ -188,6 +259,7 @@ export class Shards extends BaseSequencer {
       }),
       shard.count,
       files.every((spec) => inLaneStep(relative(root, spec.moduleId))) ? restLoads(shard.count) : [],
+      unmeasured(this.rows),
     );
     return files.filter((_, i) => machines[i] === shard.index - 1);
   }
@@ -197,7 +269,7 @@ export class Shards extends BaseSequencer {
    * a failed file first, then the longer one, by its cache. CI keeps no cache, so vitest falls back to
    * file size, and on main run 43618656328 StartChild (531 s) started 284 s in, behind smaller files,
    * and its machine took 816 s. Here each of vitest's pools runs a failed file first, then the
-   * heaviest row, a file with no row counting the median as in `assign`; equal seconds keep vitest's
+   * heaviest row, a file with no row counting the mean of the rows as in `shard`; equal seconds keep vitest's
    * order. A pool is what vitest 5's `groupSpecs` makes: one per group order, every project of that
    * order in it, and one more for the projects that run one isolated file at a time. vitest's own
    * sort puts projects one after another by name, but they share the pool, so on a leg that runs
@@ -218,7 +290,8 @@ export class Shards extends BaseSequencer {
 
     const rank = (spec: TestSpecification) => groups.get(groupOf(spec)) ?? groups.size;
     const failed = (spec: TestSpecification) => this.ctx.cache.getTestSpecificationResult(spec)?.failed === true;
-    const seconds = (spec: TestSpecification) => this.rowOf(relative(root, spec.moduleId)) ?? guess;
+    const none = unmeasured(this.rows);
+    const seconds = (spec: TestSpecification) => this.rowOf(relative(root, spec.moduleId)) ?? none;
     return sorted.toSorted(
       (a, b) => rank(a) - rank(b) || Number(failed(b)) - Number(failed(a)) || seconds(b) - seconds(a),
     );
