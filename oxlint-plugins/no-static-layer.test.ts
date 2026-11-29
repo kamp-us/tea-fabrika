@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 // Ticket 911, B1.0. `fabrika/no-static-layer` refuses every static member of a class that extends
 // `Context.Service` (a service file holds only its contract, and each layer is its own file; owner, 2026-11-13). Law 2 runs generated classes in process through
-// oxlint's RuleTester. Laws 3 and 6 read the repo's own `.oxlintrc.json`: one real lint run over a
+// oxlint's RuleTester. Laws 3 and 6 read the repo's own `oxlint.config.ts`: one real lint run over a
 // planted file per listed folder and per left-out kind, and the saved list of the folders listed on
 // the day the rule landed, which may only grow.
 import { Array as Arr, Effect, pipe, Record as Rec, Schema } from "effect";
@@ -11,6 +10,7 @@ import * as fc from "fast-check";
 import { parseSync } from "oxc-parser";
 import { RuleTester } from "oxlint/plugins-dev";
 import { expect } from "vitest";
+import { configText } from "./config.ts";
 import { noStaticLayer } from "./no-static-layer.ts";
 import { plant } from "./plant.ts";
 
@@ -189,7 +189,7 @@ const LISTED = [
   "next/packages/libfabrika/src/transport/**",
 ];
 
-// oxc-parser's tree, read loosely: `.oxlintrc.json` is JSON with comments, so only literals, arrays
+// oxc-parser's tree, read loosely: `oxlint.config.ts` is JSON with comments, so only literals, arrays
 // and objects are walked.
 type Tree = any;
 
@@ -211,10 +211,10 @@ const toValue = (node: Tree): Schema.Json => {
 
 /** The `files` of every override that turns the rule on: today one block. */
 const configured = (): readonly string[] => {
-  const text = readFileSync(join(root, ".oxlintrc.json"), "utf8");
+  const text = configText(root);
   const tree: Tree = parseSync("oxlintrc.ts", `export default ${text}`).program;
 
-  // SAFETY: `.oxlintrc.json` holds an `overrides` list whose blocks each carry `files` and `rules`.
+  // SAFETY: `oxlint.config.ts` holds an `overrides` list whose blocks each carry `files` and `rules`.
   const config = toValue(tree.body[0].declaration) as {
     readonly overrides: ReadonlyArray<{ readonly files: readonly string[]; readonly rules: Record<string, unknown> }>;
   };

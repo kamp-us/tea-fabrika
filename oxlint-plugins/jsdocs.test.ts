@@ -2,7 +2,7 @@
 // `docs/plan/effect-rules-big.md`, with laws 3 to 9 of the draft that plan cites (laws 1 and 2 are the
 // rule itself, in `pnpm lint`). Laws 3 to 7 run in process through oxlint's RuleTester on generated
 // files, seed 119120; law 8 runs the real oxlint over Effect 4.1.3's own source; law 9 lints planted
-// files at their real paths with the repo's own `.oxlintrc.json`.
+// files at their real paths with the repo's own `oxlint.config.ts`.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +11,7 @@ import { Array as Arr, pipe, Match, Record as Rec } from "effect";
 import * as fc from "fast-check";
 import { RuleTester } from "oxlint/plugins-dev";
 import { afterAll, describe, expect, it } from "vitest";
+import { printFlat } from "./configs.ts";
 import { jsdocs } from "./jsdocs.ts";
 import { plant } from "./plant.ts";
 
@@ -491,13 +492,9 @@ const SRC = "next/packages/libfabrika/src";
 
 const body = "export const planted = 1;\n";
 
-// Each jsdocs warn line of the config today, read from oxlint's own `--print-config`, so a fill
-// that deletes its line changes nothing here. A `/**` line covers its subfolders too.
-const printed = spawnSync(
-  join(ROOT, "node_modules", ".bin", "oxlint"),
-  [`--config=${join(ROOT, ".oxlintrc.json")}`, "--print-config"],
-  { cwd: ROOT, encoding: "utf8", timeout: 60_000 },
-);
+// Each jsdocs warn line of the configs today, read from oxlint's own `--print-config` of the flat config
+// (config.ts), so a fill that deletes its line changes nothing here. A `/**` line covers its subfolders too.
+const printed = printFlat(ROOT);
 
 // SAFETY: `oxlint --print-config` prints the resolved config, whose overrides each carry `files` and `rules`.
 const config = JSON.parse(printed.stdout) as {

@@ -34,6 +34,7 @@
   },
   "devDependencies": {
     "tea-fabrika": "workspace:*",
+    "@kalfa/quality": "workspace:*",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",

@@ -1,6 +1,6 @@
 // The test-kind rule, next/ and kalfa/. A plain test file whose own code starts a real thing fails, and the same file named
 // `.integration.` or `.visual.` passes. Each generated case runs in process through oxlint's
-// RuleTester; one oxlint run over planted files proves the repo's own .oxlintrc.json wires the rule,
+// RuleTester; one oxlint run over planted files proves the repo's own oxlint.config.ts wires the rule,
 // and one over the real tree that it is at zero there. Plants, each run once on starters.ts and
 // restored: drop `process.kill` from the openers (red: K1's planted kill passed); keep `rolldown` as
 // an opener (red: K2's in-memory Rolldown fired); drop `launchServer`, `createSocket` or the service's

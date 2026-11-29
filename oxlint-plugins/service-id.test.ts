@@ -7,6 +7,7 @@ import { it } from "@effect/vitest";
 import { Array as Arr, Effect, pipe, Record as Rec, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect } from "vitest";
+import { rootConfig } from "./config.ts";
 import { plant } from "./plant.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
@@ -236,7 +237,7 @@ describe("T737 G2 service IDs carry the package and the file's path", () => {
   it("scenario: replayed over libfabrika's own source, the rule finds nothing", () => {
     const ran = spawnSync(
       join(root, "node_modules/.bin/oxlint"),
-      [`--config=${join(root, ".oxlintrc.json")}`, "--disable-nested-config", "--no-ignore", "--format=json", SRC],
+      [`--config=${rootConfig(root)}`, "--disable-nested-config", "--no-ignore", "--format=json", SRC],
       { cwd: root, encoding: "utf8", maxBuffer: 2 ** 30, timeout: 120_000 },
     );
 

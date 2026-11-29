@@ -1,4 +1,4 @@
-// T2369 and T2380: a block of `.oxlintrc.json` that names `eslint/no-restricted-imports` drops the bans of the blocks above it unless it writes them
+// T2369 and T2380: a block of `oxlint.config.ts` that names `eslint/no-restricted-imports` drops the bans of the blocks above it unless it writes them
 // again. This test asks oxlint itself whether every import ban still holds, for every tracked file, and reads which kalfa packages the kalfa product block
 // reaches.
 //
@@ -22,11 +22,12 @@
 //
 // Each law was planted once (the config or a function broken, the law seen red), then undone. The plants are in the commit that adds this file.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { Array as Arr, Cause, Exit, Record as Rec, Schema } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { configText } from "./config.ts";
 import { ruleBlocks } from "./one-rule.test-support.ts";
 import { plant } from "./plant.ts";
 
@@ -36,7 +37,7 @@ const RULE = "eslint/no-restricted-imports";
 
 const CODE = "eslint(no-restricted-imports)";
 
-/** One block of `.oxlintrc.json` that sets the rule: the root `rules` is a block for every file. */
+/** One block of `oxlint.config.ts` that sets the rule: the root `rules` is a block for every file. */
 interface Block {
   readonly files: ReadonlyArray<string>;
   readonly excludeFiles: ReadonlyArray<string>;
@@ -512,7 +513,10 @@ const EXEMPTIONS: ReadonlyArray<Exemption> = [
   },
 ];
 
-/** A glob of a block that reaches no tracked file today, and why it stays. */
+/**
+ * A glob of a block that reaches no tracked file today, and why it stays. A row also covers the same glob as each
+ * package's config writes it (T2544): the row for kalfa's React tests covers each kalfa package's own glob for them.
+ */
 const UNREACHED: ReadonlyArray<Unreached> = [
   {
     glob: "next/programs/inbox/src/**/tile.ts",
@@ -533,7 +537,7 @@ const tracked = (): ReadonlyArray<string> =>
 const source = (files: ReadonlyArray<string>): ReadonlyArray<string> =>
   files.filter((file) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file));
 
-const config = readBlocks(readFileSync(join(ROOT, ".oxlintrc.json"), "utf8"));
+const config = readBlocks(configText(ROOT));
 
 /** One oxlint run over the whole config, shared by the laws that read it. */
 const run = (() => {
@@ -601,7 +605,9 @@ describe("every glob of a block that sets the rule is one the check and oxlint r
 
     expect([
       ...globs
-        .filter((glob) => reached(glob) === 0 && !UNREACHED.some((row) => row.glob === glob))
+        .filter(
+          (glob) => reached(glob) === 0 && !UNREACHED.some((row) => row.glob === glob || matchesGlob(glob, row.glob)),
+        )
         .map((glob) => `${glob}: reaches no tracked file`),
       ...UNREACHED.flatMap((row) =>
         !globs.includes(row.glob)
@@ -657,8 +663,12 @@ const unreached = (blocks: ReadonlyArray<Block>, files: ReadonlyArray<string>): 
   }
 
   const [block] = product;
+  // Each kalfa package's config writes the same rules for its own `src/**` (T2544).
+  const copies = blocks.filter((other) => isDeepStrictEqual(other.entry, block.entry));
 
-  return files.filter((file) => matchesGlob(file, KALFA) && !matched(TESTS, file) && !reaches(block, file));
+  return files.filter(
+    (file) => matchesGlob(file, KALFA) && !matched(TESTS, file) && !copies.some((other) => reaches(other, file)),
+  );
 };
 
 // -- the readers, pinned ----------------------------------------------------------------------------------------------------------------------

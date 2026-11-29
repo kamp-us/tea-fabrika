@@ -1,5 +1,5 @@
 // The lint rules are the exam, so each one is seen to fail. Each planted line says whether its rule
-// must refuse it. The planted files sit beside this one, so the repository's own .oxlintrc.json is
+// must refuse it. The planted files sit beside this one, so the repository's own oxlint.config.ts is
 // what runs. `no-secret-env` and `no-redacted-value` are planted in
 // packages/fabrika/src/redacted-lint.test.ts, `no-project-settings` in
 // packages/fabrika/src/agents/claude/rules.test.ts.
@@ -42,6 +42,7 @@ import {
   VI_METHODS,
   VI_PROPERTIES,
 } from "./builtin-plants.ts";
+import { CONFIG, configText } from "./config.ts";
 import fabrika from "./index.ts";
 import { plant as lintCopies } from "./plant.ts";
 
@@ -209,7 +210,7 @@ const EFFECT = 'import {Context, Data, Duration, Effect, Schedule} from "effect"
  * `fabrika/no-data-taggederror`'s lines. It stays beside oxlint's `no-restricted-properties` entry
  * (a trusted lint rule replaces ours where it catches as much, the plan's amendment of 2026-11-15), since only ours refuses `Data.TaggedError` in a type
  * position: its `banNames` visits `TSQualifiedName`. L1 below runs these lines in every folder too.
- * Plant: drop `"fabrika/no-data-taggederror"` from `.oxlintrc.json`, and the type lines are not refused.
+ * Plant: drop `"fabrika/no-data-taggederror"` from `oxlint.config.ts`, and the type lines are not refused.
  */
 const DATA_TAGGEDERROR: Plant = {
   code: "fabrika(no-data-taggederror)",
@@ -558,7 +559,7 @@ describe("each rule refuses what it is there to refuse", () => {
   );
 
   it("A3b: raw console calls in the grant entry are refused by its exact override", () => {
-    const config = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+    const config = configText(ROOT);
     const control = withoutGrantNoConsole(config);
     const neighbor = "next/apps/fabrika/grant-neighbor.ts";
 
@@ -880,7 +881,7 @@ const globsHolding = (
   });
 
 /**
- * Runs `use` in a temp folder that holds a copy of the repo's `.oxlintrc.json` and its rules, with
+ * Runs `use` in a temp folder that holds a copy of the repo's `oxlint.config.ts` and its rules, with
  * `printed` (its `--print-config`) and `lint` (one oxlint run over files written there).
  */
 const inConfigCopy = (
@@ -894,12 +895,13 @@ const inConfigCopy = (
   const at = realpathSync(mkdtempSync(join(tmpdir(), "restricted-properties-")));
 
   try {
-    copyFileSync(join(ROOT, ".oxlintrc.json"), join(at, ".oxlintrc.json"));
+    writeFileSync(join(at, ".oxlintrc.json"), configText(ROOT));
     // The rules are copied, not linked, so a plant under `oxlint-plugins/` stays in the temp repo.
     mkdirSync(join(at, "oxlint-plugins"));
 
     for (const entry of readdirSync(join(ROOT, "oxlint-plugins"), { withFileTypes: true })) {
-      if (entry.isFile()) {
+      // The package's own lint config stays out: a planted tree holds one config, at its top.
+      if (entry.isFile() && entry.name !== CONFIG) {
         copyFileSync(join(ROOT, "oxlint-plugins", entry.name), join(at, "oxlint-plugins", entry.name));
       }
     }
@@ -982,7 +984,7 @@ const textOf = (p: Plant) => ({
 describe("L1 of the Reflect ban: every folder a block lists refuses it", () => {
   // scenario: the repo's own config, read by oxlint's own --print-config, so every folder a ban block
   // lists today gets REFLECT's lines, a later slice's folder included.
-  // Plant: delete one entry from one block of `.oxlintrc.json`, and that folder's line is not refused.
+  // Plant: delete one entry from one block of `oxlint.config.ts`, and that folder's line is not refused.
   it("scenario: REFLECT's lines are refused exactly, in every folder of every ban block", () => {
     inConfigCopy(({ printed, lint }) => {
       // A glob two blocks list, as `oxlint-plugins/**` in the tooling block and the `vi` lock after it,
@@ -1204,10 +1206,10 @@ const libfabrikaKinds = [
 describe("M12 and M13 (libfabrika writes output only through Effect's Console, so a test can see it): libfabrika writes output through Effect's Console", () => {
   // M12. scenario: the repo's own config, with the lines of LIBFABRIKA_NO_CONSOLE planted in each
   // libfabrika folder as a product file, a test-support file and a test file, and in a folder outside it.
-  // Plant: drop the libfabrika glob from the `no-console` block of `.oxlintrc.json`, and a product
+  // Plant: drop the libfabrika glob from the `no-console` block of `oxlint.config.ts`, and a product
   // path takes `console.log(secret)`: the control below, which does it, takes them all.
   it("scenario: M12 raw console calls are refused in libfabrika's product and test-support files, and taken in its test files and outside it", () => {
-    const config = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+    const config = configText(ROOT);
     const control = withoutRuleOn(config, `${LIBFABRIKA_SRC}/**`, "eslint/no-console");
     const { text, want } = textOf(LIBFABRIKA_NO_CONSOLE);
 
@@ -1430,7 +1432,7 @@ describe("the Data.TaggedError entry, which stands beside fabrika/no-data-tagged
   // any block setting `no-restricted-properties` lists gets TAGGED_ERROR's lines and ours'
   // (DATA_TAGGEDERROR), a block that lands later included, and so do a file at the top and one under
   // no block, which the root rules hold. Ours alone refuses the type-position lines.
-  // Plant: delete the `Data.TaggedError` entry from one block of `.oxlintrc.json`, and that folder's
+  // Plant: delete the `Data.TaggedError` entry from one block of `oxlint.config.ts`, and that folder's
   // lines are not refused; drop `"fabrika/no-data-taggederror"`, and no folder refuses the type lines.
   it("L1 scenario: TAGGED_ERROR's lines and ours' type-position lines are refused exactly, in every folder of every block that sets the rule, and under none", () => {
     inConfigCopy(({ printed, lint }) => {
@@ -1847,12 +1849,13 @@ it.live("pinned: L6 a second machine is planted and lint.ts exits 1", () =>
     mkdirSync(join(at, "oxlint-plugins"));
 
     for (const entry of readdirSync(join(ROOT, "oxlint-plugins"), { withFileTypes: true })) {
-      if (entry.isFile()) {
+      // The package's own lint config stays out: a planted tree holds one config, at its top.
+      if (entry.isFile() && entry.name !== CONFIG) {
         copyFileSync(join(ROOT, "oxlint-plugins", entry.name), join(at, "oxlint-plugins", entry.name));
       }
     }
 
-    copyFileSync(join(ROOT, ".oxlintrc.json"), join(at, ".oxlintrc.json"));
+    writeFileSync(join(at, CONFIG), `export default ${configText(ROOT)};\n`);
     symlinkSync(join(ROOT, "node_modules"), join(at, "node_modules"));
     // The config loads the vendored anti-slop plugins from here (we use the anti-slop plugin as it ships, never our own copy of its rules).
     symlinkSync(join(ROOT, "vendor"), join(at, "vendor"));
