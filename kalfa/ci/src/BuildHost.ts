@@ -65,7 +65,10 @@ export class BuildHost extends Context.Service<
   {
     /** Whether the host holds this commit, so a build of it can run. */
     readonly holds: (commit: CommitId) => Effect.Effect<boolean, HostError>;
-    /** Starts a build of a commit with these jobs, or finds the one started before under this build id. */
+    /**
+     * Starts a build of a commit with these jobs, or finds the one started before under this build id. A build id is started under one commit only: a
+     * start of it under another commit is outside the contract, and the memory host dies on it.
+     */
     readonly start: (
       build: BuildId,
       commit: CommitId,
