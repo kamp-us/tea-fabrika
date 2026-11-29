@@ -54,12 +54,43 @@ export const parsedMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(Met
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
 /**
- * Text a store can keep: not empty, and with no lone surrogate. A stream name and an entry type are this.
+ * Text a store can keep: no lone surrogate. Empty text is text.
  *
  * @category checks
  */
-export const isName = (value: string): boolean =>
-  Predicate.isString(value) && value !== "" && !LONE_SURROGATE.test(value);
+export const isText = (value: string): boolean => Predicate.isString(value) && !LONE_SURROGATE.test(value);
+
+/**
+ * A name a store can keep: text that is not empty. A stream name and an entry type are this.
+ *
+ * @category checks
+ */
+export const isName = (value: string): boolean => isText(value) && value !== "";
+
+/** Anything a caller from JavaScript may send where the types ask for one thing: the shapes of a value, with no claim on which. */
+export type Sent = string | number | bigint | boolean | symbol | object | null | undefined;
+
+/**
+ * A value as a defect message names it: its kind, and for text, a number, a bigint, a boolean, `null` and `undefined` the value itself. It never reads an
+ * object's properties or prototype, so a value from a caller, a null-prototype object, a `Proxy` or a symbol, never throws inside the message that reports it.
+ *
+ * @category checks
+ */
+export const describe = (value: Sent): string => {
+  if (Predicate.isString(value)) {
+    return JSON.stringify(value);
+  }
+
+  if (Predicate.isSymbol(value)) {
+    return "a symbol";
+  }
+
+  if (Predicate.isFunction(value)) {
+    return "a function";
+  }
+
+  return Predicate.isObjectKeyword(value) ? "an object" : String(value);
+};
 
 /** An object made by `{}` or with no prototype: the shape of JSON the checks read. */
 const isPlain = (value: object | null | undefined): boolean =>

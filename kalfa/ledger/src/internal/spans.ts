@@ -29,6 +29,8 @@ export const Attribute = {
   position: "kalfa.ledger.position",
   after: "kalfa.ledger.after",
   types: "kalfa.ledger.types",
+  prefix: "kalfa.ledger.prefix",
+  streamCount: "kalfa.ledger.stream_count",
 } as const;
 
 /** What an append's span holds from its first moment. */
@@ -43,6 +45,19 @@ export const readStart = {
   [Attribute.system]: "kalfa.ledger",
   [Attribute.operationName]: "read",
   [Attribute.operationType]: "receive",
+} as const;
+
+/** What a wait's span holds from its first moment (`kalfa.ledger.after` follows with the revision asked for). */
+export const waitStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "wait",
+  [Attribute.operationType]: "receive",
+} as const;
+
+/** What a list's span holds from its first moment. Listing names is no messaging operation, so it has no operation type. */
+export const streamsStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "streams",
 } as const;
 
 /**

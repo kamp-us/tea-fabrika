@@ -1,5 +1,5 @@
 /**
- * The Ledger service: append an entry, and read a stream back.
+ * The Ledger service: append an entry, read a stream back, wait for a stream to grow and list the streams. `RemoteLedger` is the same without a transaction.
  *
  * **Details**
  *
@@ -30,12 +30,13 @@ export interface ReadOptions {
 }
 
 /**
- * The Ledger.
+ * The Ledger as a client reaches it over a connection: append, read, wait and streams, and no transaction. A package's read code asks for this, so it runs the
+ * same in the app and in a command. A layer that gives the Ledger gives this too, as the same ledger.
  *
  * @category services
  */
-export class Ledger extends Context.Service<
-  Ledger,
+export class RemoteLedger extends Context.Service<
+  RemoteLedger,
   {
     readonly append: (
       stream: string,
@@ -48,5 +49,16 @@ export class Ledger extends Context.Service<
       after: Revision,
       options?: ReadOptions,
     ) => Stream.Stream<Entry, EmptyTypes | Failure>;
+    /** Answers a revision past `after` once the stream has grown past it: at once when it already has. It ends only when its caller interrupts it. */
+    readonly wait: (stream: string, after: Revision) => Effect.Effect<Revision, Failure>;
+    /** The names of the streams that hold an entry and start with `prefix`, each once, in no promised order. */
+    readonly streams: (prefix: string) => Stream.Stream<string, Failure>;
   }
->()("@kalfa/ledger/Ledger") {}
+>()("@kalfa/ledger/Ledger.RemoteLedger") {}
+
+/**
+ * The Ledger: everything the RemoteLedger has.
+ *
+ * @category services
+ */
+export class Ledger extends Context.Service<Ledger, RemoteLedger["Service"]>()("@kalfa/ledger/Ledger") {}
