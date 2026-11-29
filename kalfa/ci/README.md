@@ -132,11 +132,8 @@ definition), and `docs` for Markdown that nothing reads. Markdown is docs unless
 `GLOSSARY.md` and every `kalfa/` Markdown file but `kalfa/config/README.md` are docs. Why: an instruction file takes a
 quick edit with no test first.
 
-Two users read it, and must agree:
-
-- `.github/ci/changes.mjs`, the changes job's classifier, which skips the heavy jobs on a docs-only
-  change (`check.yaml` links this package before it runs).
-- `.agents/skills/lead/scripts/pr/Arm.ts`, which arms a docs-only pull request on its automatic check.
+Its one user is `.github/ci/changes.mjs`, the changes job's classifier, which skips the heavy jobs on a
+docs-only change (`check.yaml` links this package before it runs).
 
 `DocsOnly.ts` imports nothing, so CI can run it before any install; a lint rule holds that. Its laws are in
 `src/DocsOnly.test.ts`, and the table every tool's law reads is `src/DocsOnly.test-support.ts`.

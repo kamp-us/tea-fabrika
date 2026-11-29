@@ -14,9 +14,6 @@ const input = (workflow: Record<string, unknown>) => map(map(map(workflow["on"])
 const run = (workflow: Record<string, unknown>) =>
   allSteps(job(workflow, "e88-r6")).find((step) => step["name"] === "E88 R6")!;
 
-const boxRun = (workflow: Record<string, unknown>) =>
-  allSteps(job(workflow, "box")).find((step) => step["name"] === "Box laws")!;
-
 const watchSteps = (workflow: Record<string, unknown>) => allSteps(job(workflow, "config-watch"));
 
 const watchRun = (workflow: Record<string, unknown>) => watchSteps(workflow).find((step) => step["name"] === "R3 law")!;
@@ -30,7 +27,7 @@ const p8Run = (workflow: Record<string, unknown>) => p8Steps(workflow).find((ste
 
 const p8Proof = (workflow: Record<string, unknown>) => p8Steps(workflow).find((step) => step["name"] === "P8 proof")!;
 
-it("format: host.yaml keeps L13 as default and exposes the fixed E88 R6, box, P8 and config-watch dispatches", () => {
+it("format: host.yaml keeps L13 as default and exposes the fixed E88 R6, P8 and config-watch dispatches", () => {
   expect(lintHost(JSON.stringify(hostFile()))).toEqual([]);
 });
 
@@ -64,18 +61,16 @@ it("scenario: different suites keep separate groups and newer pushes retain thei
       }
     });
 
-  expect(new Set(["l13", "e88-r6", "box", "p8", "config-watch"].map((suite) => group("same-head", suite))).size).toBe(
-    5,
-  );
+  expect(new Set(["l13", "e88-r6", "p8", "config-watch"].map((suite) => group("same-head", suite))).size).toBe(4);
 
-  for (const suite of ["l13", "e88-r6", "box", "p8", "config-watch"]) {
+  for (const suite of ["l13", "e88-r6", "p8", "config-watch"]) {
     expect(group("old-head", suite, 1128)).toBe(group("new-head", suite, 1128));
   }
 
   expect(group("old-head", undefined, 1128)).toBe(group("new-head", "l13", 1128));
   expect(group("old-head", "", 1128)).toBe(group("new-head", "l13", 1128));
   expect(group("same-head")).toBe(group("same-head", "l13"));
-  expect(group("same-head", "box")).not.toBe(group("new-head", "box"));
+  expect(group("same-head", "p8")).not.toBe(group("new-head", "p8"));
 });
 
 for (const [name, plant, rule] of [
@@ -103,21 +98,21 @@ for (const [name, plant, rule] of [
   [
     "another suite",
     (w) => {
-      map(input(w)["suite"])["options"] = ["l13", "e88-r6", "box", "p8", "config-watch", "all"];
+      map(input(w)["suite"])["options"] = ["l13", "e88-r6", "p8", "config-watch", "all"];
     },
     "H1",
   ],
   [
     "config-watch missing from the suite's options",
     (w) => {
-      map(input(w)["suite"])["options"] = ["l13", "e88-r6", "box", "p8"];
+      map(input(w)["suite"])["options"] = ["l13", "e88-r6", "p8"];
     },
     "H1",
   ],
   [
     "p8 missing from the suite's options",
     (w) => {
-      map(input(w)["suite"])["options"] = ["l13", "e88-r6", "box", "config-watch"];
+      map(input(w)["suite"])["options"] = ["l13", "e88-r6", "config-watch"];
     },
     "H1",
   ],
@@ -197,62 +192,6 @@ for (const [name, plant, rule] of [
       delete allSteps(job(w, "e88-r6")).find((step) => step["name"] === "E88 R6 proof")!["if"];
     },
     "H5",
-  ],
-  [
-    "box runs on Linux",
-    (w) => {
-      job(w, "box")["runs-on"] = "ubuntu-latest";
-    },
-    "H3",
-  ],
-  [
-    "box runs on every event",
-    (w) => {
-      delete job(w, "box")["if"];
-    },
-    "H6",
-  ],
-  [
-    "box runs another file",
-    (w) => {
-      boxRun(w)["run"] = String(boxRun(w)["run"]).replace("box.test.ts", "another.test.ts");
-    },
-    "H6",
-  ],
-  [
-    "box clears CI",
-    (w) => {
-      map(boxRun(w)["env"])["CI"] = "";
-    },
-    "H6",
-  ],
-  [
-    "box spoofs an approval",
-    (w) => {
-      job(w, "box")["env"] = { FABRIKA_HOST_RUN_OWNER_APPROVED: "1" };
-    },
-    "H6",
-  ],
-  [
-    "box ignores a failed law",
-    (w) => {
-      boxRun(w)["continue-on-error"] = true;
-    },
-    "H6",
-  ],
-  [
-    "box uses fast depth",
-    (w) => {
-      map(boxRun(w)["env"])["FABRIKA_TEST_DEPTH"] = "fast";
-    },
-    "H6",
-  ],
-  [
-    "box proof is lost on failure",
-    (w) => {
-      delete allSteps(job(w, "box")).find((step) => step["name"] === "Box proof")!["if"];
-    },
-    "H7",
   ],
   [
     "p8 runs on every event",
