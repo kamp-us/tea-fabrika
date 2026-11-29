@@ -7,6 +7,8 @@ import {
   Array as Arr,
   String as Str,
   pipe,
+  Clock,
+  Context,
   DateTime,
   Duration,
   Effect,
@@ -19,7 +21,8 @@ import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
 import * as Freeze from "./Freeze.ts";
 import * as Level from "./Level.ts";
-import { Log } from "./Log.ts";
+import { Log, file } from "./Log.ts";
+import type { Store } from "./Log.ts";
 import * as LogIssue from "./LogIssue.ts";
 import * as RestTest from "./RestTest.ts";
 import { Run, WorkflowRuns, WorkflowRunsError } from "./WorkflowRuns.ts";
@@ -106,13 +109,58 @@ const PARTS = [1, 2] as const;
 /** A fresh folder for the log, removed when the law ends. */
 const home = Effect.flatMap(FileSystem.FileSystem, (fs) => fs.makeTempDirectoryScoped({ prefix: "sev-" }));
 
-/** Lets the real file reads and writes of forked fibers finish, outside the test clock. */
-const settle = TestClock.withLive(Effect.sleep(Duration.millis(20)));
+/** How many test-clock sleeps the law's fibers are in now: a loop in one waits on the clock, not on a file. */
+const Asleep = Context.Reference<{ count: number }>("sev/test/Asleep", { defaultValue: () => ({ count: 0 }) });
+
+/**
+ * The test clock of a law, counting its sleeps in `Asleep`, so the law moves the clock only once a
+ * loop waits on it. A fixed wait of real time for the loop's file work was not enough on CI: a
+ * move came while the loop was still reading, that second was lost to it, and the 4xx law saw 4
+ * lists in 4 beats (PR 2523, run 46228504374).
+ */
+const counted = <A, E, R>(body: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const clock = yield* TestClock.testClockWith(Effect.succeed);
+    const asleep = { count: 0 };
+
+    const counting: TestClock.TestClock = {
+      ...clock,
+      sleep: (duration) =>
+        Effect.suspend(() => {
+          asleep.count += 1;
+
+          return Effect.ensuring(
+            clock.sleep(duration),
+            Effect.sync(() => {
+              asleep.count -= 1;
+            }),
+          );
+        }),
+    };
+
+    return yield* body.pipe(Effect.provideService(Clock.Clock, counting), Effect.provideService(Asleep, asleep));
+  });
+
+/**
+ * Lets the real file reads and writes of forked fibers finish, outside the test clock: waits until
+ * a fiber sleeps on the test clock, or `done` holds (a loop that ended sleeps no more), at most two
+ * seconds of real time.
+ */
+const settle = <E = never, R = never>(
+  done: Effect.Effect<boolean, E, R> = Effect.succeed(false),
+): Effect.Effect<void, E, R> =>
+  Effect.gen(function* () {
+    const asleep = yield* Asleep;
+
+    for (let left = 2000; left > 0 && asleep.count === 0 && !(yield* done); left -= 1) {
+      yield* TestClock.withLive(Effect.sleep(Duration.millis(1)));
+    }
+  });
 
 /** Moves the test clock a second at a time until `holds` is true, at most two minutes. */
 const until = Effect.fnUntraced(function* <E, R>(holds: Effect.Effect<boolean, E, R>) {
   for (let left = 120; left > 0; left -= 1) {
-    yield* settle;
+    yield* settle(holds);
 
     if (yield* holds) {
       return;
@@ -127,11 +175,11 @@ const until = Effect.fnUntraced(function* <E, R>(holds: Effect.Effect<boolean, E
 /** Moves the test clock a second at a time for `seconds`, letting the loop's file work finish each time. */
 const pass = Effect.fnUntraced(function* (seconds: number) {
   for (let left = seconds; left > 0; left -= 1) {
-    yield* settle;
+    yield* settle();
     yield* TestClock.adjust(Duration.seconds(1));
   }
 
-  yield* settle;
+  yield* settle();
 });
 
 /** Moves the test clock until `fiber` has ended, then answers what it ended with. */
@@ -165,7 +213,11 @@ const law = <A, E>(
   github: WorkflowRunsTest.World = WorkflowRunsTest.world(),
   given: Parameters<typeof WorkflowRunsTest.layer>[1] = {},
 ) =>
-  body.pipe(Effect.provide(WorkflowRunsTest.layer(github, given)), Effect.scoped, Effect.provide(NodeServices.layer));
+  counted(body).pipe(
+    Effect.provide(WorkflowRunsTest.layer(github, given)),
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  );
 
 const opened = (dir: string, allow: ReadonlyArray<string>) =>
   Level.write(dir, Level.Entry.cases.opened.make({ at: AT, by: "owner", reason: "CI is too slow", allow, issues: [] }));
@@ -305,7 +357,7 @@ describe("the cancel loop", () => {
           // Nothing is canceled once it closed, however many beats pass.
           github.runs.push(made(21, {}));
           yield* TestClock.adjust(Duration.seconds(60));
-          yield* settle;
+          yield* settle();
           expect(yield* cancels).toHaveLength(4);
         }),
         github,
@@ -324,7 +376,7 @@ describe("the cancel loop", () => {
         github.runs.push(fixPr, otherPr);
         yield* until(Effect.map(cancels, (ids) => ids.length === 1));
         yield* TestClock.adjust(Duration.seconds(40));
-        yield* settle;
+        yield* settle();
         expect(yield* cancels).toEqual([4]);
 
         yield* ending(dir);
@@ -343,14 +395,14 @@ describe("the cancel loop", () => {
         const LEGS = "fabrikalfa/ci-legs";
         const loop = yield* started(dir, [FIX, "fabrikalfa/ci-flake"]);
         yield* TestClock.adjust(Duration.seconds(40));
-        yield* settle;
+        yield* settle();
         expect(yield* cancels).toEqual([]);
 
         yield* Level.write(dir, Level.Entry.cases.next.make({ at: AT, branch: LEGS, before: [FIX] }));
         github.runs.push(made(21, { branch: LEGS }));
         yield* until(Effect.map(cancels, (ids) => ids.length === 1));
         yield* TestClock.adjust(Duration.seconds(40));
-        yield* settle;
+        yield* settle();
         expect(yield* cancels).toEqual([2]);
 
         yield* ending(dir);
@@ -403,6 +455,32 @@ describe("the cancel loop", () => {
       { failing: { cancel: WorkflowRunsError.make({ reason: "gh run cancel exited 1: completed", status: null }) } },
     ),
   );
+
+  it.effect("scenario: a loop whose log reads are slow still beats once a beat as the test clock moves", () => {
+    // Each read takes 40 ms of real time, longer than the loop's file work took on CI's slowest
+    // run, where the 4xx law below saw 4 lists in 4 beats (PR 2523, run 46228504374).
+    const slow: Store = {
+      ...file,
+      lines: (dir, fresh) =>
+        Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(40))), file.lines(dir, fresh)),
+    };
+
+    const runs = runsFrom(100, 1);
+
+    return law(
+      Effect.gen(function* () {
+        const dir = yield* home;
+        const loop = yield* started(dir, [], BEAT);
+        yield* pass(8);
+        expect(yield* lists).toBeGreaterThan(4);
+        expect(yield* asked(100)).toBe(1);
+
+        yield* ending(dir, Duration.seconds(6));
+        yield* finished(loop);
+      }).pipe(Effect.provideService(Log, slow)),
+      WorkflowRunsTest.world(runs, [[100, STUCK]]),
+    );
+  });
 
   for (const part of PARTS) {
     it.effect.prop(

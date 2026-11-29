@@ -11,6 +11,8 @@ import {
   fallbacks,
   legs,
   map,
+  NEXT_FILTER,
+  NEXT_ON,
   ON_E2E,
   type Rule,
   SHARD_OF,
@@ -18,7 +20,9 @@ import {
   VISUAL_FILES,
   VISUAL_ROUTE,
 } from "./shared.ts";
-import { TIME_TABLE } from "./time-tables.ts";
+
+// N1. Every visual file is a next/ file, so a paused end-to-end leg runs none.
+const ON_PAUSED_E2E = `${ON_E2E} && ${NEXT_ON}`;
 
 // The vitest legs of next's matrix, "1" to "5", each a string.
 const VITEST_LEGS = ["1", "2", "3", "4", "5"];
@@ -82,24 +86,21 @@ export const nextLaws: Rule = ({ jobs }, require) => {
   // `next-visual` project. It takes no filter, so under the reader filter the e2e legs still run every
   // visual file the change reaches.
   const e2eCommand = `pnpm exec vitest run --project next-visual $CHANGED --shard "\${SHARD#e2e-}" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json="$RUNNER_TEMP/next.json"`;
-  const adviceCommand = 'node .github/ci/shard-times.ts "$RUNNER_TEMP/next.json"';
 
   // Only these whole scripts are allowed; shell aliases and alternate paths cannot add work.
   const allowed = [
     "pnpm install --frozen-lockfile",
     nextCommand,
-    adviceCommand,
     chromium,
     e2eCommand,
     'node next/apps/fabrika/src/exam/edges.ts --base "$BASE"',
-    TIME_TABLE,
   ];
 
   const nextRuns = nextSteps.filter((s) => "run" in s).map((s) => s["run"]);
   require(nextRuns.length === allowed.length &&
     allowed.every(
       (command) => nextRuns.filter((run) => run === command).length === 1,
-    ), "next runs exactly its install and six approved commands once each");
+    ), "next runs exactly its install and four approved commands once each");
   const testStep = nextSteps.find((s) => s["run"] === nextCommand);
   require(testStep !==
     undefined, "E11: next's vitest step runs the next project alone, with --shard and no exclusions");
@@ -117,7 +118,9 @@ export const nextLaws: Rule = ({ jobs }, require) => {
   // after, so every other run keeps it. Only depth, SHARD and FILTER belong here: a CHANGED would
   // narrow the list again, past the readers.
   require(compact(map(testStep?.["env"])["FILTER"]) ===
-    "needs.changes.outputs.files||needs.changes.outputs.filter||'next/ kalfa/'", "next's vitest step takes changes' files, else filter, with the fallback next/ kalfa/");
+    compact(
+      NEXT_FILTER,
+    ), "next's vitest step takes changes' files, else filter, with the fallback next/ kalfa/, and kalfa/ alone while next/ is paused (N1)");
   require(JSON.stringify(Rec.keys(map(testStep?.["env"])).toSorted()) ===
     JSON.stringify([
       "FABRIKA_TEST_DEPTH",
@@ -139,20 +142,10 @@ export const nextLaws: Rule = ({ jobs }, require) => {
   require(map(e2eStep?.["env"])["CHANGED"] ===
     CHANGED_FROM_BASE, "next's end-to-end step narrows with --changed from changes' base alone");
 
-  // E3. Both kinds of leg write next.json, so the advice comes after both test steps.
-  const advice = nextSteps.find((s) => s["run"] === adviceCommand);
-  require(testStep !== undefined &&
-    e2eStep !== undefined &&
-    advice !== undefined &&
-    nextSteps.indexOf(testStep) < nextSteps.indexOf(advice) &&
-    nextSteps.indexOf(e2eStep) < nextSteps.indexOf(advice) &&
-    compact(advice["if"]) ===
-      "!cancelled()", "next timing advice follows both test steps even after failure, unless cancelled");
-
   // E2 and E3. Chromium and the end-to-end runner only on the e2e legs, edges only on leg 1.
   for (const [command, leg, condition] of [
-    [chromium, "the e2e legs", `${ON_E2E} && ${VISUAL_FILES}`],
-    [e2eCommand, "the e2e legs", ON_E2E],
+    [chromium, "the e2e legs", `${ON_PAUSED_E2E} && ${VISUAL_FILES}`],
+    [e2eCommand, "the e2e legs", ON_PAUSED_E2E],
     [
       'node next/apps/fabrika/src/exam/edges.ts --base "$BASE"',
       "leg 1",

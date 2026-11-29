@@ -21,7 +21,6 @@ import {
   uses,
   VISUAL_FILES,
 } from "./shared.ts";
-import { TIME_TABLE, timed } from "./time-tables.ts";
 
 // The full run (the merge line runs only the tests a change reaches, and a schedule runs every test; main's full run starts on a push to main and an hourly catch-up): scheduled.yaml runs all of next/ and every tooling test on main, and a
 // red run opens one `ci-scheduled` issue. Half of the organization's 20 runners at most, so pull
@@ -111,7 +110,7 @@ const covers = (pins: Pins | undefined, shards: readonly unknown[], most: number
   JSON.stringify(upTo(most)) ===
     JSON.stringify([...new Set(Object.values(pins))].toSorted((a, b) => Number(a) - Number(b)));
 
-// What the workflow's token may do: read runs (the time tables) and the checkout. Canceling a run takes
+// What the workflow's token may do: read runs (the gate's) and the checkout. Canceling a run takes
 // `actions: write`, and a run anything canceled ends `cancelled`, never `failure`.
 const READS = { actions: "read", contents: "read" };
 
@@ -624,7 +623,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
     concurrency["cancel-in-progress"] ===
       false, "SC2: one run per ref at a time, in the shared per-ref group, and none cut short");
 
-  // SC3. The token reads runs (the time tables) and the checkout, and no more: `actions: write`
+  // SC3. The token reads runs (the gate's) and the checkout, and no more: `actions: write`
   // is what canceling a run takes. Only the report may write issues, and it may read runs to find
   // the last green one.
   require(JSON.stringify(workflow["permissions"]) ===
@@ -670,7 +669,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // SC5. The report judges every other job, after any result, on every branch, with scheduled.mjs,
   // and its failure shows: it is the job that fails for a red run. It skips only a run whose gate
   // said `false`, so a skipped run neither judges nor closes the issue, and a gate that failed is
-  // judged red. It, the gate's step and the time tables are the steps that get the token.
+  // judged red. It and the gate's step are the steps that get the token.
   const report = map(jobs[VERDICT]),
     others = Rec.keys(jobs).filter((name) => name !== VERDICT);
 
@@ -706,19 +705,18 @@ export const lintScheduled = (text: string, check: string): string[] => {
     !("if" in (judged[0] ?? {})) &&
     judged[0]?.["continue-on-error"] ===
       undefined, `SC5: the report runs ${REPORT} once, with the needs, the results, the token and each suite's time limit, and its failure shows`);
-  // The legs' time tables read their own job's steps with it too (TT1 pins their env), and the
-  // gate's step reads the run list (SC14 pins its env).
+  // The gate's step reads the run list with it too (SC14 pins its env). No test step gets it: ticket
+  // 2496 took out the legs' time tables, which had it.
   const gateJob = map(jobs[GATE_JOB]);
   const gateRuns = steps(gateJob).filter((s) => "run" in s);
   require(Rec.values(jobs).every((job) =>
     steps(map(job)).every(
       (s) =>
         s === judged[0] ||
-        s["run"] === TIME_TABLE ||
         (gateRuns.length === 1 && s === gateRuns[0]) ||
         !/github\.token|secrets\./.test(JSON.stringify(s)),
     ),
-  ), "SC5: only the report step, the gate's step and the time tables get the token, and no step a secret");
+  ), "SC5: only the report step and the gate's step get the token, and no step a secret");
 
   // SC14. The gate is the first job: it needs nothing and runs on every run, its one command is
   // gate.mjs, with the token alone, in a step whose `start` is the job's one output, after a
@@ -833,7 +831,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
     ) &&
     JSON.stringify(commandsOf(changed).toSorted()) ===
       JSON.stringify(
-        ["pnpm install --frozen-lockfile", chromium, CHANGED_RUN, TIME_TABLE].toSorted(),
+        ["pnpm install --frozen-lockfile", chromium, CHANGED_RUN].toSorted(),
       ), `SC18: ${CHANGED_JOB} runs only when ${SELECT_JOB} said changed with a leg, each leg its own list over proof.ts's projects, both integration projects among them, at next's limit and backstop, select's LIMIT that limit, chromium first for a visual file, and nothing else`);
 
   const changedKept = changedSteps.filter(
@@ -846,7 +844,6 @@ export const lintScheduled = (text: string, check: string): string[] => {
       changedSteps.indexOf(
         changedRuns[0] ?? {},
       ), `SC10: ${CHANGED_JOB} uploads its report after its tests, even after a red one`);
-  errors.push(...timed(CHANGED_JOB, changed, "results.json").map((reason) => `scheduled.yaml: ${reason}`));
 
   // SC6. Every test leg a run starts is in one matrix: the test job's, or on a branch's changed set
   // the `changed` job's, which SC15 and SC18 keep from running in one run. The gate, `select` and
@@ -986,17 +983,8 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // SC9. The commands are only these: no step runs another test command or narrows one.
   require(JSON.stringify(commandsOf(tests).toSorted()) ===
     JSON.stringify(
-      [
-        "pnpm install --frozen-lockfile",
-        WHOLE_NEXT,
-        RECEIPT,
-        chromium,
-        WHOLE_E2E,
-        WHOLE_TOOLING,
-        PACKAGE_TESTS,
-        TIME_TABLE,
-      ].toSorted(),
-    ), "SC9: the test job runs only its install, its whole-suite commands, the package receipt and its time table");
+      ["pnpm install --frozen-lockfile", WHOLE_NEXT, RECEIPT, chromium, WHOLE_E2E, WHOLE_TOOLING, PACKAGE_TESTS].toSorted(),
+    ), "SC9: the test job runs only its install, its whole-suite commands, the package receipt and the packages' own tests");
   keptArchive(jobs, require);
 
   // SC23. The packages that run their own tests, once, on numbered leg 4, at full depth and with no telemetry, in the
@@ -1026,8 +1014,6 @@ export const lintScheduled = (text: string, check: string): string[] => {
     compact(kept[0]?.["if"]) === "!cancelled()" &&
     testSteps.indexOf(kept[0] ?? {}) >
       last, `SC10: ${TESTS_JOB} uploads its report after its tests, even after a red one`);
-  // TT1 and TT2, as in check.yaml.
-  errors.push(...timed(TESTS_JOB, tests, "results.json").map((reason) => `scheduled.yaml: ${reason}`));
 
   // SC11. Every test leg runs at full depth: a law that reads FABRIKA_TEST_DEPTH runs its full case
   // count here, and unset means `fast`, as on the merge line (pull request 1274).
