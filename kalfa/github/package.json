@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "rslib build",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run",
+    "lint": "node ../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalfa/config": "workspace:*"
@@ -13,6 +15,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@octokit/openapi-types": "catalog:",
     "@rslib/core": "catalog:",
     "@types/node": "catalog:",

@@ -1,12 +1,14 @@
 // `pnpm lint:reach`: every workspace package is reached, so a part nothing uses cannot stay in the
-// repo (the repo is kept clean by code checks, never by discipline). A package is reached when the root package.json or a reached package names
+// repo (the repo is kept clean by code checks, never by discipline). A package is reached when a reached package names
 // it as a dependency. A start is a package nothing may depend on by its role: an app,
-// this lint package, CI's own package. Today's version only: next/ is left out while it grows.
+// this lint package, CI's own package, the skills' and the scripts' folders. Today's version only: next/ is left out
+// while it grows. The root package.json names no workspace package (monorepo M3): each tool names what it uses, so a
+// new package edits no root file but the lockfile, and a change to one package never reads as a root change.
 //
 //   node oxlint-plugins/workspace-reach.ts            # this repo
 //   node oxlint-plugins/workspace-reach.ts <folder>   # another git tree, as the test does
 //
-// Exit 0 when every package is reached, 1 on a package nothing reaches, 2 when it could not read.
+// Exit 0 when every package is reached, 1 on a package nothing reaches or one the root names, 2 when it could not read.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,7 +17,12 @@ import { parse } from "yaml";
 
 /** Folders whose packages are starts: nothing depends on an app or a tool. */
 // kalfa packages are built ahead of their users, as next/ is.
-const STARTS = ["apps/*", "oxlint-plugins", ".github/ci", "kalfa/*"];
+const STARTS = ["apps/*", "oxlint-plugins", ".github/ci", ".agents", "scripts", "kalfa/*"];
+
+/** The workspace packages the root may still name, each with why. Only these, by name. */
+const ROOT_MAY_NAME: Readonly<Record<string, string>> = {
+  "@kampus/vitest": "vitest.shards.ts needs it until M8 (#2504)",
+};
 
 /** next/ is left out while it grows: Tier 1 builds a piece before its app names it. */
 const LEFT_OUT = /^next\//;
@@ -68,7 +75,11 @@ if (tracked.status !== 0) {
   fail(`git could not list files.\n${tracked.stderr}`);
 }
 
-const run = (): { readonly unreached: readonly string[]; readonly total: number } => {
+const run = (): {
+  readonly unreached: readonly string[];
+  readonly named: readonly string[];
+  readonly total: number;
+} => {
   const workspace: unknown = parse(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"));
   const globs = isMap(workspace) && Arr.isArray(workspace["packages"]) ? workspace["packages"] : [];
 
@@ -80,12 +91,24 @@ const run = (): { readonly unreached: readonly string[]; readonly total: number 
 
   const starts = Arr.map(STARTS, matcher);
 
-  const folders = pipe(
+  // Every member of the workspace, next/ included: the root may name none of them.
+  const all = pipe(
     tracked.stdout.split("\0"),
     Arr.filter((file) => file !== "" && file !== "package.json"),
     Arr.map((file) => dirname(file)),
-    Arr.filter((folder) => !LEFT_OUT.test(folder) && Arr.some(members, (m) => m.test(folder))),
+    Arr.filter((folder) => Arr.some(members, (m) => m.test(folder))),
   );
+
+  const memberNames = new Set(
+    Arr.flatMap(all, (folder) => {
+      const name = read(join(folder, "package.json")).name;
+
+      return name === null ? [] : [name];
+    }),
+  );
+
+  // The members the reach check judges: next/ is left out while it grows.
+  const folders = Arr.filter(all, (folder) => !LEFT_OUT.test(folder));
 
   const byName = new Map<string, { readonly folder: string; readonly manifest: Manifest }>();
 
@@ -99,8 +122,12 @@ const run = (): { readonly unreached: readonly string[]; readonly total: number 
 
   const reached = new Set<string>();
 
+  const named = Arr.filter(
+    read("package.json").deps,
+    (name) => memberNames.has(name) && !Object.hasOwn(ROOT_MAY_NAME, name),
+  ).toSorted();
+
   const queue = [
-    ...read("package.json").deps,
     ...pipe(
       [...byName.values()],
       Arr.filter(({ folder }) => Arr.some(starts, (s) => s.test(folder))),
@@ -125,13 +152,19 @@ const run = (): { readonly unreached: readonly string[]; readonly total: number 
     Arr.map(([name, { folder }]) => `${folder} (${name})`),
   ).sort();
 
-  return { unreached, total: byName.size };
+  return { unreached, named, total: byName.size };
 };
 
 const result: ReturnType<typeof run> = Result.match(Result.try(run), {
   onSuccess: (ran) => ran,
   onFailure: (error) => fail(`could not read: ${String(error)}`),
 });
+
+for (const name of result.named) {
+  console.error(
+    `package.json names ${name}, a workspace package: name it in the package that uses it, never at the root (monorepo M3)`,
+  );
+}
 
 if (result.unreached.length > 0) {
   for (const line of result.unreached) {
@@ -141,6 +174,11 @@ if (result.unreached.length > 0) {
   console.error(
     `workspace-reach: ${result.unreached.length} unreached. Delete the package, or name it as a dependency where it is used (the repo is kept clean by code checks, never by discipline).`,
   );
+  process.exit(1);
+}
+
+if (result.named.length > 0) {
+  console.error(`workspace-reach: the root names ${result.named.length} workspace packages.`);
   process.exit(1);
 }
 

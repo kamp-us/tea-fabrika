@@ -26,7 +26,7 @@ import { Shards } from "./vitest.shards.ts";
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
-  // The shared base's setup file and time limits, which each package's own config takes too (vitest.shared.ts), and
+  // The shared base's setup file and time limits, which each package's own config takes too (@kalfa/quality/vitest), and
   // the root's own setup after it: the fabrika app's home, which the tests this config runs read.
   ...base.test,
   setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(import.meta.dirname, "scripts/vitest.setup.ts")],
