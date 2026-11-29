@@ -13,11 +13,13 @@
     "./DocsOnly.test-support": "./src/DocsOnly.test-support.ts",
     "./memory": "./src/MemoryBuildHost.ts",
     "./test": "./src/BuildHostTest.ts",
+    "./github": "./src/github/index.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
     "@kalfa/config": "workspace:*",
     "@kalfa/git": "workspace:*",
+    "@kalfa/github": "workspace:*",
     "@kalfa/ledger": "workspace:*"
   },
   "peerDependencies": {

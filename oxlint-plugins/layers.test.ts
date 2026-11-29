@@ -718,6 +718,7 @@ describe("the real rule file on planted trees", () => {
       "kalfa-cli": 2, // T2076's approved plan: it imports kalfa-diagnostics (0) only today, and kalfa-config (1) joins in ticket 2081, so it ranks above both
       "kalfa-secrets": 2, // T2053's approved plan: its settings read through kalfa-config (1), so secrets ranks one above it, beside github
       "kalfa-codehost": 2, // T1950's approved plan: it imports kalfa-git (0) for commits and refs and kalfa-config (1) for its setting, so it ranks one above the higher
+      "kalfa-ci-github": 3, // T2164's approved plan: CI's GitHub host imports kalfa-ci (2) and kalfa-github (2), so it ranks one above the higher of them
       "kalfa-ci": 2, // T2156's approved plan: it imports kalfa-git (0), kalfa-config (1) and kalfa-ledger (1), so it ranks one above the higher of them, beside codehost
       "kalfa-ledger": 1, // T2082's approved plan (the lead's call at signing of the hidden-cause plan): the Ledger imports kalfa-diagnostics (0) for `Hidden.Cause`, so it ranks one above it
       "kalfa-permissions": 0, // T2092's approved plan, slice 1: it imports no other package, so it ranks with the lowest (slice 2 makes it 1, above the Ledger's error classes)
@@ -1068,12 +1069,13 @@ describe("the Ledger's rows in the two rule files", () => {
 
 // L1, T2156 (CI's core imports source control, the settings engine and the Ledger, and ranks above all three). The pin above reads `layer-rules.json` alone, so a package that is on the right
 // layer and has the wrong imports in `boundary-rules.json` passes it, and `lint:boundaries` then checks something else than `lint:layers`. This reads both files: CI's row in each names the
-// same four imports (the three packages, and the shared test package its `runsFor` tests use) and no `kalfa-github`, `kalfa-codehost` or telemetry, the folder is a root in both, and the layer row ranks
-// it above every row it imports.
-// Plant: write layer 1 in the layer row; leave `kalfa/ci` in the known gaps above; add `kalfa-github` to the boundary row; add it to the layer row alone; drop `kalfa-ledger` from the boundary row
+// same four imports (the three packages, and the shared test package its `runsFor` tests use) and no `kalfa-codehost` or telemetry, the folder is a root in both, and the layer row ranks
+// it above every row it imports. The layer file keeps `kalfa-github` out of CI's core row; the boundary file reads a whole package, and the package's
+// `./github` host imports the client, so its row names `kalfa-github` too (T2164).
+// Plant: write layer 1 in the layer row; leave `kalfa/ci` in the known gaps above; add `kalfa-github` to the layer row; drop `kalfa-ledger` from the boundary row
 // alone; remove `kalfa/ci/src` from the layer file's roots; point the folder at another name; add `kalfa-codehost` to either row.
 describe("CI's rows in the two rule files", () => {
-  it("pinned: both files give kalfa-ci the imports kalfa-git, kalfa-config, kalfa-ledger and next-vitest, the folder as a root, and a layer above every row it imports", () => {
+  it("pinned: both files give kalfa-ci the imports kalfa-git, kalfa-config, kalfa-ledger and next-vitest, the boundary file kalfa-github beside them, the folder as a root, and a layer above every row it imports", () => {
     const layer = REAL.layers.find((row) => row.name === "kalfa-ci");
     const wanted = ["kalfa-config", "kalfa-git", "kalfa-ledger", "next-vitest"];
 
@@ -1093,8 +1095,29 @@ describe("CI's rows in the two rule files", () => {
     expect(BOUNDARIES.libraries["kalfa/ci"], "the boundary file names the folder kalfa-ci").toBe("kalfa-ci");
     expect(
       BOUNDARIES.libraryTypes["kalfa-ci"]?.imports.toSorted(),
-      "the boundary file's row imports the same four and no other",
-    ).toEqual(wanted);
+      "the boundary file's row imports the same four and the GitHub client, for the package's ./github host",
+    ).toEqual([...wanted, "kalfa-github"].toSorted());
     expect(BOUNDARIES.libraryRoots, "the folder's parent is a root of the boundary file").toContain("kalfa");
+  });
+
+  // L1, T2164: CI's GitHub host is a layer row of its own, for `kalfa/ci/src/github`, one above the higher of CI's core and the GitHub client, importing
+  // those two and the settings engine its settings are declared with (the plan's `Setting.make`). CI's core row still imports no `kalfa-github` and no
+  // `kalfa-ci-github`, so `lint:layers` refuses the client and the host in the core.
+  // Plant: let `kalfa-ci` import `kalfa-github`; put the row at `kalfa-github`'s layer; drop the row's path; let `kalfa-ci` import `kalfa-ci-github`.
+  it("pinned: kalfa-ci-github is a row for kalfa/ci/src/github one above kalfa-ci and kalfa-github, importing those two and kalfa-config, and CI's core imports neither the client nor the host", () => {
+    const host = REAL.layers.find((row) => row.name === "kalfa-ci-github");
+    const core = REAL.layers.find((row) => row.name === "kalfa-ci");
+    const client = REAL.layers.find((row) => row.name === "kalfa-github");
+
+    expect(host?.paths, "the row covers the host's folder").toEqual(["kalfa/ci/src/github"]);
+    expect(
+      host?.imports?.toSorted(),
+      "the row imports CI's core, the GitHub client and the settings engine, and no other row",
+    ).toEqual(["kalfa-ci", "kalfa-config", "kalfa-github"]);
+    expect(host?.layer, "one above the higher of CI's core and the client").toBe(
+      Math.max(core?.layer ?? Infinity, client?.layer ?? Infinity) + 1,
+    );
+    expect(core?.imports, "CI's core imports no GitHub client").not.toContain("kalfa-github");
+    expect(core?.imports, "and not its own GitHub host").not.toContain("kalfa-ci-github");
   });
 });

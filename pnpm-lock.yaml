@@ -637,6 +637,9 @@ importers:
       '@kalfa/git':
         specifier: workspace:*
         version: link:../git
+      '@kalfa/github':
+        specifier: workspace:*
+        version: link:../github
       '@kalfa/ledger':
         specifier: workspace:*
         version: link:../ledger

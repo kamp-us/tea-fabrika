@@ -49,7 +49,7 @@
       "pure": false
     },
     "kalfa-ci": {
-      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "next-vitest"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "kalfa-github", "next-vitest"],
       "pure": false
     },
     "kalfa-diagnostics": {

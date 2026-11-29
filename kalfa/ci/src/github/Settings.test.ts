@@ -55,9 +55,14 @@ it.effect.prop(
       const lookback = `${drawn.amount} ${drawn.unit}`;
 
       for (const prefix of goodPrefixes(drawn.branch)) {
-        const exit = yield* started(toToml({ workflow, "branch-prefix": prefix, "page-size": drawn.pageSize, lookback }));
+        const exit = yield* started(
+          toToml({ workflow, "branch-prefix": prefix, "page-size": drawn.pageSize, lookback }),
+        );
 
-        expect(Exit.isSuccess(exit) ? exit.value : undefined, `(c) ${prefix} and the drawn values are read back as written`).toEqual({
+        expect(
+          Exit.isSuccess(exit) ? exit.value : undefined,
+          `(c) ${prefix} and the drawn values are read back as written`,
+        ).toEqual({
           workflow,
           branchPrefix: prefix,
           pageSize: drawn.pageSize,
@@ -66,11 +71,19 @@ it.effect.prop(
       }
 
       const refused = [
-        ...badPrefixes.map((each) => ({ label: `(d) ${each.label}`, key: "ci.github.branch-prefix", file: { workflow, "branch-prefix": each.value } })),
+        ...badPrefixes.map((each) => ({
+          label: `(d) ${each.label}`,
+          key: "ci.github.branch-prefix",
+          file: { workflow, "branch-prefix": each.value },
+        })),
         { label: "a page size of 0", key: "ci.github.page-size", file: { workflow, "page-size": 0 } },
         { label: "a page size of 101", key: "ci.github.page-size", file: { workflow, "page-size": 101 } },
         { label: "a look-back of six", key: "ci.github.lookback", file: { workflow, lookback: "six" } },
-        { label: "a workflow that is no YAML file", key: "ci.github.workflow", file: { workflow: `${drawn.file}.json` } },
+        {
+          label: "a workflow that is no YAML file",
+          key: "ci.github.workflow",
+          file: { workflow: `${drawn.file}.json` },
+        },
         { label: "a workflow in a folder", key: "ci.github.workflow", file: { workflow: `a/${workflow}` } },
       ];
 

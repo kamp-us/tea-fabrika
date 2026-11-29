@@ -20,6 +20,11 @@ export interface Subject<R> {
   readonly hold: (commit: CommitId) => Effect.Effect<void, never, R>;
   /** The host ends a build it started, with these verdicts. */
   readonly end: (build: BuildId, jobs: Report) => Effect.Effect<void, never, R>;
+  /**
+   * Whether the host cancels a build: true when left out. A host that cannot yet says `false`, and its scenes then draw no cancel, so H3 holds without its
+   * cancel clause (w).
+   */
+  readonly cancels?: boolean;
 }
 
 export interface SuiteOptions {
@@ -95,8 +100,26 @@ const drained = (scene: HostScene, seen: Ref.Ref<ReadonlyArray<HostBuild>>, prob
     return all.slice(0, all.findIndex((change) => change.build === scene.probe(probe)) + 1);
   });
 
+/** A scene with no cancel in it: the moves without their cancels, each gap kept with its move, and a late subscriber that still misses some and sees others. */
+const withoutCancels = (scene: HostScene): HostScene => {
+  const kept = scene.moves.flatMap((move, index) =>
+    move.kind === "cancel" ? [] : [{ move, gap: scene.gaps[index] ?? 1 }],
+  );
+
+  return {
+    ...scene,
+    moves: kept.map((each) => each.move),
+    gaps: kept.map((each) => each.gap),
+    join: Math.max(1, Math.min(scene.join, kept.length - 1)),
+  };
+};
+
 export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const cancels = subject.cancels ?? true;
+
+  const drawScene = (drawn: Parameters<typeof hostScene>[0]): HostScene =>
+    cancels ? hostScene(drawn) : withoutCancels(hostScene(drawn));
 
   const done = (id: string) =>
     Effect.sync(() => {
@@ -203,7 +226,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
       { drawn: hostTexture },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const scene = hostScene(drawn);
+          const scene = drawScene(drawn);
 
           const expected = scene.moves.flatMap((move) => {
             const tag = changeFor(move);
@@ -213,8 +236,8 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 
           expect(
             expected.some((each) => each.startsWith("HostCanceled")),
-            "(w) the scene cancels a running build",
-          ).toBe(true);
+            cancels ? "(w) the scene cancels a running build" : "a host that cannot cancel is asked for no cancel",
+          ).toBe(cancels);
           expect(scene.join, "(v) the late subscriber misses some moves").toBeGreaterThanOrEqual(1);
           expect(scene.join, "(v) and sees others").toBeLessThan(scene.moves.length);
 

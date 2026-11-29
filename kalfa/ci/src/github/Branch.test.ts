@@ -4,7 +4,14 @@ import { Effect, Option, Schema } from "effect";
 import type { BuildId } from "../Build.ts";
 import { BuildId as BuildIdSchema } from "../Build.ts";
 import * as Branch from "./Branch.ts";
-import { branchTexture, buildIds, goodPrefixes, isRefName, SEED, strangeNames } from "./GitHubBuildHost.test-support.ts";
+import {
+  branchTexture,
+  buildIds,
+  goodPrefixes,
+  isRefName,
+  SEED,
+  strangeNames,
+} from "./GitHubBuildHost.test-support.ts";
 
 const asBuild = (text: string): BuildId => Schema.decodeUnknownSync(BuildIdSchema)(text);
 
@@ -19,11 +26,13 @@ it.effect.prop(
     Effect.sync(() => {
       const ids = buildIds(drawn);
 
-      expect(ids.map((id) => id.length).toSorted((a, b) => a - b), "(a) ids of 1, 60 and 255 characters, and one on a part's edge").toEqual([
-        1, 60, 255, 255,
-      ]);
       expect(
-        ["_", ".", ":", "-", "..", "__", "_c"].every((mark) => ids.some((id) => id.includes(mark))) && ids.some((id) => id.startsWith(".")),
+        ids.map((id) => id.length).toSorted((a, b) => a - b),
+        "(a) ids of 1, 60 and 255 characters, and one on a part's edge",
+      ).toEqual([1, 60, 255, 255]);
+      expect(
+        ["_", ".", ":", "-", "..", "__", "_c"].every((mark) => ids.some((id) => id.includes(mark))) &&
+          ids.some((id) => id.startsWith(".")),
         "(a) the ids hold every mark of the plan's class",
       ).toBe(true);
 
@@ -37,16 +46,24 @@ it.effect.prop(
           const name = Branch.branch(prefix, build);
 
           expect(name.startsWith(`${prefixText}/`), `${id}: the branch is under the prefix`).toBe(true);
-          expect(isRefName(name), `${id}: ${name} is a ref name git takes, each part at most 200 characters`).toBe(true);
+          expect(isRefName(name), `${id}: ${name} is a ref name git takes, each part at most 200 characters`).toBe(
+            true,
+          );
           expect(Option.getOrUndefined(Branch.build(prefix, name)), `${id}: read back`).toBe(id);
 
           const other = names.get(name);
-          expect(other === undefined || other === `${prefixText} ${id}`, `${name} is the branch of one build only`).toBe(true);
+          expect(
+            other === undefined || other === `${prefixText} ${id}`,
+            `${name} is the branch of one build only`,
+          ).toBe(true);
           names.set(name, `${prefixText} ${id}`);
         }
 
         for (const strange of strangeNames(prefixText, drawn)) {
-          expect(Option.isNone(Branch.build(prefix, strange.name)), `(b) ${strange.label}: ${strange.name} is not CI's`).toBe(true);
+          expect(
+            Option.isNone(Branch.build(prefix, strange.name)),
+            `(b) ${strange.label}: ${strange.name} is not CI's`,
+          ).toBe(true);
         }
       }
     }),

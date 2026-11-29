@@ -1,5 +1,6 @@
 // P1: what the package's own manifest says. It reads the manifest at head and runs in memory on every pull request.
-// The package stands alone (decision on small libraries usable alone): of this repository's packages it names source control, the settings engine and the Ledger, and no other. The words
+// The package stands alone (decision on small libraries usable alone): of this repository's packages it names source control, the settings engine, the Ledger and,
+// for its `./github` host alone (T2164), the GitHub client, and no other. The words
 // P1 looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,9 +25,9 @@ const manifest = () =>
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-// P1. Plant: add `@kalfa/github` to the dependencies; add `@kalfa/diagnostics`; move `@kalfa/ledger` to the dev dependencies; drop `./DocsOnly` from the exports; drop `./memory` or `./test`; point `.` at a file that is not there;
+// P1. Plant: drop `@kalfa/github` from the dependencies (T2164); leave out `./github` (T2164); add `@kalfa/diagnostics`; move `@kalfa/ledger` to the dev dependencies; drop `./DocsOnly` from the exports; drop `./memory` or `./test`; point `.` at a file that is not there;
 // make `vitest` a required peer; make the package public; name `@kalfa/codehost` as a peer.
-it("P1 scenario: the manifest is a private package whose only kalfa dependencies are source control, the settings engine and the Ledger, with effect as a peer and the test tools as optional peers, and the root, DocsOnly, DocsOnly test support, memory host, host laws and manifest exports, each to a file that exists", () => {
+it("P1 scenario: the manifest is a private package whose only kalfa dependencies are source control, the settings engine, the Ledger and the GitHub client, with effect as a peer and the test tools as optional peers, and the root, DocsOnly, DocsOnly test support, memory host, host laws, GitHub host and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -37,7 +38,12 @@ it("P1 scenario: the manifest is a private package whose only kalfa dependencies
     ...Object.keys(found.optionalDependencies ?? {}),
   ];
 
-  const allowed = [part("@kal", "fa/config"), part("@kal", "fa/git"), part("@kal", "fa/ledger")];
+  const allowed = [
+    part("@kal", "fa/config"),
+    part("@kal", "fa/git"),
+    part("@kal", "fa/github"),
+    part("@kal", "fa/ledger"),
+  ];
 
   expect(found.name).toBe(part("@kal", "fa/ci"));
   expect(found.private, "private").toBe(true);
@@ -45,9 +51,13 @@ it("P1 scenario: the manifest is a private package whose only kalfa dependencies
     named.filter((name) => name.startsWith(part("@kal", "fa/")) && !allowed.includes(name)),
     "no other package of this repository's kalfa packages",
   ).toEqual([]);
-  expect(found.dependencies, "source control, the settings engine and the Ledger are the dependencies").toEqual({
+  expect(
+    found.dependencies,
+    "source control, the settings engine, the Ledger and the GitHub client are the dependencies",
+  ).toEqual({
     [part("@kal", "fa/config")]: "workspace:*",
     [part("@kal", "fa/git")]: "workspace:*",
+    [part("@kal", "fa/github")]: "workspace:*",
     [part("@kal", "fa/ledger")]: "workspace:*",
   });
   expect(
@@ -70,6 +80,7 @@ it("P1 scenario: the manifest is a private package whose only kalfa dependencies
     "./DocsOnly.test-support": "./src/DocsOnly.test-support.ts",
     "./memory": "./src/MemoryBuildHost.ts",
     "./test": "./src/BuildHostTest.ts",
+    "./github": "./src/github/index.ts",
     "./package.json": "./package.json",
   });
 
