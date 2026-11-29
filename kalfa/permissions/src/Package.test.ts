@@ -215,7 +215,8 @@ it("P2 scenario: the package names no app's words and no forbidden error name, d
 });
 
 // P3. Plant: stop the search at one holder deep: a re-export held in two or more is missed, red; leave out one way a value holds another (a getter's result, a hidden property, a symbol key, a function's static, a map or a set, a prototype, an
-// array's item or an object's field): every line with that holder is red; compare by name in place of identity: red.
+// array's item or an object's field): every line with that holder is red; compare by name in place of identity: red; read a class's getter with its prototype in place of the object
+// the search came from: every line with a getter that reads a plain field or a private one of its own object is red.
 it.prop(
   "P3 search: the search of a root's values for the inside's own finds a value held in any line of up to four holders, by any of the ways a value holds another, and finds nothing where it is not held",
   { line: holders },

@@ -1228,7 +1228,19 @@ export const reached = (
 };
 
 /** The ways a value holds another that a re-export may take. */
-export const HOLDERS = ["field", "item", "static", "symbol", "hidden", "getter", "map", "set", "prototype"] as const;
+export const HOLDERS = [
+  "field",
+  "item",
+  "static",
+  "symbol",
+  "hidden",
+  "getter",
+  "map",
+  "set",
+  "prototype",
+  "accessor",
+  "private",
+] as const;
 
 type Holder = (typeof HOLDERS)[number];
 
@@ -1244,6 +1256,30 @@ export const heldIn = (form: Holder, inner: Anything): Anything =>
     map: () => new Map([["seal", inner]]),
     set: () => new Set([inner]),
     prototype: () => Object.create({ seal: inner }),
+    // A class's getter lives on its prototype and reads the object it is called on: here a plain field says which value to give, and the field holds no value of ours.
+    accessor: () => {
+      class Keyed {
+        readonly key = "seal";
+
+        get seal(): Anything {
+          return this.key === "seal" ? inner : undefined;
+        }
+      }
+
+      return new Keyed();
+    },
+    // The same with a private field, which only a getter called on the object itself can read.
+    private: () => {
+      class Sealed {
+        readonly #held = inner;
+
+        get seal(): Anything {
+          return this.#held;
+        }
+      }
+
+      return new Sealed();
+    },
   })[form]();
 
 /** A line of holders, one to four deep, each of the forms a re-export may take. */
