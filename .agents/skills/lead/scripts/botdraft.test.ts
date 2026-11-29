@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 const script = join(import.meta.dirname, "botpush.mjs");
@@ -18,7 +19,7 @@ import {syncBuiltinESMExports} from 'node:module';
 const real = cp.execFileSync;
 const note = x => appendFileSync(process.env.TEST_LOG, JSON.stringify(x)+'\\n');
 cp.execFileSync = (cmd,args,options) => {
-  if(cmd==='security'){note({keychain:true});return Buffer.from('fixture signing input');}
+  if(cmd==='security'){note({keychain:true});if(process.env.TEST_SECURITY==='missing'){const e=new Error('spawnSync security ENOENT');e.code='ENOENT';throw e;}return Buffer.from('fixture signing input');}
   if(cmd==='git'||cmd==='gh') throw Error('unexpected personal CLI or push');
   return real(cmd,args,options);
 };
@@ -52,7 +53,12 @@ globalThis.fetch = async (url,init={}) => {
 };
 `;
 
-const draft = (mode = "create", branch = "fabrikalfa/test", words = "never-publish-this-word") => {
+const draft = (
+  mode = "create",
+  branch = "fabrikalfa/test",
+  words = "never-publish-this-word",
+  session: { marker?: string; keychain?: "missing" } = {},
+) => {
   const dir = mkdtempSync(join(tmpdir(), "botdraft-"));
 
   try {
@@ -77,6 +83,9 @@ const draft = (mode = "create", branch = "fabrikalfa/test", words = "never-publi
           TYPESAFE_API_KEY: undefined,
           FABRIKA_LEAK_WORDS: join(dir, "words"),
           TEST_LOG: log,
+          TEST_SECURITY: session.keychain,
+          // The env is built by hand, so the marker is only ever the one this run asks for.
+          ...(session.marker === undefined ? {} : { CLAUDE_CODE_REMOTE: session.marker }),
           TEST_MODE: mode,
           TEST_TEXT: JSON.stringify(text),
         },
@@ -163,5 +172,46 @@ describe("bot draft publication, today's lead tooling", () => {
       expect(got.code).not.toBe(0);
       expect(got.calls).toEqual([]);
     }
+  });
+
+  // C4. The bot's draft needs the app key, which a cloud session lacks, so there it refuses in one line, at
+  // once: no HTTP call, no personal CLI, no stack. With no marker the missing key refuses as before, with
+  // the keychain's own line; with the key present the marker changes nothing. Plants: drop the cloud draft
+  // refusal (the missing key then stops it with the keychain's line); let a cloud session read the marker
+  // before the keychain (a present key then no longer opens the draft).
+  it("C4 a cloud session with no keychain refuses the bot draft in one line and calls nothing", () => {
+    fc.assert(
+      fc.property(fc.constantFrom(undefined, "true", "false", ""), fc.boolean(), (marker, keyHere) => {
+        const got = draft("create", "fabrikalfa/test", "never-publish-this-word", {
+          ...(marker === undefined ? {} : { marker }),
+          ...(keyHere ? {} : { keychain: "missing" }),
+        });
+
+        if (keyHere) {
+          expect(got.code, got.err).toBe(0);
+          expect(got.out.trim()).toBe("https://github.com/owner/repo/pull/71");
+
+          return;
+        }
+
+        expect(got.code).toBe(1);
+        expect(got.calls.filter((c) => c.path !== undefined)).toEqual([]);
+        expect(got.err.split("\n").filter(Boolean)).toHaveLength(1);
+        expect(got.err).not.toMatch(/\n\s+at |Error/);
+        // The cloud's line says what to do; the laptop's is the keychain's.
+        expect(got.err.includes("keychain")).toBe(marker !== "true");
+      }),
+      {
+        seed: 119120,
+        numRuns: 8,
+        examples: [undefined, "true", "false", ""].flatMap((marker) =>
+          [true, false].map(
+            (keyHere) =>
+              // SAFETY: each example is the property's two arguments: a marker and whether the key answers.
+              [marker, keyHere] as [string | undefined, boolean],
+          ),
+        ),
+      },
+    );
   });
 });

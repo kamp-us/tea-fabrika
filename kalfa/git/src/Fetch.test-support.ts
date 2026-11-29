@@ -77,6 +77,18 @@ const remoteArb = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 
 // Lets every fiber that can run, run, before the clock moves.
 const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
 
+// How long the law waits, in real time, for a cut call to end. It is the most a hung call costs, never a time the call is given: a call that ends
+// ends the wait at once. The test clock cannot bound it, since the call's end is real file work (its fetch folder is removed from the disk), which no
+// number of yields waits for.
+const ENDS_WITHIN = "30 seconds";
+
+/** Whether the fiber ended, waiting for it as long as it takes up to `ENDS_WITHIN` of real time. */
+const endsSoon = <A, E>(fiber: Fiber.Fiber<A, E>): Effect.Effect<boolean> =>
+  Effect.raceFirst(
+    Effect.as(Fiber.await(fiber), true),
+    TestClock.withLive(Effect.as(Effect.sleep(ENDS_WITHIN), false)),
+  );
+
 /** A gate, and the step the held fetch runs: it says it is there, and waits to be opened. */
 export const holdGate: Effect.Effect<{ readonly gate: Gate; readonly hold: Effect.Effect<void> }> = Effect.gen(
   function* () {
@@ -802,6 +814,7 @@ export const suite = (name: string, subject: FetchSubject, options: SuiteOptions
       run,
     );
 
+    // The call's end is waited for, never guessed: a cut call ends after its fetch folder is removed from the real disk, which no count of yields waits for, so (a) waits on the fiber itself.
     // Plant (F21): copy the commits into the store before the limit ends, as a finalizer, so a fetch that timed out before its read answered adds commits, red at (a);
     // run the stow inside the remote limit (`Effect.timeoutOrElse` around it), so a limit that fires after the listing or a rename answers TimedOut, red at (b) to (e) and
     // at (c) with a `.pack` and no `.idx`, garbage 1; drop the `pack.writeReverseIndex` pin, so no `.rev` is written, red on every git before 2.41 (the hold at (d) is never reached). F19 and F20 hold the rename order, not this law.
@@ -859,7 +872,7 @@ export const suite = (name: string, subject: FetchSubject, options: SuiteOptions
                 yield* settle;
 
                 if (hold === "read" || hold === "alternates") {
-                  expect(fiber.pollUnsafe(), `${place}: the call has ended`).toBeDefined();
+                  expect(yield* endsSoon(fiber), `${place}: the call has ended`).toBe(true);
                   const result = yield* Fiber.join(fiber);
                   expect(Result.isFailure(result), `${place}: the call fails`).toBe(true);
 

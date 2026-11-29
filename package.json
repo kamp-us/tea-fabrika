@@ -22,7 +22,6 @@
     "lint:node-kinds": "node oxlint-plugins/node-kinds.ts",
     "lint:manifests": "node oxlint-plugins/next-manifests.ts",
     "tokens": "node packages/fabrika-design/src/build/tokens.ts",
-    "commits": "node next/apps/fabrika/src/exam/commits.ts",
     "format": "node oxlint-plugins/format.ts && node oxlint-plugins/lint.ts --fix && node oxlint-plugins/format.ts",
     "tsh": "node packages/pipeline/src/tsh/fabrika-main.ts",
     "fabrika": "pnpm --filter @kampus/fabrika-app-old start"
@@ -41,6 +40,7 @@
     "@effect/vitest": "catalog:",
     "@kalfa/ci": "workspace:*",
     "@kalfa/cli": "workspace:*",
+    "@kalfa/codehost": "workspace:*",
     "@kalfa/config": "workspace:*",
     "@kalfa/git": "workspace:*",
     "@kampus/vitest": "workspace:*",

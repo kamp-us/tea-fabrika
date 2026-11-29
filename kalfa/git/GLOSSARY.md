@@ -140,6 +140,10 @@ _Avoid_: replay, update branch, catch up, sync
 Putting all of a branch's own commits on a base as one new commit. The old ones stay as they were.
 _Avoid_: squash merge, flatten, fold
 
+**Squash commit**:
+The one commit a squash makes: the base as its only parent, the files a rebase of the own commits onto that base gives, and the author and message the caller gives.
+_Avoid_: squashed commit, squash merge, combined commit
+
 **Merge commit**:
 A commit with two parents, joining two lines of commits.
 _Avoid_: land, merge (Delivery's word is land)
@@ -191,6 +195,11 @@ _Avoid_: orphan, garbage, temp dir, stale folder
 The last step of a fetch: it makes the fetched objects part of the repository whole, after every check passed. No time limit
 and no interrupt cuts it.
 _Avoid_: adopt (Reconciliation's word), land (Delivery's word), install, commit
+
+**Scratch ref**:
+A ref the git adapter makes for one call under `refs/kalfa/`, and removes before the call answers. A process killed
+during the call can leave one behind.
+_Avoid_: temp ref, lock, work ref
 
 **Pre-push hook**:
 A check that reads what a push would send and can stop it before anything leaves. Every push runs one; a repository

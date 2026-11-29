@@ -1,6 +1,5 @@
 [
   { "glob": "exam-paths.json", "why": "this list: dropping a row is changing the exam" },
-  { "glob": "allowed_signers", "why": "the step keys: who may sign as which step (p87)" },
   { "glob": ".github/**", "why": "the workflows that run the checks" },
   {
     "glob": "next/apps/fabrika/src/exam/**",

@@ -3,14 +3,15 @@
 // checks them against what the stand-in's replies copy (the vectors are what GitHub sent on 2026-11-23). GitHub counts an anonymous
 // address at 60 reads an hour, and a shared runner may have used them up, so the law asks `GET /rate_limit` first, which GitHub does
 // not count, and skips with a plain reason when too few are left, or when a read answers the limit's own message. Any other failure
-// fails.
+// fails. I2 is the same for `pages`: it reads the branches of octocat/Hello-World, one to a page, and checks that the link GitHub writes
+// is followed to the end.
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Layer, Option, Predicate, Redacted, Schema } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Predicate, Redacted, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import * as GitHub from "./GitHub.ts";
 import { liveSettings, makeRequest, send } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
-import { GET_REPO, ZEN } from "./Octokit.test-support.ts";
+import { BRANCHES, GET_REPO, ZEN } from "./Octokit.test-support.ts";
 
 const SKIP = "GitHub's anonymous limit of 60 an hour is used up for this address; this law did not run";
 
@@ -101,4 +102,51 @@ it("I1 vector: an anonymous read of octocat/Hello-World, /zen and a missing repo
   }
 
   expect(outcome.version.headers["x-github-api-version-selected"]).toBe(GitHub.apiVersion);
+});
+
+/** I2 reads one page for each of the branches octocat/Hello-World had on 2026-11-28 (3), and its own check of the limit is not counted. */
+const NEEDED_PAGES = 4;
+
+const ReadBranches = GitHub.route(BRANCHES, {
+  auth: "none",
+  query: { per_page: Schema.Int },
+  success: Schema.Array(Schema.Struct({ name: Schema.String })),
+});
+
+// I2. Plant: end the stream after the first page (the at-least-2 check is red); read the next link's `rel` as the last link's (the
+// stream ends at page 1).
+it("I2 vector: the real GitHub pages the branches of octocat/Hello-World as the fake does, one to a page, to the end", async ({
+  skip,
+}) => {
+  // vector: the branches of octocat/Hello-World on api.github.com, as read on 2026-11-28 (3 branches then); the law has no generated input.
+  const outcome = await Effect.runPromise(
+    Effect.gen(function* () {
+      const left = yield* GitHub.call(RateLimit, {});
+
+      if (left.resources.core.remaining < NEEDED_PAGES) {
+        return undefined;
+      }
+
+      return yield* Stream.runCollect(
+        GitHub.pages(ReadBranches, { params: { owner: "octocat", repo: "Hello-World" }, query: { per_page: 1 } }),
+      );
+    }).pipe(
+      Effect.provide(live),
+      Effect.catch((error) => (limited(error) ? Effect.void : Effect.fail(error))),
+    ),
+  );
+
+  if (outcome === undefined) {
+    return skip(SKIP);
+  }
+
+  expect(outcome.length, "at least two pages").toBeGreaterThanOrEqual(2);
+
+  for (const page of outcome) {
+    expect(page, "one branch to a page").toHaveLength(1);
+  }
+
+  const names = outcome.flatMap((page) => page.map((branch) => branch.name));
+
+  expect(new Set(names).size, "no branch twice").toBe(names.length);
 });

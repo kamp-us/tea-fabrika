@@ -26,3 +26,8 @@ program's type, and the program provides it, so two declarations with one name i
 lists no states, so a saved value that no longer fits its schema is found at the first read and not at start, as a
 defect. Values that must change together are one state with a union schema. A state has no reset and no delete. Nothing
 here was type-checked when it was decided.
+
+Note, 2026-11-28 (ticket 2126, which type-checked it): "two declarations with one name do not compile" holds only when the two
+have different value types. Two declarations with one name and one value type are one type to TypeScript, so they compile, and
+the run refuses them at the first touch of the second one, as a defect: `program <program>: two states are named <state>`
+(law R2 of `@kalfa/program`).

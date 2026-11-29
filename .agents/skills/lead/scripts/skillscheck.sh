@@ -22,8 +22,8 @@ wait = "To wait for a process, wait on its pid or use `pgrep -x <name>`: `pgrep 
 effect = "For a new property, use @effect/vitest's it.prop or it.effect.prop with an existing Schema, or its own Effect Arbitrary exported beside it; write fast-check data only where Effect has nothing or to push edge cases."
 clauses = [
     ("lead", "Scripts", "K19", "box.sh run and runplan.sh strip secret settings and redact saved output."),
-    ("lead", "Scripts", "K1", "fetch --sign checks owners and signs missing notes in MAIN."),
-    ("step-commit", "", "K1", "fetch --sign checks owners and signs missing notes in MAIN."),
+    ("lead", "Scripts", "K1", "fetch --note checks owners and writes missing step notes in MAIN."),
+    ("step-commit", "", "K1", "fetch --note checks owners and writes missing step notes in MAIN."),
     ("lead", "Steps", "K2", "box.sh new checks the approved plan, base and ticket."),
     ("lead", "Steps", "K3", "box.sh run --step checks order and slots, and saves the run row."),
     ("step-commit", "", "K4", "stepcommit.sh checks named paths, owners, exam paths and staged formatting."),
@@ -203,10 +203,10 @@ for path, sections in rules.items():
             if re.search(pattern, body, re.I):
                 bad.append(f"{path}: forbidden review restriction: {pattern}")
         # Ticket 652: no brief template hands an agent a lead-only step. The permission check
-        # refuses a subagent the lead key, so a quest that is told to sign as lead stops (the lead runs a refused push or merge of a step itself only in the named cases).
-        # stepcommit.sh --commit-only lead stays allowed: it commits and signs nothing.
+        # refuses a subagent a push or a merge, so a quest that is told to run one stops (the lead runs a refused push or merge of a step itself only in the named cases).
+        # stepcommit.sh --commit-only lead stays allowed: it commits and pushes nothing.
         lead_only = (
-            r"commits\s+sign", r"step-keys", r"botpush", r"land\.ts\s+(?:run|queue|merged)",
+            r"botpush", r"land\.ts\s+(?:run|queue|merged)",
             r"stepcommit\.sh\s+lead",
         )
         for title in re.findall(r"^#{1,6} (.*brief template.*?)\s*$", text, re.M | re.I):

@@ -234,3 +234,27 @@ it.effect("K16 scenario: every code block of the README is in the file the compi
     expect(blocks.filter((block) => !checked.includes(block))).toEqual([]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+// K16, slice 3, the "The store" section. It says what a store package exports, and its example is checked as the others
+// are: it is in the file the compiler reads, word for word.
+// Plant: delete the section, and it is not found; leave its example out, and the second check fails; edit its example so it
+// no longer matches the types file, and that block is in the failure.
+it.effect(
+  "K16 scenario: the README has a section The store whose code blocks are in the file the compiler checks",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the package's own README and types file at head; no generated input says what a section holds.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* packageDir;
+
+      const found = section(yield* fs.readFileString(path.join(root, "README.md")), "The store");
+      const checked = (yield* fs.readFileString(path.join(root, "src", "README.types.test.ts"))).replace(/\s+/g, " ");
+      const blocks = readmeBlocks(found ?? "");
+
+      expect(found, "a section named The store").toBeDefined();
+      expect(found ?? "", "the section names the field").toContain("kalfa.spans");
+      expect(blocks.length, "the section has a ts example").toBeGreaterThan(0);
+      expect(blocks.filter((block) => !checked.includes(block))).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

@@ -72,12 +72,20 @@
       "imports": ["kalfa-config", "kalfa-diagnostics"],
       "pure": false
     },
+    "kalfa-codehost": {
+      "imports": ["kalfa-git", "kalfa-config"],
+      "pure": false
+    },
     "kalfa-ledger": {
       "imports": ["kalfa-diagnostics"],
       "pure": false
     },
     "kalfa-permissions": {
       "imports": ["kalfa-ledger"],
+      "pure": false
+    },
+    "kalfa-program": {
+      "imports": [],
       "pure": false
     },
     "kalfa-transport": {
@@ -109,8 +117,10 @@
     "kalfa/git": "kalfa-git",
     "kalfa/github": "kalfa-github",
     "kalfa/secrets": "kalfa-secrets",
+    "kalfa/codehost": "kalfa-codehost",
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/permissions": "kalfa-permissions",
+    "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport"
   },
   "libraryRoots": ["next", "kalfa"],
