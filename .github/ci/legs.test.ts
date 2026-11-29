@@ -184,7 +184,7 @@ it("scenario: every next/ file selected, with the full-depth rows, gives exactly
 // Plant, run once and restored (the reach is in the commit body): legs.ts's default table back to
 // `measured` (red: three legs, and leg 1 holds QuotaRunner.test.ts alone).
 it.effect(
-  "S2: a pull request that selects the whole next project, sized by legs.ts with its own defaults, gets the full five vitest legs, each leg's files are what Shards keeps at full depth for it, and the longest leg's rows are at most the mean plus the heaviest file",
+  "S2 scenario: a pull request that selects the whole next project, sized by legs.ts with its own defaults, gets the full five vitest legs, each leg's files are what Shards keeps at full depth for it, and the longest leg's rows are at most the mean plus the heaviest file",
   () =>
     Effect.gen(function* () {
       const files = yield* promised(() => projectFiles(ROOT, "next"));
