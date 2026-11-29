@@ -924,8 +924,8 @@ it("vector: L12 on this repo's own files, a change to kalfa/git's manifest or ts
 // L13 (ticket 2488). On this repo's own files, a lockfile change to one of `kalfa/config`'s own dependencies holds
 // every test that imports `@kalfa/config` by its name, so a test of the package's public entries runs when only its
 // dependencies change. The change is one specifier in `kalfa/config`'s importer, the lockfile otherwise as it is.
-// Plant, run once and restored: put the P1 law (the root tooling's public-import test of `@kalfa/config`) back in
-// `scripts/`, a package that names no `@kalfa/config` (red: `scripts/kalfa-config.test.ts` is not in the answer).
+// P1 (`scripts/kalfa-config.test.ts`) is such a test, so `scripts` names `@kalfa/config` itself. Plant, run once and
+// restored: drop `@kalfa/config` from `scripts/package.json` and its lockfile importer (red: P1 is not in the answer).
 it("vector: L13 on this repo's own files, a lockfile change to a dependency of kalfa/config holds every test that imports @kalfa/config by name", () => {
   const listed = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 2 ** 28 });
   expect(listed.status, listed.stderr).toBe(0);
