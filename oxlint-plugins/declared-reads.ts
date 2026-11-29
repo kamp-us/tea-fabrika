@@ -113,7 +113,7 @@ const isFolder = (at: string): boolean => {
 };
 
 /** Why a read of `target` from `pkg` is undeclared, or `null` when it is declared or stays inside. */
-export const undeclared = (root: string, pkg: string, target: string): string | null => {
+const undeclared = (root: string, pkg: string, target: string): string | null => {
   // A folder that holds the package (the root, `kalfa/`) is a base that other paths are joined to, not a read.
   if (
     pkg === root ||
