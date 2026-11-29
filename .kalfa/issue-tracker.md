@@ -49,12 +49,11 @@ Used by `/wayfinder`. The **map** is a single issue with **child** issues as tic
 
 ## Build tickets
 
-Used by `/to-tickets`, for the kalfa package suite only. GitHub issues show on every machine and render blocking; the app's own tracker does neither yet.
+Used by `/to-tickets`, for any work in this repo: it is how work is cut into pull requests. Each build ticket then goes to the plan step before it is built.
 
-- **Source**: the closed wayfinder ticket that holds a package's protocol. Each build ticket is its sub-issue (see **Make an issue a sub-issue of a parent**). The source stays closed and unedited.
+- **Source**: the issue the work is cut from, often a closed wayfinder ticket. Each build ticket is its sub-issue (see **Make an issue a sub-issue of a parent**). The source is left unedited.
 - **Blocking**: see **Blocking** under Conventions.
 - **Label**: `ready-for-agent`, and no `wayfinder:` label. It is the only triage label this repo has.
 - **Frontier query**: open issues labelled `ready-for-agent` with no open blocker and no assignee.
 - **In the pipeline**: where a step, a brief or a script asks for a ticket, give the GitHub issue's number.
-- **Close**: the pull request that builds a ticket closes it with `Closes #<n>` in its body. Never write a `Ticket: <n>` line for a build ticket: the lead closes that number on the app's own tracker, which is another ticket.
-- **Numbers**: GitHub and the app's own tracker count apart, so one number can mean two tickets. On 2026-11-21 the tracker's numbers were below 1300 and new GitHub issues above 1836, so none clash yet. The step scripts compare bare numbers; if the tracker's numbers come near GitHub's, the scripts need a way to tell the two apart first.
+- **Close**: the pull request that builds a ticket closes it with `Closes #<n>` in its body.
