@@ -134,13 +134,15 @@ type Live = Layer.Layer<GitHub.GitHub, GitHub.GitHubError, HttpClient.HttpClient
 
 /**
  * Runs `setup` in a fresh memory Secrets world, then `program` over `live` on the stand-in `fetch`, under a recording tracer and a
- * recording logger at every level. The live Layer is built after `setup`, so its start check signs with what `setup` put.
+ * recording logger at every level. The live Layer is built after `setup`, so its start check signs with what `setup` put. With `within`,
+ * the Layer is built and the program runs inside a span of that name.
  */
 const through = <A, E>(
   live: Live,
   setup: Effect.Effect<void, never, World>,
   program: Effect.Effect<A, E, GitHub.GitHub | World>,
   script: Script,
+  within?: string,
 ): Effect.Effect<Run<A, E | GitHub.GitHubError>> =>
   Effect.gen(function* () {
     const stand = standIn(script);
@@ -164,7 +166,8 @@ const through = <A, E>(
     const done = yield* Effect.gen(function* () {
       yield* setup;
 
-      const exit = yield* program.pipe(Effect.provide(live.pipe(Layer.provide(FetchHttpClient.layer))), Effect.exit);
+      const built = program.pipe(Effect.provide(live.pipe(Layer.provide(FetchHttpClient.layer))));
+      const exit = yield* (within === undefined ? built : Effect.withSpan(built, within)).pipe(Effect.exit);
 
       return { exit, facts: yield* allFacts, signs: yield* signsAsked };
     }).pipe(
@@ -208,6 +211,20 @@ const loginFailed = <A, E>(exit: Exit.Exit<A, E>) => {
 
 /** A cause that is a `GitHubError`, read as one. */
 const asGitHubError = (cause: unknown): GitHub.GitHubError | undefined => (isGitHubError(cause) ? cause : undefined);
+
+/**
+ * The name of the parent of each `github.app-login` span a run recorded, read from the spans the run itself recorded: a parent the run
+ * did not record (the span the Layer was built in) is named for what it is.
+ */
+const signParents = (spans: ReadonlyArray<Tracer.Span>): ReadonlyArray<string> =>
+  spans
+    .filter((span) => span.name === "github.app-login")
+    .map((span) => {
+      const parent = Option.getOrUndefined(span.parent);
+      const recorded = spans.find((each) => each.spanId === parent?.spanId);
+
+      return recorded === undefined ? `not a span of the run's calls` : recorded.name;
+    });
 
 /** The time each law starts at: a drawn time, so the JWT's claims are of a real date. */
 const startAt = (texture: { readonly seconds: number }) => TestClock.setTime(texture.seconds * 1000);
@@ -590,10 +607,11 @@ describe("A6, one token is reused, then made again", () => {
             setup,
             Effect.gen(function* () {
               yield* TestClock.adjust(age.millis);
-              yield* GitHub.call(AppRead, {});
+              yield* GitHub.call(AppRead, {}).pipe(Effect.withSpan("later-request"));
               yield* GitHub.call(AppRead, {});
             }),
             answering,
+            "build-and-run",
           );
 
           const [start, first, later] = run.seen.map(bearer);
@@ -603,6 +621,9 @@ describe("A6, one token is reused, then made again", () => {
           expect(first === start, `${age.name}: the start's token is reused`).toBe(!age.fresh);
           expect(later, `${age.name}: a later call sends the same token`).toBe(first);
           expect([start, first].map(signedByFirst), `${age.name}: each token the key signed`).toEqual([true, true]);
+          expect(signParents(run.spans), `${age.name}: each sign is a child of the call that needed it`).toEqual(
+            age.fresh ? ["github.call", "github.call"] : ["github.call"],
+          );
           expect(
             run.facts.filter((fact) => Predicate.isTagged(fact, "Signed")),
             age.name,
