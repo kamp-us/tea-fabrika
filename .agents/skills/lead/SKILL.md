@@ -473,6 +473,12 @@ line the same turn.
 Keep the bot's explicit atomic push of notes plus branch. On a person's branch, notes-only as the
 bot and branch-only as the person are two intended writes. A refusal stops the step.
 
+A cloud session (the cloud sets `CLAUDE_CODE_REMOTE=true`) has no keychain, so `botpush.mjs` there, and only
+there, pushes the branch with one plain non-force `git push origin` through the session's own git config,
+after every guard above it has run. Step notes need the bot's key: a cloud push sends the branch alone and
+prints one line saying the notes were skipped, and the bot's draft refuses in one line, so the lead opens it.
+On the laptop a missing key still refuses.
+
 When the session's permission check refuses a step agent its normal push (`botpush.mjs`, or a plain
 non-force push of its own branch), or its merge of a passing test-only fix or a rows-only PR, the lead
 session runs that same command itself, without asking the owner again.
