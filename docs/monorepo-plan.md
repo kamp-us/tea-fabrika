@@ -499,43 +499,46 @@ How sure I am:
 
 ## The migration as tickets
 
+Filed 2026-11-29 as issues #2496 to #2507, one per ticket, each with its order and its done-when.
+
 Each lands green on its own. Kalfa packages go first, because most merges touch them and they are the smallest. Until
 M8, the old jobs keep running what has not moved. The root `next` and `tooling` projects leave out any folder that has
 its own `vitest.config.ts`, found by a glob, so no list of moved packages is kept.
 
-1. **M0. The audit's "deletable now" tier, before turbo.** `parallel.ts` becomes `pnpm run "/^lint:/"`, `format.ts`
-   becomes `oxfmt -c`, the advice-only `time-table.ts`, `shard-times.ts` and `copies.ts` go, and the frozen folders'
-   shard rows and `typecheck` scripts go, keeping `@kampus/fabrika-design`, which `next/` uses. About 2,800 lines
-   removed. Also: the owner's turbo decision written as an ADR with the adr skill. It is hard to reverse and surprising
-   without context, so it meets the bar.
-2. **M1. turbo, the cache Worker, and the first package.** Add `turbo.json`, `vitest.shared.ts` and the turbo step in
-   `check.yaml` (not required yet), with `--summarize`. Deploy the cache Worker with Alchemy, read-only for all. Move
-   `kalfa/ledger` (9 test files, 3 s) to its own scripts and configs. The step records each task's time at `fast` depth:
-   the data D1, D3, D6 and ticket 2479 need. First check that turbo accepts pnpm 12.16.1. About 300 lines.
-3. **M2. Port the root lint config to `oxlint.config.ts` with named bans.** Diff `--print-config` before and after, as
-   the audit says. Move `plant.ts`, `one-rule.test-support.ts` and `anti-slop.ts` to read `--print-config`. About 7,000
-   lines removed. Starts ticket 2425, and replaces PR 2470's slice 1 (D2).
-4. **M3. Every kalfa package, and the root drops its internal dependencies.** The other 14 `kalfa/` packages move, in
-   two or three pull requests, each with its own `oxlint.config.ts`. The root `package.json` stops listing any internal
-   package, and `lint:reach` stops asking for it. Covers ticket 2425 for `kalfa/`, and ticket 2488:
+1. **M0 (#2496). The audit's "deletable now" tier, before turbo.** `parallel.ts` becomes `pnpm run "/^lint:/"`,
+   `format.ts` becomes `oxfmt -c`, the advice-only `time-table.ts`, `shard-times.ts` and `copies.ts` go, and the frozen
+   folders' shard rows and `typecheck` scripts go, keeping `@kampus/fabrika-design`, which `next/` uses. About 2,800
+   lines removed. Also: the owner's turbo decision written as an ADR with the adr skill. It is hard to reverse and
+   surprising without context, so it meets the bar.
+2. **M1 (#2497). turbo, the cache Worker, and the first package.** Add `turbo.json`, `vitest.shared.ts` and the turbo
+   step in `check.yaml` (not required yet), with `--summarize`. Deploy the cache Worker with Alchemy, read-only for all.
+   Move `kalfa/ledger` (9 test files, 3 s) to its own scripts and configs. The step records each task's time at `fast`
+   depth: the data D1, D3, D6 and ticket 2479 need. First check that turbo accepts pnpm 12.16.1. About 300 lines.
+3. **M2 (#2498). Port the root lint config to `oxlint.config.ts` with named bans.** Diff `--print-config` before and
+   after, as the audit says. Move `plant.ts`, `one-rule.test-support.ts` and `anti-slop.ts` to read `--print-config`.
+   About 7,000 lines removed. Starts ticket 2425, and replaces PR 2470's slice 1 (D2).
+4. **M3 (#2499). Every kalfa package, and the root drops its internal dependencies.** The other 14 `kalfa/` packages
+   move, in two or three pull requests, each with its own `oxlint.config.ts`. The root `package.json` stops listing any
+   internal package, and `lint:reach` stops asking for it. Covers ticket 2425 for `kalfa/`, and ticket 2488:
    `scripts/kalfa-config.test.ts` moves into `kalfa/config`, so a dependency change there selects it.
-5. **M4. Declared reads, and the check that holds them.** The 102 reader files get their `devDependency` edges or
-   `$TURBO_ROOT$` inputs, and the whole-repo readers move to the uncached `check` task. Add the oxlint rule. Then turn
-   on remote writes from CI (D5). The turbo step becomes required for `kalfa/`.
-6. **M5. Layer rules beside each kalfa package.** Ticket 2492, after M3. First try `code-graph` on one package.
-7. **M6. `next/` packages, programs and the app.** `next/packages/*`, `next/programs/*`, then `next/apps/fabrika`, in
-   three pull requests. The rest of tickets 2425 and 2492.
-8. **M7. The tooling packages.** `.github/ci`, `oxlint-plugins`, `scripts`, and `.agents` split into one package per
-   skill (D3), in two or three pull requests.
-9. **M8. Delete the selection code.** `vitest.changed.ts`, `changes.mjs`, `legs.ts`, `related.ts`, the shard files and
-   sequencer, `shard-rows.ts`, the broad-run part of `vitest.hostrun.ts` (D4), and their tests and `workflow-lint` pins.
-   `check.yaml` becomes the sketch above. Replaces PR 2484 for good. About 13,000 lines removed.
-10. **M9. `CI_CONFIG` for every other workflow:** the tunables table above, with its schema check and the
+5. **M4 (#2500). Declared reads, and the check that holds them.** The 102 reader files get their `devDependency` edges
+   or `$TURBO_ROOT$` inputs, and the whole-repo readers move to the uncached `check` task. Add the oxlint rule. Then
+   turn on remote writes from CI (D5). The turbo step becomes required for `kalfa/`.
+6. **M5 (#2501). Layer rules beside each kalfa package.** Ticket 2492, after M3. First try `code-graph` on one package.
+7. **M6 (#2502). `next/` packages, programs and the app.** `next/packages/*`, `next/programs/*`, then
+   `next/apps/fabrika`, in three pull requests. The rest of tickets 2425 and 2492.
+8. **M7 (#2503). The tooling packages.** `.github/ci`, `oxlint-plugins`, `scripts`, and `.agents` split into one package
+   per skill (D3), in two or three pull requests.
+9. **M8 (#2504). Delete the selection code.** `vitest.changed.ts`, `changes.mjs`, `legs.ts`, `related.ts`, the shard
+   files and sequencer, `shard-rows.ts`, the broad-run part of `vitest.hostrun.ts` (D4), and their tests and
+   `workflow-lint` pins. `check.yaml` becomes the sketch above. Replaces PR 2484 for good. About 13,000 lines removed.
+10. **M9 (#2505). `CI_CONFIG` for every other workflow:** the tunables table above, with its schema check and the
     `workflow-lint` rule. PR 2362 starts it for `check.yaml`.
-11. **M10. The laptop and the boxes.** Rewrite `AGENTS.md`'s "Checks" section and the lead skill's caps for the turbo
-    commands. Add the environment values (D4, D5) to the cloud environment, and write a runbook for the cache token.
-12. **M11. `fast` depth on the merge line, and the per-file budget** (D1, D3), once M1's data is in. Splitting the slow
-    files is one ticket per package.
+11. **M10 (#2506). The laptop and the boxes.** Rewrite `AGENTS.md`'s "Checks" section and the lead skill's caps for the
+    turbo commands. Add the environment values (D4, D5) to the cloud environment, and write a runbook for the cache
+    token.
+12. **M11 (#2507). `fast` depth on the merge line, and the per-file budget** (D1, D3), once M1's data is in. Splitting
+    the slow files is one ticket per package.
 
 **Open work this replaces or changes:**
 
