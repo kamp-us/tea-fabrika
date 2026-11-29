@@ -10,6 +10,7 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 - [process.md](process.md): the steps a PR takes, models, lane cap, landing.
 
 - [handoff-2026-11-28-evening.md](handoff-2026-11-28-evening.md): the cloud lead's handoff, Sat 2026-11-28 about 7:10 PM PST: roles, the sev0, live lanes, open asks.
+- [handoff-2026-11-29-chief-of-staff.md](handoff-2026-11-29-chief-of-staff.md): the chief of staff's handoff, Sun 2026-11-29 about 9:35 AM PST: all kalfa lanes paused, their heads, owner decisions, open frictions.
 
 ## Decisions
 - [decision-signing-removed.md](decision-signing-removed.md): signing of steps is being removed (2026-11-28).
