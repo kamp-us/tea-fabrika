@@ -63,6 +63,10 @@ them: each picks how the code does what the protocol, 0083, 0090, 1864, 1870 and
   once, from memory of GitHub's documents, not fetched here. Ten conflicts in a row has no source: two copies of CI
   conflict at most once or twice per admit, so ten means the stream is not settling. What settles it: our own counts of
   `ci.admit` spans with `error.type` `RevisionConflict`, once CI runs.
+- **D7. A request that names only jobs that do not count (2026-11-29, lead) (70%).** Such a build passes whatever its
+  jobs do, since no counting job can fail it. The build refuses it at request time when that is a one-line check in
+  `ci.request`; otherwise it stays this doubt and the request is taken. What settles it: the verdict ticket 2157, or the
+  review.
 
 ## What changes, in one paragraph
 
@@ -199,6 +203,8 @@ export class Read<out A, out E> {
   static build(id: BuildId): Read<Build, NoSuchBuild>
 }
 ```
+
+2026-11-29, lead: `Read` also exports a public `answer(slots)`, so a caller can apply a `Read` to a fold without CI.
 
 ### Settings (slice 1)
 
