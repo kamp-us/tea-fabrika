@@ -95,11 +95,11 @@ import {
 } from "effect";
 import type { PlatformError } from "effect";
 import { Command, Flag } from "effect/cli";
+import { inLine, noteLine } from "../../lead/scripts/gatequeue.ts";
+import type { Line } from "../../lead/scripts/gatequeue.ts";
 import { alive, bounded, DOCKER_SECONDS, heldBy, loads, secondsFor, Summary } from "../../lead/scripts/mutbox.ts";
 import { ANSWER, WITHDRAWN } from "./answer.ts";
 import * as Saved from "./gatecache.ts";
-import { inLine, noteLine } from "./gatequeue.ts";
-import type { Line } from "./gatequeue.ts";
 import { lawNamedFor } from "./outside.ts";
 import { inScope, product } from "./scope.ts";
 

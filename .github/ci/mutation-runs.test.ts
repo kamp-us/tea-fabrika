@@ -188,7 +188,9 @@ describe("mutation-runs.mjs, today's tooling", () => {
     );
     chmodSync(join(dir, "gh"), 0o755);
 
+    // From the repo root, whichever folder the run started in: the path is the root's.
     return spawnSync(process.execPath, [".agents/skills/mutation/scripts/heartbeat.ts"], {
+      cwd: join(import.meta.dirname, "../.."),
       encoding: "utf8",
       env: { ...process.env, PATH: `${dir}:${process.env["PATH"]}`, FAKE_TABLE: JSON.stringify(table) },
     }).stdout;
