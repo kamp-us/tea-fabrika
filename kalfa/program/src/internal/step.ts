@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Schema } from "effect";
+import { Context, Effect, Schema } from "effect";
 import type * as State from "../State.ts";
 
 /** What the input stream carried. The program's types say what it is; the stream is typed by the program. */
@@ -9,7 +9,7 @@ class BufferKey extends Context.Service<BufferKey, StepBuffer>()("@kalfa/program
 
 /**
  * Why a step failed, with the whole `Cause` it failed with, untouched. The run reads it back from the sink that hears every report of
- * the engine under it, and fails the stream with that `Cause`.
+ * the engine under it, and decides by that `Cause` what the process does.
  */
 export class StepFailed extends Schema.TaggedError<StepFailed, { readonly brand: unique symbol }>()("StepFailed", {
   cause: Schema.Defect(),
@@ -171,8 +171,9 @@ interface StepInput {
 }
 
 /**
- * One step: runs the author's body on a buffer over the Model it starts from, in a `program.step` span. When it ends well it answers the
- * writes in their saved form, all at once. When it fails or dies it keeps nothing and fails with `StepFailed`, which holds the `Cause` whole.
+ * One step: runs the author's body on a buffer over the Model it starts from, in a `program.step` span, which ends with the step's own exit.
+ * When it ends well it answers the writes in their saved form, all at once. Every failure, a typed error, a defect or an interrupt, keeps
+ * nothing and dies with `StepFailed`, which holds the `Cause` whole.
  */
 export const runStep = (
   names: Names,
@@ -188,8 +189,6 @@ export const runStep = (
     Effect.andThen(() => buffer.encoded()),
     Effect.map((writes) => ({ writes })),
     Effect.withSpan("program.step", { attributes: { "kalfa.program.name": names.program } }),
-    Effect.catchCause((cause) =>
-      Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.die(new StepFailed({ cause })),
-    ),
+    Effect.catchCause((cause) => Effect.die(new StepFailed({ cause }))),
   );
 };

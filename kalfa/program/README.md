@@ -65,10 +65,45 @@ A program lists no states. So two declarations with one name are found at two mo
 - With the **same value type**, the types cannot tell them apart. It is a defect at the first touch of the second one, with the message
   `program <program>: two states are named <state>`. It is not found at the program's start, because nothing there knows the states.
 
-## What a failed step does in this slice
+## What a failed step does
 
-A step's typed error fails the stream with that error, and a defect ends it with that defect. In both, none of the step's writes is
-kept or shown. Keeping the process going after a typed error is the next ticket's work, and it changes one place, the run loop.
+A failed step keeps none of its writes and shows nothing. What happens next depends on how it failed:
+
+- **A typed error** (an error in the step's type) is reported, and the process goes on. The next message starts from the values before
+  the failed step. The error goes to Effect's `ErrorReporter`, so the app hears it through the reporters it provides with
+  `ErrorReporter.layer`. The package has no error stream and no `errors` pipe of its own, and the stream's error is the input's alone.
+- **A defect** (`Effect.die`, a throw, a write its schema cannot encode) ends the process. The stream fails with the step's own
+  `Cause`, untouched, and nothing is reported. A defect beside a typed error in one `Cause` is a defect too.
+- **A step that interrupts itself** (an `Effect.interrupt` in its body, or a child fiber it joins that was interrupted) is a defect,
+  since no type expects it. The stream ends with the defect `program <program>: a step interrupted itself`, an `Error` whose `cause` is
+  the step's `Cause`.
+
+`ErrorReporter.make` never reports one error object twice, so a step that fails twice with one shared object is reported once. That is
+Effect's rule. A reporter made by hand, without `make`, hears it twice.
+
+```ts
+import { Effect, ErrorReporter, Stream } from "effect";
+
+const reporter = ErrorReporter.make(({ error }) => console.error(error.message));
+
+Stream.make(Lookup.make({ user: "octocat" })).pipe(
+  github(),
+  Stream.runDrain,
+  Effect.provide(Journal.layerMemory),
+  Effect.provide(ErrorReporter.layer([reporter])), // hears each typed error of github's steps, a failed request among them, once
+  Effect.provide(FetchHttpClient.layer),
+);
+```
+
+## How a process stops
+
+A process has no stop call. It stops the way any Effect stream stops:
+
+- **Gentle stop:** the input stream ends. The last step runs to its end, its output is shown, and then the run ends well.
+- **Hard stop:** the fiber that runs the stream is interrupted, for example with `Fiber.interrupt`. The step in flight is interrupted at
+  once, its writes are dropped, and nothing is shown or reported.
+- **Time limit:** put `Effect.timeout` around the run. When it runs out, the process stops as in a hard stop, and the run fails with
+  `Cause.TimeoutError`.
 
 ## Spans
 

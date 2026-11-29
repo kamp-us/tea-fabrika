@@ -5,7 +5,8 @@
  *
  * A program is declared with `make`, then given what it reads with `inputs` and what it shows with `outputs`, each once. Calling the
  * program with its args gives a function from the input stream to the output stream. The stream needs a `Journal` and whatever the steps
- * use, and nothing per state. A step's typed failure fails the stream, and a defect ends it.
+ * use, and nothing per state. A step's typed error drops its writes and goes to Effect's `ErrorReporter`, and the process goes on; a
+ * defect, a step that interrupts itself among them, ends the stream. The stream's error is the input's alone.
  *
  * A program lists no states, so two declarations of one name are found when their types differ (the run call does not compile) and
  * otherwise at the first touch of the second one, as a defect: `program <program>: two states are named <state>`.
@@ -16,7 +17,10 @@ import type { Message } from "./internal/step.ts";
 import type { Journal } from "./Journal.ts";
 import type * as State from "./State.ts";
 
-/** Marks a program, with its name, args, input and output types as invariants, so a second `inputs` or `outputs` does not fit. */
+/**
+ * Marks a program, with its name, args, input and output types as invariants, so a second `inputs` or `outputs` does not fit, and the
+ * errors of its steps, which the stream does not carry.
+ */
 declare const ProgramTypeId: unique symbol;
 
 /** Marks a clash of state names. */
@@ -33,16 +37,17 @@ export interface Program<Name extends string, Args, In, Out, E, R> extends Pipea
     readonly args: Types.Invariant<Args>;
     readonly in: Types.Invariant<In>;
     readonly out: Types.Invariant<Out>;
+    readonly error: Types.Covariant<E>;
   };
   /**
    * Starts one process, with its args when the program declares them. The function it gives runs on an input stream, and its stream
-   * needs `Journal` and what the steps use, and no state.
+   * needs `Journal` and what the steps use, and no state. Its error is the input's: the steps' errors `E` are reported, not carried.
    */
   (
     ...args: [Args] extends [never] ? [] : [args: Args]
   ): <E2, R2>(
     input: Stream.Stream<In, E2, R2>,
-  ) => Stream.Stream<Out, E | E2, Exclude<R, State.Any | State.Write> | R2 | Journal>;
+  ) => Stream.Stream<Out, E2, Exclude<R, State.Any | State.Write> | R2 | Journal>;
 }
 
 /**
