@@ -604,7 +604,7 @@ const ended = fc.record({
   shape: fc.constantFrom("end", "separator", "quoted"),
   end: fc.constantFrom(...ENDS),
   separator: fc.constantFrom(...SEPARATORS),
-  quote: fc.constantFrom('"', "'"),
+  quote: fc.constantFrom('"', "'", "escaped"),
   where,
 });
 
@@ -629,10 +629,14 @@ it("SV4, SV6: a word the shell unquotes to --, a word the lint cannot know, or t
       const given = flag === "--answered" ? " --answered" : ' --base "$base"';
       const without = CALL.replace(given, "");
 
+      // Each form sits before `--out "$OUT"`, whose expansion would end the flags anyway.
       const call = {
-        end: `${without} ${end}${given}`,
-        separator: `${without} ${separator} echo${given}`,
-        quoted: without.replace('--out "$OUT"', `--out ${quote}x${given} y${quote}`),
+        end: without.replace(' --out "$OUT"', ` ${end}${given} --out "$OUT"`),
+        separator: without.replace(' --out "$OUT"', ` ${separator} echo${given} --out "$OUT"`),
+        quoted: without.replace(
+          '--out "$OUT"',
+          quote === "escaped" ? `--out "x\\"${given} y"` : `--out ${quote}x${given} y${quote}`,
+        ),
       }[shape];
 
       editRun(job, (run) => run.replace(CALL, call));
@@ -663,8 +667,9 @@ it("SV6: a second --base is counted however the shell spells it", () => {
 const operand = fc.constantFrom("github.event_name == 'workflow_dispatch'", "!cancelled()", "true", "always()");
 
 // Plant: refuse every `if` that is not the bare guard, call a note line a second call, compare flags as written and
-// not as the shell unquotes them, or refuse a read of base or head: a safe form fails.
-it("safe forms pass: the guard joined by &&, a noted or split call, an input held in env, a quoted flag (SV4, SV6), a read of base or head (SV6)", () => {
+// not as the shell unquotes them, end the command at a redirection's `&`, or refuse a read of base or head: a safe
+// form fails.
+it("safe forms pass: the guard joined by &&, a noted or split call, an input held in env, a quoted flag or a redirection in the call (SV4, SV6), a read of base or head (SV6)", () => {
   const safe = fc.record({
     others: fc.array(operand, { maxLength: 3 }),
     at: fc.nat(3),
@@ -673,13 +678,14 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
     note: fc.constantFrom("", "# survivors.ts --answered", "# node survivors.ts --head x", "# --base origin/main"),
     split: fc.boolean(),
     quoted: fc.constantFrom("", '"', "'"),
+    redirect: fc.constantFrom("", " 2>&1", " &> log", " > log 2>&1", " <&0"),
     reads: fc.boolean(),
     name: second,
     reverse: fc.boolean(),
   });
 
   fc.assert(
-    fc.property(safe, ({ others, at, wrap, spaced, note, split, quoted, reads, name, reverse }) => {
+    fc.property(safe, ({ others, at, wrap, spaced, note, split, quoted, redirect, reads, name, reverse }) => {
       const w = goodWorkflow(name);
       const parts: string[] = [...others];
       parts.splice(Math.min(at, parts.length), 0, GUARD);
@@ -688,10 +694,9 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
       for (const job of Object.values(map(w["jobs"])).map(map)) {
         job["if"] = wrap ? expr(joined) : joined;
         editRun(job, (run) => {
-          const flagged = CALL.replace("--answered", `${quoted}--answered${quoted}`).replace(
-            "--base",
-            `${quoted}--base${quoted}`,
-          );
+          const flagged = CALL.replace("--answered", `${quoted}--answered${quoted}`)
+            .replace("--base", `${quoted}--base${quoted}`)
+            .replace(' --head "$head"', ` --head "$head"${redirect}`);
 
           const call = split ? flagged.replace(` ${quoted}--answered`, ` \\\n  ${quoted}--answered`) : flagged;
           const read = reads ? `${BASE}\necho "$base" "\${head}" $base` : BASE;
