@@ -5,18 +5,18 @@
  *
  * It is the whole protocol with nothing under it: every check of an append, the resend rule, the expected revision, a read by revision and the spans. It
  * holds its entries as JSON text, as a SQLite row will, and parses them again on the way out, so a caller that changes what it sent or what it read changes
- * nothing kept. Its state is one value, changed by one `Ref.modify` for each append, so the decision and the keep are one step. It logs nothing and raises no
- * `Failure`: nothing in memory can fail to answer.
+ * nothing kept. Its state is one value, changed by one `Ref.modify` for each append and for each whole transaction, so the decision and the keep are one step. It
+ * logs nothing and raises no `Failure`: nothing in memory can fail to answer.
  */
-import { Clock, Effect, HashMap, Layer, Option, Predicate, Ref, Result, Schema, Stream } from "effect";
+import { Clock, Data, Effect, HashMap, Layer, Option, Predicate, Ref, Result, Schema, Stream } from "effect";
 import { Placed, Position, Revision } from "./Entry.ts";
 import type { Entry, NewEntry } from "./Entry.ts";
 import type { EntryId } from "./EntryId.ts";
-import { EmptyTypes } from "./Errors.ts";
+import { EmptyTypes, Refusal } from "./Errors.ts";
 import type { IdReused, RevisionConflict } from "./Errors.ts";
 import * as Checks from "./internal/checks.ts";
 import * as Spans from "./internal/spans.ts";
-import { type AppendOptions, Ledger, type ReadOptions } from "./Ledger.ts";
+import { type AppendOptions, type Head, Ledger, type ReadOptions, type Transaction } from "./Ledger.ts";
 import { defaults, Settings } from "./Settings.ts";
 
 /** One entry as the memory ledger holds it: JSON as text, as a SQLite row will. */
@@ -59,6 +59,8 @@ const isSettings = Schema.is(Settings);
 const isRevision = Schema.is(Revision);
 
 const isNames = Schema.is(Schema.Array(Schema.String));
+
+const isRefusal = Schema.is(Refusal);
 
 /** One append's decision and keep, on the state it read. */
 const place = (
@@ -127,6 +129,139 @@ const toEntry = (kept: Kept): Entry => ({
   body: Checks.parsed(kept.body),
   metadata: Checks.parsedMetadata(kept.metadata),
 });
+
+/** The stream's entries, as the state holds them: a stream name no append would take holds none. */
+const heldBy = (state: State, stream: string): Held =>
+  Checks.isName(stream) ? Option.getOrElse(HashMap.get(state.streams, stream), () => NONE) : NONE;
+
+/** What a read gives, for a plain read and for a step's: the entries after a revision, kept by type, each parsed again. */
+const slice = (
+  state: State,
+  stream: string,
+  after: Revision,
+  types: ReadonlyArray<string> | undefined,
+): ReadonlyArray<Entry> =>
+  heldBy(state, stream)
+    .entries.slice(after)
+    .filter((each) => types === undefined || types.includes(each.type))
+    .map(toEntry);
+
+/** A step that threw a refusal: the transaction fails with it. */
+class Refused extends Data.TaggedClass("Refused")<{ readonly refusal: Refusal }> {}
+
+/** A step that threw anything else, or that was no step: the transaction dies with what was thrown. */
+class Died extends Data.TaggedClass("Died")<{ readonly thrown: unknown }> {}
+
+/** What a transaction answers and how many entries it kept. */
+interface Ran<A> {
+  readonly answer: A;
+  readonly kept: number;
+}
+
+/**
+ * One step on a draft of the state. Every call of the handle reads and writes the draft, and the draft is the new state only if the step returns. The step is
+ * plain and synchronous, so nothing else runs while it does, and the draft and its counters belong to this one call.
+ */
+const run = <A>(
+  current: State,
+  step: (tx: Transaction) => A,
+  now: number,
+  settings: Settings,
+): readonly [Result.Result<Ran<A>, Refused | Died>, State] => {
+  let draft = current;
+  let kept = 0;
+  let open = true;
+
+  const guard = (call: string) => {
+    if (!open) {
+      throw new Error(`${call} was called after its transaction's step returned`);
+    }
+  };
+
+  const tx: Transaction = {
+    read: (stream, after, options) => {
+      guard("read");
+
+      const types = options?.types;
+
+      if (!isRevision(after)) {
+        throw new Error(`after must be a revision, a whole number from 0: got ${String(after)}`);
+      }
+
+      if (types !== undefined && (!isNames(types) || types.length === 0)) {
+        throw new Error(`types must be a list of at least one name: got ${String(types)}`);
+      }
+
+      return slice(draft, stream, after, types);
+    },
+    get: (stream, id) => {
+      guard("get");
+
+      const held = heldBy(draft, stream);
+
+      return Option.flatMapNullishOr(HashMap.get(held.ids, id), (at) => held.entries[at]).pipe(Option.map(toEntry));
+    },
+    head: (stream): Head => {
+      guard("head");
+
+      const { entries } = heldBy(draft, stream);
+
+      return {
+        revision: Revision.make(entries.length),
+        position: entries.at(-1)?.position ?? Position.make(0),
+      };
+    },
+    append: (stream, id, entry) => {
+      guard("append");
+
+      const checked = Checks.check(stream, id, entry, undefined, settings);
+
+      if (Result.isFailure(checked)) {
+        return Result.fail(checked.failure.refusal);
+      }
+
+      const [decided, next] = place(draft, checked.success, now);
+
+      if (Result.isFailure(decided)) {
+        // No expected revision was given, so only a reused id can refuse here.
+        if (Predicate.isTagged(decided.failure, "IdReused")) {
+          return Result.fail(decided.failure);
+        }
+
+        throw new Error("a transaction's append has no expected revision to conflict with");
+      }
+
+      draft = next;
+      kept += decided.success.answer === "placed" ? 1 : 0;
+
+      return Result.succeed(decided.success.placed);
+    },
+  };
+
+  const ran = Result.try(() => step(tx));
+
+  open = false;
+
+  if (Result.isFailure(ran)) {
+    return [
+      Result.fail(isRefusal(ran.failure) ? new Refused({ refusal: ran.failure }) : new Died({ thrown: ran.failure })),
+      current,
+    ];
+  }
+
+  if (Predicate.isPromiseLike(ran.success) || Effect.isEffect(ran.success)) {
+    return [
+      Result.fail(
+        new Died({
+          thrown: new Error("a transaction's step is synchronous: it may not answer a Promise or an Effect"),
+        }),
+      ),
+      current,
+    ];
+  }
+
+  return [Result.succeed({ answer: ran.success, kept }), draft];
+};
 
 /**
  * A new, empty memory ledger. A setting the schema refuses dies when the layer is built, naming `limits.bytes`. Each build starts empty.
@@ -224,23 +359,39 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
           }
         }
 
-        const { streams } = yield* Ref.get(state);
-        const held = named ? HashMap.get(streams, stream) : Option.none();
-
-        const given = Option.match(held, {
-          onNone: (): ReadonlyArray<Kept> => [],
-          onSome: (each) => each.entries.slice(after),
-        })
-          .filter((each) => types === undefined || types.includes(each.type))
-          .map(toEntry);
+        const given = slice(yield* Ref.get(state), stream, after, types);
 
         yield* Effect.annotateCurrentSpan(Spans.Attribute.batchCount, given.length);
 
         return Stream.fromIterable(given);
       });
 
+      const transaction = Effect.fn("ledger.transaction")(function* <A>(step: (tx: Transaction) => A) {
+        yield* Effect.annotateCurrentSpan(Spans.transactionStart);
+
+        const now = yield* Clock.currentTimeMillis;
+        const ran = yield* Ref.modify(state, (current) => run(current, step, now, settings));
+
+        if (Result.isFailure(ran)) {
+          if (Predicate.isTagged(ran.failure, "Refused")) {
+            yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, ran.failure.refusal._tag);
+
+            return yield* ran.failure.refusal;
+          }
+
+          yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, Spans.otherError);
+
+          return yield* Effect.die(ran.failure.thrown);
+        }
+
+        yield* Effect.annotateCurrentSpan(Spans.Attribute.batchCount, ran.success.kept);
+
+        return ran.success.answer;
+      });
+
       return Ledger.of({
         append,
+        transaction,
         read: (stream, after, options) => Stream.unwrap(take(stream, after, options)),
       });
     }),

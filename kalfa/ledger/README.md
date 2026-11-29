@@ -37,10 +37,56 @@ const program = Effect.gen(function* () {
 - **`read(stream, after, options?)`** is a stream of the entries with a revision above `after`, oldest first, once. `options.types` keeps the entries whose
   `type` is one of them. It is a non-empty list, or it is left out: a read that asks for types and names none fails as `EmptyTypes`, which keeps no entry, so it is no refusal.
 
+- **`transaction(step)`** runs a plain function on the log and keeps its appends together. See [A transaction](#a-transaction).
+
 An entry's `type` is open text its writer picks. It is not a `_tag`, which is one name out of a fixed set that Effect writes (see Entry type in `GLOSSARY.md`).
 
 A body and every slot of metadata are JSON (`Schema.Json`), so a body typed as a TypeScript `interface` does not compile, since an interface has no index
 signature. A caller encodes its value with its own schema first, such as `Schema.toCodecJson`.
+
+## A transaction
+
+`transaction(step)` runs `step(tx)` once, on the log, and answers what the step returns, as an `Effect<A, Refusal | Failure>`. The step is a plain function, never
+an `async` one and never one that answers an `Effect`. While it runs, no other append or transaction runs, so what it reads is still true when it appends.
+
+```ts
+const found = (person: string) =>
+  Effect.gen(function* () {
+    const ledger = yield* Ledger;
+
+    return yield* ledger.transaction((tx) => {
+      if (tx.head("project/p1/founders").revision > 0) {
+        return { founded: false }; // somebody was first
+      }
+
+      const placed = tx.append("project/p1/founders", EntryId.make(`founder-${person}`), { type: "Founded", body: { person } });
+
+      if (Result.isFailure(placed)) {
+        throw placed.failure; // a thrown refusal: nothing is kept, and the transaction fails with it
+      }
+
+      return { founded: true };
+    });
+  });
+```
+
+- **The handle `tx`** has four calls, each answering at once, from the log as the step has left it so far, so a step sees its own appends: `read(stream, after, options?)`
+  (a plain list of entries, as a read gives them), `get(stream, id)` (an `Option<Entry>`), `head(stream)` (a `Head`, `{ revision, position }`: the newest entry's revision
+  and its position in the log) and `append(stream, id, entry)` (a `Result<Placed, BadEntry | TooBig | IdReused>`). `tx.append` takes no `expectedRevision`: nothing else
+  appends while the step runs, so the step reads the head itself. A resend inside answers the first `Placed`, also of an entry the same step appended.
+- **The head of a stream with no entry** is `{ revision: 0, position: 0 }`: a step tests one number, and hands `revision` to an `expectedRevision` outside as it is.
+- **A step gives up by throwing.** Its appends are kept only when it returns. A thrown `Refusal` fails the transaction with that refusal, so a step that reads
+  a refused `tx.append` and throws it passes the refusal on. Anything else thrown is a defect and dies with what was thrown. Nothing is kept in either case.
+- **A step is synchronous.** The handle works only while the step runs: a call after the step returned throws an `Error` naming the call. A step that answers a
+  `Promise` or an `Effect` dies with a defect that says a step is synchronous, and keeps nothing; the types refuse a step that answers a `Promise`.
+- **A bad part inside a step throws.** A `read` with an `after` that is no revision, or a `types` that is no non-empty list of text, throws an `Error` naming `after`
+  or `types`, so the transaction dies naming it. An empty `types` outside is a typed `EmptyTypes` instead. A stream name or id the checks refuse reads nothing:
+  `get` answers none and `head` `{ revision: 0, position: 0 }`.
+- **The span** is one `ledger.transaction`, with `messaging.system.name` `kalfa.ledger` and `messaging.operation.name` `transaction` and no operation type, since none
+  of the messaging types fits a transaction. `messaging.batch.message_count` is the entries it kept (a resend and a refused append count none). A transaction
+  that gave up sets `error.type` to the thrown refusal's `_tag`, or `_OTHER` for a defect, and ends failed. No stream, id, body or metadata goes on it, and the
+  appends inside make no `ledger.append` span. Every append of a transaction takes the one clock reading made when it began.
+- **A `RemoteLedger` has no `transaction`** (a step cannot cross a wire); the providers that run where the log is (the memory ledger, SQLite, an object) do.
 
 ## Entry ids
 
@@ -78,7 +124,7 @@ setting the schema refuses, such as `0`, `1.5` or `NaN` sent past the types, die
 the layer starts empty.
 
 It keeps each entry's body and metadata as JSON text, as a SQLite row will, and parses them again on the way out, so a caller that changes what it sent or what
-it read changes nothing kept. Its whole state is one value, changed by one `Ref.modify` for each append, so the decision and the keep are one step. It logs
+it read changes nothing kept. Its whole state is one value, changed by one `Ref.modify` for each append and for each whole transaction, so the decision and the keep are one step. It logs
 nothing and raises no `Failure`: nothing in memory can fail to answer.
 
 `read` takes its entries when it runs, so an append made while a caller consumes the stream is not in it. A stream name that no append would take reads
@@ -105,19 +151,20 @@ refusal wins, and a refused append keeps nothing.
 
 ## The laws every provider passes
 
-`@kalfa/ledger/test` gives `suite` and `spans`, which take a `Subject` (how to make an empty ledger of the provider's kind with some settings) and the number of
+`@kalfa/ledger/test` gives `suite`, `transactions` and `spans`, which take a `Subject` (how to make an empty ledger of the provider's kind with some settings) and the number of
 runs and the time limit of each law. `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
-expected revision and the two callers at one head, and that no refusal holds a body or metadata). `spans` holds the span and log laws, which a provider that
+expected revision and the two callers at one head, and that no refusal holds a body or metadata). `transactions` holds the laws of a transaction (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
 makes its spans on the Ledger's own side runs apart. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
 
 ```ts
 LedgerTest.suite("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
+LedgerTest.transactions("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 LedgerTest.spans("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 100, timeout: 60_000 });
 ```
 
 ## Spans
 
-An append makes one span, `ledger.append`, also when it is refused, and a read makes one, `ledger.read`, with the messaging names of OpenTelemetry
+An append makes one span, `ledger.append`, also when it is refused, a transaction makes one, `ledger.transaction` (see above), and a read makes one, `ledger.read`, with the messaging names of OpenTelemetry
 (`messaging.system.name` `kalfa.ledger`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.name`, `messaging.message.id`,
 `messaging.batch.message_count`) and `kalfa.ledger.*` for the rest (the entry's type, the expected revision, the bytes, the answer, the revision and position,
 the limit, the actual revision, `after` and the types). An attribute is set only once the check for its value has passed, and `error.type` is the refusal's
