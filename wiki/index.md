@@ -23,6 +23,9 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 ## CI
 - [ci-event-storm-2026-11-28.md](ci-event-storm-2026-11-28.md): event storm of PR CI, where the time goes, six tickets.
 
+## Lint
+- [lint-audit-2026-11-29.md](lint-audit-2026-11-29.md): each custom lint rule, its cost, overlap and verdict.
+
 ## Research
 - [research-pocock-pstack.md](research-pocock-pstack.md): what Pocock's skills and pstack do to stay fast.
 
