@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { globSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { it, beforeAll } from "@effect/vitest";
 import { Effect, Record as Rec, Schema } from "effect";
@@ -145,6 +145,25 @@ it.live.each(fixtures)("scenario: the fixture %s alone selects every test, as a 
     const every = yield* promised(() => affected(["pnpm-lock.yaml"]));
     expect(every.length).toBeGreaterThan(tests.length);
     expect(yield* promised(() => affected([path]))).toEqual(every);
+  }),
+);
+
+// Each tooling package's whole-repo list (monorepo M7), found by this test's own glob, never by reading the config.
+// vitest.projects.ts imports each one by a path it builds, which Vitest's import graph cannot follow.
+const REPO_WIDE_LISTS = globSync(
+  ["*/repo-wide.ts", ".github/*/repo-wide.ts", ".agents/skills/*/scripts/repo-wide.ts"],
+  { cwd: root },
+).toSorted();
+
+// The law on the project lists, which reads every list through the root config.
+const PROJECTS_LAW = "scripts/vitest-projects.test.ts";
+
+// scenario: every real whole-repo list alone, each in its own test, so one list's read cannot hide another's miss.
+// Plant: leave one package's list out of the root config's reads.
+it.live.each(REPO_WIDE_LISTS)("scenario: a change to %s alone selects the project-list law", (path) =>
+  Effect.gen(function* () {
+    expect(REPO_WIDE_LISTS.length, "the tooling packages have whole-repo lists").toBeGreaterThan(1);
+    expect(yield* promised(() => affected([path]))).toContain(PROJECTS_LAW);
   }),
 );
 
