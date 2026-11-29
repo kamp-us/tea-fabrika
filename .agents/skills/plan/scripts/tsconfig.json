@@ -1,0 +1,8 @@
+{
+  // This skill's scripts and tests, type-checked by this package's own `typecheck` (monorepo M7). It extends the
+  // lead's tsconfig for its Effect checks and for its `exclude` list, the skill files that do not pass yet, which
+  // next/apps/fabrika/src/exam/ratchet.ts reads there and lets only shrink. An `exclude` set there is inherited
+  // here, with its paths read from that folder.
+  "extends": "../../../tsconfig.json",
+  "include": ["**/*.ts", "../../../raw.d.ts"]
+}

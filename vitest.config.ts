@@ -101,6 +101,35 @@ const REPO_READERS = [
   "next/apps/fabrika/src/exam/rows.test.ts",
 ];
 
+// The tooling folders are packages with their own vitest.config.ts too (monorepo M7): `.github/ci`, `oxlint-plugins`,
+// `scripts` and each skill's `scripts/`, found by a glob, so a new skill's config needs no edit here. Each runs its own
+// tests, and the root lists its config as a project, as with next/'s. What the root `tooling` project keeps is the tests
+// that are no package's: the root's own files' tests, and the whole-repo tests each package names in its own config's
+// `REPO_WIDE` and leaves out of its own run.
+const TOOLING_CONFIGS = globSync(
+  [
+    "oxlint-plugins/vitest.config.ts",
+    ".github/ci/vitest.config.ts",
+    "scripts/vitest.config.ts",
+    ".agents/skills/*/scripts/vitest.config.ts",
+  ],
+  { cwd: import.meta.dirname },
+).toSorted();
+
+const ROOT_TESTS = TOOLING.filter((glob) => !glob.includes("/"));
+
+/** Each tooling package's whole-repo tests, from the root. */
+const REPO_WIDE = (
+  await Promise.all(
+    TOOLING_CONFIGS.map(async (path) => {
+      const own: { readonly REPO_WIDE: ReadonlyArray<string> } = await import(join(import.meta.dirname, path));
+      const folder = path.slice(0, -"/vitest.config.ts".length);
+
+      return own.REPO_WIDE.map((file) => `${folder}/${file}`);
+    }),
+  )
+).flat();
+
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
   // The setup file and the time limits, shared with each package's own config (vitest.shared.ts).
@@ -302,7 +331,10 @@ const VISUAL_LIMIT = 120_000;
 // leaves the other two next names out, and `tooling` leaves out `tooling-integration`'s.
 export const projects = [
   { extends: true, test: { name: "today", include: [...TODAY], exclude: [...EXCLUDE] } },
-  { extends: true, test: { name: "tooling", include: [...TOOLING], exclude: [...EXCLUDE, ...TOOLING_INTEGRATION] } },
+  {
+    extends: true,
+    test: { name: "tooling", include: [...ROOT_TESTS, ...REPO_WIDE], exclude: [...EXCLUDE, ...TOOLING_INTEGRATION] },
+  },
   { extends: true, test: { name: "tooling-integration", include: [...TOOLING_INTEGRATION], exclude: [...EXCLUDE] } },
   {
     extends: true,
@@ -381,9 +413,10 @@ export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
-    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above). By its path
-    // from this folder, not from the run's root, so a run with another `--root` (a stand-in tree) still finds it.
-    projects: [...projects, ...OWN_CONFIGS.map((path) => join(import.meta.dirname, path))],
+    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS and TOOLING_CONFIGS).
+    // By its path from this folder, not from the run's root, so a run with another `--root` (a stand-in tree) still
+    // finds it.
+    projects: [...projects, ...[...OWN_CONFIGS, ...TOOLING_CONFIGS].map((path) => join(import.meta.dirname, path))],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },

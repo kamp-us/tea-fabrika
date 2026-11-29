@@ -3,13 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own; its outside imports resolve from the root's dependencies, and it names each workspace package it imports, since the root names none.",
+  "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own, and the package of its own tests (monorepo M7), which names each package they import.",
   "scripts": {
+    "test": "vitest run",
+    "lint": "node ../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@kalfa/config": "workspace:*",
-    "@kampus/vitest": "workspace:*"
+    "@kampus/vitest": "workspace:*",
+    "effect": "catalog:",
+    "fast-check": "catalog:",
+    "vitest": "catalog:"
   },
   "volta": {
     "extends": "../package.json"

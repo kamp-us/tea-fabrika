@@ -1,10 +1,10 @@
 {
-  // Lead tooling (the quest, plan, mutation and sev scripts, and every other skill script): `scripts/typecheck.ts`
-  // checks it after the packages, so a change to the Agent interface or to tea fails `pnpm typecheck` here first.
-  // `.agents/` is no workspace package: its imports resolve from the root's own dependencies.
+  // The lead tooling's shared type-check settings. Each skill's `scripts/` is a package that owns its typecheck
+  // (monorepo M7): its own tsconfig.json extends this one and narrows `include` to its own files, and inherits the Effect
+  // checks below and the `exclude` list. Nothing type-checks this file's own `include` any more; the glob stays because
+  // the ratchet reads the list only beside it.
   //
-  // Every `.ts` file under `skills/` is checked the day it is added: `include` is a glob, so a new file needs no
-  // line here. The files that do not pass yet are in `exclude`, and that list only shrinks:
+  // The files that do not pass yet are in `exclude`, and that list only shrinks:
   // `next/apps/fabrika/src/exam/ratchet.ts` fails CI on a line added to it (ticket 2358). When you fix a file, delete
   // its line. To pass a new file, fix the file; do not add it to the list.
   // The ratchet reads this file after stripping whole-line `//` comments and nothing else, so keep every comment on

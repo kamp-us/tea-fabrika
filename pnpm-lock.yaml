@@ -450,9 +450,141 @@ importers:
 
   .agents:
     devDependencies:
+      '@tea-fabrika/skill-lead':
+        specifier: workspace:*
+        version: link:skills/lead/scripts
+      '@tea-fabrika/skill-mutation':
+        specifier: workspace:*
+        version: link:skills/mutation/scripts
+      '@tea-fabrika/skill-plan':
+        specifier: workspace:*
+        version: link:skills/plan/scripts
+      '@tea-fabrika/skill-sev':
+        specifier: workspace:*
+        version: link:skills/sev/scripts
+      '@tea-fabrika/skill-step-commit':
+        specifier: workspace:*
+        version: link:skills/step-commit/scripts
+
+  .agents/skills/lead/scripts:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
-        version: link:../next/packages/vitest
+        version: link:../../../../next/packages/vitest
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.157.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+
+  .agents/skills/mutation/scripts:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@tea-fabrika/skill-lead':
+        specifier: workspace:*
+        version: link:../../lead/scripts
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
+
+  .agents/skills/plan/scripts:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+
+  .agents/skills/sev/scripts:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
+      '@kampus/vitest':
+        specifier: workspace:*
+        version: link:../../../../next/packages/vitest
+      '@tea-fabrika/skill-lead':
+        specifier: workspace:*
+        version: link:../../lead/scripts
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
+
+  .agents/skills/step-commit/scripts:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   .github/ci:
     dependencies:
@@ -475,15 +607,30 @@ importers:
         specifier: 4.1.3
         version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
     devDependencies:
+      '@demlik/tea':
+        specifier: 'catalog:'
+        version: 0.31.0(@opentelemetry/api@1.9.1)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(fast-check@4.10.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))(ws@8.22.1)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../../next/packages/vitest
+      esbuild:
+        specifier: 'catalog:'
+        version: 0.28.2
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
       oxc-parser:
         specifier: 'catalog:'
         version: 0.157.0
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -1567,6 +1714,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/cli':
         specifier: workspace:*
         version: link:../kalfa/cli
@@ -1591,9 +1741,15 @@ importers:
       oxc-resolver:
         specifier: 'catalog:'
         version: 11.24.2
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.90.0
       postcss-value-parser:
         specifier: 'catalog:'
         version: 4.2.0
+      stylelint:
+        specifier: 'catalog:'
+        version: 18.0.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2159,12 +2315,27 @@ importers:
 
   scripts:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=01679769b2c1a2b1cae15e9ee60052a73da7099390b5489b08ba2a49ef8cbc01)(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(redis@6.3.0(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.3(effect@4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c))(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1)))
       '@kalfa/config':
         specifier: workspace:*
         version: link:../kalfa/config
       '@kampus/vitest':
         specifier: workspace:*
         version: link:../next/packages/vitest
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.10.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
 packages:
 

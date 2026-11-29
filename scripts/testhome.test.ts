@@ -101,9 +101,12 @@ it("scenario: L4 worker sees an isolated home and no XDG folders", () => {
       fileURLToPath(new URL("vitest.mjs", import.meta.resolve("vitest/package.json"))),
       "run",
       "--maxWorkers=1",
-      "scripts/testhome.test.ts",
+      "testhome.test.ts",
     ],
     {
+      // From this folder, so the worker runs under this package's own config (vitest.shared.ts's setup), whichever
+      // folder the outer run started in.
+      cwd: import.meta.dirname,
       encoding: "utf8",
       env: {
         ...process.env,

@@ -4,5 +4,5 @@
   // base's one is `.agents/**` alone (oxlint-plugins/duplicate-packages.test.ts). The other scripts
   // here are not checked yet.
   "extends": "../tsconfig.base.json",
-  "include": ["typecheck.ts", "typecheck/*.ts", "typecheck.test.ts", "typecheck-lock.test.ts"]
+  "include": ["typecheck.ts", "typecheck/*.ts", "typecheck.test.ts", "typecheck-lock.test.ts", "vitest.config.ts"]
 }

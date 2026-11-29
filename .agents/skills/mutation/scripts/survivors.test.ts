@@ -2,7 +2,7 @@ import { it as effect } from "@effect/vitest";
 import { Array as Arr, Effect, FileSystem, Layer, Option, Path, PlatformError, Result, Schema } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { answer, File, memory, Row } from "./gate.test-support.ts";
+import { answer, File, memory, Row } from "../../lead/scripts/gate.test-support.ts";
 import * as Saved from "./gatecache.ts";
 import {
   answersIn,
