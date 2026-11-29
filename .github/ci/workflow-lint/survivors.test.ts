@@ -427,11 +427,22 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
 
 const RULES = ["SV1", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
 
-// Coverage: each rule is drawn, or the file fails loudly. A fixed seed makes the draw the same each run.
+// Coverage: each rule, each kind of SV6 setter and each kind of end of flags is drawn, or the file fails loudly. A
+// fixed seed makes the draw the same each run.
 const drawn = new Set<string>();
+
+const setterKinds = new Set<string>();
+
+const endKinds = new Set<string>();
 
 afterAll(() => {
   expect([...drawn].toSorted()).toEqual(RULES);
+  expect([...setterKinds].toSorted()).toEqual(
+    ["base", "head"].flatMap((name) => ["computed", "earlier", "plain"].map((kind) => `${name} ${kind}`)),
+  );
+  expect([...endKinds].toSorted()).toEqual(
+    ["--answered", "--base"].flatMap((flag) => ["end", "quoted", "separator"].map((shape) => `${flag} ${shape}`)),
+  );
 });
 
 it("pinned: the real survivors workflow passes", () => {
@@ -460,10 +471,200 @@ it("each broken form, in the job named survivors or a second one and in any key 
   );
 });
 
+// A line that sets `name` with the name in plain sight: an assignment of any shape, or a builtin that sets the
+// variable it is given. Each one must be refused after the merge-base line.
+const sets = (name: string) => [
+  `${name}[0]=x`,
+  `${name}+=x`,
+  `read ${name}`,
+  `read -r ${name}`,
+  `mapfile -t ${name} < /dev/null`,
+  `readarray -t ${name} < /dev/null`,
+  `printf -v ${name} %s x`,
+  `eval "${name}=x"`,
+  `for ${name} in x; do :; done`,
+  `select ${name} in x; do break; done`,
+  `unset ${name}`,
+  `coproc ${name} { :; }`,
+  `: "\${${name}:=x}"`,
+  `export ${name}=x`,
+  `(( ${name} = 1 ))`,
+];
+
+// A line that sets `name` by a name built from two halves, so the word never shows: a builtin that takes a
+// computed name, or an arithmetic context, which assigns what a variable's value names.
+const computed = (name: string) =>
+  [
+    'printf -v "$a$b" %s x',
+    'eval "$a$b=x"',
+    'declare "$a$b=x"',
+    'typeset "$a$b=x"',
+    'local "$a$b=x"',
+    'readonly "$a$b=x"',
+    'export "$a$b=x"',
+    'read -r "$a$b"',
+    'mapfile -t "$a$b" < /dev/null',
+    'readarray "$a$b" < /dev/null',
+    'unset "$a$b"',
+    'let "$a$b=1"',
+    'getopts x "$a$b"',
+    "(( $a$b = 1 ))",
+    "echo $[ $a$b = 1 ]",
+    "files[$a$b=1]=x",
+    "v=$a$b=1; [[ $v -eq 1 ]]",
+    'echo "$a$b=x" > x.sh; source x.sh',
+    'echo "$a$b=x" > x.sh; . ./x.sh',
+  ].map((line) => `a=${name.slice(0, 2)} b=${name.slice(2)}; ${line}`);
+
+// A line before the merge-base line that sets `name` later on, and the line after it that sets it off.
+const earlier = (name: string) => [
+  { before: `declare -n r=${name}`, after: "r=x" },
+  { before: `f() { ${name}=x; }`, after: "f" },
+  { before: `function f { ${name}=x; }`, after: "f" },
+  { before: `trap '${name}=x' DEBUG`, after: ":" },
+  { before: `shopt -s expand_aliases; alias f='${name}=x'`, after: "f" },
+];
+
+// The command word spelled as the shell still runs it: quoted, split by an empty quote, or behind a backslash.
+const spell = (line: string, how: "plain" | "double" | "split" | "backslash") => {
+  const cut = line.indexOf(" ");
+  const word = cut === -1 ? line : line.slice(0, cut);
+  const rest = cut === -1 ? "" : line.slice(cut);
+
+  const spelled = {
+    plain: word,
+    double: `"${word}"`,
+    split: `${word.charAt(0)}""${word.slice(1)}`,
+    backslash: `\\${word}`,
+  };
+
+  return `${spelled[how]}${rest}`;
+};
+
+const setters = fc.record({
+  name: fc.constantFrom("base", "head"),
+  kind: fc.constantFrom("plain", "computed", "earlier"),
+  at: fc.nat(40),
+  how: fc.constantFrom("plain", "double", "split", "backslash"),
+  where,
+});
+
+// Plant: count only `base=` and `head=` lines after the merge-base line (the lint as review sent it back), or read
+// the words without taking out the shell's quotes, or look for the setting builtins only after the merge-base line:
+// a setter passes.
+it("SV6: after the merge-base line base and head are only read, and no line of the run sets a variable by a name the lint cannot read", () => {
+  fc.assert(
+    fc.property(setters, second, fc.boolean(), ({ name, kind, at, how, where: place }, other, reverse) => {
+      setterKinds.add(`${name} ${kind}`);
+
+      const w = goodWorkflow(other);
+      const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
+
+      editRun(job, (run) => {
+        if (kind === "earlier") {
+          const pair = earlier(name)[at % earlier(name).length]!;
+
+          return run.replace(BASE, `${pair.before}\n${BASE}\n${pair.after}`);
+        }
+
+        const lines = kind === "plain" ? sets(name).map((line) => spell(line, how)) : computed(name);
+
+        return run.replace(BASE, `${BASE}\n${lines[at % lines.length]!}`);
+      });
+
+      expect(lint(w, reverse)).toEqual([expect.stringContaining("survivors.yaml: SV6 ")]);
+    }),
+    { seed: 119120, numRuns: runsFor({ fast: 1000, full: 1000 }) },
+  );
+});
+
+// What ends the flags of a call: a word the shell unquotes to `--`, a word whose value the lint cannot know (an
+// expansion, a glob), and a control operator that ends the command.
+const ENDS = [
+  "--",
+  '"--"',
+  "'--'",
+  "\\--",
+  '""--',
+  "--''",
+  "$'--'",
+  '$"--"',
+  "$x",
+  '"$x"',
+  `"\${files[@]}"`,
+  "`echo --`",
+  "$(echo --)",
+  "-?",
+];
+
+const SEPARATORS = [";", "&&", "||", "|", "&"];
+
+const ended = fc.record({
+  flag: fc.constantFrom("--answered", "--base"),
+  shape: fc.constantFrom("end", "separator", "quoted"),
+  end: fc.constantFrom(...ENDS),
+  separator: fc.constantFrom(...SEPARATORS),
+  quote: fc.constantFrom('"', "'"),
+  where,
+});
+
+// A second --base the shell sees as one, however it is spelled.
+const SPELLED_BASE = [
+  '"--base" origin/main',
+  "'--base' origin/main",
+  '--"base" origin/main',
+  "\\--base origin/main",
+  '"--base=origin/main"',
+];
+
+// Plant: end the flags only at a bare `--`, split the call at every space (quotes or not), read every word of the line
+// instead of the first command's, or find --base with indexOf over every word: a flag after the end is counted.
+it("SV4, SV6: a word the shell unquotes to --, a word the lint cannot know, or the end of the command ends the flags, so --answered or --base after it is not a flag", () => {
+  fc.assert(
+    fc.property(ended, second, fc.boolean(), ({ flag, shape, end, separator, quote, where: place }, other, reverse) => {
+      endKinds.add(`${flag} ${shape}`);
+
+      const w = goodWorkflow(other);
+      const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
+      const given = flag === "--answered" ? " --answered" : ' --base "$base"';
+      const without = CALL.replace(given, "");
+
+      const call = {
+        end: `${without} ${end}${given}`,
+        separator: `${without} ${separator} echo${given}`,
+        quoted: without.replace('--out "$OUT"', `--out ${quote}x${given} y${quote}`),
+      }[shape];
+
+      editRun(job, (run) => run.replace(CALL, call));
+
+      expect(lint(w, reverse)).toEqual([
+        expect.stringContaining(`survivors.yaml: ${flag === "--answered" ? "SV4" : "SV6"} `),
+      ]);
+    }),
+    { seed: 119120, numRuns: runsFor({ fast: 1000, full: 1000 }) },
+  );
+});
+
+// Plant: compare the words as written, not as the shell unquotes them: a second --base in quotes is not counted.
+it("SV6: a second --base is counted however the shell spells it", () => {
+  fc.assert(
+    fc.property(fc.constantFrom(...SPELLED_BASE), where, second, fc.boolean(), (spelled, place, other, reverse) => {
+      const w = goodWorkflow(other);
+      const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
+
+      editRun(job, (run) => run.replace(CALL, CALL.replace("--answered", `${spelled} --answered`)));
+
+      expect(lint(w, reverse)).toEqual([expect.stringContaining("survivors.yaml: SV6 ")]);
+    }),
+    { seed: 119120, numRuns: runsFor({ fast: 100, full: 100 }) },
+  );
+});
+
 const operand = fc.constantFrom("github.event_name == 'workflow_dispatch'", "!cancelled()", "true", "always()");
 
-// Plant: refuse every `if` that is not the bare guard, or call a note line a second call: a safe form fails.
-it("safe forms pass: the guard joined by &&, a noted or split call, an input held in env", () => {
+// Plant: refuse every `if` that is not the bare guard, call a note line a second call, compare flags as written and
+// not as the shell unquotes them, or refuse a read of base or head: a safe form fails.
+it("safe forms pass: the guard joined by &&, a noted or split call, an input held in env, a quoted flag (SV4, SV6), a read of base or head (SV6)", () => {
   const safe = fc.record({
     others: fc.array(operand, { maxLength: 3 }),
     at: fc.nat(3),
@@ -471,12 +672,14 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
     spaced: fc.boolean(),
     note: fc.constantFrom("", "# survivors.ts --answered", "# node survivors.ts --head x", "# --base origin/main"),
     split: fc.boolean(),
+    quoted: fc.constantFrom("", '"', "'"),
+    reads: fc.boolean(),
     name: second,
     reverse: fc.boolean(),
   });
 
   fc.assert(
-    fc.property(safe, ({ others, at, wrap, spaced, note, split, name, reverse }) => {
+    fc.property(safe, ({ others, at, wrap, spaced, note, split, quoted, reads, name, reverse }) => {
       const w = goodWorkflow(name);
       const parts: string[] = [...others];
       parts.splice(Math.min(at, parts.length), 0, GUARD);
@@ -485,9 +688,15 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
       for (const job of Object.values(map(w["jobs"])).map(map)) {
         job["if"] = wrap ? expr(joined) : joined;
         editRun(job, (run) => {
-          const call = split ? CALL.replace(" --answered", " \\\n  --answered") : CALL;
+          const flagged = CALL.replace("--answered", `${quoted}--answered${quoted}`).replace(
+            "--base",
+            `${quoted}--base${quoted}`,
+          );
 
-          return run.replace(CALL, `${note === "" ? "" : `${note}\n`}${call}`);
+          const call = split ? flagged.replace(` ${quoted}--answered`, ` \\\n  ${quoted}--answered`) : flagged;
+          const read = reads ? `${BASE}\necho "$base" "\${head}" $base` : BASE;
+
+          return run.replace(CALL, `${note === "" ? "" : `${note}\n`}${call}`).replace(BASE, read);
         });
       }
 
