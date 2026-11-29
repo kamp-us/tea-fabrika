@@ -63,23 +63,26 @@ const real: Sizing = {
   table: rowsAt("full"),
 };
 
-// The files the proof-run rule names, and others under each trigger glob: a config, the lint config, a tsconfig,
-// the lockfile and any package.json, at the top or in a package.
+// The files the proof-run rule names, and others under each trigger glob: a config, a tsconfig, the lockfile
+// and any package.json, at the top or in a package.
 const TRIGGERS = [
   "vitest.config.ts",
-  ".oxlintrc.json",
+  ".oxfmtrc.json",
   "tsconfig.base.json",
   "next/packages/libfabrika/tsconfig.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "package.json",
   "next/packages/libfabrika/package.json",
-  "oxlint-plugins/script-reads.mjs",
   ".agents/skills/lead/scripts/fixtures/repo/a.txt",
 ];
 
-// Files that reach tests only through the import graph or a watched file, never every test.
+// Files that reach tests only through the import graph or a watched file, never every test. The lint config,
+// the lint plugins and the layer rules are no rerun triggers: Vitest's `--changed` finds the tests that import them.
 const PLAIN = [
+  ".oxlintrc.json",
+  "oxlint-plugins/script-reads.mjs",
+  "layer-rules.json",
   "next/packages/libfabrika/src/node/Watchers.ts",
   ".github/ci/gate.mjs",
   ".github/workflows/scheduled.yaml",
@@ -91,7 +94,7 @@ const PLAIN = [
 
 it("pinned: a change to any rerun trigger the proof-run rule names runs the full set, whatever Vitest would list", () => {
   // Plants, each run once on proof.ts and restored: `choose` ignores its triggers (red: every case
-  // splits a list); `isTrigger` drops `dot: true` (red: .oxlintrc.json reads as plain).
+  // splits a list); `isTrigger` drops `dot: true` (red: .oxfmtrc.json reads as plain).
   for (const path of TRIGGERS) {
     expect(isTrigger(path), path).toBe(true);
 
