@@ -177,14 +177,14 @@ it does not reopen every test's merits.
 
 ## When a review sends back
 
-A fix round is one agent and a recheck. From a quest's second sent-back review
+A fix round is the same laws-and-build agent, resumed, and a recheck by the same reviewer, resumed. From a quest's second sent-back review
 on, you read the faults: you decide one more fix round yourself when every fault is named, located
 and inside the plan, and the quest stops when one is not.
 
 ```mermaid
 flowchart TD
   review["a review answers send build"] --> count{"the quest's second sent-back review, or a later one?"}
-  count -- "no" --> fix["start one fix agent"]
+  count -- "no" --> fix["resume the laws-and-build agent"]
   fix --> recheck["resume the same reviewer"]
   recheck --> review
   count -- "yes" --> faults{"is every fault named, located and inside the plan?"}
@@ -200,8 +200,9 @@ flowchart TD
 
 1. **Count the quest's sent-back reviews.** Each step's outcome is in the pull request's record and your
    own notes; no tool counts them, so you do.
-2. **On the first,** start one fix agent with the brief below. It writes the law and the fix
-   together, as the laws-and-build agent does. Then resume the same reviewer, with what it already
+2. **On the first,** resume the same laws-and-build agent that built the pull request, with what it
+   already knows, and send it the fix message below. Never start a fresh agent for a fix round. Then
+   resume the same reviewer, with what it already
    read, and send it the recheck message below. Never start a fresh reviewer for a recheck.
 3. **On the second, and on each later one,** read the faults the review named. A fault is named
    when the review says what is wrong, located when it gives the file and line, and inside the plan
@@ -222,7 +223,7 @@ decision that keeps an act or a call for the owner still holds.
 A review that answers `send plan` is not a fix round: it goes back to the plan step, as today.
 The first pass is unchanged: plan, laws and build, and one review, each by its own fresh agent.
 
-The fix agent's brief:
+The fix message, sent to the resumed laws-and-build agent:
 
 ```text
 Fix round for ticket <id>, <title>, <today's tooling or next/>.
@@ -279,14 +280,15 @@ Decided by the owner on 2026-11-29; this section follows it.
   exam path, and `stepcommit.sh` refuses one that does. *It said (owner, 2026-11-08): a step agent never
   writes another step's code or tests, with a test writer and a builder as two agents. Walked back on
   2026-11-29: the handoff cost a round each time, and the laws-first commit order keeps what it bought.*
-- **One fresh agent per step, not one long driver per ticket** (owner, 2026-11-09). Each step gets a
+- **One fresh agent per step, not one long driver per ticket** (owner, 2026-11-09, refined 2026-11-29). Each step gets a
   new agent with a short brief. It does its one step and reports the branch, the head, what ran and
   what is next. Nothing is carried in an agent's memory. A PR still merges only after every step ran
   (plan, laws and build, one review saying merge-ready), with CI green and the leak grep clean. A fix
-  round after a sent-back review is one agent too, and the same reviewer is resumed
-  ([above](#when-a-review-sends-back)). Only a new design call comes back to the lead. *It said (owner,
+  round after a sent-back review resumes the same laws-and-build agent, which keeps its context, and the
+  same reviewer is resumed for the recheck ([above](#when-a-review-sends-back)). The reviewer is a fresh
+  agent that wrote none of the code. Only a new design call comes back to the lead. *It said (owner,
   2026-11-08): one driver per ticket, start to finish. One driver ran for 11 hours, which was wasteful.*
-- **One agent at a time in a worktree.** A fix agent has the worktree to itself.
+- **One agent at a time in a worktree.** The laws-and-build agent has the worktree to itself.
 - **Check execution:** ordinary safe checks run directly in parallel under the resource caps.
   Launchd, real Electron and process-signal laws run on eligible disposable CI off the owner's
   laptop. Mutation runs through `mutbox.ts` on its hourly schedule.

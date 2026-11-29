@@ -10,6 +10,7 @@ check. The laws-first commit order keeps the one thing it bought: a law is seen 
 
 ## Consequences
 
-- A fix round after a review was already one agent; now the first pass is one agent too, and the review stays a
-  different agent, so nobody grades their own work.
+- A fix round after a review resumes the same laws-and-build agent, which keeps its context, in place of a new fix
+  agent. The reviewer is a fresh agent that wrote none of the code, and the same reviewer is resumed for the recheck,
+  so nobody grades their own work.
 - A review sends a law fault back as `send build`, since one agent owns both.

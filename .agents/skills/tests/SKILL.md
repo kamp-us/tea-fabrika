@@ -16,9 +16,8 @@ what is special about this quest
 ([the laws and build brief](../lead/SKILL.md#laws-and-build-brief-template)). This skill holds the rest.
 [`AGENTS.md`, "Finish your task"](../../../AGENTS.md#finish-your-task) says when to keep going.
 
-A fix round after a review is one agent doing both jobs: it writes the law and the fix together,
-so there the fixer does write its own law.
-Its brief is [the lead skill's template](../lead/SKILL.md#when-a-review-sends-back), and it follows
+A fix round after a review resumes you, the same agent, with your context: you write each fault's
+law and its fix. Its message is [the lead skill's template](../lead/SKILL.md#when-a-review-sends-back), and it follows
 this skill for the law. The reviewer reads that law on its recheck.
 
 ## Steps
