@@ -299,6 +299,7 @@ file, and end with
 `node .agents/skills/lead/scripts/land.ts ready <quest> --tree <path> --body <file> --loosening <file> --plan <path>`.
 Mid-quest, when only a lead commit must reach the next step (a lockfile, a merge of main), end with the same
 command without the two PR files. Then stop and say "ready to land" with the state file's path.
+Report the branch head from `git ls-remote origin <branch>`.
 ```
 
 ## Who runs which step
