@@ -4,7 +4,7 @@
 // spawns processes, so the runs are few. Each law was planted (the runner changed to break it, the
 // law seen red) and restored; the plant is named beside it.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Array as Arr, pipe, Option, Order, Record as Rec } from "effect";
@@ -19,12 +19,15 @@ afterAll(() => rmSync(home, { recursive: true, force: true }));
 
 const RUNS = { seed: 119120, numRuns: 6 };
 
+/** The environment without the cap, so a cloud box that sets it runs these laws as the laptop does. */
+const { FABRIKA_LINT_JOBS: _cap, ...uncapped } = process.env;
+
 /** Runs the runner over these parts in a folder of its own, for the files the parts make. */
-const run = (parts: readonly string[], env: NodeJS.ProcessEnv = process.env) => {
+const run = (parts: readonly string[], env: NodeJS.ProcessEnv = uncapped) => {
   const cwd = mkdtempSync(join(home, "run-"));
   const ran = spawnSync(process.execPath, [SCRIPT, ...parts], { cwd, env, encoding: "utf8" });
 
-  return { status: ran.status, out: ran.stdout.split("\n"), err: ran.stderr.split("\n") };
+  return { status: ran.status, out: ran.stdout.split("\n"), err: ran.stderr.split("\n"), cwd };
 };
 
 /** One generated part: how it ends, its lines on each stream, and its wait between them. */
@@ -189,6 +192,50 @@ describe("parallel.ts, the runner pnpm lint goes through", () => {
       // The review of pull request 1281: an aborted part (SIGABRT, as Node's heap running out ends
       // it) lost its output and was called unstarted.
       { ...RUNS, examples: [["ABRT", "heap", "oom"]] },
+    );
+  });
+
+  // Plants, each red: `Semaphore.make(Math.max(commands.length, 1))` in `all`, so the cap is
+  // ignored and more than n run at once; `Semaphore.make(Math.max(limit - 1, 1))`, so one fewer.
+  it("runs at most FABRIKA_LINT_JOBS parts at once, and that many when there are that many", () => {
+    // Each part marks itself live, counts the live parts, waits so the others can start, and goes.
+    const counted = (i: number) => `touch live.${i}; ls | grep -c '^live' >> seen.${i}; sleep 0.4; rm live.${i}`;
+    const cap = fc.integer({ min: 1, max: 3 });
+    const count = fc.integer({ min: 1, max: 4 });
+    fc.assert(
+      fc.property(cap, count, (n, k) => {
+        const ran = run(Arr.makeBy(k, counted), { ...uncapped, FABRIKA_LINT_JOBS: String(n) });
+
+        const seen = Arr.flatMap(
+          Arr.makeBy(k, (i) => i),
+          (i) =>
+            Arr.map(
+              readFileSync(join(ran.cwd, `seen.${i}`), "utf8")
+                .trim()
+                .split("\n"),
+              Number,
+            ),
+        );
+
+        expect(ran.status).toBe(0);
+        expect(Math.max(...seen)).toBe(Math.min(n, k));
+      }),
+      RUNS,
+    );
+  });
+
+  // Plant: read a bad value as no cap (`Effect.succeed(parts)` in place of `BadJobs.make`): the
+  // part runs and the run exits 0, red.
+  it("refuses a FABRIKA_LINT_JOBS that is not a whole number above 0, and runs no part", () => {
+    const bad = fc.oneof(fc.constantFrom("0", "-1", "1.5", "two", " 2", "2 "), fc.stringMatching(/^[a-z ]{1,4}$/));
+    fc.assert(
+      fc.property(bad, (value) => {
+        const ran = run(["touch ran"], { ...uncapped, FABRIKA_LINT_JOBS: value });
+        expect(ran.status).toBe(1);
+        expect(existsSync(join(ran.cwd, "ran"))).toBe(false);
+        expect(ran.err).toContain(`parallel: FABRIKA_LINT_JOBS must be a whole number above 0, not '${value}'`);
+      }),
+      RUNS,
     );
   });
 
