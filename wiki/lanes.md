@@ -2,7 +2,7 @@
 
 The orchestrator's record (software-factory term): one row per run. Rewritten on every lane check; history lives in git. A row whose lane says done gets its next action at once: land (auto-merge), recheck, or archive.
 
-## 2026-11-29 00:51 UTC
+## 2026-11-29 00:55 UTC
 
 | PR | Work | Step | Next |
 |---|---|---|---|
@@ -25,5 +25,5 @@ The orchestrator's record (software-factory term): one row per run. Rewritten on
 | #2479 | CI timings in the Actions cache | plan onward | child session |
 | branch fabrikalfa/ci-drafts | CI test legs on drafts | build + review | child session |
 | branch fabrikalfa/ci-hotfix | narrow kalfa PRs, 6 tooling legs | build, 15-min cap | subagent in lead box |
-| https://github.com/kamp-us/tea-fabrika/pull/2480 | retro skill fixes | open, 7 lines of skill prose | needs review, then auto-merge |
+| https://github.com/kamp-us/tea-fabrika/pull/2480 | retro skill fixes | MERGED by the owner | done |
 | branch fabrikalfa/delete-guards | guard and land.ts deletions | build | subagent in lead box |
