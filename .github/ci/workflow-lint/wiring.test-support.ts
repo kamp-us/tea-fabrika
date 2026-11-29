@@ -271,7 +271,7 @@ const turboJob = () => ({
       },
     },
     { name: "turbo", "timeout-minutes": 30, run: turboRun },
-    { name: "check", if: `\${{ !cancelled() }}`, "timeout-minutes": 30, run: checkRun },
+    { name: "check", if: `\${{ !cancelled() }}`, run: checkRun },
     {
       name: "save the turbo cache",
       if: `\${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}`,

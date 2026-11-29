@@ -662,7 +662,9 @@ jobs:
     needs: [changes, select]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # A first measure, to be set from M1's own times: the whole-repo measure's 60 and the affected run's 30, rounded up.
+    # The whole job: the affected run, the root's check task (no step limit of its own, so it runs under this one) and the
+    # label's whole-repo measure. A first measure from M1's own times, set before the check task joined the job: the
+    # whole-repo measure's 60 and the affected run's 30, rounded up. M8 moves it into CI_CONFIG.
     timeout-minutes: 90
     permissions:
       contents: read
@@ -693,7 +695,6 @@ jobs:
       # The root's uncached check task (monorepo M4): the whole-repo tests, which read files no package owns, on every run.
       - name: check
         if: ${{ !cancelled() }}
-        timeout-minutes: 30
         run: pnpm exec turbo run check --summarize
       # Turbo caches a task only once it passed, so a red run still saves the green ones.
       - name: save the turbo cache
