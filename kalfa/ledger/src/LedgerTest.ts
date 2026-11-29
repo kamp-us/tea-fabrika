@@ -19,6 +19,7 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
+import type { MockInstance } from "vitest";
 import type { Entry, Placed } from "./Entry.ts";
 import * as Errors from "./Errors.ts";
 import { EmptyTypes } from "./Errors.ts";
@@ -1256,7 +1257,7 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
       run,
     );
 
-    // Plant: leave the handle open after the step (f); keep an async step's draft as it stood when the step returned (g); delete the `Promise` guard (g); delete the `Effect` guard (g).
+    // Plant: leave the handle open after the step (f); keep an async step's draft as it stood when the step returned (g); delete the `Promise` guard (g); drop the rejection handler on the Promise a step answered (g); delete the `Effect` guard (g).
     it.effect.prop(
       "T5 a step is synchronous and its handle ends with it: each call of a handle kept past its step throws an Error naming the call and adds nothing, and a step that answers a Promise or an Effect dies with a defect saying a step is synchronous, keeping none of its appends, those made before its await included",
       { texture: lateTexture },
@@ -1310,19 +1311,20 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
             Effect.gen(function* () {
               const ledger = yield* Ledger;
               const later: Array<Outcome> = [];
-              const done: Array<PromiseLike<number>> = [];
+              const watched: Array<MockInstance<Promise<number>["then"]>> = [];
+              const done: Array<PromiseLike<void>> = [];
 
               yield* send(ledger, FIRST, "h0", PLAIN);
 
               const before = yield* take(ledger, FIRST, asRevision(0));
 
-              const exit = yield* Effect.exit(sentPast(ledger, asyncStep(texture, FIRST, later, done)));
+              const exit = yield* Effect.exit(sentPast(ledger, asyncStep(texture, FIRST, later, watched, done)));
 
-              // The async step's own continuation runs before the law looks: its promise is waited on.
+              // The async step's own continuation runs before the law looks: its late append is waited on.
               yield* Effect.forEach(
                 done,
                 (each) =>
-                  // oxlint-disable-next-line fabrika/no-promises -- edge: waits on the async step's own promise, which never rejects.
+                  // oxlint-disable-next-line fabrika/no-promises -- edge: waits on the signal that the late append was made, which never rejects.
                   Effect.tryPromise({
                     try: () => each,
                     catch: (cause) => new Errors.Unreachable({ cause: Redacted.make(cause) }),
@@ -1338,6 +1340,11 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               expect(
                 later.map((outcome) => outcome.threw),
                 "an async step's append after its await met a closed handle",
+              ).toEqual([true]);
+              // Its promise rejects with that throw, so the ledger must have handled it, or the process dies of an unhandled rejection.
+              expect(
+                watched.flatMap((spy) => spy.mock.calls.map(([, onRejected]) => onRejected !== undefined)),
+                "the ledger gave the async step's promise a rejection handler",
               ).toEqual([true]);
 
               const answersEffect = yield* Effect.exit(sentPast(ledger, effectStep(FIRST)));
