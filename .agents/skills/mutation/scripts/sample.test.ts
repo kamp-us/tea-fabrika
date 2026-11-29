@@ -438,7 +438,7 @@ describe("T655 every changed file holds a mutant before any holds two, today's t
   }, 60_000);
 
   // 0089: of the lead tooling, only quest code is sampled. Plant: drop `inScope` from the diff's loop.
-  it("scenario: a changed quest script and product file are sampled; another lead script is not", () => {
+  it("scenario: a changed flow script and product file are sampled; another lead script, the old quest script included, is not", () => {
     const { dir, git, put } = repo();
     const code = (n: number) => `export const f = (a: number) => (a > ${n} ? a + 1 : a - 1);\n`;
 
@@ -465,7 +465,7 @@ describe("T655 every changed file holds a mutant before any holds two, today's t
       expect(ran.status, ran.stderr).toBe(0);
       // SAFETY: sample.ts writes its report with the Sample schema, which Report here copies field for field.
       const got = JSON.parse(readFileSync(report, "utf8")) as Report;
-      expect(got.files.map((f) => f.file)).toEqual([at("lead", "chain"), at("lead", "flow/machine"), "src/a.ts"]);
+      expect(got.files.map((f) => f.file)).toEqual([at("lead", "flow/machine"), "src/a.ts"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
