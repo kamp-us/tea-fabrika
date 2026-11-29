@@ -28,7 +28,7 @@ const options = { arbitrary: { seed: 119120, runs: 100, size: 100 } };
 
 const sizing: Sizing = {
   "next-integration": { most: 5, limit: 100 },
-  tooling: { most: 4, limit: 200 },
+  tooling: { most: 6, limit: 200 },
   table: {},
 };
 
@@ -197,7 +197,7 @@ const envOf = (event: string, decoy: string) => ({
   HEAD,
   BASE,
   MOST_INTEGRATION: "5",
-  MOST_TOOLING: "4",
+  MOST_TOOLING: "6",
   LIMIT_INTEGRATION: "17",
   LIMIT_TOOLING: "30",
 });
@@ -737,7 +737,7 @@ const selectorRun = (given: Selected) => {
       BASE: base,
       HEAD: head,
       MOST_INTEGRATION: "5",
-      MOST_TOOLING: "4",
+      MOST_TOOLING: "6",
       LIMIT_INTEGRATION: "17",
       LIMIT_TOOLING: "30",
       RECORD: record,
