@@ -144,8 +144,7 @@ These hold in every build round, so the brief does not repeat them.
   each read whole, plain-word subjects, no trailer naming a chat tool and no session link. Then
   `sh .agents/skills/lead/scripts/leakgrep.sh --commits origin/<branch>..HEAD` (never with no
   arguments), and push with `node .agents/skills/lead/scripts/botpush.mjs "$PWD" <branch>`. No force push. A refused push
-  is reported with its exact command, never worked around. When `drive.ts` runs you in a box,
-  commit nothing: drive commits.
+  is reported with its exact command, never worked around.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in
   committed text.
 - **Report** for a reader who saw none of the work, the answer first: every law green, yes or no,

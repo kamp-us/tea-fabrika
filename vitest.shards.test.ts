@@ -789,13 +789,7 @@ it("vector: the four build files carry their refreshed main-run times", () => {
 it("vector: lead test medians match the three green main CI runs", () => {
   // T375 Amendment 1: fixed CI medians from 42631962689, 42631256491 and 42630840277.
   // Plant: discard these rows, leaving the scripts to count as 1 s.
-  for (const [path, seconds] of [
-    // T554 refresh: median of 10 runs, PR 757's check run 42874119130, attempts 5 to 14.
-    [".agents/skills/lead/scripts/box.test.ts", 348.7],
-    [".agents/skills/step-commit/scripts/stepcommit.test.ts", 18.2],
-    [".agents/skills/lead/scripts/redact.test.ts", 7.2],
-    [".agents/skills/lead/scripts/gc.test.ts", 0.1],
-  ] as const) {
+  for (const [path, seconds] of [[".agents/skills/step-commit/scripts/stepcommit.test.ts", 18.2]] as const) {
     expect.soft(measured[path], path).toBe(seconds);
   }
 });
@@ -1114,25 +1108,6 @@ const fullSamples: {
     },
   },
   files: {
-    ".agents/skills/lead/scripts/box.test.ts": {
-      A: ["related-6", 358.9],
-      B: ["tests-tooling-1", 416.4],
-      C: ["tests-tooling-1", 297.2],
-    },
-    ".agents/skills/lead/scripts/boxrm.guards.test.ts": {
-      A: ["related-6", 167.0],
-      B: ["tests-tooling-1", 200.1],
-      C: ["tests-tooling-1", 128.4],
-    },
-    ".agents/skills/lead/scripts/boxrm.storage.test.ts": {
-      B: ["tests-tooling-2", 200.1],
-      C: ["tests-tooling-2", 204.8],
-    },
-    ".agents/skills/lead/scripts/boxrm.test.ts": {
-      A: ["related-6", 171.6],
-      B: ["tests-tooling-1", 206.0],
-      C: ["tests-tooling-1", 134.1],
-    },
     ".agents/skills/lead/scripts/land.test.ts": { B: ["tests-tooling-2", 45.2], C: ["tests-tooling-2", 43.7] },
     ".agents/skills/lead/scripts/leakgrep.patches.test.ts": {
       A: ["related-6", 166.1],
@@ -1714,7 +1689,7 @@ describe("Shards", () => {
     // `assign` reads the rows of this run's depth, the ones the sequencer reads: every tooling leg of
     // CI runs at full depth, where a file's full row comes first.
     // Plants, each run once and restored: start from `restLoads` when any file is a lane file (red);
-    // keep `measured` and run at full depth (red on a tooling file with a full row, such as box.test.ts).
+    // keep `measured` and run at full depth (red on a tooling file with a full row).
     const lanes = readdirSync(join(ROOT, LANES))
       .filter((name) => /^lane\..*\.test\.ts$/.test(name))
       .map((name) => `${LANES}/${name}`);
@@ -1757,16 +1732,11 @@ it("L9: wall equals the largest file or the shared worker load", () => {
 
 it("vector: L12 stale non-lane rows hold the three T554 run medians", () => {
   // Runs 42803733957, 42807559589, 42801440878. Gap >20 s; a file with no row counts the median row.
-  // The last four rows (box, boxrm, loosening, program-package-layout) come from PR 757's
-  // check run 42874119130, attempts 5 to 14, a median of 10. PR 1252 split boxrm and plancheck: the
-  // boxrm and plancheck.draft rows are one reading each, from run 43728081584 attempt 1 (tooling legs).
+  // The loosening and program-package-layout rows come from PR 757's check run 42874119130, attempts 5 to 14,
+  // a median of 10. The plancheck.draft row is one reading, from run 43728081584 attempt 1 (tooling legs).
   // Plant: restore plancheck's older median. Lane rows await the PR's own run.
   // catchup.test.ts had a row here until catchup.sh was retired for GitHub's merge queue (0162).
   const expected = {
-    ".agents/skills/lead/scripts/box.test.ts": 348.7,
-    ".agents/skills/lead/scripts/boxrm.test.ts": 170.2,
-    ".agents/skills/lead/scripts/boxrm.storage.test.ts": 250.2,
-    ".agents/skills/lead/scripts/boxrm.guards.test.ts": 206.6,
     ".agents/skills/plan/scripts/plancheck.draft.test.ts": 193.3,
     ".agents/skills/lead/scripts/loosening.test.ts": 234.6,
     "oxlint-plugins/program-package-layout.test.ts": 80.3,

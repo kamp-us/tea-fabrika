@@ -212,8 +212,8 @@ flowchart TD
   note --> fix
 ```
 
-1. **Count the quest's sent-back reviews.** The quest's state file has each step's outcome. `chain.ts`
-   does not count them yet, so you do.
+1. **Count the quest's sent-back reviews.** Each step's outcome is in the pull request's record and your
+   own notes; no tool counts them, so you do.
 2. **On the first,** start one fix agent with the brief below. It writes the law and the fix
    together: no tests step and no build step. Then resume the same reviewer, with what it already
    read, and send it the recheck message below. Never start a fresh reviewer for a recheck.
@@ -281,26 +281,6 @@ End with exactly one answer: line, as the last line: `answer: done <why>`, or
 `answer: send build <why>` (or `send tests`, `send plan`).
 ```
 
-## Quest brief template
-
-Use this when a quest agent runs a quest's steps for you. Its last act is `land.ts ready`; the lead
-session lands (ticket 652):
-
-```text
-Run the quest for ticket <id>, <title>, <today's tooling or next/>.
-Quest: <quest>. Branch: fabrikalfa/<name>, in the worktree <path>. State file: BOXES/state/<quest>.md.
-Approved plan: <path, including amendments>. Quest brief: <path>.
-Run each step through drive.ts or chain.ts, read its answer, and send fixes to the step that owns the file.
-Commit a lead file (a plan row, a lockfile) with
-`stepcommit.sh --commit-only lead <ticket> <subject> <files>`.
-When the review says merge-ready: write the PR body file with the pr skill (its first line the title, and a
-`fabrika close ticket <id>` line when the PR finishes the ticket), save loosening.sh's output as a
-file, and end with
-`node .agents/skills/lead/scripts/land.ts ready <quest> --tree <path> --body <file> --loosening <file> --plan <path>`.
-Mid-quest, when only a lead commit must reach the next step (a lockfile, a merge of main), end with the same
-command without the two PR files. Then stop and say "ready to land" with the state file's path.
-```
-
 ## Who runs which step
 
 Decided by the owner on 2026-11-08; this section follows it.
@@ -325,8 +305,7 @@ Decided by the owner on 2026-11-08; this section follows it.
   one review saying merge-ready), with CI green and the leak grep clean. No step is ever
   skipped. A fix round after a sent-back review is the one exception: one agent does the tests and
   build work, and the same reviewer is resumed ([above](#when-a-review-sends-back)). Only a new design call or an exam read that does not meet the bar (step 9) comes back to
-  the lead. `chain.ts` (tracker ticket 341) chains the mechanical steps in code and starts an
-  agent only where judgment is needed ([below](#run-a-whole-quest-with-chaints)). *It said (owner, 2026-11-08): one driver per ticket, start
+  the lead. *It said (owner, 2026-11-08): one driver per ticket, start
   to finish. One driver ran for 11 hours, which was wasteful.*
 - **A step agent never writes another step's code or tests** (owner, 2026-11-08), except the fix
   agent of a fix round. The agent
@@ -340,135 +319,32 @@ Decided by the owner on 2026-11-08; this section follows it.
 
 ## Scripts
 
-All read `scripts/env.sh`, which finds the main checkout and keeps the boxes beside it (`BOXES`).
 Each script's header comment says how it runs: its arguments, checks, exit codes and edge cases.
 Read the header before you run one; this table only says what each is for.
 
 | Script | What it is for |
 |---|---|
-| `box.sh new`, `run`, `fetch` | one box's start, Codex run and fetch; a quest's boxes are made by `drive.ts`, never by hand |
-| `box.sh gc` | remove boxes and landed worktrees whose work is safe elsewhere (`gc.ts` says when); `gcloop.ts` runs it ([below](#box-cleanup-on-a-timer)) |
-| `gcloop.ts` | the box cleanup's loop: a timer sweep, a sweep after each merge, the ticket pass that closes the tickets of recent merges (once each), and `status` |
-| `drive.ts` | one step end to end, with no agent waiting ([below](#use-drivets-for-any-step)) |
-| `chain.ts` | a whole quest end to end, to the merge queue ([below](#run-a-whole-quest-with-chaints)) |
-| `quests.ts` | what each quest is doing now, read-only |
-| `flow/run.ts` | run one flow of typed steps with no agent holding the loop; `flow/flows/land-decision.ts` lands a docs-only decision PR |
 | `mutbox.ts` | the mutation run's Stryker sample in a container |
-| `runplan.sh` | a read-only plan writer in the main checkout |
 | `botpush.mjs` | push a branch and its plain step notes as the bot, in one atomic push |
 | `worktree.ts <name> <branch>` | make `../tf-<name>` on a new branch from `origin/main`, upstream `origin/<branch>`, packages installed |
 | `publish.ts <branch> [--title <t>] [--body-file <f>]` | leak-check, refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.sh` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
 | `stepcommit.sh --empty lead <ticket> "<subject>"` | open a slice's draft PR on a fresh branch with a lead commit that holds no files (`--commit-only` makes the commit and pushes nothing); then run `publish.ts` as above |
-| `unlisted.ts` | list each branch with commits not on main and no open PR, and each that is safe to delete |
-| `land.ts ready` | a quest agent's last act: record "ready to land" |
-| `land.ts run <quest> <ticket> [--reviewed <sha> --reviewer <text>]`, `queue`, `merged` | the lead session only: land a ready quest, add a pull request to the merge queue, and close its tickets after the merge |
-| `land.ts last <pr or quest> [--attempts <n>]` | what the record under `runs/land/` says about the newest attempts (default 3) of the commands that ran for a pull request, or a quest: one plain line each, saying it ended (done, refused, failed or interrupted), is still running, or died with no end line. Reads one file, asks GitHub nothing, changes nothing; exits 1 only when it cannot read the file |
+| `land.ts queue`, `merged` | the lead session only: add a pull request to the merge queue, and close its tickets after the merge |
+| `land.ts last <pr> [--attempts <n>]` | what the record under `runs/land/` says about the newest attempts (default 3) of the commands that ran for a pull request: one plain line each, saying it ended (done, refused, failed or interrupted), is still running, or died with no end line. Reads one file, asks GitHub nothing, changes nothing; exits 1 only when it cannot read the file |
 | `land.ts wait <pr>` | wait until `ci-required` has ended at the pull request's current head, as `queue --wait-ci` and `admin --wait` do; exits 0 only on success, names a cancelled run; `--wait-minutes`, `--every-seconds` |
 | `land.ts check <pr>` | the merge gate, alone: the checks that `queue`, `merge`, `admin` and `arm` each run first, so a pull request that passes `check` is refused by none of them on these grounds. Run it after the body is written and before `queue`; it changes nothing and exits 1 on a `can/` branch, a `Plan:` title, a leak, a missing name, or a `fabrika close ticket` line whose number is no open tracker ticket (an open GitHub issue is closed with `Closes #N`) |
 | `land.ts review <pr> [--reviewed <sha> --reviewer <text> [--ticket <n>]]` | write the review verdict as a record on the pushed head: one pull request comment and one commit status `review`, under your own `gh` login. With `--reviewed` (the head the review report names) and `--reviewer` (who judged) it is a fresh record; with neither it carries the nearest earlier approval over a merge of main (`gh pr update-branch`), writes one status and no comment, and refuses when the two heads hold different changes. A head that is approved already gets nothing. The merge gate reads the record: a pull request that changes a path under `next/` or `kalfa/`, or a root config file, is refused by every path until its head holds one |
-| `replay.ts <pr>` | run a changed check on the last 20 merged and every open pull request before it lands; its header says which checks it replays and which it lists as `not replayed`; see [How a change lands](#how-a-change-lands) |
-| `sizecap.ts` | a diff's or a plan's size, as advice only; run `diff` by hand, since nothing prints it at landing |
-| `fieldrow.ts`, `clauderow.ts` | print one run row from a Codex run's events (box.sh run reads it), or from a Claude subagent's transcript |
 
 Cleanup is the tooling's job: never ask the owner to free disk.
 
-box.sh run and runplan.sh strip secret settings and redact saved output.
-fetch --note checks owners and writes missing step notes in MAIN.
 Review and mutation briefs say never to print npm, pnpm or env settings.
 leakgrep.sh checks added text; private words stay outside the repo.
 
-## Use drive.ts for any step
-
-Every step goes through `drive.ts`, on a Codex box or a Claude agent; no box is made by hand. A
-Claude agent in the lead session only reads its result and makes the judgment call. Start it in the
-background and read the last line only:
-
-```sh
-node .agents/skills/lead/scripts/drive.ts <quest> <plan|tests|build|mutation|review> <brief.md> &
-```
-
-Its header says how: the flags, where a step starts, each check, the exit codes, the refusals and
-what the line's `reason` means. What is yours to decide:
-
-- **Which agent.** Codex is the default. Start a Claude step whose laws or shots run the app with
-  `--agent claude --electron`; drive holds the one Electron lock for it, and the next such step
-  waits.
-- **The brief.** It names no file outside the box, and it writes a plain `node` and `pnpm`, never
-  `volta run`.
-- **A lockfile ask.** A box has no network, so it cannot refresh `pnpm-lock.yaml`. When a step's
-  commits change a locked field of a workspace `package.json` (its name or dependencies) or `pnpm-workspace.yaml`
-  and leave the lockfile alone, drive answers `ask` (`lockfile`, exit 20) whatever the step said,
-  and still pushes `-wip`. The lead then, outside the box, runs `pnpm install --lockfile-only` on
-  `-wip`, checks each new version is exact and named in the approved plan, and commits the lockfile
-  with `stepcommit.sh --commit-only lead`; a quest agent then runs `land.ts ready` without PR files
-  and stops, and the lead session runs `land.ts run`, which pushes it to `-wip`. The
-  next step starts at that tip.
-- **A stuck or kept box.** A stuck step keeps its box for you to look at. A check that cannot run
-  is `stuck`, never a pass. drive never retries.
-- **A mutation step** is only for a quest parked inside its mutation step before 0066. Its brief
-  names the related tests on one line, `RELATED=<paths>`: tests only, and among them the base's
-  test a moved or changed law came from. A `done` whose reason names `no_arm_a:<cause>` or
-  `no_reach:old_sampler` has `narrowing: "unknown"`: hand-check the laws as for a loosening hit.
-- **Not in the header yet:** a stop after the time limit takes the agent's whole process group
-  with it. A refusal is not a step outcome, so the stuck count holds only steps an agent ran.
-
-## Run a whole quest with chain.ts
-
-`chain.ts` runs a quest's steps in code, through `drive.ts`'s pieces, and starts a fresh read-only
-agent only where judgment is needed. Start it in the background, send its output to
-`BOXES/<quest>-chain.out` and read the last line only:
-
-```sh
-node .agents/skills/lead/scripts/chain.ts <quest> BOXES/<quest>-CHAIN.md > BOXES/<quest>-chain.out &
-```
-
-Its header says how: the flags, each phase and move, the host step and a quest brief's `## host`
-section, the retries and limits, the budget, the record and the pinned scripts. What is yours:
-
-- **The quest brief** is one Markdown file. Its text before the first `## ` heading goes to every
-  step (the ticket, its version, the approved plan, the decided notes). Then one section per step,
-  `## tests`, `## build` and `## review`, written as a step brief is written today
-  (the review one keeps the template above, minus the two head lines, which the chain fills in),
-  and `## pr`: the pull request's description, its first line the title, with the
-  `fabrika close ticket <N>` line when the PR finishes the ticket, written as
-  [the pr skill](../pr/SKILL.md#in-this-repo) says. Every section is
-  required. A quest has no `## mutation` section.
-- **Which steps need Claude:** `--claude` names the steps with Electron or socket work, and
-  `--electron` the ones that run the app.
-- **The quest's budget**: when the
-  chain ends `ask` with the counts, you answer redo, cut scope or drop. Put
-  `Estimate: <n> steps, $<d>` in the plan or the quest brief, so the quest has a backstop. Never put
-  these numbers in a step's brief.
-  Since a quest stops at its second
-  sent-back review, whatever this window says, unless you decide one more fix round. The chain does not count that
-  yet, so [the lead does](#when-a-review-sends-back).
-- **A parked quest** (`ask`, exit 20) is yours: a loosening hit for your hand check, a lockfile
-  ask, a send to plan, or what the judgment agent parked. The why is in the line's `reason`.
-- **Where it ends:** `queued`, not merged. Run `land.ts merged <pr>` later (step 10).
-- **New scripts.** A quest keeps the scripts it started on. To take new ones, stop the quest and
-  start it again with `--start <step>`.
-- **Watching:** `node .agents/skills/lead/scripts/quests.ts` prints one JSON line for each quest that
-  has not landed. A `stuck` line means look at the quest now; a `waits` line is yours to
-  answer. For one quest's moves, `tail -f BOXES/state/<quest>.md`. To stop a quest, stop the chain process: the
-  running step's process group goes with it, and drive records that step as stuck. Start the chain
-  again with `--start <step>` to go on from there: its rounds count on from the ones the chain
-  record holds, so no earlier round's record, brief or judgment file is written over. Read the
-  line's own `exit`, never the shell's: `volta run` answers 126 for any exit that is not 0.
-
-## Box cleanup on a timer
-
-`box.sh gc` runs on a launchd timer and once after each merge, never on a step's start. `gcloop.ts`'s header says how to
-install and remove the timer, once per laptop. At each check, read
-`node .agents/skills/lead/scripts/gcloop.ts status`: a `LATE` line
-means the timer is dead or every sweep was skipped behind a hung one. Fix the cause the same turn.
-
 ## Pushes and protected refs
 
-Every commit leaves the laptop when it is made. `stepcommit.sh`
-runs `publish.ts` itself, and a quest's box commit is pushed by drive's pushing phase, so neither
-step nor lead pushes by hand. A commit step that cannot push exits 6 and names the command to run
-where the push can. Run `node .agents/skills/lead/scripts/unlisted.ts` in the main checkout every round and fix each
-line the same turn.
+Every commit leaves the machine when it is made. `stepcommit.sh`
+runs `publish.ts` itself, so neither step nor lead pushes by hand. A commit step that cannot push exits 6 and names the command to run
+where the push can.
 
 Keep the bot's explicit atomic push of notes plus branch. On a person's branch, notes-only as the
 bot and branch-only as the person are two intended writes. A refusal stops the step.
@@ -477,7 +353,7 @@ When the session's permission check refuses a step agent its normal push (`botpu
 non-force push of its own branch), or its merge of a passing test-only fix or a rows-only PR, the lead
 session runs that same command itself, without asking the owner again.
 Report every other refused action to the owner with the exact command and worktree; never route
-around it. A quest agent does not meet this for its landing: it stops at `land.ts ready` (step 8). A rows-only PR lands with `land.ts queue <pr>` on green CI with a clean leak grep; a test-only
+around it. A rows-only PR lands with `land.ts queue <pr>` on green CI with a clean leak grep; a test-only
 fix still runs every step first.
 
 `Cannot update this protected ref.` alone does not prove a push failed. Read the command's exit
@@ -490,29 +366,25 @@ visible, and never weaken the rules to hide this message.
 ## Steps
 
 1. **Plan.** Write a brief that names the ticket, its version, what to read and an older plan to copy
-   the shape of. Run `runplan.sh` in the background. Save the answer as `BOXES/<name>-PLAN.md`.
+   the shape of. Start the plan step and save its answer as the plan file.
 2. **Check the unsigned plan.** Run `sh .agents/skills/plan/scripts/plancheck.sh --draft <plan>`.
-   It checks sections, generators and file owners, and prints the whole body's hash.
+   It checks the opening block, the laws table's generators and the files table, and lists every exam path the plan names.
    The exam listing is a total scan of the whole file, fences and link titles included.
    Read the list for paths the files-table parser may miss.
 3. **Approve in the lead session only.** Read the whole plan, its laws and generators or labels,
    its decided notes and open questions. Plan writers and agents reviewing or revising a plan
    return it unsigned, with line one blank. The agent that wrote it sends it to the lead session for approval.
-   After the read, fill line one with `Approved by the lead agent, builds <note>; body <sha256-12>`
-   using the draft check's digest, then run `plancheck.sh --approved <plan>`. Any body edit,
+   After the read, fill line one with `Approved by the lead agent, builds <note>` (no check reads it),
+   then run `plancheck.sh --approved <plan>`. Any body edit,
    including an amendment, needs the same read and checks again. A new design call goes to the owner as one
    yes or no. Answer, in the plan, any open question a decided note already answers.
    A plan that patches or changes a package (tea, demlik, Manti, Effect, Alchemy) names what it
    read of that package's decisions, patterns and source; else send it back.
-4. **Start the quest** on a `fabrikalfa/<name>` branch through `drive.ts`, never `box.sh new` by
-   hand. Use `origin/main` for an independent ticket. A stacked child starts at the parent's build head, before the
+4. **Start the quest** on a `fabrikalfa/<name>` branch. Use `origin/main` for an independent ticket. A stacked child starts at the parent's build head, before the
    parent merges.
    Record the child, parent branch and head before starting it. Keep the child's tests
    when merging parent work in. Never replace them with the parent's older tests.
-   box.sh new checks the approved plan, base and ticket.
-5. **Run the steps in order,** in the background: tests, build, review (no mutation step, 0066). Each runs
-   through `drive.ts`, except a step with Electron or socket work, which a Claude agent runs
-   (above). No builder starts before tests that exist. Each brief names its skill.
+5. **Run the steps in order,** in the background: tests, build, review (no mutation step, 0066). Each by its own agent. No builder starts before tests that exist. Each brief names its skill.
    Before the build brief, read the tests report's reach table against the plan's `## Generators`
    ids. An id with no plant seen red goes back to tests; it is never a note in the build brief.
    Start the review only once `node .agents/skills/mutation/scripts/survivors.ts --out <scratch> --head <build head> --answered`
@@ -521,13 +393,11 @@ visible, and never weaken the rules to hide this message.
    Never start a review while a host-only law the plan names has not passed on a real machine. The build runs it, or you run it right after
    the build (step 7). Launchd, real Electron and process-signal laws run on eligible disposable CI,
    never on the owner's laptop.
-   box.sh run --step checks order and slots, and saves the run row.
-6. **After each step:** read drive's last line, the report and the diff. Anything that
+6. **After each step:** read the step's report and the diff. Anything that
    broke, cost too much, needed a person or worked well goes in your report. Send a fix to the step that owns the file;
    when a review sent the quest back, follow [When a review sends back](#when-a-review-sends-back).
    A test that breaks on one machine or in a box leans on that machine: send it to tests to remove
    the dependency, never to catch the error.
-   Step-commit checks file owners.
    Each correction the owner makes, and each slip of the lead's own, gets a note too, with the code
    that would have caught it. Running the steps by hand is how `next/`'s pipeline learns.
 7. **Obtain proof the box cannot supply** before the first review. Use eligible CI for each
@@ -544,12 +414,11 @@ visible, and never weaken the rules to hide this message.
    No focus taken and nothing left behind. Look at every screenshot.
 8. **Ready to land.** A quest agent never pushes, opens the pull request or adds
    it to the merge queue: the permission check refuses a subagent, and the quest stops
-   (ticket 652). Its last act
-   is `land.ts ready` ([the template](#quest-brief-template)). The PR body file is written with
+   (ticket 652). The PR body file is written with
    [the pr skill](../pr/SKILL.md).
 9. **Land it:** the review says
    `merge-ready`, CI is green (e2e included), and you read the diff and run the leak grep.
-   Record the review's verdict on the pushed head with `land.ts review <pr> --reviewed <sha> --reviewer "<who>"`; after a merge of main moves the head, run `land.ts review <pr>` to carry it. `land.ts run <quest> <ticket>` takes the same `--reviewed` and `--reviewer` and records right after it opens the pull request. The merge gate (`land.ts check`, `queue`, `merge`, `run`, `admin`, `arm`) refuses a pull request that changes a path under `next/` or `kalfa/`, or a root config file (the root `package.json`, the lockfile, `tsconfig*`, `oxlint-plugins/`, `layer-rules.json`, `vitest*.ts`, the check workflow), until its head holds a record; the refusal says which command to run. A carry walks the head's first parents and needs the same change (an equal patch id of main..head): a merge of main into the branch carries, but a rebase that rewrites the reviewed head never does, even with the same patch, since the old head leaves the history. After such a rebase, record a fresh review on the new head with `--reviewed` and `--reviewer`. `land.ts arm` refuses such a pull request even with a record (merge when ready would merge a later push unreviewed): queue it with `land.ts queue <pr> --wait-ci`, and every reviewed pull request is queued, not armed. An admin merge with no record needs `--override-review "<reason>"`, a one-line reason of at most 128 characters, which is written on the head as an override (a `failure` status) just before the squash; a pull request that changes none of those paths needs none.
+   Record the review's verdict on the pushed head with `land.ts review <pr> --reviewed <sha> --reviewer "<who>"`; after a merge of main moves the head, run `land.ts review <pr>` to carry it. The merge gate (`land.ts check`, `queue`, `merge`, `admin`, `arm`) refuses a pull request that changes a path under `next/` or `kalfa/`, or a root config file (the root `package.json`, the lockfile, `tsconfig*`, `oxlint-plugins/`, `layer-rules.json`, `vitest*.ts`, the check workflow), until its head holds a record; the refusal says which command to run. A carry walks the head's first parents and needs the same change (an equal patch id of main..head): a merge of main into the branch carries, but a rebase that rewrites the reviewed head never does, even with the same patch, since the old head leaves the history. After such a rebase, record a fresh review on the new head with `--reviewed` and `--reviewer`. `land.ts arm` refuses such a pull request even with a record (merge when ready would merge a later push unreviewed): queue it with `land.ts queue <pr> --wait-ci`, and every reviewed pull request is queued, not armed. An admin merge with no record needs `--override-review "<reason>"`, a one-line reason of at most 128 characters, which is written on the head as an override (a `failure` status) just before the squash; a pull request that changes none of those paths needs none.
    [The tests skill](../tests/SKILL.md#new-and-changed-laws) says what a new or changed law must be.
    Zero hits from loosening.sh mean no owner read is needed.
    The lead records its output in the PR. A hit goes to the lead's hand check, with the hit list
@@ -575,9 +444,7 @@ visible, and never weaken the rules to hide this message.
  allows. GitHub puts it in the merge queue
    when `ci-required` goes green, never when red. If anything is pushed after the final read, run
    `disablePullRequestAutoMerge` and read again. Main takes changes only
-   through that queue. For a quest that ended at `land.ts ready`, run `land.ts run <quest> <ticket>`
-   in the background: it merges main in, pushes and opens or updates the PR, then queues it.
-   Read a backgrounded land command's exit code and its log before you report it, and `land.ts last <pr>`
+   through that queue.    Read a backgrounded land command's exit code and its log before you report it, and `land.ts last <pr>`
    (or the quest's name) when you come back to it in a later session. Every `land.ts` command leaves a
    start line, a heartbeat line every few minutes and one end line in `runs/land/<pr>.jsonl`, and `last`
    reads them. **Run `land.ts last` before you run a `land.ts` command again.** A start with no end whose
@@ -585,8 +452,7 @@ visible, and never weaken the rules to hide this message.
    A `done` from `queue` says `queued`, not merged: run `land.ts merged <pr>`, which is recorded too. A
    hand-written `gh pr view` poll is not.
    For any other pull request, write the body with the [pr skill](../pr/SKILL.md), run `land.ts check <pr>`
-   until it exits 0 (the merge gate that every merge path runs first, alone: it prints each new exported name missing from `## New names` with its
-   file, and changes nothing), then run `land.ts queue <pr>` once its checks
+   until it exits 0 (the merge gate that every merge path runs first, alone: it changes nothing), then run `land.ts queue <pr>` once its checks
    are green; it marks a draft ready itself, once a CI run has started at its head, so give it `--wait-ci` to
    let that run and the new `ci-required` appear. Both leak-check the change, each commit and the title and description, then add it to
    the queue with one squash pinned to the head; `land.ts`'s header says how. `land.ts merge <pr>`
@@ -621,24 +487,13 @@ visible, and never weaken the rules to hide this message.
    (`gh api repos/<repo>/stacks` lists them). Every PR squash-merges, a parent too. An open child stays
    current by merging its parent's head with `gh pr update-branch <child>`, never a rebase or a force push. In a sev0 the lead lands
    every ready pull request by admin merge, in order, as [the sev0 runbook](../../../.kalfa/runbooks/sev-nothing-lands.md) says.
-   After the merge, the lead closes the tickets the description names and starts one box cleanup sweep.
-   `land.ts merged <pr>` does both (step 10).
-   The sweep removes the quest's boxes and its clean, idle linked worktree. Never remove MAIN itself.
-   Use git worktree remove without force. Keep dirty, locked, ambiguous or unreadable candidates
-   and any box that fails its guard.
-   Print one line per retained item and continue.
-   Saved plans, reports, logs and state/ remain.
-   A box is removed only when every commit and file it saved is somewhere MAIN keeps
-   (`scripts/box/Remove.ts` says how it proves that). Remote-tracking refs and object presence do
-   not count: fetch remote-only work into a retained MAIN ref first.
+   After the merge, the lead closes the tickets the description names: `land.ts merged <pr>` does it (step 10).
 10. **After the merge:** GitHub's queue merges later than the command that queued, so this is its
     own act: `land.ts merged <pr>` reads the pull request once. When it has merged, it closes each
     ticket the description names on a line of its own, `fabrika close ticket <N>`, so put that line
     in when the PR finishes the ticket. Each close gets a comment
     naming the PR and its merge commit (`scripts/pr/Queue.ts`). When it has not merged yet, it says
-    so and does nothing; run it again later. The timer's pass (`gcloop.ts`, after each sweep) also closes
-    the open tickets that recent merges name, once each, so a `merged` run that never happened is caught
-    within one period. No row per merge is written: that measure is proposed.
+    so and does nothing; run it again later. No row per merge is written: that measure is proposed.
 Then `git pull --ff-only origin main` and `pnpm install --frozen-lockfile` in the main checkout, plus any build the app needs to start. The owner runs the app from there and
     never pulls or installs first. If the pull refuses, because of local edits or another branch,
     leave them and tell the owner in one line.
@@ -658,7 +513,7 @@ Then `git pull --ff-only origin main` and `pnpm install --frozen-lockfile` in th
 - **The decisions that shape the steps,** each read when you are at that point:
  (mutation),
  and
-  [the lead skill](#run-a-whole-quest-with-chaints) (one agent per
+  [the lead skill](#who-runs-which-step) (one agent per
   step) (a fix round),
  and
  (laws that need the real machine),
@@ -674,8 +529,7 @@ Then `git pull --ff-only origin main` and `pnpm install --frozen-lockfile` in th
   ([decisions land at once](#decisions-land-at-once)), and so does lead
   tooling ([fast-tracked](#lead-tooling-is-fast-tracked)), whose code
   still follows `next/`'s rules and
-  no new shell or Python script enters the repo,
-  which `oxlint-plugins/tracked-scripts.ts` holds. Product code keeps its steps.
+  no new shell or Python script enters the repo. Product code keeps its steps.
 - **`land.ts wait <pr>` is the one wait for CI.** It reads `ci-required`, the check `land.ts` itself reads, at the
   head the pull request holds on each read, and exits 0 only on a success; a cancelled run is named.
   `queue --wait-ci` and `admin --wait` make the same wait, so a hand-written loop over `gh run list` or a
@@ -684,12 +538,6 @@ Then `git pull --ff-only origin main` and `pnpm install --frozen-lockfile` in th
   `gh api repos/kamp-us/tea-fabrika/actions/jobs/<id>/logs --allow-escape-sequences`, on the job whose
   step failed. A job GitHub shows as `cancelled` may be the red job itself, ended by its own
   `stop the run` step.
-- **A pull request that changes a check lands after a replay.** A check is one that `replay.ts`'s header names. Once its
-  steps pass and before `arm` or `queue`, run `nice -n 15 node .agents/skills/lead/scripts/replay.ts <pr>` in the
-  background: it runs the pull request's version of the check on the last 20 merged pull requests and every open one.
-  Exit 0 lands it. On exit 1, each `refused: ... new` line is an old pull request that main's check passed and this one
-  refuses: fix the check until the replay exits 0, or write in the PR body why that old pull request was really wrong.
-  Each `not replayed` line is named in the PR body.
 - **No agent approves a pull request, and no agent answers a question the machine put to a
   person.**
 - **A step is a program,** and a prompt you would have typed is its first source. A v0 has no
@@ -742,7 +590,7 @@ Decision says why. The notes live outside this repo.
 
 ## Lead tooling is fast-tracked
 
-Skills, the lead scripts and the drive script run on our own laptop, so they are not product work
+Skills and the lead scripts run on our own laptop, so they are not product work
 (owner, 2026-11-09). They skip the plan, tests and review steps. The lead or one agent
 changes them directly, keeps each change small, and merges on green CI with a clean leak grep.
 Product code (`next/` and today's app) keeps its steps.

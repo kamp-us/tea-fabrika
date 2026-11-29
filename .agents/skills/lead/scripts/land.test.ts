@@ -14,7 +14,6 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import * as Sections from "./pr/Sections.ts";
 
 // Today's tooling (ticket 652). Git and the leak grep are real, on disposable repos. Botpush and gh
 // are stubs that say what they were asked.
@@ -44,8 +43,6 @@ const gh = `#!/bin/sh
 echo "gh $*" >>"$LAND_CALLS"
 head=$(git -C "$LAND_QUEST" rev-parse HEAD)
 case "$1 $2" in
-"pr list") echo "\${LAND_OPEN:-}" ;;
-"pr create") echo "https://github.com/owner/repo/pull/77" ;;
 "pr view")
   # A draft stays one until the call to mark it ready has been made.
   draft=false
@@ -67,8 +64,7 @@ case "$1 $2" in
   fi
   # The open GitHub issues, one number a line, when it is the issues list that is asked for.
   case "$3" in */issues?*) for n in $LAND_ISSUES; do echo "$n"; done; exit 0 ;; esac
-  # The files the pull request changes, one JSON row each: one new export when a law names one.
-  [ -z "\${LAND_PATCH:-}" ] || printf '{"path":"src/thing.ts","patch":"@@ -0,0 +1 @@\\\\n+export const %s = 1"}\\n' "$LAND_PATCH" ;;
+  : ;;
 "api -X")
   case "$3 $4" in
   # The review record's two writes (a pull request comment, a commit status), kept as the status check reads them back.
@@ -102,10 +98,6 @@ case "$1 $2" in
 esac
 `;
 
-const plancheck = `#!/bin/sh
-echo '{"quest.txt": "build", "next/": "tests"}'
-`;
-
 type World = {
   /** Main moved after the quest left it, in a file of its own. */
   readonly behind: boolean;
@@ -115,8 +107,6 @@ type World = {
   readonly dirty: boolean;
   /** A quest commit adds a private word. */
   readonly leak: boolean;
-  readonly open?: string;
-  readonly wip?: boolean;
   /** `ci-required` failed at the pushed head. */
   readonly red?: boolean;
   /** The pull request is a draft until it is marked ready. */
@@ -127,12 +117,6 @@ type World = {
   readonly mergeable?: "MERGEABLE" | "CONFLICTING" | "later";
   /** `ci-required` has not ended at the pushed head. */
   readonly pending?: boolean;
-  /** The quest's body file as `ready` reads it, first line the title; a full template body when left out. */
-  readonly readyBody?: string;
-  /** The body file changes to this text after `ready` took it and before the command runs. */
-  readonly laterBody?: string;
-  /** `ready` refuses the body file: the run stops there, before anything is pushed. */
-  readonly readyRefused?: boolean;
   /** The pull request's description, with `\n` for a new line; a full template body when left out. */
   readonly body?: string;
   /** The pull request's title; the quest's own when left out. */
@@ -142,12 +126,8 @@ type World = {
   readonly issues?: string;
   /** The quest also changes a file under `next/`, a path that needs a review (slice 2 of .kalfa/quests/review-record-PLAN.md). */
   readonly reviewedPath?: boolean;
-  /** The one new export the pull request's diff adds, in `src/thing.ts`; none when left out. */
-  readonly patch?: string;
-  /** Run this command after `land.ts`, in place of `run <quest> <ticket>`; the main checkout is then the quest's tree. */
-  readonly command?: ReadonlyArray<string>;
-  /** The ready record names the quest `lane`, as one written before the rule that a lane is called a quest does. */
-  readonly laneKey?: boolean;
+  /** The land.ts command to run; the main checkout is the fixture's tree. */
+  readonly command: ReadonlyArray<string>;
   /** The checkout's FETCH_HEAD holds what another session's fetch left there, which a run must neither read nor write. */
   readonly strangerFetch?: boolean;
   /** This many more copies of `command` run in the same checkout at the same moment, before the one this helper answers for. */
@@ -156,8 +136,6 @@ type World = {
   readonly settings?: Readonly<Record<string, string>>;
   /** `runs` in the main checkout is a file, so no record can be made under `runs/land`. */
   readonly blockRecord?: boolean;
-  /** The final command's boxes folder is under a plain file, so `ready` cannot make `state` there: a failure that is no refusal. */
-  readonly boxesUnderFile?: boolean;
   /** A second command, run right after `command` in the same checkout: it reads what the first left. */
   readonly afterwards?: ReadonlyArray<string>;
 };
@@ -196,7 +174,7 @@ const recordsIn = (main: string): Record<string, ReadonlyArray<Row>> => {
 
 const land = (world: World) => {
   const dir = mkdtempSync(join(tmpdir(), "land-"));
-  const main = join(dir, world.command ? "quest" : "main");
+  const main = join(dir, "quest");
 
   try {
     const env = {
@@ -221,7 +199,6 @@ const land = (world: World) => {
       LAND_MERGEABLE: world.mergeable ?? "MERGEABLE",
       LAND_BODY: world.body ?? full,
       LAND_TITLE: world.title ?? "T652 fixture: one quest",
-      LAND_PATCH: world.patch ?? "",
       LAND_STATUSES: join(dir, "statuses"),
       LAND_TICKETS: world.tickets ?? "",
       LAND_ISSUES: world.issues ?? "",
@@ -231,7 +208,6 @@ const land = (world: World) => {
       FABRIKA_COAUTHOR: "Fixture <fixture@example.test>",
       FABRIKA_LEAK_WORDS: join(dir, "words"),
       LAND_CALLS: join(dir, "calls"),
-      LAND_OPEN: world.open ?? "",
       LAND_QUEST: join(dir, "quest"),
       LAND_REQUIRED: world.red ? "failure" : world.pending ? "pending" : "success",
       TYPESAFE_API_KEY: undefined,
@@ -249,19 +225,15 @@ const land = (world: World) => {
       return got.stdout.trim();
     };
 
-    const script_ = (...args: string[]) =>
-      spawnSync(process.execPath, [script, ...args], { cwd: quest, encoding: "utf8", env, timeout: 60_000 });
-
     const origin = join(dir, "origin");
     const quest = join(dir, "quest");
 
-    for (const folder of ["bin", "home", "origin", "boxes", "statuses", "main/.agents/skills/plan/scripts"]) {
+    for (const folder of ["bin", "home", "origin", "boxes", "statuses"]) {
       mkdirSync(join(dir, folder), { recursive: true });
     }
 
     writeFileSync(join(dir, "bin/node"), node, { mode: 0o755 });
     writeFileSync(join(dir, "bin/gh"), gh, { mode: 0o755 });
-    writeFileSync(join(dir, "main/.agents/skills/plan/scripts/plancheck.sh"), plancheck, { mode: 0o755 });
     writeFileSync(join(dir, "words"), `${planted}\n`);
     git(origin, "init", "-q", "--initial-branch=main");
     writeFileSync(join(origin, "quest.txt"), "base\n");
@@ -287,67 +259,6 @@ const land = (world: World) => {
 
     git(quest, "add", ".");
     git(quest, "commit", "-qm", "the quest's step");
-
-    for (const [name, text] of [
-      [
-        "body.md",
-        world.readyBody ??
-          "T652 fixture: one quest\n\n### Summary\n\nWhat the quest did.\n\n### Evidence\n\nA test.\n\n### Merge Danger\n\n**Door:** two-way\n\nfabrika close ticket 652\n",
-      ],
-      ["loosening.out", "loosening: 0 hits\n"],
-    ] as const) {
-      writeFileSync(join(dir, name), text);
-    }
-
-    const said = script_(
-      "ready",
-      "t652f",
-      "--tree",
-      quest,
-      // A mid-quest handover names no PR files.
-      ...(world.wip ? [] : ["--body", join(dir, "body.md"), "--loosening", join(dir, "loosening.out")]),
-      "--plan",
-      join(dir, "plan.md"),
-    );
-
-    if (world.readyRefused) {
-      const beside: Array<{ code: string; err: string }> = [];
-
-      return {
-        code: said.status,
-        err: said.stderr,
-        out: said.stdout,
-        calls: existsSync(env.LAND_CALLS) ? readFileSync(env.LAND_CALLS, "utf8").trim().split("\n") : [],
-        before: [git(quest, "rev-parse", "HEAD")],
-        after: [git(quest, "rev-parse", "HEAD")],
-        parents: 0,
-        subject: "",
-        status: git(quest, "status", "--porcelain"),
-        strangerKept: true,
-        refsLeft: "",
-        beside,
-        state: "",
-        head: git(quest, "rev-parse", "HEAD"),
-        recorded: existsSync(join(dir, "boxes/state/t652f.land.json")),
-        landed: recordsIn(main),
-        next: undefined,
-      };
-    }
-
-    expect(said.status, said.stderr).toBe(0);
-
-    if (world.laterBody !== undefined) {
-      writeFileSync(join(dir, "body.md"), world.laterBody);
-    }
-
-    const record = join(dir, "boxes/state/t652f.land.json");
-    // SAFETY: land.ts writes this file with ReadyJson, a JSON object, so it parses to a record.
-    const { quest: named, ...rest } = JSON.parse(readFileSync(record, "utf8")) as Record<string, unknown>;
-    expect(named).toBe("t652f");
-
-    if (world.laneKey) {
-      writeFileSync(record, JSON.stringify({ lane: named, ...rest }));
-    }
 
     if (world.behind) {
       writeFileSync(join(origin, "other.txt"), "main moved\n");
@@ -379,7 +290,7 @@ const land = (world: World) => {
         "sh",
         [
           "-c",
-          `for i in $(seq ${alongside}); do ("$0" "$1" ${(world.command ?? []).join(" ")} >"${dir}/side$i.out" 2>"${dir}/side$i.err"; echo $? >"${dir}/side$i.code") & done; wait`,
+          `for i in $(seq ${alongside}); do ("$0" "$1" ${world.command.join(" ")} >"${dir}/side$i.out" 2>"${dir}/side$i.err"; echo $? >"${dir}/side$i.code") & done; wait`,
           process.execPath,
           script,
         ],
@@ -389,21 +300,14 @@ const land = (world: World) => {
 
     const before = [git(quest, "rev-parse", "HEAD")];
 
-    if (world.boxesUnderFile) {
-      writeFileSync(join(dir, "plain"), "a file, not a folder");
-    }
-
     // `{tree}` in an argument is the quest's checkout, and `{head}` the head the quest agent leaves it at (the head its review reads).
-    const args = (world.command ?? ["run", "t652f", "652"]).map((arg) =>
-      arg.replace("{tree}", quest).replace("{head}", before[0] ?? ""),
-    );
+    const args = world.command.map((arg) => arg.replace("{tree}", quest).replace("{head}", before[0] ?? ""));
 
     const ran = spawnSync(process.execPath, [script, ...args], {
       cwd: quest,
       encoding: "utf8",
       env: {
         ...env,
-        ...(world.boxesUnderFile ? { BOXES: join(dir, "plain", "boxes") } : {}),
         ...world.settings,
       },
       timeout: 60_000,
@@ -442,9 +346,7 @@ const land = (world: World) => {
         code: readFileSync(join(dir, `side${i + 1}.code`), "utf8").trim(),
         err: readFileSync(join(dir, `side${i + 1}.err`), "utf8"),
       })),
-      state: readFileSync(join(dir, "boxes/state/t652f.md"), "utf8"),
       head,
-      recorded: true,
       landed: recordsIn(main),
       // What the second command said, when there is one.
       next: next === undefined ? undefined : { code: next.status, out: next.stdout, err: next.stderr },
@@ -454,122 +356,9 @@ const land = (world: World) => {
   }
 };
 
-const fine: World = { behind: false, conflict: false, dirty: false, leak: false };
+const fine: Omit<World, "command"> = { behind: false, conflict: false, dirty: false, leak: false };
 
 describe("land.ts, today's tooling", () => {
-  // Each run builds a git origin and a clone and runs the script, 1.2 s, so the 10 runs took 12 s here and 26 s of CI's 60 s limit as one law. They are two
-  // laws by whether the tree is dirty, 5 runs each: the 10 runs the one law drew, and each is half the work.
-  for (const dirtyTree of [false, true]) {
-    it(`T652 property: a quest lands only with no fault, and a refused run changes nothing and pushes nothing, with${dirtyTree ? "" : "out"} a dirty tree`, () => {
-      fc.assert(
-        fc.property(
-          fc.record({
-            behind: fc.boolean(),
-            conflict: fc.boolean(),
-            dirty: fc.constant(dirtyTree),
-            leak: fc.boolean(),
-          }),
-          (world) => {
-            const got = land(world);
-            const faulted = world.dirty || world.conflict || world.leak;
-
-            const sent = got.calls.filter((c) => /^(push|gh)/.test(c));
-            expect(got.code === 0, got.err).toBe(!faulted);
-            // A refused run leaves HEAD as it was, and sends nothing anywhere.
-            expect(faulted ? got.after : got.before).toEqual(got.before);
-            expect(faulted ? sent : []).toEqual([]);
-            // A clean one ends in the one pinned squash that adds it to the queue.
-            const queued = `gh pr merge 77 -R owner/repo --squash --match-head-commit ${got.head}`;
-            expect(faulted ? queued : got.calls.at(-1)).toBe(queued);
-            expect(got.calls.filter((c) => c.startsWith("gh pr merge"))).toHaveLength(faulted ? 0 : 1);
-          },
-        ),
-        { seed: 652, numRuns: 5 },
-      );
-    }, 300_000);
-  }
-
-  it("T652 scenario: behind main with no conflict lands, with the merge of main as its head", () => {
-    const got = land({ ...fine, behind: true });
-    expect(got.code, got.err).toBe(0);
-    expect(got.parents).toBe(2);
-    expect(got.subject).toBe("Merge main into fabrikalfa/t652-fixture");
-    expect(got.calls).toEqual([
-      "push fabrikalfa/t652-fixture HEAD",
-      "gh pr list -R owner/repo --head fabrikalfa/t652-fixture --state open --json number -q .[0].number",
-      expect.stringMatching(
-        /^gh pr create -R owner\/repo --head fabrikalfa\/t652-fixture --title T652 fixture: one quest --body-file /,
-      ),
-      "gh pr view 77 -R owner/repo --json number,headRefName,headRefOid,state,isDraft,baseRefName,title,body,mergeCommit,mergeable",
-      // The names check (a new helper names the tools it searched, and a new name cites the industry's word) reads the diff after the leak grep and before `ci-required`.
-      "gh api --paginate repos/owner/repo/pulls/77/files --jq .[] | {path: .filename, patch: (.patch // null)}",
-      // The quest's wait reads the head, the check at it, and the head again once the check has ended.
-      "gh pr view 77 -R owner/repo --json number,headRefName,headRefOid,state,isDraft,baseRefName,title,body,mergeCommit,mergeable",
-      expect.stringMatching(
-        /^gh api -i repos\/owner\/repo\/commits\/[0-9a-f]{40}\/check-runs .*check_name=ci-required/,
-      ),
-      "gh pr view 77 -R owner/repo --json number,headRefName,headRefOid,state,isDraft,baseRefName,title,body,mergeCommit,mergeable",
-      `gh pr merge 77 -R owner/repo --squash --match-head-commit ${got.head}`,
-    ]);
-    expect(got.state).toContain("quest agent: ready to land");
-    // It says queued, never merged or landed: GitHub's queue merges it later.
-    expect(got.state).toContain(`land.ts: pr 77: queued at ${got.head}`);
-    expect(got.state).not.toMatch(/landed|merged PR/);
-  });
-
-  // Plant: read only `quest`, so a quest made ready before the rule that a lane is called a quest cannot land.
-  it("scenario: a ready record that names the quest `lane`, written before the rule that a lane is called a quest, lands as a new one does", () => {
-    const got = land({ ...fine, laneKey: true });
-    expect(got.code, got.err).toBe(0);
-    expect(got.calls.at(-1)).toBe(`gh pr merge 77 -R owner/repo --squash --match-head-commit ${got.head}`);
-  });
-
-  it("T652 scenario: a conflict with main stops, names each file and its owning step, and leaves the tree as it was", () => {
-    const got = land({ ...fine, conflict: true });
-    expect(got.code).toBe(1);
-    expect(got.err).toContain("refused at the merge check");
-    expect(got.err).toContain("  quest.txt: build");
-    expect(got.after).toEqual(got.before);
-    expect(got.status).toBe("");
-    expect(got.calls).toEqual([]);
-  });
-
-  it("T652 scenario: a dirty tree refuses before anything runs, and the edit stays", () => {
-    const got = land({ ...fine, behind: true, dirty: true });
-    expect(got.code).toBe(1);
-    expect(got.err).toContain("refused at the check check: the tree has changes");
-    expect(got.status).toBe("M quest.txt");
-    expect(got.calls).toEqual([]);
-  });
-
-  it("T652 scenario: a leak grep hit in a quest commit fails closed, the merge undone, nothing pushed", () => {
-    const got = land({ ...fine, behind: true, leak: true });
-    expect(got.code).toBe(1);
-    expect(got.err).toContain("refused at the leak check");
-    expect(got.err).not.toContain(planted);
-    expect(got.after).toEqual(got.before);
-    expect(got.calls).toEqual([]);
-  });
-
-  it("T652 scenario: an open PR is updated through the REST API, never gh pr edit", () => {
-    const got = land({ ...fine, open: "41" });
-    expect(got.code, got.err).toBe(0);
-    expect(got.calls).toContainEqual(
-      expect.stringMatching(
-        /^gh api -X PATCH repos\/owner\/repo\/pulls\/41 -f title=T652 fixture: one quest -F body=@/,
-      ),
-    );
-    expect(got.calls.at(-1)).toBe(`gh pr merge 41 -R owner/repo --squash --match-head-commit ${got.head}`);
-  });
-
-  // Plant: ask the merge on a head whose required check is not green, which arms auto-merge.
-  it("scenario: a red ci-required at the pushed head refuses at the queue check, and no merge is asked", () => {
-    const got = land({ ...fine, red: true });
-    expect(got.code).toBe(1);
-    expect(got.err).toContain("refused at the queue check: pr 77: ci-required is failure at");
-    expect(got.calls.filter((c) => c.startsWith("gh pr merge"))).toEqual([]);
-  });
-
   // Plant: refuse a draft at the queue check, as `queue` did, so a caller's wait for a merge never ends.
   it("scenario: `land.ts queue` marks a draft pull request ready, then queues it, as `admin` marks one ready before it waits", () => {
     const got = land({ ...fine, draft: true, command: ["queue", "77"] });
@@ -639,92 +428,18 @@ describe("land.ts, today's tooling", () => {
   }, 120_000);
 
   // Plants: run `check` on a part of the checks `queue` runs, or let it ask GitHub to change something.
-  // The same split: 8 runs of two script runs each, 22 s here and 27 s of CI's 60 s limit, two laws by whether the body leaks, 4 runs each.
-  for (const leaking of [false, true]) {
-    it(`property: \`land.ts check\` refuses the same bodies as \`land.ts queue\`, names each missing name with its file, and changes nothing, ${leaking ? "with" : "without"} a leak`, () => {
-      fc.assert(
-        fc.property(
-          fc.record({ named: fc.boolean(), leak: fc.constant(leaking), exports: fc.boolean() }),
-          ({ named, leak, exports }) => {
-            const section = named ? "\\n\\n## New names\\n\\n- `newThing`: the industry's word, with its source." : "";
-            const body = `${full}${leak ? ` ${planted}` : ""}${section}`;
-            const world = { ...fine, body, ...(exports ? { patch: "newThing" } : {}) };
-            const checked = land({ ...world, command: ["check", "77"] });
-            const queued = land({ ...world, command: ["queue", "77"] });
-            const refused = leak || (exports && !named);
+  it("scenario: `land.ts check` and `queue` refuse a body with a leak, name nothing of it, and `check` changes nothing", () => {
+    const body = `${full} ${planted}`;
+    const checked = land({ ...fine, body, command: ["check", "77"] });
+    const queued = land({ ...fine, body, command: ["queue", "77"] });
 
-            expect(checked.code, checked.err).toBe(refused ? 1 : 0);
-            expect(queued.code, queued.err).toBe(refused ? 1 : 0);
-            expect(checked.err).not.toContain(planted);
-
-            if (exports && !named && !leak) {
-              for (const said of [checked.err, queued.err]) {
-                expect(said).toContain("new names its ## New names section does not name: newThing (src/thing.ts)");
-              }
-            }
-
-            // `check` reads and asks nothing that changes: no ready, no merge, no edit.
-            expect(checked.calls.filter((c) => /^gh pr (ready|merge|edit)|-X (PATCH|POST)/.test(c))).toEqual([]);
-          },
-        ),
-        { seed: 1270, numRuns: 4 },
-      );
-    }, 300_000);
-  }
-
-  // Plants: leave the sections check out of `check` or of `queue`, so one passes a body the other refuses (pull request 2320 merged with the draft placeholder and a New names section).
-  it("scenario: `land.ts check` and `queue` refuse the draft placeholder and a body missing a section the pr skill requires, name what is missing, and pass a full body", () => {
-    const placeholder = `${Sections.DRAFT_BODY}\\n\\n## New names\\n\\n- \`X\`: the industry's word, with its source.`;
-    const noEvidence = "## Summary\\n\\nx\\n\\n## Merge Danger\\n\\nx";
-
-    for (const command of [
-      ["check", "77"],
-      ["queue", "77"],
-    ]) {
-      const held = land({ ...fine, body: placeholder, command });
-      expect(held.code, held.err).toBe(1);
-      expect(held.err).toContain("still the draft placeholder sentence");
-      expect(held.err).toContain("## Summary, ## Evidence, ## Merge Danger");
-      expect(held.err).toContain(".agents/skills/pr/SKILL.md");
-
-      const short = land({ ...fine, body: noEvidence, command });
-      expect(short.code, short.err).toBe(1);
-      expect(short.err).toContain("lacks the sections the pr skill requires: ## Evidence");
-      expect(short.err).not.toContain("placeholder");
-
-      const good = land({ ...fine, body: full, command });
-      expect(good.code, good.err).toBe(0);
-    }
+    expect(checked.code, checked.err).toBe(1);
+    expect(queued.code, queued.err).toBe(1);
+    expect(checked.err).not.toContain(planted);
+    expect(queued.err).not.toContain(planted);
+    // `check` reads and asks nothing that changes: no ready, no merge, no edit.
+    expect(checked.calls.filter((c) => /^gh pr (ready|merge|edit)|-X (PATCH|POST)/.test(c))).toEqual([]);
   }, 180_000);
-
-  // Plants: leave the sections check out of `ready`, so a quest finds a placeholder body only at the queue, after its push.
-  it("scenario: `land.ts ready` refuses a body file that is the draft placeholder or lacks a pr skill section, names what is missing, and writes no record", () => {
-    for (const readyBody of [
-      `T652 fixture: one quest\n\n${Sections.DRAFT_BODY}\n`,
-      "T652 fixture: one quest\n\n### Summary\n\nx\n\n### Evidence\n\nx\n",
-    ]) {
-      const got = land({ ...fine, readyBody, readyRefused: true, command: ["check", "77"] });
-
-      expect(got.code, got.err).toBe(1);
-      expect(got.err).toContain(".agents/skills/pr/SKILL.md");
-      expect(got.err).toMatch(
-        /still the draft placeholder sentence|lacks the sections the pr skill requires: ## Merge Danger/,
-      );
-      expect(got.recorded).toBe(false);
-    }
-  }, 120_000);
-
-  // Plant: leave the sections check out of `draftPr`, so a body file edited after `ready` is pushed and opened as a draft.
-  it("scenario: `land.ts run` refuses a body file that turned to the draft placeholder after `ready` took it, and changes and pushes nothing", () => {
-    const got = land({ ...fine, laterBody: `T652 fixture: one quest\n\n${Sections.DRAFT_BODY}\n` });
-
-    expect(got.code, got.err).toBe(1);
-    expect(got.err).toContain("the PR body: its description is still the draft placeholder sentence");
-    expect(got.err).toContain(".agents/skills/pr/SKILL.md");
-    expect(got.calls.filter((c) => /^gh pr create|^gh api -X (PATCH|POST)/.test(c))).toEqual([]);
-    expect(got.after).toEqual(got.before);
-    expect(got.parents).toBe(1);
-  }, 120_000);
 
   // Plants: pass a close line whose number is a GitHub issue (pull requests 2009 and 2004 did, and `merged` closed nothing), or check it in `queue` only.
   it("scenario: `land.ts check` and `queue` refuse a `fabrika close ticket` line that names a GitHub issue, say to use `Closes #N`, and pass an open tracker ticket", () => {
@@ -791,11 +506,6 @@ describe("land.ts, today's tooling", () => {
       expect(got.code, `${command.join(" ")}: ${got.err}`).toBe(0);
       expect(got.out.split("\n")[0], command.join(" ")).toBe(line);
     }
-
-    // `run` says its own steps first, then the gate's line, then the queue's.
-    const ran = land({ ...fine });
-    expect(ran.code, ran.err).toBe(0);
-    expect(ran.out.split("\n"), "run").toContain(line);
   }, 300_000);
 
   // Plants: fetch into FETCH_HEAD and read it back (the flake: a fetch by another session at once swapped it, and `check` refused "the fetched main is not a commit"), or leave the ref the fetch made.
@@ -826,12 +536,6 @@ describe("land.ts, today's tooling", () => {
     const refused = land({ ...fine, red: true, command: ["admin", "77", "--wait"] });
     expect(refused.code).toBe(1);
     expect(refused.calls.filter((c) => c.endsWith("--admin"))).toEqual([]);
-  });
-
-  it("T652 scenario: a mid-quest handover (no PR files) merges main and pushes the -wip backup, then stops with no PR and nothing queued", () => {
-    const got = land({ ...fine, behind: true, wip: true });
-    expect(got.code, got.err).toBe(0);
-    expect(got.calls).toEqual(["push fabrikalfa/t652-fixture-wip HEAD"]);
   });
 });
 
@@ -1108,82 +812,6 @@ describe("R7: land.ts review (slice 1)", () => {
 const ofCall = (calls: ReadonlyArray<string>, start: string) => calls.findIndex((c) => c.startsWith(start));
 
 describe("R11: the quest paths record the review, and every command asks for it (slice 2)", () => {
-  // Plants: queue before recording; record before the pull request is opened; ignore a refused record; pass a ticket of its own to `run`;
-  // record the merged head as `reviewed` (a head the review never read).
-  it("scenario: `land.ts run` with --reviewed and --reviewer, on a quest that changes a reviewed path, writes the record on the pushed head after the pull request is opened and before it queues, and the queue then passes", () => {
-    const got = land({
-      ...fine,
-      behind: true,
-      reviewedPath: true,
-      command: ["run", "t652f", "652", "--reviewed", "{head}", "--reviewer", "a fixture reviewer, session one"],
-    });
-
-    expect(got.code, got.err).toBe(0);
-
-    const opened = ofCall(got.calls, "gh pr create");
-    const commented = ofCall(got.calls, "gh api -X POST repos/owner/repo/issues/77/comments");
-    const statused = ofCall(got.calls, `gh api -X POST repos/owner/repo/statuses/${got.head}`);
-    const queued = ofCall(got.calls, "gh pr merge 77");
-
-    expect(opened).toBeGreaterThanOrEqual(0);
-    expect(commented).toBeGreaterThan(opened);
-    expect(statused).toBeGreaterThan(commented);
-    expect(queued).toBeGreaterThan(statused);
-    expect(got.calls.filter((c) => c.startsWith("gh pr merge"))).toEqual([
-      `gh pr merge 77 -R owner/repo --squash --match-head-commit ${got.head}`,
-    ]);
-
-    // The record names the head the quest agent left (the one the review read), not the head the merge of main made, and the quest's own ticket.
-    const said = got.calls.join("\n");
-    expect(got.before[0]).not.toBe(got.head);
-    expect(said).toContain(`reviewed=${got.before[0]}`);
-    expect(said).toMatch(/"ticket":\s*652/);
-  }, 120_000);
-
-  it("scenario: `land.ts run` on a quest that changes a reviewed path, given no --reviewed and no --reviewer, stops at the queue naming the command that carries a record, and enqueues and writes nothing", () => {
-    const got = land({ ...fine, reviewedPath: true });
-
-    expect(got.code).toBe(1);
-    expect(got.err).toContain("land.ts review 77");
-    expect(got.calls.filter((c) => c.startsWith("gh pr merge"))).toEqual([]);
-    expect(got.calls.filter((c) => c.startsWith("gh api -X POST"))).toEqual([]);
-  }, 120_000);
-
-  it("scenario: `land.ts run` whose record is refused stops before it queues: a reviewed head that is no commit here, and a reviewer the leak grep refuses, each writes nothing and enqueues nothing", () => {
-    for (const flags of [
-      ["--reviewed", "a".repeat(40), "--reviewer", "a fixture reviewer"],
-      ["--reviewed", "{head}", "--reviewer", `a reviewer ${planted}`],
-    ]) {
-      const got = land({ ...fine, reviewedPath: true, command: ["run", "t652f", "652", ...flags] });
-
-      expect(got.code, flags.join(" ")).toBe(1);
-      expect(got.err, flags.join(" ")).toContain("refused at the review check");
-      expect(
-        got.calls.filter((c) => c.startsWith("gh pr merge")),
-        flags.join(" "),
-      ).toEqual([]);
-      expect(
-        got.calls.filter((c) => c.startsWith("gh api -X POST")),
-        flags.join(" "),
-      ).toEqual([]);
-      expect(got.out + got.err, flags.join(" ")).not.toContain(planted);
-    }
-  }, 120_000);
-
-  it("scenario: `land.ts run` takes no --ticket of its own: its ticket is the one it already names", () => {
-    const got = land({
-      ...fine,
-      reviewedPath: true,
-      command: ["run", "t652f", "652", "--reviewed", "{head}", "--reviewer", "a fixture reviewer", "--ticket", "7"],
-    });
-
-    expect(got.code).not.toBe(0);
-    // The one flag it refuses is `--ticket`: `--reviewed` and `--reviewer` are taken.
-    expect(got.err).toContain("--ticket");
-    expect(got.err).not.toContain("--reviewed");
-    expect(got.calls.filter((c) => c.startsWith("gh pr merge"))).toEqual([]);
-  }, 120_000);
-
   // Plants: leave the review check out of one command; name the carry command for `arm` (which refuses even a pull request with a record); name `--override-review` for the queue.
   it("scenario: on a pull request that changes a reviewed path and holds no record, `check` and `queue` refuse naming the command that carries a record, `arm` names `land.ts queue`, and `merge --admin` names `--override-review`; none merges, arms or queues", () => {
     const rows: ReadonlyArray<readonly [ReadonlyArray<string>, string]> = [
@@ -1288,17 +916,6 @@ const RECORDED: ReadonlyArray<{
   readonly world: World;
   readonly files: Readonly<Record<string, "done" | "refused">>;
 }> = [
-  {
-    command: "ready",
-    world: {
-      ...fine,
-      readyRefused: true,
-      readyBody: `T652 fixture: one quest\n\n${Sections.DRAFT_BODY}\n`,
-      command: ["check", "77"],
-    },
-    files: { "quest-t652f.jsonl": "refused" },
-  },
-  { command: "run", world: { ...fine, command: ["run", "nope", "1"] }, files: { "quest-nope.jsonl": "refused" } },
   { command: "queue", world: { ...fine, state: "CLOSED", command: ["queue", "77"] }, files: { "77.jsonl": "refused" } },
   { command: "wait", world: { ...fine, red: true, command: ["wait", "77"] }, files: { "77.jsonl": "refused" } },
   { command: "check", world: { ...fine, state: "CLOSED", command: ["check", "77"] }, files: { "77.jsonl": "refused" } },
@@ -1347,15 +964,10 @@ describe("land.ts leaves a start and an end line for every command (the land rec
         expect(got.code, got.err).toBe(0);
       }
 
-      expect(
-        Object.keys(got.landed)
-          .filter((name) => name !== "quest-t652f.jsonl" || row.command === "ready")
-          .toSorted(),
-      ).toEqual(Object.keys(row.files).toSorted());
+      expect(Object.keys(got.landed).toSorted()).toEqual(Object.keys(row.files).toSorted());
 
       for (const [file, ends] of Object.entries(row.files)) {
         const lines = got.landed[file] ?? [];
-        // `ready` is also the setup of every other world, so its own record is the one that holds its start.
         const own = lines.filter((line) => line._tag === "started" && line.command === row.command);
 
         expect(own, file).toHaveLength(1);
@@ -1390,22 +1002,6 @@ describe("land.ts leaves a start and an end line for every command (the land rec
       check: "body",
     },
     { name: "a success", world: { ...fine, command: ["wait", "77"] }, code: 0, ends: "done", file: "77.jsonl" },
-    {
-      name: "a missing ready file",
-      world: { ...fine, command: ["run", "nope", "1"] },
-      code: 1,
-      ends: "refused",
-      file: "quest-nope.jsonl",
-      check: "ready",
-    },
-    // A failure that is no refusal: `ready` writes its state folder with no mapping to a refusal, so it ends as a plain failure.
-    {
-      name: "a failure that is no refusal",
-      world: { ...fine, boxesUnderFile: true, command: ["ready", "t652f", "--tree", "{tree}"] },
-      code: 1,
-      ends: "failed",
-      file: "quest-t652f.jsonl",
-    },
   ];
 
   for (const row of ENDED) {
@@ -1447,16 +1043,6 @@ describe("land.ts leaves a start and an end line for every command (the land rec
     }, 180_000);
   }
 
-  // Plant: write a refusal's `output` into the record, as well as to stderr.
-  it("L3 scenario: [secrets] the output a refusal carries (the changed files of a dirty tree) is on stderr as before and never in the record", () => {
-    const got = land({ ...fine, dirty: true });
-
-    expect(got.code).toBe(1);
-    expect(got.err).toContain("quest.txt");
-    expect(JSON.stringify(got.landed)).not.toContain("quest.txt");
-    expect(got.landed["quest-t652f.jsonl"]?.at(-1)).toMatchObject({ _tag: "refused", check: "check" });
-  }, 120_000);
-
   // Plants: read a pull request's number as a quest's name (red: no line for `77`); read a quest's name as a number; ignore --attempts
   // (red: the refusal of 0); read another file than the key's (red: no line).
   it("L14 scenario: land.ts last reads the record a command left, by pull request number or by quest name, and refuses --attempts below 1", () => {
@@ -1465,11 +1051,7 @@ describe("land.ts leaves a start and an end line for every command (the land rec
     expect(pr.next?.out.trim().split("\n")).toHaveLength(1);
     expect(pr.next?.out).toContain("check 77");
 
-    const quest = land({ ...fine, command: ["run", "nope", "1"], afterwards: ["last", "nope"] });
-    expect(quest.next?.code, quest.next?.err).toBe(0);
-    expect(quest.next?.out).toContain("run nope 1");
-
-    // A quest that no command has run for has no record to read, and a number that no pull request has the same.
+    // A number that no pull request has no record to read.
     const none = land({ ...fine, command: ["check", "77"], afterwards: ["last", "78"] });
     expect(none.next?.code).toBe(0);
     expect(none.next?.out).not.toContain("check 77");
@@ -1478,48 +1060,6 @@ describe("land.ts leaves a start and an end line for every command (the land rec
     expect(zero.next?.code).toBe(1);
     expect(zero.next?.err).toContain("--attempts");
   }, 180_000);
-
-  // Plant: delete the record's name check (red: a file is made for the name, outside runs/land).
-  it("L10 scenario: a quest name that is no plain name (a slash, `..`) leaves no record anywhere, costs one stderr line, and the command goes on to its own refusal", () => {
-    const dir = mkdtempSync(join(tmpdir(), "land-name-"));
-
-    try {
-      const main = join(dir, "main");
-      mkdirSync(join(main, "runs/land/quest-a"), { recursive: true });
-
-      const env = {
-        ...process.env,
-        MAIN: main,
-        BOXES: join(dir, "boxes"),
-        GH_REPO: "owner/repo",
-        REMOTE: join(dir, "origin"),
-        FABRIKA_COAUTHOR: "Fixture <fixture@example.test>",
-        TYPESAFE_API_KEY: undefined,
-      };
-
-      // `ready` on a tree that is no checkout: it refuses at once, whatever the quest is called.
-      const ready = (quest: string) =>
-        spawnSync(process.execPath, [script, "ready", quest, "--tree", join(dir, "nowhere")], {
-          encoding: "utf8",
-          env,
-          timeout: 60_000,
-        });
-
-      const plain = ready("t652f");
-      const bad = ready("a/../../escape");
-      const lines = (text: string) => text.split("\n").filter((line) => line !== "");
-
-      expect(plain.status).toBe(1);
-      expect(bad.status).toBe(1);
-      // The same refusal, and one line more: the record that could not be made.
-      expect(lines(bad.stderr)).toHaveLength(lines(plain.stderr).length + 1);
-      expect(readdirSync(join(main, "runs/land")).toSorted()).toEqual(["quest-a", "quest-t652f.jsonl"]);
-      // Nothing escaped through the folder the name walked into.
-      expect(readdirSync(dir).toSorted()).toEqual(["main"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 120_000);
 
   // Plant: accept 0 as a period (red: the first refusal).
   it("L6 scenario: a LAND_LOG_MINUTES that is no whole number of at least 1 refuses the command at its start and names the variable; a good one runs it", () => {

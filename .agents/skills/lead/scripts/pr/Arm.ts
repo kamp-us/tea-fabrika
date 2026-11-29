@@ -37,10 +37,9 @@
 // them, after the merge. Arm reads each job's name and how it ended, never which laws it ran, so
 // nothing here names a project.
 import { docsOnly } from "@kalfa/ci/DocsOnly";
-import { Effect, Option, Schema } from "effect";
+import { String as Str, pipe, Array as Arr, Effect, Option, Schema } from "effect";
 import { Checks } from "../ci/Checks.ts";
 import { Job, type Run, Runs } from "../ci/Runs.ts";
-import { logText } from "../ci/typecheck.ts";
 import * as Gate from "./Gate.ts";
 import { PullRequests } from "./PullRequests.ts";
 
@@ -270,6 +269,22 @@ const TOLD: ReadonlyArray<RegExp> = [
   /^\s*FAIL\s/,
   /^\s*[×✗]\s/,
 ];
+
+// What GitHub puts before each line of a job's log: the runner's time, then a `##[error]` mark on
+// a line the runner flagged.
+const STAMP = /^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z (?:##\[error\])?/;
+
+// oxlint-disable-next-line no-control-regex -- the escape that starts a terminal color code
+const COLOR = /\u001B\[[0-9;]*m/g;
+
+/** A job's log as the command printed it: no time, no `##[error]` mark, no color. */
+const logText = (log: string): string =>
+  pipe(
+    log,
+    Str.split("\n"),
+    Arr.map((line) => pipe(line, Str.replace(/\r$/, ""), Str.replace(STAMP, ""), Str.replaceAll(COLOR, ""))),
+    Arr.join("\n"),
+  );
 
 /**
  * The lines of a job's log that say what failed, cut to a readable size: Vitest's counts, its FAIL

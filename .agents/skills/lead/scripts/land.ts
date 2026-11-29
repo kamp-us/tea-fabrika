@@ -1,30 +1,6 @@
-// land.ts: the lead session lands one quest. Today's lead tooling, run on our own laptop; it is not
-// product (ticket 652).
+// land.ts: the lead session lands pull requests. Today's lead tooling; it is not product (ticket 652).
 //
-// A quest agent never runs a lead-only step: the session's permission check refuses it a push or a
-// merge, and rightly (the lead runs a refused push or merge of a step itself only in the named cases). So the quest agent's last act is `ready`, and the lead session runs the
-// mechanical tail with `run`:
-//
-//   land.ts ready <quest> --tree <dir> [--body <file> --loosening <file>] [--plan <file>]
-//     the quest agent. Records "ready to land" in BOXES/state/<quest>.land.json and one line in
-//     BOXES/state/<quest>.md. The tree must be clean. The two PR files come together or not at all:
-//     without them it is a mid-quest handover (a lockfile, a merge of main), which goes only to the
-//     branch's -wip backup. It pushes nothing and opens nothing.
-//
-//   land.ts run <quest> <ticket> [--reviewed <sha> --reviewer <text>]
-//     the lead session, in the background:
-//       check        the tree is clean, on the ready branch, at the ready head
-//       leak         the PR body that will be posted, through leakgrep.sh --text
-//       fetch        origin main
-//       merge        main in as the bot, never a rebase; on a conflict, stop and name each file
-//                    with the step that owns it in the plan's files table
-//       leak         the branch's net change and each commit to send, through leakgrep.sh
-//       push         botpush.mjs, to the branch (to its -wip backup for a mid-quest handover, and
-//                    stop there)
-//       pr           open the PR from the body file, or update the open one
-//       record       with --reviewed and --reviewer (the head the review read, and who judged), the review record on the pushed head, with this
-//                    command's own ticket, as `land.ts review` writes a fresh one; a refusal stops the run before the queue
-//       queue        as `land.ts queue <pr> --wait-ci` below
+// The commands below take a pull request that is already pushed and open. Each one runs the merge gate first (pr/Gate.ts).
 //
 //   land.ts queue <pr> [--wait-ci] [--wait-minutes <n>] [--every-seconds <n>]
 //     the lead session, for any pull request whose steps passed (pr/Queue.ts, a pull request whose steps passed lands on green CI and a clean leak check alone): first the merge gate
@@ -51,14 +27,14 @@
 //
 //   land.ts check <pr>
 //     the lead session, after it writes a pull request's body and before `queue`: runs the merge gate (pr/Gate.ts) alone, the one
-//     function that `queue`, `run`, `merge`, `merge --admin`, `admin` and `arm` run first, so `check` refuses exactly what each of them
+//     function that `queue`, `merge`, `merge --admin`, `admin` and `arm` run first, so `check` refuses exactly what each of them
 //     refuses before it asks for CI or a merge. In order: not a `can/` branch; open, into main and not in conflict with main (a draft
 //     passes: `queue` marks it ready); no `Plan:` title; the leak grep on the net change and each commit; the leak grep on the title and
 //     description, the pr skill's sections and no draft placeholder, each new exported name named under `## New names`, and each
 //     `fabrika close ticket` line naming an open tracker ticket; and, last, that a pull request that changes a path that
 //     needs a review (next/, kalfa/, a root config file) holds a review record on its head (`land.ts review`). The first refusal is the one printed.
 //     Changes nothing but the refs it fetches. Exits 1 on a refusal, naming what is wrong and the file it comes from; else prints
-//     one line that lists the checks it passed and exits 0. `queue`, `run`, `merge`, `admin` and `arm` print that same line
+//     one line that lists the checks it passed and exits 0. `queue`, `merge`, `admin` and `arm` print that same line
 //     first (pr/Gate.ts `line`), unless the pull request was found merged already.
 //
 //   land.ts review <pr> [--reviewed <sha> --reviewer <text> [--ticket <n>]]
@@ -115,14 +91,11 @@
 //   land.ts merged <pr>...
 //     the lead session, later: one read of each pull request, no wait. Merged into main: closes
 //     each ticket its description names on a line of its own, `fabrika close ticket <N>`, with a
-//     comment naming the pull request and its merge commit (a merge closes only the tickets its pull request names with our own phrase), and starts one box cleanup sweep
-//     (`gcloop.ts kick`, box cleanup runs on a timer and after a merge, never on a step's start path), which removes the quest's boxes and worktree. Not merged: one line
-//     saying how it stands. Running it again closes nothing twice. The timer's pass (gcloop.ts) closes the
-//     tickets a missed run leaves open, once each.
+//     comment naming the pull request and its merge commit (a merge closes only the tickets its pull request names with our own phrase).
+//     Not merged: one line saying how it stands. Running it again closes nothing twice.
 //
 //   land.ts close-named <pr>...
-//     as `merged`, but only the ticket closes: no box cleanup sweep. For a pull request that merged
-//     at GitHub and was never settled, and for the after-fast-forward watcher.
+//     the same as `merged`, under the name the after-fast-forward watcher uses.
 //
 //   land.ts last <pr | quest> [--attempts <n>]
 //     the lead session, before it runs a command again, or later in a new session: what the record below says about the newest
@@ -131,8 +104,7 @@
 //     died with no end line (its process does not). It reads one file, asks GitHub nothing and changes nothing; it exits 0 when it
 //     can read the file, a dead attempt included, and 1 only when it cannot.
 //
-// Every command but `last` leaves its trail in `runs/land/<pr>.jsonl` of the main checkout (`quest-<name>.jsonl` for `ready` and
-// `run`, which know no pull request yet; `merged` and `close-named` write to each pull request's file): a start line first, a
+// Every command but `last` leaves its trail in `runs/land/<pr>.jsonl` of the main checkout (`merged` and `close-named` write to each pull request's file): a start line first, a
 // heartbeat line every `LAND_LOG_MINUTES` minutes (default 5) while it lives, and one ending line saying how it ended. A command that
 // dies with no chance to write, such as a killed shell or a sleeping laptop, leaves its start line and no ending, and `last` tells
 // that apart from one still running by asking whether its process exists (pr/Recorded.ts). `queue --wait-ci` returns at `queued`: the
@@ -142,28 +114,8 @@
 // Every refusal of any command exits 1, after one line on stderr that names the check; a caller's `&&`
 // stops there.
 //
-// Every refusal before the push puts the tree's HEAD back where it was, so a refused run changes
-// nothing. It never resolves a conflict.
-//
-// Each part is an exported Effect (readReady, checkTree, draftPr, mergeMain, leakCheck,
-// push, openPr, queue), so the lead's flows (the lead drives work by writing a flow that one program runs, and no agent holds a loop, ticket 656) can run them as steps; `run` only
-// calls them in order.
-
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import {
-  Array as Arr,
-  Console,
-  DateTime,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Predicate,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
+import { Array as Arr, Console, Effect, Layer, Option, Path, Predicate, Result, Schema, Stream } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess } from "effect/process";
 import { Alerts } from "../../sev/scripts/Alerts.ts";
@@ -178,7 +130,6 @@ import * as ClosesFs from "./pr/ClosesFs.ts";
 import * as Gate from "./pr/Gate.ts";
 import { Key } from "./pr/LandLog.ts";
 import * as LandLogFs from "./pr/LandLogFs.ts";
-import * as MainFetch from "./pr/MainFetch.ts";
 import * as Merge from "./pr/Merge.ts";
 import { PullRequests } from "./pr/PullRequests.ts";
 import * as PullRequestsGh from "./pr/PullRequestsGh.ts";
@@ -189,62 +140,15 @@ import * as Recorded from "./pr/Recorded.ts";
 import * as Review from "./pr/Review.ts";
 import * as ReviewGit from "./pr/ReviewGit.ts";
 import * as ReviewsGh from "./pr/ReviewsGh.ts";
-import * as Sections from "./pr/Sections.ts";
-import * as SweepsProcess from "./pr/SweepsProcess.ts";
 import * as TicketsCli from "./pr/TicketsCli.ts";
 
-const Check = Schema.Literals([
-  "env",
-  "ready",
-  "check",
-  "leak",
-  "fetch",
-  "merge",
-  "push",
-  "pr",
-  "queue",
-  "wait",
-  "arm",
-  "body",
-  "review",
-  "last",
-]);
+const Check = Schema.Literals(["env", "check", "leak", "merge", "queue", "wait", "arm", "body", "review", "last"]);
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {
   check: Check,
   reason: Schema.String,
   output: Schema.String,
 }) {}
-
-const Sha = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
-
-/**
- * The files a PR is made of: its body (first line the title) and the loosening check's output, the
- * one exam output a PR carries (the lead merges once every step passed, and waits on the owner only for real loosening or a new design call, as amended by the scheduled-mutation rule: mutation runs hourly on main, not in a PR).
- */
-const PrFiles = Schema.Struct({ body: Schema.String, loosening: Schema.String });
-
-/** What a quest agent hands the lead: the quest, its tree and head, and the PR, if any. */
-class Ready extends Schema.Class<Ready>("Ready")({
-  quest: Schema.String,
-  tree: Schema.String,
-  branch: Schema.String,
-  head: Sha,
-  pr: Schema.optional(PrFiles),
-  plan: Schema.optional(Schema.String),
-  sentAt: Schema.String,
-}) {}
-
-/**
- * `state/<quest>.land.json`. One written before the rule that a lane is called a quest names the quest `lane`: it reads as
- * `quest`, and a new one says `quest`.
- */
-const ReadyJson = Schema.fromJsonString(Schema.Union([Ready, Ready.pipe(Schema.encodeKeys({ quest: "lane" }))]));
-
-/** The identity `stepcommit.sh` and the merge of main commit as. */
-const BOT_EMAIL = "353269643+fabrikalfa[bot]@users.noreply.github.com";
-
-const BOT = ["-c", "user.name=fabrikalfa[bot]", "-c", `user.email=${BOT_EMAIL}`];
 
 type Ran = { readonly code: number; readonly out: string; readonly err: string };
 
@@ -288,18 +192,39 @@ const must = Effect.fnUntraced(function* (
 
 const HERE = import.meta.dirname;
 
-/** The paths env.sh gives every lead script. */
+/**
+ * The paths every command here reads. Each can be set from outside (`MAIN`, `BOXES`, `GH_REPO`, `FABRIKA_HOME`); else
+ * MAIN is the main checkout this script's repo belongs to, BOXES the folder `boxes` beside it, GH_REPO the owner and
+ * name in origin's URL, and TRACKER_HOME the tracker app's own folder.
+ */
 const loadEnv = Effect.gen(function* () {
-  const out = yield* must("env", "env.sh failed", HERE, "sh", [
-    "-c",
-    // oxlint-disable-next-line no-template-curly-in-string -- sh text: `${VAR:-default}` is the shell's own default
-    '. "$0" && printf "%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n" "$MAIN" "$BOXES" "$GH_REPO" "$FABRIKA_COAUTHOR" "$HOME" "${FABRIKA_HOME:-$HOME/Library/Application Support/@kampus/fabrika-app}"',
-    `${HERE}/env.sh`,
-  ]);
+  const path = yield* Path.Path;
+  const given = (name: string) => ((process.env[name] ?? "") === "" ? undefined : process.env[name]);
 
-  const [MAIN = "", BOXES = "", GH_REPO = "", COAUTHOR = "", HOME = "", TRACKER_HOME = ""] = out.split("\n");
+  const MAIN =
+    given("MAIN") ??
+    path.dirname(
+      yield* must("env", "git cannot find the main checkout", HERE, "git", [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+      ]),
+    );
 
-  return { MAIN, BOXES, GH_REPO, COAUTHOR, HOME, TRACKER_HOME };
+  const GH_REPO =
+    given("GH_REPO") ??
+    (yield* must("env", "origin has no URL", MAIN, "git", ["remote", "get-url", "origin"]))
+      .replace(/^(https:\/\/github\.com\/|git@github\.com:)/, "")
+      .replace(/\.git$/, "");
+
+  const HOME = process.env["HOME"] ?? "";
+
+  return {
+    MAIN,
+    BOXES: given("BOXES") ?? `${path.dirname(MAIN)}/boxes`,
+    GH_REPO,
+    TRACKER_HOME: given("FABRIKA_HOME") ?? `${HOME}/Library/Application Support/@kampus/fabrika-app`,
+  };
 });
 
 const lastLines = (output: string) => output.trimEnd().split("\n").slice(-30).join("\n");
@@ -341,355 +266,6 @@ const forPr = (pr: number): Key => Key.cases.pr.make({ pr });
 /** The record a quest's commands write to, before its pull request is known. A name that is no plain name is refused by the record, not here. */
 const forQuest = (name: string): Key => Key.cases.quest.make({ name });
 
-/** One line in the quest's state file, the one the status page and the next agent read. */
-const note = Effect.fnUntraced(function* (boxes: string, quest: string, line: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const at = DateTime.formatIso(yield* DateTime.now);
-  yield* fs.writeFileString(`${boxes}/state/${quest}.md`, `- ${at} ${line}\n`, { flag: "a" }).pipe(Effect.ignore);
-});
-
-/** The step that owns a path in the plan's files table: a row ending in / owns what is under it. */
-const stepOwning = (owners: Readonly<Record<string, string>>, path: string): string => {
-  const exact = owners[path];
-
-  if (exact !== undefined) {
-    return exact;
-  }
-
-  const under = Object.keys(owners)
-    .filter((row) => row.endsWith("/") && path.startsWith(row))
-    .toSorted((a, b) => b.length - a.length)[0];
-
-  return under === undefined ? "no row in the plan" : (owners[under] ?? "no row in the plan");
-};
-
-const Owners = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
-
-/** The plan's files table, or none when the quest has no plan that reads. */
-const planOwners = Effect.fnUntraced(function* (main: string, plan: string | undefined) {
-  if (plan === undefined) {
-    return {};
-  }
-
-  const ran = yield* sh(main, "sh", [`${main}/.agents/skills/plan/scripts/plancheck.sh`, "--owners-json", plan]);
-
-  return ran.code === 0 ? Schema.decodeUnknownOption(Owners)(ran.out).pipe(Option.getOrElse(() => ({}))) : {};
-});
-
-/** The PR body as it will be posted: the quest's body file, then the loosening check's output (the lead merges once every step passed, and waits on the owner only for real loosening or a new design call; mutation testing runs on a schedule against main, not in a pull request). */
-const prBody = (body: string, loosening: string) => {
-  const [first = "", ...rest] = body.split("\n");
-  const fence = (t: string) => ["```text", t.trimEnd() || "(empty)", "```"];
-
-  return {
-    title: first.replace(/^#+\s*/, "").trim(),
-    body: [rest.join("\n").trim(), "", "## Loosening", "", ...fence(loosening), ""].join("\n"),
-  };
-};
-
-const ready = Command.make(
-  "ready",
-  {
-    quest: Argument.String("quest"),
-    tree: Flag.String("tree"),
-    body: Flag.String("body").pipe(Flag.optional),
-    loosening: Flag.String("loosening").pipe(Flag.optional),
-    plan: Flag.String("plan").pipe(Flag.optional),
-  },
-  Effect.fn("land.ready")(
-    function* (ask) {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const env = yield* loadEnv;
-      const tree = path.resolve(ask.tree);
-      const branch = yield* must("ready", "the tree is on no branch", tree, "git", ["symbolic-ref", "--short", "HEAD"]);
-
-      if (!branch.startsWith("fabrikalfa/")) {
-        return yield* new Refused({ check: "ready", reason: `branch ${branch} is not fabrikalfa/<name>`, output: "" });
-      }
-
-      const dirty = yield* must("ready", "git status failed", tree, "git", ["status", "--porcelain"]);
-
-      if (dirty !== "") {
-        return yield* new Refused({ check: "ready", reason: "the tree has changes: commit them first", output: dirty });
-      }
-
-      const given = Option.all({ body: ask.body, loosening: ask.loosening });
-      const some = [ask.body, ask.loosening].filter(Option.isSome).length;
-
-      if (some !== 0 && Option.isNone(given)) {
-        return yield* new Refused({
-          check: "ready",
-          reason: "give --body and --loosening together",
-          output: "",
-        });
-      }
-
-      const pr = Option.getOrUndefined(
-        Option.map(given, (files) => ({
-          body: path.resolve(files.body),
-          loosening: path.resolve(files.loosening),
-        })),
-      );
-
-      for (const [name, file] of Object.entries(pr ?? {})) {
-        const read = yield* fs.readFileString(file).pipe(Effect.option);
-
-        if (Option.isNone(read) || read.value.trim() === "") {
-          return yield* new Refused({ check: "ready", reason: `--${name} ${file} is missing or empty`, output: "" });
-        }
-      }
-
-      if (pr !== undefined && prBody(yield* fs.readFileString(pr.body), "").title === "") {
-        return yield* new Refused({ check: "ready", reason: "the body file's first line is the PR title", output: "" });
-      }
-
-      // The body file is the pull request's description: a placeholder or a missing section is found here, before a push, not at the queue.
-      const unwritten = pr === undefined ? null : Sections.refusal(prBody(yield* fs.readFileString(pr.body), "").body);
-
-      if (unwritten !== null) {
-        return yield* new Refused({ check: "ready", reason: `the body file: ${unwritten}`, output: "" });
-      }
-
-      const head = yield* must("ready", "HEAD does not read", tree, "git", ["rev-parse", "HEAD"]);
-
-      const record = new Ready({
-        quest: ask.quest,
-        tree,
-        branch,
-        head,
-        pr,
-        plan: Option.getOrUndefined(Option.map(ask.plan, (p) => path.resolve(p))),
-        sentAt: DateTime.formatIso(yield* DateTime.now),
-      });
-
-      yield* fs.makeDirectory(`${env.BOXES}/state`, { recursive: true });
-      yield* fs.writeFileString(`${env.BOXES}/state/${ask.quest}.land.json`, Schema.encodeSync(ReadyJson)(record));
-      yield* note(
-        env.BOXES,
-        ask.quest,
-        `quest agent: ready ${pr ? "to land" : "for the -wip push of"} ${branch} at ${head.slice(0, 8)}; the lead runs land.ts run`,
-      );
-      yield* Console.log(`ready to land: ${ask.quest} ${branch} at ${head.slice(0, 8)}`);
-    },
-    recorded("ready", (ask) => [forQuest(ask.quest)]),
-  ),
-);
-
-// The steps, one exported Effect each, so a flow (the lead drives work by writing a flow that one program runs, and no agent holds a loop, ticket 656) can run them one by one. Each
-// takes the quest's facts and gives back what the next one needs; `run` below is a thin caller.
-
-/** The quest as the lead lands it: what the quest agent recorded, the ticket, and env.sh's paths. */
-export type Quest = {
-  readonly quest: string;
-  readonly ticket: string;
-  readonly ready: Ready;
-  readonly env: Effect.Success<typeof loadEnv>;
-};
-
-const gitIn =
-  (tree: string) =>
-  (check: typeof Check.Type, reason: string, ...args: ReadonlyArray<string>) =>
-    must(check, reason, tree, "git", args);
-
-/** Reads what the quest agent recorded with `land.ts ready`. */
-export const readReady = Effect.fn("land.readReady")(function* (quest: string, ticket: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const env = yield* loadEnv;
-
-  const ready = yield* fs.readFileString(`${env.BOXES}/state/${quest}.land.json`).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(ReadyJson)),
-    Effect.mapError(
-      () =>
-        new Refused({ check: "ready", reason: `no readable state/${quest}.land.json: run land.ts ready`, output: "" }),
-    ),
-  );
-
-  return { quest, ticket, ready, env } satisfies Quest;
-});
-
-/** Refuses unless the tree is clean, on the ready branch and at the ready head. */
-export const checkTree = Effect.fn("land.checkTree")(function* ({ ready }: Quest) {
-  const git = gitIn(ready.tree);
-  const on = yield* git("check", "the tree is on no branch", "symbolic-ref", "--short", "HEAD");
-  const head = yield* git("check", "HEAD does not read", "rev-parse", "HEAD");
-  const dirty = yield* git("check", "git status failed", "status", "--porcelain");
-
-  if (on !== ready.branch || head !== ready.head) {
-    return yield* new Refused({
-      check: "check",
-      reason: `the tree is at ${on} ${head.slice(0, 8)}, not the ready ${ready.branch} ${ready.head.slice(0, 8)}; run land.ts ready again`,
-      output: "",
-    });
-  }
-
-  if (dirty !== "") {
-    return yield* new Refused({ check: "check", reason: "the tree has changes; nothing was done", output: dirty });
-  }
-});
-
-/** Writes the PR body as it will be posted and leak-greps it; none for a mid-quest handover. */
-export const draftPr = Effect.fn("land.draftPr")(function* ({ quest, ready, env }: Quest) {
-  const fs = yield* FileSystem.FileSystem;
-
-  if (ready.pr === undefined) {
-    return undefined;
-  }
-
-  const posted = prBody(yield* fs.readFileString(ready.pr.body), yield* fs.readFileString(ready.pr.loosening));
-  const unwritten = Sections.refusal(posted.body);
-
-  if (unwritten !== null) {
-    return yield* new Refused({ check: "ready", reason: `the PR body: ${unwritten}`, output: "" });
-  }
-
-  const file = `${env.BOXES}/${quest}-land-body.md`;
-  yield* fs.writeFileString(file, posted.body);
-  yield* must("leak", "the leak grep refused the PR body", ready.tree, "sh", [`${HERE}/leakgrep.sh`, "--text", file]);
-
-  return { title: posted.title, file };
-});
-
-/** Origin's main as a commit (./pr/MainFetch.ts), a refusal at `check` when it cannot be read. */
-const fetchedMain = (tree: string, check: typeof Check.Type) =>
-  MainFetch.fetchedMain(tree).pipe(Effect.mapError((e) => new Refused({ check, reason: e.reason, output: e.output })));
-
-/** Fetches main and merges it in as the bot, never a rebase; a conflict names each file's step. */
-export const mergeMain = Effect.fn("land.mergeMain")(function* ({ ready, env }: Quest) {
-  const main = yield* fetchedMain(ready.tree, "fetch");
-  const behind = (yield* sh(ready.tree, "git", ["merge-base", "--is-ancestor", main, "HEAD"])).code !== 0;
-
-  if (behind) {
-    const merged = yield* sh(ready.tree, "git", [
-      ...BOT,
-      "merge",
-      "-q",
-      "--no-ff",
-      "--no-edit",
-      "-m",
-      `Merge main into ${ready.branch}`,
-      "-m",
-      `Co-authored-by: ${env.COAUTHOR}`,
-      main,
-    ]);
-
-    if (merged.code !== 0) {
-      const conflicts = (yield* sh(ready.tree, "git", ["diff", "--name-only", "--diff-filter=U"])).out
-        .split("\n")
-        .filter((p) => p !== "");
-
-      const owners = yield* planOwners(env.MAIN, ready.plan);
-
-      return yield* new Refused({
-        check: "merge",
-        reason: [
-          `merging main ${main.slice(0, 8)} conflicts in ${conflicts.length} files; nothing changed. Send each to the step that owns it:`,
-          ...conflicts.map((p) => `  ${p}: ${stepOwning(owners, p)}`),
-        ].join("\n"),
-        output: `${merged.out}${merged.err}`,
-      });
-    }
-  }
-
-  return { main };
-});
-
-/** Leak-greps the branch's net change from main and each commit a push would send (the leak check reads each pushed commit on its own). */
-export const leakCheck = Effect.fn("land.leakCheck")(function* ({ ready }: Quest, main: string) {
-  const leakgrep = `${HERE}/leakgrep.sh`;
-
-  const diff = yield* gitIn(ready.tree)(
-    "leak",
-    "the diff from main does not read",
-    "diff",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--unified=0",
-    `${main}...HEAD`,
-  );
-
-  yield* must("leak", "the leak grep refused the branch's change", ready.tree, "sh", [leakgrep], `${diff}\n`);
-  yield* must("leak", "the leak grep refused a commit", ready.tree, "sh", [
-    leakgrep,
-    "--commits",
-    "HEAD",
-    "--not",
-    "--remotes=origin",
-  ]);
-});
-
-/** Pushes with botpush.mjs: to the branch, or to its -wip backup for a mid-quest handover. */
-export const push = Effect.fn("land.push")(function* ({ ready }: Quest) {
-  const target = ready.pr === undefined ? `${ready.branch.replace(/(-wip)+$/, "")}-wip` : ready.branch;
-  yield* must("push", `botpush.mjs to ${target} failed`, ready.tree, "node", [
-    `${HERE}/botpush.mjs`,
-    ready.tree,
-    target,
-    "HEAD",
-  ]);
-
-  return { target, tip: yield* gitIn(ready.tree)("push", "HEAD does not read", "rev-parse", "HEAD") };
-});
-
-/** Opens the PR, or updates the open one through the REST API. */
-export const openPr = Effect.fn("land.openPr")(function* (
-  { ready, env }: Quest,
-  draft: { readonly title: string; readonly file: string },
-) {
-  const listed = yield* must("pr", "gh pr list failed", ready.tree, "gh", [
-    "pr",
-    "list",
-    "-R",
-    env.GH_REPO,
-    "--head",
-    ready.branch,
-    "--state",
-    "open",
-    "--json",
-    "number",
-    "-q",
-    ".[0].number",
-  ]);
-
-  const open = Number(listed);
-
-  if (listed !== "" && Number.isInteger(open) && open > 0) {
-    yield* must("pr", `PR ${open} could not be updated`, ready.tree, "gh", [
-      "api",
-      "-X",
-      "PATCH",
-      `repos/${env.GH_REPO}/pulls/${open}`,
-      "-f",
-      `title=${draft.title}`,
-      "-F",
-      `body=@${draft.file}`,
-    ]);
-
-    return open;
-  }
-
-  const made = yield* must("pr", "gh pr create failed", ready.tree, "gh", [
-    "pr",
-    "create",
-    "-R",
-    env.GH_REPO,
-    "--head",
-    ready.branch,
-    "--title",
-    draft.title,
-    "--body-file",
-    draft.file,
-  ]);
-
-  const number = Number(/\/pull\/(\d+)/.exec(made)?.[1]);
-
-  if (!Number.isInteger(number)) {
-    return yield* new Refused({ check: "pr", reason: "gh pr create named no PR", output: made });
-  }
-
-  return number;
-});
-
 type Env = Effect.Success<typeof loadEnv>;
 
 /** The services the queue's two acts run on: GitHub through `gh`, the repo's own scripts, the tracker. */
@@ -700,7 +276,6 @@ const queueServices = (env: Env) =>
     ChecksGh.layer(env.GH_REPO),
     TicketsCli.layer(env.MAIN, env.TRACKER_HOME),
     ClosesFs.layer(`${env.BOXES}/state`),
-    SweepsProcess.layer(HERE),
     ChangesGit.layer,
     ReviewsGh.layer(env.GH_REPO, env.MAIN),
   );
@@ -730,73 +305,6 @@ export const queue = Effect.fn("land.queue")(function* (
     ),
   );
 });
-
-/** Puts HEAD back as it was before the merge: the tree was clean, so nothing else is lost. */
-const rollback = ({ ready }: Quest) =>
-  Effect.gen(function* () {
-    yield* sh(ready.tree, "git", ["merge", "--abort"]);
-    yield* sh(ready.tree, "git", ["reset", "-q", "--hard", ready.head]);
-  });
-
-const run = Command.make(
-  "run",
-  {
-    quest: Argument.String("quest"),
-    ticket: Argument.String("ticket"),
-    reviewed: Flag.String("reviewed").pipe(Flag.optional),
-    reviewer: Flag.String("reviewer").pipe(Flag.optional),
-  },
-  Effect.fn("land.run")(
-    function* ({ quest: name, ticket, reviewed, reviewer }) {
-      // The review's verdict, when the lead gives one: the head the review read and who judged. Checked first, so a bad flag changes nothing.
-      // The ticket is the one this command already names (a tracker number), never a flag of its own.
-      const verdict =
-        Option.isSome(reviewed) || Option.isSome(reviewer)
-          ? yield* reviewAsk(reviewed, reviewer, /^\d+$/.test(ticket) ? Option.some(Number(ticket)) : Option.none())
-          : undefined;
-
-      const quest = yield* readReady(name, ticket);
-      const say = (line: string) => Effect.andThen(note(quest.env.BOXES, name, `land.ts: ${line}`), Console.log(line));
-      yield* checkTree(quest);
-      const draft = yield* draftPr(quest);
-      const back = rollback(quest);
-
-      // Every refusal before the push changes nothing.
-      const { main, target, tip } = yield* Effect.gen(function* () {
-        const { main } = yield* mergeMain(quest);
-        yield* leakCheck(quest, main);
-
-        return { main, ...(yield* push(quest)) };
-      }).pipe(Effect.onError(() => back));
-
-      yield* say(`main at ${main.slice(0, 8)}, pushed ${target} at ${tip.slice(0, 8)}`);
-
-      if (draft === undefined) {
-        return;
-      }
-
-      const pr = yield* openPr(quest, draft);
-      yield* say(
-        `PR https://github.com/${quest.env.GH_REPO}/pull/${pr}; waiting for ${Queue.REQUIRED} to add it to the queue`,
-      );
-
-      // The record goes on the pushed head, after the pull request is open and before it queues; a refusal stops the run here, before any enqueue.
-      if (verdict !== undefined) {
-        const recorded = yield* recordReview(quest.env, pr, verdict);
-        yield* say(recordedLine(pr, recorded));
-      }
-
-      const added = yield* queue(quest.env, pr, Queue.QUEST_WAIT, quest.ready.tree);
-
-      for (const said of gateLines(pr, added._tag === "merged")) {
-        yield* say(said);
-      }
-
-      yield* say(Queue.line(added));
-    },
-    recorded("run", ({ quest }) => [forQuest(quest)]),
-  ),
-);
 
 const PrNumber = Argument.Int("pr");
 
@@ -1167,45 +675,27 @@ const adminCommand = Command.make(
   ),
 );
 
-const merged = Command.make(
-  "merged",
-  { prs: PrNumber.pipe(Argument.atLeast(1)) },
-  Effect.fn("land.merged")(
-    function* ({ prs }) {
-      const env = yield* loadEnv;
+/** Reads each pull request once and closes the tickets a merged one names (pr/Queue.ts `closeOnly`). */
+const closeMerged = (command: "merged" | "close-named") =>
+  Command.make(
+    command,
+    { prs: PrNumber.pipe(Argument.atLeast(1)) },
+    Effect.fn(`land.${command}`)(
+      function* ({ prs }) {
+        const env = yield* loadEnv;
 
-      for (const pr of prs) {
-        const settled = yield* Queue.settle({ repo: env.GH_REPO, pr }).pipe(
-          Effect.provide(queueServices(env)),
-          Effect.mapError((e) => new Refused({ check: "queue", reason: e.reason, output: "" })),
-        );
+        for (const pr of prs) {
+          const settled = yield* Queue.closeOnly({ repo: env.GH_REPO, pr }).pipe(
+            Effect.provide(queueServices(env)),
+            Effect.mapError((e) => new Refused({ check: "queue", reason: e.reason, output: "" })),
+          );
 
-        yield* Console.log(settled.lines.join("\n"));
-      }
-    },
-    recorded("merged", ({ prs }) => prs.map(forPr)),
-  ),
-);
-
-const closeNamed = Command.make(
-  "close-named",
-  { prs: PrNumber.pipe(Argument.atLeast(1)) },
-  Effect.fn("land.closeNamed")(
-    function* ({ prs }) {
-      const env = yield* loadEnv;
-
-      for (const pr of prs) {
-        const settled = yield* Queue.closeOnly({ repo: env.GH_REPO, pr }).pipe(
-          Effect.provide(queueServices(env)),
-          Effect.mapError((e) => new Refused({ check: "queue", reason: e.reason, output: "" })),
-        );
-
-        yield* Console.log(settled.lines.join("\n"));
-      }
-    },
-    recorded("close-named", ({ prs }) => prs.map(forPr)),
-  ),
-);
+          yield* Console.log(settled.lines.join("\n"));
+        }
+      },
+      recorded(command, ({ prs }) => prs.map(forPr)),
+    ),
+  );
 
 // What the record (pr/Recorded.ts) says about the commands that ran for one pull request or quest: one plain line for each of the
 // newest attempts. It reads one file, asks GitHub nothing and changes nothing; it is no recorded command itself, since a reader that
@@ -1235,8 +725,6 @@ const lastCommand = Command.make(
 
 const land = Command.make("land").pipe(
   Command.withSubcommands([
-    ready,
-    run,
     queueCommand,
     waitCommand,
     checkCommand,
@@ -1244,8 +732,8 @@ const land = Command.make("land").pipe(
     armCommand,
     mergeCommand,
     adminCommand,
-    merged,
-    closeNamed,
+    closeMerged("merged"),
+    closeMerged("close-named"),
     lastCommand,
   ]),
 );

@@ -31,7 +31,7 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
 ## Steps
 
 1. **Read** `AGENTS.md`'s mutation rules.
-2. **Read the fast check's report.** `drive.ts` ran it before you started, in a container with its
+2. **Read the fast check's report.** The mutation run's container ran it before you started, in a container with its
    own network, with
    [the command below](#the-command). Your prompt holds its report, `mutbox.json`, whole. Never run
    Stryker yourself, and start nothing that listens on a port. `run.sh` and `sample.ts` hold file
@@ -45,8 +45,7 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
 4. **Survivors advise.** A real survivor never holds the pull request. Kill one with a new or
    tighter law, in test files only, when the law is clear; list the rest in the report. Run the
    touched tests and `pnpm lint`. Step-commit checks staged formatting.
-5. **Commit** changed laws with the step-commit skill, as `mutation`. When `drive.ts` runs you in a box,
-   commit nothing: leave every change in the tree, and drive commits it as one step commit.
+5. **Commit** changed laws with the step-commit skill, as `mutation`. Commit with the step-commit skill.
 6. **Report** actual tested, killed, survived, timeout, compile-error, uncovered,
    reused and unreached counts, plus the seed and `sample.json` totals; each survivor with
    `file:line` and its status, with hand-plant evidence for startup survivors; the laws added;
@@ -66,13 +65,13 @@ on StrykerJS 10.1.1 (read `pnpm-lock.yaml` first; a newer Stryker may rename an 
 With a base, the sample is the pull request's own lines, `base..build`, so a tip that merged main
 samples the quest and not main (ticket 568); with none, it is the build commit against its parent.
 `--related` is the explicit related-test paths, separated by commas; in a brief that is one line,
-`RELATED=<paths>`, which `drive.ts` reads. They are the tests that run, never the files mutated:
+`RELATED=<paths>`. They are the tests that run, never the files mutated:
 the sample is drawn from every changed product file in the diff (`PRODUCT` in `scope.ts`: `.ts`,
 `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, less tests and `.d.*`; of `.agents/`, only
-`chain.ts`, `drive.ts` and the lead's `flow/` folder, 0089), each file's cheapest
+the host step under the lead's `flow/` folder, 0089), each file's cheapest
 range first, round-robin, so every changed file gets a mutant before any gets a second (ticket
 655). For arm a, name the base's test file a moved or changed law came from too: arm a runs only
-the related tests the base has. `--plan` is the approved plan; drive passes it.
+the related tests the base has.
 The executable inside the container is `scripts/run.sh`, from the build commit. There it mutates
 the container's own copy in place (`IN_PLACE=1`); its header says why (ticket 457: without it a
 quest read 0 kills of 61). A quest built before that fix samples with the old `run.sh` until it
@@ -81,8 +80,7 @@ merges main.
 **The run happens in a container, never on the host and never in an agent's sandbox**. Stryker starts a logging
 server that listens on a port. The container has its own network (`--network none`), so it may,
 and nothing on the laptop is opened. `mutbox.ts` copies the build commit in read-only, mounts
-nothing from the home folder, and takes the one Docker box lock. `drive.ts` runs it for a
-mutation step. By hand:
+nothing from the home folder, and takes the one Docker box lock. By hand:
 
 ```sh
 node .agents/skills/lead/scripts/mutbox.ts run --checkout . --ticket 520 --build abc1234 \

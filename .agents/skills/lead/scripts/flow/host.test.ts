@@ -1,5 +1,5 @@
 // The host step's parts, on Node in a temp folder: the brief's commands, the Electron lock, the
-// time limit, what a failed command answers, and the quest's state file. Commands here are plain
+// time limit and what a failed command answers. Commands here are plain
 // `sh` lines; no git, Electron, network or agent runs.
 import { NodeServices } from "@effect/platform-node";
 import {
@@ -14,7 +14,6 @@ import {
   Formatter,
   Layer,
   Ref,
-  Schema,
 } from "effect";
 import type { Scope } from "effect";
 import { Digest } from "effect/crypto";
@@ -22,19 +21,7 @@ import { Digest } from "effect/crypto";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { repoNode } from "../boxnode.ts";
-import {
-  changedPaths,
-  commandArgv,
-  electronLock,
-  host,
-  hostCommands,
-  hostEnv,
-  lastHost,
-  recordInQuest,
-  runCommands,
-  runners,
-} from "./host.ts";
-import * as Step from "./Step.ts";
+import { changedPaths, commandArgv, electronLock, host, hostCommands, hostEnv, runCommands } from "./host.ts";
 
 const ran = <A, E>(law: Effect.Effect<A, E, NodeServices.NodeServices | Digest.Digest | Scope.Scope>) =>
   // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest awaits the Promise a test hands back
@@ -52,29 +39,12 @@ const command = fc.stringMatching(/^[a-z][a-z0-9 ./=-]{0,40}$/).filter((c) => c 
 
 const sha = pipe("a", Str.repeat(40));
 
-/** The quest's state file read back: each step's name and outcome typed, and every other key kept. */
-const readState = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
-    Schema.StructWithRest(
-      Schema.Struct({
-        steps: Schema.Array(
-          Schema.StructWithRest(Schema.Struct({ step: Schema.String, outcome: Schema.String }), [
-            Schema.Record(Schema.String, Schema.Unknown),
-          ]),
-        ),
-      }),
-      [Schema.Record(Schema.String, Schema.Unknown)],
-    ),
-  ),
-);
-
 const args = (commands: ReadonlyArray<string>) => ({
   main: "/nowhere/main",
   boxes: "/nowhere/boxes",
   quest: "quest",
   ticket: "7",
   branch: "fabrikalfa/quest",
-  plan: "/nowhere/plan.md",
   head: sha,
   name: "quest-host3",
   commands,
@@ -252,28 +222,6 @@ exec "$@"
       }),
     ));
 
-  it("scenario: the flow runner's host step answers skip for no commands, and refuses args that do not parse", () =>
-    ran(
-      Effect.gen(function* () {
-        const runner = runners.host ?? (() => Effect.die("no host runner"));
-        const answer = yield* runner(Step.act("host", args([])));
-        expect(answer.outcome._tag).toBe("skip");
-        const failed = yield* runner(Step.act("host", { ...args([]), head: "HEAD" })).pipe(Effect.flip);
-        expect(failed.reason).toContain("args do not parse");
-      }),
-    ));
-
-  // Plant: read only `quest`, so a flow saved before the rule that a lane is called a quest no longer runs its host step.
-  it("scenario: args a flow saved before the rule that a lane is called a quest, with the quest under `lane`, still parse", () =>
-    ran(
-      Effect.gen(function* () {
-        const runner = runners.host ?? (() => Effect.die("no host runner"));
-        const { quest, ...rest } = args([]);
-        const answer = yield* runner(Step.act("host", { ...rest, lane: quest }));
-        expect(answer.outcome._tag).toBe("skip");
-      }),
-    ));
-
   it("property: the first command that exits non-zero sends the quest to build with its last lines, and no later command runs", () =>
     fc.assert(
       fc.asyncProperty(fc.integer({ min: 1, max: 125 }), fc.stringMatching(/^[a-z]{4,12}$/), (code, said) =>
@@ -417,84 +365,6 @@ describe("one Electron app at a time", () => {
         );
 
         expect(held).toEqual(Option.some(String(process.pid)));
-      }),
-    ));
-});
-
-describe("the quest's state file", () => {
-  it("scenario: a host entry joins drive's steps, keeps their fields, and moves the head only on done", () =>
-    ran(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const boxes = yield* temp;
-        yield* fs.makeDirectory(`${boxes}/state`);
-        const state = `${boxes}/state/quest.json`;
-
-        const before = {
-          quest: "quest",
-          ticket: "7",
-          head: sha,
-          steps: [{ step: "build", outcome: "done", head: sha }],
-        };
-
-        yield* fs.writeFileString(state, Formatter.formatJson(before));
-        const at = { boxes, quest: "quest", name: "quest-host3", head: sha };
-        const sent = { _tag: "send", to: "build", reason: "red" } as const;
-        yield* recordInQuest(at, { outcome: sent, head: sha, log: "x.log" }, "t1");
-        const done = { _tag: "done", reason: "ok" } as const;
-        yield* recordInQuest(at, { outcome: done, head: pipe("b", Str.repeat(40)), log: "y.log" }, "t2");
-        const after = yield* readState(yield* fs.readFileString(state));
-        expect(after.ticket).toBe("7");
-        expect(after.head).toBe(pipe("b", Str.repeat(40)));
-        expect(Arr.map(after.steps, (e: { step: string; outcome: string }) => `${e.step} ${e.outcome}`)).toEqual([
-          "build done",
-          "host send:build:host_failed",
-          "host done",
-        ]);
-        expect(after.steps[1]).toMatchObject({ head: sha, report: "x.log", box: "quest-host3", ended: "t1" });
-        // A review is told the last host entry, read back from the file as written.
-        expect(lastHost(after.steps)).toBe(`done at ${pipe("b", Str.repeat(40))}: ok`);
-        expect(lastHost(before.steps)).toBeNull();
-      }),
-    ));
-
-  // Plants: keep the old `lane` key beside `quest`; start the file over when it says `lane`.
-  it("scenario: a state file drive wrote before the rule that a lane is called a quest names the quest `lane`; the host entry joins it, and the file then says `quest`", () =>
-    ran(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const boxes = yield* temp;
-        yield* fs.makeDirectory(`${boxes}/state`);
-        const state = `${boxes}/state/t9.json`;
-
-        const before = {
-          lane: "t9",
-          ticket: "9",
-          plan: "/nowhere/t9-PLAN.md",
-          branch: "fabrikalfa/t9",
-          root: sha,
-          head: sha,
-          steps: [{ step: "build", box: "t9-build1", outcome: "done", head: sha }],
-        };
-
-        yield* fs.writeFileString(state, `${Formatter.formatJson(before, { space: "\t" })}\n`);
-        const done = { _tag: "done", reason: "ok" } as const;
-        yield* recordInQuest(
-          { boxes, quest: "t9", name: "t9-host1", head: sha },
-          { outcome: done, head: sha, log: null },
-          "t1",
-        );
-        const after = yield* readState(yield* fs.readFileString(state));
-        expect(after).toMatchObject({
-          quest: "t9",
-          ticket: "9",
-          plan: before.plan,
-          branch: before.branch,
-          root: sha,
-          head: sha,
-        });
-        expect(after).not.toHaveProperty("lane");
-        expect(Arr.map(after.steps, (e: { step: string }) => e.step)).toEqual(["build", "host"]);
       }),
     ));
 });

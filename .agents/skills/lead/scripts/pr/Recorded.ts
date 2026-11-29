@@ -31,7 +31,7 @@ import { type Key, LandLog, type LandLogError, Line } from "./LandLog.ts";
 
 /**
  * How often a running command writes a `heartbeat` line: whole minutes, at least 1 (a setting, `LAND_LOG_MINUTES`, from the
- * environment as `GC_MINUTES` is, so env.sh's way of setting a value from outside works). A wait reads every 60 seconds for up
+ * environment). A wait reads every 60 seconds for up
  * to an hour, so 5 minutes gives at most 12 extra lines for a whole wait.
  */
 export const every = Config.schema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)), "LAND_LOG_MINUTES").pipe(

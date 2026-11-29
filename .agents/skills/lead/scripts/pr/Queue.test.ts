@@ -1,5 +1,5 @@
 // Today's lead tooling. Queue's laws (a pull request whose steps passed lands on green CI and a clean leak check alone) on the test layers: nothing here asks GitHub, the
-// tracker or the leak grep, and nothing sweeps. The laws of the retired catchup.sh that still have
+// tracker or the leak grep, and nothing else. The laws of the retired catchup.sh that still have
 // a job moved here: the state gate, the one pinned squash, and the ticket close of the ticket-close rule (T410).
 import { describe, expect, it } from "@effect/vitest";
 import { Recorder } from "@kampus/vitest";
@@ -18,8 +18,6 @@ import { LeakGrepRefused, Pushes } from "./Pushes.ts";
 import * as PushesTest from "./PushesTest.ts";
 import * as Queue from "./Queue.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
-import * as Sections from "./Sections.ts";
-import * as SweepsTest from "./SweepsTest.ts";
 import { Tickets } from "./Tickets.ts";
 import * as TicketsCli from "./TicketsCli.ts";
 import * as TicketsTest from "./TicketsTest.ts";
@@ -72,18 +70,16 @@ type World = {
     readonly prs?: PullRequestsTest.Failing;
     readonly tickets?: TicketsTest.Failing;
     readonly closes?: string;
-    readonly sweep?: string;
   };
 };
 
-/** Fresh memory for one run: GitHub with pull request 900, the leak grep, the tracker and the sweeps. */
+/** Fresh memory for one run: GitHub with pull request 900, the leak grep, and the tracker. */
 const memory = (w: World = {}) => {
   const pr: PullRequest = { number: 900, head: "fabrikalfa/x", oid, state: w.state ?? "OPEN", draft: w.draft ?? false };
   const github = PullRequestsTest.world([pr]);
   github.more.set(900, { title: "T1: a title", body: full, ...w.more });
   const remote = PushesTest.remote();
   const tracker = TicketsTest.world(w.open ?? []);
-  const sweeps = SweepsTest.count();
   const closes = ClosesTest.world(w.closes ?? []);
 
   const layer = Layer.mergeAll(
@@ -91,13 +87,12 @@ const memory = (w: World = {}) => {
     PushesTest.layer(remote, leaking(w.leak ?? "clean")),
     ChecksTest.layer([job(w.required ?? "success")], ""),
     TicketsTest.layer(tracker, w.failing?.tickets),
-    SweepsTest.layer(sweeps, w.failing?.sweep),
     ChangesTest.layer(ChangesTest.world()),
     ReviewsTest.layer(ReviewsTest.world()),
     ClosesTest.layer(closes, w.failing?.closes),
   );
 
-  return { github, remote, tracker, sweeps, closes, layer };
+  return { github, remote, tracker, closes, layer };
 };
 
 const add = (m: ReturnType<typeof memory>) => Queue.add({ dir: ".", pr: 900 }).pipe(Effect.provide(m.layer));
@@ -110,7 +105,7 @@ const added = (m: ReturnType<typeof memory>) =>
     return { answer, leaks: yield* Recorder.calls(Pushes) };
   }).pipe(Effect.provide(m.layer));
 
-const settle = (m: ReturnType<typeof memory>) => Queue.settle({ repo, pr: 900 }).pipe(Effect.provide(m.layer));
+const settle = (m: ReturnType<typeof memory>) => Queue.closeOnly({ repo, pr: 900 }).pipe(Effect.provide(m.layer));
 
 /**
  * A tracker in which another close shuts `ticket` right after the first read of the open list: that read still
@@ -423,65 +418,6 @@ describe("add: a finished pull request enters GitHub's merge queue by one pinned
       return true;
     },
   );
-  // Plants: skip the names check, read it after the merge is asked, or read the title for the section.
-  it.effect.prop(
-    "property: a diff that exports a new name is queued only when its description names it under ## New names; else it is refused with the name and the merge is never asked (a new helper names the tools it searched, and a new name cites the industry's word)",
-    { named: Schema.Boolean, name: Schema.Literals(["Names", "refusal", "PatchRow"]) },
-    ({ named, name }) =>
-      Effect.gen(function* () {
-        const lines = named ? `\n\n## New names\n\n- \`${name}\`: the industry's word, with its source.` : "";
-        const m = memory({ more: { body: `${full}${lines}` } });
-        m.github.patches.set(900, [{ path: "src/a.ts", patch: `@@ -0,0 +1 @@\n+export const ${name} = 1;` }]);
-        const answer = yield* Effect.result(add(m));
-        expect(m.github.calls).toEqual(named ? [{ _tag: "enqueue", number: 900, oid }] : []);
-
-        if (!named) {
-          expect(answer).toMatchObject({ _tag: "Failure", failure: { _tag: "NotQueued" } });
-          expect(answer._tag === "Failure" && answer.failure.reason).toContain(`pr 900: its diff exports new names`);
-          expect(answer._tag === "Failure" && answer.failure.reason).toContain(name);
-        }
-      }),
-  );
-});
-
-describe("body: the description is the pr skill's template, never the draft placeholder (pull request 2320 merged with the placeholder and a ## New names section)", () => {
-  const answer = (text: string) =>
-    Gate.body(".", { number: 900, title: "T1: a title", body: text }).pipe(
-      Effect.provide(memory({ more: { body: text } }).layer),
-    );
-
-  // Plants: leave the sections check out of `body`, so `land.ts check` and `queue` both pass the placeholder; name no section; point at no skill.
-  it.effect.prop(
-    "property: a description with the draft placeholder, or without a required section, is refused with what is missing and the pr skill; a full one passes",
-    { placeholder: Schema.Boolean, left: Schema.Literals(["none", "Summary", "Evidence", "Merge Danger"]) },
-    ({ placeholder, left }) =>
-      Effect.gen(function* () {
-        const kept = ["Summary", "Evidence", "Merge Danger"].filter((name) => name !== left);
-        const text = `${placeholder ? `${Sections.DRAFT_BODY}\n\n` : ""}${kept.map((name) => `## ${name}\n\nWords.\n`).join("\n")}`;
-        const said = yield* answer(text);
-
-        if (!placeholder && left === "none") {
-          expect(said).toBeNull();
-
-          return;
-        }
-
-        expect(said).toContain(".agents/skills/pr/SKILL.md");
-        expect(said?.includes("still the draft placeholder sentence")).toBe(placeholder);
-        expect(said?.includes(`## ${left}`)).toBe(left !== "none");
-      }),
-  );
-
-  // Plant: check the sections in `body` only, so a queue add on the placeholder asks the merge.
-  it.effect("scenario: add refuses a draft's placeholder body with the same words, and asks no merge", () =>
-    Effect.gen(function* () {
-      const m = memory({ more: { body: Sections.DRAFT_BODY } });
-      const refused = yield* Effect.flip(add(m));
-
-      expect(refused._tag === "NotQueued" ? refused.reason : "").toContain("still the draft placeholder sentence");
-      expect(m.github.calls).toEqual([]);
-    }),
-  );
 });
 
 describe("body: a `fabrika close ticket <N>` line must name an open tracker ticket, so the merge closes it (a merge closes only the tickets its pull request names with our own phrase)", () => {
@@ -583,7 +519,7 @@ describe("body: a `fabrika close ticket <N>` line must name an open tracker tick
   );
 });
 
-describe("settle: a merged pull request closes the tickets it names (a merge closes only the tickets its pull request names with our own phrase, T410)", () => {
+describe("closeOnly: a merged pull request closes the tickets it names (a merge closes only the tickets its pull request names with our own phrase, T410)", () => {
   const phrase = /^[ \t]*fabrika close ticket [0-9]+[ \t]*$/;
   const note = `Closed by the merge of https://github.com/${repo}/pull/900, merge commit ${merged}.\n`;
 
@@ -712,7 +648,7 @@ describe("settle: a merged pull request closes the tickets it names (a merge clo
   // Plant: close when GitHub does not say MERGED, when it names no merge commit, or when the pull
   // request merged into a branch that is not main.
   it.effect.prop(
-    "T410 property: a pull request that is open, closed, a draft, unconfirmed or merged off main closes nothing and starts no sweep",
+    "T410 property: a pull request that is open, closed, a draft, unconfirmed or merged off main closes nothing",
     {
       world: Schema.Literals([
         { state: "OPEN", draft: false, base: "main", commit: null },
@@ -736,14 +672,13 @@ describe("settle: a merged pull request closes the tickets it names (a merge clo
         expect(done.lines).toHaveLength(1);
         expect(done.lines[0]).toMatch(/^pr 900: .*; closed no tickets$/);
         expect(m.tracker.posts).toEqual([]);
-        expect(m.sweeps.kicks).toBe(0);
       }),
   );
 
-  // Plants: let tracker or sweep trouble fail the settle; close a ticket whose comment failed.
+  // Plants: let tracker trouble fail the close; close a ticket whose comment failed.
   it.effect.prop(
-    "property: after a merge one sweep is started, and trouble with the tracker or the sweep is a line, never a failure",
-    { failing: Schema.Literals(["none", "open", "comment", "close", "sweep"]) },
+    "property: after a merge trouble with the tracker is a line, never a failure",
+    { failing: Schema.Literals(["none", "open", "comment", "close"]) },
     ({ failing }) =>
       Effect.gen(function* () {
         const tickets =
@@ -751,12 +686,11 @@ describe("settle: a merged pull request closes the tickets it names (a merge clo
 
         const m = landed("fabrika close ticket 5", {
           open: [5],
-          failing: { tickets, ...(failing === "sweep" ? { sweep: "no node" } : {}) },
+          failing: { tickets },
         });
 
         const done = yield* settle(m);
         expect(done._tag).toBe("merged");
-        expect(m.sweeps.kicks).toBe(1);
         expect(closes(m).map((p) => p._tag)).toEqual(
           Match.value(failing).pipe(
             Match.when("open", () => []),
@@ -770,21 +704,20 @@ describe("settle: a merged pull request closes the tickets it names (a merge clo
             open: ["pr 900: cannot read the tracker; closed no tickets: 5"],
             comment: ["pr 900: ticket 5 not closed, the comment failed: ERROR refused"],
             close: ["pr 900: ticket 5 not closed: ERROR refused"],
-            sweep: ["pr 900: closed ticket 5", "pr 900: box cleanup not started: no node"],
           }[failing],
         );
       }),
   );
 });
 
-describe("closeOnly: closes the named tickets and starts no sweep (a merge closes only the tickets its pull request names with our own phrase)", () => {
+describe("closeOnly: closes the named tickets (a merge closes only the tickets its pull request names with our own phrase)", () => {
   const body = "Done.\nfabrika close ticket 5\n";
   const run = (m: ReturnType<typeof memory>) => Queue.closeOnly({ repo, pr: 900 }).pipe(Effect.provide(m.layer));
 
-  // Plants: kick a sweep; close from a pull request that is open, closed, unconfirmed or merged
+  // Plants: close from a pull request that is open, closed, unconfirmed or merged
   // off main; close a ticket that is not open.
   it.effect.prop(
-    "property: only a pull request confirmed merged into main closes its named open ticket, and no world starts a sweep",
+    "property: only a pull request confirmed merged into main closes its named open ticket",
     {
       state: State,
       draft: Schema.Boolean,
@@ -808,7 +741,6 @@ describe("closeOnly: closes the named tickets and starts no sweep (a merge close
           lands && open ? ["comment", "close"] : [],
         );
         expect(done.lines.includes("pr 900: closed ticket 5")).toBe(lands && open);
-        expect(m.sweeps.kicks).toBe(0);
         // Plant: close a ticket and leave it out of the record, so the timer's pass closes it again after a reopen.
         expect(m.closes.records.map((c) => c.ticket)).toEqual(lands && open ? [5] : []);
       }),
@@ -837,231 +769,6 @@ describe("closeOnly: closes the named tickets and starts no sweep (a merge close
         expect(tracker.posts.filter((p) => p._tag !== "list")).toEqual([]);
         expect(closes.records).toEqual([]);
         expect(done.lines).toContain("pr 900: ticket 5 is not open (already closed, or no such ticket); left as it is");
-      }),
-  );
-});
-
-describe("reconcile: the timer's pass closes each open ticket that the newest merges into main name, once; a ticket the record shows closed, or a person reopened, stays as it is", () => {
-  const T0 = Date.UTC(2026, 10, 26, 12);
-  const at = (ms: number) => new Date(ms).toISOString();
-
-  /** Pull requests merged into main (`base` main unless a row says otherwise), each with its description. */
-  const pulled = (
-    rows: ReadonlyArray<{ readonly number: number; readonly body: string; readonly base?: string }>,
-    w: World = {},
-  ) => {
-    const github = PullRequestsTest.world(
-      rows.map((row): PullRequest => ({
-        number: row.number,
-        head: `fabrikalfa/t${row.number}`,
-        oid: merged,
-        state: "MERGED",
-        draft: false,
-      })),
-    );
-
-    for (const row of rows) {
-      github.more.set(row.number, { base: row.base ?? "main", body: row.body, mergeCommit: merged });
-    }
-
-    const tracker = TicketsTest.world(w.open ?? []);
-    const closes = ClosesTest.world(w.closes ?? []);
-
-    const layer = Layer.mergeAll(
-      PullRequestsTest.layer(github, w.failing?.prs),
-      TicketsTest.layer(tracker, w.failing?.tickets),
-      ClosesTest.layer(closes, w.failing?.closes),
-    );
-
-    return { github, tracker, closes, layer };
-  };
-
-  const pass = (m: ReturnType<typeof pulled>, limit = 200, scan = 1000) =>
-    Queue.reconcile({ repo, limit, scan }).pipe(Effect.provide(m.layer));
-
-  // Plant: credit the oldest merge that names a ticket, or close a ticket a merge names again after the first close.
-  it.effect("vector: the newest merge that names a ticket is credited, and each open ticket closes once", () =>
-    Effect.gen(function* () {
-      const m = pulled(
-        [
-          { number: 901, body: "fabrika close ticket 5" },
-          { number: 900, body: "fabrika close ticket 5\nfabrika close ticket 6" },
-          { number: 899, body: "fabrika close ticket 7" },
-        ],
-        { open: [5, 6, 7] },
-      );
-
-      expect((yield* pass(m)).lines).toEqual([
-        "pr 901: closed ticket 5",
-        "pr 900: closed ticket 6",
-        "pr 899: closed ticket 7",
-      ]);
-      expect([...m.tracker.open]).toEqual([]);
-      expect(m.closes.records.map((c) => [c.pr, c.ticket, c.commit])).toEqual([
-        [901, 5, merged],
-        [900, 6, merged],
-        [899, 7, merged],
-      ]);
-      expect(JSON.stringify(m.tracker.posts.find((p) => p._tag === "comment"))).toContain("pull/901");
-
-      // The next pass finds each ticket in the record and makes no call.
-      expect((yield* pass(m)).lines).toEqual([]);
-      expect(m.tracker.posts.map((p) => p._tag).at(-1)).toBe("list");
-      expect(m.closes.records).toHaveLength(3);
-    }),
-  );
-
-  // Plant: read every merge the list holds, not only the newest `limit`.
-  it.effect("vector: a limit reads the newest merges only, and a merge past it closes nothing", () =>
-    Effect.gen(function* () {
-      const m = pulled(
-        [
-          { number: 901, body: "fabrika close ticket 5" },
-          { number: 900, body: "fabrika close ticket 6" },
-          { number: 899, body: "fabrika close ticket 7" },
-        ],
-        { open: [5, 6, 7] },
-      );
-
-      expect((yield* pass(m, 2)).lines).toEqual(["pr 901: closed ticket 5", "pr 900: closed ticket 6"]);
-      expect([...m.tracker.open]).toEqual([7]);
-    }),
-  );
-
-  // Plant: close a ticket the record shows closed, or one a merge into another branch names.
-  it.effect(
-    "vector: a ticket the record shows closed stays as a person left it, and a merge into another branch closes nothing",
-    () =>
-      Effect.gen(function* () {
-        const m = pulled(
-          [
-            { number: 901, body: "fabrika close ticket 5" },
-            { number: 902, body: "fabrika close ticket 8", base: "fabrikalfa/parent" },
-          ],
-          { open: [5, 8], closes: [{ at: "2026-11-26T00:00:00.000Z", pr: 900, ticket: 5, commit: merged }] },
-        );
-
-        expect((yield* pass(m)).lines).toEqual([]);
-        expect([...m.tracker.open].sort((a, b) => a - b)).toEqual([5, 8]);
-        expect(m.tracker.posts.map((p) => p._tag)).toEqual(["list"]);
-      }),
-  );
-
-  // Plant: close on a tracker, record or merged list that did not answer, or say nothing about why.
-  it.effect("vector: a tracker, a record or a merged list that cannot be read closes nothing, and says why", () =>
-    Effect.gen(function* () {
-      const rows = [{ number: 901, body: "fabrika close ticket 5" }];
-
-      const noTracker = pulled(rows, { open: [5], failing: { tickets: { open: "tracker down" } } });
-      expect((yield* pass(noTracker)).lines).toEqual(["cannot read the tracker: tracker down; no tickets closed"]);
-      expect(noTracker.tracker.posts.map((p) => p._tag)).toEqual(["list"]);
-
-      const noRecord = pulled(rows, { open: [5], failing: { closes: "record down" } });
-      expect((yield* pass(noRecord)).lines).toEqual(["cannot read the closes record: record down; no tickets closed"]);
-      expect(noRecord.tracker.posts.map((p) => p._tag)).toEqual(["list"]);
-
-      const noList = pulled(rows, { open: [5], failing: { prs: { merged: "gh down" } } });
-      expect((yield* pass(noList)).lines).toEqual(["cannot read the merged pull requests: gh down; no tickets closed"]);
-      expect(noList.tracker.posts).toEqual([]);
-    }),
-  );
-
-  // Plant: read only the newest `limit` in update order, so a merge that late comments pushed down the list is never read.
-  it.effect(
-    "vector: a merge a late comment pushed down the update order is still read, the scan holds more than the limit",
-    () =>
-      Effect.gen(function* () {
-        const m = pulled(
-          [
-            { number: 1712, body: "fabrika close ticket 2000" },
-            ...Array.from({ length: 300 }, (_, k) => ({ number: 1 + k, body: "" })),
-          ],
-          { open: [2000] },
-        );
-
-        // 1712 merged last; each older merge was updated after it, by a late comment.
-        m.github.dates.set(1712, { mergedAt: at(T0), updatedAt: at(T0) });
-
-        for (let k = 0; k < 300; k++) {
-          m.github.dates.set(1 + k, { mergedAt: at(T0 - (k + 1) * 60_000), updatedAt: at(T0 + (k + 1) * 1000) });
-        }
-
-        expect((yield* pass(m, 200, 1000)).closed).toEqual([2000]);
-      }),
-  );
-
-  // Plant: credit the 200 most recently updated merges, so a merge older than the newest 200 by merge time is closed.
-  it.effect("vector: the merges credited are the newest limit by merge time, not by update", () =>
-    Effect.gen(function* () {
-      const rows = Array.from({ length: 250 }, (_, i) => ({ number: i + 1, body: `fabrika close ticket ${i + 1}` }));
-      const m = pulled(rows, { open: rows.map((row) => row.number) });
-
-      // A later number merged later, but an earlier number was updated later (a late comment on each old merge).
-      for (const row of rows) {
-        m.github.dates.set(row.number, {
-          mergedAt: at(T0 + row.number * 3_600_000),
-          updatedAt: at(T0 + (251 - row.number) * 1000),
-        });
-      }
-
-      const done = yield* pass(m, 200, 1000);
-      expect(done.closed.toSorted((a, b) => a - b)).toEqual(Array.from({ length: 200 }, (_, i) => i + 51));
-    }),
-  );
-
-  // Plant: comment on or close a ticket that another close shut after this pass read the open list.
-  it.effect(
-    "vector: a ticket another close shut after this pass read the open list is not commented or closed again",
-    () =>
-      Effect.gen(function* () {
-        const m = pulled([{ number: 901, body: "fabrika close ticket 5" }], { open: [5] });
-
-        const done = yield* Queue.reconcile({ repo, limit: 200, scan: 1000 }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              PullRequestsTest.layer(m.github),
-              shutAfterFirstRead(m.tracker, 5),
-              ClosesTest.layer(m.closes),
-            ),
-          ),
-        );
-
-        expect(m.tracker.posts.map((p) => p._tag)).toEqual(["list", "list"]);
-        expect(m.closes.records).toEqual([]);
-        expect(done.closed).toEqual([]);
-      }),
-  );
-
-  // Plant: close a ticket twice when two merges name it, or close one that is recorded, open or not.
-  it.effect.prop(
-    "property: a pass closes exactly the named tickets that are open and not in the record, each once",
-    {
-      named: Schema.Array(Schema.Array(Schema.Literals([1, 2, 3, 4, 5]))),
-      open: Schema.Array(Schema.Literals([1, 2, 3, 4, 5])),
-      recorded: Schema.Array(Schema.Literals([1, 2, 3, 4, 5])),
-    },
-    ({ named, open, recorded }) =>
-      Effect.gen(function* () {
-        const m = pulled(
-          named.map((tickets, i) => ({
-            number: 900 + i,
-            body: tickets.map((t) => `fabrika close ticket ${t}`).join("\n"),
-          })),
-          {
-            open,
-            closes: recorded.map((ticket) => ({ at: "2026-11-26T00:00:00.000Z", pr: 1, ticket, commit: merged })),
-          },
-        );
-
-        yield* pass(m);
-
-        const want = new Set(named.flat().filter((t) => open.includes(t) && !recorded.includes(t)));
-        const closed = m.tracker.posts.flatMap((p) => (p._tag === "comment" ? [p.ticket] : []));
-        expect(new Set(closed)).toEqual(want);
-        expect(closed).toHaveLength(want.size);
-        expect([...m.tracker.open].sort((a, b) => a - b)).toEqual(
-          [...new Set(open)].filter((t) => !want.has(t)).sort((a, b) => a - b),
-        );
       }),
   );
 });

@@ -14,16 +14,12 @@
 //            (as `land.ts admin` does), which starts its real `ci-required` -> `ci-required`
 //            is green on its head (read once; a quest may wait for it to end, within a limit) -> one
 //            squash pinned to that head, which adds it to the queue
-//   settle   later, one read of the pull request and no wait: merged -> close each ticket its
-//            description names (a merge closes only the tickets its pull request names with our own phrase) and start one box cleanup sweep (box cleanup runs on a timer and after a merge, never on a step's start path); else say how it stands
-//   reconcile the timer's pass (gcloop.ts, after each sweep): the newest merged pull requests by merge time, out of the most
-//            recently updated ones, and the open tickets they name that the record (Closes.ts) does not hold yet, closed once
-//            each, so a missed `settle` is caught within one tick
+//   closeOnly later, one read of the pull request and no wait: merged -> close each ticket its
+//            description names (a merge closes only the tickets its pull request names with our own phrase); else say how it stands
 //
-// `add` answers "queued", never "merged": the merge is GitHub's, later. `settle` is how code learns
-// it happened. Read through its module: `Queue.add(...)`. Every close, by `settle`, `closeOnly` or
-// `reconcile`, is written to the record, so a ticket that a person reopens later is never closed again
-// by the timer. Each close reads the tracker again just before it, so a close another path made after
+// `add` answers "queued", never "merged": the merge is GitHub's, later. `closeOnly` is how code learns
+// it happened. Read through its module: `Queue.add(...)`. Every close by `closeOnly` is written to the record, so a
+// ticket that a person reopens later is never closed again. Each close reads the tracker again just before it, so a close another path made after
 // the first read is not repeated. Those reads and the close are not one atomic step: a race inside that
 // gap is still possible, and a lock around each close would close it.
 
@@ -33,7 +29,6 @@ import { Checks, type ChecksError, type Job } from "../ci/Checks.ts";
 import { Closes } from "./Closes.ts";
 import * as Gate from "./Gate.ts";
 import { Detail, PullRequests, PullRequestsError } from "./PullRequests.ts";
-import { Sweeps } from "./Sweeps.ts";
 import { Tickets } from "./Tickets.ts";
 
 /** The one check main's ruleset requires. A draft's run names its own `ci-required (draft)`. */
@@ -309,7 +304,7 @@ export const line = (added: Added): string =>
 export const closeNote = (repo: string, pr: number, commit: string): string =>
   `Closed by the merge of https://github.com/${repo}/pull/${pr}, merge commit ${commit}.\n`;
 
-/** How a pull request stands when `settle` reads it, and one line for each thing it did or left. */
+/** How a pull request stands when `closeOnly` reads it, and one line for each thing it did or left. */
 export const Settled = Schema.TaggedUnion({
   merged: { pr: Schema.Finite, commit: Schema.String, lines: Schema.Array(Schema.String) },
   unmerged: { pr: Schema.Finite, lines: Schema.Array(Schema.String) },
@@ -432,8 +427,9 @@ const standing = Effect.fn("Queue.standing")(function* (
 });
 
 /**
- * Reads pull request `pr` once. Merged into main: closes the tickets it names and nothing else, no
- * sweep. For a pull request that merged long ago, which `settle` would sweep for no reason.
+ * Reads pull request `pr` once. Merged into main: closes the tickets it names and nothing else. Anything else:
+ * says how it stands and does nothing. It never waits and never fails on a ticket; only a pull request that cannot
+ * be read fails it. Running it again closes nothing twice: a closed ticket is no longer open.
  */
 export const closeOnly = Effect.fn("Queue.closeOnly")(function* (a: { readonly repo: string; readonly pr: number }) {
   const at = yield* standing(a.pr);
@@ -449,138 +445,4 @@ export const closeOnly = Effect.fn("Queue.closeOnly")(function* (a: { readonly r
     commit: at.commit,
     lines: [`pr ${at.found.number}: merged at ${at.commit}`, ...closed],
   });
-});
-
-/**
- * Reads pull request `pr` once. Merged into main: closes the tickets it names and starts one box
- * cleanup sweep. Anything else: says how it stands and does nothing. It never waits and never
- * fails on a ticket or a sweep; only a pull request that cannot be read fails it. Running it again
- * closes nothing twice: a closed ticket is no longer open.
- */
-export const settle = Effect.fn("Queue.settle")(function* (a: { readonly repo: string; readonly pr: number }) {
-  const sweeps = yield* Sweeps;
-  const at = yield* standing(a.pr);
-
-  if (at._tag === "unmerged") {
-    return Settled.cases.unmerged.make({ pr: at.found.number, lines: at.lines });
-  }
-
-  const closed = yield* closeNamed(a.repo, at.found, at.commit);
-
-  const swept = yield* Effect.match(sweeps.kick, {
-    onFailure: (e) => [`pr ${at.found.number}: box cleanup not started: ${e.reason}`],
-    onSuccess: () => [],
-  });
-
-  return Settled.cases.merged.make({
-    pr: at.found.number,
-    commit: at.commit,
-    lines: [`pr ${at.found.number}: merged at ${at.commit}`, ...closed, ...swept],
-  });
-});
-
-// ---------------------------------------------------------------- the timer's pass
-
-/**
- * What one pass did: the tickets it closed, the tickets whose comment or close failed (the next pass tries
- * them again), why it stopped early when it did (a read that failed, or its time ran out), and one line for
- * each thing it said. gcloop.ts keeps it in the sweep's record, so `status` can say it.
- */
-export const Pass = Schema.Struct({
-  closed: Schema.Array(Schema.Finite),
-  failed: Schema.Array(Schema.Finite),
-  stopped: Schema.NullOr(Schema.String),
-  lines: Schema.Array(Schema.String),
-});
-
-export type Pass = typeof Pass.Type;
-
-/**
- * The timer's pass (gcloop.ts runs it after each sweep, under the sweep's lock). Reads the newest `limit`
- * pull requests merged into main, by merge time, out of the `scan` most recently updated merged ones, and
- * closes each open ticket one of them names, once: a ticket the record already holds is left as it is, so a
- * ticket a person reopened after this tooling closed it stays open. One read each of GitHub, the tracker and
- * the record, however many pull requests there are, and no tracker read when no merge names a ticket. The
- * newest merge that names a ticket is the one credited. Each close reads the tracker and the record again
- * first. A read that fails closes no more tickets and says why; a close that fails is one line, and the next
- * pass tries it again.
- */
-export const reconcile = Effect.fn("Queue.reconcile")(function* (a: {
-  readonly repo: string;
-  readonly limit: number;
-  readonly scan: number;
-}) {
-  const prs = yield* PullRequests;
-  const tickets = yield* Tickets;
-  const closes = yield* Closes;
-  const stop = (reason: string) => Pass.make({ closed: [], failed: [], stopped: reason, lines: [reason] });
-
-  const listed = yield* Effect.result(prs.merged(a.scan));
-
-  if (Result.isFailure(listed)) {
-    return stop(`cannot read the merged pull requests: ${listed.failure.reason}; no tickets closed`);
-  }
-
-  // The scan is in update order, which a late comment can change, so the credited merges are the newest by merge time.
-  const newest = listed.success.toSorted((x, y) => Date.parse(y.mergedAt) - Date.parse(x.mergedAt)).slice(0, a.limit);
-  const named = newest.flatMap((pr) => Gate.namedTickets(pr.body).map((ticket) => ({ pr, ticket })));
-
-  if (named.length === 0) {
-    return Pass.make({ closed: [], failed: [], stopped: null, lines: [] });
-  }
-
-  const open = yield* Effect.result(tickets.open);
-
-  if (Result.isFailure(open)) {
-    return stop(`cannot read the tracker: ${open.failure.reason}; no tickets closed`);
-  }
-
-  const recorded = yield* Effect.result(closes.all);
-
-  if (Result.isFailure(recorded)) {
-    return stop(`cannot read the closes record: ${recorded.failure.reason}; no tickets closed`);
-  }
-
-  // A ticket joins `done` once this pass has tried it, so an older merge that names it does not try again.
-  const done = new Set(recorded.success.map((close) => close.ticket));
-  const stillOpen = new Set(open.success);
-  const closed: Array<number> = [];
-  const failed: Array<number> = [];
-  const lines: Array<string> = [];
-
-  for (const { pr, ticket } of named) {
-    if (done.has(ticket) || !stillOpen.has(ticket)) {
-      continue;
-    }
-
-    done.add(ticket);
-
-    // The last look before the close: another path may have shut the ticket, or recorded it, since the first reads.
-    const again = yield* Effect.result(
-      Effect.all({ open: tickets.open, recorded: closes.all }, { concurrency: "unbounded" }),
-    );
-
-    if (Result.isFailure(again)) {
-      const reason = `cannot read the tracker or the record before a close: ${again.failure.reason}; no more tickets closed`;
-
-      return Pass.make({ closed, failed, stopped: reason, lines: [...lines, reason] });
-    }
-
-    if (!again.success.open.includes(ticket) || again.success.recorded.some((close) => close.ticket === ticket)) {
-      lines.push(`pr ${pr.number}: ticket ${ticket} was shut or recorded since the first read; left as it is`);
-      continue;
-    }
-
-    const shut = yield* closeOne(a.repo, pr.number, pr.mergeCommit, ticket);
-
-    lines.push(shut.line);
-
-    if (shut.closed) {
-      closed.push(ticket);
-    } else {
-      failed.push(ticket);
-    }
-  }
-
-  return Pass.make({ closed, failed, stopped: null, lines });
 });

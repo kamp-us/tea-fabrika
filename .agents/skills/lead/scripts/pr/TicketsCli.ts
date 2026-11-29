@@ -18,7 +18,7 @@ export const openIn = (listed: string): ReadonlyArray<number> =>
 export const firstError = (said: string): string =>
   said.split("\n").find((line) => line.includes("ERROR")) ?? "no reason given";
 
-/** The tracker's home folder: `FABRIKA_HOME` when it is set, else the app's own default, as env.sh gives it. */
+/** The tracker's home folder: `FABRIKA_HOME` when it is set, else the app's own default. */
 export const defaultHome = (): string =>
   process.env.FABRIKA_HOME ?? `${process.env.HOME ?? ""}/Library/Application Support/@kampus/fabrika-app`;
 

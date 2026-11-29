@@ -48,7 +48,7 @@ For every agent, whatever its step. A step's skill adds its own rules and its ow
 - **These need no approval,** in your own worktree and on your own files: `pnpm format` and `pnpm lint`; a fix for a
   lint, format or type error your own change caused; your own narrow test, run again after a change; a command tried
   again after a timeout; an install with `--frozen-lockfile`; a commit of your own paths with the step-commit skill,
-  which pushes it; `--commit-only` commits without pushing (in a box, `drive.ts` commits and pushes instead).
+  which pushes it; `--commit-only` commits without pushing.
 - **Report for a reader who saw none of the work.** Give the answer first, then what changed, what ran, and what could
   not run and why. Write full sentences in plain words, use no name you made up along the way, and give a path or a full
   URL for each thing you cite, so the report stands on its own.
