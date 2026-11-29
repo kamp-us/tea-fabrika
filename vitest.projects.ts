@@ -32,7 +32,7 @@ export const TOOLING = [
 // oxlint-plugins/test-names.ts). They are a project of
 // their own, `tooling-integration`, since a project ignores `--exclude`, and only main's full run
 // runs them, as it runs every integration law: `tooling` leaves them out, as `next` leaves out `next-integration`'s.
-export const TOOLING_INTEGRATION = TOOLING.map((glob) => glob.replace(/\.test\.ts$/, ".integration.test.ts"));
+const TOOLING_INTEGRATION = TOOLING.map((glob) => glob.replace(/\.test\.ts$/, ".integration.test.ts"));
 
 // next/'s tests, by the layer they test against (a test that needs a real resource runs only in
 // main's full run). A file's name says which: a test that drives
