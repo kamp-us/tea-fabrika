@@ -301,13 +301,25 @@ describe("next workflow coverage", () => {
       .map(repoPath)
       .toSorted();
 
-  it("scenario: each fallback filter reaches exactly the configured next project, Kalfa's ordinary laws included, and no ordinary Kalfa law joins related", async () => {
-    const configured = named(await contexts[0]!.globTestSpecifications(), "next");
+  // Monorepo M3: a kalfa package runs its own plain laws (its `test` task, from its own vitest.config.ts, which the root
+  // lists as a project of its own), so the next project holds none of them. Plant: make @kalfa/config's own config
+  // include no file, so its plain laws run nowhere (red: they are in no project).
+  it("scenario: each fallback filter reaches exactly the configured next project, Kalfa's ordinary laws run once in their package's own project and in no next, related or other project", async () => {
+    const all = await contexts[0]!.globTestSpecifications();
+
+    const configured = named(all, "next");
 
     const kalfa = ordinaryKalfa();
 
     expect(kalfa.length).toBeGreaterThan(0);
-    expect(configured).toEqual(expect.arrayContaining(kalfa));
+    // Each ordinary Kalfa law runs exactly once, and in its package's own project.
+    expect(
+      all
+        .filter((spec) => kalfa.includes(repoPath(spec)))
+        .map((spec) => `${spec.project.name} ${repoPath(spec)}`)
+        .toSorted(),
+    ).toEqual(kalfa.map((path) => `@kalfa/config ${path}`));
+    expect(configured.filter((path) => kalfa.includes(path))).toEqual([]);
 
     for (const [which, filters] of Object.entries(fallbacks())) {
       expect(filters.length, `${which} fallback names its roots`).toBeGreaterThan(0);
@@ -322,14 +334,12 @@ describe("next workflow coverage", () => {
     expect(sizing).toEqual(running);
 
     // `related` runs the integration and tooling projects: no ordinary Kalfa law is among them.
-    const all = await contexts[0]!.globTestSpecifications();
-
     const related = [...named(all, "next-integration"), ...named(all, "tooling")];
 
     expect(related.filter((path) => kalfa.includes(path))).toEqual([]);
   });
 
-  it("scenario: the fallback's shards partition the configured next project once each, Kalfa's ordinary laws included", async () => {
+  it("scenario: the fallback's shards partition the configured next project once each, and Kalfa's ordinary laws are in no shard", async () => {
     const [filters] = Object.values(fallbacks());
 
     const universe = named(await contexts[0]!.globTestSpecifications(), "next");
@@ -345,6 +355,7 @@ describe("next workflow coverage", () => {
     }
 
     complete(kept, universe);
-    expect(kept.flat()).toEqual(expect.arrayContaining(ordinaryKalfa()));
+    // They run in their package's own project instead (the law above), so a next shard never runs them twice.
+    expect(kept.flat().filter((path) => ordinaryKalfa().includes(path))).toEqual([]);
   });
 });
