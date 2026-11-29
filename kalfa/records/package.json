@@ -5,7 +5,9 @@
   "type": "module",
   "description": "The checks on our records: the map of instruction files fits its readers' limit, and each runbook has its shape.",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run",
+    "lint": "node ../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
     "./Finding": "./src/Finding.ts",
@@ -25,6 +27,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/mdast": "catalog:",
     "@types/node": "catalog:",

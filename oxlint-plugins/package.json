@@ -12,6 +12,8 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@kalfa/cli": "workspace:*",
+    "@kampus/vitest": "workspace:*",
     "@oxlint/plugins": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",

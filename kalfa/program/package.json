@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run",
+    "lint": "node ../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
     ".": "./src/index.ts",
@@ -19,6 +21,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",

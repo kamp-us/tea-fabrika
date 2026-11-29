@@ -3,9 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own; its imports resolve from the root's dependencies.",
+  "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own; its outside imports resolve from the root's dependencies, and it names each workspace package it imports, since the root names none.",
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@kalfa/config": "workspace:*",
+    "@kampus/vitest": "workspace:*"
   },
   "volta": {
     "extends": "../package.json"
