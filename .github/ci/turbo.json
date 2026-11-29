@@ -5,9 +5,6 @@
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/vitest.shards.ts",
-        "$TURBO_ROOT$/vitest.shards.json",
-        "$TURBO_ROOT$/vitest.shards.full.json",
         "$TURBO_ROOT$/vitest.hostrun.ts",
         "$TURBO_ROOT$/.agents/skills/mutation/scripts/heartbeat.ts",
         "$TURBO_ROOT$/oxlint-plugins/**"

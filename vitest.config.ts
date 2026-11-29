@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { defineConfig, type Plugin } from "vitest/config";
@@ -8,8 +7,7 @@ import { parseCLI } from "vitest/node";
 import { base } from "./kalfa/quality/src/vitest/index.ts";
 import { isScript, isTest, load, reached } from "./oxlint-plugins/script-reads.mjs";
 import packageJson from "./package.json" with { type: "json" };
-import { changedFiles } from "./vitest.changed.ts";
-import { broadRefusal, cloudBox } from "./vitest.hostrun.ts";
+import { cloudBox } from "./vitest.hostrun.ts";
 import {
   cliRun,
   EXCLUDE,
@@ -25,7 +23,6 @@ import {
   TOOLING_CONFIGS,
   VISUAL,
 } from "./vitest.projects.ts";
-import { Shards } from "./vitest.shards.ts";
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
@@ -33,15 +30,10 @@ const shared = {
   // the root's own setup after it: the fabrika app's home, which the tests this config runs read.
   ...base.test,
   setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(import.meta.dirname, "scripts/vitest.setup.ts")],
-  // A changed trigger selects every test in CI. Tests read these files without importing them.
-  // `--changed` swaps a lockfile, `tsconfig*.json` or `package.json` it can tie to packages for
-  // those packages' tests, and leaves the rest to select all (vitest.changed.ts).
+  // A changed trigger selects every test in a `--changed` run. Tests read these files without importing them.
   // `.github/` is not one (the merge line runs only the tests a change reaches): no next/ test reads it, so a CI change no longer runs all of
   // next/, and the tooling tests that read it reach it through `githubReads` below.
   forceRerunTriggers: [...FORCE_RERUN_TRIGGERS],
-  // `--shard` gives each machine about the same seconds, from measured times, not the same count
-  // of files (vitest.shards.ts).
-  sequence: { sequencer: Shards },
 };
 
 // Shared by local Vitest and Stryker's config: one run over every package, which the default export
@@ -51,8 +43,6 @@ export const testConfig = {
   test: { ...shared, include: [...TODAY, ...TOOLING, ...NEXT, ...INTEGRATION, ...VISUAL], exclude: EXCLUDE },
 };
 
-// Use Vitest's installed matcher, including its dot-path behavior.
-const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
 const workers = Number(process.env.FABRIKA_MAX_WORKERS ?? 3);
 
 if (!Number.isInteger(workers) || workers < 1) {
@@ -94,30 +84,6 @@ const localLimits = () => {
 
   if (box) {
     return;
-  }
-
-  if ((process.env.CI ?? "") === "") {
-    const changed = cli.options.changed;
-    // The same three sets as Vitest's GitVCSProvider. A net diff loses staged
-    // changes canceled in the worktree; two endpoints lose divergent branch changes.
-    const commands = [
-      ...(typeof changed === "string" ? [["diff", "--name-only", "-z", `${changed}...HEAD`]] : []),
-      ["diff", "--cached", "--name-only", "-z"],
-      ["ls-files", "-z", "--other", "--modified", "--exclude-standard"],
-    ];
-    const diffs = changed === undefined ? [] : commands.map((args) => spawnSync("git", args, { encoding: "utf8" }));
-    const files = diffs.some((diff) => diff.status !== 0)
-      ? null
-      : diffs.flatMap((diff) => diff.stdout.split("\0").filter((path) => path));
-    const refusal = broadRefusal(
-      { filters: cli.filter, changed: changed === undefined ? undefined : files },
-      process.cwd(),
-      (path) => match.isMatch(path, testConfig.test.forceRerunTriggers, { dot: true }),
-    );
-
-    if (refusal !== undefined) {
-      throw new Error(refusal);
-    }
   }
 
   const value = cli.options.maxWorkers ?? workers;
@@ -190,24 +156,8 @@ const githubReads: Plugin = {
   },
 };
 
-// vitest.shards.ts reads its tables, vitest.shards.json and the full-depth vitest.shards.full.json,
-// from disk, so that a row edit is no file the config imports, which would select every test. Each
-// table is that module's watched file here, so `--changed` follows it as an edge: a row edit selects
-// the tests that import vitest.shards.ts.
-const shardTable: Plugin = {
-  name: "fabrika-shard-table",
-  transform(_code, id) {
-    if (relative(root, id) === "vitest.shards.ts") {
-      this.addWatchFile(join(root, "vitest.shards.json"));
-      this.addWatchFile(join(root, "vitest.shards.full.json"));
-    }
-
-    return null;
-  },
-};
-
 // vitest.projects.ts imports each tooling package's whole-repo list (monorepo M7) by a path it builds, which the
-// import graph cannot follow. Each list is that module's watched file here, as with `shardTable`, so `--changed`
+// import graph cannot follow. Each list is that module's watched file here, so `--changed`
 // follows it as an edge: a list edit selects the tests that import vitest.projects.ts, the project-list law among them.
 const repoWideLists: Plugin = {
   name: "fabrika-repo-wide-lists",
@@ -250,9 +200,6 @@ export default defineConfig({
     // project listed by its file alone gets none of the root's plugins, so a script or a CI file that changed would
     // select none of the package's tests that read it (.github/ci/related.test.ts).
     projects: [...projects, ...OWN_CONFIGS, ...TOOLING_CONFIGS.map(toolingProject)],
-    // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
-    // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
-    experimental: { vcsProvider: changedFiles },
   },
   // Vite runs this hook only while resolving a run. Importers can merge or spread the object.
   plugins: [
@@ -260,7 +207,6 @@ export default defineConfig({
     hostOnly,
     scriptReads,
     githubReads,
-    shardTable,
     repoWideLists,
   ],
 });

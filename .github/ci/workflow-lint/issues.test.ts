@@ -103,14 +103,14 @@ for (const [label, plant, error] of [
     `.github/workflows/third.yaml: job notify: ${RULE}`,
   ],
   [
-    "check.yaml's typecheck job asks for issues",
+    "check.yaml's turbo job asks for issues",
     (files: Record<string, string>) => {
       // SAFETY: check.yaml is a real workflow with a `jobs` map, so the parsed value has the `Workflow` shape.
       const check = parse(files[".github/workflows/check.yaml"]!) as Workflow;
-      check.jobs["typecheck"]!.permissions = { contents: "read", issues: "write" };
+      check.jobs["turbo"]!.permissions = { contents: "read", issues: "write" };
       files[".github/workflows/check.yaml"] = JSON.stringify(check);
     },
-    `.github/workflows/check.yaml: job typecheck: ${RULE}`,
+    `.github/workflows/check.yaml: job turbo: ${RULE}`,
   ],
 ] as const) {
   it(`scenario: ${label} is named by its one error`, () => {

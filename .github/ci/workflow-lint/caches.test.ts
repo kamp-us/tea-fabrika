@@ -3,12 +3,12 @@ import { Record as Rec } from "effect";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { cacheFiles, lintCaches } from "./caches.ts";
-import { type Parsed, place, step } from "./wiring.test-support.ts";
+import { type Parsed, step } from "./wiring.test-support.ts";
 
 // Today's CI, serving both versions. Covers caches.ts. The caches: saved on main only, the shared
-// setup never saves, full-history checkouts are blobless, and the typecheck's buildinfo cache keys
-// on the lockfile and every tsconfig.
-type Files = { workflows: Record<string, Parsed>; action: Parsed; workspace: Parsed; typecheck: string };
+// setup never saves, and full-history checkouts are blobless. Turbo caches each package's typecheck since monorepo M8,
+// so the typecheck job's buildinfo cache went with the job.
+type Files = { workflows: Record<string, Parsed>; action: Parsed };
 
 const realFiles = (): Files => {
   const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
@@ -17,26 +17,28 @@ const realFiles = (): Files => {
   return {
     workflows: Rec.fromEntries(Rec.toEntries(files.workflows).map(([path, text]) => [path, parse(text)])),
     action: parse(files.action),
-    workspace: parse(files.workspace),
-    typecheck: files.typecheck,
   };
 };
 
 const text = (files: Files) => ({
   workflows: Rec.fromEntries(Rec.toEntries(files.workflows).map(([path, w]) => [path, JSON.stringify(w)])),
   action: JSON.stringify(files.action),
-  workspace: JSON.stringify(files.workspace),
-  typecheck: files.typecheck,
 });
 
 const checkYaml = (files: Files) => files.workflows[".github/workflows/check.yaml"]!;
 
-const typecheckStep = (files: Files, name: string) => step(checkYaml(files), "typecheck", name);
+/** A cache save of some other folder, pushed into check.yaml's turbo job. */
+const otherSave = (files: Files, condition?: string) =>
+  checkYaml(files).jobs["turbo"]!.steps.push({
+    uses: "actions/cache/save@v6",
+    ...(condition === undefined ? {} : { if: condition }),
+    with: { path: "node_modules", key: "other" },
+  });
 
 // The shared setup's steps, read as the one job of a workflow.
 const setup = (files: Files) => ({ jobs: { setup: files.action.runs } });
 
-it("C0: the checked-in workflows, setup, workspace and typecheck pass the cache lint", () => {
+it("C0: the checked-in workflows and setup pass the cache lint", () => {
   expect(lintCaches(text(realFiles()))).toEqual([]);
 });
 
@@ -129,14 +131,14 @@ for (const [name, plant, error] of [
   [
     "C2: a save with no if",
     (f: Files) => {
-      delete typecheckStep(f, "save the tsc cache")["if"];
+      otherSave(f);
     },
     ".github/workflows/check.yaml: a cache save runs on main only, its if starting github.ref=='refs/heads/main'",
   ],
   [
     "C2: a save on every ref after a failure",
     (f: Files) => {
-      typecheckStep(f, "save the tsc cache")["if"] = `\${{ always() }}`;
+      otherSave(f, `\${{ always() }}`);
     },
     ".github/workflows/check.yaml: a cache save runs on main only, its if starting github.ref=='refs/heads/main'",
   ],
@@ -153,7 +155,9 @@ for (const [name, plant, error] of [
   [
     "C2: another job saves turbo's folder on every ref",
     (f: Files) => {
-      checkYaml(f).jobs["typecheck"]!.steps.push(structuredClone(step(checkYaml(f), "turbo", "save the turbo cache")));
+      checkYaml(f).jobs["ci-required"]!.steps.push(
+        structuredClone(step(checkYaml(f), "turbo", "save the turbo cache")),
+      );
     },
     ".github/workflows/check.yaml: a cache save runs on main only, its if starting github.ref=='refs/heads/main'",
   ],
@@ -167,50 +171,10 @@ for (const [name, plant, error] of [
   [
     "C3: a full-history checkout with every blob",
     (f: Files) => {
-      const steps = checkYaml(f).jobs["next"]!.steps;
+      const steps = checkYaml(f).jobs["turbo"]!.steps;
       delete steps.find((s) => String(s["uses"]).startsWith("actions/checkout@"))!.with!["filter"];
     },
-    "check.yaml: next's full-history checkout is blobless (filter: blob:none)",
-  ],
-  [
-    "C4: a restore prefix without the lockfile and tsconfig hash",
-    (f: Files) => {
-      typecheckStep(f, "restore the tsc cache").with!["restore-keys"] = `tsc-\${{ runner.os }}-`;
-    },
-    `check.yaml: the tsc cache's key is tsc-\${{ runner.os }}-\${{ steps.tsc-key.outputs.hash }}-<sha>, and it restores only that prefix`,
-  ],
-  [
-    "C4: a hash that leaves the tsconfigs out",
-    (f: Files) => {
-      typecheckStep(f, "tsc key")["run"] =
-        'echo "hash=$(git ls-files -s pnpm-lock.yaml | git hash-object --stdin)" >> "$GITHUB_OUTPUT"';
-    },
-    "check.yaml: the typecheck job's tsc-key step hashes git ls-files -s pnpm-lock.yaml '*tsconfig*.json' | git hash-object --stdin",
-  ],
-  [
-    "C4: a workspace package glob the cache does not hold",
-    (f: Files) => {
-      // SAFETY: pnpm-workspace.yaml's `packages` key is a list of glob strings; the YAML parse types it unknown.
-      (f.workspace["packages"] as string[]).push("tools/*");
-    },
-    "check.yaml: the tsc cache restores and saves node_modules/.cache/tsc in each pnpm-workspace.yaml package glob, in its order",
-  ],
-  [
-    "C4: a buildinfo folder the cache does not hold",
-    (f: Files) => {
-      f.typecheck = f.typecheck.replace("node_modules/.cache/tsc/", "node_modules/.cache/tsc-old/");
-    },
-    "check.yaml: the tsc cache restores and saves node_modules/.cache/tsc-old in each pnpm-workspace.yaml package glob, in its order",
-  ],
-  [
-    "C4: a restore after the typecheck",
-    (f: Files) => {
-      const workflow = checkYaml(f);
-      const list = workflow.jobs["typecheck"]!.steps;
-      const [restore] = list.splice(place(workflow, "typecheck", "restore the tsc cache"), 1);
-      list.splice(place(workflow, "typecheck", "typecheck") + 1, 0, restore!);
-    },
-    "check.yaml: the typecheck job installs, restores the tsc cache, typechecks, then saves",
+    "check.yaml: turbo's full-history checkout is blobless (filter: blob:none)",
   ],
 ] as const) {
   it(`${name} is named by its one error`, () => {

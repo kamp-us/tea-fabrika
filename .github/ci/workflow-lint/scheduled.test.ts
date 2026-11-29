@@ -17,8 +17,6 @@ const options = { seed: 119120, numRuns: 100 };
 
 const read = (path: string) => readFileSync(new URL(`../../workflows/${path}`, import.meta.url), "utf8");
 
-const check = read("check.yaml");
-
 type Step = Record<string, unknown> & { env?: Record<string, unknown>; with?: Record<string, unknown> };
 
 type Job = Record<string, unknown> & {
@@ -76,7 +74,7 @@ const step = (w: Workflow, job: string, name: string): Step => {
 };
 
 // SC22 (the integration-laws rule amendment): the two steps of `tests` that keep the tested @kalfa/config archive.
-const RECEIPT = "node .github/ci/related.ts --receipt";
+const RECEIPT = "node .github/ci/receipt.ts";
 
 const FOLDER = `\${{ runner.temp }}/kalfa-config-package`;
 
@@ -260,7 +258,7 @@ const scheduled = fc
   )
   .map(vary);
 
-const lint = (w: Workflow) => lintScheduled(JSON.stringify(w), check);
+const lint = (w: Workflow) => lintScheduled(JSON.stringify(w));
 
 const changedRotation = (w: Workflow, slots: unknown = rotationSlots(counts(w).proof)) => {
   step(w, "select", "set").env!["RUN_NUMBER"] = `\${{ github.run_number }}`;
@@ -323,10 +321,10 @@ const remap = (w: Workflow, change: (main: Record<string, string>, proof: Record
 
 // SC18's message, which a scenario on the next limit expects beside SC13's.
 const CHANGED_RULE =
-  "SC18: changed runs only when select said changed with a leg, each leg its own list over proof.ts's projects, both integration projects among them, at next's limit and backstop, select's LIMIT that limit, chromium first for a visual file, and nothing else";
+  "SC18: changed runs only when select said changed with a leg, each leg its own list over proof.ts's projects, both integration projects among them, at next's limit and backstop, chromium first for a visual file, and nothing else";
 
-it("pinned: the real scheduled.yaml passes, against the real check.yaml", () => {
-  expect(lintScheduled(read("scheduled.yaml"), check)).toEqual([]);
+it("pinned: the real scheduled.yaml passes", () => {
+  expect(lintScheduled(read("scheduled.yaml"))).toEqual([]);
 });
 
 // S5. Plant, run once on the real scheduled.yaml and restored: e2e-1 first in the matrix, in group 1
@@ -1244,7 +1242,7 @@ const plants: [string, (w: Workflow) => void][] = [
     (w) => (w.jobs["select"]!["if"] = "github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'"),
   ],
   ["SC17: select waits on nothing", (w) => Reflect.deleteProperty(w.jobs["select"]!, "needs")],
-  ["SC17: select runs another script", (w) => (step(w, "select", "set")["run"] = "node .github/ci/legs.ts")],
+  ["SC17: select runs another script", (w) => (step(w, "select", "set")["run"] = "node .github/ci/receipt.ts")],
   ["SC17: select's step can skip", (w) => (step(w, "select", "set")["if"] = "github.ref != 'refs/heads/x'")],
   [
     "SC17: select's step gets the token",
@@ -1478,7 +1476,7 @@ const plants: [string, (w: Workflow) => void][] = [
   ],
   ["SC18: a changed leg's own step limit", (w) => (step(w, "changed", "vitest")["timeout-minutes"] = 30)],
   ["SC18: the changed legs' job limit is no backstop", (w) => (w.jobs["changed"]!["timeout-minutes"] = 17)],
-  ["SC18: select sizes the legs for another limit", (w) => (step(w, "select", "set").env!["LIMIT"] = 30)],
+  ["SC18: the changed legs run at another limit", (w) => (step(w, "changed", "vitest")["timeout-minutes"] = 30)],
   ["SC18: chromium on every changed leg", (w) => Reflect.deleteProperty(step(w, "changed", "chromium"), "if")],
   ["SC18: the changed legs are a fixed list", (w) => (w.jobs["changed"]!.strategy!.matrix.shard = ["1"])],
   ["SC18: the changed legs wait on the gate alone", (w) => (w.jobs["changed"]!.needs = ["gate"])],
@@ -1909,14 +1907,15 @@ it("SC1 and SC16 property: a cron at any minute from 1 to 59 every hour, and any
   ).toBe(true);
 });
 
-it("property: the schedule's legs follow check.yaml's full matrix, so a new leg there fails here until both agree", () => {
+it("property: the schedule's next legs are 1 to N and e2e-1 to e2e-M, each once, so a leg renamed out of that run fails SC7", () => {
+  // Monorepo M8: check.yaml has no next matrix to follow, so the test job's own legs hold the shape. Plant: drop the
+  // SC7 leg-shape check (green with a leg renamed, since the counts stay the same).
   fc.assert(
-    fc.property(fc.integer({ min: 1, max: 4 }), (e2es) => {
-      const legs = [...Array.from({ length: e2es }, (_, i) => `e2e-${i + 1}`), "1", "2", "3", "4", "5"];
-      const otherCheck = check.replace(`'["e2e-1","e2e-2","1","2","3","4","5"]'`, `'${JSON.stringify(legs)}'`);
-      expect(otherCheck.includes(JSON.stringify(legs)), "the plant found check.yaml's fallback").toBe(true);
-      const errors = lintScheduled(read("scheduled.yaml"), otherCheck);
-      expect(errors.length === 0).toBe(e2es === 2);
+    fc.property(fc.constantFrom("1", "2", "3", "4", "e2e-1"), (renamed) => {
+      const w = real();
+      const matrix = w.jobs["tests"]!.strategy!["matrix"] as { shard: string[] };
+      matrix.shard = matrix.shard.map((shard) => (shard === renamed ? `${shard}0` : shard));
+      expect(lintScheduled(JSON.stringify(w)).some((error) => error.includes("SC7:"))).toBe(true);
     }),
     options,
   );
@@ -1928,7 +1927,7 @@ effectIt.prop(
   ({ index, substitute }) => {
     // Plant: remove the custom reporter requirement from the shared exact command rule.
     const good = real();
-    expect(lintScheduled(JSON.stringify(good), check)).toEqual([]);
+    expect(lintScheduled(JSON.stringify(good))).toEqual([]);
 
     const targets = Object.values(good.jobs)
       .flatMap((job) => job.steps)
@@ -1940,10 +1939,10 @@ effectIt.prop(
       "--reporter=./.github/ci/progress-reporter.ts ",
       substitute ? "--reporter=./other.ts " : "",
     );
-    expect(lintScheduled(JSON.stringify(good), check).length).toBeGreaterThan(0);
+    expect(lintScheduled(JSON.stringify(good)).length).toBeGreaterThan(0);
     const missingLeg = real();
     Reflect.deleteProperty(step(missingLeg, "changed", "vitest").env!, "LEG");
-    expect(lintScheduled(JSON.stringify(missingLeg), check).length).toBeGreaterThan(0);
+    expect(lintScheduled(JSON.stringify(missingLeg)).length).toBeGreaterThan(0);
   },
   { arbitrary: { runs: runsFor({ fast: 100, full: 100 }), size: 30, concurrency: 1 } },
 );

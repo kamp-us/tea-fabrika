@@ -20,24 +20,23 @@
 // so an adapter's real-binary laws run before merge. A full set still runs none (FULL_PROJECTS), and
 // pull requests and the merge queue run none (related.ts's `onMergeLine`, check.yaml). Today's
 // tests run in no CI job (CI runs none of today's version's tests). A next/ change
-// adds the in-memory reader tests too (changes.mjs's `readers`), as the merge line does: they read
+// adds the in-memory reader tests too (`readers` below): they read
 // next/'s source as text, so the import graph cannot reach them, and making each file they read a
 // rerun trigger would make every next/ change run everything.
 //
-// Rerun triggers are checked here on git's own diff, before Vitest's narrowing of the lockfile and
-// the manifests (vitest.changed.ts): a change to any of them runs the full set (a branch's proof run runs only the tests its change reaches), as Vitest's own
+// Rerun triggers are checked here on git's own diff: a change to any of them runs the full set (a branch's proof run runs only the tests its change reaches), as Vitest's own
 // `filterTestsBySource` does when a changed file matches `forceRerunTriggers` (Vitest,
 // dist/chunks/cli-api.De07GUeT.js). The match is vitest.config.ts's: Vitest's installed picomatch,
-// with `dot: true`, over `testConfig`'s triggers.
+// with `dot: true`, over vitest.projects.ts's `FORCE_RERUN_TRIGGERS`, the triggers the root config takes.
 //
 // A changed set of zero files is a green run with no test leg, and its record says so: the lead asked
 // for a proof of this head, the set Vitest gave is that proof, and main's full run, every test on
 // every push (main's full run starts on a push to main and an hourly catch-up), stays the net for a miss. Ending the run with no verdict would leave arm with
 // nothing to read at the head, the same as no run at all.
 //
-// Legs are sized from the full-depth seconds the schedule measured (vitest.shards.ts's `rowsAt`), the
-// fewest whose longest share fits half a leg's test step limit less an end-to-end leg's setup, as
-// legs.ts sizes the merge line's, up to the matrix's `max-parallel`. Each leg runs exactly its list.
+// The changed set is dealt over legs in path order, one file a leg until MOST legs (the matrix's `max-parallel`),
+// then round the legs again. Each leg runs exactly its list. No measured seconds split it: monorepo M8 deleted the
+// shard tables with the merge line's custom selection, and a turbo task is never split across machines (D3).
 //
 // A hand start says what it wants as `scope` (scheduled.yaml's input, `changed` unless a person says
 // `full`) and, for `full`, the `law`: the test file that needs the full set. This script holds both
@@ -48,19 +47,42 @@
 // head. It is the narrow way to run a real-resource law before merge, so it wins over a trigger.
 //
 // The run keeps what it tested as its `proof-set` artifact and in its summary: the base commit, the
-// head, git's changed files, the inputs, each leg's files and seconds, and when. origin/main moves on,
+// head, git's changed files, the inputs, each leg's files, and when. origin/main moves on,
 // so the set cannot be worked out again later.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Config, DateTime, Result, Schema } from "effect";
 import vitestPackage from "vitest/package.json" with { type: "json" };
-import { rowsAt } from "../../vitest.shards.ts";
-import { readers, validSha } from "./changes.mjs";
-import { E2E_SETUP, fewest, isTrigger, list, room, seconds, split, withReaders } from "./legs.ts";
+import { FORCE_RERUN_TRIGGERS } from "../../vitest.projects.ts";
+import { list } from "./list.ts";
 import { readEnv, stepFiles } from "./step-env.ts";
 
-export { isTrigger };
+const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
+
+/** Whether a changed path is one of the config's rerun triggers, by Vitest's installed matcher. */
+export const isTrigger = (path: string): boolean => match.isMatch(path, FORCE_RERUN_TRIGGERS, { dot: true });
+
+/** A full commit id, and never git's all-zero one. */
+const validSha = (sha: string) => /^[a-f0-9]{40}$/.test(sha) && !/^0+$/.test(sha);
+
+/**
+ * The next/ tests that read source as text, lint it or bundle it. Every other next/ test meets a file only by
+ * importing it, so `--changed`, which follows imports, cannot reach these: a change to next/ adds them whole.
+ */
+export const readers = [
+  "next/apps/fabrika/src/exam/",
+  "next/apps/fabrika/src/settings-generated.test.ts",
+  "next/apps/fabrika/src/build.integration.test.ts",
+  "next/apps/fabrika/src/build-command.integration.test.ts",
+  "next/apps/fabrika/src/instance-one-file.integration.test.ts",
+  "next/packages/libfabrika/src/node/build/",
+];
+
+/** The files `--changed` picked and every reader test, each once, in path order. */
+const withReaders = (changed: readonly string[], readerFiles: readonly string[]): string[] =>
+  [...new Set([...changed, ...readerFiles])].toSorted();
 
 /**
  * The projects a changed set lists and runs: every one CI runs, the two integration projects
@@ -118,8 +140,6 @@ export type Proof =
       readonly changed: readonly string[];
       /** Each leg's test files, by the leg's name: `"1"` to `"N"`. No leg for a set of zero files. */
       readonly legs: Readonly<Record<string, readonly string[]>>;
-      /** Each leg's measured seconds, a file with no row at the table's median. */
-      readonly seconds: Readonly<Record<string, number>>;
     }
   | {
       readonly _tag: "integration";
@@ -133,7 +153,6 @@ export type Proof =
       readonly changed: readonly string[];
       /** One leg, `"1"`, the named files. */
       readonly legs: Readonly<Record<string, readonly string[]>>;
-      readonly seconds: Readonly<Record<string, number>>;
     };
 
 /** The hand start's `scope` input, as scheduled.yaml gives it (a branch's proof run runs only the tests its change reaches). */
@@ -161,22 +180,25 @@ export type Seen = {
   readonly inputs: Inputs;
 };
 
-/** How a changed set is split: the most legs at once, and the seconds one leg's files may take. */
+/** How a changed set is split: the most legs at once. */
 export type Sizing = {
   readonly most: number;
-  readonly limit: number;
-  readonly table: Readonly<Record<string, number>>;
 };
 
 /** The changed files that match a rerun trigger, in git's order. */
 export const triggered = (changed: readonly string[], isTrigger: (path: string) => boolean): string[] =>
   changed.filter(isTrigger);
 
-/** The changed set split into legs `"1"` to `"N"`, the fewest that fit, as `Sizing` says. */
+/** The changed set dealt into legs `"1"` to `"N"` in order: one file a leg up to `sizing.most` legs, then round again. */
 export const legsOf = (files: readonly string[], sizing: Sizing): Record<string, string[]> => {
-  const count = fewest(files, sizing.most, sizing.limit, sizing.table);
+  const count = Math.min(sizing.most, files.length);
+  const legs = Array.from({ length: count }, (): string[] => []);
 
-  return Object.fromEntries(split(files, count, sizing.table).map((leg, i) => [`${i + 1}`, leg]));
+  for (const [index, file] of files.entries()) {
+    legs[index % count]?.push(file);
+  }
+
+  return Object.fromEntries(legs.map((leg, i) => [`${i + 1}`, leg]));
 };
 
 /**
@@ -290,7 +312,6 @@ export const choose = (seen: Seen, triggers: readonly string[], files: readonly 
       inputs: seen.inputs,
       changed: seen.changed,
       legs,
-      seconds: { "1": Math.round(seconds(legs["1"], sizing.table) * 10) / 10 },
     };
   }
 
@@ -322,9 +343,6 @@ export const choose = (seen: Seen, triggers: readonly string[], files: readonly 
     inputs: seen.inputs,
     changed: seen.changed,
     legs,
-    seconds: Object.fromEntries(
-      Object.entries(legs).map(([leg, list]) => [leg, Math.round(seconds(list, sizing.table) * 10) / 10]),
-    ),
   };
 };
 
@@ -404,7 +422,7 @@ export const summary = (proof: Proof): string => {
     return [
       head,
       "",
-      `The named integration laws, chosen by hand (\`integration\`): ${proof.inputs.files.length} files on one leg, about ${proof.seconds["1"] ?? 0} s, and no other test:`,
+      `The named integration laws, chosen by hand (\`integration\`): ${proof.inputs.files.length} files on one leg, and no other test:`,
       "",
       ...proof.inputs.files.map((path) => `- \`${path}\``),
       "",
@@ -429,7 +447,7 @@ export const summary = (proof: Proof): string => {
     `The changed set: ${files} test files that ${proof.changed.length} changed files reach, on ${legs.length} legs.`,
     "",
     ...legs.flatMap(([leg, list]) => [
-      `Leg ${leg}, ${list.length} files, about ${proof.seconds[leg] ?? 0} s:`,
+      `Leg ${leg}, ${list.length} files:`,
       "",
       ...list.map((path) => `- \`${path}\``),
       "",
@@ -451,11 +469,10 @@ export const whole = (name: string, value: string | undefined): number => {
 // Under Vitest `import.meta.main` is false, so a test that imports this file never lists or writes.
 if (import.meta.main) {
   // The step's variables, read through Effect's Config. An empty variable stays empty, as a read of
-  // process.env gave it, so `whole` still refuses an empty MOST, LIMIT or RUN_NUMBER.
+  // process.env gave it, so `whole` still refuses an empty MOST or RUN_NUMBER.
   const env = readEnv(
     Config.all({
       most: Config.String("MOST").pipe(Config.withDefault(undefined)),
-      limit: Config.String("LIMIT").pipe(Config.withDefault(undefined)),
       run: Config.String("RUN_NUMBER").pipe(Config.withDefault(undefined)),
       record: Config.String("RECORD").pipe(Config.withDefault(undefined)),
       scope: Config.String("SCOPE").pipe(Config.withDefault(undefined)),
@@ -507,11 +524,7 @@ if (import.meta.main) {
       ? []
       : withReaders(list(root, reach.reached), reach.readers === null ? [] : list(root, reach.readers));
 
-  const sizing: Sizing = {
-    most,
-    limit: room(whole("LIMIT", env.limit), E2E_SETUP),
-    table: rowsAt("full"),
-  };
+  const sizing: Sizing = { most };
 
   const proof = choose(
     { base, head, at: DateTime.formatIso(DateTime.nowUnsafe()), vitest: vitestPackage.version, changed, inputs },

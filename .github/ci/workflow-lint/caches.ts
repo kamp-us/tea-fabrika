@@ -1,19 +1,11 @@
-// Today's CI, serving both versions. The caches (C1 to C4): saved on main only, the shared setup
-// never saves, full-history checkouts are blobless, and the typecheck's buildinfo cache.
+// Today's CI, serving both versions. The caches (C1 to C3): saved on main only, the shared setup
+// never saves, and full-history checkouts are blobless. Turbo caches each package's typecheck (monorepo M8).
 import { globSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Predicate, Record as Rec, Result } from "effect";
+import { Record as Rec, Result } from "effect";
 import { parse } from "yaml";
 import { compact, map, steps, uses } from "./shared.ts";
 import { isTurboSave, TURBO } from "./turbo-job.ts";
-
-const lines = (value: unknown) =>
-  Predicate.isString(value)
-    ? value
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line !== "")
-    : [];
 
 /** The files the cache lint reads, each as its text. */
 export interface CacheFiles {
@@ -21,8 +13,6 @@ export interface CacheFiles {
   readonly workflows: Readonly<Record<string, string>>;
   /** .github/actions/pnpm/action.yml, the one setup every pnpm job uses. */
   readonly action: string;
-  readonly workspace: string;
-  readonly typecheck: string;
 }
 
 // A cache is saved on main only: a pull request runs on refs/pull/<n>/merge and a merge queue group
@@ -33,15 +23,6 @@ export interface CacheFiles {
 const PNPM_STORE = /pnpm[\s\S]*store|store[\s\S]*pnpm/i;
 
 const ON_MAIN = "github.ref=='refs/heads/main'";
-
-// scripts/typecheck.ts's buildinfo path, relative to each package.
-const BUILDINFO = /"--tsBuildInfoFile",\s*"([^"]+)"/;
-
-const TSC_HASH = "git ls-files -s pnpm-lock.yaml '*tsconfig*.json' | git hash-object --stdin";
-
-const TSC_PREFIX = `tsc-\${{ runner.os }}-\${{ steps.tsc-key.outputs.hash }}-`;
-
-const TSC_SAVED = `\${{ steps.tsc.outputs.cache-primary-key }}`;
 
 export const lintCaches = (files: CacheFiles): string[] => {
   const errors: string[] = [];
@@ -54,7 +35,6 @@ export const lintCaches = (files: CacheFiles): string[] => {
 
   const parsed = Result.try(() => ({
     action: map(parse(files.action)),
-    workspace: map(parse(files.workspace)),
     workflows: Rec.toEntries(files.workflows).map(([path, text]): [string, Record<string, unknown>] => [
       path,
       map(parse(text)),
@@ -65,7 +45,7 @@ export const lintCaches = (files: CacheFiles): string[] => {
     return ["cache lint: a file is not valid YAML"];
   }
 
-  const { action, workspace, workflows } = parsed.success;
+  const { action, workflows } = parsed.success;
 
   const actionSteps = steps(map(action["runs"]));
 
@@ -156,39 +136,6 @@ export const lintCaches = (files: CacheFiles): string[] => {
     }
   }
 
-  // C4. The typecheck job's buildinfo cache. Its key and restore prefix both hold the lockfile and
-  // every tsconfig, so a change to the compiler or its settings never starts from old answers; its
-  // paths are where scripts/typecheck.ts writes, one per workspace package glob.
-  const typecheckSteps = steps(map(jobs["typecheck"]));
-  const buildinfo = BUILDINFO.exec(files.typecheck)?.[1];
-  const folder = buildinfo?.slice(0, buildinfo.lastIndexOf("/"));
-  const globs = Array.isArray(workspace["packages"]) ? workspace["packages"] : [];
-  const paths = globs.map((glob) => `${String(glob)}/${folder}`);
-  const keyStep = typecheckSteps.find((s) => s["id"] === "tsc-key");
-  const restore = typecheckSteps.find((s) => s["id"] === "tsc");
-  const save = typecheckSteps.find((s) => uses(s, "actions/cache/save") && map(s["with"])["key"] === TSC_SAVED);
-  const at = (step: Record<string, unknown> | undefined) => (step === undefined ? -1 : typecheckSteps.indexOf(step));
-  const install = typecheckSteps.find((s) => s["run"] === "pnpm install --frozen-lockfile");
-  const run = typecheckSteps.find((s) => s["run"] === "pnpm typecheck");
-  require(folder !== undefined && folder !== "", "scripts/typecheck.ts passes --tsBuildInfoFile under a folder");
-  require(keyStep?.["run"] ===
-    `echo "hash=$(${TSC_HASH})" >> "$GITHUB_OUTPUT"`, `check.yaml: the typecheck job's tsc-key step hashes ${TSC_HASH}`);
-  require(restore !== undefined &&
-    uses(restore, "actions/cache/restore") &&
-    map(restore["with"])["key"] === `${TSC_PREFIX}\${{ github.sha }}` &&
-    map(restore["with"])["restore-keys"] ===
-      TSC_PREFIX, `check.yaml: the tsc cache's key is ${TSC_PREFIX}<sha>, and it restores only that prefix`);
-  require(JSON.stringify(lines(map(restore?.["with"])["path"])) === JSON.stringify(paths) &&
-    JSON.stringify(lines(map(save?.["with"])["path"])) ===
-      JSON.stringify(
-        paths,
-      ), `check.yaml: the tsc cache restores and saves ${folder} in each pnpm-workspace.yaml package glob, in its order`);
-  require(at(install) >= 0 &&
-    at(install) < at(keyStep) &&
-    at(keyStep) < at(restore) &&
-    at(restore) < at(run) &&
-    at(run) < at(save), "check.yaml: the typecheck job installs, restores the tsc cache, typechecks, then saves");
-
   return errors;
 };
 
@@ -202,6 +149,4 @@ export const cacheFiles = (read: (path: string) => string): CacheFiles => ({
       .map((path) => [path, read(path)]),
   ),
   action: read(".github/actions/pnpm/action.yml"),
-  workspace: read("pnpm-workspace.yaml"),
-  typecheck: read("scripts/typecheck.ts"),
 });

@@ -14,8 +14,6 @@ export const TODAY = ["apps/*/src/**/*.test.ts", "packages/*/src/**/*.test.ts", 
 // The tooling tests: those of neither version's product code.
 export const TOOLING = [
   "oxlint-plugins/*.test.ts",
-  "vitest.shards.test.ts",
-  "vitest.changed.test.ts",
   "vitest.hostrun.test.ts",
   ".github/ci/*.test.ts",
   // workflow-lint's families of laws, each test file beside its module.
