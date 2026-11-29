@@ -438,6 +438,12 @@
       "imports": ["kalfa-git", "kalfa-config"]
     },
     {
+      "name": "kalfa-ci",
+      "layer": 2,
+      "paths": ["kalfa/ci/src"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "next-vitest"]
+    },
+    {
       "name": "next-telemetry",
       "layer": 1,
       "paths": ["next/packages/libfabrika/src/telemetry"],
@@ -569,6 +575,7 @@
     "next/packages/libfabrika/src",
     "next/packages/tuval/src",
     "next/packages/vitest/src",
+    "kalfa/ci/src",
     "kalfa/cli/src",
     "kalfa/codehost/src",
     "kalfa/config/src",

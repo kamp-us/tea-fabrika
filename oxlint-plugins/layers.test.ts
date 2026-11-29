@@ -718,6 +718,7 @@ describe("the real rule file on planted trees", () => {
       "kalfa-cli": 2, // T2076's approved plan: it imports kalfa-diagnostics (0) only today, and kalfa-config (1) joins in ticket 2081, so it ranks above both
       "kalfa-secrets": 2, // T2053's approved plan: its settings read through kalfa-config (1), so secrets ranks one above it, beside github
       "kalfa-codehost": 2, // T1950's approved plan: it imports kalfa-git (0) for commits and refs and kalfa-config (1) for its setting, so it ranks one above the higher
+      "kalfa-ci": 2, // T2156's approved plan: it imports kalfa-git (0), kalfa-config (1) and kalfa-ledger (1), so it ranks one above the higher of them, beside codehost
       "kalfa-ledger": 1, // T2082's approved plan (the lead's call at signing of the hidden-cause plan): the Ledger imports kalfa-diagnostics (0) for `Hidden.Cause`, so it ranks one above it
       "kalfa-permissions": 0, // T2092's approved plan, slice 1: it imports no other package, so it ranks with the lowest (slice 2 makes it 1, above the Ledger's error classes)
       "kalfa-transport": 0, // T2066's approved plan: transport imports no package of ours, so it ranks with the lowest
@@ -990,7 +991,7 @@ const withoutLayerRow = (libraries: Readonly<Record<string, string>>, rows: Rule
  * import order, which names only the ledger, Program, Diagnostics, Configuration and CLI, so no rank is invented
  * here. A package leaves this list when it gets its layer row (the law fails while a row and an entry both exist).
  */
-const KNOWN_GAPS: ReadonlyArray<string> = ["kalfa/ci", "kalfa/quality", "kalfa/records"];
+const KNOWN_GAPS: ReadonlyArray<string> = ["kalfa/quality", "kalfa/records"];
 
 describe("the layer rows and the boundary rows move in step", () => {
   it("law: every kalfa package with a boundary row has a layer row, or is a known gap", () => {
@@ -1031,6 +1032,39 @@ describe("the Ledger's rows in the two rule files", () => {
       BOUNDARIES.libraryTypes["kalfa-ledger"]?.imports,
       "the boundary file's row imports kalfa-diagnostics and nothing else",
     ).toEqual(["kalfa-diagnostics"]);
+    expect(BOUNDARIES.libraryRoots, "the folder's parent is a root of the boundary file").toContain("kalfa");
+  });
+});
+
+// L1, T2156 (CI's core imports source control, the settings engine and the Ledger, and ranks above all three). The pin above reads `layer-rules.json` alone, so a package that is on the right
+// layer and has the wrong imports in `boundary-rules.json` passes it, and `lint:boundaries` then checks something else than `lint:layers`. This reads both files: CI's row in each names the
+// same four imports (the three packages, and the shared test package its `runsFor` tests use) and no `kalfa-github`, `kalfa-codehost` or telemetry, the folder is a root in both, and the layer row ranks
+// it above every row it imports.
+// Plant: write layer 1 in the layer row; leave `kalfa/ci` in the known gaps above; add `kalfa-github` to the boundary row; add it to the layer row alone; drop `kalfa-ledger` from the boundary row
+// alone; remove `kalfa/ci/src` from the layer file's roots; point the folder at another name; add `kalfa-codehost` to either row.
+describe("CI's rows in the two rule files", () => {
+  it("pinned: both files give kalfa-ci the imports kalfa-git, kalfa-config, kalfa-ledger and next-vitest, the folder as a root, and a layer above every row it imports", () => {
+    const layer = REAL.layers.find((row) => row.name === "kalfa-ci");
+    const wanted = ["kalfa-config", "kalfa-git", "kalfa-ledger", "next-vitest"];
+
+    expect(layer?.paths, "the layer file's row covers the package's source").toEqual(["kalfa/ci/src"]);
+    expect(layer?.imports.toSorted(), "the layer file's row imports the three packages and the test package").toEqual(
+      wanted,
+    );
+    expect(REAL.roots, "the source folder is a root of the layer file").toContain("kalfa/ci/src");
+    expect(layer?.layer, "CI ranks at layer 2").toBe(2);
+
+    for (const name of wanted) {
+      const imported = REAL.layers.find((row) => row.name === name);
+
+      expect(layer?.layer ?? 0, `CI ranks above ${name}`).toBeGreaterThan(imported?.layer ?? Infinity);
+    }
+
+    expect(BOUNDARIES.libraries["kalfa/ci"], "the boundary file names the folder kalfa-ci").toBe("kalfa-ci");
+    expect(
+      BOUNDARIES.libraryTypes["kalfa-ci"]?.imports.toSorted(),
+      "the boundary file's row imports the same four and no other",
+    ).toEqual(wanted);
     expect(BOUNDARIES.libraryRoots, "the folder's parent is a root of the boundary file").toContain("kalfa");
   });
 });

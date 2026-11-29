@@ -9083,6 +9083,25 @@
           }
         ]
       }
+    },
+    {
+      // L2 (T2156): `kalfa/ci/src/DocsOnly.ts` imports nothing at all, so CI's changes job runs it before any install. The rule refuses
+      // every import, a type import and a `from` re-export included: no package, no `node:` module, no file of the package, not even `effect`. It replaces the `kalfa/*/src/**` block's own list for this one file,
+      // which is safe, since this list refuses what that one allows.
+      "files": ["kalfa/ci/src/DocsOnly.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**"],
+                "message": "DocsOnly.ts imports nothing: CI's changes job runs it before any install, so a package, a `node:` module or another file of the package would stop it. Write the code in this file."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
