@@ -66,7 +66,7 @@ describe("the laptop's refusal of a broad run names the rule that fired", () => 
       fc.property(fc.array(file, { maxLength: 3 }), folder, fc.array(file, { maxLength: 3 }), (before, wide, after) => {
         const said = broadRefusal({ filters: [...before, wide, ...after], changed: undefined }, cwd, trigger);
 
-        return said?.includes(`'${wide}'`) === true && !said.includes("--changed would select");
+        return said?.includes(`'${wide}'`) === true && !said.includes("--changed would start");
       }),
       options,
     );
@@ -90,7 +90,7 @@ describe("the laptop's refusal of a broad run names the rule that fired", () => 
           return (
             said !== undefined &&
             hot.every((path) => said.includes(path)) &&
-            said.includes("--changed would select every test") &&
+            said.includes("--changed would start too many tests") &&
             !said.includes("is not one test file")
           );
         },

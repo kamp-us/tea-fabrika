@@ -681,7 +681,7 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
               expect(ran.status).not.toBe(0);
               expect(ran.stderr).toContain("pnpm exec vitest run --maxWorkers=1 <test file>");
               expect(ran.stderr).toContain(
-                args.length === 1 ? "no test file was given" : `would select every test, because ${trigger}`,
+                args.length === 1 ? "no test file was given" : `would start too many tests, because ${trigger}`,
               );
               expect(answers[index * 2 + 1]!.status).toBe(0);
             }

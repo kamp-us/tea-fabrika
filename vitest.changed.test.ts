@@ -1186,6 +1186,183 @@ it("vector: L18 a lint file inside fixtures/, node_modules/ or dist/ is no lint 
   }
 });
 
+/**
+ * What `narrow` hands back for a change to one module under `oxlint-plugins/` or `vendor/`: the module itself, and
+ * the tests that run it without importing it (a child process, a path built from a folder), which Vitest's import
+ * graph never reaches. Each row is one way a test names the module, or a way it does not.
+ */
+const BESIDE: readonly {
+  readonly form: string;
+  readonly changed: string;
+  readonly files: Readonly<Record<string, string>>;
+  readonly brings: readonly string[];
+}[] = [
+  {
+    form: "a child process run on the module's path from the top",
+    changed: "oxlint-plugins/stylelint.ts",
+    files: {
+      "oxlint-plugins/stylelint.test.ts":
+        'const run = (repo: string) => spawnSync(process.execPath, ["oxlint-plugins/stylelint.ts"], { cwd: repo });\n',
+    },
+    brings: ["oxlint-plugins/stylelint.test.ts"],
+  },
+  {
+    form: "a path built from the test's own folder and the module's file name",
+    changed: "oxlint-plugins/exact-versions.ts",
+    files: {
+      "oxlint-plugins/exact-versions.test.ts": 'const SCRIPT = join(import.meta.dirname, "exact-versions.ts");\n',
+    },
+    brings: ["oxlint-plugins/exact-versions.test.ts"],
+  },
+  {
+    form: "a module in a folder the test builds its paths from",
+    changed: "oxlint-plugins/css/no-raw-color.ts",
+    files: {
+      "oxlint-plugins/stylelint.test.ts": 'const FIXTURES = join(import.meta.dirname, "css/fixtures");\n',
+    },
+    brings: ["oxlint-plugins/stylelint.test.ts"],
+  },
+  {
+    form: "a data file below a folder the test builds its paths from",
+    changed: "oxlint-plugins/css/fixtures/bad.css",
+    files: {
+      "oxlint-plugins/stylelint.test.ts": 'const FIXTURES = join(import.meta.dirname, "css/fixtures");\n',
+    },
+    brings: ["oxlint-plugins/stylelint.test.ts"],
+  },
+  {
+    form: "a vendored package's module named by a relative URL from a test in its own package",
+    changed: "vendor/anti-slop/src/index.ts",
+    files: {
+      "vendor/anti-slop/src/rules/spacing-cli.test.ts":
+        'const plugin = fileURLToPath(new URL("../index.ts", import.meta.url));\n',
+    },
+    brings: ["vendor/anti-slop/src/rules/spacing-cli.test.ts"],
+  },
+  {
+    form: "a test outside both folders that names the module's path from the top",
+    changed: "oxlint-plugins/lint.ts",
+    files: { "scripts/runner.test.ts": 'const lint = join(root, "oxlint-plugins/lint.ts");\n' },
+    brings: ["scripts/runner.test.ts"],
+  },
+  {
+    form: "a test in the plugin folder that names a vendored module's path from the top",
+    changed: "vendor/anti-slop/src/index.ts",
+    files: { "oxlint-plugins/anti-slop.test.ts": '"anti-slop": "vendor/anti-slop/src/index.ts",\n' },
+    brings: ["oxlint-plugins/anti-slop.test.ts"],
+  },
+  {
+    form: "a module beside it that runs it by its file name",
+    changed: "oxlint-plugins/lint.ts",
+    files: { "oxlint-plugins/plant.ts": 'const LINT = join(import.meta.dirname, "lint.ts");\n' },
+    brings: ["oxlint-plugins/plant.ts"],
+  },
+  {
+    form: "only other modules' names, which hold this one's name inside theirs",
+    changed: "oxlint-plugins/stylelint.ts",
+    files: {
+      "oxlint-plugins/other.test.ts":
+        'const a = join(import.meta.dirname, "no-stylelint.ts");\nconst b = "stylelint.tsx";\nconst c = "stylelint.ts.map";\n',
+    },
+    brings: [],
+  },
+  {
+    form: "only the bare file name, in a test outside both folders",
+    changed: "oxlint-plugins/stylelint.ts",
+    files: { "scripts/runner.test.ts": 'const name = "stylelint.ts";\n' },
+    brings: [],
+  },
+  {
+    form: "only words that share the folder's name with a file extension or a longer name",
+    changed: "oxlint-plugins/css/no-raw-color.ts",
+    files: {
+      "oxlint-plugins/other.test.ts": 'const a = "css-support.ts";\nconst b = "tokens.css";\nconst c = "mycss";\n',
+    },
+    brings: [],
+  },
+  {
+    form: "a relative URL to a file of the same name, in another vendored package",
+    changed: "vendor/anti-slop/src/index.ts",
+    files: {
+      "vendor/other/src/rules/spacing-cli.test.ts":
+        'const plugin = fileURLToPath(new URL("../index.ts", import.meta.url));\n',
+    },
+    brings: [],
+  },
+];
+
+it.each(BESIDE)(
+  "vector: L23 a changed module under oxlint-plugins/ or vendor/ brings back the tests that run it without importing it: $form",
+  ({ changed, files, brings }) => {
+    // Fix round of the review of T2425. Before this slice `**/oxlint-plugins/**` was a rerun trigger, so a change
+    // there ran oxlint-plugins/stylelint.test.ts, which runs oxlint-plugins/stylelint.ts as a child process and
+    // never imports it. Plants, each run once on vitest.changed.ts in a scratch copy and restored: return no
+    // test for a loaded module (red on every row that brings one); match a name without its boundary (red on
+    // the row of other modules' names); drop the `AREA` check from a bare name (red on the two rows of a test
+    // outside the folder).
+    const texts: Record<string, string> = { [changed]: "export const x = 1;\n", ...files };
+    const out = narrow([changed], lintRepo(texts, Object.keys(texts)));
+
+    expect(out.toSorted()).toEqual([changed, ...brings].toSorted());
+  },
+);
+
+/** Import cycles, each a config chain that comes back to a file it has seen. */
+const CYCLES: readonly { readonly form: string; readonly files: Record<string, string> }[] = [
+  {
+    form: "two modules that import each other",
+    files: {
+      "vitest.config.ts": 'import "./a.ts";\n',
+      "a.ts": 'import "./b.ts";\n',
+      "b.ts": 'import "./a.ts";\nexport const name = ".oxlintrc.json";\n',
+    },
+  },
+  {
+    form: "a module that imports itself",
+    files: {
+      "vitest.config.ts": 'import "./a.ts";\n',
+      "a.ts": 'import "./a.ts";\nexport const name = ".oxlintrc.json";\n',
+    },
+  },
+  {
+    form: "a cycle back to the config itself",
+    files: {
+      "vitest.config.ts": 'import "./a.ts";\n',
+      "a.ts": 'import "./vitest.config.ts";\nexport const name = ".oxlintrc.json";\n',
+    },
+  },
+];
+
+it.each(CYCLES)(
+  "vector: L24 a config chain with an import cycle ends, and leaves out its modules as any other chain does: $form",
+  ({ files }) => {
+    // Fix round of the review of T2425. Plant, run once on vitest.changed.ts in a scratch copy and restored:
+    // `if (!chain.has(next))` in `configChain` replaced by `if (true)` (red: the walk never ends. Here the
+    // repository reads count, and the case fails once a file is read 200 times, since a loop that never ends
+    // would stick the run and no timeout stops a loop that is not waiting).
+    const texts: Record<string, string> = {
+      "tools/reader.ts": 'export const name = ".oxlintrc.json";\n',
+      ...files,
+    };
+    let reads = 0;
+    const repo: Repository = {
+      before: (path) => texts[path],
+      now: (path) => {
+        reads += 1;
+
+        if (reads > 200) {
+          throw new Error("the config chain reads the same files again and again");
+        }
+
+        return texts[path];
+      },
+      files: Object.keys(texts),
+    };
+
+    expect(narrow([".oxlintrc.json"], repo)).toEqual(["tools/reader.ts"]);
+  },
+);
+
 // L11. Which tests a narrowed change selects beyond its packages: the readers, tests whose text names the
 // changed file by its path from the top, or holds a quoted glob that lists it. Many tests scan every
 // manifest or tsconfig (`git ls-files "kalfa/*/package.json"`), so the glob is the declaration, as an
