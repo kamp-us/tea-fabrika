@@ -90,7 +90,8 @@ const heredoc = (run: unknown): string | undefined =>
 
 /**
  * Runs the check step's script, the `run` of the step as check.yaml has it, with `value` as `CI_CONFIG` (undefined for
- * unset), in a fresh context with no file system, network or real process, as the runner's Node would run it.
+ * unset), in a fresh context with no file system, network or real process, and the URL class the runner's Node has, as
+ * that Node would run it.
  */
 export const runCheck = (run: unknown, value: string | undefined): Checked => {
   const errors: string[] = [];
@@ -115,7 +116,9 @@ export const runCheck = (run: unknown, value: string | undefined): Checked => {
 
   const out = { error: (...parts: unknown[]) => errors.push(parts.map(String).join(" ")), log: () => undefined };
 
-  const ran = Result.try((): unknown => runInNewContext(source, { process: stand, console: out }, { timeout: 1000 }));
+  const ran = Result.try((): unknown =>
+    runInNewContext(source, { process: stand, console: out, URL }, { timeout: 1000 }),
+  );
 
   // A throw other than the stand-in's exit is the script failing, as the runner's Node would exit 1 on it.
   return Result.isFailure(ran) && ran.failure !== exited
@@ -153,6 +156,51 @@ const holdsRelations = (run: unknown, listed: readonly [string, number][]): bool
         )
       );
     })
+  );
+};
+
+/**
+ * The keys the check step takes as optional, each with its format, for a later turbo step (PR 2525) that reads them:
+ * the cache's URL and its team. No job reads them yet, so a value without them passes.
+ */
+const OPTIONAL = { turbo_api: "url", turbo_team: "slug" } as const;
+
+/** A value of each format the check takes, and one it refuses. */
+const SAMPLES = {
+  url: { good: "https://turbo-cache.example.workers.dev", bad: ["http://cache.example.dev", "cache.example.dev", 5] },
+  slug: { good: "a-team-1", bad: ["A_Team", "a team", 5] },
+} as const;
+
+/** The optional keys the check step's script lists, with the format each shows, in the object it names `optional`. */
+const optionalListed = (script: unknown): [string, string][] => {
+  const body = Predicate.isString(script) ? /const optional = \{([^}]*)\}/.exec(script)?.[1] : undefined;
+
+  return body === undefined
+    ? []
+    : [...body.matchAll(/^\s*([a-z][a-z0-9_]*):\s*"(url|slug)",?\s*$/gm)].flatMap((found) =>
+        found[1] === undefined || found[2] === undefined ? [] : [[found[1], found[2]]],
+      );
+};
+
+/**
+ * Whether the check step takes its optional keys as optional: the listed values pass with each optional key missing
+ * or in its format, and fail, naming that key, with one in no format.
+ */
+const holdsOptional = (run: unknown, listed: readonly [string, number][], optional: readonly [string, string][]) => {
+  const base: Record<string, unknown> = Object.fromEntries(listed);
+  const format = (kind: string) => (kind === "url" ? SAMPLES.url : SAMPLES.slug);
+  const good = Object.fromEntries(optional.map(([key, kind]) => [key, format(kind).good]));
+
+  return (
+    runCheck(run, JSON.stringify(base)).code === 0 &&
+    runCheck(run, JSON.stringify({ ...base, ...good })).code === 0 &&
+    optional.every(([key, kind]) =>
+      format(kind).bad.every((bad) => {
+        const result = runCheck(run, JSON.stringify({ ...base, ...good, [key]: bad }));
+
+        return result.code !== 0 && result.errors.join("\n").includes(`"${key}"`);
+      }),
+    )
   );
 };
 
@@ -237,6 +285,16 @@ export const configChecks: Rule = ({ jobs }, require) => {
       JSON.stringify(
         names.toSorted(),
       ), `R3: the keys ${CHECK_STEP} lists are exactly the keys the select and related jobs read from CI_CONFIG`);
+
+  // R3: the optional keys, listed with their format and read by no job yet, each checked only when present.
+  const optional = optionalListed(first["run"]);
+  require(JSON.stringify(optional.toSorted()) === JSON.stringify(Object.entries(OPTIONAL).toSorted()) &&
+    optional.every(([key]) => !names.includes(key)) &&
+    holdsOptional(
+      first["run"],
+      listed,
+      optional,
+    ), `R3: ${CHECK_STEP} lists turbo_api, an https URL, and turbo_team, a slug, as optional keys: a missing one passes, one in its format passes, one in no format fails naming it`);
 
   // R3: the check step holds the relations between the keys, failing with the name of the one broken.
   require(holdsRelations(
