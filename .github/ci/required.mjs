@@ -3,7 +3,7 @@
 // own Node with no setup or install.
 //
 // The same shape as phoenix's ci-required (packages/fabrika-cli/src/ci/required.ts there): a pure judge and a thin
-// main. Since monorepo M8 check.yaml has one job, turbo, which runs on every event, so no job may skip.
+// main. Since monorepo M8 check.yaml has two jobs, config and turbo, which run on every event, so no job may skip.
 //
 // Edge cases, each a law in required.test.ts:
 // 1. Every job `success`: passes.
@@ -13,8 +13,11 @@
 // 5. A `cancelled` job's line says why it may read so: a newer push to the same pull request cancels the run.
 import { fileURLToPath } from "node:url";
 
-/** The jobs that must be in `needs` and end `success`: turbo runs every package's tasks a change reaches. */
-export const required = /** @type {const} */ (["turbo"]);
+/**
+ * The jobs that must be in `needs` and end `success`: config resolves the turbo job's numbers (a bad CI_CONFIG fails
+ * it), and turbo runs every package's tasks a change reaches.
+ */
+export const required = /** @type {const} */ (["config", "turbo"]);
 
 /** @typedef {{ pass: boolean, lines: string[] }} Verdict */
 

@@ -164,13 +164,13 @@ for (const [name, plant, error] of [
     "T2: the e2e job back, with its place in ci-required's needs",
     (w: Parsed) => {
       Object.assign(w.jobs, {
-        e2e: { "timeout-minutes": 25, steps: [{ run: "pnpm --filter @kampus/fabrika-app-old e2e" }] },
+        e2e: { steps: [{ run: "pnpm --filter @kampus/fabrika-app-old e2e" }] },
       });
       w.jobs["ci-required"]!.needs = [...[w.jobs["ci-required"]!.needs ?? []].flat(), "e2e"];
     },
-    // TB1 names the job too, since check.yaml holds turbo and ci-required alone.
+    // TB1 names the job too, since check.yaml holds config, turbo and ci-required alone.
     [
-      "check.yaml: TB1: check.yaml has two jobs, turbo and ci-required",
+      "check.yaml: TB1: check.yaml has three jobs: config, turbo and ci-required",
       "check.yaml: T2: e2e runs nothing of today's app",
     ],
   ],

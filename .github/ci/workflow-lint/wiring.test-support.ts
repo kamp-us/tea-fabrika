@@ -1,10 +1,8 @@
 // Today's CI, serving both versions. What the workflow-lint tests share: `wiring`, a generated valid check.yaml in its
 // one-turbo-job shape (monorepo M8), lookups of a step by its name, and `rejects`, which gives each listed plant to
 // every generated valid workflow, one at a time, so an unrelated error cannot mask it.
-import { readFileSync } from "node:fs";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
-import { parse } from "yaml";
 import { lintWorkflow as lint } from "../workflow-lint.ts";
 
 export const options = { seed: 119120, numRuns: 100 };
@@ -24,28 +22,20 @@ export const frozen = "--filter='!./packages/*' --filter='!./programs/*' --filte
 /** What each package's test run writes: its JSON report, beside it. */
 export const report = "--reporter=default --reporter=json --outputFile.json=.turbo/test-report.json";
 
-/** A defaulted read of one CI_CONFIG key, with `gap` around its operator. */
-export const reads = (key: string, fallback: number, gap = " ") =>
-  `\${{ fromJSON(vars.CI_CONFIG${gap}||${gap}'{}').${key}${gap}||${gap}${fallback} }}`;
+/** A read of one config job output, as a number when `number`. */
+export const reads = (key: string, number = true, gap = " ") =>
+  number ? `\${{${gap}fromJSON(needs.config.outputs.${key})${gap}}}` : `\${{${gap}needs.config.outputs.${key}${gap}}}`;
 
-/** The keys the turbo job reads, with the defaults its check step lists. */
-export const defaults = {
-  turbo_timeout_minutes: 90,
-  turbo_run_timeout_minutes: 30,
-  turbo_times_timeout_minutes: 60,
-  turbo_tables_timeout_minutes: 2,
-  turbo_test_concurrency: 2,
-  turbo_test_max_workers: 2,
-};
-
-/** check.yaml's check step script: the real one, read from the checked-in workflow, so a law plants into its text. */
-export const checkScript = (): string => {
-  const real: { jobs: { turbo: { steps: { name?: string; run?: string }[] } } } = parse(
-    readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8"),
-  );
-
-  return real.jobs.turbo.steps.find((step) => step.name === "check CI_CONFIG")?.run ?? "";
-};
+/** The keys the config job outputs. */
+export const keys = [
+  "turbo_timeout_minutes",
+  "turbo_run_timeout_minutes",
+  "turbo_times_timeout_minutes",
+  "turbo_tables_timeout_minutes",
+  "turbo_test_concurrency",
+  "turbo_test_max_workers",
+  "fast_times_retention_days",
+] as const;
 
 /** The turbo step's two commands, every event. */
 export const turboRun = [
@@ -118,12 +108,29 @@ const valid = (gap: string) => {
     },
     permissions: { contents: "read" } as Record<string, string>,
     jobs: {
-      turbo: {
+      config: {
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": reads("turbo_timeout_minutes", defaults.turbo_timeout_minutes, gap),
+        outputs: Object.fromEntries(keys.map((key) => [key, `\${{ steps.resolve.outputs.${key} }}`])),
+        steps: [
+          {
+            name: "checkout",
+            uses: "actions/checkout@v7",
+            with: { "sparse-checkout": ".github/ci", "persist-credentials": false },
+          },
+          {
+            id: "resolve",
+            name: "resolve CI_CONFIG",
+            env: { CI_CONFIG: `\${{ vars.CI_CONFIG }}` },
+            run: "node .github/ci/config.mjs",
+          },
+        ] as Step[],
+      } as Job,
+      turbo: {
+        needs: ["config"],
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": reads("turbo_timeout_minutes", true, gap),
         env: { TURBO_TELEMETRY_DISABLED: "1", TURBO_SCM_BASE: spaced(scmBase) },
         steps: [
-          { name: "check CI_CONFIG", env: { CI_CONFIG: `\${{ vars.CI_CONFIG }}` }, run: checkScript() },
           {
             name: "checkout",
             uses: "actions/checkout@v7",
@@ -143,10 +150,10 @@ const valid = (gap: string) => {
           },
           {
             name: "turbo",
-            "timeout-minutes": reads("turbo_run_timeout_minutes", defaults.turbo_run_timeout_minutes, gap),
+            "timeout-minutes": reads("turbo_run_timeout_minutes", true, gap),
             env: {
-              CONCURRENCY: reads("turbo_test_concurrency", defaults.turbo_test_concurrency, gap),
-              MAX_WORKERS: reads("turbo_test_max_workers", defaults.turbo_test_max_workers, gap),
+              CONCURRENCY: reads("turbo_test_concurrency", false, gap),
+              MAX_WORKERS: reads("turbo_test_max_workers", false, gap),
             },
             run: turboRun,
           },
@@ -163,10 +170,10 @@ const valid = (gap: string) => {
             name: "whole-repo times",
             if: fastTimesLabel,
             "continue-on-error": true,
-            "timeout-minutes": reads("turbo_times_timeout_minutes", defaults.turbo_times_timeout_minutes, gap),
+            "timeout-minutes": reads("turbo_times_timeout_minutes", true, gap),
             env: {
-              CONCURRENCY: reads("turbo_test_concurrency", defaults.turbo_test_concurrency, gap),
-              MAX_WORKERS: reads("turbo_test_max_workers", defaults.turbo_test_max_workers, gap),
+              CONCURRENCY: reads("turbo_test_concurrency", false, gap),
+              MAX_WORKERS: reads("turbo_test_max_workers", false, gap),
             },
             run: [
               `pnpm exec turbo run typecheck --force --summarize ${frozen}`,
@@ -178,7 +185,7 @@ const valid = (gap: string) => {
             name: "fast times",
             if: `\${{ !cancelled() }}`,
             "continue-on-error": true,
-            "timeout-minutes": reads("turbo_tables_timeout_minutes", defaults.turbo_tables_timeout_minutes, gap),
+            "timeout-minutes": reads("turbo_tables_timeout_minutes", true, gap),
             run: 'node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files \'**/.turbo/test-report.json\'',
           },
           {
@@ -189,16 +196,15 @@ const valid = (gap: string) => {
               name: `fast-times-\${{ github.run_attempt }}`,
               path: `\${{ runner.temp }}/fast-times`,
               "if-no-files-found": "warn",
-              "retention-days": 90,
+              "retention-days": reads("fast_times_retention_days"),
             },
           },
         ] as Step[],
       } as Job,
       "ci-required": {
-        needs: ["turbo"],
+        needs: ["config", "turbo"],
         if: "always()",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 5,
         steps: [
           {
             name: "checkout",

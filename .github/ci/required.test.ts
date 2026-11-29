@@ -2,10 +2,10 @@ import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Record as Rec, Schema } from "effect";
 import { afterAll, expect } from "vitest";
-import { judge, required } from "./required.mjs";
+import { judge } from "./required.mjs";
 
 // Today's CI for both versions. Covers required.mjs, the `ci-required` job's verdict, since monorepo M8 the judge of
-// one turbo job. Each law names the edge case it holds from the list at the top of required.mjs. Plants are in the
+// the config and turbo jobs. Each law names the edge case it holds from the list at the top of required.mjs. Plants are in the
 // commit body.
 
 const RUNS = runsFor({ fast: 100, full: 200 });
@@ -19,6 +19,9 @@ const Result = Schema.Literals(["success", "failure", "cancelled", "skipped", ""
 /** A job name other than the required ones: one a later change adds to `needs`. */
 const Extra = Schema.Literals(["lint", "extra-job", "changes", "next"]);
 
+// The jobs ci-required must find: this test's own list, never the module's, so a job dropped from `required` fails it.
+const REQUIRED = ["config", "turbo"] as const;
+
 const rq1 = { cases: 0, results: new Set<string>() };
 
 it.prop(
@@ -31,7 +34,11 @@ it.prop(
     rq1.cases++;
     const [first = "success", ...rest] = results;
     rq1.results.add(first);
-    const needs: Record<string, { result: string }> = { turbo: { result: first } };
+
+    const needs: Record<string, { result: string }> = {
+      config: { result: rest[1] ?? "success" },
+      turbo: { result: first },
+    };
 
     if (rest.length > 0) {
       needs[extra] = { result: rest[0] ?? "success" };
@@ -49,10 +56,15 @@ const rq2 = { cases: 0 };
 
 it.prop(
   "RQ2: ci-required fails when a required job is missing from needs, or needs is not a map, whatever the other jobs say",
-  { name: Schema.Literals(required), shape: Schema.Literals(["absent", "null", "list", "text", "empty"]) },
+  { name: Schema.Literals(REQUIRED), shape: Schema.Literals(["absent", "null", "list", "text", "empty"]) },
   ({ name, shape }) => {
     rq2.cases++;
-    const others = { lint: { result: "success" } };
+
+    // Every other required job green, so only `name`'s absence can fail the verdict.
+    const others = {
+      lint: { result: "success" },
+      ...Object.fromEntries(REQUIRED.filter((other) => other !== name).map((other) => [other, { result: "success" }])),
+    };
 
     const shapes: Record<typeof shape, unknown> = {
       absent: others,

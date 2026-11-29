@@ -66,7 +66,7 @@ export const TURBO_UPLOAD = {
   name: `fast-times-\${{ github.run_attempt }}`,
   path: `\${{ runner.temp }}/fast-times`,
   "if-no-files-found": "warn",
-  "retention-days": 90,
+  "retention-days": `\${{ fromJSON(needs.config.outputs.fast_times_retention_days) }}`,
 };
 
 export const isTurboUpload = (step: Record<string, unknown>) =>
@@ -78,7 +78,7 @@ const runs = (step: Record<string, unknown>) => (Predicate.isString(step["run"])
 
 export const turboJob: Rule = ({ jobs }, require) => {
   require(JSON.stringify(Rec.keys(jobs).toSorted()) ===
-    JSON.stringify(["ci-required", TURBO]), "TB1: check.yaml has two jobs, turbo and ci-required");
+    JSON.stringify(["ci-required", "config", TURBO]), "TB1: check.yaml has three jobs: config, turbo and ci-required");
 
   const job = map(jobs[TURBO]);
   const list = allSteps(job);
@@ -87,14 +87,14 @@ export const turboJob: Rule = ({ jobs }, require) => {
 
   // TB1. It runs on every event, waits on nothing, and cancels nothing: a job or step that skips on some event leaves
   // that event unchecked.
-  require(!("needs" in job) && !("if" in job), "TB1: turbo waits on no job and runs on every event");
+  require(JSON.stringify(job["needs"]) === JSON.stringify(["config"]) &&
+    !("if" in job), "TB1: turbo needs the config job alone, for its numbers, and runs on every event");
 
   // TB2. No remote cache: nothing in the job reads a secret, a repository variable but CI_CONFIG (config.ts holds its
   // reads), or the token.
-  require(!/secrets\.|github\.token/i.test(text) &&
-    !/vars\.(?!CI_CONFIG\b)/.test(
-      text,
-    ), "TB2: turbo reads no secret, no variable but CI_CONFIG and no token: it uses turbo's local cache alone");
+  require(!/secrets\.|vars\.|github\.token/i.test(
+    text,
+  ), "TB2: turbo reads no secret, no variable and no token: its numbers come from the config job, and its cache is local");
 
   // TB3. Fast depth (FABRIKA_TEST_DEPTH unset), no telemetry, and the event's own base for --affected over full history.
   require(!text.includes(

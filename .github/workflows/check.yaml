@@ -30,6 +30,32 @@ permissions:
   contents: read
 
 jobs:
+  # The turbo job's numbers, resolved: config.mjs reads the CI_CONFIG repository variable, takes each key it leaves out
+  # at the default config.mjs lists beside it, fails naming the key or the relation when a value is wrong, and writes
+  # every resolved value as this job's outputs. A step's output cannot set its own job's timeout, so this is a job of its
+  # own, and check.yaml writes no number (workflow-lint's config.ts, R3 and R4). No install: the runner's own Node runs
+  # it, on the CI folder alone.
+  config:
+    runs-on: ubuntu-latest
+    outputs:
+      turbo_timeout_minutes: ${{ steps.resolve.outputs.turbo_timeout_minutes }}
+      turbo_run_timeout_minutes: ${{ steps.resolve.outputs.turbo_run_timeout_minutes }}
+      turbo_times_timeout_minutes: ${{ steps.resolve.outputs.turbo_times_timeout_minutes }}
+      turbo_tables_timeout_minutes: ${{ steps.resolve.outputs.turbo_tables_timeout_minutes }}
+      turbo_test_concurrency: ${{ steps.resolve.outputs.turbo_test_concurrency }}
+      turbo_test_max_workers: ${{ steps.resolve.outputs.turbo_test_max_workers }}
+      fast_times_retention_days: ${{ steps.resolve.outputs.fast_times_retention_days }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/ci
+          persist-credentials: false
+      - id: resolve
+        name: resolve CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/config.mjs
+
   # Every package a change reaches: its tests, its lint and its types, at fast depth (FABRIKA_TEST_DEPTH unset), on
   # turbo's local cache alone (no remote cache yet, so no secret or variable). TURBO_SCM_BASE is the event's base
   # commit: a pull request's base, a merge queue group's base, or what main held before a push. The tests run apart from
@@ -38,77 +64,14 @@ jobs:
   # the root's own checks, which read the whole repository and belong to no package. workflow-lint's turbo-job.ts holds
   # all of this.
   turbo:
+    needs: [config]
     runs-on: ubuntu-latest
-    # Every number of this job is an optional key of the CI_CONFIG repository variable, read with its default, which the
-    # check step below lists (workflow-lint's R3 and R4). The defaults are M1's first measures: the whole-repo measure's
-    # 60 and the affected run's 30, rounded up, and two test tasks of two vitest workers each on the runner's 4 cores.
-    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').turbo_timeout_minutes || 90 }}
+    # Every number of this job is an output of the config job: a CI_CONFIG key, or its default in config.mjs.
+    timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_timeout_minutes) }}
     env:
       TURBO_TELEMETRY_DISABLED: "1"
       TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
-      # The variable is optional and so is each key: this step runs first and fails, naming the key, when the variable is
-      # no JSON object, a key is no whole number from 1, an optional key is not in its format, or the values (each missing
-      # key at its default) break a relation the job needs. It uses the runner's own Node, with no checkout. The keys
-      # below are exactly the keys the job reads, with the defaults its reads fall back to.
-      - name: check CI_CONFIG
-        env:
-          CI_CONFIG: ${{ vars.CI_CONFIG }}
-        run: |
-          node <<'JS'
-          const defaults = {
-            turbo_timeout_minutes: 90,
-            turbo_run_timeout_minutes: 30,
-            turbo_times_timeout_minutes: 60,
-            turbo_tables_timeout_minutes: 2,
-            turbo_test_concurrency: 2,
-            turbo_test_max_workers: 2,
-          };
-          const optional = {
-            turbo_api: "url",
-            turbo_team: "slug",
-          };
-          let config;
-          try {
-            config = JSON.parse(process.env.CI_CONFIG || "{}");
-          } catch {
-            config = undefined;
-          }
-          if (config === null || typeof config !== "object" || Array.isArray(config)) {
-            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable is no JSON object; leave it unset or set it to ${JSON.stringify(defaults)}`);
-            process.exit(1);
-          }
-          const whole = (value) => Number.isInteger(value) && value >= 1;
-          const wrong = Object.keys(defaults).find((key) => config[key] !== undefined && !whole(config[key]));
-          if (wrong !== undefined) {
-            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable holds "${wrong}" that is no whole number from 1; leave it out for its default, ${defaults[wrong]}`);
-            process.exit(1);
-          }
-          // One exact pattern on the raw string each: an https URL with a lowercase host of at least one dot and an optional
-          // plain path, and no port, user, password, query or whitespace; a slug of a-z, 0-9 and -.
-          const formats = {
-            url: /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(\/[A-Za-z0-9._~\/-]*)?$/,
-            slug: /^[a-z0-9-]+$/,
-          };
-          const fits = (format, value) => typeof value === "string" && formats[format]?.test(value) === true;
-          const bad = Object.keys(optional).find((key) => config[key] !== undefined && !fits(optional[key], config[key]));
-          if (bad !== undefined) {
-            // The refused value is never printed: a URL can carry a user and a password, and the run log is public.
-            const kind = optional[bad] === "url" ? "an https URL of a lowercase host and a plain path alone" : "a slug of a-z, 0-9 and -";
-            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable holds "${bad}" that is not ${kind}`);
-            process.exit(1);
-          }
-          const value = { ...defaults, ...config };
-          const broken = [
-            ["turbo_run_timeout_minutes < turbo_timeout_minutes", value.turbo_run_timeout_minutes < value.turbo_timeout_minutes],
-            ["turbo_times_timeout_minutes < turbo_timeout_minutes", value.turbo_times_timeout_minutes < value.turbo_timeout_minutes],
-            ["turbo_test_concurrency * turbo_test_max_workers <= 4", value.turbo_test_concurrency * value.turbo_test_max_workers <= 4],
-          ].find(([, holds]) => !holds);
-          if (broken !== undefined) {
-            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable breaks ${broken[0]}`);
-            process.exit(1);
-          }
-          JS
       # Every commit and tree, and only the head's files, so turbo can diff the base. The token stays out of
       # .git/config, so no test or install script can read it (ticket 990).
       - uses: actions/checkout@v7
@@ -127,10 +90,10 @@ jobs:
           key: turbo-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-
       - name: turbo
-        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').turbo_run_timeout_minutes || 30 }}
+        timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_run_timeout_minutes) }}
         env:
-          CONCURRENCY: ${{ fromJSON(vars.CI_CONFIG || '{}').turbo_test_concurrency || 2 }}
-          MAX_WORKERS: ${{ fromJSON(vars.CI_CONFIG || '{}').turbo_test_max_workers || 2 }}
+          CONCURRENCY: ${{ needs.config.outputs.turbo_test_concurrency }}
+          MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
         run: |-
           pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
           pnpm exec turbo run lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
@@ -163,10 +126,10 @@ jobs:
       - name: whole-repo times
         if: contains(github.event.pull_request.labels.*.name, 'fast-times')
         continue-on-error: true
-        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').turbo_times_timeout_minutes || 60 }}
+        timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_times_timeout_minutes) }}
         env:
-          CONCURRENCY: ${{ fromJSON(vars.CI_CONFIG || '{}').turbo_test_concurrency || 2 }}
-          MAX_WORKERS: ${{ fromJSON(vars.CI_CONFIG || '{}').turbo_test_max_workers || 2 }}
+          CONCURRENCY: ${{ needs.config.outputs.turbo_test_concurrency }}
+          MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
         run: |-
           pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
           pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
@@ -174,7 +137,7 @@ jobs:
       - name: fast times
         if: ${{ !cancelled() }}
         continue-on-error: true
-        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').turbo_tables_timeout_minutes || 2 }}
+        timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_tables_timeout_minutes) }}
         run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files '**/.turbo/test-report.json'
       - name: upload the fast times
         if: ${{ !cancelled() }}
@@ -183,16 +146,16 @@ jobs:
           name: fast-times-${{ github.run_attempt }}
           path: ${{ runner.temp }}/fast-times
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: ${{ fromJSON(needs.config.outputs.fast_times_retention_days) }}
 
-  # The one required check (GitHub's ruleset for main requires it). It needs the turbo job and runs even when that job
+  # The one required check (GitHub's ruleset for main requires it). It needs the config and turbo jobs and runs even when one
   # failed or the run was canceled: a skipped required check counts as passed on GitHub, so this job never skips, and
-  # required.mjs fails unless the turbo job ended `success`. No install and no setup: the runner's own Node runs it.
+  # required.mjs fails unless the config and turbo jobs ended `success`. No install and no setup: the runner's own Node runs it. It sets no time limit, since check.yaml writes no number and
+  # this job must start even when the config job failed, so it cannot read that job's outputs.
   ci-required:
-    needs: [turbo]
+    needs: [config, turbo]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
