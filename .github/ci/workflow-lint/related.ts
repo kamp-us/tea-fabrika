@@ -1,5 +1,6 @@
 // Today's automatic related checks take no job group, so the merge line never waits on a scheduled
 // run's groups (the merge line leaves the scheduled job groups).
+import { readsKey, readsKeyOrNone } from "./config.ts";
 import { compact, map, type Rule, steps, uses } from "./shared.ts";
 
 const FILES = "fromJSON(needs.select.outputs.files)[matrix.shard]";
@@ -62,7 +63,7 @@ const consumerFault = (job: Record<string, unknown>): boolean => {
     fault["name"] === "consumer fault" &&
     Object.keys(fault).length === 5 &&
     compact(fault["if"]) === FAULT_IF &&
-    fault["timeout-minutes"] === 30 &&
+    readsKey(fault["timeout-minutes"], "limit_tooling") &&
     JSON.stringify(map(fault["env"])) === JSON.stringify({ FABRIKA_TEST_DEPTH: "full" })
   );
 };
@@ -84,7 +85,7 @@ export const relatedWorkload = (
   compact(map(step["env"])["FILES"]) === FILES &&
   map(step["env"])["FABRIKA_TEST_DEPTH"] === "full" &&
   Object.keys(map(step["env"])).length === 2 &&
-  step["timeout-minutes"] === (step["run"] === TOOLING ? 30 : 17);
+  readsKey(step["timeout-minutes"], step["run"] === TOOLING ? "limit_tooling" : "limit_integration");
 
 export const relatedChecks: Rule = ({ workflow, jobs }, require) => {
   const select = map(jobs["select"]);
@@ -93,17 +94,22 @@ export const relatedChecks: Rule = ({ workflow, jobs }, require) => {
   require(selector(
     workflow,
   ), "R1: related selection takes no job group (the merge line leaves the scheduled job groups), and uses the tested source and exact outputs");
-  require(select["timeout-minutes"] === 10, "R1: related selection keeps its ten-minute job limit");
+  require(readsKeyOrNone(
+    select["timeout-minutes"],
+    "select_timeout_minutes",
+  ), "R1: related selection reads its job limit from CI_CONFIG (select_timeout_minutes)");
 
   const set = steps(select).find((step) => step["id"] === "set");
 
   const env = map(set?.["env"]);
-  require(env["MOST_INTEGRATION"] === 5 &&
-    env["MOST_TOOLING"] === 6 &&
-    env["LIMIT_INTEGRATION"] === 17 &&
-    env["LIMIT_TOOLING"] === 30 &&
-    set?.["timeout-minutes"] === 5 &&
-    set?.["continue-on-error"] === undefined, "R1: selection preserves project counts and limits and fails loudly");
+  require(readsKey(env["MOST_INTEGRATION"], "most_integration") &&
+    readsKey(env["MOST_TOOLING"], "most_tooling") &&
+    readsKey(env["LIMIT_INTEGRATION"], "limit_integration") &&
+    readsKey(env["LIMIT_TOOLING"], "limit_tooling") &&
+    readsKey(env["MAX_PARALLEL"], "max_parallel") &&
+    readsKey(set?.["timeout-minutes"], "select_set_timeout_minutes") &&
+    set?.["continue-on-error"] ===
+      undefined, "R1: selection reads its project counts, limits, leg limit and step limit from CI_CONFIG and fails loudly");
   require(env["BASE"] ===
     `\${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}`, "R1: selection uses the event's actual base");
   require(steps(select).some(
@@ -121,11 +127,11 @@ export const relatedChecks: Rule = ({ workflow, jobs }, require) => {
   const strategy = map(related["strategy"]);
 
   const matrix = map(strategy["matrix"]);
-  require(strategy["max-parallel"] === 9 &&
+  require(readsKey(strategy["max-parallel"], "max_parallel") &&
     strategy["fail-fast"] === true &&
     Object.keys(matrix).length === 1 &&
     compact(matrix["shard"]) ===
-      `fromJSON(needs.select.outputs.legs||'["1"]')`, "R1: related tests keep the nine-leg cap and one logical matrix axis");
+      `fromJSON(needs.select.outputs.legs||'["1"]')`, "R1: related tests read their leg limit from CI_CONFIG (max_parallel) and keep one logical matrix axis");
   require(!("name" in related), "R1: related keeps default logical matrix names, including an unexpanded skipped job");
 
   const commands = steps(related).filter((step) => typeof step["run"] === "string");
@@ -139,15 +145,15 @@ export const relatedChecks: Rule = ({ workflow, jobs }, require) => {
     ]), "R1: only the declared integration and tooling workloads run");
 
   for (const [command, project, limit] of [
-    [INTEGRATION, "next-integration", 17],
-    [TOOLING, "tooling", 30],
+    [INTEGRATION, "next-integration", "limit_integration"],
+    [TOOLING, "tooling", "limit_tooling"],
   ] as const) {
     const step = commands.find((step) => step["run"] === command);
     require(step !== undefined &&
       compact(step["if"]) === `fromJSON(needs.select.outputs.projects)[matrix.shard]=='${project}'` &&
       compact(map(step["env"])["FILES"]) === FILES &&
       map(step["env"])["FABRIKA_TEST_DEPTH"] === "full" &&
-      step["timeout-minutes"] === limit &&
+      readsKey(step["timeout-minutes"], limit) &&
       step["continue-on-error"] ===
         undefined, `R1: ${project} runs each selected file at full depth within its existing limit`);
   }
