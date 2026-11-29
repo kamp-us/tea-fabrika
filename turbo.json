@@ -19,6 +19,7 @@
       ],
       "outputs": []
     },
-    "test": { "dependsOn": ["transit"], "outputs": [".turbo/test-report.json"] }
+    "test": { "dependsOn": ["transit"], "outputs": [".turbo/test-report.json"] },
+    "//#check": { "cache": false }
   }
 }
