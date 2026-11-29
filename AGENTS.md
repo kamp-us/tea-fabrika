@@ -1,10 +1,9 @@
 # Working in this repo
 
-The map for any agent picking up work here. [`README.md`](./README.md) says what the repo holds. What is next lives on the
-tracker: the app's own, through its `tracker_file`, `tracker_comment` and `tracker_close` tools. A ticket for this repo
-goes there ([the lead skill](./.agents/skills/lead/SKILL.md#tickets-and-tracker-posts)). The two exceptions live in
-GitHub issues, as [`.kalfa/issue-tracker.md`](./.kalfa/issue-tracker.md) says: a wayfinder map with its tickets, and the
-kalfa package suite's build tickets.
+The map for any agent picking up work here. [`README.md`](./README.md) says what the repo holds. What is next lives on GitHub
+issues, as [`.kalfa/issue-tracker.md`](./.kalfa/issue-tracker.md) says. Every ticket for this repo goes there
+([the lead skill](./.agents/skills/lead/SKILL.md#tickets-and-tracker-posts)). The app's own tracker is no longer used
+for this repo's tickets, because cloud sessions cannot reach it.
 
 ## Two versions, side by side
 
@@ -122,6 +121,7 @@ Before `claude -p`, a repo-wide `rg` or `pnpm build`, read
 Write-ups are read by busy people, some of them not native English speakers.
 
 - Plain everyday words and short sentences. Give the answer first.
+- Use commas, colons or parentheses, not em dashes.
 - American English everywhere: color, behavior, canceled. Saved prompts, results and stored data values stay as they
   are.
 - Size work in files, lines and agent hours, never human days. At most one simple table per section. No box drawings.

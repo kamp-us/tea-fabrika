@@ -6,7 +6,7 @@ summary: A second sev fix is ready while one is landing, or two fixes touch the 
 
 Written from 2026-11-18, when the merge queue built two entries at once and a three-layer native stack could not
 land whole (`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head and the leak grep is clean.
+`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 

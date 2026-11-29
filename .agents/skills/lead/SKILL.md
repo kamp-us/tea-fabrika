@@ -212,7 +212,7 @@ flowchart TD
    faults. Never ask the owner for this yes. Take it to the owner only when the fix needs a new
    design call, the fix loosens a law, or the same fault has come back a third time.
 5. **A fault is not named and located, or not inside the plan:** stop the quest. Land what works,
-   file the rest as a tracker ticket (`tracker_file`).
+   file the rest as a GitHub issue.
    Take it to the owner only if what is left breaks the slice's main job.
 
 The same test holds for any approval you would ask the owner for:
@@ -283,7 +283,7 @@ Decided by the owner on 2026-11-29; this section follows it.
 - **One fresh agent per step, not one long driver per ticket** (owner, 2026-11-09, refined 2026-11-29). Each step gets a
   new agent with a short brief. It does its one step and reports the branch, the head, what ran and
   what is next. Nothing is carried in an agent's memory. A PR still merges only after every step ran
-  (plan, laws and build, one review saying merge-ready), with CI green and the leak grep clean. A fix
+  (plan, laws and build, one review saying merge-ready), with CI green. A fix
   round after a sent-back review resumes the same laws-and-build agent, which keeps its context, and the
   same reviewer is resumed for the recheck ([above](#when-a-review-sends-back)). The reviewer is a fresh
   agent that wrote none of the code. Only a new design call comes back to the lead. *It said (owner,
@@ -305,7 +305,7 @@ Read the header before you run one; this table only says what each is for.
 | `mutbox.ts` | the mutation run's Stryker sample in a container |
 | `botpush.mjs` | push a branch as the bot |
 | `worktree.ts <name> <branch>` | make `../tf-<name>` on a new branch from `origin/main`, upstream `origin/<branch>`, packages installed |
-| `publish.ts <branch> [--title <t>] [--body-file <f>]` | leak-check, refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.sh` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
+| `publish.ts <branch> [--title <t>] [--body-file <f>]` | refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.sh` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
 | `stepcommit.sh --empty lead <ticket> "<subject>"` | open a slice's draft PR on a fresh branch with a lead commit that holds no files (`--commit-only` makes the commit and pushes nothing); then run `publish.ts` as above |
 
 No script lands a pull request: CI and GitHub's merge queue do ([Steps](#steps), step 9).
@@ -313,7 +313,6 @@ No script lands a pull request: CI and GitHub's merge queue do ([Steps](#steps),
 Cleanup is the tooling's job: never ask the owner to free disk.
 
 Review and mutation briefs say never to print npm, pnpm or env settings.
-leakgrep.sh checks added text; private words stay outside the repo.
 
 ## Pushes and protected refs
 
@@ -334,7 +333,7 @@ When the session's permission check refuses a step agent its normal push (`botpu
 non-force push of its own branch), or its merge of a passing test-only fix or a rows-only PR, the lead
 session runs that same command itself, without asking the owner again.
 Report every other refused action to the owner with the exact command and worktree; never route
-around it. A rows-only PR lands like any other, by auto-merge on green CI with a clean leak grep; a test-only
+around it. A rows-only PR lands like any other, by auto-merge on green CI; a test-only
 fix still runs every step first.
 
 `Cannot update this protected ref.` alone does not prove a push failed. Read the command's exit
@@ -399,8 +398,7 @@ visible, and never weaken the rules to hide this message.
    No focus taken and nothing left behind. Look at every screenshot.
 8. **Ready to land.** A step agent never marks the pull request ready, merges it or turns on
    auto-merge: the lead does. The PR body is written with [the pr skill](../pr/SKILL.md).
-9. **Land it** when the review says `merge-ready`, you read the diff, and the leak grep is clean
-   (`sh .agents/skills/lead/scripts/leakgrep.sh --commits origin/main..HEAD`).
+9. **Land it** when the review says `merge-ready` and you read the diff.
    [The tests skill](../tests/SKILL.md#new-and-changed-laws) says what a new or changed law must be.
    Zero hits from loosening.sh mean no owner read is needed.
    The lead records its output in the PR. A hit goes to the lead's hand check, with the hit list
@@ -432,8 +430,8 @@ visible, and never weaken the rules to hide this message.
    pull requests, a child targets its parent's branch, and when the parent lands GitHub moves the
    child onto main. An open child stays current by merging its parent's head with
    `gh pr update-branch <child>`, never a rebase or a force push. Every PR squash-merges, a parent too.
-10. **After the merge:** close each tracker ticket the pull request finishes with `tracker_close`,
-    naming the PR and its merge commit. A GitHub issue closes itself from a `Closes #N` line.
+10. **After the merge:** each issue the pull request finishes closes itself from a `Closes #N` line;
+    close any other with a comment naming the PR and its merge commit.
     Then `git pull --ff-only origin main` and `pnpm install --frozen-lockfile` in the main checkout,
     plus any build the app needs to start. The owner runs the app from there and never pulls or
     installs first. If the pull refuses, because of local edits or another branch, leave them and
@@ -446,7 +444,7 @@ visible, and never weaken the rules to hide this message.
   [the mechanical branch](#the-mechanical-branch) instead. No build starts before an approved plan and
   a committed laws commit, and `next/` does
   not wait on the pipeline. Today's pipeline programs are paused, so the lead session's agents run
-  the steps by hand, and the lead reads every diff, CI and the leak grep
+  the steps by hand, and the lead reads every diff and CI
   before a merge. [The lead skill](SKILL.md) says how.
   [The tests skill](../tests/SKILL.md#new-and-changed-laws) says what a new or changed
   law must be, and [the lead skill's "Land it" step](#steps) what a
@@ -495,17 +493,17 @@ command: laws and build, then one review, no plan per slice.
 
 ## Tickets and tracker posts
 
-Every ticket for this repo goes in the app's own tracker, through its `tracker_file`,
-`tracker_comment` and `tracker_close` tools. Never open a GitHub issue on this repo, except the two
-kinds `.kalfa/issue-tracker.md` names. Otherwise GitHub issues are for other people's repos only.
+Every ticket for this repo is a GitHub issue on this repo, filed and read over `gh api` REST, as
+`.kalfa/issue-tracker.md` says. The app's own tracker is not used for this repo's tickets: cloud
+sessions cannot reach it.
 
 - Every quest gets a ticket before its agent starts. File one if it is missing.
-- A ticket mailed by a session without the tracker is filed the same turn by a lead session that has one.
+- Any session files its own ticket; it never mails one to another session to file.
 - Each brief names the ticket and a short writer name, such as `door-fix`.
 - The agent posts when a real step starts, on a finding that matters, when blocked, when a pull
   request opens or is pushed, and when done. Not after every command.
 - A post is 2 to 5 plain lines with full pull request URLs. No security holes, secrets or personal
-  names: the tracker will be shared.
+  names: this repo is public.
 
 ## Outside your task
 
@@ -523,7 +521,7 @@ Decision says why. The notes live outside this repo.
 
 Skills and the lead scripts run on our own laptop, so they are not product work
 (owner, 2026-11-09). They skip the plan, laws and review steps. The lead or one agent
-changes them directly, keeps each change small, and merges on green CI with a clean leak grep.
+changes them directly, keeps each change small, and merges on green CI.
 Product code (`next/` and today's app) keeps its steps.
 
 ## Decisions land at once
@@ -539,8 +537,8 @@ owner decides -> write .kalfa/decisions/NNNN-slug.md (only if hard to reverse, s
   in the shape the adr skill gives.
 - **One decision, one PR.** Never batch decisions, and never wait for a code PR or for the end of
   the day.
-- **Merge on green.** A docs-only PR that writes down a decision is merged when CI is green and the
-  leak grep is clean, with no plan, tests, review or review rows. Code PRs keep their steps.
+- **Merge on green.** A docs-only PR that writes down a decision is merged when CI is green, with no
+  plan, tests, review or review rows. Code PRs keep their steps.
 - **Search before you ask.** Before the lead or any step asks the owner or writes a plan, it
   searches `.kalfa/decisions/` and each context's `GLOSSARY.md` for the topic.
 - **Ask in plain words, from the code.** Before a question to the owner, read the code it is about
@@ -555,9 +553,9 @@ The lead owns the count of decisions still missing from the repo. Its status giv
 the open docs PRs carrying them. The owner does not keep the list. Code cannot count decisions
 nobody recorded.
 
-The leak check fails closed: any hit stops the push or merge for the lead's hand check. A later
-commit does not clear a hit in an earlier one; `leakgrep.sh`'s header says
-what counts as a hit.
+Keys are caught by GitHub's secret scanning and push protection; an em dash or a real home path in a
+tracked file fails `pnpm lint` (`fabrika/no-em-dash`, `fabrika/no-home-path`). Nothing reads a pull
+request's title, description or commit messages for them: the review reads those.
 
 ## Go easy on the machine
 

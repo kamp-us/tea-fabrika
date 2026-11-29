@@ -27,8 +27,8 @@ on:
   # tests their change reaches (the related job), and neither runs an `.integration.` law, of
   # next/ or of tooling: only main's full run carries those (integration laws run only in main's full run, related.ts's `onMergeLine`), and
   # a branch's proof run, which the lead starts by hand, runs those its change reaches (proof.ts). A group whose tree
-  # and base tree a ready pull request run already tested green runs no tests (the changes job
-  # below).
+  # and base tree a ready pull request run already tested green runs no tests, and so does a push
+  # to main whose tree a merge queue run already passed (the changes job below).
   merge_group:
     types: [checks_requested]
 
@@ -70,12 +70,19 @@ jobs:
   # comments; else all of next/. The parser's pass (`same`) proves the second case. It runs only when
   # every changed line looks like a comment (`probe`), and its install and run may fail without
   # failing changes: then the first pass's `next` and `filter` stand, which run all of next/.
-  # On a push to main, changes also asks GitHub whether a merge queue run already passed the same
-  # change: a run whose head has this push's tree and whose head's parent has the tree main held
-  # before. The queue moves main to the very commit it tested, so that run's jobs were this push's
-  # jobs on the same files, and next skips (changes.mjs's `tested`); a push never starts test
-  # (the merge line runs only the tests a change reaches, and a schedule runs every test). Push run 43625168838 repeated queue run 43623078615 on tree 758c5cf5 that way: 61
-  # machine-min of next and 26 of test. check and typecheck run, and typecheck saves main's tsc cache. An admin
+  # On a push to main, changes also asks GitHub whether a merge queue run of this workflow already
+  # passed the same change: a run that ended `success` whose head has this push's tree and that was
+  # built on what main held before the push (the base sha at the end of its `gh-readonly-queue/...`
+  # branch is `before`, or has `before`'s tree). The queue moves main to the very commit it tested,
+  # and a squash merge from the queue has that same tree. A push that lands several queue entries at
+  # once runs in full: the last entry's run was built on the entry before it. A matched push runs no
+  # job but changes and ci-required, and the job summary links the queue run it trusts (changes.mjs's
+  # `tested`). That skips the next job's visual e2e legs too, which no queue group runs, so a visual
+  # break that came through the queue is caught by scheduled.yaml within the hour; a push never starts test
+  # (the merge line runs only the tests a change reaches, and a schedule runs every test). Before this, on 2026-11-29,
+  # three push runs that repeated a green queue run sat queued while sev0 fixes waited for runners.
+  # A push that skips this way saves no tsc cache for main, since typecheck does not run: pull
+  # requests restore the newest one an earlier push saved. An admin
   # merge, a direct push, a failed or canceled queue run, or any error asking runs every job.
   # In a merge queue group, changes asks the same way whether a ready pull request run already tested
   # the group's tree from its base's tree: a pull request runs on `refs/pull/<n>/merge`, itself merged
@@ -88,7 +95,7 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # The classify step's token reads this workflow's runs, main's caches and commits; no other step
+    # The classify step's token reads this workflow's runs, their jobs and artifacts, and main's caches; no other step
     # but the stop steps and the test legs' time tables is given it. It is the workflow's token: a
     # job's own `permissions` would replace that whole map, and the stop step at the end needs its
     # `actions: write`.
@@ -383,7 +390,8 @@ jobs:
           restore-keys: tsc-${{ runner.os }}-${{ steps.tsc-key.outputs.hash }}-
       - name: typecheck
         run: pnpm typecheck
-      # Each push to main saves its own, so the next pull request starts from the newest.
+      # Each push to main that runs typecheck saves its own, so the next pull request starts from the
+      # newest. A push the merge queue already tested runs no typecheck and saves none (changes).
       - name: save the tsc cache
         if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
@@ -464,7 +472,8 @@ jobs:
           sudo sh .github/ci/apt.sh update
           pnpm --filter @kampus/fabrika exec playwright install --with-deps chromium
       # Leg `e2e-k` runs shard `k/2` of the visual files: `${SHARD#e2e-}` drops the leg's prefix.
-      # These legs start only on a push to main and on a pull request with the `visual` label (a test that needs a real resource runs only in main's full run).
+      # These legs start only on a push to main the merge queue did not already test, and on a pull request with the `visual` label (a test that needs a real resource runs only in main's full run).
+      # A queue group never runs them, so a visual break that came through the queue shows in scheduled.yaml within the hour.
       # On a sized run of all of next/ only the visual files whose imports reach a changed file run,
       # the ones the size step sized these legs with, from the same base commit (changes' `base`).
       # A sized run of the reader tests alone, and a run the size step did not size, have no `base`,
@@ -527,7 +536,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.related != 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The one read here that runs while CI_CONFIG may be unset: `|| '{}'` lets the job start, and its first step then
+    # fails with the variable's name. Every other read of CI_CONFIG waits behind that step.
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').select_timeout_minutes }}
     outputs:
       run: ${{ steps.set.outputs.run }}
       legs: ${{ steps.set.outputs.legs }}
@@ -535,6 +546,50 @@ jobs:
       projects: ${{ steps.set.outputs.projects }}
       consumer: ${{ steps.set.outputs.consumer }}
     steps:
+      # Every tunable of the select and related jobs is one key of the CI_CONFIG repository variable, a JSON object, so changing
+      # a number needs no commit. This step runs first and fails with the variable's name and the JSON to set when
+      # the variable or one of its keys is missing, or when the keys break a relation the jobs need; it uses the runner's
+      # own Node, with no checkout. The keys below are exactly the keys the two jobs read, and their values pass the
+      # relations (workflow-lint's R3 holds both).
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: |
+          node <<'JS'
+          const keys = {
+            most_integration: 5,
+            most_tooling: 6,
+            limit_integration: 17,
+            limit_tooling: 30,
+            max_parallel: 11,
+            select_timeout_minutes: 10,
+            select_set_timeout_minutes: 5,
+            related_integration_timeout_minutes: 20,
+            related_tooling_timeout_minutes: 33,
+          };
+          let config;
+          try {
+            config = JSON.parse(process.env.CI_CONFIG ?? "");
+          } catch {
+            config = undefined;
+          }
+          const ok = (key) => config !== null && typeof config === "object" && Number.isInteger(config[key]) && config[key] >= 1;
+          const missing = Object.keys(keys).find((key) => !ok(key));
+          if (missing !== undefined) {
+            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable is missing or lacks "${missing}"; set it to ${JSON.stringify(keys)}`);
+            process.exit(1);
+          }
+          const broken = [
+            ["limit_integration < related_integration_timeout_minutes", config.limit_integration < config.related_integration_timeout_minutes],
+            ["limit_tooling < related_tooling_timeout_minutes", config.limit_tooling < config.related_tooling_timeout_minutes],
+            ["most_integration + most_tooling <= max_parallel", config.most_integration + config.most_tooling <= config.max_parallel],
+            ["select_set_timeout_minutes < select_timeout_minutes", config.select_set_timeout_minutes < config.select_timeout_minutes],
+          ].find(([, holds]) => !holds);
+          if (broken !== undefined) {
+            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable breaks ${broken[0]}`);
+            process.exit(1);
+          }
+          JS
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -543,14 +598,15 @@ jobs:
       - uses: ./.github/actions/pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - id: set
-        timeout-minutes: 5
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).select_set_timeout_minutes }}
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           HEAD: ${{ github.sha }}
-          MOST_INTEGRATION: 5
-          MOST_TOOLING: 6
-          LIMIT_INTEGRATION: &related-integration-limit 17
-          LIMIT_TOOLING: &related-tooling-limit 30
+          MOST_INTEGRATION: ${{ fromJSON(vars.CI_CONFIG).most_integration }}
+          MOST_TOOLING: ${{ fromJSON(vars.CI_CONFIG).most_tooling }}
+          LIMIT_INTEGRATION: ${{ fromJSON(vars.CI_CONFIG).limit_integration }}
+          LIMIT_TOOLING: ${{ fromJSON(vars.CI_CONFIG).limit_tooling }}
+          MAX_PARALLEL: ${{ fromJSON(vars.CI_CONFIG).max_parallel }}
           RECORD: ${{ runner.temp }}/related-set.json
         run: node .github/ci/related.ts
       - name: selected files
@@ -567,10 +623,10 @@ jobs:
     needs: [changes, select]
     if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ fromJSON(needs.select.outputs.projects)[matrix.shard] == 'tooling' && 33 || 20 }}
+    timeout-minutes: ${{ fromJSON(needs.select.outputs.projects)[matrix.shard] == 'tooling' && fromJSON(vars.CI_CONFIG).related_tooling_timeout_minutes || fromJSON(vars.CI_CONFIG).related_integration_timeout_minutes }}
     strategy:
       fail-fast: true
-      max-parallel: 9
+      max-parallel: ${{ fromJSON(vars.CI_CONFIG).max_parallel }}
       matrix:
         shard: ${{ fromJSON(needs.select.outputs.legs || '["1"]') }}
     steps:
@@ -583,21 +639,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: integration
         if: fromJSON(needs.select.outputs.projects)[matrix.shard] == 'next-integration'
-        timeout-minutes: *related-integration-limit
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).limit_integration }}
         env:
           FILES: ${{ fromJSON(needs.select.outputs.files)[matrix.shard] }}
           FABRIKA_TEST_DEPTH: full
         run: pnpm exec vitest run --project next-integration $FILES --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json="$RUNNER_TEMP/related.json"
       - name: tooling
         if: fromJSON(needs.select.outputs.projects)[matrix.shard] == 'tooling'
-        timeout-minutes: *related-tooling-limit
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).limit_tooling }}
         env:
           FILES: ${{ fromJSON(needs.select.outputs.files)[matrix.shard] }}
           FABRIKA_TEST_DEPTH: full
         run: pnpm exec vitest run --project tooling $FILES --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json="$RUNNER_TEMP/related.json"
       - name: consumer fault
         if: success() && needs.select.outputs.consumer == matrix.shard
-        timeout-minutes: *related-tooling-limit
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).limit_tooling }}
         env:
           FABRIKA_TEST_DEPTH: full
         run: node .github/ci/related.ts --fault
