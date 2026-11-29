@@ -33,7 +33,7 @@ const each = <A>(values: readonly A[], check: (value: A) => void) => {
 };
 
 /** A step to commit as. */
-type Step = "tests" | "build" | "mutation" | "lead" | "fix";
+type Step = "tests" | "build" | "lead" | "fix";
 
 const put = (path: string, value: string) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -534,7 +534,7 @@ describe("T1610 a fix round's commit (0177): one agent writes the law and the fi
 
   // F4. Any step name outside the five exits 2 and commits nothing. Plant: let any step name through.
   it("F4 an unknown step exits 2 and commits nothing", () => {
-    const valid = new Set(["tests", "build", "mutation", "lead", "fix"]);
+    const valid = new Set(["tests", "build", "lead", "fix"]);
 
     fc.assert(
       fc.property(
@@ -837,30 +837,6 @@ describe("a slice PR opens with a lead commit, today's tooling", () => {
   const empty = (r: Repo, step: Step, flags: string[], ...paths: string[]) =>
     r.call("sh", [script, ...flags, step, "321", "T321 lead: open the slice", ...paths]);
 
-  const survivor = "Survivor: src/owned.ts:1 a help line only -- rg: rg -n help src tests => no test reads the string";
-
-  // Each opens as a Survivor: line and answers nothing: no line and no reason, one bare word of evidence, then words of evidence that name
-  // no plant:, rg: or law: (ticket 1309), and each proof marker without its result or its id.
-  const malformed = [
-    "Survivor: foo.ts",
-    "Survivor: src/owned.ts:1 a help line only -- unreachable",
-    "Survivor: src/owned.ts:1 a help line only -- no law reads the string, grep of the tests finds none",
-    "Survivor: src/owned.ts:1 a help line only -- plant: sed -i s/a/b/ src/owned.ts",
-    "Survivor: src/owned.ts:1 a help line only -- rg: rg -n help =>",
-    "Survivor: src/owned.ts:1 a help line only -- law: none",
-    // A withdrawal with no reason, and one with no place.
-    "Survivor-withdrawn: src/owned.ts:1",
-    "Survivor-withdrawn: the code moved",
-  ];
-
-  /** An empty commit that carries `body`, as a build or fix step makes one for its Survivor: lines. */
-  const carry = (r: Repo, step: Step, body: string, flags: string[] = []) => {
-    const bodyFile = join(r.dir, "carry.md");
-    put(bodyFile, body);
-
-    return r.call("sh", [script, ...flags, "--empty", "--body-file", bodyFile, step, "321", `T321 ${step}: answers`]);
-  };
-
   // Plants: let --empty commit nothing (no --allow-empty), push with --commit-only, skip the push without it, or make more than one commit.
   it("--empty makes one commit with no files; with --commit-only it pushes nothing, without it it publishes", () => {
     each([true, false], (only) =>
@@ -875,27 +851,23 @@ describe("a slice PR opens with a lead commit, today's tooling", () => {
     );
   });
 
-  // Plants: allow --empty for another step (mutation), allow it with named files
-  it("--empty is refused for mutation and with named files; nothing is committed", () => {
+  // Plants: allow --empty for another step, allow it with named files
+  it("--empty is refused for every step but lead, and with named files; nothing is committed", () => {
     withRepo((r) => {
       r.changed("src/owned.ts");
 
       const cases: Array<[Step, string[], string[], string]> = [
         ["build", ["--commit-only", "--empty"], ["src/owned.ts"], "no files"],
         ["lead", ["--commit-only", "--empty"], ["src/owned.ts"], "no files"],
+        ["tests", ["--commit-only", "--empty"], [], "lead step"],
+        ["build", ["--commit-only", "--empty"], [], "lead step"],
+        ["fix", ["--commit-only", "--empty"], [], "lead step"],
       ];
 
       for (const [step, flags, paths, said] of cases) {
         const got = empty(r, step, flags, ...paths);
         expect(got.code, got.text).toBe(2);
         expect(got.text).toContain(said);
-        expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-      }
-
-      for (const step of ["mutation"] satisfies Step[]) {
-        const got = carry(r, step, survivor, ["--commit-only"]);
-        expect(got.code, got.text).toBe(2);
-        expect(got.text).toContain("Survivor: lines");
         expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
       }
     });
@@ -908,83 +880,5 @@ describe("a slice PR opens with a lead commit, today's tooling", () => {
       expect(got.code, got.text).toBe(2);
       expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
     });
-  });
-
-  // Plants: refuse --empty for tests, build or fix, commit nothing (no --allow-empty), ask a tests
-  // commit of Survivor: lines for its plant record, skip the push, or leave the lines out of the body.
-  it("an empty tests, build or fix commit carries its Survivor: lines, and pushes unless --commit-only", () => {
-    each(
-      [
-        ["tests", false],
-        ["tests", true],
-        ["build", false],
-        ["build", true],
-        ["fix", false],
-        ["fix", true],
-      ] satisfies Array<[Step, boolean]>,
-      ([step, only]) =>
-        withRepo((r) => {
-          // One line of each proof: a plant run with its result, a search with what it found, a law's id.
-          const lines = [
-            survivor,
-            "",
-            "Survivor: src/owned.ts:2 a help line only -- plant: sed -i s/help/x/ src/owned.ts; vitest run owned.test.ts => 3 passed, still green",
-            "Survivor: src/owned.ts:* thin glue -- law: H12 (owned.test.ts) already fails with it planted",
-            "Survivor-withdrawn: src/owned.ts:9 the code moved, the line is another now",
-          ].join("\n");
-
-          const got = carry(r, step, lines, only ? ["--commit-only"] : []);
-          expect(got.code, got.text).toBe(0);
-          expect(r.git("rev-list", "--count", `${r.base}..HEAD`).trim()).toBe("1");
-          expect(r.git("diff", "--name-only", `${r.base}..HEAD`).trim()).toBe("");
-          expect(r.git("log", "-1", "--format=%B").trim()).toContain(lines);
-          expect(r.published()).toHaveLength(only ? 0 : 1);
-        }),
-    );
-  });
-
-  // Plants: allow an empty body, allow a line that is no Survivor: line, check only that a line opens with `Survivor:`, or leave the bad line out of the refusal.
-  it("an empty tests, build or fix commit with no Survivor: line, or with anything else in the body, is refused; nothing is committed", () => {
-    each(["tests", "build", "fix"] satisfies Step[], (step) =>
-      withRepo((r) => {
-        // An empty or blank body is stopped before the answers are read, so those cost nothing. Every other body is read by one node
-        // process, the cost of this law. The step does not change how a line is read, only whether --empty is allowed (the none case
-        // below), so the build step reads every form, and the tests and fix steps read a body with no Survivor: line, one with extra
-        // text after an answer and one bare-word line: another body would be read by the same pattern and refused alike.
-        const stopped = ["", "\n  \n"];
-        const noLine = "Plant: holds: broke it: red";
-
-        const read = [
-          `${survivor}\nreworded a help line`,
-          `note\n${survivor}`,
-          `${survivor}\n${malformed[0]}`,
-          ...malformed.slice(1),
-        ];
-
-        const bodies = [
-          ...stopped,
-          noLine,
-          ...(step === "build" ? read : [...read.slice(0, 1), ...malformed.slice(1, 2)]),
-        ];
-
-        for (const body of bodies) {
-          const got = carry(r, step, body, ["--commit-only"]);
-          expect(got.code, got.text).toBe(2);
-          expect(got.text).toContain("Survivor: lines and nothing else");
-
-          for (const line of malformed) {
-            if (body.includes(line)) {
-              expect(got.text).toContain(line);
-            }
-          }
-
-          expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-        }
-
-        const none = r.call("sh", [script, "--commit-only", "--empty", step, "321", "T321 answers"]);
-        expect(none.code, none.text).toBe(2);
-        expect(r.git("rev-parse", "HEAD").trim()).toBe(r.base);
-      }),
-    );
   });
 });

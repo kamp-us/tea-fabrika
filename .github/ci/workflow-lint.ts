@@ -11,10 +11,7 @@ import { configChecks } from "./workflow-lint/config.ts";
 import { lintHost } from "./workflow-lint/host.ts";
 import { lintIssues } from "./workflow-lint/issues.ts";
 import { lintL11 } from "./workflow-lint/l11.ts";
-import { lintMutation } from "./workflow-lint/mutation.ts";
-import { lintPlant } from "./workflow-lint/plant.ts";
 import { map, type Require, type Rule } from "./workflow-lint/shared.ts";
-import { lintSurvivors } from "./workflow-lint/survivors.ts";
 import { triggers } from "./workflow-lint/triggers.ts";
 import { turboJob } from "./workflow-lint/turbo-job.ts";
 
@@ -55,10 +52,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       ...lintIssues(files.workflows),
       ...lintCaches(files),
       ...lintHost(read(".github/workflows/host.yaml")),
-      ...lintPlant(read(".github/workflows/plant.yaml")),
       ...lintL11(read(".github/workflows/l11-exercise.yaml")),
-      ...lintMutation(read(".github/workflows/mutation.yaml"), read(".github/workflows/mutation-heartbeat.yaml")),
-      ...lintSurvivors(read(".github/workflows/survivors.yaml")),
     ];
 
     const manifest: unknown = JSON.parse(read("package.json"));

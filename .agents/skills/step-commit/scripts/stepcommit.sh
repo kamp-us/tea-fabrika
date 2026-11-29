@@ -1,13 +1,11 @@
 #!/bin/sh
 # stepcommit.sh [--commit-only] [--empty] [--body-file <file>] <step> <ticket> <subject> <file>...
-# --empty makes a commit with no files (name none). The lead step may, to open a slice's
-# draft PR on a fresh branch. A tests, build or fix step may too, when its body holds Survivor: lines and nothing else: that
-# is how it carries the answers to a guard check's survivors, never a code change made only to hold them. Each line's evidence
-# names a plant:, rg: or law: proof (survivors.ts's parser says how). A 'Survivor-withdrawn: <file>:<line> <reason>' line takes an earlier row back. A tests commit that only carries those lines needs no plant record.
+# --empty makes a commit with no files (name none). Only the lead step may, to open a slice's
+# draft PR on a fresh branch.
 # --body-file puts the file's text in the commit body. A tests commit needs one with a plant line
 # ("Plant: <law>: <what was broken>: <first red line>"; a fix commit needs it only when it names a
 # *.test.ts or *.test-support.ts file), so a reviewer reads the plants in git log.
-# <step> is tests, build, mutation, lead, or fix (a 0177 fix round: one agent writes the law and the
+# <step> is tests, build, lead, or fix (a 0177 fix round: one agent writes the law and the
 # fix, so it may hold exam paths). A build commit that names an exam path is refused. Staged files
 # are format-checked and linted, and the commit is pushed unless --commit-only holds it back.
 set -eu
@@ -28,29 +26,18 @@ while args and args[0] in ("--commit-only", "--empty", "--body-file"):
 if len(args) < (3 if empty else 4): refuse("name step, ticket, subject" + ("" if empty else " and named paths"), 2)
 step, ticket, subject, *paths = args
 if empty and paths: refuse("--empty makes a commit with no files; name none", 2)
-if empty and step not in ("lead", "tests", "build", "fix"): refuse("--empty is for the lead step (it opens a slice's pull request) and for a tests, build or fix commit of Survivor: lines; a " + step + " commit holds its files", 2)
-if step not in ("tests", "build", "mutation", "lead", "fix"): refuse("unknown step " + step, 2)
-role = "tests" if step == "mutation" else step
+if empty and step != "lead": refuse("--empty is for the lead step (it opens a slice's pull request); a " + step + " commit holds its files", 2)
+if step not in ("tests", "build", "lead", "fix"): refuse("unknown step " + step, 2)
+role = step
 body = ""
 if body_file is not None:
     try: body = pathlib.Path(body_file).read_text().strip()
     except (OSError, ValueError) as e: refuse("cannot read --body-file " + body_file + ": " + str(e), 2)
-# An empty tests, build or fix commit exists only to carry Survivor: lines (the guard check reads them from commit bodies), so
-# its body is those lines and nothing else. Each line is read by the gate's own pattern (notAnswers in answer.ts, which survivors.ts reads too), so a line that
-# would answer nothing is refused here, before a commit the builder cannot take back.
-if empty and step != "lead":
-    asked = "an empty " + step + " commit carries Survivor: lines and nothing else: pass --body-file <file> holding one 'Survivor: <file>:<line> <reason> -- <evidence>' line per answer, its evidence naming a proof: 'plant: <command> => <result>', 'rg: <search> => <result>' or 'law: <id>' (or a 'Survivor-withdrawn: <file>:<line> <reason>' line to take an earlier row back)"
-    if not body: refuse(asked, 2)
-    reader = "const m = await import(process.argv[1]); let t = ''; for await (const c of process.stdin) t += c; console.log(JSON.stringify(m.notAnswers(t)));"
-    read = subprocess.run(["node", "--input-type=module", "-e", reader, (here / "../../mutation/scripts/answer.ts").as_uri()], input=body, capture_output=True, text=True)
-    try: bad = json.loads(read.stdout)
-    except ValueError: refuse("cannot read the Survivor: lines with answer.ts: " + read.stderr.strip(), 2)
-    if bad: refuse(asked + "; this line answers or withdraws nothing (a Survivor: line needs a reason and evidence that names a plant:, rg: or law: proof; a Survivor-withdrawn: line needs a place and a reason): " + bad[0], 2)
 # The tests step's plant record lives only in its answer, which a reviewer never reads. A tests commit
 # (or a fix round that names a test file) carries it in the body: one "Plant: ..." line per new law (and the reach table under it, as the
 # tests skill says; this script does not check the table).
 # A fix round (one agent writes the law and the fix) owes it too, when a commit holds a test file.
-owes = (step == "tests" and not empty) or (step == "fix" and any(re.search(r"\.(test|test-support)\.ts\Z", p) for p in paths))
+owes = step == "tests" or (step == "fix" and any(re.search(r"\.(test|test-support)\.ts\Z", p) for p in paths))
 if owes and not re.search(r"^[ \t]*plant:[ \t]*\S", body, re.I | re.M):
     refuse("a tests commit needs its plant record in the body: pass --body-file <file> holding one line per new law, 'Plant: <law title>: <what you broke>: <the failure's first line>', and the reach table as the tests skill says", 7)
 def git(*args, **kw):

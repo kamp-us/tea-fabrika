@@ -1,0 +1,70 @@
+name: mutation
+
+# The mutation score of the product files a pull request changes: one plain StrykerJS run, with Stryker's own options
+# only. stryker.config.json holds the vitest runner, `coverageAnalysis: "perTest"` (each mutant runs only the tests
+# that cover it) and `testFiles`, which leaves out the `*.integration.*` and `*.visual.*` tests (real processes and
+# windows), as each package's `test` script does; the flags below add the changed files (`--mutate`), the skip of unchanged work (`--incremental`, its
+# file kept by actions/cache) and `--inPlace` (this checkout is thrown away; Stryker's sandbox copy would read the
+# tsconfig with a TypeScript API that TypeScript 7 no longer has).
+#
+# It never blocks a merge: no ruleset requires this check, and with no `thresholds.break` a low score still exits 0.
+# The score is in the job summary, and Stryker's HTML report is the `mutation` artifact.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# A newer push to the same pull request stops the run it replaces.
+concurrency:
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  stryker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # The merge commit and its first parent, so the diff is what the pull request changes on today's main.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # Product code: source files, less tests, test support, type declarations, configs, fixtures, the lead tooling
+      # and today's frozen version (CI runs none of its tests).
+      - id: files
+        name: changed product files
+        run: |
+          files=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- \
+            '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' \
+            ':!*.test.*' ':!*.test-support.*' ':!*.d.ts' ':!*.config.*' ':!**/fixtures/**' \
+            ':!.agents/**' ':!apps/**' ':!packages/**' ':!programs/**' | paste -sd, -)
+          echo "mutate=$files" >> "$GITHUB_OUTPUT"
+          [ -n "$files" ] || echo "No product file changed, so no mutants ran." >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.files.outputs.mutate != ''
+        uses: ./.github/actions/pnpm
+      - if: steps.files.outputs.mutate != ''
+        run: pnpm install --frozen-lockfile
+      # Stryker's incremental file, kept per pull request: its next push reruns only the mutants whose code or tests
+      # changed. workflow-lint's caches.ts lets this one small file be saved off main.
+      - if: steps.files.outputs.mutate != ''
+        name: incremental
+        uses: actions/cache@v6
+        with:
+          path: reports/stryker-incremental.json
+          key: stryker-incremental-pr${{ github.event.pull_request.number }}-${{ github.run_id }}
+          restore-keys: stryker-incremental-pr${{ github.event.pull_request.number }}-
+      - if: steps.files.outputs.mutate != ''
+        name: stryker
+        env:
+          MUTATE: ${{ steps.files.outputs.mutate }}
+        run: |
+          set -o pipefail
+          pnpm exec stryker run --incremental --inPlace --mutate "$MUTATE" | tee "$RUNNER_TEMP/stryker.txt"
+          { echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/stryker.txt" | grep '|'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.files.outputs.mutate != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation
+          path: reports/mutation/

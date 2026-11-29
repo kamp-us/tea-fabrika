@@ -256,14 +256,6 @@ describe("verdict", () => {
     { run: checkMain, allow: [], is: "keep main" },
     { run: otherPr, allow: [FIX], is: "cancel" },
     { run: dispatched, allow: [FIX], is: "cancel" },
-    // pinned: 2026-11-28, the freeze canceled the mutation guard check, which runs only on main.
-    {
-      run: made(11, { event: "workflow_dispatch", branch: "main", workflow: "survivors" }),
-      allow: [],
-      is: "keep survivors",
-    },
-    { run: made(12, { event: "push", branch: "main", workflow: "survivors" }), allow: [], is: "cancel" },
-    { run: made(13, { event: "workflow_dispatch", branch: FIX, workflow: "survivors" }), allow: [], is: "cancel" },
     { run: made(8, { branch: `${FIX}-2` }), allow: [FIX], is: "cancel" },
     { run: made(9, { branch: "fabrikalfa/ci" }), allow: [FIX], is: "cancel" },
     { run: fixPr, allow: [], is: "cancel" },

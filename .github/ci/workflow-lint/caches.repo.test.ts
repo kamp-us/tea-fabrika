@@ -42,12 +42,12 @@ it("C0: the checked-in workflows and setup pass the cache lint", () => {
   expect(lintCaches(text(realFiles()))).toEqual([]);
 });
 
-it("C0 state: the workflow that runs by hand on main uses the shared setup, which caches nothing", () => {
+it("C0 state: the workflow that runs on main only uses the shared setup, which caches nothing", () => {
   const files = realFiles();
-  const mutation = files.workflows[".github/workflows/mutation.yaml"];
-  expect(mutation?.["on"]).not.toHaveProperty("pull_request");
-  expect(JSON.stringify(mutation)).not.toContain('"cache":"pnpm"');
-  expect(JSON.stringify(mutation)).toContain('"uses":"./.github/actions/pnpm"');
+  const scheduled = files.workflows[".github/workflows/scheduled.yaml"];
+  expect(scheduled?.["on"]).not.toHaveProperty("pull_request");
+  expect(JSON.stringify(scheduled)).not.toContain('"cache":"pnpm"');
+  expect(JSON.stringify(scheduled)).toContain('"uses":"./.github/actions/pnpm"');
   expect(lintCaches(text(files))).toEqual([]);
 });
 
@@ -61,6 +61,13 @@ for (const [name, plant, error] of [
     ".github/workflows/host.yaml: use actions/cache/restore, and actions/cache/save on main only",
   ],
   [
+    "C1: actions/cache in a pull request workflow, of any path but Stryker's incremental file",
+    (f: Files) => {
+      step(f.workflows[".github/workflows/mutation.yaml"]!, "stryker", "incremental").with!["path"] = "node_modules";
+    },
+    ".github/workflows/mutation.yaml: use actions/cache/restore, and actions/cache/save on main only",
+  ],
+  [
     "C1: setup-node's own cache in the shared setup",
     (f: Files) => {
       step(setup(f), "setup", "node").with!["cache"] = "pnpm";
@@ -71,13 +78,13 @@ for (const [name, plant, error] of [
     "C1b: setup-node's own cache in a workflow that runs on main only",
     (f: Files) => {
       const jobs = Rec.values(
-        // SAFETY: mutation.yaml's `jobs` key is a map of jobs, each with a `steps` list; the YAML parse leaves it untyped.
-        f.workflows[".github/workflows/mutation.yaml"]!["jobs"] as Record<string, { steps: unknown[] }>,
+        // SAFETY: scheduled.yaml's `jobs` key is a map of jobs, each with a `steps` list; the YAML parse leaves it untyped.
+        f.workflows[".github/workflows/scheduled.yaml"]!["jobs"] as Record<string, { steps: unknown[] }>,
       );
 
       jobs[0]!.steps.push({ uses: "actions/setup-node@v7", with: { "node-version": "26.13.0", cache: "pnpm" } });
     },
-    ".github/workflows/mutation.yaml: setup-node's cache is a pnpm store cache; use .github/actions/pnpm",
+    ".github/workflows/scheduled.yaml: setup-node's cache is a pnpm store cache; use .github/actions/pnpm",
   ],
   [
     "C1b: pnpm/action-setup's own cache in the shared setup",
@@ -90,20 +97,20 @@ for (const [name, plant, error] of [
     "C1b: pnpm/action-setup's own cache in a workflow that runs on main only",
     (f: Files) => {
       const jobs = Rec.values(
-        // SAFETY: the same mutation.yaml `jobs` map as in the plant above, each job holding its `steps` list.
-        f.workflows[".github/workflows/mutation.yaml"]!["jobs"] as Record<string, { steps: unknown[] }>,
+        // SAFETY: the same scheduled.yaml `jobs` map as in the plant above, each job holding its `steps` list.
+        f.workflows[".github/workflows/scheduled.yaml"]!["jobs"] as Record<string, { steps: unknown[] }>,
       );
 
       jobs[0]!.steps.push({ uses: "pnpm/action-setup@v6", with: { run_install: false, cache: true } });
     },
-    ".github/workflows/mutation.yaml: pnpm/action-setup's cache is a pnpm store cache; use .github/actions/pnpm",
+    ".github/workflows/scheduled.yaml: pnpm/action-setup's cache is a pnpm store cache; use .github/actions/pnpm",
   ],
   [
     "C1b: a main-only save of the pnpm store",
     (f: Files) => {
       const jobs = Rec.values(
-        // SAFETY: mutation.yaml's parsed `jobs` is a map of jobs with steps, as the two plants above also read it.
-        f.workflows[".github/workflows/mutation.yaml"]!["jobs"] as Record<string, { steps: unknown[] }>,
+        // SAFETY: scheduled.yaml's parsed `jobs` is a map of jobs with steps, as the two plants above also read it.
+        f.workflows[".github/workflows/scheduled.yaml"]!["jobs"] as Record<string, { steps: unknown[] }>,
       );
 
       jobs[0]!.steps.push({
@@ -112,7 +119,7 @@ for (const [name, plant, error] of [
         with: { path: "~/.local/share/pnpm/store", key: "store" },
       });
     },
-    ".github/workflows/mutation.yaml: a cache of the pnpm store did not pay; use .github/actions/pnpm",
+    ".github/workflows/scheduled.yaml: a cache of the pnpm store did not pay; use .github/actions/pnpm",
   ],
   [
     "C2: the shared setup saving on main",

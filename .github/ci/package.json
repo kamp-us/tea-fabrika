@@ -12,9 +12,6 @@
   "dependencies": {
     "@kalfa/ci": "workspace:*",
     "@kalfa/quality": "workspace:*",
-    "@stryker-mutator/core": "catalog:",
-    "@stryker-mutator/instrumenter": "catalog:",
-    "@stryker-mutator/vitest-runner": "catalog:",
     "effect": "4.1.3"
   },
   "devDependencies": {

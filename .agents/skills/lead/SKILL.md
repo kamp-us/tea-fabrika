@@ -129,9 +129,7 @@ outside the fix sends the quest back only if it breaks the slice's main job. Ans
    seen red goes back to the same agent.
 5. **Proof the laptop cannot give,** before the review. Launchd, real Electron and process-signal laws run on
    disposable CI, never the owner's laptop: `gh workflow run scheduled.yaml --ref <branch>` runs the full set,
-   `.integration.` files included, on the branch. The mutation guard check runs with
-   `gh workflow run survivors.yaml -f head=<branch> -f files=<a.ts>` (decision 0095): every survivor killed or
-   answered, or the build gets it back.
+   `.integration.` files included, on the branch.
 6. **Review.** After each step, read its report and the diff. Send a fix to the step that owns the file. A test that
    breaks on one machine leans on that machine: send it back to remove the dependency. Each correction the owner
    makes, and each slip of your own, goes in your report.
@@ -240,7 +238,6 @@ Each script's header says its arguments and exit codes; read it before you run o
 | `publish.ts <branch> [--title <t>] [--body-file <f>]` | push and open a draft PR, or set an open PR's title and body |
 | `stepcommit.sh [--body-file <f>] <step> <ticket> "<subject>" <paths>` | the one way to commit; it runs `publish.ts` |
 | `botpush.mjs` | push a branch as the bot |
-| `mutbox.ts` | the mutation run's Stryker sample in a container |
 | `loosening.sh <base> <head> <mapping.md>` | list laws a diff loosened or removed |
 
 When a permission check refuses a step agent its normal push, the lead runs the same command itself. Report every

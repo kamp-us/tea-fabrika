@@ -26,16 +26,14 @@ type Workflow = Record<string, unknown> & {
   jobs: Record<string, Job>;
 };
 
-// The changed-tests rule's binding constraint: automation opens issues here from two jobs alone,
-// scheduled.yaml's report and mutation-heartbeat.yaml's heartbeat.
+// The changed-tests rule's binding constraint: automation opens issues here from one job alone,
+// scheduled.yaml's report.
 const RULE =
-  "only scheduled.yaml's report job and mutation-heartbeat.yaml's heartbeat job may touch issues (the merge line runs only the tests a change reaches, and a schedule runs every test; the hourly mutation run has a heartbeat)";
+  "only scheduled.yaml's report job may touch issues (the merge line runs only the tests a change reaches, and a schedule runs every test)";
 
 const SCHEDULED = ".github/workflows/scheduled.yaml";
 
-const HEARTBEAT = ".github/workflows/mutation-heartbeat.yaml";
-
-const ALLOWED: Record<string, string> = { [SCHEDULED]: "report", [HEARTBEAT]: "heartbeat" };
+const ALLOWED: Record<string, string> = { [SCHEDULED]: "report" };
 
 const grant = fc.constantFrom<unknown>(
   "write-all",
@@ -53,20 +51,20 @@ const other = fc.constantFrom(
 
 const realWorkflows = () =>
   Rec.fromEntries(
-    ["check.yaml", "host.yaml", "mutation.yaml", "mutation-heartbeat.yaml", "scheduled.yaml"].map((name) => [
+    ["check.yaml", "host.yaml", "mutation.yaml", "scheduled.yaml"].map((name) => [
       `.github/workflows/${name}`,
       read(name),
     ]),
   );
 
-it("pinned: the real workflows grant issues nowhere but scheduled.yaml's report and the heartbeat's job", () => {
+it("pinned: the real workflows grant issues nowhere but scheduled.yaml's report", () => {
   expect(lintIssues(realWorkflows())).toEqual([]);
 });
 
-it("property: a job that touches issues passes only as one of the two named jobs, by its file and its name", () => {
-  // Paths and job names are drawn from the two allowed pairs crossed with others, so a right file
+it("property: a job that touches issues passes only as the one named job, by its file and its name", () => {
+  // Paths and job names are drawn from the allowed pair crossed with others, so a right file
   // with a wrong job, and a right job name in a wrong file, are both generated.
-  const path = fc.constantFrom(SCHEDULED, HEARTBEAT, ".github/workflows/check.yaml", ".github/workflows/new.yaml");
+  const path = fc.constantFrom(SCHEDULED, ".github/workflows/check.yaml", ".github/workflows/new.yaml");
 
   const name = fc.constantFrom("report", "heartbeat", "next", "a");
   fc.assert(
@@ -79,8 +77,8 @@ it("property: a job that touches issues passes only as one of the two named jobs
   );
 });
 
-it("property: a workflow-wide grant that touches issues fails in every file, the two named ones included", () => {
-  const path = fc.constantFrom(SCHEDULED, HEARTBEAT, ".github/workflows/check.yaml", ".github/workflows/new.yaml");
+it("property: a workflow-wide grant that touches issues fails in every file, the named one included", () => {
+  const path = fc.constantFrom(SCHEDULED, ".github/workflows/check.yaml", ".github/workflows/new.yaml");
 
   fc.assert(
     fc.property(path, grant, (file, given) => {

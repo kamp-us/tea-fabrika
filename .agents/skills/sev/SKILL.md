@@ -20,7 +20,7 @@ sev0 --(every fix merged, or the owner calls it off: close)--> sev1 if an issue 
 | | sev0 | sev1 |
 |---|---|---|
 | What is broken | Nothing can land, or every run makes it worse | The full run is red, or a speed number is over its goal |
-| CI runs | All canceled but the allowed branches', the queue's, main's `check` and a `survivors` run on main | All run |
+| CI runs | All canceled but the allowed branches', the queue's and main's `check` | All run |
 | How a fix lands | One at a time, by `sev.ts land` | One at a time, by `sev.ts land`; the rest uses the queue |
 | Other work | Stops; every agent saves and waits | Keeps going |
 | Who calls it | Only the owner | The full run or the daily speed check opens its issue |
