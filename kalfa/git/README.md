@@ -1,10 +1,10 @@
 # @kalfa/git
 
 Read commits, refs and changes from a git repository that has no working copy, write a commit, move a ref, merge trees,
-rebase a branch's own commits onto a new base and fetch from a remote. One service, `Repository`, with ten read calls, five write calls
+rebase a branch's own commits onto a new base, squash them into one commit and fetch from a remote. One service, `Repository`, with ten read calls, six write calls
 and `fetch`, helpers that write a merge commit and the commit of an edit, two adapters that answer the calls, and the laws both adapters pass.
 
-It never reads HEAD and never touches a working copy. Only `writeCommit`, `moveRef`, `mergeTrees`, `editTree`, `rebase` and `fetch` change the
+It never reads HEAD and never touches a working copy. Only `writeCommit`, `moveRef`, `mergeTrees`, `editTree`, `rebase`, `squash` and `fetch` change the
 repository, and `fetch` adds objects and nothing else: no ref moves, and its config, refs and `shallow` file are as they were. Nothing changes a remote. It imports no other package of its repo, no Node module and no GitHub entry point,
 so anything can import it.
 
@@ -117,7 +117,10 @@ a failure. A push that deletes a ref can trust it.
   which no reader uses; it never leaves an `.idx` without its `.pack`. The folder is removed after every ending, each removal bounded by
   `limits.kill`, and a removal that fails never changes what the call answered. A call ends within `limits.remote` plus two
   `limits.kill` waits plus the stow: a transfer that ignores the first signal holds its own scope for one, and the removal waits at most another. A hard kill of the process leaves one
-  `kalfa-fetch-*` folder in the git directory, which git ignores. A remote with a cut history, and a repository that is
+  `kalfa-fetch-*` folder in the git directory, which git ignores: a leftover fetch folder. A layer that opens removes each one that is
+  `limits.stale` old or older by its mtime, from the git directory git printed, once the open has succeeded. That sweep never fails the
+  layer, counts a folder it could not look at or remove as failed on its span, never waits past one `limits.kill`, and removes no link, no file and no folder of another name; what a cut leaves, the next open
+  finds. A remote with a cut history, and a repository that is
   shallow, fail `HistoryTooShort` and leave the repository as it was.
 
 ## Write a commit and move a ref
@@ -216,7 +219,19 @@ so both adapters answer it alike, and it writes no ref and no change to an old c
 - **Before any commit is written,** each new commit passes `writeCommit`'s two checks, oldest first: a NUL byte in the message
   fails `NulInMessage` and a commit past `limits.bytes` with its new committer fails `TooLargeToWrite`. So a refusal here writes
   nothing, and a commit that could not be read back is never written.
-- **Then, one merge for each own commit,** oldest first: `mergeTrees` with the commit's own parent as merge base, the new tip as
+- **Then, on git 2.44 or newer, `/process` asks `git replay` first.** One `git replay --advance` makes every new commit at once, in a
+  **scratch ref** of its own, `refs/kalfa/rebase/<16 hex digits>`, made at `onto` and removed before the call answers, after a good
+  answer, a failure and an interrupt alike. The call answers replay's commits only when each is exactly what the merge path would
+  write: the same bytes, checked one commit at a time against the old author and message, the settings' committer, the parent before
+  it and the tree replay made. Anything else runs the merge path below, as it does on older git, so the answer is the same either way.
+  Replay copies a commit's extra headers, drops the blank lines at the start of a message, writes a committer name the way git's
+  ident does (so a name with a space at either end reads another way; git 2.43 and later keep a trailing dot; git refuses an empty name, so replay
+  exits 128, which is one more way to fall back), and, from git 2.54, drops a commit that
+  becomes empty; each of those is a commit the merge path would not write. Replay's own settings are pinned on its command line:
+  git 2.53 and newer move the ref themselves unless told to print the move, and a repository's `i18n.*` keys change the commits it
+  writes. A process killed mid-call leaves its scratch ref behind, pointing at `onto`; nothing removes it yet.
+  `/memory` has no git, and always takes the merge path.
+- **The merge path, one merge for each own commit,** oldest first: `mergeTrees` with the commit's own parent as merge base, the new tip as
   ours and the commit as theirs, then `writeCommit`. The first merge that cannot combine its files ends the call with `Conflict`
   naming that merge's paths. The commits written before it stay in the repository, unreachable, as a refused merge commit's do.
 - **A commit that starts empty, and one that becomes empty** because `onto` already holds its change, each make a new commit with
@@ -224,7 +239,8 @@ so both adapters answer it alike, and it writes no ref and no change to an old c
 
 One span, `git.rebase`, with `vcs.ref.base.revision` (the upstream), `vcs.ref.head.revision` (the commit), `kalfa.git.onto`,
 `kalfa.git.commits` (how many new commits), `kalfa.git.commit` (the last one, when there is one) and, on a conflict,
-`kalfa.git.conflicts` (how many paths). The raw calls inside end no span of their own.
+`kalfa.git.conflicts` (how many paths) and `kalfa.git.replayed`, on every call: `true` when `git replay`'s commits were the answer, `false`
+otherwise, on a conflict, a refusal and a branch with nothing to do too. The raw calls inside end no span of their own.
 
 **Where it differs from `git rebase`.** Run by hand on git 2.40.1 over this repository's own history, in 105 ranges (the second
 parent line of each of 75 merge commits, 20 windows of five squash commits moved down past two others, and 10 old pull requests
@@ -234,8 +250,9 @@ difference is one of these:
 
 1. `git rebase` keeps the commits when the branch already sits on its base; the call always makes new ones, which is what a
    landing by rebase needs.
-2. `git rebase` drops a commit that becomes empty, and one whose patch the upstream holds; the call keeps both, as `git replay`
-   does. Its flags `--empty=keep --reapply-cherry-picks` keep them too, and a law on real git holds the call to the same commits as those flags give.
+2. `git rebase` drops a commit that becomes empty, and one whose patch the upstream holds; the call keeps both. `git replay` keeps a
+   commit that becomes empty up to git 2.53 and drops it from 2.54, so on 2.54 and newer the call checks the count of replay's commits and
+   makes such a rebase by the merge path. Its flags `--empty=keep --reapply-cherry-picks` keep them too, and a law on real git holds the call to the same commits as those flags give.
 3. `git rebase` reads `.gitattributes` from the working copy, so a `merge=union` line there merges files the call conflicts on.
    The call has no working copy and reads no tree's attributes.
 4. `git rebase` strips the lines at the start of a message that are empty or hold only spaces and tabs. The first line with text keeps its own spaces. The call keeps a message byte for byte, as every call here does.
@@ -245,6 +262,57 @@ difference is one of these:
 of a rebase. And `$GIT_DIR/info/attributes` with a merge driver steers git in a bare repository, and nothing pins it: the memory
 adapter reads none, and the app owns its bare repository.
 
+## Squash
+
+```ts
+const program = Effect.gen(function* () {
+  const repo = yield* Repository.Repository;
+  // Delivery reads the own commits first, oldest first, for the authors: the first one's author is the squash commit's author,
+  // and the others are `Co-authored-by` lines that Delivery writes into the message.
+  const own = yield* repo.walk({ include: [branchTip], exclude: [main, main] });
+  // The branch's own commits go onto `main` as one new commit. None when the branch has no own commits.
+  const squashed = yield* repo.squash({
+    upstream: main,
+    commit: branchTip,
+    onto: main,
+    author: own[0].author,
+    message: "Add the parser (#12)\n\nIt reads one line.\n\nCo-authored-by: Bo <bo@example.test>\n",
+  });
+  // Nothing has moved yet: the caller points a ref at the new commit, only if it is where it read it.
+  if (Option.isSome(squashed)) {
+    yield* repo.moveRef({ ref: candidate, from: Option.none(), to: squashed.value.id });
+  }
+});
+```
+
+`squash({ upstream, commit, onto, author, message })` makes one new commit, the **squash commit**, for the own commits of
+`commit` (the same own commits as a rebase's). Its one parent is `onto`, its author and message are the caller's byte for byte
+(the call adds no line to the message, and Delivery writes the whole message), its committer is the settings' one at one whole
+second, and its files are the files of the last commit a `rebase` of the same commits makes. It answers `Option.none()` when
+there are no own commits. It is written once over the raw calls, beside `rebase`, so both adapters answer it alike, and it
+writes no ref and no change to an old commit.
+
+- **The order of the checks** is the rebase's, since a squash runs the rebase's own steps: `NoSuchCommit`, `HistoryTooShort`,
+  `TooMany`, then none when there are no own commits (the caller's message is not read, since nothing is written), then
+  `CannotRebase`, then each commit the rebase will write passes `writeCommit`'s two checks, then the squash commit does: a NUL
+  byte in the caller's message fails `NulInMessage` and a commit past `limits.bytes` fails `TooLargeToWrite`. Nothing is written
+  before all of them pass.
+- **Then the rebase's merges,** one for each own commit, oldest first. The first that cannot combine its files fails `Conflict`
+  naming its paths. The squash commit is written last.
+- **The rebase's commits stay in the repository with no ref on them,** as a refused rebase's do: each merge needs the commit
+  before it, so the call writes them on the way. They are small and git's `gc` removes them in time.
+- **A squash whose files end up as `onto`'s still makes a commit,** for example when the second own commit undoes the first.
+  The answer's tree is `onto`'s tree, so Delivery can see it.
+- **Why its files are a rebase's and not one three-way merge of the tip over `onto`.** The rule is the ticket's: the files are
+  what rebasing the branch onto the base gives. One three-way merge can differ from it, and conflict in other places. The cost:
+  a branch that holds a merge commit cannot be squashed, since the rebase refuses it with `CannotRebase`. `git merge --squash`
+  and GitHub's squash both take such a branch.
+
+One span, `git.squash`, with `vcs.ref.base.revision` (the upstream), `vcs.ref.head.revision` (the commit), `kalfa.git.onto`,
+`kalfa.git.commits` (how many own commits went in), `kalfa.git.commit` (the squash commit, when there is one) and, on a conflict,
+`kalfa.git.conflicts` (how many paths). The raw calls inside end no span of their own, and the caller's message and author are
+never an attribute.
+
 ## Two adapters
 
 - `@kalfa/git/memory` keeps a store as a plain value of commits, trees, blobs, refs and shallow commits. A commit's id
@@ -253,7 +321,7 @@ adapter reads none, and the app owns its bare repository.
 - `@kalfa/git/process` runs the git binary (2.38 or newer) on a bare repository, through Effect's
   `ChildProcessSpawner` and `FileSystem`. It writes a commit with `hash-object -t commit -w --stdin`, from the same bytes the memory
   adapter hashes, so one commit has one id in both, moves a ref with `update-ref --no-deref`, and merges with
-  `merge-tree` (git 2.40 for that call only). The app provides the Node spawner at the top. Every command runs with `--git-dir`, with no
+  `merge-tree` (git 2.40 for that call only) and, for a rebase, `replay` (git 2.44, with the merge path as the fallback). The app provides the Node spawner at the top. Every command runs with `--git-dir`, with no
   replacement objects, no hooks and no config of the machine, and with only `PATH` and a pinned set of variables.
 
 ```ts
@@ -444,6 +512,7 @@ blob = 10000000
 time = "10 seconds"
 remote = "10 minutes"
 kill = "5 seconds"
+stale = "1 day"
 
 [committer]
 name = "Delivery Bot"
@@ -454,7 +523,7 @@ email = "bot@example.test"
 holds. `bytes` is the most bytes one commit object holds, to read or to write, and the most stderr an error keeps.
 `files` is the most files one diff names, and `diff` is the most bytes of file content one diff compares, and `blob` is the most bytes of one file `readFile` reads or `editTree` writes. `time` is the
 longest one call may take, except a call that reaches a remote (so far only `fetch`). `remote` is the longest one such call may
-take. It can carry a whole repository's objects, so it is usually far longer than `time`. `kill` is how long git has to stop, once a call has run out of time, before it is killed. `committer` is the name and email every commit the package writes names as its
+take. It can carry a whole repository's objects, so it is usually far longer than `time`. `kill` is how long git has to stop, once a call has run out of time, before it is killed. `stale` is how old a leftover fetch folder must be, by its mtime, before a layer that opens removes it. It must be above `remote` plus two `kill` waits, the longest a fetch holds its folder, and the settings refuse a smaller one naming `limits.stale`, so a fetch that another process runs with the same or shorter limits is never removed. A stow that runs past `stale` is the one case no limit covers: it is never cut, so its folder can be removed by another process's open. `committer` is the name and email every commit the package writes names as its
 committer. A name takes what a signature's name takes (no `<`, `>`, line break or NUL) and an email what its email
 takes. A setting's value is plain data, so a time is duration text, which the package decodes. When a
 call runs out of time, git is asked to stop, and a git that ignores that is killed `limits.kill` later, so the
@@ -472,6 +541,6 @@ optional peers, needed only by `/test`.
 
 ## What it never does
 
-It has no working copy and no HEAD. It writes only the one commit and the one ref a caller asks for, and a fetch's objects. It reads a
+It has no working copy and no HEAD. It writes only the one commit and the one ref a caller asks for, the commits a rebase or a squash makes, and a fetch's objects. It reads a
 remote and changes nothing on it: only a push will change one. It imports no Node module and no package of its repo. No message, name, email, path, line or file
-content is ever a span attribute: the diff's span says how many files and lines, the range's span names its merge base, and a read's span says whether there is a file and how big it is, and an edit's span says how many changes. A failed span's exception carries the reason chain, since `GitUnavailable`'s `cause` is its `reason`: a git that cannot start names the command it was given there, the repository path included, and that command carries no environment and no secret. Squash and push come in later tickets of this package.
+content is ever a span attribute: the diff's span says how many files and lines, the range's span names its merge base, and a read's span says whether there is a file and how big it is, and an edit's span says how many changes. A failed span's exception carries the reason chain, since `GitUnavailable`'s `cause` is its `reason`: a git that cannot start names the command it was given there, the repository path included, and that command carries no environment and no secret. Push comes in a later ticket of this package.

@@ -12,7 +12,6 @@
 //   words         the leak grep on its title and description, then that the description is the pr skill's template and not the
 //                 draft placeholder (Sections.ts), each new exported name is named under `## New names` (Names.ts), and each
 //                 `fabrika close ticket <N>` line names an open tracker ticket
-//   signatures    every commit since main is signed or made by `stepcommit.sh` (./Signatures.ts)
 //   review        a path the head changes that needs a review (./Review.ts `REVIEWED`) has an approval recorded on that head, except that an
 //                 admin merge may go past a missing one with a written reason, and `arm` never goes past it (see `Way`)
 //
@@ -33,14 +32,13 @@ import type { LeakGrepRefused, Pushes } from "./Pushes.ts";
 import * as Review from "./Review.ts";
 import { Reviews, type ReviewsError } from "./Reviews.ts";
 import * as Sections from "./Sections.ts";
-import { Signatures, type SignaturesError } from "./Signatures.ts";
 import { Tickets } from "./Tickets.ts";
 
 /** What a check cannot read, so it cannot tell: a leak grep that refused or could not run, GitHub, git. The next check adds its own here. */
-export type Unread = LeakGrepRefused | PullRequestsError | SignaturesError | ChangesError | ReviewsError;
+export type Unread = LeakGrepRefused | PullRequestsError | ChangesError | ReviewsError;
 
 /** What the checks read from. The next check adds its own service here. */
-export type Needs = PullRequests | Pushes | Tickets | Signatures | Changes | Reviews;
+export type Needs = PullRequests | Pushes | Tickets | Changes | Reviews;
 
 /**
  * How a path merges, which decides what it may do about a missing review: the merge queue (`queue`, `merge`, `run`, `check`, the landing
@@ -268,16 +266,6 @@ const CHECKS: ReadonlyArray<Check> = [
     passes: () =>
       "leak grep on the title and description, the pr skill's sections, ## New names, fabrika close ticket lines",
     ask: ({ dir, found }) => body(dir, found),
-  },
-  {
-    passes: () => "every commit since main signed",
-    ask: Effect.fn("Gate.signatures")(function* ({ dir, found }) {
-      const unsigned = yield* (yield* Signatures).unsigned(dir, found.oid);
-
-      return unsigned.length === 0
-        ? null
-        : `${unsigned.length} commit(s) since main are not signed or made by stepcommit.sh: ${Arr.join(unsigned, "; ")}. Make it with \`stepcommit.sh --commit-only lead <ticket> "<subject>" <files>\` (\`--empty\` for no files), not a plain git commit.`;
-    }),
   },
   {
     passes: (_, overridden) =>

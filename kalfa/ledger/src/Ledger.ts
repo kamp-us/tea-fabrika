@@ -4,7 +4,7 @@
  * **Details**
  *
  * There is no append without an id: the writer makes it, so a writer that lost its answer sends the same entry again and gets the first answer. The memory
- * ledger and the laws every provider passes come in the next slice.
+ * ledger is `@kalfa/ledger/memory` and the laws every provider passes are `@kalfa/ledger/test`.
  */
 import { type Array as Arr, Context, type Effect, type Stream } from "effect";
 import type { Entry, NewEntry, Placed, Revision } from "./Entry.ts";

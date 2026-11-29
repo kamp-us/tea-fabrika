@@ -1,0 +1,125 @@
+/**
+ * What a change request is: a request on the host to bring the commits of one branch into another, in one of four states, and the ids, branches and filter around it.
+ *
+ * **Details**
+ *
+ * A change request is `Draft`, `Open`, `Merged` or `Closed`, one class each, told apart by `_tag`. Only a `Merged` holds the commit it was merged as. The target branch sits in the id's repository, and a source branch says which repository it is in, since a fork's is not the target's. Every class is equal to another by its fields.
+ */
+import { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
+import { Schema } from "effect";
+import { HostAccount } from "./HostAccount.ts";
+import { RepositoryPath } from "./RepositoryPath.ts";
+
+/**
+ * Schema for the number the host gave a change request in its repository: a whole number above 0.
+ *
+ * @category models
+ */
+export const ChangeNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/ChangeNumber"),
+);
+
+export type ChangeNumber = typeof ChangeNumber.Type;
+
+/**
+ * This package's own id of a change request: the repository path and the number. Delivery and Incidents name a change request by it.
+ *
+ * @category models
+ */
+export class ChangeRequestId extends Schema.Class<ChangeRequestId, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/ChangeRequestId",
+)({ repository: RepositoryPath, number: ChangeNumber }) {}
+
+/**
+ * The branch a change request wants to bring in, and the repository it is in: a fork's is another than the target's.
+ *
+ * @category models
+ */
+export class SourceBranch extends Schema.Class<SourceBranch, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/SourceBranch",
+)({ repository: RepositoryPath, name: Ref.BranchName }) {
+  /** Git's full ref of the branch, `refs/heads/<name>`. */
+  get ref(): Ref.RefName {
+    return Ref.toRef(this.name);
+  }
+}
+
+// The fields every class has. The target branch sits in the id's repository.
+const fields = {
+  id: ChangeRequestId,
+  source: SourceBranch,
+  target: Ref.BranchName,
+  newest: CommitId,
+  title: Schema.String,
+  // The empty text when the host has none.
+  description: Schema.String,
+  // The host account that opened it.
+  author: HostAccount,
+};
+
+/**
+ * A change request its author does not yet call done.
+ *
+ * @category models
+ */
+export class Draft extends Schema.TaggedClass<Draft, { readonly brand: unique symbol }>()("Draft", fields) {}
+
+/**
+ * A change request that is not a draft and is neither merged nor closed.
+ *
+ * @category models
+ */
+export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>()("Open", fields) {}
+
+/**
+ * A change request the host shows as brought in, and the commit it was merged as.
+ *
+ * @category models
+ */
+export class Merged extends Schema.TaggedClass<Merged, { readonly brand: unique symbol }>()("Merged", {
+  ...fields,
+  mergedAs: CommitId,
+}) {}
+
+/**
+ * A change request closed without being brought in.
+ *
+ * @category models
+ */
+export class Closed extends Schema.TaggedClass<Closed, { readonly brand: unique symbol }>()("Closed", fields) {}
+
+/**
+ * Schema for a change request in any of its four states.
+ *
+ * @category models
+ */
+export const ChangeRequest = Schema.Union([Draft, Open, Merged, Closed]);
+
+export type ChangeRequest = typeof ChangeRequest.Type;
+
+/**
+ * Schema for the four states, as the tags of the classes.
+ *
+ * @category models
+ */
+export const State = Schema.Literals(["Draft", "Open", "Merged", "Closed"]);
+
+/**
+ * Which change requests of one repository a list read gives. A key left out lets everything through.
+ *
+ * @category models
+ */
+export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>("@kalfa/codehost/Filter")({
+  states: Schema.optionalKey(Schema.NonEmptyArray(State)),
+  source: Schema.optionalKey(SourceBranch),
+}) {
+  /** Whether a change request passes: its state is listed, or no states are, and its source is the filter's, or none is. */
+  matches(changeRequest: ChangeRequest): boolean {
+    return (
+      (this.states === undefined || this.states.includes(changeRequest._tag)) &&
+      (this.source === undefined ||
+        (this.source.repository === changeRequest.source.repository && this.source.name === changeRequest.source.name))
+    );
+  }
+}

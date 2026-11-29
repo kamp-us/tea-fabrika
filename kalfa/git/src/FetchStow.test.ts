@@ -3,7 +3,19 @@
 // its files. The stand-in writes each step it takes to a log, and the scope it was given closes after the stow. No git runs here: the laws of what a real
 // adapter's stow does are in ProcessFetch.test.ts and, on real git, in ProcessRepository.integration.test.ts.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Deferred, Duration, Effect, Exit, Fiber, Ref as Cell, Result, Schema, type Scope } from "effect";
+import {
+  Arbitrary,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Ref as Cell,
+  Result,
+  Schema,
+  type Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
@@ -79,6 +91,7 @@ const open = (script: Script, remote: number, id: string) =>
       writeCommit: unused,
       moveRef: unused,
       mergeTrees: unused,
+      rebase: () => Effect.succeed(Option.none()),
       remoteUrl: () => Effect.succeed(URL),
       fetch: (): Effect.Effect<Repository.Fetched, Remote.FetchFailed, Scope.Scope> =>
         Effect.gen(function* () {

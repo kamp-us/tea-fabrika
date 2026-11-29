@@ -7,7 +7,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import * as Subcommand from "@kalfa/cli/Subcommand";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
-import { Console, Effect, Layer } from "effect";
+import { Console, Effect, Layer, Tracer } from "effect";
 import { Command } from "effect/cli";
 
 export const KeyShape = Diagnostic.make("leak/key-shape", { explain: "A line has the shape of a private key." });
@@ -29,6 +29,9 @@ export const subcommand = Subcommand.make(Command.make("leak").pipe(Command.with
   layer: Layer.empty,
   diagnostics: [KeyShape],
 });
+
+// A store's entry, the ./spans of "kalfa": { "spans": "./spans" }: it exports `layer`, a Layer that gives a tracer.
+export const layer = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) => new Tracer.NativeSpan(options) }));
 
 it("K16 type: the README's examples compile", () => {
   // These compile-time laws need tsc, which the lead runs after the build.

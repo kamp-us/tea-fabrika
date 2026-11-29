@@ -26,7 +26,7 @@
 //
 // Rerun triggers are checked here on git's own diff, before Vitest's narrowing of the lockfile and
 // the manifests (vitest.changed.ts): a change to any of them runs the full set (a branch's proof run runs only the tests its change reaches), as Vitest's own
-// `filterTestsBySource` does when a changed file matches `forceRerunTriggers` (Vitest 5.0.5,
+// `filterTestsBySource` does when a changed file matches `forceRerunTriggers` (Vitest,
 // dist/chunks/cli-api.De07GUeT.js). The match is vitest.config.ts's: Vitest's installed picomatch,
 // with `dot: true`, over `testConfig`'s triggers.
 //

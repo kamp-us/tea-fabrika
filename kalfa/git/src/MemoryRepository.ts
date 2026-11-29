@@ -930,6 +930,8 @@ export const layer = (
 
               return id;
             }),
+            // The store has no git to make a commit at once: every rebase is made commit by commit.
+            rebase: () => Effect.succeedNone,
           },
           settings,
         ),

@@ -1,6 +1,6 @@
 // publish.ts: push the checkout's HEAD to its branch and give the branch a draft pull request when it
 // has none (every commit is pushed when it is made, with a draft pull request from the first commit). Today's lead tooling, run on our own laptop; it is not product. stepcommit.sh runs
-// it right after each commit it signs; a person runs it where a commit step could not push.
+// it right after each commit it makes; a person runs it where a commit step could not push.
 //
 //   node publish.ts <branch> [--title <title>] [--body-file <path>]
 //                               run in the checkout that is on <branch> (its worktree), else refused; one line on stdout, exit 0 pushed, 1 refused
