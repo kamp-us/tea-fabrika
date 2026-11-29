@@ -130,7 +130,7 @@ const checkTypes = () => {
   expectTypeOf<Effect.Success<ReturnType<typeof MayRead.check>>>().toEqualTypeOf<
     Proof<MayRead, "t2092/types/MayRead">
   >();
-  expectTypeOf<Effect.Success<ReturnType<typeof MayRead.check>>>().not.toExtend<Proof<MayEdit>>();
+  expectTypeOf<Effect.Success<ReturnType<typeof MayRead.check>>>().not.toExtend<Proof<MayEdit, string>>();
 };
 
 it("C1 type: check type: a check is an Effect of the class's own proof that fails Denied or PermissionsUnavailable and needs the RelationshipStore, with no annotation", () => {
@@ -227,9 +227,9 @@ const upgradeTypes = () => {
   // @ts-expect-error nor does that class's own provide take it
   const downProvided = (proof: Editor) => viewed.pipe(Viewing.provide(proof));
   // @ts-expect-error a proof is not widened to any id, which a service key would take for its own
-  const widen = (proof: Viewer): Proof<MayEdit> => proof;
+  const widen = (proof: Viewer): Proof<MayEdit, string> => proof;
   // @ts-expect-error a proof with no id, written as the root's type gives it, fits no slot
-  const plain = (proof: Proof<MayEdit>) => Effect.provideService(rename, MayEdit, proof);
+  const plain = (proof: Proof<MayEdit, string>) => Effect.provideService(rename, MayEdit, proof);
   // @ts-expect-error nor does a proof of an id no class has
   const stranger = (proof: Proof<MayEdit, "t/nobody">) => rename.pipe(MayEdit.provide(proof));
 

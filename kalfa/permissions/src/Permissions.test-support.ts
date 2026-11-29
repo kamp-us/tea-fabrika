@@ -1131,3 +1131,235 @@ export const endedAs = (span: Tracer.Span): "failure" | "success" | "open" =>
 
 /** The id of the span a span began under, or undefined. */
 export const parentId = (span: Tracer.Span): string | undefined => Option.getOrUndefined(span.parent)?.spanId;
+
+// ---- looking for a value inside another
+//
+// A value of the package's inside, handed out under a name of its own, is still the same value: `export { mint as seal }` gives a different key and the same function. So the
+// root's values are searched for the inside's own values by identity, and a value is looked into whatever holds it: a field, a symbol key, a hidden property, a getter's
+// result, a static of a function, an item, a map's value, a set's member, a prototype.
+
+/** Any value at all: what a module exports, and what one value holds of another. */
+export type Anything = object | string | number | boolean | bigint | symbol | null | undefined;
+
+/** How many holders deep the search goes: the forms of a re-export are shallow, and a value that makes a new object on each read would never end. */
+const DEPTH = 6;
+
+/** The prototypes every object has, which hold nothing of ours and are not looked into. */
+const PLAIN_PROTOTYPES: ReadonlyArray<unknown> = [
+  Object.prototype,
+  Function.prototype,
+  Array.prototype,
+  Map.prototype,
+  Set.prototype,
+];
+
+/** What a value holds, each with the path that reaches it. */
+const holdings = (path: string, value: object): ReadonlyArray<readonly [string, unknown]> => {
+  const found: Array<readonly [string, unknown]> = [];
+
+  for (const key of Reflect.ownKeys(value)) {
+    const at = `${path}.${String(key)}`;
+    const property = Reflect.getOwnPropertyDescriptor(value, key);
+
+    if (property !== undefined && "value" in property) {
+      found.push([at, property.value]);
+    } else if (property?.get !== undefined) {
+      // A getter that throws holds nothing to find.
+      const getter = property.get;
+      const read = Result.try(() => Reflect.apply(getter, value, []));
+
+      if (Result.isSuccess(read)) {
+        found.push([`${at}()`, read.success]);
+      }
+    }
+  }
+
+  const prototype = Reflect.getPrototypeOf(value);
+
+  if (prototype !== null && !PLAIN_PROTOTYPES.includes(prototype)) {
+    found.push([`${path}.[[Prototype]]`, prototype]);
+  }
+
+  if (Predicate.isMap(value)) {
+    for (const [key, entry] of value) {
+      found.push([`${path}.[key]`, key], [`${path}.[value]`, entry]);
+    }
+  }
+
+  if (Predicate.isSet(value)) {
+    for (const member of value) {
+      found.push([`${path}.[member]`, member]);
+    }
+  }
+
+  return found;
+};
+
+/** Every path from `start` to one of the `targets`, by identity, as `<path> is <the target's name>`. A target found once under two paths is named under both. */
+export const reached = (
+  start: string,
+  value: Anything,
+  targets: ReadonlyMap<unknown, string>,
+): ReadonlyArray<string> => {
+  const hits: Array<string> = [];
+  const seen = new Set<unknown>();
+  let level: ReadonlyArray<readonly [string, unknown]> = [[start, value]];
+
+  for (let depth = 0; depth <= DEPTH; depth += 1) {
+    const next: Array<readonly [string, unknown]> = [];
+
+    for (const [path, each] of level) {
+      const target = targets.get(each);
+
+      if (target !== undefined) {
+        hits.push(`${path} is ${target}`);
+      }
+
+      if (Predicate.isObjectKeyword(each) && !seen.has(each)) {
+        seen.add(each);
+        next.push(...holdings(path, each));
+      }
+    }
+
+    level = next;
+  }
+
+  return hits;
+};
+
+/** The ways a value holds another that a re-export may take. */
+export const HOLDERS = ["field", "item", "static", "symbol", "hidden", "getter", "map", "set", "prototype"] as const;
+
+export type Holder = (typeof HOLDERS)[number];
+
+/** `inner`, held in the way `form` says. */
+export const heldIn = (form: Holder, inner: Anything): Anything =>
+  ({
+    field: () => ({ seal: inner }),
+    item: () => [inner],
+    static: () => Object.assign(() => 0, { seal: inner }),
+    symbol: () => ({ [Symbol.for("seal")]: inner }),
+    hidden: () => Object.defineProperty({}, "seal", { value: inner, enumerable: false }),
+    getter: () => Object.defineProperty({}, "seal", { get: () => inner, enumerable: true }),
+    map: () => new Map([["seal", inner]]),
+    set: () => new Set([inner]),
+    prototype: () => Object.create({ seal: inner }),
+  })[form]();
+
+/** A line of holders, one to four deep, each of the forms a re-export may take. */
+export const holders: Arbitrary.Arbitrary<ReadonlyArray<Holder>> = Arbitrary.array(pick(HOLDERS), {
+  minLength: 1,
+  maxLength: 4,
+});
+
+// ---- a declaration the caller keeps hold of
+//
+// The objects a caller passes to `.type` are its own: a relation it made, and a rule its body returned. After the declaration it may change them. A model that kept them
+// would change with them, so these are made and kept in a list the law can reach, and `tamper` changes every one in the way `mode` says. Every change goes through `Reflect`, which takes a
+// read-only value as it takes any, so a model that kept the caller's object, or its list of subjects or names, shows it.
+
+/** A rule as a body of a declaration returns it, kept by the caller. */
+interface Kept {
+  kind: string;
+  names: Array<string>;
+}
+
+/** The two ways to change what a caller holds: widen what a model grants, or narrow it and spoil the rule's kind. */
+export const TAMPERS = ["widen", "narrow"] as const;
+
+export type Tamper = (typeof TAMPERS)[number];
+
+/** A model declared from `declarations`, and the objects its caller still holds. */
+export interface Holding {
+  readonly model: Loose;
+  /** How many objects the caller holds: each relation, and each rule. */
+  readonly count: number;
+  /** Changes every held object. It gives how many of them show the change to the caller, which is all of them unless the model took hold of one. */
+  readonly tamper: (mode: Tamper) => number;
+}
+
+/** `declarations` declared on `model` in order, with the relation values and the rule objects kept by the caller. */
+export const declareHolding = (model: Loose, declarations: ReadonlyArray<Declaration>): Holding => {
+  const relations: Array<{
+    readonly relation: ReturnType<typeof Relation.one>;
+    readonly everything: ReadonlyArray<string>;
+  }> = [];
+
+  const rules: Array<{ readonly rule: Kept; readonly everything: ReadonlyArray<string> }> = [];
+  const everyType = declarations.map((each) => each.name);
+
+  const made = declarations.reduce((before, declaration): Loose => {
+    const own = [
+      ...declaration.relations.map((each) => each.name),
+      ...declaration.permissions.map((each) => each.name),
+    ];
+
+    const given = Object.fromEntries(
+      declaration.relations.map((each) => {
+        const relation = relationFrom(each);
+
+        relations.push({ relation, everything: everyType });
+
+        return [each.name, relation];
+      }),
+    );
+
+    const permissions = Object.fromEntries(
+      declaration.permissions.map((each) => [
+        each.name,
+        () => {
+          const rule: Kept = { kind: "union", names: [...each.names] };
+
+          rules.push({ rule, everything: own });
+
+          return rule;
+        },
+      ]),
+    );
+
+    return Reflect.apply(before.type, before, [declaration.name, { relations: given, permissions }]);
+  }, model);
+
+  const tamper = (mode: Tamper): number => {
+    let shown = 0;
+
+    for (const { relation, everything } of relations) {
+      const subjects = relation.subjects;
+      const next = mode === "widen" ? [...everything] : [];
+
+      if (mode === "widen") {
+        Reflect.apply(Array.prototype.push, subjects, everything);
+      } else {
+        Reflect.apply(Array.prototype.splice, subjects, [0, subjects.length]);
+      }
+
+      Object.assign(relation, {
+        subjects: next,
+        holds: mode === "widen" ? "many" : "one",
+        change: mode === "widen" ? undefined : "ghost",
+      });
+
+      shown += relation.subjects === next && relation.holds === (mode === "widen" ? "many" : "one") ? 1 : 0;
+    }
+
+    for (const { rule, everything } of rules) {
+      const names = rule.names;
+      const next = mode === "widen" ? [...everything] : [];
+
+      if (mode === "widen") {
+        names.push(...everything);
+      } else {
+        names.splice(0, names.length);
+        rule.kind = "intersection";
+      }
+
+      rule.names = next;
+
+      shown += rule.names === next && (mode === "widen" || rule.kind === "intersection") ? 1 : 0;
+    }
+
+    return shown;
+  };
+
+  return { model: made, count: relations.length + rules.length, tamper };
+};
