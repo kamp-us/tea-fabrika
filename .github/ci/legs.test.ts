@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, expect, it } from "@effect/vitest";
 import { Config, Effect, Record as Rec, Schema } from "effect";
 import * as fc from "fast-check";
+import { createVitest } from "vitest/node";
+import { Shards, rowsAt } from "../../vitest.shards.ts";
 import { readers } from "./changes.mjs";
 import {
   budgetOf,
@@ -22,7 +24,7 @@ import {
   split,
   withReaders,
 } from "./legs.ts";
-import { nextFiles, visualFiles } from "./shard-rows.ts";
+import { nextFiles, projectFiles, visualFiles } from "./shard-rows.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
@@ -164,12 +166,75 @@ it("property: a selection whose seconds fit the budget gives one leg", () => {
   );
 });
 
-it("scenario: every next/ file selected, with today's table, gives exactly today's legs", () => {
-  // The real file sets, measured table and check.yaml: a big pull request runs every leg, as now.
+it("scenario: every next/ file selected, with the full-depth rows, gives exactly today's legs", () => {
+  // The real file sets, the full-depth rows (every leg runs at full depth, so legs.ts sizes by them,
+  // T1337) and check.yaml: a big pull request runs every leg, as now. S2 below holds the next
+  // project's files to the same five legs and to what `Shards` keeps on each.
   // Plant: the budget doubled (red: fewer legs than today's).
   expect(shards(size(pr, { vitest, e2e }, full, limit))).toEqual(["e2e-1", "e2e-2", "1", "2", "3", "4", "5"]);
   expect(shards(full)).toEqual([...e2eLegs(workflow), ...vitestLegs(workflow)]);
 });
+
+// T1337, today's CI. Pull request 2401 touched a rerun trigger, so its size step listed every file of
+// the `next` project (376 files, `vitest list --project next`). legs.ts split them by the merge-line
+// rows (3 legs: 1 / 177 / 198 files, leg 1 holding QuotaRunner.test.ts alone), while the legs split
+// by the full-depth rows and ran 1 / 205 / 170 files, and a file with no row started late on leg 2,
+// which ran into the job's 17 minutes (run 46189661115). Here the real `next` files, the real rows
+// and check.yaml's BUDGET and limit go through legs.ts as the size step runs it, and each leg is
+// compared with what a real Vitest's `Shards` keeps for it at full depth.
+// Plant, run once and restored (the reach is in the commit body): legs.ts's default table back to
+// `measured` (red: three legs, and leg 1 holds QuotaRunner.test.ts alone).
+it.effect(
+  "S2 scenario: a pull request that selects the whole next project, sized by legs.ts with its own defaults, gets the full five vitest legs, each leg's files are what Shards keeps at full depth for it, and the longest leg's rows are at most the mean plus the heaviest file",
+  () =>
+    Effect.gen(function* () {
+      const files = yield* promised(() => projectFiles(ROOT, "next"));
+      const rows = rowsAt("full");
+      const legs = size(pr, { vitest: files, e2e: [] }, full, limit);
+      expect(shards(legs)).toEqual(["1", "2", "3", "4", "5"]);
+      expect(legs.vitest).toBe(full.vitest);
+
+      const kept: string[][] = [];
+
+      for (let leg = 1; leg <= legs.vitest; leg++) {
+        // No results cache, as in CI: a file that failed in a local run would not otherwise stay in its place.
+        const instance = yield* promised(() =>
+          createVitest("test", {
+            root: ROOT,
+            watch: false,
+            cache: false,
+            project: ["next"],
+            shard: `${leg}/${legs.vitest}`,
+          }),
+        );
+
+        const mine = yield* Effect.ensuring(
+          promised(async () => {
+            const specs = await instance.globTestSpecifications();
+            expect(specs.map((spec) => relative(ROOT, spec.moduleId)).toSorted()).toEqual(files);
+
+            const Sequencer = class extends Shards {
+              override readonly rows = rows;
+            };
+
+            return (await new Sequencer(instance).shard(specs)).map((spec) => relative(ROOT, spec.moduleId)).toSorted();
+          }),
+          promised(() => instance.close()).pipe(Effect.orDie),
+        );
+
+        kept.push(mine);
+      }
+
+      expect(kept).toEqual(split(files, legs.vitest));
+      expect(kept.flat().toSorted()).toEqual(files);
+      const loads = kept.map((leg) => total(leg, rows));
+      const mean = loads.reduce((sum, load) => sum + load, 0) / legs.vitest;
+      const heaviest = Math.max(...files.map((path) => total([path], rows)));
+      expect(Math.max(...loads), `loads ${loads.map((load) => load.toFixed(0)).join(", ")}`).toBeLessThanOrEqual(
+        mean + heaviest,
+      );
+    }),
+);
 
 // The changed-tests rule narrowed this law: the merge queue and a push to main left it. They size their legs as a pull
 // request does, so none of the three runs the whole suite; the schedule does. Ticket 997 narrowed it
