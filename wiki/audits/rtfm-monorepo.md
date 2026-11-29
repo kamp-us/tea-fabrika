@@ -1,7 +1,11 @@
 # RTFM audit: each tool's documented monorepo setup against our custom tooling, 2026-11-29
 
-Read-only audit of `kamp-us/tea-fabrika` at `origin/main` `f35dc61` (2026-11-29). Every line count is from that tree. No file
-was changed and nothing was run: the clone has no `node_modules`. One research agent per tool read that tool's primary docs.
+Read-only audit of `kamp-us/tea-fabrika` at `origin/main` `f35dc61` (2026-11-29). Every line count is from that tree. One
+research agent per tool read that tool's primary docs.
+
+The first version ran nothing. The lead asked for the projections to be measured. That was done the same day at
+`origin/main` `a6aafd2d`, locally and with no CI started, and is written up in "Measured, 2026-11-29" below. Where a
+measurement proved a projection wrong, the projection is left in place and marked **wrong**.
 The doc sites themselves (pnpm.io, vitest.dev, oxc.rs, typescriptlang.org, docs.github.com, stryker-mutator.io, rslib.rs,
 turborepo.com) did not resolve from this session. So each agent read the same pages from the project's own docs source on
 GitHub, at the commit named in its section. Each URL below is the page's public address.
@@ -18,16 +22,21 @@ This audit is input to `docs/monorepo-plan.md` (branch `fabrikalfa/monorepo-plan
     aggregating gate job that GitHub's docs prescribe for path-filtered required checks; or
   - doing a job that no tool here does: the laptop guard, the exact-version and reach lints, the 57 domain lint rules,
     issue reporting for scheduled runs, and the brain build.
-- **Wrong about "at once".** No change below that is native to a tool's docs saves real CI minutes. Three of them cost
-  minutes:
+- **Wrong about "at once".** Three doc-native swaps cost minutes:
   - Vitest's own `--shard` makes the slowest scheduled leg about 290 s longer.
   - Plain `--changed` runs the full suite on every lockfile change.
-  - Turborepo or `pnpm --filter "...[origin/main]"` selects almost everything, because the root `package.json` depends on
-    12 internal packages and most of `next/` depends on `next/packages/libfabrika`.
+  - Measured: `turbo --affected` marks 42 to 44 of 45 packages on 18 of 19 pull requests, because the root `package.json`
+    depends on 12 internal packages. `pnpm --filter "...[base]"` selects fewer files than CI, but misses import-reachable
+    tests in 2 of 19.
+- **The one measured large CI saving follows the docs' layout, not a tool swap.** Packages should name their own
+  dependencies, so the root `package.json` stops changing. In 5 of 19 pull requests, a root `package.json` edit made 42%
+  of the `related` and `next` runner-minutes. Plain Vitest re-runs everything on that edit, with or without our code.
 - **Right in four places:**
   1. **`.oxlintrc.json` is 9,805 lines because we don't use oxlint's documented TypeScript config.** 76% of it is the same
-     154 import bans copied up to 52 times. An `oxlint.config.ts` that names each ban once could take it to about 2,500
-     lines (75% sure).
+     154 import bans copied up to 52 times.
+     - An `oxlint.config.ts` that names each ban once could take it to about 2,500 lines (75% sure). **Wrong: the
+       generated config is 5,111 lines.**
+     - Its findings are identical to the JSON config's (see "Measured").
   2. **Stryker's incremental mode is switched on but forced off.** `.agents/skills/mutation/scripts/run.sh:110` sets
      `"incremental": true`. Line 117 passes `--force` unless `FINAL=0`, and nothing sets `FINAL=0`. About 1,700 lines of
      range, cache and gate code redo what incremental mode does natively.
@@ -41,11 +50,11 @@ This audit is input to `docs/monorepo-plan.md` (branch `fabrikalfa/monorepo-plan
 | Tier | Lines (code + tests + config) |
 |---|---|
 | Deletable now: the tool already does it, or the code is dead | about 2,800 |
-| Deletable after configuring the tool the way its docs say | about 13,600, of which about 7,000 is the oxlint config |
+| Deletable after configuring the tool the way its docs say | about 11,300, of which about 4,700 is the oxlint config (measured; the projection of 13,600 and 7,000 was **wrong**) |
 | Not tool overlap; deletable only if the owner drops a policy | about 12,700, mostly `.github/ci/workflow-lint/` |
 
 For scale: `oxlint-plugins/` is 40,108 lines, `.github/ci/` is 45,244, and `.agents/skills/mutation/scripts/` is 8,364.
-Those three folders total about 93,700 lines. The RTFM part of the bet reaches about 18% of that, or about 31% if the
+Those three folders total about 93,700 lines. The RTFM part of the bet reaches about 15% of that, or about 29% if the
 policy calls go too.
 
 **Where the CI minutes actually go.** These numbers come from 18 green `check.yaml` runs (390 runner-minutes):
@@ -56,8 +65,114 @@ policy calls go too.
 - Our orchestration (`changes`, `select`, `ci-required`): 4%.
 
 The mutation workflow had 154 runs from 2026-11-11 to 2026-11-29: 36% failed, with a median of about 17 minutes per failed
-run. The bet does not touch the biggest of these costs. The `related` step costs what it does because of which tests
-`.github/ci/related.ts` selects, and no tool's config changes that.
+run.
+
+The first version said the `related` step costs what it does because of which tests `.github/ci/related.ts` selects, and
+that no tool's config changes that. **That was wrong in its cause.** Measured over 19 pull requests:
+
+- 64% of the step's minutes come from whole-project runs that plain Vitest makes too.
+- Five of those runs were set off by an edit to the root `package.json`. Four of the five added a workspace dependency
+  to the root.
+- The remaining minutes split almost evenly between our trigger list and our script-reads plugin.
+
+See "Measured".
+
+## Measured, 2026-11-29
+
+Run locally at `origin/main` `a6aafd2d` with Node 26.13.0 and `pnpm install --frozen-lockfile`. No CI was started; a sev0
+freeze was on. The box is a cloud box with 4 cores and 15 GB, with a load of 1.5 to 3 during the timed runs. The scratch
+files are outside the repo, under the session's scratchpad. None is committed.
+
+**How the selection was measured.** The subject was the last 20 merged pull requests (#2393 to #2416). #2482 was
+`[skip ci]`, which leaves 19 runs.
+
+- **What CI selected:** each run's `changes`, `select`, `related` and `next` job logs, read through the REST API.
+  `related.ts` prints its own record of the base, the changed files and each leg's files, so this is CI's own list.
+- **The local tree:** for each run, the exact merge commit CI tested, fetched by SHA, against the base in CI's record.
+  The changed-file counts match CI's for every run.
+- **Five selectors on that tree:**
+  - **ours:** `vitest list --changed=<base>` with our config.
+  - **plain Vitest:** our projects, no plugins, no `vcsProvider`, the default `forceRerunTriggers`.
+  - **imports only:** the same, with no triggers at all.
+  - **pnpm:** `pnpm -r --filter "...[<base>]" --include-workspace-root`.
+  - **turbo:** `turbo ls --affected` (2.11.13) with a minimal `turbo.json` and `TURBO_SCM_BASE`/`TURBO_SCM_HEAD`. There
+    are no per-package `test` scripts, so `turbo run test --dry-run` would list no tasks. `ls --affected` gives the same
+    package set.
+- **Converting packages to files:** a package selection became test files by counting the `tooling` and `next` project
+  files in each selected package.
+- **Reproduction check:** "ours" matched CI's `related` list in 17 of 19 runs. In #2397 CI ran one more file, the
+  consumer law that `related.ts` adds by path. In #2480 the `changes` job skipped `related` outright.
+
+**Selection over 19 pull requests.** These are test files (`tooling` + `next`). The median is per pull request.
+
+| Selector | Total files | Median | Packages, median of 45 |
+|---|---|---|---|
+| CI as it ran | 6,508 | 589 | – |
+| ours, run locally | 6,506 | 589 | – |
+| plain Vitest | 6,188 | 589 | – |
+| imports only | 5,009 | 33 | – |
+| `pnpm --filter "...[base]"` | 3,164 | 109 | 4 |
+| `turbo --affected` | 10,723 | 595 | 43 |
+
+**The `related` step, the 45% item.**
+
+- **Total:** 315 runner-minutes over the 19 pull-request runs, plus 251 for `next`.
+- **Whole-project runs plain Vitest makes too:** 201 minutes, 64%, in 8 runs. CI ran 1,720 tooling files, and plain
+  Vitest with no triggers selects all of them as well.
+  - Five of these runs touched the root `package.json`.
+  - Three touched `vitest.config.ts` or `vitest.changed.ts`, which the config imports.
+  - A scratch commit that changes only the root `package.json` selects all 215 tooling files in plain Vitest.
+  - A description-only change to `kalfa/git/package.json` selects 0 in plain Vitest and 215 under ours. So
+    `vitest.changed.ts` does not narrow every workspace `package.json` change.
+- **Our trigger list:** 54 minutes, 17%, in #2398 and #2406. Both changed `.oxlintrc.json` and `layer-rules.json`. Of
+  430 tooling files, 6 reach the change by imports.
+- **Our script-reads plugin:** 60 minutes, 19%, in #2396, #2397, #2416 and #2477. Of 290 files, 32 reach the change by
+  imports.
+- **Narrowed:** #2399 ran 1 file.
+- **Nothing selected:** four runs.
+
+The "reach by imports" counts are a floor, not what is needed. A test that reads a file with `fs`, or runs a script, is
+invisible to the import graph.
+
+**pnpm's misses.** Of the files the import graph reaches, `pnpm --filter` left out 12 test files, in #2396 (11) and #2399
+(1). All 12 are under `.agents/` or `scripts/`, which declare no dependencies. The other 2,823 files pnpm left out sit in
+whole-project runs that Vitest triggers through config, not through imports.
+
+**The oxlint TypeScript config.**
+
+- **Support:** oxlint 1.90.0 accepts `--config=oxlint.config.ts` with `defineConfig`, marked experimental in its
+  `--help`.
+- **The generator:** 121 lines. It names each of 247 distinct entries of the three restricted-imports, -properties and
+  -globals rules once, plus 43 shared messages and 32 groups, and rebuilds all 136 blocks.
+- **Size:** after oxfmt with the repo's settings, the file is 5,111 lines, 5,074 of them neither blank nor comment,
+  against 9,351 such lines in the JSON. It drops the JSON's 443 comment lines; carrying them over would add about that
+  many.
+- **Same behavior:** `--print-config` is byte-identical for both, 457,285 bytes each. Over the whole repo, called the way
+  `oxlint-plugins/lint.ts` calls it, both gave the same 1,587 diagnostics (rule, file, line, message).
+- **Time:** 46.9 s with the JSON config and 48.7 s with the TS config, one run each.
+
+**Stryker incremental.** Stryker 10.1.1 ran on 13 source files of `kalfa/permissions`, `kalfa/ci` and `kalfa/program`
+(441 mutants, 70 of them static and skipped), with `run.sh`'s settings, back to back.
+
+- **Forced:** 263 s.
+- **Incremental, no change:** 18 s, with 371 of 371 results reused.
+- **After a one-line change in `kalfa/program/src/internal/step.ts`:** 19 s, with 367 reused and 4 tested.
+- The score was 91.91% each time. About 13 s of each reuse run is Stryker's own dry run of the tests.
+
+**Claims against measurements.**
+
+| Claim | Projection | Measured |
+|---|---|---|
+| `oxlint.config.ts` size | about 2,500 lines, saving about 7,000 | 5,111 lines, saving about 4,700 (**wrong**) |
+| TS config finds the same | not claimed | identical: 1,587 = 1,587, `--print-config` byte-identical |
+| TS config run time | not claimed | 48.7 s against 46.9 s, one run each |
+| `pnpm --filter` selects most tests on most PRs (90%) | most | median 109 files against CI's 589; 3,164 against 6,508 in total (**wrong**) |
+| `pnpm --filter` is safe | not claimed | misses 12 import-reachable tests in 2 of 19 PRs |
+| Turborepo selects almost everything (85%) | almost all | 42 to 44 of 45 packages on 18 of 19 PRs; 10,723 files against 6,508 (confirmed) |
+| `related` cost is selection, not config | outside the bet | 64% from whole-project runs plain Vitest also makes; 17% our triggers; 19% our script-reads plugin (**wrong** in its cause) |
+| `related` files that reach the change by imports | not claimed | 1,759 of 2,441 in all; 39 of 721 outside the whole-project runs |
+| Stryker incremental saves most of a run (60%) | most of each run | 263 s to 18 s (unchanged) or 19 s (one line), about 14 times; CI share unproven |
+| Stryker deletable lines | about 1,680 | not measured; still a projection |
 
 ## pnpm workspaces (12.16.1)
 
@@ -105,8 +220,20 @@ from Vitest's import-level `--changed`, not a step forward:
 - `next/packages/libfabrika` alone has 270 test files, and most of `next/` depends on it.
 - The root depends on 12 internal packages.
 
-So a package-level filter would select most of the tests on most pull requests (90% sure). Per-package `typecheck` and
-`lint` scripts are fine. Per-package test selection is not.
+So a package-level filter would select most of the tests on most pull requests (90% sure).
+
+**Wrong, as measured over 19 pull requests.**
+
+- `pnpm --filter "...[base]"` selected a median of 4 packages and 109 test files, where CI ran a median of 589.
+- In total it selected 3,164 files against CI's 6,508.
+- It selects less because it does not know that a root `package.json` or Vitest config edit reaches every test.
+
+The real problem is a different one: it **misses tests that import the change**. That happened 12 times in 2 pull
+requests (#2396 and #2399). `.agents` and `scripts` declare no dependencies and resolve their imports from the root's, so
+pnpm's graph cannot see that their tests import `kalfa/` code.
+
+Per-package `typecheck` and `lint` scripts are fine. Per-package test selection is safe only once every package declares
+what it imports.
 
 **Frozen folders.** Nothing outside the frozen trees depends on frozen code, except `@kampus/fabrika-design`, which
 `next/` uses.
@@ -200,7 +327,8 @@ Docs read from `github.com/oxc-project/oxc-project.github.io` at `c36090d` (2026
 
 **What could go.**
 
-- **After config:** about **7,000 lines** of config, 4 to 6 agent hours, 0 CI minutes, 75% sure.
+- **After config:** about **7,000 lines** of config, 4 to 6 agent hours, 0 CI minutes, 75% sure. **Wrong: measured at
+  about 4,700.** A generated `oxlint.config.ts` is 5,111 lines, findings identical (see "Measured").
   - Port to `oxlint.config.ts`, with each ban written once as a named constant and each block built from the names.
   - To settle it: port the import-ban blocks alone, then diff `--print-config` before and after.
   - `plant.ts`, `one-rule.test-support.ts` and `anti-slop.ts` read the JSON text and would have to read `--print-config`
@@ -461,7 +589,8 @@ the client (`--cache=local:rw,remote:r`).
 - **About 105 environment variable names listed in `env`, or `envMode: loose`.**
 - **The Worker deploy.**
 
-The work is 10 to 16 agent hours, not counting the root restructure. The saving is unmeasured and probably small. There is
+The work is 10 to 16 agent hours, not counting the root restructure. The saving is probably small. Measured: on today's
+layout turbo would select 10,723 test files over the 19 pull requests, against the 6,508 CI ran. There is
 a 75% risk of unsafe cache hits from a cross-package read left out of `inputs`.
 
 **Against the owner's decision** ([decision-monorepo-turbo.md](../decision-monorepo-turbo.md), the same day). This audit
@@ -469,6 +598,11 @@ does not reopen the choice. It says what the choice needs in order to pay off:
 
 1. **The root `package.json` drops its 12 internal dependencies first.** Without that, `--affected` and the cache select
    everything, and turbo saves nothing (85% sure).
+   - **Measured, and confirmed.** `turbo ls --affected` (turbo 2.11.13) marked 42 to 44 of the 45 packages on 18 of 19
+     pull requests.
+   - That includes #2453, which changed two files under `.agents/skills/`, and #2409, which changed one file in
+     `kalfa/git`.
+   - The one exception was #2475, which changed only `.claude/settings.json`, and turbo marked 0 packages.
 2. **Every cross-package read is declared in `inputs` before the remote cache is trusted.** Until then, run with
    `--cache=local:rw,remote:r`, or none.
 3. **The shard sequencer and the timing table stay inside the `next` packages' `test` task.** Turborepo replaces neither.
@@ -502,28 +636,54 @@ minutes.
 |---|---|---|---|
 | pnpm | 399 | 1,212 (disputed) | 0 |
 | Vitest | 590 | 1,210 | 0 |
-| oxlint | 0 | about 7,000 config + about 270 frozen ignore (overlaps the 7,000) | 0 |
+| oxlint | 0 | about 4,700 config, measured (projected 7,000, **wrong**), + about 270 frozen ignore (overlaps) | 0 |
 | oxfmt | 23 | 0 | 0 |
 | TypeScript | 0 | about 510 | 0 |
 | GitHub Actions | 1,673 | 1,948 | about 12,700 (workflow-lint less its 300 gate laws, progress reporters) |
 | Build | about 100 | about 50 | 0 |
 | Stryker | 0 | about 1,680 | 0 |
 | Turborepo | 0 | 0 (it adds config and replaces no costly part) | 0 |
-| **Total** | **about 2,800** | **about 13,600** | **about 12,700** |
+| **Total** | **about 2,800** | **about 11,300** (projected 13,600) | **about 12,700** |
 
 ## Top 5 changes, by CI time saved per agent hour
 
-Only the first two save CI time that anyone would notice. The rest save 0 CI minutes, so they are ranked by lines removed
-per agent hour.
+Re-ranked after the measurements. The first version ranked Stryker first and did not have the root `package.json` item;
+the `related` step's cost was put outside the bet, which was **wrong**. Only the first three save CI time that anyone
+would notice. The rest save 0 CI minutes, so they are ranked by lines removed per agent hour.
 
-1. **Make Stryker's incremental mode real.** Check in its config, keep the incremental file in `actions/cache`, stop
+1. **Stop editing the root `package.json` to use a workspace package.** Plain Vitest re-runs every test of every project
+   when the root `package.json` changes. This was measured on a scratch commit that changes only that file: all 215
+   tooling files under plain Vitest with no triggers, and 215 under ours.
+   - **Cost on 19 pull requests:** 5 edited it (#2401, #2402, #2403, #2407, #2412), 4 of them to add a `workspace:*`
+     dependency. Those 5 runs spent 235 of the 566 runner-minutes that `related` and `next` used: 42%.
+   - **The fix:** a tooling package gets its own `package.json` that names its dependencies, as `next/` packages do. The
+     root then stops listing internal packages. This is also the first thing Turborepo needs.
+   - About 3 to 5 agent hours, 75% sure. The doubt: some root scripts may need a dependency at the root. To settle it, list
+     what each of the 12 root dependencies serves.
+2. **Make Stryker's incremental mode real.** Check in its config, keep the incremental file in `actions/cache`, stop
    forcing in CI, and run on the runner without building the mutbox image.
    - Hours: 3 to 4 agent hours.
-   - Saves: probably most of each mutation run's minutes, and with them much of the 36% failure triage. 154 runs in 18
-     days, failed runs at about 17 minutes each.
+   - Measured on 441 mutants in `kalfa/permissions`, `kalfa/ci` and `kalfa/program`:
+     - forced: 263 s
+     - incremental, no change: 18 s
+     - one-line change: 19 s (4 mutants re-tested)
+   - That is about 14 times faster where the code is unchanged.
+   - In CI each run mutates a new push's changed range, so the gain is limited to:
+     - re-runs of the same range, which covers failed runs and runs cut short by the time cap (run 46212142803 stopped
+       after 714 s with 87 mutants not reached)
+     - overlapping ranges
+   - The first version's "probably most of each run's minutes" is **unproven**: how often ranges repeat was not measured.
    - Deletes: about 1,680 lines.
-   - 60% sure of the size. To settle it: run two consecutive runs with the file kept and compare the times.
-2. **Take the frozen folders out of every config.**
+   - 60% sure of a large CI saving.
+3. **Narrow the two trigger-file rules that cost the most.** `.oxlintrc.json` and `layer-rules.json` are in
+   `forceRerunTriggers`, so a change to either runs every tooling and `next` test.
+   - In #2398 and #2406 they ran 430 tooling and 787 `next` files: 94 runner-minutes. The import graph reaches 6 and 32 of
+     those files.
+   - `vitest.changed.ts` already narrows a lockfile change to its readers. The same can be done for these two files, with
+     their readers named (the tests that read them with `fs`, which the import graph cannot see).
+   - About 2 to 3 agent hours, 60% sure. The doubt: how many tests read them. To settle it, grep the readers and check one
+     planted change.
+4. **Take the frozen folders out of every config.**
    - The 411 shard rows and the lane code.
    - An oxlint `ignorePatterns` entry.
    - The frozen `typecheck` scripts (keep `@kampus/fabrika-design`).
@@ -532,35 +692,37 @@ per agent hour.
    - Saves: lint and typecheck work on every run. Seconds to perhaps a minute; unmeasured.
    - Deletes: about 900 lines.
    - 75% sure it is safe.
-3. **Replace `oxlint-plugins/parallel.ts` and `format.ts` with `pnpm run "/^lint:/"` and `oxfmt -c`.**
+5. **Replace `oxlint-plugins/parallel.ts` and `format.ts` with `pnpm run "/^lint:/"` and `oxfmt -c`.**
    - Hours: about 1 agent hour.
    - Deletes: 422 lines.
    - Saves: 0 CI minutes.
-4. **Delete the advice-only Actions code** (`time-table.ts`, `shard-times.ts`, `copies.ts`).
-   - Hours: about 1 agent hour.
-   - Deletes: 1,673 lines.
-   - Saves: 0 CI minutes.
-5. **Port `.oxlintrc.json` to `oxlint.config.ts`.**
-   - Hours: 4 to 6 agent hours.
-   - Deletes: about 7,000 lines of config, the largest single cut.
-   - Saves: 0 CI minutes. The gain is in every agent who reads or edits the config.
 
-Outside the bet: the largest CI cost is the `related` tooling step (45% of runner minutes). A smaller selection in
-`.github/ci/related.ts` would save more CI time than every change above combined, but no tool's docs offer one.
+Next, at 0 CI minutes each:
+- Delete the advice-only Actions code (`time-table.ts`, `shard-times.ts`, `copies.ts`). About 1 agent hour, 1,673 lines.
+- Port `.oxlintrc.json` to `oxlint.config.ts`. 4 to 6 agent hours, about 4,700 lines measured.
+
+The script-reads plugin is the third measured cost. It added 258 tooling files to the runs of #2396, #2397, #2416 and
+#2477, against 32 files that import the change: 60 runner-minutes. It earns its place, because child-process reads are
+real dependencies that imports miss. It is also coarse. For #2416 and #2477 it added the same 62 files, though the two changed different scripts.
 
 ## What this audit cannot tell us
 
-- **Nothing was run.** There is no `node_modules`, so no timing here is new except the Vitest shard replay, which is a
-  model of the timing table. These are untested:
-  - every "after config" claim
+- **Still projections, not measured:**
+  - every deletable-line total except the oxlint config
   - `concurrencyGroups`
-  - `oxlint.config.ts`
-  - `-b` with Effect's checks
-  - Stryker incremental hit rates
+  - `tsc -b` with Effect's checks
+  - the Actions deletions
+  - how much CI time Stryker's incremental mode saves on real CI ranges
+- **The selection sample is 19 pull requests from one day (2026-11-28 to 2026-11-29)**, during a week of tooling work.
+  Several of them touched `vitest.config.ts` or the root `package.json`. A quieter week would show fewer whole-project
+  runs.
+- **"Reach by imports" is a floor.** Tests that read files with `fs` or run scripts are real dependencies the import
+  graph cannot see. So 6 of 430 does not mean the other 424 files were safe to skip.
+- **The Stryker timing ran on one cloud box, one run each, with other work on the box.** It does not show how often CI's
+  mutation ranges repeat, or the cost of the mutbox image build.
 - **The docs were read from source repos, not the live sites, and may be newer than our pinned versions.** oxlint's pages
   describe 1.95 against our 1.90. The pnpm docs are a day newer than 12.16.1. Turborepo's are a canary.
-- **CI minutes come from 18 green `check.yaml` runs** and the mutation run list. The GitHub token in this session was
-  invalid, so `gh` ran unauthenticated, and no ruleset was read. It is unconfirmed how a quests-only pull request passes
-  `ci-required` given the `paths-ignore` on quests (50%).
-- **How often lockfile bumps land is unknown.** The clone is shallow. That decides how much `vitest.changed.ts` saves.
+- **No ruleset was read.** It is unconfirmed how a quests-only pull request passes `ci-required` given the `paths-ignore`
+  on quests (50%).
+- **How often lockfile bumps land is unknown.**
 - **The line totals are hand sums** from agent reports and `wc -l`, rounded. "About" means within about 10%.
