@@ -1,6 +1,6 @@
 // Today's CI, serving both versions. check.yaml's turbo job (monorepo M1, ticket 2497): Turborepo runs each affected
 // non-frozen package's test, lint and typecheck, beside the old jobs, at fast depth, on turbo's local cache alone, and
-// tables their times. It is required (ci-required needs it, and required.mjs never lets it skip), since the next job no
+// tables their times. It also runs the root's uncached `check` task, the whole-repo tests (monorepo M4). It is required (ci-required needs it, and required.mjs never lets it skip), since the next job no
 // longer runs the package tests it runs. It never cancels the run, and it holds no secret, variable or token, since no
 // remote cache is set up. The three laws it is the exception to name it: fail-fast.ts (no stop step, a read-only
 // token), caches.ts (its save is the one off main) and record.ts (its upload).
@@ -14,6 +14,9 @@ const FROZEN = "--filter='!./packages/*' --filter='!./programs/*' --filter='!./a
 
 /** The job's one affected run: every task of each package its change reaches, and a run summary for the tables. */
 export const TURBO_RUN = `pnpm exec turbo run test lint typecheck --affected --summarize ${FROZEN}`;
+
+/** The root's uncached `check` task (monorepo M4): the whole-repo tests, on every run, whatever the affected run picked. */
+export const CHECK_RUN = "pnpm exec turbo run check --summarize";
 
 /** The whole repo once, on the `fast-times` label: each package's typecheck and tests, forced, and the root's next project. */
 const WHOLE_REPO = [
@@ -105,9 +108,20 @@ export const turboJob: Rule = ({ jobs }, require) => {
   // TB4. The one affected run, and no other step that runs a turbo task but the label's.
   const run = at((step) => runs(step) === TURBO_RUN);
   const whole = at((step) => runs(step) === WHOLE_REPO);
+  const check = at((step) => runs(step) === CHECK_RUN);
   require(run >= 0 &&
     list.filter((step) => /\bturbo run\b/.test(runs(step))).length ===
-      (whole >= 0 ? 2 : 1), `TB4: turbo runs ${TURBO_RUN} once, and no other turbo run but the label's`);
+      1 +
+        (whole >= 0 ? 1 : 0) +
+        (check >= 0
+          ? 1
+          : 0), `TB4: turbo runs ${TURBO_RUN} once, and no other turbo run but the label's and the check task's`);
+
+  // TB8. The root's check task, the whole-repo tests, runs on any result but a cancel, and a red one fails the job.
+  require(check >= 0 &&
+    compact(list[check]?.["if"]) === "!cancelled()" &&
+    list[check]?.["continue-on-error"] ===
+      undefined, `TB8: turbo runs ${CHECK_RUN} on any result but a cancel, and a red check fails the job`);
 
   // TB5. The local cache: restored before the run under the commit's key, saved after it under the same key.
   const restore = at(

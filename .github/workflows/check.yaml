@@ -668,6 +668,11 @@ jobs:
       - name: turbo
         timeout-minutes: 30
         run: pnpm exec turbo run test lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+      # The root's uncached check task (monorepo M4): the whole-repo tests, which read files no package owns, on every run.
+      - name: check
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: pnpm exec turbo run check --summarize
       # Turbo caches a task only once it passed, so a red run still saves the green ones.
       - name: save the turbo cache
         if: ${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}

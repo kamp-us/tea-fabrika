@@ -1583,6 +1583,13 @@
       "rules": { "fabrika/integration-test-name": "error" }
     },
     {
+      // Monorepo M4 (ticket 2500): turbo replays a package's cached test pass while its hashed inputs are unchanged, so a kalfa test that reads a file outside
+      // its package declares it, a package as a dependency and a root file in the package's own turbo.json. The rule reads each package's own files and names
+      // none. next/ and the tooling folders come on in their own monorepo steps.
+      "files": ["kalfa/**/*.test.ts", "kalfa/**/*.test.tsx", "kalfa/**/*.test-support.ts", "kalfa/**/*Test.ts"],
+      "rules": { "fabrika/declared-reads": "error" }
+    },
+    {
       // Ticket 1029, the rule that the shared test primitives live in one workspace package: a test, shared suite or test kit opens a SQLite file through
       // `@kampus/vitest/TestDatabase`, `make` for a file it owns and `open` for one another party
       // owns; only `":memory:"` keeps `new DatabaseSync`. Measured on `86a7668d6`: 62 calls in 53
