@@ -125,7 +125,7 @@ ban `Context.Tag`, `Context.GenericTag` and `Effect.Service` because v4 has none
 ### Load it
 
 ```jsonc
-// .oxlintrc.json
+// oxlint.config.ts
 {
   "jsPlugins": ["@kalfa/quality/oxlint"],
   "rules": {

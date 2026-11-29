@@ -24,7 +24,7 @@ libfabrika.
 ## What lint holds
 
 `pnpm lint` refuses these in `next/**`, and each message says what to do. The rules are set in
-[`.oxlintrc.json`](../.oxlintrc.json) and explained in
+[`oxlint.config.ts`](../oxlint.config.ts) and explained in
 [`oxlint-plugins/README.md`](../oxlint-plugins/README.md). Two rules of `pnpm lint:layers` do not
 say the fix. A module imports only from lower layers: it prints `[upward]`, and the fix is in
 .

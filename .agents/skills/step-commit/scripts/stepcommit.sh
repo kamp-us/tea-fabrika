@@ -141,7 +141,7 @@ try:
                 refuse("not_formatted: staged files need formatting")
             if formatted.returncode:
                 refuse(f"formatter_failed: installed formatter exited {formatted.returncode}", 2)
-    # CI's lint job runs oxlint with the repo's .oxlintrc.json, and a rule such as fabrika/law-shape can fail a commit that
+    # CI's lint job runs oxlint with the repo's oxlint.config.ts, and a rule such as fabrika/law-shape can fail a commit that
     # passes format and typecheck, which costs a CI round. Run the repo's own per-path lint (oxlint-plugins/lint.ts, the
     # one `pnpm lint` and `pnpm format` run: it prints every finding, and fails on all of them but advice and the
     # ledgers' waivers) on the committed files only, never the whole repo. A path run takes about a second. It reads

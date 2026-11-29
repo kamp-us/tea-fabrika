@@ -149,7 +149,7 @@ cause is a dropped fact.
 ## Holds it
 
 - Lint, on: `fabrika/no-data-taggederror`, `fabrika/no-throw-in-effect-gen` and
-  `fabrika/no-cause-squash` (`.oxlintrc.json:38`, `:44`, `:667`), with oxlint's
+  `fabrika/no-cause-squash` (`oxlint.config.ts:38`, `:44`, `:667`), with oxlint's
   `no-restricted-properties` on `Data.TaggedError` beside the first (`:56`). Ours stays because
   only it refuses `Data.TaggedError` in a type position.
 - Effect's checker, on in `next/`: `preferSchemaTaggedError` (`tsconfig.base.json:55`) and

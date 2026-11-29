@@ -128,7 +128,7 @@ test, so a law patches the global with `vi.spyOn`. The opposite mistake is to mo
   `Math.random` inside an Effect, and, for `next/` alone, `cryptoRandomUUID` and
   `cryptoRandomUUIDInEffect` (`tsconfig.base.json:78-79`), the checks for the global
   `crypto.randomUUID`.
-- The mock lock in `.oxlintrc.json`, a pair of oxlint's own rules over libfabrika's top files
+- The mock lock in `oxlint.config.ts`, a pair of oxlint's own rules over libfabrika's top files
   (`src/*`) and `gateway/**`, `processes/**` and `telemetry/**`, refuses `vi.fn`, `vi.mock`,
   `vi.doMock`, `vi.spyOn` and `vi.stubEnv`, so a law there cannot patch `crypto.subtle` or
   `crypto.getRandomValues` and must hand in a stand-in through `WebCrypto.layer` (a hash, or the

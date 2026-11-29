@@ -124,9 +124,9 @@ and each one is visible in the installed source:
 
 Every public export of a library under `next/packages/` (today `libfabrika` and `tuval`), and its
 module files. `fabrika/jsdocs` is on at `error` for
-`next/packages/*/src/**` (`.oxlintrc.json:2028-2029`), so a new folder or package blocks from its
+`next/packages/*/src/**` (`oxlint.config.ts:2028-2029`), so a new folder or package blocks from its
 first file. A folder not yet at zero has one line in the `warn` override right after it
-(`.oxlintrc.json:2036-2047`), where its fires print as advice and do not fail. The pull request that
+(`oxlint.config.ts:2036-2047`), where its fires print as advice and do not fail. The pull request that
 fills a folder deletes its line, and a whole `pnpm lint` fails until it does
 (ticket 948,
 Plan B, B2). Until then, review holds the
@@ -134,7 +134,7 @@ shape in that folder.
 
 It stops at what is not public: `internal/`, tests, test support (`*.test-support.ts`), shared
 suites (`*Test.ts`), fixtures and declaration files, where the rule is off
-(`.oxlintrc.json:2052-2061`). That override comes last, so a warn line never turns the rule on
+(`oxlint.config.ts:2052-2061`). That override comes last, so a warn line never turns the rule on
 there. App code in `next/apps/` is not asked either. `@since` carries the library's own version,
 `0.0.0` while it is unpublished, so a block leaves the tag out until a first release, and the
 rule's `since: "absent"` fires on one

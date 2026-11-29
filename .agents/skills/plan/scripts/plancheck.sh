@@ -211,7 +211,7 @@ def classes():
             f"give ({c}) a plant that a generator missing it would let pass" for c in listed if c not in seen]
 # Decision 0097's two text rules (an em dash, a home folder path) on the plan's own text, where the leak check ran: a
 # pull request of plans alone starts no CI run, so nothing else reads it. tracked-text.ts, run on the file, reads it
-# through both rules as the repo's .oxlintrc.json turns them on, tracked or not.
+# through both rules as the repo's oxlint.config.ts turns them on, tracked or not.
 def text_rules():
     ran = subprocess.run(["node", os.path.join(os.getcwd(), "oxlint-plugins/tracked-text.ts"), plan], capture_output=True, text=True)
     if ran.returncode: return ["plan text: the text rules did not run: " + (ran.stderr.strip() or f"exit {ran.returncode}")]

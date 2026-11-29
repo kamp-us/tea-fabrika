@@ -89,7 +89,7 @@ nothing anywhere says so.
 
 ## Holds it
 
-- Lint, on: `fabrika/effect-functions` in `next/` (`.oxlintrc.json:347`) holds the span names.
+- Lint, on: `fabrika/effect-functions` in `next/` (`oxlint.config.ts:347`) holds the span names.
 - Effect diagnostics: `catchToIgnore` (5 hits, 0 false alarms) rewrites `catch(() => Effect.void)` to
   `Effect.ignore`, which is the shape, not the record; ticket 438. Nothing built in flags a bare
   `Effect.ignore`.

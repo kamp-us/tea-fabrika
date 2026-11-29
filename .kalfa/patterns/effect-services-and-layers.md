@@ -159,7 +159,7 @@ under `next/packages/libfabrika/src/`:
 | `telemetry` | 6 | `Archive.ts:40`, `:53`, `Records.ts:420`, `:424`, `:429`, `Sink.ts:246` |
 | `cloudflare` | 6 | `platform.ts:67`, `:188`, `:237`, `:258`, `:274`, `:305` (`static make`) |
 
-The rule is on for 13 folders where it found nothing (`.oxlintrc.json:947-969`), and each move
+The rule is on for 13 folders where it found nothing (`oxlint.config.ts:947-969`), and each move
 adds its folder; `cloudflare/` closes when the Alchemy port (ticket 502) deletes `platform.ts`
 (`oxlint-plugins/README.md`, "No static member on a service class"). The Node adapter,
 `next/packages/libfabrika/src/ledger/NodeSqlite.ts`, still sits in `ledger/`; slice 2 moves it. New
@@ -215,11 +215,11 @@ Referee, RefereeSql, LedgerTransactionSql and ledgerStore.
   helper, `Referee` or the store is loaded or kept.
 - Type test: `next/packages/libfabrika/src/ledger/Ledger.types.test.ts` holds the written-out
   service type, both layer types and the absence of `Ledger.sql` and `Ledger.remote`.
-- Lint, on: `fabrika/no-context-tag` (`.oxlintrc.json:28`); `fabrika/no-effect-run-outside-edge` and
-  `fabrika/edge-comment` in `next/` (`.oxlintrc.json:634-635`). `no-restricted-imports` keeps a
+- Lint, on: `fabrika/no-context-tag` (`oxlint.config.ts:28`); `fabrika/no-effect-run-outside-edge` and
+  `fabrika/edge-comment` in `next/` (`oxlint.config.ts:634-635`). `no-restricted-imports` keeps a
   module's `internal/` private, and `layer-rules.json` keeps `ledger/` from importing `cloudflare/`.
 - Lint, on for the folders at zero: `fabrika/no-static-layer` (`oxlint-plugins/no-static-layer.ts`,
-  `.oxlintrc.json:947-969`) refuses every static member of a class that extends `Context.Service`,
+  `oxlint.config.ts:947-969`) refuses every static member of a class that extends `Context.Service`,
   as was amended on
   2026-11-13. Tests, shared suites and test support are left out. Its laws are in
   `oxlint-plugins/no-static-layer.test.ts`.

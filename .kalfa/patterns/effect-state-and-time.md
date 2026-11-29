@@ -90,8 +90,8 @@ time comes only from `Clock`; the lint rule it promised was never carried to `ne
 
 ## Holds it
 
-- Lint, on: `fabrika/no-numeric-duration` (`.oxlintrc.json:23`), `fabrika/no-clock-in-view` for
-  `next/**/*.tsx` (`.oxlintrc.json:364`).
+- Lint, on: `fabrika/no-numeric-duration` (`oxlint.config.ts:23`), `fabrika/no-clock-in-view` for
+  `next/**/*.tsx` (`oxlint.config.ts:364`).
 - Effect diagnostics, off today: `globalDateInEffect` (8 product hits in `next/`, 0 false alarms in
   the sample) and `globalDate`, as errors for `next/` product code once fixed; `globalTimersInEffect`
   (0 hits, free). Ticket 438.

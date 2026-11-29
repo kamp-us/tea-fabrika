@@ -90,7 +90,7 @@ exactly that).
 ## Holds it
 
 - Lint, partly: `fabrika/no-effect-run-outside-edge` blocks `Effect.run*` in `next/` product code,
-  but is off for tests (`.oxlintrc.json:375`). Turning it on for tests, after counting its false
+  but is off for tests (`oxlint.config.ts:375`). Turning it on for tests, after counting its false
   alarms, would hold the first rule. `fabrika/prefer-schema-arbitrary` blocks hand-built
   fast-check data in every folder at zero, and advises only where a folder's warn line says so
   ([where a rule still advises](../../oxlint-plugins/README.md#where-a-rule-still-advises)).
