@@ -19,7 +19,8 @@ import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
 import * as Freeze from "./Freeze.ts";
 import * as Level from "./Level.ts";
-import { Log } from "./Log.ts";
+import { Log, file } from "./Log.ts";
+import type { Store } from "./Log.ts";
 import * as LogIssue from "./LogIssue.ts";
 import * as RestTest from "./RestTest.ts";
 import { Run, WorkflowRuns, WorkflowRunsError } from "./WorkflowRuns.ts";
@@ -403,6 +404,32 @@ describe("the cancel loop", () => {
       { failing: { cancel: WorkflowRunsError.make({ reason: "gh run cancel exited 1: completed", status: null }) } },
     ),
   );
+
+  it.effect("scenario: a loop whose log reads are slow still beats once a beat as the test clock moves", () => {
+    // Each read takes 40 ms of real time, longer than the loop's file work took on CI's slowest
+    // run, where the 4xx law below saw 4 lists in 4 beats (PR 2523, run 46228504374).
+    const slow: Store = {
+      ...file,
+      lines: (dir, fresh) =>
+        Effect.andThen(TestClock.withLive(Effect.sleep(Duration.millis(40))), file.lines(dir, fresh)),
+    };
+
+    const runs = runsFrom(100, 1);
+
+    return law(
+      Effect.gen(function* () {
+        const dir = yield* home;
+        const loop = yield* started(dir, [], BEAT);
+        yield* pass(8);
+        expect(yield* lists).toBeGreaterThan(4);
+        expect(yield* asked(100)).toBe(1);
+
+        yield* ending(dir, Duration.seconds(6));
+        yield* finished(loop);
+      }).pipe(Effect.provideService(Log, slow)),
+      WorkflowRunsTest.world(runs, [[100, STUCK]]),
+    );
+  });
 
   for (const part of PARTS) {
     it.effect.prop(
