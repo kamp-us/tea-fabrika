@@ -36,8 +36,9 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Record as Rec, Config } from "effect";
 import { testConfig } from "../../vitest.config.ts";
-import { assign, median, rowsAt, sourceAt, unmeasured } from "../../vitest.shards.ts";
+import { assign, full as fullRows, measured, median, rowsAt, unmeasured } from "../../vitest.shards.ts";
 import { readers, readPaths, validSha } from "./changes.mjs";
+import { readCached, tableFor } from "./shard-cache.mjs";
 import { readEnv, stepFiles } from "./step-env.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
 
@@ -317,7 +318,8 @@ if (import.meta.main) {
     ? `legs: ${vitestNote} on ${legs.vitest} legs of at most ${limit.vitest} s, ${selected.e2e.length} end-to-end files (${seconds(selected.e2e, rows).toFixed(1)} s) on ${legs.e2e} legs`
     : `legs: the full matrix, on ${run.event || "an unknown event"} with all of next/${validSha(run.base) ? "" : " and no base commit"}`;
 
-  const source = sourceAt("full");
+  // The same text and seed `rowsAt("full")` read, so the line names the table that sized this run.
+  const { source } = tableFor("full", readCached(process.env), { measured, full: fullRows });
 
   // Where the rows came from, one line: the log and the summary say whether CI's own timings or the seed in git sized this run.
   const origin =

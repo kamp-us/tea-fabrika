@@ -41,6 +41,69 @@ export const decode = (value) => {
 };
 
 /**
+ * Where a run's rows came from, for the note legs.ts prints.
+ * @typedef {{ readonly _tag: "cache"; readonly rows: number }
+ *   | { readonly _tag: "seed"; readonly reason: "no cache" | "not a table" }} Source
+ */
+
+/**
+ * The cached table's text: `$RUNNER_TEMP/<PATH>` when the variable is set and the file can be read,
+ * else undefined.
+ * @param {Readonly<Record<string, string | undefined>>} env
+ * @returns {string | undefined}
+ */
+export const readCached = (env) => {
+  const temp = env["RUNNER_TEMP"];
+
+  if (temp === undefined || temp === "") {
+    return undefined;
+  }
+
+  try {
+    return readFileSync(join(temp, PATH), "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The rows a run at `at` splits and orders by, and where they came from. At full depth the cached
+ * table `text` when it decodes, as its own rows and not laid over the seed, since a warm cache has a
+ * row for every file a green full run ran; else the seed, a file's full row over its merge-line row.
+ * At fast depth the merge-line rows alone, since the cache holds full-depth seconds.
+ * It lives here, not in vitest.shards.ts, because lint:dead's code graph skips every dot folder and
+ * so cannot see this function's readers under .github/ci.
+ * @param {"fast" | "full"} at
+ * @param {string | undefined} text
+ * @param {{ readonly measured: Readonly<Record<string, number>>; readonly full: Readonly<Record<string, number>> }} seed
+ * @returns {{ readonly table: Readonly<Record<string, number>>; readonly source: Source }}
+ */
+export const tableFor = (at, text, seed) => {
+  if (at !== "full") {
+    return { table: seed.measured, source: { _tag: "seed", reason: "no cache" } };
+  }
+
+  const both = { ...seed.measured, ...seed.full };
+
+  if (text === undefined) {
+    return { table: both, source: { _tag: "seed", reason: "no cache" } };
+  }
+
+  /** @type {Readonly<Record<string, number>> | undefined} */
+  let table;
+
+  try {
+    table = decode(JSON.parse(text));
+  } catch {
+    table = undefined;
+  }
+
+  return table === undefined
+    ? { table: both, source: { _tag: "seed", reason: "not a table" } }
+    : { table, source: { _tag: "cache", rows: Object.keys(table).length } };
+};
+
+/**
  * @typedef {{ readonly _tag: "merged"; readonly table: Readonly<Record<string, number>>; readonly read: number; readonly unread: number; readonly fresh: number }
  *   | { readonly _tag: "nothing"; readonly reason: "no report" | "no row" }} Merged
  */

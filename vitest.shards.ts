@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { depth } from "@kampus/vitest";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
-import { decode, PATH } from "./.github/ci/shard-cache.mjs";
+import { decode, readCached, tableFor } from "./.github/ci/shard-cache.mjs";
 
 // How `--shard k/n` splits the test files over the check's machines: each machine gets about the
 // same seconds, not the same count of files. vitest's own split gives each the same count, so two
@@ -92,72 +92,12 @@ export const measured: Readonly<Record<string, number>> = readTable(join(import.
  */
 export const full: Readonly<Record<string, number>> = readTable(join(import.meta.dirname, "vitest.shards.full.json"));
 
-/** Where a run's rows came from, for the note legs.ts prints. */
-type Source =
-  | { readonly _tag: "cache"; readonly rows: number }
-  | { readonly _tag: "seed"; readonly reason: "no cache" | "not a table" };
-
-/** The cached table's text, `$RUNNER_TEMP/<PATH>` when the variable is set and the file can be read; else undefined. */
-const cachedText = (env: Readonly<Record<string, string | undefined>>): string | undefined => {
-  const temp = env["RUNNER_TEMP"];
-
-  if (temp === undefined || temp === "") {
-    return undefined;
-  }
-
-  try {
-    return readFileSync(join(temp, PATH), "utf8");
-  } catch {
-    return undefined;
-  }
-};
-
-/**
- * The rows a run at `at` splits and orders by, and where they came from. At full depth the cached
- * table `text` when it decodes, as its own rows and not laid over the seed, since a warm cache has a
- * row for every file a green full run ran; else the seed, a file's full row over its merge-line row.
- * At fast depth the merge-line rows alone, since the cache holds full-depth seconds.
- */
-export const tableFor = (
-  at: typeof depth,
-  text: string | undefined,
-  seed: {
-    readonly measured: Readonly<Record<string, number>>;
-    readonly full: Readonly<Record<string, number>>;
-  },
-): { readonly table: Readonly<Record<string, number>>; readonly source: Source } => {
-  if (at !== "full") {
-    return { table: seed.measured, source: { _tag: "seed", reason: "no cache" } };
-  }
-
-  const both = { ...seed.measured, ...seed.full };
-
-  if (text === undefined) {
-    return { table: both, source: { _tag: "seed", reason: "no cache" } };
-  }
-
-  let table: Readonly<Record<string, number>> | undefined;
-
-  try {
-    table = decode(JSON.parse(text));
-  } catch {
-    table = undefined;
-  }
-
-  return table === undefined
-    ? { table: both, source: { _tag: "seed", reason: "not a table" } }
-    : { table, source: { _tag: "cache", rows: Object.keys(table).length } };
-};
-
 /** The cached table's text, read once, as the seed tables are. */
-const cached = cachedText(process.env);
+const cached = readCached(process.env);
 
 /** The rows a run at `at` splits and orders by: the cache first at full depth, else the seed. */
 export const rowsAt = (at: typeof depth): Readonly<Record<string, number>> =>
   tableFor(at, cached, { measured, full }).table;
-
-/** Where `rowsAt(at)` found its rows. */
-export const sourceAt = (at: typeof depth): Source => tableFor(at, cached, { measured, full }).source;
 
 /**
  * What a file with no row counts as in `table`: the mean of its rows, so a table of many fast files

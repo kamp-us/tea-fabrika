@@ -5,15 +5,15 @@ import { fileURLToPath } from "node:url";
 import * as fc from "fast-check";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { createVitest, type TestSpecification, type Vitest } from "vitest/node";
-import { assign, tableFor, unmeasured } from "../../vitest.shards.ts";
+import { assign, unmeasured } from "../../vitest.shards.ts";
 import { split } from "./legs.ts";
-import { decode, merge, PATH, program } from "./shard-cache.mjs";
+import { decode, merge, PATH, program, readCached, tableFor } from "./shard-cache.mjs";
 import { nextFiles } from "./shard-rows.ts";
 import { readFiles } from "./time-table.ts";
 
 // Today's CI. Covers shard-cache.mjs (the table CI keeps in the Actions cache, and the program the
-// report job runs to save it) and the places that read it first: vitest.shards.ts's `tableFor`,
-// `rowsAt`, `sourceAt`, `unmeasured` and `Shards`, and legs.ts's `split`. Each plant was run once on
+// report job runs to save it) and the places that read it first: shard-cache.mjs's `tableFor` and
+// `readCached`, vitest.shards.ts's `rowsAt`, `unmeasured` and `Shards`, and legs.ts's `split`. Each plant was run once on
 // the file named beside its law, in a scratch copy of the tree, and undone.
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -606,10 +606,10 @@ it("property: F-mean an unrowed file counts the mean of the table's rows, betwee
   covered(tally, cases, RUNS, ["empty", "rows"]);
 });
 
-// F-order. `tableFor` is the pure core of `rowsAt`: at full depth the cached table when its text
+// F-order. `tableFor` (shard-cache.mjs) is the pure core of `rowsAt`: at full depth the cached table when its text
 // decodes, as its own rows and not laid over the seed, else the seed with the full-depth rows over the
 // merge-line ones; at fast depth the merge-line rows alone, since the cache holds full-depth seconds.
-// Plants, each run once on vitest.shards.ts in a scratch copy and undone: the merge-line rows alone
+// Plants, each run once on shard-cache.mjs in a scratch copy and undone: the merge-line rows alone
 // when no file is there (red: no cache); the cache read at fast depth too (red: fast depth); an empty
 // table taken as a cache (red: `{}`); the cache laid over the seed (red: a seed row the cache lacks);
 // the text parsed with no `try` (red: a table cut off mid-row throws).
@@ -662,7 +662,7 @@ const fresh = async () => {
 // F-path. `rowsAt` reads `$RUNNER_TEMP/shard-times/table.json` and nothing else: another name or
 // folder, a file under the current folder with no RUNNER_TEMP, or no file, is the seed. Each case
 // imports vitest.shards.ts anew, since the module reads the file once, at import. Plants, each run once on
-// vitest.shards.ts in a scratch copy and undone: the current folder when RUNNER_TEMP is unset or empty
+// shard-cache.mjs's `readCached` in a scratch copy and undone: the current folder when RUNNER_TEMP is unset or empty
 // (red: the table under the current folder is read); `shard-times/other.json` read in place of
 // `table.json` (red: a table under another name is read).
 it("property: F-path the table is read from RUNNER_TEMP/shard-times/table.json alone, and with no RUNNER_TEMP, no other file, or no file, the seed answers", async () => {
@@ -715,7 +715,8 @@ it("property: F-path the table is read from RUNNER_TEMP/shard-times/table.json a
           const cached = where === "here";
 
           expect(pairs(mod.rowsAt("full"))).toEqual(cached ? sorted(list) : pairs({ ...mod.measured, ...mod.full }));
-          expect(mod.sourceAt("full")).toEqual(
+          // The size step's note reads its source as legs.ts does, from the same text and seed.
+          expect(tableFor("full", readCached(process.env), { measured: mod.measured, full: mod.full }).source).toEqual(
             cached ? { _tag: "cache", rows: list.length } : { _tag: "seed", reason: "no cache" },
           );
         } finally {
