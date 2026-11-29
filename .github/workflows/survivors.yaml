@@ -4,14 +4,16 @@ name: survivors
 # Docker daemon that can run the box (the box needs linux/arm64, and mutbox refuses anything else),
 # so a lead starts it here, on the arm64 runner mutation.yaml uses:
 #
-#   gh workflow run survivors.yaml -f head=<branch, or the full commit sha> [-f files=<a.ts,b.ts>]
+#   gh workflow run survivors.yaml -f head=<branch, or the full commit sha> [-f files=<a.ts>]
 #   gh run watch <run id> --exit-status        # exit 0: every survivor is killed or answered
 #
 # The same command a builder runs: `survivors.ts --head <head> --base <merge base with main> --answered`.
 # The base is the branch's merge base with main, so a branch behind main is not scored on main's
-# newer files. A head already on main fails the run: its merge base is the head, so nothing would be checked. Main's copy of the tooling runs, never the branch's; the branch is only the thing it
+# newer files. A head already on main fails the run: its merge base is the head, so nothing would
+# be checked. Main's copy of the tooling runs, never the branch's; the branch is only the thing it
 # checks, in a container with `--network none`. The survivor list is in the job log and in the
-# `survivors` artifact.
+# `survivors` artifact. Name one file in each dispatch (`-f files=<a.ts>`): the box's limit is
+# MUTATE_SECONDS twice plus 180 s (780 s by default), and a 4-file run used all of it.
 on:
   workflow_dispatch:
     inputs:
@@ -20,7 +22,7 @@ on:
         required: true
         type: string
       files:
-        description: Optional comma-separated product files to mutate; empty means every file the change touches
+        description: The one product file to mutate, a file that holds the guarding checks; empty means every file the change touches, which may pass the box's time limit
         required: false
         default: ""
         type: string
@@ -28,8 +30,10 @@ on:
 permissions:
   contents: read
 
+# One group per head: GitHub keeps one pending run per group, so a shared group would cancel the
+# waiting run of another head. The same head still runs one at a time.
 concurrency:
-  group: survivors
+  group: survivors-${{ inputs.head }}
   cancel-in-progress: false
 
 jobs:

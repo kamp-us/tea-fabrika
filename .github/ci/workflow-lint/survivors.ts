@@ -215,6 +215,27 @@ const inputsOutsideEnv = (value: unknown, key: string, holders: ReadonlyArray<un
             !(holders.includes(value) && (name === "env" || name === "on")) && inputsOutsideEnv(inner, name, holders),
         );
 
+/** The one concurrency group: a run per head, so a dispatch for one head never drops a waiting run of another. */
+const GROUP = `survivors-\${{ inputs.head }}`;
+
+/** The workflow as SV5 reads it: its concurrency group names a group and is no shell line, so it may read an input. */
+const withoutGroup = (workflow: Record<string, unknown>) => {
+  const { group: _group, ...concurrency } = map(workflow["concurrency"]);
+
+  return isMap(workflow["concurrency"]) ? { ...workflow, concurrency } : workflow;
+};
+
+/** The workflow's concurrency is the per-head group, a waiting run is never cancelled, and no job sets its own. */
+const queuesPerHead = (workflow: Record<string, unknown>, jobs: ReadonlyArray<Record<string, unknown>>) => {
+  const concurrency = map(workflow["concurrency"]);
+
+  return (
+    concurrency["group"] === GROUP &&
+    concurrency["cancel-in-progress"] === false &&
+    !jobs.some((job) => Object.hasOwn(job, "concurrency"))
+  );
+};
+
 /** A token or a secret read into an environment. */
 const holdsToken = (env: unknown) => strings(env).some((text) => /\$\{\{[\s\S]*(?:secrets|token|toJSON)/i.test(text));
 
@@ -712,7 +733,9 @@ export const lintSurvivors = (text: string): ReadonlyArray<string> => {
     errors.push("survivors.yaml: SV4 the job runs survivors.ts, and each call passes --answered");
   }
 
-  if (inputsOutsideEnv(workflow, "", [workflow, ...jobs, ...steps])) {
+  const sv5 = withoutGroup(workflow);
+
+  if (inputsOutsideEnv(sv5, "", [sv5, ...jobs, ...steps])) {
     errors.push("survivors.yaml: SV5 an input reaches a step only through env, and no run line holds an expression");
   }
 
@@ -738,6 +761,12 @@ export const lintSurvivors = (text: string): ReadonlyArray<string> => {
   if (!based) {
     errors.push(
       'survivors.yaml: SV6 each call passes --base "$base", the merge base of main and the branch, set at the top level of the run before the call, by a run that uses only the listed commands and expands no array but --files "$FILES", or a branch behind main is scored on main\'s newer files',
+    );
+  }
+
+  if (!queuesPerHead(workflow, jobs)) {
+    errors.push(
+      "survivors.yaml: SV12 each head has its own concurrency group and a waiting run is never cancelled, since GitHub keeps one pending run per group",
     );
   }
 
