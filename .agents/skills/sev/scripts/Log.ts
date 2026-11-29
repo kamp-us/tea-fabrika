@@ -19,8 +19,8 @@ export class LogError extends Schema.TaggedError<LogError, { readonly brand: uni
 type Io<A> = Effect.Effect<A, LogError | PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>;
 
 export type Store = {
-  /** Every line of the log, oldest first. */
-  readonly lines: (home: string) => Io<ReadonlyArray<string>>;
+  /** Every line of the log, oldest first; `fresh` asks anew, past any read the store keeps. */
+  readonly lines: (home: string, fresh: boolean) => Io<ReadonlyArray<string>>;
   /** Adds one line, of the entry tagged `tag`, after every other. */
   readonly append: (home: string, line: string, tag: string) => Io<void>;
   /** The cancel loop says it is alive, `at` (ISO 8601). */

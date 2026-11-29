@@ -1,4 +1,4 @@
-// LogIssue.layer: the sev log kept on one open GitHub issue labeled `sev-log`, through Rest, so a sev
+// LogIssue.layer: the sev log kept on one GitHub issue labeled `sev-log`, through Rest, so a sev
 // outlives the container or laptop it began in. Any session reads the same log, writes to it, and
 // can take over the cancel loop (`sev.ts loop`). The issue holds every sev, sev0 and sev1 alike.
 //
@@ -9,19 +9,35 @@
 //     new one. A loop writes a line each beat GitHub fails, so one comment per line would flood the issue
 //   - the loop's heartbeat is a marker in its comment, `<!-- beat <time> -->`, rewritten each beat
 //
-// Reading: every comment carrying the mark, by an author who can push (GitHub's `OWNER`, `MEMBER`
-// or `COLLABORATOR`), so a stranger's comment on the public issue never opens, closes or allows
-// anything. Lines are put in the order of their `at`, since a loop's comment holds lines written
-// between other comments. A read is kept for `fresh`, so a loop that reads the log every second
-// asks GitHub once in that time; this process's own loop lines are always current.
+// Reading: every comment carrying the mark, by an author GitHub calls `OWNER`, `MEMBER` (of the
+// organization) or `COLLABORATOR`, so a stranger's comment on the public issue never opens, closes or
+// allows anything. Lines are put in order on GitHub's clock, one clock for every session: a command's
+// line at its comment's time, and a loop's line at its own `at` moved by how far its machine's clock
+// is from GitHub's, measured on the loop's first comment. A read asks only for the comments changed
+// since the last one (the route's `since`), and is kept for `fresh`, so a loop that reads every second
+// asks GitHub once in that time. A command reads anew right before it writes. A read GitHub fails is
+// not asked again before `fresh` has passed.
 //
-// A loop's line or beat that GitHub fails to take is kept and sent with the next edit, and the loop
-// goes on: losing the loop to a failed comment edit is worse than a late line. A command's line
-// that fails fails the command. The issue is made at the first write when none is open; two open
-// issues with the label are refused, and SEV_LOG_ISSUE picks one by number.
+// A loop's line or beat that GitHub fails to take is kept, with every comment it changed, and sent
+// with the next edit, and the loop goes on: losing the loop to a failed comment edit is worse than a
+// late line. A command's line that fails fails the command. The issue is made at the first write when
+// none carries the label; a closed one is refused, never replaced (a closed log would lose its sev),
+// and so are two open ones. SEV_LOG_ISSUE picks one by number.
 //
 // Today's lead tooling; it is not product.
-import { Array as Arr, Clock, Console, Duration, Effect, Layer, Option, Order, Schema, String as Str } from "effect";
+import {
+  Array as Arr,
+  Clock,
+  Console,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Order,
+  Schema,
+  String as Str,
+} from "effect";
 import { Log, LogError, type Store } from "./Log.ts";
 import * as Rest from "./Rest.ts";
 
@@ -37,24 +53,46 @@ export const LOOP_MARK = "<!-- sev-log loop -->";
 /** The most text one comment of a loop holds before the next goes on: GitHub takes 65,536. */
 export const CAP = 60_000;
 
-/** The authors whose comments are read: those who can push to the repo. */
+/** The most pages of comments one read takes: 20,000 comments. */
+const MOST = 200;
+
+/** GitHub's author associations whose comments are read: the repo's owner, a member of its organization, a collaborator. */
 const TRUSTED = ["OWNER", "MEMBER", "COLLABORATOR"] as const;
 
-/** One comment as GitHub's REST list gives it. */
-const Comments = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ id: Schema.Finite, body: Schema.String, author_association: Schema.String })),
-);
+/** One comment as GitHub's REST API gives it. */
+const CommentRow = Schema.Struct({
+  id: Schema.Finite,
+  body: Schema.String,
+  author_association: Schema.String,
+  created_at: Schema.String,
+  updated_at: Schema.String,
+});
 
-export type Comment = { readonly id: number; readonly body: string; readonly author_association: string };
+export type Comment = typeof CommentRow.Type;
 
-/** One comment of the log, read: its lines, and its beat when it is a loop's. */
-export type Read = { readonly id: number; readonly lines: ReadonlyArray<string>; readonly beat: Option.Option<string> };
+const Comments = Schema.fromJsonString(Schema.Array(CommentRow));
+
+const OneComment = Schema.fromJsonString(CommentRow);
+
+/** One comment of the log, read: its lines, its beat when it is a loop's, and GitHub's time for it. */
+export type Read = {
+  readonly id: number;
+  readonly loop: boolean;
+  readonly lines: ReadonlyArray<string>;
+  readonly beat: Option.Option<string>;
+  /** When GitHub made the comment, in ms; for this process's loop comment not made yet, its first line's time. */
+  readonly created: number | null;
+};
 
 const BLOCK = /```jsonl\n([\s\S]*?)\n```/;
 
 const BEAT = /<!-- beat (\S+) -->/;
 
-/** A comment's lines and beat; none when it is no comment of the log, or by an author who cannot push. */
+/** Milliseconds since 1970 of an ISO time; `null` when it reads as none. */
+const millis = (at: string): number | null =>
+  Option.match(DateTime.make(at), { onNone: () => null, onSome: DateTime.toEpochMillis });
+
+/** A comment's lines and beat; none when it is no comment of the log, or by an author not trusted. */
 export const readComment = (comment: Comment): Option.Option<Read> => {
   const loop = comment.body.startsWith(LOOP_MARK);
 
@@ -63,27 +101,52 @@ export const readComment = (comment: Comment): Option.Option<Read> => {
   }
 
   const block = BLOCK.exec(comment.body)?.[1] ?? "";
-  const beat = loop ? Option.fromNullishOr(BEAT.exec(comment.body)?.[1]) : Option.none();
 
   return Option.some({
     id: comment.id,
+    loop,
     lines: Arr.filter(Str.split(block, "\n"), (line) => Str.trim(line) !== ""),
-    beat,
+    beat: loop ? Option.fromNullishOr(BEAT.exec(comment.body)?.[1]) : Option.none(),
+    created: millis(comment.created_at),
   });
 };
 
 const At = Schema.fromJsonString(Schema.Struct({ at: Schema.String }));
 
-/** When a line was written, as it says; a line that names none sorts first. */
-const writtenAt = (line: string): string =>
-  Option.match(Schema.decodeOption(At)(line), { onNone: () => "", onSome: (l) => l.at });
+/** When a line says it was written, in ms; `null` when it names no time. */
+const writtenAt = (line: string): number | null =>
+  Option.match(Schema.decodeOption(At)(line), { onNone: () => null, onSome: (l) => millis(l.at) });
 
-/** Every line of the comments, in the order of their `at`; lines of the same time keep the comments' order. */
-export const ordered = (reads: ReadonlyArray<Read>): ReadonlyArray<string> =>
-  Arr.sort(
-    Arr.flatMap(reads, (r) => r.lines),
-    Order.mapInput(Order.String, writtenAt),
-  );
+type Placed = { readonly line: string; readonly at: number; readonly id: number; readonly i: number };
+
+const byPlace: Order.Order<Placed> = Order.combine(
+  Order.mapInput(Order.Number, (p: Placed) => p.at),
+  Order.combine(
+    Order.mapInput(Order.Number, (p: Placed) => p.id),
+    Order.mapInput(Order.Number, (p: Placed) => p.i),
+  ),
+);
+
+/**
+ * Every line of the comments, on GitHub's clock. A command's line is at its comment's time. A loop's
+ * line is at its own time moved by the loop's offset: its comment's time less its first line's own
+ * time. Lines at the same time keep the order of the comments' ids, then of their place.
+ */
+export const ordered = (reads: ReadonlyArray<Read>): ReadonlyArray<string> => {
+  const placed = Arr.flatMap(reads, (r): Array<Placed> => {
+    const first = r.lines[0] === undefined ? null : writtenAt(r.lines[0]);
+    const offset = r.loop && r.created !== null && first !== null ? r.created - first : 0;
+
+    return Arr.map(r.lines, (line, i) => ({
+      line,
+      at: r.loop ? (writtenAt(line) ?? 0) + offset : (r.created ?? writtenAt(line) ?? 0),
+      id: r.id,
+      i,
+    }));
+  });
+
+  return Arr.map(Arr.sort(placed, byPlace), (p) => p.line);
+};
 
 /** The newest beat of any loop's comment. */
 export const newestBeat = (reads: ReadonlyArray<Read>): Option.Option<string> =>
@@ -110,19 +173,19 @@ export const loopBody = (lines: ReadonlyArray<string>, beat: Option.Option<strin
 /** What the issue's body says, for a person who opens it. */
 const ISSUE_BODY =
   "The sev log: every sev0's and sev1's facts, one comment per command and one per cancel loop, written by " +
-  "`.agents/skills/sev/scripts/sev.ts`. Do not edit or delete a comment here: the sev script folds the level from them. " +
-  "Read it with `node .agents/skills/sev/scripts/sev.ts status`.";
+  "`.agents/skills/sev/scripts/sev.ts`. Do not edit or delete a comment here, and do not close this issue: the sev " +
+  "script folds the level from them. Read it with `node .agents/skills/sev/scripts/sev.ts status`.";
 
 const Issues = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ number: Schema.Finite, pull_request: Schema.optional(Schema.Unknown) })),
+  Schema.Array(
+    Schema.Struct({ number: Schema.Finite, state: Schema.String, pull_request: Schema.optional(Schema.Unknown) }),
+  ),
 );
 
 const Made = Schema.fromJsonString(Schema.Struct({ number: Schema.Finite }));
 
-const MadeComment = Schema.fromJsonString(Schema.Struct({ id: Schema.Finite }));
-
-/** One comment of this process's loop: its id once GitHub made it, and its lines. */
-type Mine = { id: number | null; lines: Array<string> };
+/** One comment of this process's loop: its id and time once GitHub made it, its lines, and whether GitHub lacks a change. */
+type Mine = { id: number | null; created: number | null; lines: Array<string>; dirty: boolean };
 
 /**
  * The store. `repo` is `owner/name`; `pinned` is the issue's number when SEV_LOG_ISSUE names one;
@@ -132,7 +195,11 @@ export const make = (repo: string, pinned: Option.Option<number>, fresh: Duratio
   Effect.gen(function* () {
     const rest = yield* Rest.Rest;
     let issue: Option.Option<number> = pinned;
-    let kept: { readonly at: number; readonly reads: ReadonlyArray<Read> } | null = null;
+    // Every comment read so far, by id, and the newest `updated_at` among them: the next read's `since`.
+    const kept = new Map<number, Read>();
+    let since: string | null = null;
+    let readAt: number | null = null;
+    let failedAt: { readonly at: number; readonly error: LogError } | null = null;
     const mine: Array<Mine> = [];
     let beat: Option.Option<string> = Option.none();
 
@@ -148,30 +215,37 @@ export const make = (repo: string, pinned: Option.Option<number>, fresh: Duratio
 
     const asLog = Effect.mapError(toLog);
 
-    /** The open issue labeled `sev-log`, when there is one; refused when there are two. */
+    /** The issue labeled `sev-log`, when there is one; refused when it is closed, or when two are open. */
     const find = Effect.gen(function* () {
       if (Option.isSome(issue)) {
         return issue;
       }
 
-      const body = yield* rest.call("GET", `repos/${repo}/issues?labels=${LABEL}&state=open&per_page=100`);
+      const body = yield* rest.call("GET", `repos/${repo}/issues?labels=${LABEL}&state=all&per_page=100`);
       const rows = Arr.filter(yield* Schema.decodeEffect(Issues)(body), (r) => r.pull_request === undefined);
+      const open = Arr.filter(rows, (r) => r.state === "open");
 
-      if (rows.length > 1) {
+      if (open.length > 1) {
         return yield* LogError.make({
-          reason: `${rows.length} open issues carry ${LABEL} (${Arr.join(
-            Arr.map(rows, (r) => `#${r.number}`),
+          reason: `${open.length} open issues carry ${LABEL} (${Arr.join(
+            Arr.map(open, (r) => `#${r.number}`),
             ", ",
           )}): close all but one, or set SEV_LOG_ISSUE`,
         });
       }
 
-      issue = Option.map(Arr.head(rows), (r) => r.number);
+      if (open.length === 0 && rows.length > 0) {
+        return yield* LogError.make({
+          reason: `the sev log issue #${rows[0]?.number} is closed: reopen it, or set SEV_LOG_ISSUE to the one meant`,
+        });
+      }
+
+      issue = Option.map(Arr.head(open), (r) => r.number);
 
       return issue;
     });
 
-    /** The issue, made with its label when none is open. */
+    /** The issue, made with its label when none carries it. */
     const ensure = Effect.gen(function* () {
       const found = yield* find;
 
@@ -199,55 +273,108 @@ export const make = (repo: string, pinned: Option.Option<number>, fresh: Duratio
       return number;
     });
 
-    /** Every comment of the log on GitHub, read now. */
+    /**
+     * Keeps one comment as read; a comment that is no longer one of the log is dropped. Only a read
+     * moves `since`: a comment this session made says nothing of others made before it.
+     */
+    const keep = (c: Comment, fromRead = true) => {
+      const one = readComment(c);
+
+      if (Option.isSome(one)) {
+        kept.set(c.id, one.value);
+      } else {
+        kept.delete(c.id);
+      }
+
+      if (fromRead) {
+        since = since === null || c.updated_at > since ? c.updated_at : since;
+      }
+    };
+
+    /** How far back of the newest change a read asks again: a comment GitHub stamped just before it may land after. */
+    const OVERLAP = 60_000;
+
+    /** The comments changed since the last read, kept by id. */
     const fetch = Effect.gen(function* () {
       const found = yield* find;
 
       if (Option.isNone(found)) {
-        return [];
+        return;
       }
 
-      const bodies = yield* Rest.pages(`repos/${repo}/issues/${found.value}/comments`).pipe(
+      const from = since === null ? null : millis(since);
+
+      const changed =
+        from === null ? "" : `?since=${encodeURIComponent(DateTime.formatIso(DateTime.makeUnsafe(from - OVERLAP)))}`;
+
+      const bodies = yield* Rest.pages(`repos/${repo}/issues/${found.value}/comments${changed}`, MOST).pipe(
         Effect.provideService(Rest.Rest, rest),
       );
 
-      const comments = (yield* Effect.forEach(bodies, (b) => Schema.decodeEffect(Comments)(b), {
-        concurrency: "unbounded",
-      })).flat();
-
-      return Arr.getSomes(Arr.map(comments, readComment));
+      for (const body of bodies) {
+        for (const c of yield* Schema.decodeEffect(Comments)(body)) {
+          keep(c);
+        }
+      }
     });
 
-    /** The comments, with this process's loop lines as it holds them now. */
-    const reads = Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis;
-      const held = kept !== null && now - kept.at < Duration.toMillis(fresh) ? kept : { at: now, reads: yield* fetch };
-      kept = held;
+    /** The comments, read anew when the last read is old or `anew`, with this process's loop lines as it holds them. */
+    const reads = (anew: boolean) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const hold = Duration.toMillis(fresh);
 
-      const ids = new Set(Arr.flatMap(mine, (m) => (m.id === null ? [] : [m.id])));
-      const others = Arr.filter(held.reads, (r) => !ids.has(r.id));
+        if (failedAt !== null && now - failedAt.at < hold) {
+          return yield* failedAt.error;
+        }
 
-      const own = Arr.map(mine, (m, i): Read => ({
-        id: m.id ?? -1 - i,
-        lines: m.lines,
-        beat: i === mine.length - 1 ? beat : Option.none(),
-      }));
+        if (anew || readAt === null || now - readAt >= hold) {
+          const done = yield* Effect.result(asLog(fetch));
 
-      return [...others, ...own];
-    }).pipe(asLog);
+          if (done._tag === "Failure") {
+            failedAt = { at: now, error: done.failure };
 
-    /** Sends this process's loop comments that changed: the newest always, since its beat moves. */
+            return yield* done.failure;
+          }
+
+          failedAt = null;
+          readAt = now;
+        }
+
+        const ids = new Set(Arr.flatMap(mine, (m) => (m.id === null ? [] : [m.id])));
+        const others = Arr.filter([...kept.values()], (r) => !ids.has(r.id));
+
+        const own = Arr.map(mine, (m, i): Read => ({
+          id: m.id ?? Number.MAX_SAFE_INTEGER - mine.length + i,
+          loop: true,
+          lines: m.lines,
+          beat: i === mine.length - 1 ? beat : Option.none(),
+          // A comment GitHub has not made yet is placed on this machine's clock.
+          created: m.created ?? (m.lines[0] === undefined ? null : writtenAt(m.lines[0])),
+        }));
+
+        return [...others, ...own];
+      });
+
+    /** Sends each of this process's loop comments GitHub lacks a change of; the newest always, since its beat moves. */
     const send = Effect.gen(function* () {
       const number = yield* ensure;
 
       for (const [i, m] of mine.entries()) {
-        const body = loopBody(m.lines, i === mine.length - 1 ? beat : Option.none());
+        const newest = i === mine.length - 1;
+        const body = loopBody(m.lines, newest ? beat : Option.none());
 
         if (m.id === null) {
-          const made = yield* rest.call("POST", `repos/${repo}/issues/${number}/comments`, { body });
-          m.id = (yield* Schema.decodeEffect(MadeComment)(made)).id;
-        } else if (i === mine.length - 1) {
+          const made = yield* Schema.decodeEffect(OneComment)(
+            yield* rest.call("POST", `repos/${repo}/issues/${number}/comments`, { body }),
+          );
+
+          m.id = made.id;
+          m.created = millis(made.created_at);
+          m.dirty = false;
+        } else if (m.dirty || newest) {
           yield* rest.call("PATCH", `repos/${repo}/issues/comments/${m.id}`, { body });
+          m.dirty = false;
         }
       }
     });
@@ -259,11 +386,11 @@ export const make = (repo: string, pinned: Option.Option<number>, fresh: Duratio
     );
 
     const store: Store = {
-      lines: () => Effect.map(reads, ordered),
+      lines: (_home, anew) => Effect.map(reads(anew), ordered),
       append: (_home, line, tag) =>
         Effect.gen(function* () {
           if (tag === "looping") {
-            mine.push({ id: null, lines: [line] });
+            mine.push({ id: null, created: null, lines: [line], dirty: true });
             beat = Option.none();
 
             // A loop that cannot write its first line does not start.
@@ -274,19 +401,23 @@ export const make = (repo: string, pinned: Option.Option<number>, fresh: Duratio
 
           if (last !== undefined) {
             if (loopBody([...last.lines, line], beat).length > CAP) {
-              mine.push({ id: null, lines: [line] });
+              mine.push({ id: null, created: null, lines: [line], dirty: true });
             } else {
               last.lines.push(line);
+              last.dirty = true;
             }
 
             return yield* sendOrSay;
           }
 
           const number = yield* asLog(ensure);
-          yield* rest
+
+          const made = yield* rest
             .call("POST", `repos/${repo}/issues/${number}/comments`, { body: commandBody(line, tag) })
-            .pipe(Effect.mapError(failed));
-          kept = null;
+            .pipe(Effect.flatMap(Schema.decodeEffect(OneComment)), asLog);
+
+          // The next read of this session holds the line it wrote, whatever it kept before.
+          keep(made, false);
         }),
       beat: (_home, at) =>
         Effect.gen(function* () {
@@ -297,7 +428,7 @@ export const make = (repo: string, pinned: Option.Option<number>, fresh: Duratio
           beat = Option.some(at);
           yield* sendOrSay;
         }),
-      lastBeat: () => Effect.map(reads, newestBeat),
+      lastBeat: () => Effect.map(reads(false), newestBeat),
     };
 
     return store;

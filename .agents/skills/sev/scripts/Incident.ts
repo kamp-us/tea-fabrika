@@ -344,13 +344,19 @@ export const beatLine = (beat: Option.Option<string>, now: DateTime.Utc, every: 
 
 /**
  * The level now: the sev0 from the log when one is open, else the open ci-scheduled issues. In a
- * sev0 it also prints the cancel loop's last heartbeat, read against a beat of `every`.
+ * sev0 it also prints the cancel loop's last heartbeat, read against the newest loop's own beat
+ * (`every` when its line names none), and it names each line of the log it set aside.
  */
 export const status = Effect.fn("Incident.status")(function* (
   home: string,
   every: Duration.Duration = Duration.seconds(20),
 ) {
-  const { entries, sev0 } = yield* Level.read(home);
+  const { entries, sev0, skipped } = yield* Level.read(home);
+
+  for (const s of skipped) {
+    yield* Console.log(`sev: line ${s.line} of the sev log is set aside (${s.reason})`);
+  }
+
   const issues = sev0._tag === "open" ? [] : yield* (yield* Alerts).open;
   const level = Level.level(sev0, issues, Level.sev1Fix(entries, issues));
 
@@ -359,7 +365,10 @@ export const status = Effect.fn("Incident.status")(function* (
   }
 
   if (sev0._tag === "open") {
-    yield* Console.log(beatLine(yield* (yield* Log).lastBeat(home), yield* DateTime.now, every));
+    const newest = Arr.findLast(entries.slice(sev0.index), Level.Entry.guards.looping);
+    const its = Option.flatMap(newest, (e) => Option.fromNullishOr(e.every));
+    const beat = Option.match(its, { onNone: () => every, onSome: (s) => Duration.seconds(s) });
+    yield* Console.log(beatLine(yield* (yield* Log).lastBeat(home), yield* DateTime.now, beat));
   }
 
   return level;
