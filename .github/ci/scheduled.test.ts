@@ -504,8 +504,8 @@ it.live(
   () =>
     Effect.gen(function* () {
       // pinned: the run that opened no issue. Plant: the report reads no limit from its env (red: no
-      // issue). Without LIMIT_ the two time-outs read as cancels, which is why workflow-lint.ts's SC5
-      // holds each test job's limit in the report step's env.
+      // issue). Without LIMIT_ the two time-outs read as cancels, which is why each test
+      // job's limit sits in the report step's env.
       const run = fixture("43723335863");
       const { calls, send } = fake(run.jobs, null, null);
 

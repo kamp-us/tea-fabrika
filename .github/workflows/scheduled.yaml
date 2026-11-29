@@ -52,7 +52,7 @@ jobs:
   # each step has its own limit, which ends that step `failure`, and gate.mjs gives up loudly well
   # inside its step's (its `DEADLINE`). The job's own limit is only a backstop past both, since a job
   # that hits it ends `cancelled`, which the report reads as a run a person stopped (the review of
-  # pull request 1404). Nothing here continues on error. workflow-lint.ts holds it (SC14).
+  # pull request 1404). Nothing here continues on error.
   gate:
     concurrency:
       group: scheduled-control

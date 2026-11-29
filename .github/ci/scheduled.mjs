@@ -17,7 +17,7 @@
 //   stopped by hand   either                       nothing
 //   on a branch       either                       nothing, whatever the run proved
 //
-// A red run ends `failure` on GitHub: no step cancels the run (workflow-lint.ts's SC4), a failed
+// A red run ends `failure` on GitHub: no step cancels the run, a failed
 // leg is a failed job, and a leg that runs out of time fails its test step, which holds the limit
 // (SC13). The report job fails too unless the run is green, on any branch (`exitCode`), so a red
 // run with no failed job, such as a leg that ended odd, still ends `failure`.
@@ -68,7 +68,7 @@ const isMap = (value) => typeof value === "object" && value !== null && !Array.i
 /**
  * Each suite's test step limit, its `timeout-minutes`, by the suite (`next`, `tooling`, as
  * `suiteOf` reads a leg's). The report step's env holds them as `LIMIT_<SUITE>`, aliases of the
- * test steps' own lines, so each limit stays one line (workflow-lint.ts holds them the same, and
+ * test steps' own lines, so each limit stays one line (and
  * the job's own limit a backstop past each).
  * @typedef {Readonly<Record<string, number>>} Limits
  */
