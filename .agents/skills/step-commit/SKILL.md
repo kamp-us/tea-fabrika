@@ -43,7 +43,7 @@ sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one r
 - **One commit per call.** Several commits mean several calls, in order.
 - **Never rewrite history.** No `reset`, `rebase`, `commit --amend` or force-push. A takeover is a
   new commit on top.
-- **It pushes for you.** A commit is pushed at once, after the leak grep, and the branch gets
+- **It pushes for you.** A commit is pushed at once, and the branch gets
   a draft pull request when it has none. If the push cannot run, it exits 6 with the commit
   made: put the command it prints in your report and go on with your step, and the lead
   runs it. `--commit-only` pushes nothing here.

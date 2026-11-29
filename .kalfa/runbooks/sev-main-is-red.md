@@ -9,7 +9,7 @@ are `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json
 `field/notes/2026-11-15-ci-sev1-the-workspace-program-broke-the-saved-home-law.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`.
 Below, `sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run from the main checkout, and
-an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head and the leak grep is clean.
+an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 
@@ -40,7 +40,7 @@ an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f m
   fix until the first has merged or `sev.ts fix --drop`.
 - [ ] Merge current main into the fix's branch and push, wait for `ci-required` at the new head, then
   admin-merge it, after you check that the branch is the named fix, `ci-required` is a success at its
-  head, origin/main is in its history and the leak grep is clean. Every other pull request stays armed on the
+  head and origin/main is in its history. Every other pull request stays armed on the
   merge queue.
 - [ ] Do not call it fixed on the fix's own green run. A fix is proven by main's next full run that you read,
   since visual and real-resource laws do not run on pull requests.

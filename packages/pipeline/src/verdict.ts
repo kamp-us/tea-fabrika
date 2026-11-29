@@ -3,11 +3,11 @@
 // `review-doc`, `review-skill`, `review-ui`, `governance`). Its first line is
 // a marker that binds the verdict to a commit or a range:
 //
-//   review-code: FAIL @ <40-hex head> content:<digest> — <one-line reason>
-//   review-doc: PASS range:<base>..<tip> content:<digest> — <one-line reason>
+//   review-code: FAIL @ <40-hex head> content:<digest> \u2014 <one-line reason>
+//   review-doc: PASS range:<base>..<tip> content:<digest> \u2014 <one-line reason>
 //
 // A re-post at the same head keeps the old verdict in the same comment, under
-// a `## Superseded verdict — <date>` heading. This file only reads text: the
+// a `## Superseded verdict \u2014 <date>` heading. This file only reads text: the
 // marker, the verdicts one comment holds, and the findings one failed verdict
 // lists. Experiment 54 counts over them.
 
@@ -28,7 +28,7 @@ export interface Marker {
 }
 
 const MARKER = new RegExp(
-  `^(${NAMESPACES.join("|")}): (PASS|FAIL)(?: @ ([0-9a-f]{7,40})| range:([0-9a-f]{7,40})\\.\\.([0-9a-f]{7,40}))?(?: content:[0-9a-f]+)?(?:\\s+[—-]+\\s*(.*))?$`,
+  `^(${NAMESPACES.join("|")}): (PASS|FAIL)(?: @ ([0-9a-f]{7,40})| range:([0-9a-f]{7,40})\\.\\.([0-9a-f]{7,40}))?(?: content:[0-9a-f]+)?(?:\\s+[\u2014-]+\\s*(.*))?$`,
 );
 
 /** A marker line, or `null` when the line is not one. */
@@ -60,7 +60,7 @@ export interface Verdict {
   readonly retiredOn: string | null;
 }
 
-const SUPERSEDED = /^## Superseded verdict(?:\s+[—-]+\s*(\S+))?\s*$/;
+const SUPERSEDED = /^## Superseded verdict(?:\s+[\u2014-]+\s*(\S+))?\s*$/;
 
 /**
  * The verdicts one comment holds: the standing one first, then each one it
@@ -266,7 +266,7 @@ const PLURAL = /\bfindings\b|\bblockers\b|\bdefects\b|\bgaps\b|\bproblems\b/i;
 const NOT_OURS =
   /round[- ]\d+(?:'s)? findings?|findings? (?:from|of) round|earlier findings?|prior findings?|\brepair\b|\bremedy\b|\bfix\b|what i (?:read|checked|ran)/i;
 
-/** Where an item of a list of findings starts: `1.`, `**1 —`, `**Finding 2.**`, `- **`, `F1.`. */
+/** Where an item of a list of findings starts: `1.`, `**1 \u2014`, `**Finding 2.**`, `- **`, `F1.`. */
 const ITEM =
   /^(?:\*\*\s*(?:finding\s+|f)?\d+\b|(?:finding\s+|f)?\d+[.)]\s+\S|[-*]\s+\*\*|\*\*\s*(?:finding|blocking)\b)/i;
 
@@ -424,7 +424,7 @@ export function findingsIn(body: string): readonly FindingText[] {
     // The marker's dash is stored data. Kept as written, so a reformat never reads this old line as new text.
     // oxfmt-ignore
     const item =
-			/^\s*(?:[-*]|\d+[.)])\s/.test(line) && /(?:\[FAIL\]|\*\*FAIL\*\*|—\s*FAIL\b)/.test(line);
+			/^\s*(?:[-*]|\d+[.)])\s/.test(line) && /(?:\[FAIL\]|\*\*FAIL\*\*|\u2014\s*FAIL\b)/.test(line);
 
     if (row || item) {
       out.push({

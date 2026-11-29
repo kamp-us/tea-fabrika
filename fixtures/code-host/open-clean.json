@@ -29,12 +29,12 @@
           "nodes": [
             {
               "createdAt": "2026-10-09T07:17:16Z",
-              "body": "review-code: PASS @ 9eb6b52c75d64b555547780717bd43a2460bb658 content:b1f9c75795d3 — retained case contract verified",
+              "body": "review-code: PASS @ 9eb6b52c75d64b555547780717bd43a2460bb658 content:b1f9c75795d3 \u2014 retained case contract verified",
               "author": { "__typename": "User", "login": "second-owner" }
             },
             {
               "createdAt": "2026-10-09T07:17:57Z",
-              "body": "review-doc: PASS @ 9eb6b52c75d64b555547780717bd43a2460bb658 content:b1f9c75795d3 — documentation matches retained case contract",
+              "body": "review-doc: PASS @ 9eb6b52c75d64b555547780717bd43a2460bb658 content:b1f9c75795d3 \u2014 documentation matches retained case contract",
               "author": { "__typename": "User", "login": "second-owner" }
             }
           ]

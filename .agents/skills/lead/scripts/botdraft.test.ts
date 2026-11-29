@@ -56,7 +56,6 @@ globalThis.fetch = async (url,init={}) => {
 const draft = (
   mode = "create",
   branch = "fabrikalfa/test",
-  words = "never-publish-this-word",
   session: { marker?: string; keychain?: "missing" } = {},
 ) => {
   const dir = mkdtempSync(join(tmpdir(), "botdraft-"));
@@ -65,7 +64,6 @@ const draft = (
     const log = join(dir, "calls");
     writeFileSync(log, "");
     writeFileSync(join(dir, "shim.mjs"), shim);
-    writeFileSync(join(dir, "words"), `${words}\n`);
 
     const out = spawnSync(
       process.execPath,
@@ -81,7 +79,6 @@ const draft = (
           GIT_CONFIG_GLOBAL: "/dev/null",
           GIT_CONFIG_NOSYSTEM: "1",
           TYPESAFE_API_KEY: undefined,
-          FABRIKA_LEAK_WORDS: join(dir, "words"),
           TEST_LOG: log,
           TEST_SECURITY: session.keychain,
           // The env is built by hand, so the marker is only ever the one this run asks for.
@@ -167,11 +164,11 @@ describe("bot draft publication, today's lead tooling", () => {
   });
 
   // scenario: the CLI must refuse before reading the key or making HTTP calls.
-  it("scenario: other branches and private text reach no credential or network call", () => {
-    for (const got of [draft("create", "person/test"), draft("create", "fabrikalfa/test", "Second line")]) {
-      expect(got.code).not.toBe(0);
-      expect(got.calls).toEqual([]);
-    }
+  it("scenario: another branch reaches no credential or network call", () => {
+    const got = draft("create", "person/test");
+
+    expect(got.code).not.toBe(0);
+    expect(got.calls).toEqual([]);
   });
 
   // C4. The bot's draft needs the app key, which a cloud session lacks, so there it refuses in one line, at
@@ -182,7 +179,7 @@ describe("bot draft publication, today's lead tooling", () => {
   it("C4 a cloud session with no keychain refuses the bot draft in one line and calls nothing", () => {
     fc.assert(
       fc.property(fc.constantFrom(undefined, "true", "false", ""), fc.boolean(), (marker, keyHere) => {
-        const got = draft("create", "fabrikalfa/test", "never-publish-this-word", {
+        const got = draft("create", "fabrikalfa/test", {
           ...(marker === undefined ? {} : { marker }),
           ...(keyHere ? {} : { keychain: "missing" }),
         });

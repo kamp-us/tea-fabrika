@@ -7,7 +7,7 @@ summary: Main goes red while a sev0 freeze runs; main's own check run is kept, s
 Written from 2026-11-18, when pull request 1517 left a deleted script listed after 1506 removed it, the freeze
 canceled main's own check runs, and nobody saw main red until pull requests that merged main turned red; pull request
 1630 fixed it (`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head and the leak grep is clean.
+`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 

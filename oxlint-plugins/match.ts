@@ -2,7 +2,8 @@
 // asked. They worked on text-like shapes, so `Effect.all(x)` matched and `Effect?.all(x)`,
 // `Effect.all<T>(x)` and `x.Effect.all(y)` did not. The rules keep that exactly: README.md says how
 // that was measured.
-import type { Context, ESTree, Variable, Visitor } from "@oxlint/plugins";
+import { matchesGlob } from "node:path";
+import type { Context, CreateRule, ESTree, Variable, Visitor } from "@oxlint/plugins";
 import { Array as Arr, Predicate } from "effect";
 
 type Source = Context["sourceCode"];
@@ -219,3 +220,92 @@ export const banNames =
       },
     };
   };
+
+/**
+ * Where a match starts in a file's text: its offset and length in UTF-16 units, its line from 1 and its column from 1.
+ * The column counts UTF-8 bytes from the line's start, as oxlint's own report counts it, so both print the same `file:line:column`.
+ */
+export interface Place {
+  readonly index: number;
+  readonly length: number;
+  readonly line: number;
+  readonly column: number;
+}
+
+const UTF8 = new TextEncoder();
+
+/** Each match of a global pattern in the text, placed by line and column. */
+export const placesOf = (text: string, pattern: RegExp): ReadonlyArray<Place> => {
+  const places: Array<Place> = [];
+  let line = 1;
+  let start = 0;
+  let at = 0;
+
+  for (const found of text.matchAll(pattern)) {
+    // The matches come in order, so the line count only moves forward.
+    for (; at < found.index; at++) {
+      if (text[at] === "\n") {
+        line++;
+        start = at + 1;
+      }
+    }
+
+    const column = UTF8.encode(text.slice(start, found.index)).length + 1;
+    places.push({ index: found.index, length: found[0].length, line, column });
+  }
+
+  return places;
+};
+
+/**
+ * The globs a text rule's config leaves out, `["error", { "allow": ["patches/**"] }]`, read from its options. A file
+ * whose path from the top of the repo matches one is skipped by that rule alone (`node:path`'s `matchesGlob`, whole path).
+ */
+export const allowGlobs = (options: ReadonlyArray<unknown>): ReadonlyArray<string> => {
+  const [given] = options;
+
+  if (!Predicate.isObject(given) || !("allow" in given) || !Arr.isArray(given.allow)) {
+    return [];
+  }
+
+  return Arr.filter(given.allow, Predicate.isString);
+};
+
+/** Whether a path from the top of the repo matches one of the globs. */
+export const allowedBy = (globs: ReadonlyArray<string>, file: string): boolean =>
+  Arr.some(globs, (glob) => matchesGlob(file, glob));
+
+/** A rule that reports each place `find` gives in the source text, unless the file is on its `allow` list. */
+export const textRule = (find: (text: string) => ReadonlyArray<Place>, message: string): CreateRule => ({
+  meta: {
+    type: "problem",
+    schema: [
+      {
+        type: "object",
+        properties: { allow: { type: "array", items: { type: "string" } } },
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    if (allowedBy(allowGlobs(context.options), pathIn(context))) {
+      return {};
+    }
+
+    const source = context.sourceCode;
+
+    return {
+      Program() {
+        for (const place of find(source.text)) {
+          context.report({
+            loc: {
+              start: source.getLocFromIndex(place.index),
+              end: source.getLocFromIndex(place.index + place.length),
+            },
+            message,
+          });
+        }
+      },
+    };
+  },
+});
