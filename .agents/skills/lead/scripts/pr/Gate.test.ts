@@ -22,7 +22,6 @@ import { LeakGrepRefused } from "./Pushes.ts";
 import * as PushesTest from "./PushesTest.ts";
 import * as Queue from "./Queue.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
-import * as Sections from "./Sections.ts";
 import * as TicketsTest from "./TicketsTest.ts";
 
 const oid = "0123456789abcdef0123456789abcdef01234567";
@@ -40,9 +39,6 @@ const Defect = Schema.Literals([
   "leakChange",
   "leakGrep",
   "leakText",
-  "placeholder",
-  "noEvidence",
-  "unnamed",
   "ticket",
   "unreviewed",
 ]);
@@ -69,9 +65,6 @@ const ORDER: ReadonlyArray<{ readonly defect: Defect; readonly says: string | ((
   { defect: "leakChange", says: "leakgrep.sh exited 1 on leakChange" },
   { defect: "leakGrep", says: "leakgrep.sh exited 1 on leakGrep" },
   { defect: "leakText", says: "leakgrep.sh exited 1 on leakText" },
-  { defect: "placeholder", says: ".agents/skills/pr/SKILL.md" },
-  { defect: "noEvidence", says: ".agents/skills/pr/SKILL.md" },
-  { defect: "unnamed", says: "its ## New names section does not name: newThing" },
   { defect: "ticket", says: "fabrika close ticket 9: 9 is not an open tracker ticket" },
   { defect: "unreviewed", says: (way) => NAMES[way] },
 ];
@@ -167,13 +160,7 @@ const memory = (
     },
   ]);
 
-  const sections = ["Summary", "Evidence", "Merge Danger"].filter(
-    (name) => !(has("noEvidence") && name === "Evidence"),
-  );
-
-  const body = `${has("placeholder") ? `${Sections.DRAFT_BODY}\n\n` : ""}${sections.map((name) => `## ${name}\n\nWords.\n`).join("\n")}${
-    has("ticket") ? "\nfabrika close ticket 9\n" : ""
-  }`;
+  const body = has("ticket") ? "Words.\n\nfabrika close ticket 9\n" : "Words.\n";
 
   github.more.set(1415, {
     title: has("plan") ? "Plan: a room" : "Decision 0583: a room is one process",
@@ -181,10 +168,6 @@ const memory = (
     base: has("otherBase") ? "fabrikalfa/parent" : "main",
     mergeable: has("conflicting") ? "CONFLICTING" : "MERGEABLE",
   });
-
-  if (has("unnamed")) {
-    github.patches.set(1415, [{ path: "src/thing.ts", patch: "@@ -0,0 +1 @@\n+export const newThing = 1;" }]);
-  }
 
   const failing: PushesTest.Failing = {
     ...(has("leakChange") ? { leakChange: hit("leakChange") } : {}),
@@ -219,7 +202,7 @@ const memory = (
     PullRequestsTest.layer(github),
     PushesTest.layer(PushesTest.remote(), failing),
     ChecksTest.layer([Option.some({ id: 1, status: "completed", conclusion: "success" })], ""),
-    BranchesTest.layer({ branches: [], ahead: {}, empty: [], behind: { [oid]: 0 } }),
+    BranchesTest.layer({ behind: { [oid]: 0 } }),
     RunsTest.layer(RunsTest.world()),
     TicketsTest.layer(TicketsTest.world()),
   );
@@ -537,7 +520,7 @@ describe("the merge gate: every way of merging a pull request asks it first, so 
   // Plant: say "open, into main" of a merged pull request, as the line did.
   it("vector: what a passing gate says it checked, in the order it asked, for `land.ts check` and every path to print; a merged one says so", () => {
     const checks =
-      "no Plan: title; leak grep on the change and each commit; leak grep on the title and description, the pr skill's sections, ## New names, fabrika close ticket lines; a review on the head, or no path that needs one)";
+      "no Plan: title; leak grep on the change and each commit; leak grep on the title and description, fabrika close ticket lines; a review on the head, or no path that needs one)";
 
     expect(Gate.line({ number: 7, state: "OPEN" })).toBe(
       `pr 7: the merge gate passes (not a can/ branch; open, into main, no conflict; ${checks}`,

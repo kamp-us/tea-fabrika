@@ -985,7 +985,7 @@ const run = Effect.fnUntraced(function* (c: HistoryCase, reviewer: string, leaks
 
   const layers = Layer.mergeAll(
     PullRequestsTest.layer(github),
-    BranchesTest.layer({ branches: [], ahead: {}, empty: [] }),
+    BranchesTest.layer({}),
     pushes,
     ReviewsTest.layer(world, failing),
     MemoryRepository.layer(built.store, SETTINGS).pipe(Layer.provide(Digest.layerWebCrypto)),
@@ -1198,7 +1198,7 @@ describe("R3: the carry rule and the write (slice 1)", () => {
 
           const layers = Layer.mergeAll(
             PullRequestsTest.layer(github),
-            BranchesTest.layer({ branches: [], ahead: {}, empty: [] }),
+            BranchesTest.layer({}),
             Recorder.layer(Pushes, {
               leakGrep: () => Effect.void,
               leakChange: () => Effect.void,
