@@ -34,7 +34,6 @@ import * as Freeze from "./Freeze.ts";
 import * as Incident from "./Incident.ts";
 import { Refused } from "./Level.ts";
 import * as LogIssue from "./LogIssue.ts";
-import * as PullsRest from "./PullsRest.ts";
 import * as Rest from "./Rest.ts";
 import * as WorkflowRunsGh from "./WorkflowRunsGh.ts";
 
@@ -48,6 +47,12 @@ const REPO = Config.option(Config.NonEmptyString("GH_REPO"));
 
 /** The sev log issue's number, when the open one labeled `sev-log` is not the one meant. */
 const LOG_ISSUE = Config.option(Config.schema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)), "SEV_LOG_ISSUE"));
+
+/** A cloud session, as the cloud marks every session: its proxy refuses GraphQL. */
+const CLOUD = Config.String("CLAUDE_CODE_REMOTE").pipe(
+  Config.map((v) => v === "true"),
+  Config.withDefault(false),
+);
 
 /** How long a read of the sev log issue is kept, so a loop that reads every second asks GitHub less. */
 const FRESH = Duration.seconds(10);
@@ -73,7 +78,7 @@ const setup = Effect.gen(function* () {
 
   const services = Layer.mergeAll(
     WorkflowRunsGh.layer(repo, dir),
-    PullsRest.layer(repo, dir),
+    PullRequestsGh.layer(repo, dir, yield* CLOUD),
     BranchesGit.layer(dir),
     AlertsGh.layer(repo),
     LogIssue.layer(repo, yield* LOG_ISSUE, FRESH),
