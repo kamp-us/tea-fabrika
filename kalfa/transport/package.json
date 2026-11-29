@@ -14,6 +14,9 @@
     "./cloudflare/memory": "./src/cloudflare/MemoryGateway.ts",
     "./package.json": "./package.json"
   },
+  "dependencies": {
+    "@kalfa/diagnostics": "workspace:*"
+  },
   "peerDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "alchemy": "catalog:",

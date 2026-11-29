@@ -855,7 +855,7 @@ const trackedFile = fc
 const trackedFiles = fc.uniqueArray(trackedFile, { selector: (file) => file.path, maxLength: 24 });
 
 // Changed files that are no lint file and are no test, so they stay as they are.
-const OTHERS = ["docs/guide/README.md", "apps/fabrika/src/x.ts", ".github/workflows/check.yaml"];
+const LINT_OTHERS = ["docs/guide/README.md", "apps/fabrika/src/x.ts", ".github/workflows/check.yaml"];
 
 /** A real lockfile, since a repository has one; no lint change reads it. */
 const LOCK = textOf(lockOf({ links: [[]], direct: [[]], nested: [], root: [] }));
@@ -882,14 +882,14 @@ const complete = (tally: ReadonlyMap<string, number>, classes: readonly string[]
 
 const count = (tally: Map<string, number>, name: string) => tally.set(name, (tally.get(name) ?? 0) + 1);
 
-it("L11 a change to a lint config file alone brings back the code files that name a lint config, and never selects every test", () => {
+it("L19 a change to a lint config file alone brings back the code files that name a lint config, and never selects every test", () => {
   // Plan law L1 of the lint-per-package plan. Plants, each run once on vitest.changed.ts and restored: `narrow`
   // hands back the changed list for a lint file (red: the lint path is in the list and no reader is); the match
   // drops the fixtures, node_modules and dist exclusion (red on an ignored file); the match takes a doc too (red).
   const tally = new Map<string, number>();
   fc.assert(
     fc.property(
-      fc.record({ lint: fc.constantFrom(...LINT_PATHS), files: trackedFiles, others: fc.subarray(OTHERS) }),
+      fc.record({ lint: fc.constantFrom(...LINT_PATHS), files: trackedFiles, others: fc.subarray(LINT_OTHERS) }),
       ({ lint, files, others }) => {
         const texts = Object.fromEntries(files.map((file) => [file.path, file.text]));
         const repo = lintRepo(texts, [lint, ...others, ...files.map((file) => file.path)]);
@@ -922,11 +922,11 @@ it("L11 a change to a lint config file alone brings back the code files that nam
       "doc names",
       "ignored names",
     ],
-    "L11",
+    "L19",
   );
 });
 
-it("L12 a module that names a lint config comes back, a test that names none does not, and a name in a comment counts", () => {
+it("L20 a module that names a lint config comes back, a test that names none does not, and a name in a comment counts", () => {
   // Plan law L2. Plants, each run once on vitest.changed.ts and restored: take only test files from the match
   // (red: a module is missing); match every test (red: a test that names none comes back); strip comments before
   // matching (red: a commented name is missing).
@@ -991,7 +991,7 @@ const loadedModule = fc
     test,
   }));
 
-it("L13 a changed module the lint config loads stays in the list and adds the code files that name a lint config, and a changed test beside it adds none", () => {
+it("L21 a changed module the lint config loads stays in the list and adds the code files that name a lint config, and a changed test beside it adds none", () => {
   // Plan law L3. Plants, each run once on vitest.changed.ts and restored: return only the readers, the path
   // dropped (red: the module is missing); return only the path (red: the readers are missing); take a test in
   // the folder as a loaded module too (red: a changed test brings the readers).
@@ -1017,7 +1017,7 @@ it("L13 a changed module the lint config loads stays in the list and adds the co
     ),
     { ...options, numRuns: RUNS },
   );
-  complete(tally, ["a test", "a module"], "L13");
+  complete(tally, ["a test", "a module"], "L21");
 });
 
 /** Text that names `layer-rules.json`, as code names it. */
@@ -1026,7 +1026,7 @@ const LAYER_NAMING = [
   `import rules from "../layer-rules.json" with { type: "json" };`,
 ];
 
-it("L14 a changed layer-rules.json brings back the code files that name it, and no lint config reader that does not", () => {
+it("L22 a changed layer-rules.json brings back the code files that name it, and no lint config reader that does not", () => {
   // Plan law L4. Plant, run once on vitest.changed.ts and restored: match `layer-rules.json` with the lint
   // config's pattern (red: a file that names only layer-rules.json is missing, and a lint reader comes back).
   const tally = new Map<string, number>();
@@ -1073,7 +1073,7 @@ it("L14 a changed layer-rules.json brings back the code files that name it, and 
     ),
     { ...options, numRuns: RUNS },
   );
-  complete(tally, ["none", "lint", "layer", "both", "layer in a comment"], "L14");
+  complete(tally, ["none", "lint", "layer", "both", "layer in a comment"], "L22");
 });
 
 /** The chain's helper: a module that names the lint config, which no test imports. */
@@ -1184,4 +1184,238 @@ it("vector: L18 a lint file inside fixtures/, node_modules/ or dist/ is no lint 
       expect(out, path).toEqual([path]);
     }
   }
+});
+
+// L11. Which tests a narrowed change selects beyond its packages: the readers, tests whose text names the
+// changed file by its path from the top, or holds a quoted glob that lists it. Many tests scan every
+// manifest or tsconfig (`git ls-files "kalfa/*/package.json"`), so the glob is the declaration, as an
+// `inputs` glob is in Nx and Turborepo. A glob is a quoted string with a `*` whose last part holds a
+// letter, so `"*"`, `"**"` and `"**/*"` list nothing; a bare file name (`writeFileSync("package.json")`)
+// is no reader, as L4 and L5 hold. A glob with no `/` lists a file at any depth, as a git pathspec does.
+//
+// The reader classes, one per generated test file:
+//   (a) names the changed path from the top         (b) a glob with a `/` that lists it
+//   (c) a glob with no `/` that lists it at depth   (d) a `**/` glob that lists it
+//   (e) only stars                                  (f) a glob that lists other paths only
+//   (g) names only the bare file name               (h) a reader of class (a) to (d) under oxlint-plugins/,
+//                                                       a rerun trigger's folder, which Vitest then sees
+// A lockfile has no folder and no bare name that is not its path, so (b) and (g) are none for it.
+//
+// Plants, each run once on vitest.changed.ts and restored (the build's `reads`, `globs` and `lists` are
+// planted in a copy of the tree): `reads` checks only the glob branch (red on (a): a test naming the full
+// path is dropped); drop the glob branch from `reads` (red on (b), (c) and (d): the scanners are dropped);
+// `lists` without `basename: true` (red on (c): a pathspec glob lists nothing nested); drop the letter
+// check in `globs` (red on (e): every test selected); match a glob against the file name alone, ignoring
+// its folders (red on (f): a glob of other folders selects the test); count a bare file name as a reader
+// (red on (g): every fixture writer is selected); filter readers under a trigger folder out of the answer
+// (red on (h): the answer lacks the reader, so Vitest would not select all).
+type ChangeKind = "lock" | "manifest" | "tsconfig";
+
+const READER_CLASSES = ["a", "b", "c", "d", "e", "f", "g"] as const;
+
+type ReaderClass = (typeof READER_CLASSES)[number];
+
+/** The glob each of (b), (c) and (d) holds, by what changed. A lockfile has no `/` glob that lists it. */
+const GLOBS: Record<"b" | "c" | "d", Partial<Record<ChangeKind, string>>> = {
+  b: { manifest: "packages/*/package.json", tsconfig: "packages/*/tsconfig.json" },
+  c: { lock: "*lock.yaml", manifest: "*package.json", tsconfig: "*tsconfig*.json" },
+  d: { lock: "**/pnpm-lock.yaml", manifest: "**/package.json", tsconfig: "**/tsconfig*.json" },
+};
+
+const STARS = ["*", "**", "**/*"];
+
+/**
+ * Globs that list other paths only. For a manifest and a tsconfig, one holds the changed file's own name, so a
+ * match on the name alone is caught. A lockfile's path is its name, which a text naming it holds whole, so its
+ * globs list other files.
+ */
+const OTHERS: Record<ChangeKind, readonly string[]> = {
+  lock: ["docs/*/*.md", "next/**/*.yml", "packages/*/README.md"],
+  manifest: ["next/*/package.json", "kalfa/*/package.json", "packages/*/README.md"],
+  tsconfig: ["next/*/tsconfig.json", "kalfa/*/tsconfig*.json", "packages/*/README.md"],
+};
+
+const BARE: Partial<Record<ChangeKind, string>> = {
+  manifest: `writeFileSync(QUOTEpackage.jsonQUOTE, "{}")`,
+  tsconfig: `readFileSync(QUOTEtsconfig.jsonQUOTE)`,
+};
+
+/** A test file's text of a class, and whether that class reads `path`; `undefined` when `kind` has no such class. */
+const readerText = (
+  kind: ChangeKind,
+  path: string,
+  cls: ReaderClass,
+  quote: string,
+  pick: number,
+): { readonly text: string; readonly reads: boolean } | undefined => {
+  const quoted = (value: string) => `${quote}${value}${quote}`;
+  const scan = (glob: string) => `execFileSync("git", ["ls-files", ${quoted(glob)}])`;
+
+  switch (cls) {
+    case "a":
+      return { text: `readFileSync(join(ROOT, ${quoted(path)}))`, reads: true };
+    case "b":
+    case "c":
+    case "d": {
+      const glob = GLOBS[cls][kind];
+      return glob === undefined ? undefined : { text: scan(glob), reads: true };
+    }
+    case "e":
+      return { text: `const everything = ${quoted(STARS[pick % STARS.length]!)};`, reads: false };
+    case "f":
+      return { text: scan(OTHERS[kind][pick % OTHERS[kind].length]!), reads: false };
+    case "g": {
+      const bare = BARE[kind];
+      return bare === undefined ? undefined : { text: bare.replaceAll("QUOTE", quote), reads: false };
+    }
+  }
+};
+
+// `under` puts a reader of class (a) to (d) in oxlint-plugins/, which makes (h); the others stay in tools/.
+const ReaderDraw = fc.record({
+  cls: fc.constantFrom(...READER_CLASSES),
+  under: fc.boolean(),
+  quote: fc.constantFrom('"', "'", "`"),
+  pick: fc.nat(2),
+});
+
+it("L11 a narrowed change selects every test that names its path or holds a glob listing it, and no test whose globs list other paths or are only stars", () => {
+  const runs = options.numRuns;
+  const reached = new Set<string>();
+  let drawn = 0;
+
+  fc.assert(
+    fc.property(
+      shapes,
+      fc.nat(),
+      fc.constantFrom<ChangeKind>("lock", "manifest", "tsconfig"),
+      fc.array(ReaderDraw, { maxLength: 6 }),
+      (shape, pick, kind, draws) => {
+        drawn += 1;
+        const i = pick % shape.links.length;
+        const start = lockOf(shape);
+        const lock = textOf(start);
+        const path = {
+          lock: "pnpm-lock.yaml",
+          manifest: `${dirOf(i)}/package.json`,
+          tsconfig: `${dirOf(i)}/tsconfig.json`,
+        }[kind];
+
+        // Each draw becomes one test file, outside every package the change reaches. A class a kind has
+        // none of is a test that names the path (a).
+        const made = draws.map((draw, n) => {
+          const asked = readerText(kind, path, draw.cls, draw.quote, draw.pick);
+          const text = asked ?? readerText(kind, path, "a", draw.quote, draw.pick)!;
+          const cls = asked === undefined ? "a" : draw.cls;
+          const under = draw.under && text.reads;
+
+          reached.add(`${kind}:${cls}`);
+
+          if (under) {
+            reached.add(`${kind}:h`);
+            reached.add(`h:${cls}`);
+          }
+
+          return { file: `${under ? "oxlint-plugins" : "tools"}/reader-${n}.test.ts`, ...text };
+        });
+        const texts = Object.fromEntries(made.map(({ file, text }) => [file, text]));
+        const files = (more: readonly string[]) => [...filesOf(shape), ...more, ...made.map(({ file }) => file)];
+        const extended = (target: string) => `{\n  "extends": "${target}",\n  "include": ["src"]\n}\n`;
+        const other = shape.links.length > 1 ? dirOf((i + 1) % shape.links.length) : undefined;
+
+        const changed = [path, "docs/x.md"];
+        const repo =
+          kind === "lock"
+            ? (() => {
+                // Package i gains a dependency: its lockfile entry changes, and nothing else does.
+                const now = copy(start);
+                const entry = now.main["importers"][dirOf(i)];
+                entry.dependencies = { ...entry.dependencies, extra: { specifier: "1.0.0", version: "1.0.0" } };
+                now.main["packages"]["extra@1.0.0"] = { resolution: { integrity: "sha512-extra" } };
+                now.main["snapshots"]["extra@1.0.0"] = {};
+                return repoOf({ "pnpm-lock.yaml": lock }, { "pnpm-lock.yaml": textOf(now), ...texts }, files([]));
+              })()
+            : kind === "manifest"
+              ? repoOf(
+                  { "pnpm-lock.yaml": lock, [path]: "{}" },
+                  { [path]: '{"exports":"./src/a.ts"}', ...texts },
+                  files([]),
+                )
+              : repoOf(
+                  {
+                    "pnpm-lock.yaml": lock,
+                    "tsconfig.json": extended("./tsconfig.base.json"),
+                    [path]: extended("../../tsconfig.base.json"),
+                    ...(other === undefined
+                      ? {}
+                      : { [`${other}/tsconfig.json`]: extended("../../tsconfig.base.json") }),
+                    ...texts,
+                  },
+                  {},
+                  files([
+                    "tsconfig.json",
+                    "tsconfig.base.json",
+                    path,
+                    ...(other === undefined ? [] : [`${other}/tsconfig.json`]),
+                  ]),
+                );
+
+        const out = narrow(changed, repo);
+        const readers = made.filter(({ reads }) => reads).map(({ file }) => file);
+
+        expect(out.toSorted()).toEqual(
+          ["docs/x.md", ...selected(dependents(shape, [dirOf(i)])), ...readers].toSorted(),
+        );
+        // Narrowed: the change's own path is swapped for what it reaches, never kept (which selects all).
+        expect(out).not.toContain(path);
+      },
+    ),
+    options,
+  );
+
+  // Every case the law names was drawn, in the full count. Fast-check's own runner draws `runs` cases, so
+  // a lost counter or a changed count fails here and never skips the check quietly. A lockfile has no (b)
+  // and no (g).
+  const required = [
+    ...(["lock", "manifest", "tsconfig"] as const).flatMap((kind) => [
+      ...READER_CLASSES.filter((cls) => kind !== "lock" || (cls !== "b" && cls !== "g")).map((cls) => `${kind}:${cls}`),
+      `${kind}:h`,
+    ]),
+    ...["a", "b", "c", "d"].map((cls) => `h:${cls}`),
+  ];
+
+  expect(drawn).toBe(runs);
+  expect(required.filter((name) => !reached.has(name))).toEqual([]);
+});
+
+// L12. L11 on this repo's own files: the three tests that scan every manifest or tsconfig by glob are in the
+// answer for a change to `kalfa/git`'s own file, which the plain path read missed (the scratch run of
+// 2026-11-28). The repository is `git ls-files` at the test's head and the files as they are, so the
+// manifest and the lockfile read are the real ones. Plant, run once on vitest.changed.ts and restored: the
+// same as L11's first plant (red: none of the three is in the answer).
+it("vector: L12 on this repo's own files, a change to kalfa/git's manifest or tsconfig holds the tests that scan every one by glob", () => {
+  const listed = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 2 ** 28 });
+  expect(listed.status, listed.stderr).toBe(0);
+
+  const files = listed.stdout.split("\0").filter((file) => file !== "");
+  const now = (path: string) => {
+    try {
+      return readFileSync(join(ROOT, path), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  // The files as they are: the change itself is the path in the list, so no script or key differs.
+  const repo: Repository = { before: now, now, files };
+
+  const manifest = narrow(["kalfa/git/package.json"], repo);
+
+  expect(manifest).not.toContain("kalfa/git/package.json");
+  expect(manifest).toContain("oxlint-plugins/kalfa-manifests.test.ts");
+
+  const tsconfig = narrow(["kalfa/git/tsconfig.json"], repo);
+
+  expect(tsconfig).not.toContain("kalfa/git/tsconfig.json");
+  expect(tsconfig).toContain("oxlint-plugins/duplicate-packages.test.ts");
+  expect(tsconfig).toContain("oxlint-plugins/vendored.test.ts");
 });
