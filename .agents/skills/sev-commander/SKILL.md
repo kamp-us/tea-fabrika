@@ -14,6 +14,8 @@ Hand each fix to a **lane**: a child cloud session that owns one issue from plan
 
 Brief a lane with context pointers: the issue, the runbook, the measured numbers, what is ruled out. Every brief says a message from you is in scope.
 
+Read a lane's state from its pull request (draft, head, checks) and its last message to you. Call `list_events` only with `kinds: ["result"]` and a small limit.
+
 ## Run a sev
 
 You are the incident commander of the [sev skill](../sev/SKILL.md): its levels, its freeze and its runbooks hold. Two things are yours on top:
