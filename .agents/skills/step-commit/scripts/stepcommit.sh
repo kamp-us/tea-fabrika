@@ -49,12 +49,12 @@ if empty and step != "lead":
     except ValueError: refuse("cannot read the Survivor: lines with answer.ts: " + read.stderr.strip(), 2)
     if bad: refuse(asked + "; this line answers or withdraws nothing (a Survivor: line needs a reason and evidence that names a plant:, rg: or law: proof; a Survivor-withdrawn: line needs a place and a reason): " + bad[0], 2)
 # The tests step's plant record lives only in its answer, which a reviewer never reads. A tests commit
-# (or a fix round that names a test file) carries it in the body: one "Plant: ..." line per new law (and, when the plan has a Generators
-# section, the reach table under it). A box's commit is drive's, and its report holds the record.
+# (or a fix round that names a test file) carries it in the body: one "Plant: ..." line per new law (and the reach table under it, as the
+# tests skill says; this script does not check the table). A box's commit is drive's, and its report holds the record.
 # A fix round (one agent writes the law and the fix) owes it too, when a commit holds a test file.
 owes = (step == "tests" and not empty) or (step == "fix" and any(re.search(r"\.(test|test-support)\.ts\Z", p) for p in paths))
 if owes and not os.environ.get("STEPCOMMIT_BOX") and not re.search(r"^[ \t]*plant:[ \t]*\S", body, re.I | re.M):
-    refuse("a tests commit needs its plant record in the body: pass --body-file <file> holding one line per new law, 'Plant: <law title>: <what you broke>: <the failure's first line>', and the reach table when the plan has a Generators section", 7)
+    refuse("a tests commit needs its plant record in the body: pass --body-file <file> holding one line per new law, 'Plant: <law title>: <what you broke>: <the failure's first line>', and the reach table as the tests skill says", 7)
 def git(*args, **kw):
     return subprocess.run(["git", *args], capture_output=True, **kw)
 root = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.decode().strip())
