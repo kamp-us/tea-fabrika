@@ -11,6 +11,7 @@
     "lint": "if [ -z \"${FABRIKA_LINT_JOBS:-}\" ]; then pnpm run --workspace-concurrency=64 --no-bail \"/^lint:/\"; else case \"$FABRIKA_LINT_JOBS\" in *[!0-9]*|0*) echo \"lint: FABRIKA_LINT_JOBS must be a whole number above 0\" >&2; exit 2;; esac; s=0; pnpm run --if-present --workspace-concurrency=\"$FABRIKA_LINT_JOBS\" --no-bail \"/^lint:(?!dead$)/\" || s=1; pnpm run --if-present lint:dead || s=1; exit $s; fi",
     "lint:skills": "sh .agents/skills/lead/scripts/skillscheck.sh",
     "lint:records": "node kalfa/records/src/bin.ts check",
+    "lint:workflows": "node .github/ci/workflow-lint.ts",
     "lint:law-ids": "node oxlint-plugins/law-ids.ts",
     "lint:runbooks": "node kalfa/records/src/bin.ts check runbook",
     "lint:oxlint": "node oxlint-plugins/lint.ts",
