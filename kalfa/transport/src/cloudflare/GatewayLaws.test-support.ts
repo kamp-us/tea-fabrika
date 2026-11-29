@@ -2121,7 +2121,8 @@ export const gatewayLaws = <R>(
   );
 
   // G15. Plant: let `ended` close the socket too: a client close or an error event makes a `close` call, red; let a failed write of the closing mark
-  // end the call: `closed` never runs, red; drop the fallback of `afterHandler`: a handler that fails when the attachment cannot be read ends nothing, red.
+  // end the call: `closed` never runs, red; drop the fallback of `afterHandler`: a handler that fails when the attachment cannot be read ends nothing, red; let the guard of `webSocketMessage`
+  // read the attachment's mark alone: the frames queued behind a close whose mark cannot be written are handled, red.
   tester.prop(
     "G15 property: the gateway closes no socket for a client close or an error event, and a connection whose closing mark cannot be written, or whose attachment cannot be read after its handler failed, still ends with closed once",
     { seeds: draws(lateEnds) },
@@ -2186,6 +2187,28 @@ export const gatewayLaws = <R>(
             ).toEqual([{ code: seed.code, reason: "" }]);
             expect(slotFailures(afterAppMark), "and nothing fails").toEqual([]);
 
+            // Frames queued behind a close whose mark cannot be written: the attachment still says the connection is open, so only the gateway's own
+            // memory of the close keeps them from `frame`.
+            const queued = yield* connected(world);
+            const releaser = yield* connected(world);
+
+            yield* tell(queued, Command.cases.holdClose.make({}));
+            yield* begun(world, queued, '"holdClose"');
+            yield* send(queued, "queued-1");
+            yield* send(queued, "queued-2");
+            yield* world.settle;
+            yield* ask(world, releaser, Command.cases.release.make({}));
+            yield* reply(world, queued);
+            yield* endedWith(world, queued);
+
+            const afterQueued = yield* afterwards(world, queued);
+
+            expect(
+              calls(afterQueued, "frame", calls(afterQueued, "closed")[0]?.id).map(({ text }) => text),
+              "a closing mark that cannot be written: the frames queued behind the close find the connection closing, and no frame call follows",
+            ).toEqual([]);
+            expect(calls(afterQueued, "closed").length, "and closed runs once").toBe(1);
+
             // An attachment that cannot be read once the handler has failed.
             const unread = yield* connected(world);
             const unreadId = (yield* echo(world, unread, "id")).id;
@@ -2211,7 +2234,9 @@ export const gatewayLaws = <R>(
     upTo(80),
   );
 
-  // G16. Plant: let the frame run when its count could not be written: the frame is handled, the "not handled" check is red; leave the failed write
+  // G16, on the stand-in alone: it limits the attachment's JSON text, where workerd limits V8's serialized size, and a count there takes the same bytes
+  // at 9 and 10 and at 99 and 100, so no note fills the attachment as the count gains a digit, and the law could not fail on workerd.
+  // Plant: let the frame run when its count could not be written: the frame is handled, the "not handled" check is red; leave the failed write
   // as it is: the frame vanishes and the connection stays open, the 1011 check is red; skip the refused span: the span check is red; skip `closed`: red.
   tester.prop(
     "G16 property: a frame whose count cannot be written, as the note fills the attachment while the count gains a digit, ends the connection with 1011, closed runs once, the frame is not handled, and a refused span is made",
@@ -2223,6 +2248,12 @@ export const gatewayLaws = <R>(
           (last) =>
             run(REAL_SCRIPT, (world) =>
               Effect.gen(function* () {
+                const stand = world.standIn;
+
+                if (stand === undefined) {
+                  return;
+                }
+
                 // The count after which it gains a digit: 9, or 99.
                 const session = yield* connected(world);
 
@@ -2255,22 +2286,16 @@ export const gatewayLaws = <R>(
                 ).toBe(String(last));
                 expect(slotFailures(reports), `frame ${last + 1}: nothing fails`).toEqual([]);
 
-                const stand = world.standIn;
+                const refused = stand.spans.filter(
+                  (span) =>
+                    span.name === "transport.serve" && span.attributes.get("kalfa.transport.event") === "refused",
+                );
 
-                if (stand !== undefined) {
-                  const refused = stand.spans.filter(
-                    (span) =>
-                      span.name === "transport.serve" && span.attributes.get("kalfa.transport.event") === "refused",
-                  );
-
-                  expect(refused.length, `frame ${last + 1}: one refused span`).toBe(1);
-                  expect(
-                    refused.every(
-                      (span) => Predicate.isTagged(span.status, "Ended") && Exit.isFailure(span.status.exit),
-                    ),
-                    "and it ends with a failure status",
-                  ).toBe(true);
-                }
+                expect(refused.length, `frame ${last + 1}: one refused span`).toBe(1);
+                expect(
+                  refused.every((span) => Predicate.isTagged(span.status, "Ended") && Exit.isFailure(span.status.exit)),
+                  "and it ends with a failure status",
+                ).toBe(true);
               }),
             ),
           { concurrency: 1, discard: true },

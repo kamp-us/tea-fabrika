@@ -69,14 +69,23 @@ interface Observed {
 
 const record = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown));
 
-/** A span that ended with a failure, and whose event is one of the app's own handlers': the one place the app's own error may show. */
-const own = (span: Tracer.Span) =>
-  ["open", "frame", "closed"].includes(String(span.attributes.get("kalfa.transport.event"))) &&
+/** The handlers of the app that a flow makes fail, each with its own event. */
+type Handler = "open" | "frame" | "closed";
+
+/**
+ * A span of the failing handler's own event that ended with a failure: the one place the app's own error may show. Every other span of the run,
+ * the `closed` span of a connection whose `open` failed included, shows none of it.
+ */
+const own = (handler: Handler) => (span: Tracer.Span) =>
+  span.attributes.get("kalfa.transport.event") === handler &&
   Predicate.isTagged(span.status, "Ended") &&
   Exit.isFailure(span.status.exit);
 
-/** A fresh stand-in whose fixture does what `script` says, one connection made and ended, and what it handed out. */
-const failingWorld = (script: typeof Script.Type): Effect.Effect<StandInSeen, never, Scope.Scope> =>
+/** A fresh stand-in whose fixture does what `script` says, with `handler` the one that fails: one connection made and ended, and what it handed out. */
+const failingWorld = (
+  handler: Handler,
+  script: typeof Script.Type,
+): Effect.Effect<{ readonly handler: Handler; readonly seen: StandInSeen }, never, Scope.Scope> =>
   Effect.gen(function* () {
     const world = yield* memoryWorld(script);
     const stand = world.standIn;
@@ -100,7 +109,7 @@ const failingWorld = (script: typeof Script.Type): Effect.Effect<StandInSeen, ne
       }),
     );
 
-    return { spans: stand.spans, lines: stand.lines };
+    return { handler, seen: { spans: stand.spans, lines: stand.lines } };
   });
 
 /** The spans and the log lines a world handed out. */
@@ -205,15 +214,23 @@ const observe = (secrets: Secrets): Effect.Effect<Observed, never, Scope.Scope> 
 
     // A secret in the error of a handler of `open` and of `closed`, that fails and that dies: each on a world of its own, whose fixture fails with it.
     const others = [
-      yield* failingWorld({ open: { frames: 0, ending: "fail" }, closed: "ok", secret: secrets.error }),
-      yield* failingWorld({ open: { frames: 0, ending: "die" }, closed: "ok", secret: secrets.error }),
-      yield* failingWorld({ closed: "fail", secret: secrets.error }),
-      yield* failingWorld({ closed: "die", secret: secrets.error }),
+      yield* failingWorld("open", { open: { frames: 0, ending: "fail" }, closed: "ok", secret: secrets.error }),
+      yield* failingWorld("open", { open: { frames: 0, ending: "die" }, closed: "ok", secret: secrets.error }),
+      yield* failingWorld("closed", { closed: "fail", secret: secrets.error }),
+      yield* failingWorld("closed", { closed: "die", secret: secrets.error }),
+    ];
+
+    // The flows of the first world fail in `frame`; each other world fails in the handler it is named for.
+    const worlds: ReadonlyArray<{ readonly handler: Handler; readonly seen: StandInSeen }> = [
+      { handler: "frame", seen: stand },
+      ...others,
     ];
 
     return {
-      spans: [stand, ...others].flatMap((each) => each.spans.map((span) => ({ text: spanText(span), own: own(span) }))),
-      lines: [stand, ...others].flatMap((each) => each.lines),
+      spans: worlds.flatMap(({ handler, seen }) =>
+        seen.spans.map((span) => ({ text: spanText(span), own: own(handler)(span) })),
+      ),
+      lines: worlds.flatMap(({ seen }) => seen.lines),
       noteErrors: stand.noteErrors,
       noted: [left.noted],
       framed: left.framed,
@@ -225,7 +242,8 @@ const shows = (text: string, secret: string) => secretForms(secret).some((form) 
 const everySecret = (secrets: Secrets): ReadonlyArray<readonly [string, string]> => Object.entries(secrets);
 
 // X7. Plant: annotate the span with the frame: the frame secrets show, red; add an event naming the close reason: the close secrets show, red; put the
-// held attachment's text in the refusal's failure: the stranger's secret shows, red.
+// held attachment's text in the refusal's failure: the stranger's secret shows, red; fail the `closed` span of a connection that a failed handler ended
+// with that handler's cause: the error secret shows on a span that is not its own handler's, red.
 it.live.prop(
   "X7 property: [secrets] no span name, attribute, event or failure text holds a secret in any form, but the app's own error on its own handler's span",
   { drawn: secretFlows },
