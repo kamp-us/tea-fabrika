@@ -9,4 +9,7 @@ export const REPO_WIDE: ReadonlyArray<string> = [
   "caps.test.ts",
   "host-files.test.ts",
   "vitest-projects.test.ts",
+  // P1, the root tooling consumer of @kalfa/config: .github/ci/related.ts runs it, and its fault, in a root tooling
+  // leg when the package or the fault's route changes.
+  "kalfa-config.test.ts",
 ];
