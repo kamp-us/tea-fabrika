@@ -1,5 +1,5 @@
 // sev.ts: the command line of a sev, the level CI is in (decision 0532 for sev0, 0542 for the two
-// levels and sev1). Today's lead tooling, run on our own laptop; it is not product. Incident.ts
+// levels and sev1). Today's lead tooling, run on a laptop or in a cloud session; it is not product. Incident.ts
 // says what each command does, Freeze.ts what the loop does, Level.ts what the levels are.
 //
 //   node sev.ts open 0 --reason <why> --allow <branch>...   a sev0, on the owner's call; runs the
@@ -12,13 +12,19 @@
 //   node sev.ts fix --drop                                lets go of the named fix
 //   node sev.ts close --by owner|lead                     ends the sev0: stops the loop, starts main's
 //                                                         full run, prints the walk and the level
-//   node sev.ts status                                    the level now, since when and why
-//   node sev.ts loop                                      the cancel loop again, when the first died
+//   node sev.ts status                                    the level now, since when and why, and the
+//                                                         loop's last heartbeat in a sev0
+//   node sev.ts land <pr> <sha>                           the one admin merge of a sev, after code reads
+//                                                         every check it needs (Land.ts)
+//   node sev.ts loop                                      the cancel loop again, from any session; a
+//                                                         loop running elsewhere ends on its next read
 //
 // A sev1 is never opened here: it is on while a `ci-scheduled` issue is open, and the script only
-// reads those. The log lives in `runs/sev/` of the checkout this script sits in, so run every
-// command from the same checkout. GH_REPO (owner/name) names the repo, else the checkout's origin.
-// SEV_SECONDS sets the beat (0069: a choice is a setting), default 20; a close waits three beats.
+// reads those. Every call to GitHub is REST through `gh api`, never GraphQL, which a cloud session's
+// proxy refuses. The log lives on the one open GitHub issue labeled `sev-log` (LogIssue.ts), so
+// every session and checkout reads and writes the same log; SEV_LOG_ISSUE picks the issue by
+// number. GH_REPO (owner/name) names the repo, else the checkout's origin. SEV_SECONDS sets the beat
+// (0069: a choice is a setting), default 20; a close waits three beats.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Config, Console, Duration, Effect, Layer, Option, Path, Predicate, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -28,7 +34,10 @@ import * as PullRequestsGh from "../../lead/scripts/pr/PullRequestsGh.ts";
 import * as AlertsGh from "./AlertsGh.ts";
 import * as Freeze from "./Freeze.ts";
 import * as Incident from "./Incident.ts";
+import * as Land from "./Land.ts";
 import { Refused } from "./Level.ts";
+import * as LogIssue from "./LogIssue.ts";
+import * as Rest from "./Rest.ts";
 import * as WorkflowRunsGh from "./WorkflowRunsGh.ts";
 
 /** Seconds between two beats of the cancel loop. */
@@ -38,6 +47,18 @@ const SECONDS = Config.schema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
 /** The repo to ask, when it is not the checkout's origin. */
 const REPO = Config.option(Config.NonEmptyString("GH_REPO"));
+
+/** The sev log issue's number, when the open one labeled `sev-log` is not the one meant. */
+const LOG_ISSUE = Config.option(Config.schema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)), "SEV_LOG_ISSUE"));
+
+/** A cloud session, as the cloud marks every session: its proxy refuses GraphQL. */
+const CLOUD = Config.String("CLAUDE_CODE_REMOTE").pipe(
+  Config.map((v) => v === "true"),
+  Config.withDefault(false),
+);
+
+/** How long a read of the sev log issue is kept, so a loop that reads every second asks GitHub less. */
+const FRESH = Duration.seconds(10);
 
 /** The checkout this script sits in: `.agents/skills/sev/scripts/` is four folders down. */
 const checkout = Effect.map(Path.Path, (path) => path.resolve(import.meta.dirname, "..", "..", "..", ".."));
@@ -60,12 +81,13 @@ const setup = Effect.gen(function* () {
 
   const services = Layer.mergeAll(
     WorkflowRunsGh.layer(repo, dir),
-    PullRequestsGh.layer(repo, dir),
+    PullRequestsGh.layer(repo, dir, yield* CLOUD),
     BranchesGit.layer(dir),
-    AlertsGh.layer(repo, dir),
-  );
+    AlertsGh.layer(repo),
+    LogIssue.layer(repo, yield* LOG_ISSUE, FRESH),
+  ).pipe(Layer.provideMerge(Rest.layer(dir)));
 
-  return { home: path.join(dir, "runs", "sev"), every, wait: Duration.times(every, 3), services };
+  return { home: path.join(dir, "runs", "sev"), repo, every, wait: Duration.times(every, 3), services };
 });
 
 /** The services of the commands that call GitHub, given to each with `Command.provide`. */
@@ -100,7 +122,10 @@ const nextCommand = Command.make(
   Effect.fn(function* ({ branch }) {
     yield* Incident.next((yield* setup).home, branch);
   }),
-).pipe(Command.withDescription("Make one fix branch the whole allow list: the next fix to land"));
+).pipe(
+  Command.provide(services),
+  Command.withDescription("Make one fix branch the whole allow list: the next fix to land"),
+);
 
 const allowCommand = Command.make(
   "allow",
@@ -108,7 +133,7 @@ const allowCommand = Command.make(
   Effect.fn(function* ({ branch }) {
     yield* Incident.allow((yield* setup).home, branch);
   }),
-).pipe(Command.withDescription("Keep one more fix branch's runs, while the sev0 is open"));
+).pipe(Command.provide(services), Command.withDescription("Keep one more fix branch's runs, while the sev0 is open"));
 
 const fixCommand = Command.make(
   "fix",
@@ -156,12 +181,12 @@ const statusCommand = Command.make(
   "status",
   {},
   Effect.fn(function* () {
-    const { home } = yield* setup;
-    yield* Incident.status(home);
+    const { home, every } = yield* setup;
+    yield* Incident.status(home, every);
   }),
 ).pipe(
   Command.provide(services),
-  Command.withDescription("Print the level now: sev0, sev1 or none, since when and why"),
+  Command.withDescription("Print the level now: sev0, sev1 or none, since when and why, and a sev0 loop's heartbeat"),
 );
 
 const loopCommand = Command.make(
@@ -173,7 +198,24 @@ const loopCommand = Command.make(
   }),
 ).pipe(
   Command.provide(services),
-  Command.withDescription("Run the cancel loop of the open sev0 again, when the one before died"),
+  Command.withDescription("Run the cancel loop of the open sev0 again, from any session; the loop before it ends"),
+);
+
+const landCommand = Command.make(
+  "land",
+  {
+    pr: Argument.Int("pr").pipe(Argument.withDescription("The pull request's number")),
+    sha: Argument.String("sha").pipe(Argument.withDescription("The full head sha its owner's ready line names")),
+  },
+  Effect.fn(function* ({ pr, sha }) {
+    const { home, repo } = yield* setup;
+    yield* Land.land(repo, home, pr, sha);
+  }),
+).pipe(
+  Command.provide(services),
+  Command.withDescription(
+    "Admin-merge one ready pull request in a sev, once code read every check: 0 behind main, CI green, reviewed done, named by the sev, no other land in flight",
+  ),
 );
 
 const sev = Command.make("sev").pipe(
@@ -185,6 +227,7 @@ const sev = Command.make("sev").pipe(
     closeCommand,
     statusCommand,
     loopCommand,
+    landCommand,
   ]),
 );
 

@@ -110,7 +110,8 @@ Before `claude -p`, a repo-wide `rg` or `pnpm build`, read
 ## This repo is public
 
 - No secrets, and never print or write a key.
-- A list of open security holes stays out of this repo. Each fix lands as a normal pull request.
+- A list of open security holes stays out of this repo. Each fix lands as a normal pull request that says what the
+  check now catches. A fix that cannot start the same day goes in a GitHub private security advisory on this repo.
 - Paths are repo-relative or start with `~`, never an absolute path from anyone's machine. No personal names or account
   names, except inside a license notice the law requires (an upstream LICENSE file).
 - Record the decision, not the conversation: never quote what a person typed in a chat session. Text a person posted

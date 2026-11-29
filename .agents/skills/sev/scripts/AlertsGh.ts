@@ -1,10 +1,10 @@
-import { Array as Arr, String as Str, Effect, Layer, Order, Schema } from "effect";
-// AlertsGh.layer: the Alerts service on `gh issue list`, read only. Every call names the repo, so
-// the checkout it runs in does not pick it.
-import { ChildProcessSpawner } from "effect/process";
-import { lastLine, run } from "../../lead/scripts/pr/command.ts";
+import { Array as Arr, Effect, Layer, Order, Schema } from "effect";
+// AlertsGh.layer: the Alerts service on GitHub's REST list of issues, read only, through Rest, so
+// it runs in a cloud session too (`gh issue list` asks GraphQL, which the cloud refuses). The list
+// names the repo, so the checkout it runs in does not pick it.
 import { Alerts, AlertsError } from "./Alerts.ts";
 import type { Alert } from "./Level.ts";
+import * as Rest from "./Rest.ts";
 
 /**
  * The label the full run's report puts on its issue: `LABEL` in `.github/ci/scheduled.mjs`. Written
@@ -12,45 +12,48 @@ import type { Alert } from "./Level.ts";
  */
 export const LABEL = "ci-scheduled";
 
-/** The most issues one list reads; two checks open at most one each, so this is never reached. */
-const LIMIT = 100;
-
+/** One row of GitHub's REST list of issues. A pull request is an issue there too, and carries `pull_request`. */
 const Listed = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ number: Schema.Finite, title: Schema.String, createdAt: Schema.String })),
+  Schema.Array(
+    Schema.Struct({
+      number: Schema.Finite,
+      title: Schema.String,
+      created_at: Schema.String,
+      pull_request: Schema.optional(Schema.Unknown),
+    }),
+  ),
 );
 
-/** `gh issue list --json`'s rows, as `Alert`s, oldest first. */
-export const alertsIn = (out: string): Effect.Effect<ReadonlyArray<Alert>, Schema.SchemaError> =>
-  Effect.map(Schema.decodeEffect(Listed)(Str.trim(out) || "[]"), (rows) =>
-    Arr.sort(
-      Arr.map(rows, (r): Alert => ({ number: r.number, title: r.title, since: r.createdAt })),
-      Order.mapInput(Order.Number, (a: Alert) => a.number),
+/** One page of GitHub's REST list of issues, as `Alert`s: issues only, never a pull request. */
+export const alertsIn = (body: string): Effect.Effect<ReadonlyArray<Alert>, Schema.SchemaError> =>
+  Effect.map(Schema.decodeEffect(Listed)(body), (rows) =>
+    Arr.flatMap(rows, (r): Array<Alert> =>
+      r.pull_request === undefined ? [{ number: r.number, title: r.title, since: r.created_at }] : [],
     ),
   );
 
-/** `repo` is `owner/name`; `cwd` is any folder gh may start in. */
-export const layer = (repo: string, cwd: string): Layer.Layer<Alerts, never, ChildProcessSpawner.ChildProcessSpawner> =>
+/** `repo` is `owner/name`. */
+export const layer = (repo: string): Layer.Layer<Alerts, never, Rest.Rest> =>
   Layer.effect(
     Alerts,
     Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const args = ["issue", "list", "-R", repo, "--label", LABEL, "--state", "open"];
+      const rest = yield* Rest.Rest;
 
       const open = Effect.gen(function* () {
-        const ran = yield* run("gh", [...args, "--json", "number,title,createdAt", "-L", String(LIMIT)], cwd);
+        const bodies = yield* Rest.pages(`repos/${repo}/issues?labels=${LABEL}&state=open`, 5);
+        const each = yield* Effect.forEach(bodies, alertsIn, { concurrency: "unbounded" });
 
-        if (ran.code !== 0) {
-          return yield* AlertsError.make({ reason: `gh issue list exited ${ran.code}: ${lastLine(ran)}` });
-        }
-
-        return yield* alertsIn(ran.out).pipe(
-          Effect.mapError(() => AlertsError.make({ reason: "gh issue list answered a shape we do not read" })),
+        return Arr.sort(
+          each.flat(),
+          Order.mapInput(Order.Number, (a: Alert) => a.number),
         );
       }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.catchTag("PlatformError", (e) =>
-          Effect.fail(AlertsError.make({ reason: `gh could not start: ${e.message}` })),
-        ),
+        Effect.provideService(Rest.Rest, rest),
+        Effect.catchTags({
+          RestError: (e) => Effect.fail(AlertsError.make({ reason: e.reason })),
+          SchemaError: () =>
+            Effect.fail(AlertsError.make({ reason: "GitHub listed the issues in a shape we do not read" })),
+        }),
       );
 
       return Alerts.of({ open });
