@@ -14,8 +14,8 @@ we cannot move.
 
 ## Consequences
 
-- The jobs go in this order: act as the bot, land, watch main, freeze, carry messages, keep settings, take chat
-  asks. Before the first, the app must be deployable from a cloud session.
+- The jobs go in this order: act as the bot, watch main, freeze, carry messages, keep settings, take chat asks,
+  land (decision 0102 moved land last). Before the first, the app must be deployable from a cloud session.
 - Land is built, not left to the merge queue: Delivery lands with git (decision 0060), so the merge queue and
   auto-merge of decision 0095 are what covers landing until then.
 - Show state is no job of its own: each job's pull request adds that job's view to the board.
