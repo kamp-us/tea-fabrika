@@ -25,7 +25,10 @@ const Manifest = Schema.fromJsonString(
 
 type Manifest = typeof Manifest.Type;
 
-const Kalfa = Schema.Struct({ cli: Schema.optionalKey(Subpath) });
+// Each part of the `kalfa` field is decoded apart, so a refusal names the part that is off.
+const Cli = Schema.Struct({ cli: Schema.optionalKey(Subpath) });
+
+const Spans = Schema.Struct({ spans: Schema.optionalKey(Subpath) });
 
 /** A manifest read from its text. `name` is the package it belongs to, and none for the repo's own. */
 export const read = (text: string, name?: string): Effect.Effect<Manifest, Refused> =>
@@ -33,17 +36,35 @@ export const read = (text: string, name?: string): Effect.Effect<Manifest, Refus
     Effect.mapError(() => new Refused({ reason: "bad-manifest", packages: name === undefined ? [] : [name] })),
   );
 
-/** The subpath of a package's `kalfa.cli` field, when it has one. A field that is not a path inside the package refuses the start. */
-export const cli = (manifest: Manifest, name: string): Effect.Effect<Option.Option<string>, Refused> => {
+/**
+ * The subpath of each part of a package's `kalfa` field that it has: `cli` names its subcommand's entry and `spans` its store's. A part that is not a path inside the package refuses the start.
+ */
+export const fields = (
+  manifest: Manifest,
+  name: string,
+): Effect.Effect<{ readonly cli: Option.Option<string>; readonly spans: Option.Option<string> }, Refused> => {
+  const none = { cli: Option.none<string>(), spans: Option.none<string>() };
+
   if (manifest.kalfa === undefined) {
-    return Effect.succeed(Option.none());
+    return Effect.succeed(none);
   }
 
-  return Predicate.isObject(manifest.kalfa)
-    ? Schema.decodeUnknownEffect(Kalfa)(manifest.kalfa).pipe(
-        Effect.map((field) => Option.fromUndefinedOr(field.cli)),
-        Effect.mapError(() => new Refused({ reason: "bad-field", packages: [name], field: "cli" })),
-      )
+  const kalfa = manifest.kalfa;
+
+  return Predicate.isObject(kalfa)
+    ? Effect.gen(function* () {
+        const cli = yield* Schema.decodeUnknownEffect(Cli)(kalfa).pipe(
+          Effect.map((part) => Option.fromUndefinedOr(part.cli)),
+          Effect.mapError(() => new Refused({ reason: "bad-field", packages: [name], field: "cli" })),
+        );
+
+        const spans = yield* Schema.decodeUnknownEffect(Spans)(kalfa).pipe(
+          Effect.map((part) => Option.fromUndefinedOr(part.spans)),
+          Effect.mapError(() => new Refused({ reason: "bad-field", packages: [name], field: "spans" })),
+        );
+
+        return { cli, spans };
+      })
     : Effect.fail(new Refused({ reason: "bad-field", packages: [name] }));
 };
 

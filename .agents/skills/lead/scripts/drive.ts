@@ -12,7 +12,7 @@
 // the user's own Codex config and Codex's own sandbox (./codexexec.ts). The box's git data sits outside the box, where the harness lets no
 // command write it, so the agent commits nothing: it reads git through a view (`gitView`), leaves
 // its changes in the tree, and drive copies them into a fresh worktree of the main checkout and
-// commits them as one unsigned step commit through stepcommit (today's tooling signs no commit with a step key; the bot pushes agent branches with no step signature). A mutation
+// commits them as one step commit through stepcommit (the bot pushes agent branches). A mutation
 // step's Stryker run happens before its agent starts, in a container with its own network
 // (mutbox.ts, a step that needs ports or its own processes and network isolation runs in a container): drive runs it on the step's start head with the tests a `RELATED=`
 // line of the brief names, and the agent only reads the report, which rides in its prompt. A run
@@ -30,8 +30,8 @@
 //                      phase's time goes on the step's entry in state/<quest>.json as `phases`
 //   starting   Act     box.sh new, at the quest's head
 //   drafting   Sub     one turn of the agent in the box (`runTurn`), waited on; its typed answer
-//   reading    Gather  collect the tree, then the commits, the commits check's held
-//                      rules, exam paths, leaks and the report
+//   reading    Gather  collect the tree, then the commits, exam
+//                      paths, leaks and the report
 //   (update)   Check   pure: what the step answered and what the reads found make one outcome
 //                      (a manifest the lockfile must follow, changed with the lockfile left alone,
 //                      is an ask: a box has no network, so the lead refreshes it outside)
@@ -53,7 +53,7 @@
 // line), branch_checked_out (the quest's
 // branch checked out in a worktree, which the fetch could not update), docker_busy (a mutation step
 // while another run holds the one Docker box), or a box.sh new start check
-// (plan_unapproved, base_not_signed, shared_ticket, root_not_ancestor). It never retries. A stuck step
+// (plan_unapproved, base_not_known, shared_ticket, root_not_ancestor). It never retries. A stuck step
 // keeps its box for the lead to look at, and so does any step whose box still holds uncommitted
 // files or commits off its branch. DRIVE_MINUTES (default 60) is how long the agent may run
 // before it is stopped and the step is stuck. A stuck line, row and state entry carry its `fault`,
@@ -73,8 +73,7 @@
 // stuck:no_answer, and so is a review's done without a merge-ready first line, or with a
 // `changes: <n>` line, n above 0. A build's done with no commit needs a `laws: green <paths>` line,
 // and a tests step's needs plant records in its typed answer and no changed file; else it is
-// stuck:no_commit. When the commits check holds a step, the reason names each rule and commit, five
-// at most. A refused push or draft is stuck:push_failed. A mutation brief with no `RELATED=` line
+// stuck:no_commit. A refused push or draft is stuck:push_failed. A mutation brief with no `RELATED=` line
 // is a usage error, and a container run that is stuck gives a reason that starts `mutbox:`. A kept
 // box ends the reason with `(box kept: ...)`, saying what is left in it.
 // A review that leaves a changed file or moves the head is stuck:review_committed, and a plan that
@@ -160,13 +159,10 @@ import {
   boxTree,
   boxTrees,
   boxView,
-  checkHolds,
-  heldRules,
   lockfileBehind,
   questKeyed,
   questRoot,
   startHead,
-  stepOf,
   wipBranch,
   workspaceGlobs,
 } from "./quest.ts";
@@ -213,13 +209,11 @@ const drive = outcomesOf({
   stuck: [
     "box_failed",
     "agent_failed",
-    "sign_failed",
     "timeout",
     "fetch_failed",
     "read_failed",
     "record_failed",
     "review_committed",
-    "unsigned",
     "leak",
     "no_answer",
     "no_commit",
@@ -239,21 +233,18 @@ type StuckReason = Extract<Outcome, { kind: "stuck" }>["why"];
 
 /**
  * Each stuck reason drive names, sorted once. A new reason fails the type check until it is sorted
- * here. A box, an agent harness, a fetch, a read, a push, a failed sign or a report without an answer
- * failing is the tooling. A review that changed files, a leak, a done with no commit, a commit that
- * breaks the commits check and a step that ran out of its minutes are the work. `unsigned` and
- * `step_said` read their reason too (`faultFrom`).
+ * here. A box, an agent harness, a fetch, a read, a push or a report without an answer
+ * failing is the tooling. A review that changed files, a leak, a done with no commit and a step
+ * that ran out of its minutes are the work. `step_said` reads its reason too (`faultFrom`).
  */
 const FAULT: Record<StuckReason, Fault> = {
   box_failed: "tool",
   agent_failed: "tool",
-  sign_failed: "tool",
   timeout: "work",
   fetch_failed: "tool",
   read_failed: "tool",
   record_failed: "tool",
   review_committed: "work",
-  unsigned: "work",
   leak: "work",
   no_answer: "tool",
   no_commit: "work",
@@ -283,7 +274,7 @@ const TOOL_SIGNS =
 
 /**
  * The fault of a drive outcome (`stuck:<reason>`) with its reason text, or `null` when the outcome is
- * not stuck. A commits check that held only stale signing links is the tooling; an agent's own stuck
+ * not stuck. An agent's own stuck
  * is the tooling when its reason shows `TOOL_SIGNS`. A stuck name nobody sorted is the work, so a
  * person sees it.
  */
@@ -292,16 +283,6 @@ export const faultFrom = (outcome: string, reason: string): Fault | null => {
 
   if (verb !== "stuck") {
     return null;
-  }
-
-  if (name === "unsigned") {
-    // `commitsSaid` names the first 5 rules and then "and N more"; the sort reads the ones named.
-    const held = Arr.filter(
-      pipe(reason, Str.replace(/^commits check: /, ""), Str.split("; ")),
-      (h) => !/^and \d+ more$/.test(h),
-    );
-
-    return held.length > 0 && Arr.every(held, (h) => /^stale_link\b/.test(h)) ? "tool" : "work";
   }
 
   if (name === "step_said") {
@@ -320,7 +301,7 @@ export const faultFrom = (outcome: string, reason: string): Fault | null => {
  * the quest's branch held by a worktree). A no from one is not a step's answer, so it is its own end,
  * `refused:<check>` with exit 3, and never counts as a stuck step (ticket 428).
  */
-const BOX_CHECKS = ["plan_unapproved", "base_not_signed", "shared_ticket", "root_not_ancestor"] as const;
+const BOX_CHECKS = ["plan_unapproved", "base_not_known", "shared_ticket", "root_not_ancestor"] as const;
 
 const CHECKS = [...BOX_CHECKS, "quest_running", "agent_cap", "low_disk", "branch_checked_out", "docker_busy"] as const;
 
@@ -374,8 +355,8 @@ const Ask = Schema.Struct({
   plan: Schema.String,
   branch: Schema.String,
   base: Schema.String,
-  /** Where the quest left main. The commits check reads the whole quest from here, so the earlier
-   * steps' links are in its chain and the newest of each is not stale. */
+  /** Where the quest left main. A step reads the whole quest from here, so the earlier
+   * steps' commits are in its range. */
   root: Schema.String,
   box: Schema.String,
   run: Schema.String,
@@ -394,8 +375,6 @@ const Read = Schema.Struct({
   /** `null`: the fetch failed, with why in `problem`. */
   head: Schema.NullOr(Schema.String),
   commits: Schema.Finite,
-  /** What the commits check held the step on (`heldBy`). A missing signature is never in it (today's tooling signs no commit with a step key). */
-  unsigned: Schema.Array(Schema.String),
   exam: Schema.Array(Schema.String),
   /** `file:line` of each added line that leaks; never the text. */
   leaks: Schema.Array(Schema.String),
@@ -620,10 +599,6 @@ export const decide = (ask: Ask, read: Read, answer: Answer | null = null): Judg
     return stuck("review_committed", `the review moved the head to ${pipe(read.head, Str.slice(0, 8))}`);
   }
 
-  if (read.unsigned.length > 0) {
-    return stuck("unsigned", Arr.join(read.unsigned.slice(0, 5), "; "));
-  }
-
   if (read.leaks.length > 0) {
     return stuck("leak", `added lines leak, nothing pushed: ${Arr.join(read.leaks.slice(0, 10), " ")}`);
   }
@@ -644,8 +619,8 @@ export const decide = (ask: Ask, read: Read, answer: Answer | null = null): Judg
         `pnpm-lock.yaml is behind ${Arr.join(read.manifests, " ")}, and a box has no network. ` +
         `Outside the box, on ${wipBranch(ask.branch)} at ${pipe(read.head, Str.slice(0, 8))}: ` +
         "pnpm install --lockfile-only, check each new version is exact and the plan names it, " +
-        "commit pnpm-lock.yaml unsigned as a lead commit (stepcommit.sh --commit-only lead), and the lead " +
-        "session signs it and pushes it to -wip (the lead skill's ready handover, ticket 652), " +
+        "commit pnpm-lock.yaml as a lead commit (stepcommit.sh --commit-only lead), and the lead " +
+        "session pushes it to -wip (the lead skill's ready handover, ticket 652), " +
         `then run ${ask.step} again`,
     };
   }
@@ -1065,20 +1040,6 @@ const leaksIn = (diff: string, repo: string): string[] => {
   return hits;
 };
 
-/** The steps signed on the quest's own commits, from where it left main. */
-const stepsIn = (env: Env, root: string, head: string): Set<string> =>
-  new Set(
-    pipe(
-      Str.split(sh("git", ["-C", env.MAIN, "rev-list", `${root}..${head}`]).out, "\n"),
-      Arr.filter(Boolean),
-      Arr.flatMap((sha) => {
-        const r = sh("git", ["-C", env.MAIN, "notes", "--ref=fabrika", "show", sha]);
-
-        return r.code === 0 ? stepOf(r.out) : [];
-      }),
-    ),
-  );
-
 // Git with no hooks and no repo-set helpers, so nothing Claude wrote into a tree runs as drive.
 const SAFE_GIT = {
   ...process.env,
@@ -1250,10 +1211,9 @@ export const commitSubject = (ask: Pick<Ask, "ticket" | "step">, report: string)
 };
 
 /**
- * The agent holds no key and cannot reach the box's git data, so it commits nothing. Its changes
+ * The agent cannot reach the box's git data, so it commits nothing. Its changes
  * are read from the tree and copied into a fresh worktree of the main checkout at the base;
- * stepcommit checks ownership and formatting, then makes the bot's unsigned hand-run commit
- * (today's tooling signs no commit with a step key; the bot pushes agent branches with no step signature). The branch points at that commit, or stays at the base when nothing changed.
+ * stepcommit checks ownership and formatting, then makes the bot's hand-run commit. The branch points at that commit, or stays at the base when nothing changed.
  */
 export const collect = (env: Env, ask: Ask, changes: readonly Change[], path: string) => {
   const git = (...args: string[]) => {
@@ -1349,23 +1309,6 @@ export const collect = (env: Env, ask: Ask, changes: readonly Change[], path: st
   }
 };
 
-/** Why the commits check held the step: each rule and commit, else its exit and last lines. */
-export const commitsSaid = (
-  check: { code: number; out: string; err: string },
-  questSteps: ReadonlySet<string>,
-): string => {
-  const rules = heldRules(check.out, questSteps);
-
-  return rules.length > 0
-    ? `commits check: ${Arr.join(rules.slice(0, 5), "; ")}${rules.length > 5 ? `; and ${rules.length - 5} more` : ""}`
-    : `commits check exit ${check.code}: ${tail(check.out + check.err)}`;
-};
-
-/** What the commits check holds the step on: nothing, or one line that names each rule it held.
- * Exit 1 holds unless every stuck answer it gave was waived. */
-export const heldBy = (check: { code: number; out: string; err: string }, questSteps: ReadonlySet<string>): string[] =>
-  checkHolds(check.code, check.out, questSteps) ? [commitsSaid(check, questSteps)] : [];
-
 /**
  * What box.sh new's exit and stderr say: exit 3 with a `refused <check>: <why>` line is a start
  * check's no; any other failure, or a line naming no known check, is the box failing.
@@ -1395,7 +1338,7 @@ export const startedOf = (code: number, err: string): typeof Started.Type => {
 
 /** The Cmds' handlers for one step. `started` holds the step's start phases so far; box_new adds
  * box.sh's own, and record writes them all on the step's entry. `path` is drive's own PATH, which
- * the sign worktree's stepcommit runs on after the main checkout's tools. */
+ * the commit worktree's stepcommit runs on after the main checkout's tools. */
 const handlers = (env: Env, started: readonly Phase[], path: string) => {
   const box = (...args: string[]) => sh("sh", [join(HERE, "box.sh"), ...args]);
   const git = (...args: string[]) => sh("git", ["-C", env.MAIN, "-c", "core.hooksPath=/dev/null", ...args]);
@@ -1440,7 +1383,6 @@ const handlers = (env: Env, started: readonly Phase[], path: string) => {
 
         const empty = {
           commits: 0,
-          unsigned: [],
           exam: [],
           leaks: [],
           // SAFETY: an empty array is a string[]; the cast only widens `left` so a Read built from
@@ -1558,25 +1500,9 @@ const handlers = (env: Env, started: readonly Phase[], path: string) => {
           return failed("git log -p", diff);
         }
 
-        // The repo's own commit check. A commit with no signature never holds a step (today's tooling signs no commit with a step key); the
-        // rules it still gives for signed commits do (`questStuck`).
-        const check =
-          commits === 0
-            ? { code: 0, out: "", err: "" }
-            : sh(
-                "node",
-                [join(env.MAIN, "next/apps/fabrika/src/exam/commits.ts"), "check", "--base", ask.root, "--head", head],
-                env.MAIN,
-              );
-
-        if (check.code > 1) {
-          return failed("commits check", check);
-        }
-
         return {
           head,
           commits,
-          unsigned: heldBy(check, stepsIn(env, ask.root, head)),
           exam,
           leaks: leaksIn(diff.out, env.GH_REPO),
           left: empty.left,
@@ -1731,7 +1657,7 @@ export const agentTail = (ask: Pick<Ask, "step" | "ticket">, electron: boolean) 
     ),
     Match.orElse(
       () =>
-        "git only reads in your box (status, diff, log, show): its data is outside, where the box lets nothing write. Do not try to stage, stash, check out or commit, run stepcommit or pnpm commits sign; you hold no step key. Leave every change in the tree, and drive.ts commits and signs all of it as one step commit when you answer. Never push.\n",
+        "git only reads in your box (status, diff, log, show): its data is outside, where the box lets nothing write. Do not try to stage, stash, check out or commit, or run stepcommit. Leave every change in the tree, and drive.ts commits all of it as one step commit when you answer. Never push.\n",
     ),
   );
 

@@ -3,7 +3,7 @@
 //
 //   arm   the merge gate passes (./Gate.ts, which `land.ts check` and every other merge path run too: open, into main, no conflict, no `can/` branch,
 //         no `Plan:` title, the leak grep on its change, commits and words, the description the pr skill's template with each new name under
-//         `## New names`, each `fabrika close ticket` line naming an open tracker ticket, every commit since main signed) -> scheduled proof at its head, or automatic ready CI
+//         `## New names`, each `fabrika close ticket` line naming an open tracker ticket) -> scheduled proof at its head, or automatic ready CI
 //         with related-test coverage, is read -> green: marked ready if a draft, then merge when ready on, as a
 //         squash pinned to that head
 //

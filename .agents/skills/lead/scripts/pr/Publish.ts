@@ -7,7 +7,7 @@
 //   ready     publish, then the pull request's title and description from the quest brief, then
 //             marked ready: a quest's steps have passed
 //
-// The commit step runs `publish` after each signed commit; a quest's host part runs it after each
+// The commit step runs `publish` after each step commit; a quest's host part runs it after each
 // step's commit comes out of the box, and `ready` where the quest used to open its pull request.
 // Read through its module: `Publish.publish(...)`.
 import { Effect, Schema } from "effect";

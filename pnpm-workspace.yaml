@@ -125,7 +125,7 @@ catalog:
   smol-toml: 1.9.1
   toml-eslint-parser: 1.0.3
   typescript: 7.0.2
-  vitest: 5.0.5
+  vitest: 5.1.2
   # The YAML parser oxlint-plugins/exact-versions.ts reads this file with. vite's optional peer, so already in the lockfile.
   yaml: 2.9.1
   zod: 4.6.7
@@ -199,10 +199,6 @@ patchedDependencies:
   # https://github.com/Effect-TS/effect/pull/10566, closing
   # https://github.com/Effect-TS/effect/issues/10560. Drop this at the release that carries it.
   '@effect/platform-node@4.1.3': patches/@effect__platform-node@4.1.3.patch
-  # A worker's task-update throttle (dist/chunks/run.BPv-BBRv.js) re-arms a trailing timer that
-  # runs early, so a test that never ends still has its start and hooks sent to the reporters.
-  # Vitest 5.1.0 ships the same change. Drop this at the bump to 5.1.0 or later.
-  vitest@5.0.5: patches/vitest@5.0.5.patch
 
 minimumReleaseAgeExclude:
   - '@demlik/tea@0.25.0 || 0.31.0'

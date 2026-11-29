@@ -539,6 +539,24 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
     );
   });
 
+  // Plant: let a path after `--since-last-run` pass as the flag's value, which leaves no filter.
+  it("R4 refuses a path put after --since-last-run, and takes the flag after the paths", () => {
+    const after = probe(root, ["run", "--since-last-run", "scripts/caps.test.ts"]);
+    expect(after.status, after.stderr).toBe(1);
+    expect(after.stderr).toContain("put --since-last-run after the test files");
+
+    const last = probe(root, ["run", "scripts/caps.test.ts", "--since-last-run"]);
+    expect(last.status, last.stderr).toBe(0);
+
+    const spelledOut = probe(root, ["run", "scripts/caps.test.ts", "--since-last-run=true"]);
+    expect(spelledOut.status, spelledOut.stderr).toBe(0);
+
+    // Vitest reads the string "false" as on, so it cannot pass as an off switch.
+    const off = probe(root, ["run", "scripts/caps.test.ts", "--since-last-run=false"]);
+    expect(off.status, off.stderr).toBe(1);
+    expect(off.stderr).toContain("use --no-since-last-run to turn it off");
+  });
+
   // R4 finding 9. Plant: export a callback, or run the person's guard while merely importing.
   it("R4 keeps the default config usable by mergeConfig and object spreads", () => {
     fc.assert(

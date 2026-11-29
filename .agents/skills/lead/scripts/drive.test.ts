@@ -50,9 +50,7 @@ import {
   mutboxTail,
   mutationTail,
   relatedIn,
-  commitsSaid,
   decide,
-  heldBy,
   dockerHolder,
   endName,
   FINISH,
@@ -131,7 +129,6 @@ const recorded = (
   const value = {
     head: commits > 0 ? pipe("c", Str.repeat(40)) : ask.base,
     commits,
-    unsigned: [],
     exam: [],
     leaks: [],
     left: held,
@@ -239,7 +236,6 @@ describe("drive takes a skip answer, today's tooling", () => {
       value: {
         head: ask.base,
         commits: 0,
-        unsigned: [],
         exam: [],
         leaks: [],
         left: [],
@@ -387,7 +383,6 @@ describe("T557 drive reads exactly one answer line, today's tooling", () => {
         value: {
           head: ask.base,
           commits: 0,
-          unsigned: [],
           exam: [],
           leaks: [],
           left: [],
@@ -484,7 +479,6 @@ describe("T557 drive reads exactly one answer line, today's tooling", () => {
         const read = {
           head: ask.base,
           commits: 0,
-          unsigned: [],
           exam: [],
           leaks: [],
           left: [],
@@ -510,7 +504,6 @@ describe("T557 drive reads exactly one answer line, today's tooling", () => {
         {
           head: ask.base,
           commits: 0,
-          unsigned: [],
           exam: [],
           leaks: [],
           left: [],
@@ -588,7 +581,7 @@ describe("T557 drive reads exactly one answer line, today's tooling", () => {
 });
 
 describe("T428 a start check's no is a refusal, not a stuck step, today's tooling", () => {
-  const checks = ["plan_unapproved", "base_not_signed", "shared_ticket", "root_not_ancestor"] as const;
+  const checks = ["plan_unapproved", "base_not_known", "shared_ticket", "root_not_ancestor"] as const;
   const check = fc.constantFrom(...checks);
   const detail = fc.stringMatching(/^[a-z0-9](?:[a-z0-9 /|.-]{0,40}[a-z0-9])?$/);
   const noise = fc.array(fc.stringMatching(/^[a-z ]{0,20}$/), { maxLength: 3 });
@@ -769,84 +762,13 @@ describe("T569 a review reads the quest's newest mutation report in its prompt, 
   });
 });
 
-describe("T429 drive names the commits check's rule and commit, today's tooling", () => {
-  const rule = fc.constantFrom("unsigned_commit", "build_touched_exam", "no_exam_list", "broken_chain", "stale_link");
-
-  const answer = fc.record({
-    reason: rule,
-    sha: fc.stringMatching(/^[0-9a-f]{40}$/),
-    step: fc.option(fc.constantFrom("tests", "build", "lead"), { nil: undefined }),
-  });
-
-  const quest = new Set(["tests", "build"]);
-
-  const held = (a: { reason: string; step: string | undefined }) =>
-    a.reason !== "unsigned_commit" && !(a.reason === "stale_link" && !(a.step !== undefined && quest.has(a.step)));
-
-  // Plants: print only the last lines of JSON; drop the commit; name a waived stale link; name a
-  // missing signature.
-  it("each held answer is named as rule, commit and step, and a waived stale link or a missing signature is not", () => {
-    fc.assert(
-      fc.property(fc.array(answer, { minLength: 1, maxLength: 7 }), (answers) => {
-        const out = pipe(
-          answers,
-          Arr.map((a) => JSON.stringify({ _tag: "stuck", ...a })),
-          Arr.join("\n"),
-        );
-
-        const said = commitsSaid({ code: 1, out, err: "commits: stuck ..." }, quest);
-
-        const named = pipe(
-          answers,
-          Arr.filter(held),
-          Arr.map((a) => `${a.reason} ${pipe(a.sha, Str.slice(0, 8))}${a.step !== undefined ? ` step ${a.step}` : ""}`),
-        );
-
-        if (named.length === 0) {
-          expect(said).toMatch(/^commits check exit 1: /);
-
-          return;
-        }
-
-        const more = named.length > 5 ? `; and ${named.length - 5} more` : "";
-        expect(said).toBe(`commits check: ${Arr.join(named.slice(0, 5), "; ")}${more}`);
-      }),
-      options,
-    );
-  });
-});
-
-// Today's tooling signs no commit with a step key: a hand-run commit is plain, and no hand-run script refuses a step for a missing
-// signature. p34cs4, 2026-11-13: a quest of ten plain commits ended stuck:unsigned.
-describe("a missing signature never holds a step, since today's tooling signs no commit with a step key, and the kept checks still do, today's tooling", () => {
+describe("drive still refuses a leak, a build on an exam path and a review that moved the head, today's tooling", () => {
   const sha = fc.stringMatching(/^[0-9a-f]{40}$/);
-  const quest = fc.uniqueArray(fc.constantFrom("tests", "build", "lead")).map((steps) => new Set<string>(steps));
-
-  const plain = fc.array(sha, { minLength: 1, maxLength: 12 }).map((shas) => ({
-    commits: shas.length,
-    // The commits check's own answer for a quest of plain commits: one stuck line each, and exit 1.
-    check: {
-      code: 1,
-      out: pipe(
-        shas,
-        Arr.map((s) => JSON.stringify({ _tag: "stuck", reason: "unsigned_commit", sha: s })),
-        Arr.join("\n"),
-      ),
-      err: "",
-    },
-  }));
-
-  const kept = fc.record({
-    reason: fc.constantFrom("build_touched_exam", "no_exam_list", "broken_chain"),
-    sha,
-  });
-
   const done: Answer = { verb: "done", to: null, reason: "", laws: "a.test.ts" };
 
-  const read = (commits: number, unsigned: readonly string[]) => ({
+  const read = (commits: number) => ({
     head: pipe("c", Str.repeat(40)),
     commits,
-    unsigned,
     // SAFETY: an empty array holds no element, so it is a string array.
     exam: [] as string[],
     // SAFETY: an empty array holds no element, so it is a string array.
@@ -859,69 +781,36 @@ describe("a missing signature never holds a step, since today's tooling signs no
     problem: null,
   });
 
-  // Plants: hold a missing signature; ask each commit for a `fabrika` note.
-  it("property: a quest of plain commits is held by nothing, and the step's done is done", () => {
-    fc.assert(
-      fc.property(plain, quest, fc.constantFrom("tests", "build", "mutation"), ({ commits, check }, steps, step) => {
-        const unsigned = heldBy(check, steps);
-        expect(unsigned).toEqual([]);
-        expect(decide({ ...ask, step }, read(commits, unsigned), done).outcome).toEqual({
-          kind: "done",
-          part: false,
-          head: pipe("c", Str.repeat(40)),
-        });
-      }),
-      options,
-    );
-  });
-
-  // Plants: waive every answer once one is a missing signature; pass any exit 1.
-  it("property: a rule the check still gives holds the step beside any plain commits, and names itself", () => {
-    fc.assert(
-      fc.property(plain, fc.array(kept, { minLength: 1, maxLength: 3 }), quest, ({ commits, check }, rules, steps) => {
-        const out = Arr.join([check.out, ...Arr.map(rules, (r) => JSON.stringify({ _tag: "stuck", ...r }))], "\n");
-        const unsigned = heldBy({ ...check, out }, steps);
-        const named = Arr.map(rules, (r) => `${r.reason} ${pipe(r.sha, Str.slice(0, 8))}`);
-        expect(unsigned).toEqual([`commits check: ${Arr.join(named, "; ")}`]);
-        const j = decide(ask, read(commits + rules.length, unsigned), done);
-        expect(nameOf(j.outcome)).toBe("stuck:unsigned");
-        expect(j.reason).toBe(unsigned[0]);
-      }),
-      options,
-    );
-  });
-
-  // Plant: read an exit above 1, or an exit 1 with no answer, as a pass.
-  it("scenario: a check that broke, or held with no answer it could name, still holds the step", () => {
-    const steps = new Set(["tests", "build"]);
-    expect(heldBy({ code: 0, out: "", err: "" }, steps)).toEqual([]);
-    expect(heldBy({ code: 1, out: "", err: "commits: no base" }, steps)).toEqual([
-      "commits check exit 1: commits: no base",
-    ]);
-    expect(heldBy({ code: 2, out: "", err: "commits: crashed" }, steps)).toEqual([
-      "commits check exit 2: commits: crashed",
-    ]);
-  });
-
   // Plants: drop the leak check; drop the exam-path check; drop the moved-head check.
-  it("property: with plain commits, a leak, a build on an exam path and a review that moved the head are still refused", () => {
+  it("property: with any commits, a leak, a build on an exam path and a review that moved the head are refused, and a clean done is done", () => {
     fc.assert(
-      fc.property(plain, quest, ({ commits, check }, steps) => {
-        const clean = read(commits, heldBy(check, steps));
-        const leak = decide(ask, { ...clean, leaks: ["src/a.ts:3"] }, done);
-        expect(nameOf(leak.outcome)).toBe("stuck:leak");
-        expect(leak.reason).toBe("added lines leak, nothing pushed: src/a.ts:3");
-        const exam = decide(ask, { ...clean, exam: ["exam-paths.json"] }, done);
-        expect(nameOf(exam.outcome)).toBe("send:tests:exam_paths");
-        expect(exam.reason).toBe("the build touched exam paths: exam-paths.json");
-        // A leak wins over the exam path, as before.
-        expect(nameOf(decide(ask, { ...clean, leaks: ["src/a.ts:3"], exam: ["exam-paths.json"] }, done).outcome)).toBe(
-          "stuck:leak",
-        );
-        const moved = decide({ ...ask, step: "review" }, clean, done);
-        expect(nameOf(moved.outcome)).toBe("stuck:review_committed");
-        expect(moved.reason).toBe("the review moved the head to cccccccc");
-      }),
+      fc.property(
+        fc.array(sha, { minLength: 1, maxLength: 12 }),
+        fc.constantFrom("tests", "build", "mutation"),
+        (shas, step) => {
+          const clean = read(shas.length);
+
+          expect(decide({ ...ask, step }, clean, done).outcome).toEqual({
+            kind: "done",
+            part: false,
+            head: pipe("c", Str.repeat(40)),
+          });
+
+          const leak = decide(ask, { ...clean, leaks: ["src/a.ts:3"] }, done);
+          expect(nameOf(leak.outcome)).toBe("stuck:leak");
+          expect(leak.reason).toBe("added lines leak, nothing pushed: src/a.ts:3");
+          const exam = decide(ask, { ...clean, exam: ["exam-paths.json"] }, done);
+          expect(nameOf(exam.outcome)).toBe("send:tests:exam_paths");
+          expect(exam.reason).toBe("the build touched exam paths: exam-paths.json");
+          // A leak wins over the exam path, as before.
+          expect(
+            nameOf(decide(ask, { ...clean, leaks: ["src/a.ts:3"], exam: ["exam-paths.json"] }, done).outcome),
+          ).toBe("stuck:leak");
+          const moved = decide({ ...ask, step: "review" }, clean, done);
+          expect(nameOf(moved.outcome)).toBe("stuck:review_committed");
+          expect(moved.reason).toBe("the review moved the head to cccccccc");
+        },
+      ),
       options,
     );
   });
@@ -936,7 +825,6 @@ describe("drive asks the lead for the lockfile, today's tooling", () => {
       value: {
         head: pipe("c", Str.repeat(40)),
         commits: 1,
-        unsigned: [],
         exam: [],
         leaks: [],
         left: [],
@@ -1007,7 +895,6 @@ describe("the box's changes are read from its status, today's tooling", () => {
         const read = {
           head: ask.base,
           commits: 0,
-          unsigned: [],
           exam: [],
           leaks: [],
           left: [],
@@ -1029,7 +916,6 @@ describe("the box's changes are read from its status, today's tooling", () => {
     const read = {
       head: ask.base,
       commits: 0,
-      unsigned: [],
       exam: [],
       leaks: [],
       left: [],
@@ -1070,7 +956,6 @@ describe("the box's changes are read from its status, today's tooling", () => {
         const read = {
           head: ask.base,
           commits: 0,
-          unsigned: [],
           exam: [],
           leaks: [],
           left: [],
@@ -1249,23 +1134,39 @@ describe("T341 drive reads what a box holds from outside it, today's tooling", (
   });
 });
 
-it("property: changed-step collection installs its formatter, rejects bad bytes and makes an unsigned owned commit", () => {
+it("property: changed-step collection installs its formatter, rejects bad bytes and makes an owned commit", () => {
   fc.assert(
     fc.property(fc.integer({ min: 0, max: 1000 }), (number) => {
       const dir = mkdtempSync(join(tmpdir(), "drive-collect-"));
       const main = join(dir, "main");
       const boxes = join(dir, "boxes");
       const box = "collect-tests1";
-      const path = "next/collected.test.ts";
+      // Outside next/ and its package and module rules, so the lint stepcommit runs finds nothing in it.
+      const path = "scripts/collected.ts";
       const previousPath = process.env.PATH;
       const git = (...args: string[]) => spawnSync("git", ["-C", main, ...args], { encoding: "utf8" });
 
       try {
         const bin = join(dir, "bin");
         mkdirSync(bin);
-        const formatter = join(import.meta.dirname, "../../../../node_modules/.bin/oxfmt");
+        const repo = join(import.meta.dirname, "../../../..");
+        const modules = join(repo, "node_modules");
         const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-        const installer = `#!/usr/bin/env node\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(join(dir, "installs.jsonl"))}, JSON.stringify(process.argv.slice(2))+'\\n');\nfs.mkdirSync('node_modules/.bin', {recursive: true});\nfs.writeFileSync('node_modules/.bin/oxfmt', ${JSON.stringify(`#!/bin/sh\nexec ${quote(formatter)} "$@"\n`)}, {mode: 0o755});\n`;
+        // Stands for `pnpm install`: the packages stepcommit's lint reads are linked in, and oxfmt and oxlint are shims to the repo's own.
+        const shim = (name: string) => `#!/bin/sh\nexec ${quote(join(modules, ".bin", name))} "$@"\n`;
+
+        const installer = [
+          "#!/usr/bin/env node",
+          "const fs = require('node:fs');",
+          "const path = require('node:path');",
+          `fs.appendFileSync(${JSON.stringify(join(dir, "installs.jsonl"))}, JSON.stringify(process.argv.slice(2))+'\\n');`,
+          "fs.mkdirSync('node_modules/.bin', {recursive: true});",
+          // The lint's own plugins are a workspace package with its own node_modules.
+          `for (const folder of ['', 'oxlint-plugins']) { fs.mkdirSync(path.join(folder, 'node_modules'), {recursive: true}); for (const name of fs.readdirSync(path.join(${JSON.stringify(repo)}, folder, 'node_modules'))) if (name !== '.bin') fs.symlinkSync(path.join(${JSON.stringify(repo)}, folder, 'node_modules', name), path.join(folder, 'node_modules', name)); }`,
+          `fs.writeFileSync('node_modules/.bin/oxfmt', ${JSON.stringify(shim("oxfmt"))}, {mode: 0o755});`,
+          `fs.writeFileSync('node_modules/.bin/oxlint', ${JSON.stringify(shim("oxlint"))}, {mode: 0o755});`,
+        ].join("\n");
+
         writeFileSync(join(bin, "pnpm"), installer);
         chmodSync(join(bin, "pnpm"), 0o755);
         process.env.PATH = `${bin}:${previousPath ?? ""}`;
@@ -1286,6 +1187,7 @@ it("property: changed-step collection installs its formatter, rejects bad bytes 
         );
         const tree = boxTree(boxes, box);
         mkdirSync(join(tree, "next"), { recursive: true });
+        mkdirSync(join(tree, "scripts"), { recursive: true });
         const report = join(dir, "report.md");
         writeFileSync(report, "Collection fixture passed.\n");
         const env = { MAIN: main, BOXES: boxes, GH_REPO: "", CODEX_MODEL: "", CODEX_EFFORT: "" };
@@ -1532,7 +1434,6 @@ describe("T388 drive accepts a step once its backup push lands, today's tooling"
         const value = {
           head: pipe("c", Str.repeat(40)),
           commits,
-          unsigned: [],
           exam: [],
           leaks: [],
           left: [],
@@ -1912,7 +1813,6 @@ describe("drive runs a mutation step's Stryker in the container first, today's t
   const readNothing = {
     head: ask.base,
     commits: 0,
-    unsigned: [],
     exam: [],
     leaks: [],
     left: [],

@@ -44,7 +44,7 @@ import type { Seeded, Subject } from "./RepositoryTest.ts";
 import type * as Settings from "./Settings.ts";
 
 /** What `it.effect.prop` is given: the case count and seed, and the longest a law may take. */
-interface Run {
+export interface Run {
   readonly arbitrary: { readonly runs: number; readonly seed: number };
   readonly timeout: number;
 }
@@ -77,24 +77,24 @@ const ticking = (real: Clock.Clock, start: number): Clock.Clock => {
   };
 };
 
-const underTicking = <A, E>(effect: Effect.Effect<A, E>, start: number): Effect.Effect<A, E> =>
+export const underTicking = <A, E>(effect: Effect.Effect<A, E>, start: number): Effect.Effect<A, E> =>
   Effect.flatMap(Clock.clockWith(Effect.succeed), (real) =>
     Effect.provideService(effect, Clock.Clock, ticking(real, start)),
   );
 
 /** A time for case `k`: a whole second past 1.8 billion and a drawn part of a second, in milliseconds. */
-const startAt = (texture: Texture, k: number): number =>
+export const startAt = (texture: Texture, k: number): number =>
   (1_800_000_000 + (numAt(texture, k) % 1_000_000)) * 1000 + (numAt(texture, k + 1) % 1000);
 
 /** Every commit of the history, read in one walk from every tip: what the old commits hold, which no rebase may change. */
-const everyCommit = (seeded: Seeded, history: History) =>
+export const everyCommit = (seeded: Seeded, history: History) =>
   Effect.map(
     seeded.repository.walk({ include: [idAt(seeded.ids, history.nodes.length - 1), ...seeded.ids], exclude: [] }),
     (commits) => commits.map(encodeCommit),
   );
 
 /** The own commits of a case, by index, as the model finds them. */
-const ownCommits = (history: History, each: RebaseCase): ReadonlyArray<number> =>
+export const ownCommits = (history: History, each: RebaseCase): ReadonlyArray<number> =>
   walkModel(history, [each.commit], [each.upstream, each.onto]);
 
 /** What new commit `i` of an answer must read back as: the model's tree, the old commit's author and message, the settings' committer. */
@@ -182,7 +182,11 @@ const everyClass = (made: RebaseCarrier): void =>
     "the generator reaches every rebase class",
   ).toEqual(REBASE_CLASSES);
 
-const findCase = (made: RebaseCarrier, prefix: string): RebaseCase => {
+/** The first case of a carrier whose label starts with `prefix`. */
+export const findCase = <Case extends { readonly label: string }>(
+  made: { readonly cases: ReadonlyArray<Case> },
+  prefix: string,
+): Case => {
   const found = made.cases.find((each) => each.label.startsWith(prefix));
 
   if (found === undefined) {
@@ -193,7 +197,7 @@ const findCase = (made: RebaseCarrier, prefix: string): RebaseCase => {
 };
 
 /** Seeds the history under `config` and runs `check` once, for a law that needs a store of its own. */
-const seeding = <A, E>(
+export const seeding = <A, E>(
   subject: Subject,
   label: string,
   history: History,
@@ -509,9 +513,11 @@ export const laws = (subject: Subject, run: Run): void => {
   );
 
   // Plant: call the wrapped `walk`, so a child span shows: red; annotate the first conflict path, (e) red; leave `kalfa.git.commit`
-  // out: red; annotate a message, a name or an email, or a path: red.
+  // out: red; annotate a message, a name or an email, or a path: red. Plant (ticket 1936 slice 2, `kalfa.git.replayed`): set it only when true,
+  // so a conflict, a refusal and a branch with nothing to do have none: red; set it true on a refusal, (i) red; set it true on a conflict: red;
+  // set it true when the adapter answered none: red on a git where replay answers none.
   it.effect.prop(
-    "S41 the span: each call ends one git.rebase span with the commits it was asked with, how many it made and the last one, or how many paths conflicted, and no child span of a raw call; no attribute holds a message, a name, an email or a path",
+    "S41 the span: each call ends one git.rebase span with the commits it was asked with, how many it made and the last one, or how many paths conflicted, and no child span of a raw call; no attribute holds a message, a name, an email or a path; `kalfa.git.replayed` is on every span, and is false when the call conflicts, is refused or has nothing to do",
     { texture: textureArb },
     ({ texture }) =>
       Effect.gen(function* () {
@@ -524,8 +530,9 @@ export const laws = (subject: Subject, run: Run): void => {
             const clean = findCase(made, "(a) three commits");
             const nothing = findCase(made, "(b) the commit is reached by the upstream");
             const conflicting = findCase(made, "(e) both change a one-line file to different lines");
+            const merging = findCase(made, "(f) one merge commit among the own commits");
 
-            for (const each of [clean, nothing, conflicting]) {
+            for (const each of [clean, nothing, conflicting, merging]) {
               const ran = yield* traced(Effect.result(rebasing(seeded, each)));
               const place = each.label;
               const args = asked(seeded, each);
@@ -545,8 +552,18 @@ export const laws = (subject: Subject, run: Run): void => {
                   place,
                   ran.spans,
                   "git.rebase",
-                  { ...expected, "kalfa.git.conflicts": each.expected.paths.length },
+                  { ...expected, "kalfa.git.conflicts": each.expected.paths.length, "kalfa.git.replayed": false },
                   ["kalfa.git.commit"],
+                  secrets,
+                );
+              } else if (each.expected.kind === "merge") {
+                expect(Result.isFailure(ran.answer), `${place}: the rebase is refused`).toBe(true);
+                expectNamedSpan(
+                  place,
+                  ran.spans,
+                  "git.rebase",
+                  { ...expected, "kalfa.git.replayed": false },
+                  ["kalfa.git.commit", "kalfa.git.commits", "kalfa.git.conflicts"],
                   secrets,
                 );
               } else {
@@ -562,6 +579,8 @@ export const laws = (subject: Subject, run: Run): void => {
                     ...expected,
                     "kalfa.git.commits": answer.length,
                     ...(last === undefined ? {} : { "kalfa.git.commit": last.id }),
+                    // A branch with nothing to do never reaches the adapter's own rebase. Otherwise the attribute is there, true or false by what the adapter answered.
+                    "kalfa.git.replayed": last === undefined ? false : expect.any(Boolean),
                   },
                   ["kalfa.git.conflicts", ...(last === undefined ? ["kalfa.git.commit"] : [])],
                   secrets,
@@ -599,7 +618,7 @@ const objectSize = (history: History, i: number): number => {
 };
 
 /** The size of the new commit for old commit `i`: git's empty tree, one parent id of the same length, and the committer given. */
-const newSize = (history: History, i: number, committer: Committer, seconds: number): number => {
+export const newSize = (history: History, i: number, committer: Committer, seconds: number): number => {
   const old = history.nodes[i];
 
   if (old === undefined) {

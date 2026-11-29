@@ -19,7 +19,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
-import type { InlineConfig } from "vitest/node";
+import type { VCSProvider } from "vitest/node";
 import { parseAllDocuments } from "yaml";
 
 /**
@@ -82,9 +82,6 @@ const canonical = (value: unknown): unknown =>
 const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 const entries = (value: unknown): [string, unknown][] => (isRecord(value) ? Object.entries(value) : []);
-
-/** Vitest's `--changed` provider, as its config types it: Vitest 5.0.5 does not export the type itself. */
-type VCSProvider = Exclude<NonNullable<NonNullable<InlineConfig["experimental"]>["vcsProvider"]>, string>;
 
 /** One pnpm lockfile, format 9.0: the earlier YAML documents (pnpm's own), and the main one's parts. */
 type Lock = {
@@ -522,20 +519,21 @@ const paths = (top: string, args: readonly string[]): string[] => {
 };
 
 /**
- * Vitest's `--changed` provider (`experimental.vcsProvider`). It lists what Vitest 5.0.5's own git
+ * Vitest's `--changed` provider (`experimental.vcsProvider`). It lists what Vitest's own git
  * provider lists: the commits since the merge base with `changedSince`, the staged files, and the
  * files changed or new in the tree; then narrows them. `before` reads the merge base, or `HEAD`
  * when no commit is given.
  *
- * Vitest calls it only for `--changed`, with `{ root, changedSince }`: `changedSince` is the
- * commit given, or `true` for none (Vitest 5.0.5's `filterTestsBySource`). `vcsProvider` is
+ * Vitest calls it only for `--changed`, with `{ root, changedSince, resolver }`: `changedSince` is the
+ * commit given, or `true` for none (`filterTestsBySource`). `vcsProvider` is
  * experimental, so a later Vitest may call it otherwise; a call of any other shape throws, so the
  * run goes red, and never reads as "nothing changed" on a clean checkout, which would run no test.
  */
 export const changedFiles: VCSProvider = {
   findChangedFiles: async (options) => {
     const { root, changedSince } = options;
-    const known = new Set(["root", "changedSince"]);
+    // Vitest also passes `resolver`, the recorded-dependencies reader, which this git-based provider does not use.
+    const known = new Set(["root", "changedSince", "resolver"]);
 
     if (
       typeof root !== "string" ||
@@ -543,7 +541,7 @@ export const changedFiles: VCSProvider = {
       Object.keys(options).some((key) => !known.has(key))
     ) {
       throw new Error(
-        `vitest.changed: Vitest called the --changed provider with ${JSON.stringify(options)}, a shape this provider does not know; read the new Vitest's provider call and update vitest.changed.ts`,
+        `vitest.changed: Vitest called the --changed provider with keys ${Object.keys(options).join(", ")}, a shape this provider does not know; read the new Vitest's provider call and update vitest.changed.ts`,
       );
     }
 

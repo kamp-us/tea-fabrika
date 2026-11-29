@@ -18,7 +18,7 @@ class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: uniq
 const promised = <A>(run: () => PromiseLike<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => TestFailure.make({ cause }) });
 
-// Today's CI for both versions. Vitest 5.0.5's public node API, read in
+// Today's CI for both versions. Vitest's public node API, read in
 // dist/chunks/plugin.d.C8mmycim.d.ts and cli-api.De07GUeT.js: `related` takes absolute
 // paths; getRelevantTestSpecifications runs its own affected resolver without executing tests.
 // Keep the real config and every test in the walk, including tests outside the skills folders.

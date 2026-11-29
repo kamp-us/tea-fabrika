@@ -166,7 +166,7 @@ describe("the land-decision flow", () => {
     ]);
   });
 
-  it("scenario: started without --lead it parks on the lead sign after the checks, since only the lead session signs", () =>
+  it("scenario: started without --lead it parks on the lead commit after the checks, since only the lead session commits", () =>
     ran(
       Effect.gen(function* () {
         const state = yield* tempState;

@@ -1,0 +1,43 @@
+{
+  "name": "@kalfa/codehost",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Read a change request from a code host: one service, a host held in memory, and the laws every host adapter passes.",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./memory": "./src/MemoryHost.ts",
+    "./test": "./src/CodeHostTest.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@kalfa/config": "workspace:*",
+    "@kalfa/git": "workspace:*"
+  },
+  "peerDependencies": {
+    "@effect/vitest": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}
