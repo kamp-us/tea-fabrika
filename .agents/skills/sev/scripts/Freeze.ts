@@ -30,9 +30,9 @@ import { WorkflowRuns } from "./WorkflowRuns.ts";
 
 // ---------------------------------------------------------------- the deciding part
 
-/** Why a run is kept: it is the merge queue's, its branch fixes the emergency, or it is main's own `check` run. */
+/** Why a run is kept: it is the merge queue's, its branch fixes the emergency, it is main's own `check` run, or a `survivors` run started on main. */
 export const Verdict = Schema.TaggedUnion({
-  keep: { reason: Schema.Literals(["queue", "allowed", "main"]) },
+  keep: { reason: Schema.Literals(["queue", "allowed", "main", "survivors"]) },
   cancel: {},
 });
 
@@ -43,7 +43,9 @@ export type Verdict = typeof Verdict.Type;
  * emptied the queue first, so there is none, and canceling one would take its pull request out of
  * the queue behind the owner's back. Main's own `check` run on a push is kept too, so a red main is
  * seen while the freeze holds (0611); main's full run (`scheduled`) is canceled, as every other push
- * run is, and `close` starts it again.
+ * run is, and `close` starts it again. A `survivors` run started by hand on main is kept too: the
+ * mutation guard check of a fix's review runs only there (`survivors.yaml`), and on 2026-11-28 the
+ * freeze canceled one.
  */
 export const verdict = (run: Run, allow: ReadonlyArray<string>): Verdict =>
   run.event === "merge_group"
@@ -52,7 +54,9 @@ export const verdict = (run: Run, allow: ReadonlyArray<string>): Verdict =>
       ? Verdict.cases.keep.make({ reason: "allowed" })
       : run.workflow === "check" && run.event === "push" && run.branch === "main"
         ? Verdict.cases.keep.make({ reason: "main" })
-        : Verdict.cases.cancel.make({});
+        : run.workflow === "survivors" && run.event === "workflow_dispatch" && run.branch === "main"
+          ? Verdict.cases.keep.make({ reason: "survivors" })
+          : Verdict.cases.cancel.make({});
 
 /**
  * How many cancel loops of the latest sev0 have not said they ended. A close that no loop answered

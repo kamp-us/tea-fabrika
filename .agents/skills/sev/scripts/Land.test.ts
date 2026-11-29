@@ -1,14 +1,16 @@
-// Today's lead tooling. The laws of `sev.ts land` (Land.ts): which land is refused and reasons, which land
+// Today's lead tooling. The laws of `sev.ts land` (Land.ts): which land is refused and why, which land
 // in flight blocks another, and a whole land on GitHub in memory (RestTest.ts) over the file log.
 // Nothing here asks GitHub.
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { Array as Arr, DateTime, Duration, Effect, FileSystem, Layer, Schema } from "effect";
+import { Array as Arr, DateTime, Duration, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import type { Scope, Path } from "effect";
+import { TestClock } from "effect/testing";
 import type { Alerts } from "./Alerts.ts";
 import * as AlertsTest from "./AlertsTest.ts";
 import * as Land from "./Land.ts";
 import * as Level from "./Level.ts";
+import * as Log from "./Log.ts";
 import type { Rest } from "./Rest.ts";
 import * as RestTest from "./RestTest.ts";
 
@@ -24,6 +26,7 @@ const clean: Land.Facts = {
   behind: 0,
   checks: { "ci-required": "success", changes: "success", typecheck: "success", select: "skipped" },
   reviews: [DONE],
+  files: ["src/fix.ts"],
   named: [BRANCH],
   inFlight: null,
 };
@@ -51,7 +54,8 @@ describe("refusals", () => {
         pr: { ...clean.pr, state: g.open ? "open" : "closed", sha: g.head ? SHA : "b".repeat(40) },
         behind: g.current ? 0 : 3,
         checks: { ...clean.checks, typecheck: g.green ? "success" : "failure", select: g.select ? "skipped" : null },
-        reviews: g.review ? [DONE] : ["answer: send back to build"],
+        reviews: g.review ? [DONE] : [`At ${SHA.slice(0, 7)}.\nanswer: send build`],
+        files: clean.files,
         named: g.named ? [BRANCH] : ["fabrikalfa/other"],
         inFlight: g.alone ? null : { pr: 9, sha: "c".repeat(40) },
       };
@@ -83,11 +87,43 @@ describe("refusals", () => {
 });
 
 describe("reviewed", () => {
-  it("vector: a review answers done for a head only with its answer line and the head's first 7 characters", () => {
-    expect(Land.reviewed(DONE, SHA)).toBe(true);
-    expect(Land.reviewed("answer: done", SHA)).toBe(false);
-    expect(Land.reviewed(`At ${SHA.slice(0, 7)}.\nanswer: send back to build`, SHA)).toBe(false);
-    expect(Land.reviewed(`At ${SHA.slice(0, 7)}: the answer is not done yet`, SHA)).toBe(false);
+  const at = (answer: string) => `Rechecked at head ${SHA.slice(0, 9)}.\n\nanswer: ${answer}`;
+
+  it("vector: the newest comment that names the head and ends with an answer decides, so a later send-back beats an earlier done", () => {
+    expect(Land.reviewed([DONE], SHA)).toBe(true);
+    expect(Land.reviewed([DONE, at("send build two faults")], SHA)).toBe(false);
+    expect(Land.reviewed([at("send build"), DONE], SHA)).toBe(true);
+    // A comment that names no answer, or another head, does not count.
+    expect(Land.reviewed([DONE, `Lint is green at ${SHA.slice(0, 7)}.`], SHA)).toBe(true);
+    expect(Land.reviewed([DONE.replace(SHA.slice(0, 9), "bbbbbbbbb")], SHA)).toBe(false);
+    expect(Land.reviewed(["answer: done"], SHA)).toBe(false);
+    // The answer is the last line, not a line quoted above it.
+    expect(Land.reviewed([`Last round said\nanswer: done\nat ${SHA.slice(0, 7)}; now it holds a fault.`], SHA)).toBe(
+      false,
+    );
+  });
+});
+
+describe("needsReview", () => {
+  it("vector: a pull request of decisions, docs and field notes alone lands at once with no review; any other file needs one", () => {
+    expect(Land.needsReview([".kalfa/decisions/0098-x.md", "docs/a.md", "field/notes/b.json"])).toBe(false);
+    expect(Land.needsReview([".kalfa/decisions/0098-x.md", ".agents/skills/sev/SKILL.md"])).toBe(true);
+    expect(Land.needsReview(["src/fix.ts"])).toBe(true);
+    expect(Land.needsReview([])).toBe(true);
+  });
+
+  it("vector: a decision pull request with typecheck skipped and no review refuses nothing", () => {
+    expect(
+      Land.refusals(
+        {
+          ...clean,
+          reviews: [],
+          files: [".kalfa/decisions/0098-x.md"],
+          checks: { ...clean.checks, typecheck: "skipped" },
+        },
+        SHA,
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -236,4 +272,97 @@ describe("land", () => {
       );
     },
   );
+
+  it.effect(
+    "scenario: two lands that both pass their checks both write landing, and only the first in the log merges",
+    () => {
+      const w = ready();
+      // A log in memory, where another session's landing of 9 lands just before this one's, as in a race.
+      const lines: Array<string> = [];
+      const encode = Schema.encodeSync(Schema.fromJsonString(Level.Entry));
+
+      const store: Log.Store = {
+        lines: () => Effect.succeed([...lines]),
+        append: (_home, line, tag) =>
+          Effect.sync(() => {
+            if (tag === "landing" && line.includes('"pr":7')) {
+              lines.push(
+                encode(
+                  Level.Entry.cases.landing.make({
+                    at: "2026-11-29T05:00:00.000Z",
+                    pr: 9,
+                    sha: "c".repeat(40),
+                    branch: BRANCH,
+                  }),
+                ),
+              );
+            }
+
+            lines.push(line);
+          }),
+        beat: () => Effect.void,
+        lastBeat: () => Effect.succeed(Option.none()),
+      };
+
+      return law(
+        (dir) =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-29T05:01:00Z")));
+            yield* Level.write(
+              dir,
+              Level.Entry.cases.opened.make({
+                at: "2026-11-29T04:00:00.000Z",
+                by: "owner",
+                reason: "r",
+                allow: [BRANCH],
+                issues: [],
+              }),
+            );
+            expect(yield* refusal(Land.land(REPO, dir, 7, SHA))).toContain("pull request 9 began landing first");
+            expect(w.merges).toEqual([]);
+            expect(Arr.map(yield* Level.log(dir), (e) => e._tag)).toEqual(["opened", "landing", "landing", "unlanded"]);
+          }).pipe(Effect.provideService(Log.Log, store)),
+        w,
+      );
+    },
+  );
+
+  it.effect(
+    "scenario: a merge whose answer is lost is read back from the pull request and logged as landed, with its merge commit",
+    () => {
+      const w = ready();
+      w.loseMergeAnswer = true;
+
+      return law(
+        (dir) =>
+          Effect.gen(function* () {
+            expect(yield* Land.land(REPO, dir, 7, SHA)).toBe(`${"m".repeat(39)}1`);
+            const entries = yield* Level.log(dir);
+            expect(entries.at(-1)).toMatchObject({ _tag: "landed", pr: 7, merge: `${"m".repeat(39)}1` });
+          }),
+        w,
+      );
+    },
+  );
+
+  it.effect("scenario: a docs-only pull request with typecheck skipped and no review comment lands", () => {
+    const w = ready();
+    w.pulls.set(7, { state: "open", sha: SHA, ref: BRANCH, files: ["docs/sev.md"] });
+    w.comments.length = 0;
+    w.checks.set(SHA, [
+      { id: 1, name: "ci-required", conclusion: "success" },
+      { id: 2, name: "changes", conclusion: "success" },
+      { id: 3, name: "typecheck", conclusion: "skipped" },
+      { id: 4, name: "select", conclusion: "success" },
+    ]);
+
+    return law(
+      (dir) =>
+        Effect.gen(function* () {
+          yield* Land.land(REPO, dir, 7, SHA);
+          expect(w.merges).toEqual([{ pr: 7, sha: SHA }]);
+        }),
+      w,
+    );
+  });
 });

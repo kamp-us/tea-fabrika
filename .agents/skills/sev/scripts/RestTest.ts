@@ -34,7 +34,18 @@ export type World = {
   /** Every call, as `METHOD endpoint`, answered or refused. */
   readonly calls: Array<string>;
   /** The pull requests a land reads, by number: their state, head and branch. A merge closes one. */
-  readonly pulls: Map<number, { state: "open" | "closed"; readonly sha: string; readonly ref: string }>;
+  readonly pulls: Map<
+    number,
+    {
+      state: "open" | "closed";
+      readonly sha: string;
+      readonly ref: string;
+      readonly files?: ReadonlyArray<string>;
+      merge?: string;
+    }
+  >;
+  /** While true, GitHub makes a merge and its answer is lost on the way back, as a timeout would lose it. */
+  loseMergeAnswer: boolean;
   /** How many commits main has that each head lacks, by sha; 0 when not named. */
   readonly behind: Map<string, number>;
   /** The check runs at each head, by sha. */
@@ -70,6 +81,7 @@ export const world = (issues: ReadonlyArray<Issue> = [], comments: ReadonlyArray
   behind: new Map(),
   checks: new Map(),
   merges: [],
+  loseMergeAnswer: false,
   clock: START,
 });
 
@@ -187,7 +199,30 @@ const answer = (w: World, method: Method, endpoint: string, fields: Readonly<Rec
 
     return found === undefined
       ? refused(404, endpoint)
-      : Effect.succeed(json({ number: Number(pull[1]), state: found.state, head: { sha: found.sha, ref: found.ref } }));
+      : Effect.succeed(
+          json({
+            number: Number(pull[1]),
+            state: found.state,
+            merged: found.merge !== undefined,
+            merge_commit_sha: found.merge ?? null,
+            head: { sha: found.sha, ref: found.ref },
+          }),
+        );
+  }
+
+  const files = /^pulls\/([0-9]+)\/files$/.exec(tail);
+
+  if (method === "GET" && files !== null) {
+    const found = w.pulls.get(Number(files[1]));
+
+    return Effect.succeed(
+      json(
+        onePage(
+          Arr.map(found?.files ?? ["src/fix.ts"], (filename) => ({ filename })),
+          query,
+        ),
+      ),
+    );
   }
 
   const merge = /^pulls\/([0-9]+)\/merge$/.exec(tail);
@@ -206,8 +241,11 @@ const answer = (w: World, method: Method, endpoint: string, fields: Readonly<Rec
 
     found.state = "closed";
     w.merges.push({ pr: number, sha: found.sha });
+    found.merge = `${"m".repeat(39)}${w.merges.length}`;
 
-    return Effect.succeed(json({ sha: `${"m".repeat(39)}${w.merges.length}`, merged: true }));
+    return w.loseMergeAnswer
+      ? Effect.fail(RestError.make({ reason: `gh api ${endpoint}: timed out`, status: null }))
+      : Effect.succeed(json({ sha: found.merge, merged: true }));
   }
 
   const compare = /^compare\/main\.\.\.([0-9a-f]+)$/.exec(tail);

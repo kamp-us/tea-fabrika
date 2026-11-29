@@ -5,7 +5,8 @@
 //   refuses unless   the pull request is open and its head is <sha>
 //                    the head is 0 commits behind main
 //                    ci-required, changes and typecheck are a success at <sha>, and select a success or skipped
-//                    a review comment, by an author GitHub trusts, answers done and names <sha>
+//                    the newest review comment that names <sha> answers done (none needed when every
+//                    changed file is a decision, a doc or a field note, which land at once)
 //                    the sev names its branch: on the sev0's allow list, or the sev1's named fix
 //                    no other land is in flight
 //   then             writes `landing`, reads the log anew (the first land in flight wins a race),
@@ -18,11 +19,15 @@ import { Alerts } from "./Alerts.ts";
 import * as Level from "./Level.ts";
 import * as Rest from "./Rest.ts";
 
-/** The checks whose success at the head a land needs; `select` may be skipped, as CI skips it by design. */
-export const REQUIRED = ["ci-required", "changes", "typecheck"] as const;
+/**
+ * The checks whose success at the head a land needs. `select` and `typecheck` may be skipped: CI skips
+ * them by design (a docs-only change runs no typecheck, `.github/ci/changes.mjs`), and `ci-required`,
+ * which must be a success, already folds in whether each was needed.
+ */
+export const REQUIRED = ["ci-required", "changes"] as const;
 
 /** A check that must have run, with a success, or been skipped. */
-export const SKIPPABLE = ["select"] as const;
+export const SKIPPABLE = ["select", "typecheck"] as const;
 
 /** A land in flight longer than this is read as one whose session died, and blocks no other. */
 export const STALE = Duration.minutes(15);
@@ -37,17 +42,40 @@ export type Facts = {
   readonly behind: number;
   /** Each check's conclusion at the head, by name; `null` while it runs. A check with two runs keeps its newest. */
   readonly checks: Readonly<Record<string, string | null>>;
-  /** The bodies of the pull request's comments by trusted authors. */
+  /** The bodies of the pull request's comments by trusted authors, oldest first. */
   readonly reviews: ReadonlyArray<string>;
+  /** The paths the pull request changes. */
+  readonly files: ReadonlyArray<string>;
   /** The branches the sev names: the open sev0's allow list, or the sev1's named fix; `null` with no sev on. */
   readonly named: ReadonlyArray<string> | null;
   /** A land in flight that is not stale, other than this one. */
   readonly inFlight: { readonly pr: number; readonly sha: string } | null;
 };
 
-/** Whether a review comment answers done for head `sha`: its `answer: done` line, and the sha's first 7 characters. */
-export const reviewed = (body: string, sha: string): boolean =>
-  /^\s*answer:\s*done\b/im.test(body) && body.includes(sha.slice(0, 7));
+/** The `answer:` a review comment ends with, when its last line is one. */
+const answerLine = (body: string): string | null => {
+  const last = Arr.findLast(body.split("\n"), (line) => line.trim() !== "");
+
+  return Option.match(last, { onNone: () => null, onSome: (l) => (/^\s*answer:/i.test(l) ? l.trim() : null) });
+};
+
+/**
+ * Whether the review of head `sha` answered done: of the comments that name the sha's first 7
+ * characters and end with an `answer:` line, the newest (the last in `bodies`) answers done. A
+ * send-back after a done at the same head wins.
+ */
+export const reviewed = (bodies: ReadonlyArray<string>, sha: string): boolean =>
+  Option.match(
+    Arr.findLast(bodies, (b) => b.includes(sha.slice(0, 7)) && answerLine(b) !== null),
+    { onNone: () => false, onSome: (b) => /^answer:\s*done\b/i.test(answerLine(b) ?? "") },
+  );
+
+/** The folders whose pull requests land at once with no review: decisions, docs and field notes. */
+export const NO_REVIEW = [".kalfa/decisions/", "docs/", "field/notes/"] as const;
+
+/** Whether a pull request changing `files` needs a review: unless every file is a decision, a doc or a field note. */
+export const needsReview = (files: ReadonlyArray<string>): boolean =>
+  files.length === 0 || !Arr.every(files, (f) => Arr.some(NO_REVIEW, (folder) => f.startsWith(folder)));
 
 /** Each reason the land of head `sha` is refused; none when it may land. */
 export const refusals = (f: Facts, sha: string): ReadonlyArray<string> => {
@@ -87,8 +115,8 @@ export const refusals = (f: Facts, sha: string): ReadonlyArray<string> => {
     }
   }
 
-  if (!Arr.some(f.reviews, (body) => reviewed(body, sha))) {
-    reasons.push(`no review comment answers done for ${sha.slice(0, 9)}`);
+  if (needsReview(f.files) && !reviewed(f.reviews, sha)) {
+    reasons.push(`no review comment answers done for ${sha.slice(0, 9)} as its newest answer`);
   }
 
   if (f.named === null) {
@@ -141,9 +169,13 @@ const Pull = Schema.fromJsonString(
   Schema.Struct({
     number: Schema.Finite,
     state: Schema.String,
+    merged: Schema.optional(Schema.Boolean),
+    merge_commit_sha: Schema.optional(Schema.NullOr(Schema.String)),
     head: Schema.Struct({ sha: Schema.String, ref: Schema.String }),
   }),
 );
+
+const Files = Schema.fromJsonString(Schema.Array(Schema.Struct({ filename: Schema.String })));
 
 const Compare = Schema.fromJsonString(Schema.Struct({ behind_by: Schema.Finite }));
 
@@ -190,6 +222,12 @@ export const facts = Effect.fn("Land.facts")(function* (repo: string, home: stri
   })).flat();
 
   const reviews = Arr.flatMap(comments, (c) => (Arr.contains(TRUSTED, c.author_association) ? [c.body] : []));
+  const changed = yield* Rest.pages(`repos/${repo}/pulls/${number}/files`, 30);
+
+  const files = Arr.map(
+    (yield* Effect.forEach(changed, (b) => Schema.decodeEffect(Files)(b), { concurrency: "unbounded" })).flat(),
+    (f) => f.filename,
+  );
 
   const { entries, sev0 } = yield* Level.read(home, true);
   const open = sev0._tag === "open" ? [] : yield* (yield* Alerts).open;
@@ -201,6 +239,7 @@ export const facts = Effect.fn("Land.facts")(function* (repo: string, home: stri
     behind: compare.behind_by,
     checks,
     reviews,
+    files,
     named,
     inFlight: inFlight(entries, yield* DateTime.now, number),
   } satisfies Facts;
@@ -231,20 +270,40 @@ export const land = Effect.fn("Land.land")(function* (repo: string, home: string
     return yield* Level.Refused.make({ reason: `land ${number} refused: ${reason}` });
   }
 
-  const merged = yield* Effect.result(
-    rest.call("PUT", `repos/${repo}/pulls/${number}/merge`, { merge_method: "squash", sha }),
+  const put = yield* Effect.result(
+    Effect.flatMap(rest.call("PUT", `repos/${repo}/pulls/${number}/merge`, { merge_method: "squash", sha }), (b) =>
+      Schema.decodeEffect(Merged)(b),
+    ),
   );
 
-  if (merged._tag === "Failure") {
-    const reason = merged.failure.reason;
+  // An answer lost or unread may still be a merge GitHub made: the pull request itself says which.
+  const merge =
+    put._tag === "Success"
+      ? Option.some(put.success.sha)
+      : yield* rest.call("GET", `repos/${repo}/pulls/${number}`).pipe(
+          Effect.flatMap((b) => Schema.decodeEffect(Pull)(b)),
+          Effect.map((p) => (p.merged === true ? Option.fromNullishOr(p.merge_commit_sha) : Option.none<string>())),
+          Effect.orElseSucceed(() => Option.none<string>()),
+        );
+
+  if (Option.isNone(merge)) {
+    const reason =
+      put._tag === "Failure"
+        ? put.failure._tag === "RestError"
+          ? put.failure.reason
+          : "GitHub answered the merge in a shape we do not read"
+        : "unknown";
+
     yield* Level.write(home, Level.Entry.cases.unlanded.make({ at: yield* Level.now, pr: number, reason }));
 
     return yield* Level.Refused.make({ reason: `land ${number}: GitHub refused the merge: ${reason}` });
   }
 
-  const answer = yield* Schema.decodeEffect(Merged)(merged.success);
-  yield* Level.write(home, Level.Entry.cases.landed.make({ at: yield* Level.now, pr: number, sha, merge: answer.sha }));
-  yield* Console.log(`sev: landed ${number} at ${sha} as ${answer.sha}`);
+  yield* Level.write(
+    home,
+    Level.Entry.cases.landed.make({ at: yield* Level.now, pr: number, sha, merge: merge.value }),
+  );
+  yield* Console.log(`sev: landed ${number} at ${sha} as ${merge.value}`);
 
-  return answer.sha;
+  return merge.value;
 });
