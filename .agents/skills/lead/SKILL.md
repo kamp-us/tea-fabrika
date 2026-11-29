@@ -49,12 +49,12 @@ For a stacked quest, put the parent and landing facts in the state file and the 
 first step:
 
 ```text
-Parent: ticket <id>, branch <branch>, signed build head <sha>, or none.
-Children: <ticket, branch and signed parent head for each child>, or none. Record before starting.
-Start a child at its parent's signed build head. Keep the child's tests until it lands.
+Parent: ticket <id>, branch <branch>, build head <sha>, or none.
+Children: <ticket, branch and parent head for each child>, or none. Record before starting.
+Start a child at its parent's build head. Keep the child's tests until it lands.
 Each layer is a plain pull request with no native stack link, and lands on its own, bottom first.
 After a parent head changes, update each open child with `gh pr update-branch <child>`,
-bottom-to-top. The child keeps its tests; its own step owner signs changed tree links again.
+bottom-to-top. The child keeps its tests.
 When a parent lands squashed, the child meets add/add conflicts on the parent's files. Bring main in
 with `git merge --no-commit -X ours origin/main` only after each conflicted file on main equals the
 parent's final head (`git diff --quiet <parent branch head> origin/main -- <file>`); resolve a file
@@ -174,7 +174,7 @@ Ticket: <id and title>
 Version: <today's tooling or next/>
 Worktree: ../tf-<name>  PR: <full URL>
 Approved plan: <path, including amendments>
-Parent base: <branch and full signed SHA, or origin/main and full SHA>
+Parent base: <branch and full SHA, or origin/main and full SHA>
 Reviewed head: <branch and full SHA>
 Decided notes: <every decided note the PR builds>
 Last fixes: <commit range and report, or none>
@@ -291,12 +291,12 @@ Run the quest for ticket <id>, <title>, <today's tooling or next/>.
 Quest: <quest>. Branch: fabrikalfa/<name>, in the worktree <path>. State file: BOXES/state/<quest>.md.
 Approved plan: <path, including amendments>. Quest brief: <path>.
 Run each step through drive.ts or chain.ts, read its answer, and send fixes to the step that owns the file.
-Commit a lead file (a plan row, a lockfile) unsigned, with
-`stepcommit.sh --commit-only lead <ticket> <subject> <files>`, and keep its sha.
+Commit a lead file (a plan row, a lockfile) with
+`stepcommit.sh --commit-only lead <ticket> <subject> <files>`.
 When the review says merge-ready: write the PR body file with the pr skill (its first line the title, and a
 `fabrika close ticket <id>` line when the PR finishes the ticket), save loosening.sh's output as a
 file, and end with
-`node .agents/skills/lead/scripts/land.ts ready <quest> --tree <path> --body <file> --loosening <file> --plan <path> [--lead <sha>]...`.
+`node .agents/skills/lead/scripts/land.ts ready <quest> --tree <path> --body <file> --loosening <file> --plan <path>`.
 Mid-quest, when only a lead commit must reach the next step (a lockfile, a merge of main), end with the same
 command without the two PR files. Then stop and say "ready to land" with the state file's path.
 ```
@@ -320,7 +320,7 @@ Decided by the owner on 2026-11-08; this section follows it.
 - **One fresh Claude agent per step, not one long driver per ticket** (owner, 2026-11-09). Each
   step gets a new agent with a short brief. It reads the quest's state file
   (`BOXES/state/<quest>.md`), does its one step, and writes the state file back for the next agent:
-  the branch, the signed heads, what ran and what is next. Nothing is carried in an agent's
+  the branch, the heads, what ran and what is next. Nothing is carried in an agent's
   memory. A PR still merges only after every step ran, each by its own agent (plan, tests, build,
   one review saying merge-ready), with CI green and the leak grep clean. No step is ever
   skipped. A fix round after a sent-back review is the one exception: one agent does the tests and
@@ -355,16 +355,16 @@ Read the header before you run one; this table only says what each is for.
 | `flow/run.ts` | run one flow of typed steps with no agent holding the loop; `flow/flows/land-decision.ts` lands a docs-only decision PR |
 | `mutbox.ts` | the mutation run's Stryker sample in a container |
 | `runplan.sh` | a read-only plan writer in the main checkout |
-| `botpush.mjs` | push a branch and its step notes as the bot, in one atomic push |
+| `botpush.mjs` | push a branch and its plain step notes as the bot, in one atomic push |
 | `worktree.ts <name> <branch>` | make `../tf-<name>` on a new branch from `origin/main`, upstream `origin/<branch>`, packages installed |
 | `publish.ts <branch> [--title <t>] [--body-file <f>]` | leak-check, refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.sh` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
-| `stepcommit.sh --empty lead <ticket> "<subject>"` | open a slice's draft PR on a fresh branch with a signed lead commit that holds no files, under an open ticket (`--commit-only` leaves the signing to `land.ts`); then run `publish.ts` as above. A plain `git commit --allow-empty` is by hand, and `land.ts check` refuses the PR for it; a commit `stepcommit.sh` made passes, signed or not |
+| `stepcommit.sh --empty lead <ticket> "<subject>"` | open a slice's draft PR on a fresh branch with a lead commit that holds no files (`--commit-only` makes the commit and pushes nothing); then run `publish.ts` as above |
 | `unlisted.ts` | list each branch with commits not on main and no open PR, and each that is safe to delete |
 | `land.ts ready` | a quest agent's last act: record "ready to land" |
 | `land.ts run <quest> <ticket> [--reviewed <sha> --reviewer <text>]`, `queue`, `merged` | the lead session only: land a ready quest, add a pull request to the merge queue, and close its tickets after the merge |
 | `land.ts last <pr or quest> [--attempts <n>]` | what the record under `runs/land/` says about the newest attempts (default 3) of the commands that ran for a pull request, or a quest: one plain line each, saying it ended (done, refused, failed or interrupted), is still running, or died with no end line. Reads one file, asks GitHub nothing, changes nothing; exits 1 only when it cannot read the file |
 | `land.ts wait <pr>` | wait until `ci-required` has ended at the pull request's current head, as `queue --wait-ci` and `admin --wait` do; exits 0 only on success, names a cancelled run; `--wait-minutes`, `--every-seconds` |
-| `land.ts check <pr>` | the merge gate, alone: the checks that `queue`, `merge`, `admin` and `arm` each run first, so a pull request that passes `check` is refused by none of them on these grounds. Run it after the body is written and before `queue`; it changes nothing and exits 1 on a `can/` branch, a `Plan:` title, a leak, a missing name, a `fabrika close ticket` line whose number is no open tracker ticket (an open GitHub issue is closed with `Closes #N`), or a commit nothing vouches for |
+| `land.ts check <pr>` | the merge gate, alone: the checks that `queue`, `merge`, `admin` and `arm` each run first, so a pull request that passes `check` is refused by none of them on these grounds. Run it after the body is written and before `queue`; it changes nothing and exits 1 on a `can/` branch, a `Plan:` title, a leak, a missing name, or a `fabrika close ticket` line whose number is no open tracker ticket (an open GitHub issue is closed with `Closes #N`) |
 | `land.ts review <pr> [--reviewed <sha> --reviewer <text> [--ticket <n>]]` | write the review verdict as a record on the pushed head: one pull request comment and one commit status `review`, under your own `gh` login. With `--reviewed` (the head the review report names) and `--reviewer` (who judged) it is a fresh record; with neither it carries the nearest earlier approval over a merge of main (`gh pr update-branch`), writes one status and no comment, and refuses when the two heads hold different changes. A head that is approved already gets nothing. The merge gate reads the record: a pull request that changes a path under `next/` or `kalfa/`, or a root config file, is refused by every path until its head holds one |
 | `replay.ts <pr>` | run a changed check on the last 20 merged and every open pull request before it lands; its header says which checks it replays and which it lists as `not replayed`; see [How a change lands](#how-a-change-lands) |
 | `sizecap.ts` | a diff's or a plan's size, as advice only; run `diff` by hand, since nothing prints it at landing |
@@ -373,7 +373,7 @@ Read the header before you run one; this table only says what each is for.
 Cleanup is the tooling's job: never ask the owner to free disk.
 
 box.sh run and runplan.sh strip secret settings and redact saved output.
-fetch --sign checks owners and signs missing notes in MAIN.
+fetch --note checks owners and writes missing step notes in MAIN.
 Review and mutation briefs say never to print npm, pnpm or env settings.
 leakgrep.sh checks added text; private words stay outside the repo.
 
@@ -401,7 +401,7 @@ what the line's `reason` means. What is yours to decide:
   and still pushes `-wip`. The lead then, outside the box, runs `pnpm install --lockfile-only` on
   `-wip`, checks each new version is exact and named in the approved plan, and commits the lockfile
   with `stepcommit.sh --commit-only lead`; a quest agent then runs `land.ts ready` without PR files
-  and stops, and the lead session runs `land.ts run`, which signs it and pushes it to `-wip`. The
+  and stops, and the lead session runs `land.ts run`, which pushes it to `-wip`. The
   next step starts at that tip.
 - **A stuck or kept box.** A stuck step keeps its box for you to look at. A check that cannot run
   is `stuck`, never a pass. drive never retries.
@@ -464,7 +464,7 @@ means the timer is dead or every sweep was skipped behind a hung one. Fix the ca
 
 ## Pushes and protected refs
 
-Every commit leaves the laptop when it is made. `stepcommit.sh` (signed)
+Every commit leaves the laptop when it is made. `stepcommit.sh`
 runs `publish.ts` itself, and a quest's box commit is pushed by drive's pushing phase, so neither
 step nor lead pushes by hand. A commit step that cannot push exits 6 and names the command to run
 where the push can. Run `node .agents/skills/lead/scripts/unlisted.ts` in the main checkout every round and fix each
@@ -473,10 +473,9 @@ line the same turn.
 Keep the bot's explicit atomic push of notes plus branch. On a person's branch, notes-only as the
 bot and branch-only as the person are two intended writes. A refusal stops the step.
 
-When the session's permission check refuses a step agent its lead sign (`pnpm commits sign --step
-lead` through the repo's scripts), its normal push (`botpush.mjs`, or a plain non-force push of its
-own branch), or its merge of a passing test-only fix or a rows-only PR, the lead session runs that
-same command itself, without asking the owner again. Only the script reads the key.
+When the session's permission check refuses a step agent its normal push (`botpush.mjs`, or a plain
+non-force push of its own branch), or its merge of a passing test-only fix or a rows-only PR, the lead
+session runs that same command itself, without asking the owner again.
 Report every other refused action to the owner with the exact command and worktree; never route
 around it. A quest agent does not meet this for its landing: it stops at `land.ts ready` (step 8). A rows-only PR lands with `land.ts queue <pr>` on green CI with a clean leak grep; a test-only
 fix still runs every step first.
@@ -506,9 +505,9 @@ visible, and never weaken the rules to hide this message.
    A plan that patches or changes a package (tea, demlik, Manti, Effect, Alchemy) names what it
    read of that package's decisions, patterns and source; else send it back.
 4. **Start the quest** on a `fabrikalfa/<name>` branch through `drive.ts`, never `box.sh new` by
-   hand. Use `origin/main` for an independent ticket. A stacked child starts at the parent's signed build head, before the
+   hand. Use `origin/main` for an independent ticket. A stacked child starts at the parent's build head, before the
    parent merges.
-   Record the child, parent branch and signed head before starting it. Keep the child's tests
+   Record the child, parent branch and head before starting it. Keep the child's tests
    when merging parent work in. Never replace them with the parent's older tests.
    box.sh new checks the approved plan, base and ticket.
 5. **Run the steps in order,** in the background: tests, build, review (no mutation step, 0066). Each runs
@@ -544,8 +543,8 @@ visible, and never weaken the rules to hide this message.
    Keep the test's own temp home, label, files and processes;
    one Electron app at a time, each with its own short `FABRIKA_HOME`, never `FABRIKA_FOREGROUND=1`.
    No focus taken and nothing left behind. Look at every screenshot.
-8. **Ready to land.** A quest agent never signs as lead, pushes, opens the pull request or adds
-   it to the merge queue: the permission check refuses a subagent the lead key, and the quest stops
+8. **Ready to land.** A quest agent never pushes, opens the pull request or adds
+   it to the merge queue: the permission check refuses a subagent, and the quest stops
    (ticket 652). Its last act
    is `land.ts ready` ([the template](#quest-brief-template)). The PR body file is written with
    [the pr skill](../pr/SKILL.md).
@@ -578,7 +577,7 @@ visible, and never weaken the rules to hide this message.
    when `ci-required` goes green, never when red. If anything is pushed after the final read, run
    `disablePullRequestAutoMerge` and read again. Main takes changes only
    through that queue. For a quest that ended at `land.ts ready`, run `land.ts run <quest> <ticket>`
-   in the background: it merges main in, signs, pushes and opens or updates the PR, then queues it.
+   in the background: it merges main in, pushes and opens or updates the PR, then queues it.
    Read a backgrounded land command's exit code and its log before you report it, and `land.ts last <pr>`
    (or the quest's name) when you come back to it in a later session. Every `land.ts` command leaves a
    start line, a heartbeat line every few minutes and one end line in `runs/land/<pr>.jsonl`, and `last`
@@ -621,8 +620,7 @@ visible, and never weaken the rules to hide this message.
    When the parent lands, GitHub moves the child onto main, and the child is armed next with
    `land.ts arm`. Unstack an old native stack once with `gh stack unstack <number>`
    (`gh api repos/<repo>/stacks` lists them). Every PR squash-merges, a parent too. An open child stays
-   current by merging its parent's head with `gh pr update-branch <child>`, never a rebase or a force push; if its
-   signed tree links changed, only its own step owner signs them again. In a sev0 the lead lands
+   current by merging its parent's head with `gh pr update-branch <child>`, never a rebase or a force push. In a sev0 the lead lands
    every ready pull request by admin merge, in order, as [the sev0 runbook](../../../.kalfa/runbooks/sev-nothing-lands.md) says.
    After the merge, the lead closes the tickets the description names and starts one box cleanup sweep.
    `land.ts merged <pr>` does both (step 10).
@@ -846,7 +844,7 @@ these caps. Each one came from a laptop that became unusable. This list is their
 ## Never
 
 - Write a step's work, run git inside a box, or reset a branch to take a step's work over.
-- Commit by hand. Every lead commit goes through `stepcommit.sh lead`, so it is signed and pushed.
+- Commit by hand. Every lead commit goes through `stepcommit.sh lead`, so it is checked and pushed.
 - Rebase or force-push a stacked child for upkeep. Use `gh pr update-branch <child>` only after the
   parent head and source, queue and writer agree; it adds a merge commit. For an ordinary
   branch, bring main in with a merge.

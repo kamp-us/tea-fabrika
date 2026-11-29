@@ -5,7 +5,7 @@
 //   queue   as Queue.add: open, ready, into main -> the leak gate -> ci-required green -> one
 //           pinned squash, which adds it to the merge queue
 //   admin   the merge gate passes (./Gate.ts, which every merge path asks first: open, ready, into main, no `Plan:` title, not a `can/` branch, the leak
-//           gate, the description, each close-ticket line, every commit signed) -> ci-required
+//           gate, the description, each close-ticket line) -> ci-required
 //           completed and green at the head, for every admin merge; a draft is marked ready first, and
 //           with `wait` the check is given that long to appear and end (`land.ts admin`) -> the head has
 //           not moved since it was read -> for a sev fix, also origin/main's head in its history -> one

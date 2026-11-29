@@ -42,6 +42,9 @@ export const GET_REPO = "GET /repos/{owner}/{repo}";
 
 export const README = "GET /repos/{owner}/{repo}/readme";
 
+/** The route 1946's laws read as pages: a list of branches, which takes `per_page` and answers a list. */
+export const BRANCHES = "GET /repos/{owner}/{repo}/branches";
+
 /** Every vector, with the method and the path template its route text holds. */
 export const VECTORS = [
   { route: CANCEL, method: "POST", path: "/repos/{owner}/{repo}/actions/runs/{run_id}/cancel" },

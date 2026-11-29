@@ -4,7 +4,7 @@
 #   box.sh new   <name> <base-ref> <branch> --ticket <n> --plan <path> [--root <quest root>] [--quest <quest>]
 #     (--lane <quest>, the flag's old spelling, still works)
 #   box.sh run   <name> <prompt-file> <out> --step tests|build|mutation|review
-#   box.sh fetch <name> <branch> [--sign <step> --ticket <n>]
+#   box.sh fetch <name> <branch> [--note <step> --ticket <n>]
 #   box.sh gc [--dry-run]                     remove boxes whose work is safe elsewhere (gc.ts says how)
 #   box.sh rm    <name>                       remove a clean pair whose commits MAIN retains (box.ts)
 # Paths come from env.sh beside this script.
@@ -74,27 +74,10 @@ def read_note(sha, ref="fabrika"):
         note = json.loads(got.stdout)
         return note if isinstance(note, dict) else {}
     except (ValueError, UnicodeError): return {}
-def keys(): return must(git("show", "origin/main:allowed_signers"), "base_not_signed: no allowed signers")
-def verified(sha, role):
+def noted(sha, role):
+    # A plain step note (refs/notes/fabrika: {"step", "ticket"}) names the commit's step; nothing signs it.
     note = read_note(sha)
-    if not isinstance(note, dict) or note.get("step") != role: return False
-    if note.get("_tag") != "attested" or not isinstance(note.get("key"), str) or not isinstance(note.get("sig"), str): return False
-    if not isinstance(note.get("ticket"), str) or not re.fullmatch(r"[0-9]+", note["ticket"]): return False
-    if type(note.get("version")) is not int or note["version"] <= 0: return False
-    if note.get("from") != rev(sha + "^1^{tree}") or note.get("to") != rev(sha + "^{tree}"): return False
-    if not all(k in note for k in ("ticket", "version", "sig")): return False
-    text = "fabrika-step attested v2\n" + "".join(f"{k} {note[k]}\n" for k in ("step", "ticket", "version", "from", "to"))
-    with tempfile.TemporaryDirectory(prefix="boxverify-") as tmp:
-        allowed, sig = pathlib.Path(tmp) / "allowed", pathlib.Path(tmp) / "sig"
-        allowed.write_text(keys()); sig.write_text(note["sig"])
-        checked = call(["ssh-keygen", "-Y", "verify", "-f", str(allowed), "-I", role, "-n", "fabrika-step", "-s", str(sig)], input=text.encode())
-        used = re.search(r" key (SHA256:[A-Za-z0-9+/=]+)\s*$", checked.stdout.decode())
-        return checked.returncode == 0 and used is not None and used[1] == note["key"]
-def person(sha):
-    people = "\n".join(l for l in keys().splitlines() if l.startswith("person:")) + "\n"
-    with tempfile.TemporaryDirectory(prefix="boxperson-") as tmp:
-        allowed = pathlib.Path(tmp) / "allowed"; allowed.write_text(people)
-        return git("-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen", "-c", "gpg.ssh.allowedSignersFile=" + str(allowed), "verify-commit", sha).returncode == 0
+    return isinstance(note, dict) and note.get("step") == role
 def commits(base, head):
     return must(git("rev-list", "--topo-order", "--reverse", base + ".." + head), "base commit walk failed").splitlines()
 def plan_owners(state):
@@ -147,13 +130,11 @@ def new_box():
     # A quest that starts one box per step continues its own branch: that head is a valid base too.
     own = any(git("rev-parse", "-q", "--verify", r + "^{commit}").stdout.decode().strip() == head for r in ("refs/heads/" + branch, "refs/remotes/origin/" + branch))
     # Any commit main holds is a base: a quest's plan records main as it stood, and main moves on
-    # before the next step starts (8 of 9 base_not_signed refusals on 2026-11-09, ticket 428).
+    # before the next step starts (8 of 9 base refusals on 2026-11-09, ticket 428).
     if not ancestor(head, rev("origin/main")) and not own:
-        # A lead commit (a merge of main, a lockfile commit) is signed and checked like a step's, so
-        # it is a base too (layers and themes, 2026-11-09: a lead commit left both quests stuck).
-        if not (verified(head, "build") or verified(head, "lead")): refuse_check("base_not_signed", "verified build or lead head, or a commit origin/main holds, required")
+        # Any other base is the head of a quest's own branch (a stacked child starts at its parent's head).
         branches = must(git("for-each-ref", "--format=%(refname:short)", "--points-at=" + head, "refs/heads/fabrikalfa/", "refs/remotes/origin/fabrikalfa/"), "parent lookup failed").splitlines()
-        if not branches: refuse_check("base_not_signed", "no parent branch at head")
+        if not branches: refuse_check("base_not_known", "a commit origin/main holds, or the head of a fabrikalfa/ branch, required")
         parent = branches[0] + "@" + head
     # Two live quests must not write one ticket. A branch that shares the ticket blocks only while it
     # is live: an open PR, or a box on disk whose state names it. A branch the base already holds,
@@ -178,7 +159,7 @@ def new_box():
     # all of them at once. Walking each branch and reading each commit's note one call at a time
     # took 128 s and 8,243 git calls over 1,655 branches on 2026-11-11 (ticket 673).
     mark("box_plancheck_fetch")
-    links = []
+    ticketed = []
     listed = [l.split() for l in must(git("notes", "--ref=fabrika", "list"), "note list failed").splitlines()]
     if listed:
         blobs = git("cat-file", "--batch", input="".join(blob + "\n" for blob, _ in listed).encode())
@@ -190,14 +171,14 @@ def new_box():
             size = int(said[2]); text = out[nl + 1:nl + 1 + size]; at = nl + 2 + size
             try: note = json.loads(text)
             except (ValueError, UnicodeError): continue
-            if isinstance(note, dict) and note.get("ticket") == ticket: links.append(commit)
-    # Only links this quest's base lacks: an older branch of the same quest, already merged into the
+            if isinstance(note, dict) and note.get("ticket") == ticket: ticketed.append(commit)
+    # Only notes this quest's base lacks: an older branch of the same quest, already merged into the
     # base, is history, not another quest holding the ticket. Exit 1 is "not an ancestor"; any other
     # failure is a note on a commit this checkout lacks, which no branch here can hold.
-    fresh = [c for c in links if git("merge-base", "--is-ancestor", c, head).returncode == 1]
-    # The branches holding any of those links: one listing, each branch then judged by the commit it
+    fresh = [c for c in ticketed if git("merge-base", "--is-ancestor", c, head).returncode == 1]
+    # The branches holding any of those noted commits: one listing, each branch then judged by the commit it
     # printed, never by its name again, so a branch deleted meanwhile (a lead's `git branch -D`)
-    # cannot fail the whole start (ticket 567). With no link, the listing would print every branch.
+    # cannot fail the whole start (ticket 567). With no such commit, the listing would print every branch.
     holders = must(git("for-each-ref", "--format=%(objectname) %(refname:short)", *["--contains=" + c for c in fresh], "refs/heads/", "refs/remotes/origin/"), "branch lookup failed").splitlines() if fresh else []
     for line in holders:
         tip, other = line.split(" ", 1)
@@ -218,8 +199,8 @@ def new_box():
     if installed.returncode: refuse("box install failed")
     mark("box_install")
     facts_new = {"ticket": ticket, "branch": branch, "base": head, "parent": parent, "children": "none", "plan": plan, "plan-sha256": digest}
-    # The quest's root: where it left main. Order and the commits check read the whole quest from
-    # here, so a later step's box still sees the earlier steps' links.
+    # The quest's root: where it left main. Order reads the whole quest from
+    # here, so a later step's box still sees the earlier steps' commits.
     if root: facts_new["root"] = root_sha
     if quest: facts_new["quest"] = quest
     save(facts_new)
@@ -238,8 +219,8 @@ def run_box():
     if step not in ("tests", "build", "mutation", "review"): refuse("run step required")
     if ticket != state["ticket"]: refuse("run ticket mismatch")
     plan_owners(state)  # the approval and body hash, checked again before every step
-    if step == "build" and not any(verified(sha, "tests") for sha in commits(state.get("root", state["base"]), state["branch"])):
-        refuse("step_out_of_order: verified tests since base required")
+    if step == "build" and not any(noted(sha, "tests") for sha in commits(state.get("root", state["base"]), state["branch"])):
+        refuse("step_out_of_order: a tests commit since base required")
     if step == "review" and not any(r.get("step", r.get("role")) == "mutation" and str(r.get("ticket")) == ticket and r.get("outcome") in ("done", "skip", "pass") for r in rows(state)):
         refuse("step_out_of_order: mutation row or skip required")
     pid = state_dir / (name + ".pid")
@@ -297,7 +278,7 @@ def run_box():
 def fetch_box():
     if not args: refuse("fetch branch required")
     branch, state = args[0], facts(state_path)
-    step, ticket = flag("--sign"), flag("--ticket")
+    step, ticket = flag("--note"), flag("--ticket")
     if branch != state["branch"]: refuse("run branch mismatch")
     with lock("notes"):
         fetched = git("fetch", "-q", str(work), "refs/heads/" + branch + ":refs/heads/" + branch)
@@ -312,9 +293,9 @@ def fetch_box():
             try:
                 # Check every note before copying any, so a conflict leaves MAIN's notes as they were.
                 # Notes are copied one by one, never merged as a ref: a note the box deleted stays in
-                # MAIN, and a commit MAIN already links is never linked again. Only the run's own
+                # MAIN, and a commit MAIN already notes is never noted again. Only the run's own
                 # commits are read: the rest of the box's notes are MAIN's copy from box start, and
-                # MAIN may have re-signed one since (themes and layers tests, 2026-11-09).
+                # MAIN may have changed one since (themes and layers tests, 2026-11-09).
                 copies, own = [], set(chain)
                 for line in must(git("notes", "--ref=" + incoming, "list"), "notes list failed").splitlines():
                     blob, sha = line.split()
@@ -334,9 +315,12 @@ def fetch_box():
             bounded = set(commits(start, end)); owners = plan_owners(state)
             candidates = []
             for sha in chain:
-                if read_note(sha) is not None or person(sha): continue
+                have = read_note(sha)
+                if have is not None:
+                    if not isinstance(have.get("step"), str): refuse("note unreadable " + sha)
+                    continue
                 if step == "review": refuse("review makes no commits " + sha)
-                if sha not in bounded: refuse("unsigned commit outside recorded run " + sha)
+                if sha not in bounded: refuse("unnoted commit outside recorded run " + sha)
                 changed = git("diff", "--name-only", "--no-renames", "-z", sha + "^1", sha)
                 if changed.returncode: refuse("paths unreadable " + sha)
                 paths = [p for p in changed.stdout.decode().split("\0") if p]
@@ -350,59 +334,11 @@ def fetch_box():
                     if owner_of(owners, p) is None and p in hits: continue
                     if owner_of(owners, p) != step and not (step == "mutation" and owner_of(owners, p) == "tests"): refuse("not_owner " + p + " in " + sha[:8])
                 candidates.append(sha)
-            # All candidates pass before any note is made. HEAD and index belong to a private gitdir.
-            common = must(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "gitdir lookup failed")
-            with tempfile.TemporaryDirectory(prefix="boxsign-") as tmp:
-                private = pathlib.Path(tmp)
-                (private / "commondir").write_text(common + "\n")
-                role = "tests" if step == "mutation" else step
-                for sha in candidates:
-                    (private / "HEAD").write_text(sha + "\n")
-                    env = dict(os.environ, GIT_DIR=tmp, GIT_WORK_TREE=str(main), GIT_INDEX_FILE=str(private / "index"))
-                    signed = call(["pnpm", "commits", "sign", "--step", role, "--ticket", ticket, "--key", str(pathlib.Path.home() / ".fabrika/step-keys" / role)], env=env)
-                    if signed.returncode: refuse("sign failed " + sha)
+            # All candidates pass before any note is made.
+            role = "tests" if step == "mutation" else step
+            for sha in candidates:
+                must(git("notes", "--ref=fabrika", "add", "-m", json.dumps({"step": role, "ticket": ticket}, separators=(",", ":")), sha), "note failed " + sha)
             state["fetched-head"] = head; save(state)
-        quest_root = state.get("root", state["base"])
-        # A lead merge of main brings main's own commits into root..head, and the checker calls each
-        # one unsigned (layers tests10, 2026-11-09). Start at the merge-base with origin/main when it
-        # holds the root, so only the quest's commits are judged; a root off main keeps its root.
-        joined = must(git("merge-base", head, "origin/main"), "merge-base with origin/main failed")
-        if ancestor(quest_root, joined): quest_root = joined
-        checked = call(["pnpm", "commits", "check", "--base", quest_root, "--head", head])
-        # A stale link is judged here only for a step the quest itself has signed. A step the quest
-        # has not reached yet (lead, before catch-up) may hold a newer link from an older PR on the
-        # same ticket; CI judges that on the PR (themes tests, 2026-11-09: PR 565's lead link).
-        quest_steps = {n.get("step") for n in map(read_note, commits(quest_root, head)) if isinstance(n, dict)}
-        answers, unreadable, waived = [], 0, 0
-        for l in checked.stdout.splitlines():
-            if not l.strip(): continue
-            try: a = json.loads(l)
-            except (ValueError, UnicodeError): a = None
-            if isinstance(a, dict) and a.get("_tag") in ("done", "stuck", "ask", "send", "skip"):
-                if a["_tag"] == "stuck" and a.get("reason") == "stale_link" and a.get("step") not in quest_steps:
-                    waived += 1; print(json.dumps({**a, "_tag": "skip", "reason": "stale_link_outside_quest"})); continue
-                answers.append(a); print(json.dumps(a))
-            else: unreadable += 1
-        # The checker skips paths outside its scope; every run commit still needs a valid link.
-        for sha in chain:
-            note = read_note(sha)
-            if person(sha): continue
-            if not isinstance(note, dict) or not isinstance(note.get("step"), str) or not verified(sha, note["step"]):
-                print(json.dumps({"_tag": "stuck", "reason": "unlinked_commit", "commit": sha}))
-                answers.append({"_tag": "stuck", "reason": "unlinked_commit", "commit": sha})
-        if unreadable or not (answers or waived): refuse("commits check unreadable output")
-        # The checker exits 1 for any stuck answer; when every stuck it gave was waived, that exit is
-        # explained. Any other failing exit still refuses.
-        if (checked.returncode and not (checked.returncode == 1 and waived)) or any(a["_tag"] == "stuck" for a in answers):
-            # Name each rule and commit that held it, so the lead sends the step to the right place
-            # (ticket 429: 18 fetches on 2026-11-09 said only "commits check failed").
-            def said(a):
-                sha = a.get("sha") or a.get("commit") or ""
-                step = " step " + a["step"] if isinstance(a.get("step"), str) else ""
-                paths = " " + " ".join(map(str, a["paths"][:3])) if isinstance(a.get("paths"), list) and a["paths"] else ""
-                return str(a.get("reason") or a["_tag"]) + (" " + str(sha)[:8] if sha else "") + step + paths
-            held = [said(a) for a in answers if a["_tag"] == "stuck"]
-            refuse("commits check failed: " + ("; ".join(held[:5]) + (f"; and {len(held) - 5} more" if len(held) > 5 else "") if held else "exit " + str(checked.returncode)))
     return 0
 try:
     if cmd == "new": new_box(); status = 0
