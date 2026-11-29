@@ -548,7 +548,7 @@ it.prop(
     expect(printed["consumer"]).toBe(result.consumer);
     expect(Object.keys(result).toSorted()).toEqual(["consumer", "legs", "projects"]);
 
-    // Any other placement throws, and the nine-leg cap still does.
+    // Any other placement throws, and the eleven-leg cap still does (9 integration plus 3 tooling legs is 12).
     expect(() =>
       select("push", { "next-integration": () => [...ordinary, CONSUMER], tooling: () => scripts }, sizing),
     ).toThrow();

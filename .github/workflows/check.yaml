@@ -570,7 +570,7 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.select.outputs.projects)[matrix.shard] == 'tooling' && 33 || 20 }}
     strategy:
       fail-fast: true
-      max-parallel: 9
+      max-parallel: 11
       matrix:
         shard: ${{ fromJSON(needs.select.outputs.legs || '["1"]') }}
     steps:

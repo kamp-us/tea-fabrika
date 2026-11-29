@@ -121,11 +121,11 @@ export const relatedChecks: Rule = ({ workflow, jobs }, require) => {
   const strategy = map(related["strategy"]);
 
   const matrix = map(strategy["matrix"]);
-  require(strategy["max-parallel"] === 9 &&
+  require(strategy["max-parallel"] === 11 &&
     strategy["fail-fast"] === true &&
     Object.keys(matrix).length === 1 &&
     compact(matrix["shard"]) ===
-      `fromJSON(needs.select.outputs.legs||'["1"]')`, "R1: related tests keep the nine-leg cap and one logical matrix axis");
+      `fromJSON(needs.select.outputs.legs||'["1"]')`, "R1: related tests keep the eleven-leg cap and one logical matrix axis");
   require(!("name" in related), "R1: related keeps default logical matrix names, including an unexpanded skipped job");
 
   const commands = steps(related).filter((step) => typeof step["run"] === "string");

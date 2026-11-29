@@ -406,8 +406,8 @@ export const select = (event: string | undefined, lists: Lists, sizing: Sizing) 
     }
   }
 
-  if (Object.keys(legs).length > 9) {
-    throw new Error("related: the selection must fit check.yaml's related max-parallel of nine legs");
+  if (Object.keys(legs).length > 11) {
+    throw new Error("related: the selection must fit check.yaml's related max-parallel of eleven legs");
   }
 
   // P1 has one owning leg, in tooling: any other placement is a selector error. P2 is never added by
