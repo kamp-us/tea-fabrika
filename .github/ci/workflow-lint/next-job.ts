@@ -11,6 +11,8 @@ import {
   fallbacks,
   legs,
   map,
+  NEXT_FILTER,
+  NEXT_ON,
   ON_E2E,
   type Rule,
   SHARD_OF,
@@ -19,6 +21,9 @@ import {
   VISUAL_ROUTE,
 } from "./shared.ts";
 import { TIME_TABLE } from "./time-tables.ts";
+
+// N1. Every visual file is a next/ file, so a paused end-to-end leg runs none.
+const ON_PAUSED_E2E = `${ON_E2E} && ${NEXT_ON}`;
 
 // The vitest legs of next's matrix, "1" to "5", each a string.
 const VITEST_LEGS = ["1", "2", "3", "4", "5"];
@@ -117,7 +122,9 @@ export const nextLaws: Rule = ({ jobs }, require) => {
   // after, so every other run keeps it. Only depth, SHARD and FILTER belong here: a CHANGED would
   // narrow the list again, past the readers.
   require(compact(map(testStep?.["env"])["FILTER"]) ===
-    "needs.changes.outputs.files||needs.changes.outputs.filter||'next/ kalfa/'", "next's vitest step takes changes' files, else filter, with the fallback next/ kalfa/");
+    compact(
+      NEXT_FILTER,
+    ), "next's vitest step takes changes' files, else filter, with the fallback next/ kalfa/, and kalfa/ alone while next/ is paused (N1)");
   require(JSON.stringify(Rec.keys(map(testStep?.["env"])).toSorted()) ===
     JSON.stringify([
       "FABRIKA_TEST_DEPTH",
@@ -151,8 +158,8 @@ export const nextLaws: Rule = ({ jobs }, require) => {
 
   // E2 and E3. Chromium and the end-to-end runner only on the e2e legs, edges only on leg 1.
   for (const [command, leg, condition] of [
-    [chromium, "the e2e legs", `${ON_E2E} && ${VISUAL_FILES}`],
-    [e2eCommand, "the e2e legs", ON_E2E],
+    [chromium, "the e2e legs", `${ON_PAUSED_E2E} && ${VISUAL_FILES}`],
+    [e2eCommand, "the e2e legs", ON_PAUSED_E2E],
     [
       'node next/apps/fabrika/src/exam/edges.ts --base "$BASE"',
       "leg 1",

@@ -430,7 +430,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.shards || ((github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'visual')) && '["e2e-1","e2e-2","1","2","3","4","5"]' || '["1","2","3","4","5"]')) }}
+        # While CI_CONFIG's `next_enabled` is not true (next/ paused, a missing key or variable included), the fallback
+        # starts no visual leg.
+        shard: ${{ fromJSON(needs.changes.outputs.shards || ((fromJSON(vars.CI_CONFIG || '{}').next_enabled && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'visual'))) && '["e2e-1","e2e-2","1","2","3","4","5"]' || '["1","2","3","4","5"]')) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -462,12 +464,14 @@ jobs:
         if: ${{ !startsWith(matrix.shard, 'e2e-') }}
         env:
           SHARD: ${{ matrix.shard }}/${{ needs.changes.outputs.vitest-legs || 5 }}
-          FILTER: ${{ needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/' }}
+          # next/ paused (CI_CONFIG's `next_enabled` not true): Kalfa's laws alone, the ones the change reaches from
+          # the run's base, and a leg with none passes. True: today's filter, unchanged.
+          FILTER: ${{ !fromJSON(vars.CI_CONFIG || '{}').next_enabled && format('kalfa/ --changed={0} --passWithNoTests', github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before) || needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/' }}
           FABRIKA_TEST_DEPTH: full
       # `--with-deps` runs apt itself, with no limit. apt.sh refreshes the lists first, on a mirror
       # that answers.
       - name: chromium
-        if: startsWith(matrix.shard, 'e2e-') && hashFiles('next/**/*.visual.test.ts', 'next/**/*.visual.test.tsx') != ''
+        if: startsWith(matrix.shard, 'e2e-') && fromJSON(vars.CI_CONFIG || '{}').next_enabled && hashFiles('next/**/*.visual.test.ts', 'next/**/*.visual.test.tsx') != ''
         run: |
           sudo sh .github/ci/apt.sh update
           pnpm --filter @kampus/fabrika exec playwright install --with-deps chromium
@@ -478,8 +482,9 @@ jobs:
       # the ones the size step sized these legs with, from the same base commit (changes' `base`).
       # A sized run of the reader tests alone, and a run the size step did not size, have no `base`,
       # and run every visual file.
+      # Every visual file is a next/ file, so while next/ is paused an e2e leg runs no test.
       - run: pnpm exec vitest run --project next-visual $CHANGED --shard "${SHARD#e2e-}" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json="$RUNNER_TEMP/next.json"
-        if: startsWith(matrix.shard, 'e2e-')
+        if: startsWith(matrix.shard, 'e2e-') && fromJSON(vars.CI_CONFIG || '{}').next_enabled
         env:
           SHARD: ${{ matrix.shard }}/${{ needs.changes.outputs.e2e-legs || 2 }}
           CHANGED: ${{ needs.changes.outputs.base && format('--changed={0} --passWithNoTests', needs.changes.outputs.base) || '' }}
