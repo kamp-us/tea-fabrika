@@ -363,8 +363,7 @@ const commitEdits = () => {
   >();
 };
 
-// Plant (T8, ticket 1936 slice 1): add `NoSuchTree` to `rebase`'s errors; require `rebase` of an adapter, so `Raw` has it and the
-// `@ts-expect-error` is unused; type `reason` of `CannotRebase` as a string; leave `onto` out of the input; give `rebase` a requirement;
+// Plant (T8, ticket 1936 slice 1): add `NoSuchTree` to `rebase`'s errors; type `reason` of `CannotRebase` as a string; leave `onto` out of the input; give `rebase` a requirement;
 // leave `Conflict` or `CannotRebase` out of its errors; make its answer a mutable array.
 const rebases = (raw: Repository.Raw, commit: CommitId, text: string) => {
   expectTypeOf<Repository.Repository["Service"]["rebase"]>().toEqualTypeOf<
@@ -391,7 +390,7 @@ const rebases = (raw: Repository.Raw, commit: CommitId, text: string) => {
   expectTypeOf<ConstructorParameters<typeof Repository.CannotRebase>[0]["commits"]>().toEqualTypeOf<
     readonly [CommitId, ...Array<CommitId>]
   >();
-  // @ts-expect-error `rebase` is written once in `make`: an adapter has none.
+  // The service's `rebase` is written once in `make`. An adapter has its own, ticket 1936 slice 2's `Raw.rebase`, and T9 holds its types.
   const written = raw.rebase;
   // @ts-expect-error A refusal names at least one commit.
   const nobody = new Repository.CannotRebase({ reason: "merge", commits: [] });
@@ -402,6 +401,34 @@ const rebases = (raw: Repository.Raw, commit: CommitId, text: string) => {
 
   return [written, nobody, other, noOnto];
 };
+
+// Plant (T9, ticket 1936 slice 2): make `commits` a plain array, so the empty-list line compiles; add `Conflict` to its errors; answer an array and not an `Option`;
+// answer commits with no `NonEmptyReadonlyArray`; leave `parent` out of an entry; give it a requirement `Scope`; leave `committer` out of the input; make
+// `onto` a string.
+const adapterRebase = (raw: Repository.Raw, onto: CommitId, commit: Commit, parent: CommitId, signature: Signature) => {
+  expectTypeOf<Repository.Raw["rebase"]>().toEqualTypeOf<
+    (rebase: {
+      readonly onto: CommitId;
+      readonly commits: NonEmptyReadonlyArray<{ readonly commit: Commit; readonly parent: CommitId }>;
+      readonly committer: Signature;
+    }) => Effect.Effect<Option.Option<NonEmptyReadonlyArray<Commit>>, Fails, never>
+  >();
+
+  const asked = raw.rebase({ onto, commits: [{ commit, parent }], committer: signature });
+  // @ts-expect-error The adapter's `rebase` is never asked with no own commits.
+  const nothing = raw.rebase({ onto, commits: [], committer: signature });
+  // @ts-expect-error An own commit comes with its one parent.
+  const noParent = raw.rebase({ onto, commits: [{ commit }], committer: signature });
+  // @ts-expect-error The committer comes from `make`, with its time.
+  const noCommitter = raw.rebase({ onto, commits: [{ commit, parent }] });
+
+  return [asked, nothing, noParent, noCommitter];
+};
+
+it("T9 type: the adapter's rebase takes the new base, each own commit with its parent and the committer, and answers some commits or none; an empty list does not compile", () => {
+  // This compile-time law needs tsc, which the lead runs after build.
+  expectTypeOf(adapterRebase).toBeFunction();
+});
 
 // Plant (T9, ticket 1937): add `NoSuchTree` to `squash`'s errors; answer a `Commit` and not an `Option` of one; make `author` optional; require
 // `squash` of an adapter, so `Raw` has it and the `@ts-expect-error` is unused; give `squash` a requirement; leave `Conflict` or

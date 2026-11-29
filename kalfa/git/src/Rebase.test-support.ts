@@ -513,9 +513,11 @@ export const laws = (subject: Subject, run: Run): void => {
   );
 
   // Plant: call the wrapped `walk`, so a child span shows: red; annotate the first conflict path, (e) red; leave `kalfa.git.commit`
-  // out: red; annotate a message, a name or an email, or a path: red.
+  // out: red; annotate a message, a name or an email, or a path: red. Plant (ticket 1936 slice 2, `kalfa.git.replayed`): set it only when true,
+  // so a conflict, a refusal and a branch with nothing to do have none: red; set it true on a refusal, (i) red; set it true on a conflict: red;
+  // set it true when the adapter answered none: red on a git where replay answers none.
   it.effect.prop(
-    "S41 the span: each call ends one git.rebase span with the commits it was asked with, how many it made and the last one, or how many paths conflicted, and no child span of a raw call; no attribute holds a message, a name, an email or a path",
+    "S41 the span: each call ends one git.rebase span with the commits it was asked with, how many it made and the last one, or how many paths conflicted, and no child span of a raw call; no attribute holds a message, a name, an email or a path; `kalfa.git.replayed` is on every span, and is false when the call conflicts, is refused or has nothing to do",
     { texture: textureArb },
     ({ texture }) =>
       Effect.gen(function* () {
@@ -528,8 +530,9 @@ export const laws = (subject: Subject, run: Run): void => {
             const clean = findCase(made, "(a) three commits");
             const nothing = findCase(made, "(b) the commit is reached by the upstream");
             const conflicting = findCase(made, "(e) both change a one-line file to different lines");
+            const merging = findCase(made, "(f) one merge commit among the own commits");
 
-            for (const each of [clean, nothing, conflicting]) {
+            for (const each of [clean, nothing, conflicting, merging]) {
               const ran = yield* traced(Effect.result(rebasing(seeded, each)));
               const place = each.label;
               const args = asked(seeded, each);
@@ -549,8 +552,18 @@ export const laws = (subject: Subject, run: Run): void => {
                   place,
                   ran.spans,
                   "git.rebase",
-                  { ...expected, "kalfa.git.conflicts": each.expected.paths.length },
+                  { ...expected, "kalfa.git.conflicts": each.expected.paths.length, "kalfa.git.replayed": false },
                   ["kalfa.git.commit"],
+                  secrets,
+                );
+              } else if (each.expected.kind === "merge") {
+                expect(Result.isFailure(ran.answer), `${place}: the rebase is refused`).toBe(true);
+                expectNamedSpan(
+                  place,
+                  ran.spans,
+                  "git.rebase",
+                  { ...expected, "kalfa.git.replayed": false },
+                  ["kalfa.git.commit", "kalfa.git.commits", "kalfa.git.conflicts"],
                   secrets,
                 );
               } else {
@@ -566,6 +579,8 @@ export const laws = (subject: Subject, run: Run): void => {
                     ...expected,
                     "kalfa.git.commits": answer.length,
                     ...(last === undefined ? {} : { "kalfa.git.commit": last.id }),
+                    // A branch with nothing to do never reaches the adapter's own rebase. Otherwise the attribute is there, true or false by what the adapter answered.
+                    "kalfa.git.replayed": last === undefined ? false : expect.any(Boolean),
                   },
                   ["kalfa.git.conflicts", ...(last === undefined ? ["kalfa.git.commit"] : [])],
                   secrets,

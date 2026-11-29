@@ -120,6 +120,8 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    When the brief says the pull request waits for the owner, end the findings with a short plain
    list, "For the owner": the two or three things only the owner can decide, each with your lean
    and percentage.
+   Post the report as one comment on the pull request (`gh api repos/<repo>/issues/<n>/comments`),
+   ending with the answer line, so a later recheck reads it there.
    End with exactly one answer: line, as the last line.
    It reads `answer: done <why>` when merge-ready, else `answer: send build <why>` (or `send tests`,
    `send plan`). The verdict is never the answer.

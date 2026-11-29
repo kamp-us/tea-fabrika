@@ -55,12 +55,23 @@ class Seen extends Context.Service<Seen, { readonly requests: Effect.Effect<Read
 /** The stand-in's poll interval: the service's other member, which no law of `call` reads. */
 const POLL = Duration.seconds(30);
 
-/** A Layer for `GitHub` whose `send` records each request and answers with `reply`'s value. */
-const standIn = (reply: (request: GitHub.Request) => GitHub.Reply): Layer.Layer<GitHub.GitHub | Seen> =>
+/**
+ * A Layer for `GitHub` whose `send` records each request and answers as `answer` says, handed the request and how many requests
+ * came before it. `answer` may fail with what the service holds, as the live Layer does.
+ */
+const standInWith = (
+  answer: (
+    request: GitHub.Request,
+    index: number,
+  ) => Effect.Effect<GitHub.Reply, GitHub.GitHubError | GitHub.RateLimited>,
+): Layer.Layer<GitHub.GitHub | Seen> =>
   Layer.effectContext(
     Effect.map(Ref.make<ReadonlyArray<GitHub.Request>>([]), (seen) =>
       Context.make(GitHub.GitHub, {
-        send: (request) => Ref.update(seen, Arr.append(request)).pipe(Effect.as(reply(request))),
+        send: (request) =>
+          Ref.modify(seen, (list) => [list.length, Arr.append(list, request)] as const).pipe(
+            Effect.flatMap((index) => answer(request, index)),
+          ),
         poll: POLL,
       }).pipe(Context.add(Seen, { requests: Ref.get(seen) })),
     ),
@@ -103,10 +114,16 @@ interface Observed<A, E> {
   readonly spans: ReadonlyArray<Tracer.Span>;
 }
 
-/** Runs `program` under a fresh stand-in answering with `reply`, and reads back what happened. */
-export const observed = <A, E, R>(
+/**
+ * Runs `program` under a fresh stand-in whose `send` is `answer`, and reads back what happened: the stand-in may fail, as the
+ * service does.
+ */
+export const observedWith = <A, E, R>(
   program: Effect.Effect<A, E, R>,
-  reply: (request: GitHub.Request) => GitHub.Reply,
+  answer: (
+    request: GitHub.Request,
+    index: number,
+  ) => Effect.Effect<GitHub.Reply, GitHub.GitHubError | GitHub.RateLimited>,
 ): Effect.Effect<Observed<A, E>, never, Exclude<R, GitHub.GitHub | Seen>> =>
   Effect.gen(function* () {
     const { spans, tracer } = yield* watching;
@@ -120,11 +137,18 @@ export const observed = <A, E, R>(
         ),
       ),
       Effect.withTracer(tracer),
-      Effect.provide(standIn(reply)),
+      Effect.provide(standInWith(answer)),
     );
 
     return { exit, requests, spans };
   });
+
+/** Runs `program` under a fresh stand-in answering with `reply`, and reads back what happened. */
+export const observed = <A, E, R>(
+  program: Effect.Effect<A, E, R>,
+  reply: (request: GitHub.Request) => GitHub.Reply,
+): Effect.Effect<Observed<A, E>, never, Exclude<R, GitHub.GitHub | Seen>> =>
+  observedWith(program, (request) => Effect.sync(() => reply(request)));
 
 // ---- the operations the laws call: each is declared as a caller declares it, in GitHub's own route text
 
