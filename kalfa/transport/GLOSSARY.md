@@ -61,6 +61,10 @@ _Avoid_: revision, protocol id, level
 The close code 4000, with which `connect` closes a connection when Transport itself refuses it, a frame that does not fit or no shared version; the reason is the error's name. It sits in the range of 3000 to 4999 that a client may send, since a browser's `WebSocket.close` refuses any other code but 1000.
 _Avoid_: 1002, protocol error code
 
+**Close origin**:
+Who started the end of a connection: the app's handler (`close`), a handler that failed or died, the client's own close, or the platform's error event. The `closed` span writes it as `kalfa.transport.close.origin` (`app`, `failure`, `client` or `error`), beside the close code the connection ended with as `kalfa.transport.close.code`. `CloseOrigin` is its type in the gateway.
+_Avoid_: close reason, close cause, close source
+
 **Feature**:
 One optional thing a client says in its hello that it can do.
 _Avoid_: capability, has, extension

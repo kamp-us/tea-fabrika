@@ -548,6 +548,13 @@ with its reason: (m) needs an attachment written by another schema, and the real
 an open socket; the error event of (g) and the `drop` of (h) need a broken TCP stream, which `NodeSocket.layerWebSocket` cannot make; (o)
 and (p) are about values, not the platform.
 
+Lead amendment, 2026-11-28: law G16 and its class (ab), the note that fills the attachment as the frame count gains a digit,
+are stand-in only too. The stand-in limits the JSON text of the attachment, which gains a byte when the count gains a digit
+(9 to 10, 99 to 100). Workerd limits V8's serialized size, where a count takes the same bytes at those frames, so no note
+fills the attachment as the count gains a digit there, and the law could not fail on real workerd. Law M6 (the attachment's
+exact limit) is stand-in only for the same reason, as `PlatformLaws.test-support.ts` says. A boundary true in both worlds
+would need the stand-in to measure V8's serialized size, which no proof run has pinned, so it is left for a later ticket.
+
 ### Each acceptance criterion and its law
 
 | Ticket's criterion | Laws |
@@ -775,6 +782,10 @@ Estimate: 4 steps, $56
 - `CloseCode`, `CloseReason`: RFC 6455's words. `NoteError`: a code name. `traceFrames`: a code name for the option.
 - `kalfa.transport.event`, `kalfa.transport.connection`, `kalfa.transport.frames`, and the span events
   `transport.send.dropped` and `transport.close.after`: under decision 0063's names.
+- `CloseOrigin`, `kalfa.transport.close.code`, `kalfa.transport.close.origin` (added 2026-11-28, from the build): the type that
+  says who started the end of a connection (`app`, `failure`, `client` or `error`), and the two attributes of the `closed`
+  span that carry the close code and that origin, under decision 0063's names. The word is **Close origin** in
+  `kalfa/transport/GLOSSARY.md`.
 - `MemoryGateway`, `make`, `connect`, `sleep`, `stranger`: the stand-in's code names.
 - `drop`: the stand-in's one call the platform has no word for, which says the platform reports a socket broken (an error event, and the client's end closes with 1006). `transport.upgrade`: the span of `Hibernation.upgrade`, made by `Hibernation.layer` and by the stand-in alike, under decision 0063's `<package>.<call>` name.
 
