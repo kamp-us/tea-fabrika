@@ -78,6 +78,12 @@ export const Entry = Schema.TaggedUnion({
   ended: { at: Schema.String, by: Schema.Literals(["loop", "close"]) },
   /** The sev0 ended: every fix merged (the lead says so), or the owner called it off. */
   closed: { at: Schema.String, by: Schema.Literals(["owner", "lead"]) },
+  /** `sev.ts land` took pull request `pr` at head `sha` (its branch `branch`): its checks passed, and its merge is in flight. */
+  landing: { at: Schema.String, pr: Schema.Finite, sha: Schema.String, branch: Schema.String },
+  /** The land of `pr` merged; `merge` is the commit main holds for it. */
+  landed: { at: Schema.String, pr: Schema.Finite, sha: Schema.String, merge: Schema.String },
+  /** The land of `pr` ended with no merge, and why. */
+  unlanded: { at: Schema.String, pr: Schema.Finite, reason: Schema.String },
 });
 
 export type Entry = typeof Entry.Type;
@@ -189,6 +195,9 @@ export const step = (sev0: Sev0, entry: Entry, index: number): Result.Result<Sev
       return sev0._tag === "closed" ? Result.fail("no sev0 is open") : Result.succeed(Sev0.cases.closed.make({}));
     // What the loop writes and the sev1's fix change no sev0; a late cancel may follow a close.
     case "fix":
+    case "landing":
+    case "landed":
+    case "unlanded":
     case "looping":
     case "canceled":
     case "failed":

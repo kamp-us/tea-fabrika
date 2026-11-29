@@ -124,6 +124,12 @@ export const summary = (entries: ReadonlyArray<Level.Entry>): ReadonlyArray<stri
       case "closed":
         lines.push(`${e.at} closed by the ${e.by}`);
         break;
+      case "landing":
+      case "unlanded":
+        break;
+      case "landed":
+        lines.push(`${e.at} landed ${e.pr} at ${e.sha} as ${e.merge}`);
+        break;
       case "looping":
       case "ended":
         break;

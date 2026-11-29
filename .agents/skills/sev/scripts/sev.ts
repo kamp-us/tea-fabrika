@@ -14,6 +14,8 @@
 //                                                         full run, prints the walk and the level
 //   node sev.ts status                                    the level now, since when and why, and the
 //                                                         loop's last heartbeat in a sev0
+//   node sev.ts land <pr> <sha>                           the one admin merge of a sev, after code reads
+//                                                         every check it needs (Land.ts)
 //   node sev.ts loop                                      the cancel loop again, from any session; a
 //                                                         loop running elsewhere ends on its next read
 //
@@ -32,6 +34,7 @@ import * as PullRequestsGh from "../../lead/scripts/pr/PullRequestsGh.ts";
 import * as AlertsGh from "./AlertsGh.ts";
 import * as Freeze from "./Freeze.ts";
 import * as Incident from "./Incident.ts";
+import * as Land from "./Land.ts";
 import { Refused } from "./Level.ts";
 import * as LogIssue from "./LogIssue.ts";
 import * as Rest from "./Rest.ts";
@@ -82,9 +85,9 @@ const setup = Effect.gen(function* () {
     BranchesGit.layer(dir),
     AlertsGh.layer(repo),
     LogIssue.layer(repo, yield* LOG_ISSUE, FRESH),
-  ).pipe(Layer.provide(Rest.layer(dir)));
+  ).pipe(Layer.provideMerge(Rest.layer(dir)));
 
-  return { home: path.join(dir, "runs", "sev"), every, wait: Duration.times(every, 3), services };
+  return { home: path.join(dir, "runs", "sev"), repo, every, wait: Duration.times(every, 3), services };
 });
 
 /** The services of the commands that call GitHub, given to each with `Command.provide`. */
@@ -198,6 +201,23 @@ const loopCommand = Command.make(
   Command.withDescription("Run the cancel loop of the open sev0 again, from any session; the loop before it ends"),
 );
 
+const landCommand = Command.make(
+  "land",
+  {
+    pr: Argument.Int("pr").pipe(Argument.withDescription("The pull request's number")),
+    sha: Argument.String("sha").pipe(Argument.withDescription("The full head sha its owner's ready line names")),
+  },
+  Effect.fn(function* ({ pr, sha }) {
+    const { home, repo } = yield* setup;
+    yield* Land.land(repo, home, pr, sha);
+  }),
+).pipe(
+  Command.provide(services),
+  Command.withDescription(
+    "Admin-merge one ready pull request in a sev, once code read every check: 0 behind main, CI green, reviewed done, named by the sev, no other land in flight",
+  ),
+);
+
 const sev = Command.make("sev").pipe(
   Command.withSubcommands([
     openCommand,
@@ -207,6 +227,7 @@ const sev = Command.make("sev").pipe(
     closeCommand,
     statusCommand,
     loopCommand,
+    landCommand,
   ]),
 );
 

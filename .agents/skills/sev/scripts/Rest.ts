@@ -16,7 +16,7 @@ export class RestError extends Schema.TaggedError<RestError, { readonly brand: u
   status: Schema.NullOr(Schema.Int),
 }) {}
 
-export type Method = "GET" | "POST" | "PATCH";
+export type Method = "GET" | "POST" | "PATCH" | "PUT";
 
 export class Rest extends Context.Service<
   Rest,
