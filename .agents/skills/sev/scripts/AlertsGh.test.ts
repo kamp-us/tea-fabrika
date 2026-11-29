@@ -1,5 +1,5 @@
 // Today's lead tooling. How AlertsGh reads `gh issue list --json`; nothing here starts gh. The rows
-// carry the two titles the checks write (`.github/ci/scheduled.mjs`, `lead/scripts/ci/Speed.ts`).
+// carry the title the full run's report writes (`.github/ci/scheduled.mjs`) and one other title that carries the same label.
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
@@ -34,15 +34,13 @@ describe("alertsIn", () => {
 });
 
 describe("LABEL", () => {
-  it.effect("pinned: it is the label both checks write on their issue, read from their own source", () =>
+  it.effect("pinned: it is the label the full run's report writes on its issue, read from its own source", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = path.resolve(import.meta.dirname, "..", "..", "..", "..");
       const scheduled = yield* fs.readFileString(path.join(root, ".github", "ci", "scheduled.mjs"));
-      const speed = yield* fs.readFileString(path.join(root, ".agents", "skills", "lead", "scripts", "ci", "Speed.ts"));
       expect(scheduled).toContain(`export const LABEL = "${AlertsGh.LABEL}";`);
-      expect(speed).toContain(`export const LABEL_NAME = "${AlertsGh.LABEL}";`);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

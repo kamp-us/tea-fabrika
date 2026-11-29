@@ -401,28 +401,35 @@ it("scenario: the checked-in host.yaml runs no tooling test", () => {
 
 for (const [condition, dispatch] of [
   ["github.event_name == 'workflow_dispatch'", true],
-  ["github.event_name == 'workflow_dispatch' && inputs.suite == 'box'", true],
+  ["github.event_name == 'workflow_dispatch' && inputs.suite == 'laws'", true],
   [`\${{ github.event_name == 'workflow_dispatch' }}`, true],
-  [`\${{ github.event_name == 'workflow_dispatch' && inputs.suite == 'box' }}`, true],
+  [`\${{ github.event_name == 'workflow_dispatch' && inputs.suite == 'laws' }}`, true],
   ["github.event_name == 'pull_request'", false],
   ["github.event_name == 'merge_group'", false],
   ["github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'", false],
-  ["github.event_name == 'workflow_dispatch' && inputs.suite == 'box' || github.event_name == 'merge_group'", false],
+  ["github.event_name == 'workflow_dispatch' && inputs.suite == 'laws' || github.event_name == 'merge_group'", false],
   [`\${{ github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }}`, false],
   ['contains(fromJSON(\'["workflow_dispatch","pull_request"]\'), github.event_name)', false],
-  ["inputs.suite == 'box'", false],
+  ["inputs.suite == 'laws'", false],
   ["github.event_name != 'pull_request'", false],
   ["github.event_name == 'workflow_dispatch' && inputs.suite == github.event.inputs.suite", false],
   [undefined, false],
 ] as const) {
   it(`scenario: host tooling condition ${condition ?? "missing"} is ${dispatch ? "proved dispatch-only" : "rejected"}`, () => {
     const workflow: Parsed = hostYaml();
-    Object.assign(workflow.jobs["box"]!, { if: condition });
+    // A dispatch suite that runs tooling laws, as the removed box suite did; only its condition varies.
+    workflow.jobs["laws"] = {
+      ...(condition === undefined ? {} : { if: condition }),
+      "runs-on": "macos-15",
+      steps: [
+        { run: "pnpm exec vitest run --project tooling --maxWorkers=1 .agents/skills/lead/scripts/worktree.test.ts" },
+      ],
+    };
     expect(lintNoTooling(hostPath, JSON.stringify(workflow))).toEqual(
       dispatch
         ? []
         : [
-            `${hostPath}: T1: box runs no tooling test (the merge line runs no tooling tests, and the schedule runs them all)`,
+            `${hostPath}: T1: laws runs no tooling test (the merge line runs no tooling tests, and the schedule runs them all)`,
           ],
     );
   });

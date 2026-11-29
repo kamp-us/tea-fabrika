@@ -60,7 +60,7 @@ const services = (given: {
   Layer.mergeAll(
     WorkflowRunsTest.layer(given.github ?? WorkflowRunsTest.world()),
     PullRequestsTest.layer(given.prs ?? PullRequestsTest.world()),
-    BranchesTest.layer({ branches: [], ahead: {}, empty: [], behind: given.behind ?? {} }),
+    BranchesTest.layer({ behind: given.behind ?? {} }),
     AlertsTest.layer(given.issues ?? []),
   );
 
@@ -279,7 +279,7 @@ describe("close starts main's full run", () => {
 
           const others = Layer.mergeAll(
             PullRequestsTest.layer(PullRequestsTest.world()),
-            BranchesTest.layer({ branches: [], ahead: {}, empty: [] }),
+            BranchesTest.layer({}),
             AlertsTest.layer([]),
           );
 

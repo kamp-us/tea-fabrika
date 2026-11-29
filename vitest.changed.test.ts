@@ -488,7 +488,7 @@ it("scenario: L7 pull request 1275's file list selects only the readers of the f
     "vitest.shards.test.ts",
     "next/packages/tuval/src/a.test.ts",
     "packages/pipeline/src/verdict.test.ts",
-    ".agents/skills/lead/scripts/gc.test.ts",
+    ".agents/skills/lead/scripts/land.test.ts",
   ];
   const repo = repoOf(
     { "pnpm-lock.yaml": lockText(start), "package.json": JSON.stringify(startManifest) },

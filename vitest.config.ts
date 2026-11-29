@@ -8,7 +8,7 @@ import { parseCLI } from "vitest/node";
 import { isScript, isTest, load, reached } from "./oxlint-plugins/script-reads.mjs";
 import packageJson from "./package.json" with { type: "json" };
 import { changedFiles } from "./vitest.changed.ts";
-import { broadRefusal, hostFiles } from "./vitest.hostrun.ts";
+import { broadRefusal, cloudBox, hostFiles } from "./vitest.hostrun.ts";
 import { Shards } from "./vitest.shards.ts";
 
 // Today's version's tests. It is frozen (today's version takes no new work), and no CI job runs them; they run on the laptop.
@@ -126,9 +126,11 @@ const localLimits = () => {
     return;
   }
 
+  // A cloud box is no laptop: it keeps the Node pin, the refusal of a broad run and the worker cap off (hostFiles still reads the run).
+  const box = cloudBox(process.env, process.platform);
   const pinned = packageJson.engines.node;
 
-  if ((process.env.CI ?? "") === "" && process.versions.node !== pinned) {
+  if (!box && (process.env.CI ?? "") === "" && process.versions.node !== pinned) {
     throw new Error(
       `Local test run refused. Running Node ${process.version}; pinned Node v${pinned}. Use: volta run --node ${pinned} pnpm exec vitest run --maxWorkers=1 <narrow path>`,
     );
@@ -150,6 +152,10 @@ const localLimits = () => {
     throw new Error(
       `--since-last-run took '${sinceLastRun}' as its value, so no test file was given: put --since-last-run after the test files`,
     );
+  }
+
+  if (box) {
+    return;
   }
 
   if ((process.env.CI ?? "") === "") {

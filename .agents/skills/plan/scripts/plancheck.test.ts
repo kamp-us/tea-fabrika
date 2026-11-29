@@ -20,77 +20,6 @@ import {
 // Today's tooling: plancheck.sh's table grammar and exam paths. Its mode checks are in
 // plancheck.draft.test.ts.
 describe("plancheck, today's tooling", () => {
-  // Plants: accept a filled slot; accept a displaced marker. Fenced approvals are examples.
-  parts(4, "T300 draft handoffs reserve line one and put the marker on line two", (slot) => {
-    fc.assert(
-      fc.property(
-        fc.record({
-          first: fc.constantFrom("", "Approved by the lead agent, builds ticket 300.", "# Plan"),
-          position: fc.integer({ min: 0, max: 3 }),
-          approval: fc.boolean(),
-          fenced: fc.boolean(),
-          fence: fc.constantFrom("```md", "~~~md"),
-        }),
-        ({ first, position, approval, fenced, fence }) => {
-          const lines = [first, "", "", ""];
-          lines[position] = "Plancheck-Version: 3";
-          const example = "Approved by the lead agent, builds a different plan.";
-
-          const body = complete(
-            `${approval ? (fenced ? `${fence}\n${example}\n${fence.slice(0, 3)}` : example) : ""}\n`,
-          );
-
-          const got = handoff(`${lines.join("\n")}\n${body}`, true);
-          const pass = first === "" && position === 1 && (!approval || fenced);
-          expect(got.code, got.text).toBe(pass ? 0 : 1);
-        },
-      ),
-      slice(
-        {
-          ...options,
-          seed: 300,
-          examples: [
-            [{ first: "", position: 1, approval: false, fenced: false, fence: "```md" }],
-            [
-              {
-                first: "Approved by the lead agent, builds ticket 300.",
-                position: 1,
-                approval: false,
-                fenced: false,
-                fence: "```md",
-              },
-            ],
-            [{ first: "", position: 2, approval: false, fenced: false, fence: "```md" }],
-            [{ first: "", position: 1, approval: true, fenced: false, fence: "```md" }],
-            [{ first: "", position: 1, approval: true, fenced: true, fence: "~~~md" }],
-          ],
-        },
-        slot,
-        4,
-      ),
-    );
-  });
-
-  // Plants: apply draft restrictions in normal mode; skip owners on legacy plans.
-  it("T300 saved approved, draft and legacy plans keep their normal checks", () => {
-    fc.assert(
-      fc.property(
-        fc.record({
-          first: fc.constantFrom("", "Approved by the lead agent, builds ticket 300."),
-          legacy: fc.boolean(),
-          valid: fc.boolean(),
-          owner: fc.constantFrom("tests", "build", ""),
-        }),
-        ({ first, legacy, valid, owner }) => {
-          const text = `${first}\n${legacy ? "" : "Plancheck-Version: 2"}\n${laws(valid ? "fc.record" : "TBD")}\n\n${table(["File", "Owner step"], [["package.json", owner]])}\n`;
-          const got = handoff(text);
-          expect(got.code, got.text).toBe(owner === "tests" && (legacy || valid) ? 0 : 1);
-        },
-      ),
-      { ...options, seed: 300 },
-    );
-  });
-
   // Plant: accept a marked scenario-only row. Keep the parent's generator grammar intact.
   parts(4, "T300 secrets markers require a generated family in the same row", (slot) => {
     fc.assert(
@@ -120,7 +49,7 @@ describe("plancheck, today's tooling", () => {
             };
 
             const body = `${table(heads, [heads.map((h) => row[h]!)])}\n\n${laws("scenario: supplemental outside run")}`;
-            const got = handoff(`\nPlancheck-Version: 2\n${body}\n`);
+            const got = handoff(`${body}\n`);
             expect(got.code, got.text).toBe(!marked || family ? 0 : 1);
           }
         },
@@ -159,7 +88,7 @@ describe("plancheck, today's tooling", () => {
         ),
         (rows) => {
           const got = handoff(
-            `\nPlancheck-Version: 2\n${table(
+            `${table(
               ["Law", "Generator", "Plant"],
               rows.map(([law, generator]) => [law, generator, "break"]),
             )}\n`,
@@ -216,7 +145,7 @@ describe("plancheck, today's tooling", () => {
           expect(got.code, got.text).toBe(valid ? 0 : 1);
 
           if (!valid) {
-            expect(got.text).toContain("line 7:");
+            expect(got.text).toContain("line 3:");
           }
         },
       ),
@@ -224,90 +153,6 @@ describe("plancheck, today's tooling", () => {
         ...options,
         // pinned: ticket 520's escaped \| cell must not move the Generator column.
         examples: [[[["left", 0]], ["Law", "Generator", "Plant", "Note"], false]],
-      },
-    );
-  });
-
-  // Plant: enforce generators on legacy plans, or skip version 2.
-  it("only versioned plans get generator checks and bad markers stop", () => {
-    fc.assert(
-      fc.property(
-        fc.record({
-          marker: fc.constantFrom(
-            "",
-            "Plancheck-Version: 2",
-            "Plancheck-Version: 3",
-            "Plancheck-Version: 4",
-            "Plancheck-Version: 1",
-            "Plancheck-Version: TBD",
-            "Plancheck-Version:",
-            "Plancheck-Version: 2\nPlancheck-Version: 2",
-          ),
-          cells: fc.array(cell, { minLength: 1, maxLength: 3 }),
-        }),
-        ({ marker, cells }) => {
-          const rows = cells.map((c) => ["holds", c.text, "break"]);
-
-          if (!marker) {
-            rows.push(["legacy law", "none", "old law"]);
-          }
-
-          const body = table(["Law", "Generator", "Plant"], rows);
-          const got = check(body, marker);
-          const known = ["Plancheck-Version: 2", "Plancheck-Version: 3"].includes(marker);
-          const pass = marker === "" || (known && cells.every((c) => c.pass));
-          expect(got.code, got.text).toBe(pass ? 0 : 1);
-          expect(got.text.split("legacy plan: generator checks skipped").length - 1).toBe(marker === "" ? 1 : 0);
-        },
-      ),
-      options,
-    );
-  });
-
-  // Plant: classify every basename as root, or ignore a root files row. Amendment A8: a sentence in a
-  // path cell that names a root exam file counts; the same words in prose or another column do not.
-  it("root exam paths retain owners without treating mentions as files", () => {
-    fc.assert(
-      fc.property(
-        fc.record({
-          path: fc.constantFrom(
-            "package.json",
-            "./package.json",
-            "vitest.config.ts",
-            "./exam-paths.json",
-            "packages/pipeline/package.json",
-            "packages/fabrika/package.json",
-            "edit package.json after install",
-            "README.md",
-          ),
-          owner: fc.constantFrom("tests", "build", "lead", ""),
-          mention: fc.constantFrom("package.json", "./package.json", "vitest.config.ts"),
-        }),
-        ({ path, owner, mention }) => {
-          const root = [
-            "package.json",
-            "./package.json",
-            "vitest.config.ts",
-            "./exam-paths.json",
-            "edit package.json after install",
-          ].includes(path);
-
-          const body = `A bare \`${mention}\` mention is prose.\n\n${table(["File", "Why", "Owner step"], [[`\`${path}\``, `mentions ${mention}`, owner]])}`;
-          const got = check(body);
-          // Amendment A9 lists every exam path named anywhere, so a prose mention is listed; it still
-          // never decides the exit code. The listing law below covers it.
-          expect(got.code, got.text).toBe(!owner || (root && owner !== "tests") ? 1 : 0);
-        },
-      ),
-      {
-        ...options,
-        // pinned: ticket 520's bare package.json mention is not a root files row.
-        examples: [
-          [{ path: "packages/pipeline/package.json", owner: "build", mention: "package.json" }],
-          // pinned: ticket 520 amendment A8, a sentence in a path cell that names a root exam file
-          // counts. ebb2cca5 read it as prose and passed this build-owned row.
-          [{ path: "edit package.json after install", owner: "build", mention: "package.json" }],
-        ],
       },
     );
   });
@@ -386,15 +231,15 @@ describe("plancheck, today's tooling", () => {
 
     type Form = keyof typeof forms;
 
-    const fileTable = (cells: string[]) => table(["File", "Why", "Owner step"], [cells]);
+    const fileTable = (cells: string[]) => table(["File", "Why", "Note"], [cells]);
 
     const place = {
       prose: (t: string) => `Before the build, ${t} changes once.`,
-      bullet: (t: string) => `- ${t} keeps its owner.`,
+      bullet: (t: string) => `- ${t} stays as it is.`,
       heading: (t: string) => `## Why ${t}`,
-      fileCell: (t: string) => fileTable([t, "the fix", "build"]),
-      whyCell: (t: string) => fileTable(["`src/plain.ts`", `touches ${t}`, "build"]),
-      ownerCell: (t: string) => fileTable(["`src/plain.ts`", "the fix", `build, after ${t}`]),
+      fileCell: (t: string) => fileTable([t, "the fix", "none"]),
+      whyCell: (t: string) => fileTable(["`src/plain.ts`", `touches ${t}`, "none"]),
+      noteCell: (t: string) => fileTable(["`src/plain.ts`", "the fix", `after ${t}`]),
       lawCell: (t: string) => table(["Law", "Generator", "Plant"], [[`holds for ${t}`, "fc.string", "break it"]]),
       otherCell: (t: string) => table(["Law", "Note"], [["holds", `see ${t}`]]),
       fence: (t: string, lang: string) => `\`\`\`${lang}\ncat ${t}\n\`\`\``,
@@ -520,7 +365,7 @@ describe("plancheck, today's tooling", () => {
   // names another package with a possessive (`<name>'s`); then only qualified paths (with a "/") count.
   // Amendment A9: punctuation around a word is stripped first, and a possessive of a word meaning this
   // repository does not trigger the exception.
-  it("every exam path in a path cell counts unless a possessive names another package", () => {
+  it("every exam path in a path cell counts as listed unless a possessive names another package", () => {
     // Extensionless exam paths come from the exam list itself: every glob with no "." and no "/" (none today).
     // SAFETY: exam-paths.json is the repo's list of exam rows, each an object with a `glob` string.
     const globs = (
@@ -589,6 +434,14 @@ describe("plancheck, today's tooling", () => {
       anyCase(word.filter((w) => !thisRepo.includes(w))),
     );
 
+    // A plan that holds one files table, whose path cell is `cell`, and nothing else: `--draft` then
+    // names each exam path the whole file mentions that the table does not list.
+    const planWith = (cell: string) =>
+      handoff(
+        `${complete().replace(table(["File"], [["src/plain.ts"]]), table(["File", "Why"], [[cell, "the fix"]]))}\n`,
+        true,
+      );
+
     fc.assert(
       fc.property(
         fc.record({
@@ -601,7 +454,6 @@ describe("plancheck, today's tooling", () => {
             minLength: 4,
             maxLength: 4,
           }),
-          owner: fc.constantFrom("tests", "build", "lead", "mutation"),
           // A possessive put before one of the words: another package's, as in "Counter's
           // package.json", or this repository's, as in "the repository's package.json".
           possessive: fc.option(
@@ -615,9 +467,8 @@ describe("plancheck, today's tooling", () => {
             ),
             { nil: undefined },
           ),
-          reason: fc.constantFrom("the fix", "edit package.json", "`vitest.config.ts` and layer-rules.json"),
         }),
-        ({ picked, separators, owner, possessive, reason }) => {
+        ({ picked, separators, possessive }) => {
           const words = picked.map(({ path, wrap }) => wraps[wrap](path));
 
           if (possessive) {
@@ -627,24 +478,23 @@ describe("plancheck, today's tooling", () => {
 
           const other = possessive !== undefined && !possessive.repo;
           const cell = words.reduce((joined, p, i) => `${joined}${separators[i - 1]}${p}`);
-          const counted = picked.map((e) => e.path).filter((p) => exam.includes(p) && (!other || p.includes("/")));
-          const wrong = owner !== "tests";
-          const line = (p: string) => `${p} is an exam path owned by ${owner}, not tests`;
-          const ran = check(table(["File", "Why", "Owner step"], [[cell, reason, owner]]));
-          expect(ran.code, `${cell}\n${ran.text}`).toBe(wrong && counted.length > 0 ? 1 : 0);
+          const named = picked.map((e) => e.path).filter((p) => exam.includes(p));
+          const counted = named.filter((p) => !other || p.includes("/"));
+          const ran = planWith(cell);
+          expect(ran.code, `${cell}\n${ran.text}`).toBe(counted.length < named.length ? 1 : 0);
 
-          for (const { path } of picked) {
-            expect(ran.text.includes(line(path)), `${path} in ${cell}\n${ran.text}`).toBe(
-              wrong && counted.includes(path),
-            );
+          for (const path of named) {
+            expect(
+              ran.text.includes(`plan files: exam path missing from files table: ${path}`),
+              `${path} in ${cell}\n${ran.text}`,
+            ).toBe(!counted.includes(path));
           }
         },
       ),
       {
         ...options,
         examples: [
-          // pinned: ticket 520 review round 4, semicolon-separated paths in a path cell. The old
-          // script (bfd35fb0) refused this build-owned cell; the comma-only split passed it.
+          // pinned: ticket 520 review round 4, semicolon-separated paths in a path cell.
           [
             {
               picked: [
@@ -652,13 +502,10 @@ describe("plancheck, today's tooling", () => {
                 { path: "vitest.config.ts", wrap: "backticks" },
               ],
               separators: ["; ", "; ", "; ", "; "],
-              owner: "build",
               possessive: undefined,
-              reason: "the fix",
             },
           ],
-          // pinned: ticket 520 review round 3, `Makefile and package.json` owned by build passed
-          // at ebb2cca5 because the bare Makefile made the item read as a sentence.
+          // pinned: ticket 520 review round 3, `Makefile and package.json` in one cell.
           [
             {
               picked: [
@@ -666,13 +513,10 @@ describe("plancheck, today's tooling", () => {
                 { path: "package.json", wrap: "none" },
               ],
               separators: [" and ", " and ", " and ", " and "],
-              owner: "build",
               possessive: undefined,
-              reason: "build",
             },
           ],
-          // pinned: ticket 520 review round 4, punctuation hid an exam path. `Makefile and
-          // (package.json)` owned by build passed at d1686a3b (amendment A9).
+          // pinned: ticket 520 review round 4, punctuation hid an exam path (amendment A9).
           [
             {
               picked: [
@@ -680,13 +524,11 @@ describe("plancheck, today's tooling", () => {
                 { path: "package.json", wrap: "parentheses" },
               ],
               separators: [" and ", " and ", " and ", " and "],
-              owner: "build",
               possessive: undefined,
-              reason: "the fix",
             },
           ],
           // pinned: ticket 520 review round 4, any possessive triggered the other-package exception.
-          // `the repository's package.json` owned by build passed at d1686a3b (amendment A9).
+          // `the repository's package.json` must count (amendment A9).
           [
             {
               picked: [
@@ -694,103 +536,27 @@ describe("plancheck, today's tooling", () => {
                 { path: "package.json", wrap: "none" },
               ],
               separators: [" ", " ", " ", " "],
-              owner: "build",
               possessive: { repo: true, name: "repository", at: 1 },
-              reason: "the fix",
             },
           ],
-          // pinned: ticket 520 review round 5, a Markdown link hid an exam path. The build-owned
-          // cell [`package.json`](package.json) printed "no exam paths named" at 2e25c4e7.
+          // pinned: ticket 520 review round 5, a Markdown link hid an exam path.
           [
             {
               picked: [{ path: "package.json", wrap: "linkCode" }],
               separators: [" ", " ", " ", " "],
-              owner: "build",
               possessive: undefined,
-              reason: "the fix",
+            },
+          ],
+          // pinned: ticket 520, another package's own package.json is no row for this repo's.
+          [
+            {
+              picked: [{ path: "package.json", wrap: "none" }],
+              separators: [" ", " ", " ", " "],
+              possessive: { repo: false, name: "Counter", at: 0 },
             },
           ],
         ],
       },
-    );
-  });
-
-  // pinned: ticket 520. Review round 3's cell must fail; the original false alarm, two rows from an
-  // old plan whose package.json is another package's own, must pass (amendment A8).
-  it("pinned: ticket 520's real path cells", () => {
-    const head = "| File | Why | Lines | Owner step |\n| --- | --- | --- | --- |";
-
-    const makefile = check(
-      "| File | Lines | Owner step |\n| --- | --- | --- |\n| Makefile and package.json | 20 | build |",
-    );
-
-    expect(makefile.code, makefile.text).toBe(1);
-    expect(makefile.text).toContain("package.json is an exam path owned by build, not tests");
-
-    // Review round 5's cell: at 2e25c4e7 it printed "no exam paths named" and exited 0.
-    const link = check(
-      "| File | Lines | Owner step |\n| --- | --- | --- |\n| [`package.json`](package.json) | 20 | build |",
-    );
-
-    expect(link.code, link.text).toBe(1);
-    expect(link.text).toContain("exam path named: package.json\t");
-    expect(link.text).toContain("package.json is an exam path owned by build, not tests");
-
-    const old = check(
-      [
-        head,
-        "| Counter's `src/program.ts`, `tsconfig.json`, `package.json` | Complete pure counter package | 100 | build |",
-        "| Libfabrika's `package.json`, `pnpm-lock.yaml` | `.` and `./testing`, tea dependency | 20 | build |",
-      ].join("\n"),
-    );
-
-    expect(old.code, old.text).toBe(0);
-    expect(old.text).not.toContain("is an exam path owned by");
-  });
-
-  // Plant: return early for legacy plans, skipping the owner check too.
-  parts(4, "file-owner checks survive every plan version", (slot) => {
-    fc.assert(
-      fc.property(
-        fc.array(
-          fc.record({
-            path: fc.constantFrom(
-              ".github/workflows/check.yaml",
-              "vitest.config.ts",
-              "oxlint-plugins/laws.ts",
-              "src/plain.ts",
-            ),
-            owner: fc.constantFrom("tests", "build", ""),
-          }),
-          { minLength: 1, maxLength: 3 },
-        ),
-        (rows) => {
-          const bad = rows.some((r) => !r.owner || (r.path !== "src/plain.ts" && r.owner !== "tests"));
-
-          for (const marker of ["", "Plancheck-Version: 2"]) {
-            const got = check(
-              table(
-                ["Path", "Writer"],
-                rows.map((r) => [r.path, r.owner]),
-              ),
-              marker,
-            );
-
-            expect(got.code, got.text).toBe(bad ? 1 : 0);
-
-            const missing = check(
-              table(
-                ["File", "Lines"],
-                rows.map((r) => [r.path, "12"]),
-              ),
-              marker,
-            );
-
-            expect(missing.code, missing.text).toBe(1);
-          }
-        },
-      ),
-      slice(options, slot, 4),
     );
   });
 });
