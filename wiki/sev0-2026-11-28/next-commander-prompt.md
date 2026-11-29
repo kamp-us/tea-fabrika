@@ -29,10 +29,18 @@ has merged: Turborepo drives CI, and the custom test selection is deleted. Every
 1. **Restart the freeze.** It stopped with the old container. In a worktree of main of its own (not your work branch),
    run `node .agents/skills/sev/scripts/sev.ts loop` in the background. A cloud background command stops after 2 hours,
    so restart it each time it dies. `sev.ts status` shows its heartbeat, and its log is on issue 2526.
-2. **Finish M8 with one lane:** one builder that finishes the build, and one fresh reviewer that wrote none of it. Brief
-   it with the handoff comment, and say in the brief that a message from you is in scope. First M8 merges main, which now has M4.
-   Then it runs the WHOLE tooling project locally with 0 failures, because a draft PR skips the tooling tests in CI. Then
-   it gets the review recheck. Then it sends you "ready <pr> <sha>".
+2. **Finish M8 with one lane**, in this order:
+   1. **Plan first.** M8 has no plan file, and neither did any M step before it. That was a miss: each ticket needs
+      its own plan in `.kalfa/quests/`, approved before its laws, and the build and the review read it as the contract.
+      A plan writer writes M8's plan (issue 2504) from the handoff comment and what is already on the branch, using
+      the plan skill. You read it and approve it. It must say how big M8 is: about 20,000 lines deleted.
+   2. **Build.** One builder finishes the build against that plan. First M8 merges main, which now has M4. Then the
+      builder runs the WHOLE tooling project locally with 0 failures, because a draft PR skips the tooling tests in CI.
+   3. **Review.** One fresh reviewer, who wrote none of it, reviews the diff against the plan. Fix rounds continue
+      until the review answers done.
+   4. **Ready.** The lane sends you "ready <pr> <sha>".
+
+   Brief the lane with the handoff comment and this order, and say in the brief that a message from you is in scope.
 3. **Close** once M8 has merged:
    1. Run `sev.ts close`.
    2. Write the short write-up on the sev page. It includes the lesson about the overnight idle gap.
@@ -50,7 +58,9 @@ A review verdict must start with "Review of head <sha>:", because the cloud prox
 other way. Run `landq.sh <pr> <sha>` from a worktree of main. It retries `sev.ts land` until GitHub says merged, and it
 stops on a failure or when the PR is behind main. Record each merge on the sev page.
 
-**Retro fixes, paused until the owner says so:** #2577 to #2584 and #2559.
+**Retro fixes, paused until the owner says so:** #2577 to #2584, #2591 (landing refuses a PR with no plan file) and #2559.
+
+**About PR 2493 (the monorepo plan doc):** closed unmerged, as stale. The plan lives on in issues 2496 to 2507 and decisions 0098 and 0099. Do not use the doc as M8's plan.
 
 **Rules the owner set:**
 
