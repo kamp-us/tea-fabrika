@@ -575,6 +575,35 @@ it.prop(
   options,
 );
 
+it("pinned: eleven legs, 5 integration and 6 tooling, are allowed, and the twelfth leg is refused", () => {
+  // Each file takes 100 s against a 100 s room, so each fills a leg alone and the leg count is the file count.
+  const heavy = (files: readonly string[]) => Object.fromEntries(files.map((file) => [file, 100]));
+
+  const legsAt = (integration: number, tooling: number) => {
+    const files = {
+      "next-integration": Array.from({ length: integration }, (_, i) => `next/h-${i}.integration.test.ts`),
+      tooling: Array.from({ length: tooling }, (_, i) => `.github/ci/h-${i}.test.ts`),
+    };
+
+    return select(
+      "push",
+      { "next-integration": () => files["next-integration"], tooling: () => files.tooling },
+      {
+        "next-integration": { most: 9, limit: 100 },
+        tooling: { most: 9, limit: 100 },
+        table: heavy([...files["next-integration"], ...files.tooling]),
+      },
+    );
+  };
+
+  const eleven = legsAt(5, 6);
+
+  expect(Object.keys(eleven.legs)).toHaveLength(11);
+  expect(Object.values(eleven.projects).filter((project) => project === "next-integration")).toHaveLength(5);
+  expect(Object.values(eleven.projects).filter((project) => project === "tooling")).toHaveLength(6);
+  expect(() => legsAt(6, 6)).toThrow();
+});
+
 // Plants, each run once on related.ts and restored: add P2 by path again on any event (red, its list is
 // asked for and it lands on a leg); stop adding P1 on the route (red, no consumer on a route change).
 it.prop(
