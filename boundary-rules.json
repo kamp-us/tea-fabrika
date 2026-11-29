@@ -124,5 +124,7 @@
     "kalfa/transport": "kalfa-transport"
   },
   "libraryRoots": ["next", "kalfa"],
-  "acrossDeployables": ["relative-import-crosses-workspace"]
+  "acrossDeployables": ["relative-import-crosses-workspace"],
+  "configFiles": ["vitest.config.ts", "vitest.setup.ts", "oxlint.config.ts"],
+  "configImports": ["kalfa-quality"]
 }
