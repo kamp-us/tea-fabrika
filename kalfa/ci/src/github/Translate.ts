@@ -5,7 +5,7 @@
  * **Details**
  *
  * A run `cancelled` is a build that ended, not a cancel, when the build was red before anything canceled it: a job failed before the first job was
- * canceled, a canceled job's own step failed (the red job that canceled its own run), or a canceled job hit its time limit. A run that is queued, waiting,
+ * canceled, a canceled job's own step failed before that job's own cancel (the red job that canceled its own run), or a canceled job hit its time limit. A run that is queued, waiting,
  * requested or pending says nothing yet: CI already holds the build as running from its own admit.
  */
 import { Array as Arr, DateTime, Option } from "effect";
@@ -53,6 +53,18 @@ const jobReport = (
   return report;
 };
 
+/**
+ * Whether a canceled job's own steps failed before the job was canceled. GitHub lists a job's steps in the order they ran, so a step after the job's first
+ * `cancelled` step ran anyway (an `if: always()` step) and says nothing of the build. A job with no `cancelled` step stopped by its own hand: the red job
+ * of check.yaml's `stop the run`.
+ */
+const failedBeforeCancel = (job: Job): boolean => {
+  const steps = job.steps ?? [];
+  const cancel = steps.findIndex((step) => step.conclusion === "cancelled");
+
+  return (cancel === -1 ? steps : steps.slice(0, cancel)).some((step) => step.conclusion === "failure");
+};
+
 /** Whether a canceled run was red before it was canceled, so it is an ending (the plan's D3). */
 const endedRed = (jobs: ReadonlyArray<Job>, late: ReadonlySet<number>): boolean => {
   const canceled = jobs.filter((job) => job.conclusion === "cancelled");
@@ -68,10 +80,7 @@ const endedRed = (jobs: ReadonlyArray<Job>, late: ReadonlySet<number>): boolean 
     Option.match(firstCancel, { onNone: () => true, onSome: (cancel) => DateTime.isLessThan(at, cancel) }),
   );
 
-  return (
-    failedFirst ||
-    canceled.some((job) => late.has(job.id) || (job.steps ?? []).some((step) => step.conclusion === "failure"))
-  );
+  return failedFirst || canceled.some((job) => late.has(job.id) || failedBeforeCancel(job));
 };
 
 /**

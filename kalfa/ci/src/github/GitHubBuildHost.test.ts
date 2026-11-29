@@ -58,6 +58,7 @@ import {
   sinceTexture,
   StandIn,
   type StandInOptions,
+  type Trouble,
   standInLayer,
   startTexture,
   WORKFLOW,
@@ -261,9 +262,10 @@ it.effect.prop(
 );
 
 // G2. Plant: read no 422 when making the ref, so a start at once fails: (j) red; make the ref without listing runs first: (k) red; treat every 422 as
-// found: (l) red; compare no commit on a found branch: (k) red.
+// found: (l) red; compare no commit on a found branch: (k) red; take any run the list gives as the build's (no branch name check): (j) red; list runs of
+// every event when looking for the build's: (k) red.
 it.effect.prop(
-  "G2 find or start: after start of one build 1 to 5 times in turn and another at once, the stand-in holds one branch and one run for each; a branch at the same commit is found; at another commit fails HostError and moves nothing; a deleted branch whose run is kept is found and not made again; a refused push fails HostError",
+  "G2 find or start: after start of one build 1 to 5 times in turn and another at once, the stand-in holds one branch and one run for each; a branch at the same commit is found; at another commit fails HostError and moves nothing; a deleted branch whose run is kept is found and not made again; a run on another branch or of another event is never the build's; a refused push fails HostError",
   { drawn: startTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -275,10 +277,31 @@ it.effect.prop(
       const moved = buildAt(drawn.word, 3);
       const deleted = buildAt(drawn.word, 4);
       const refused = buildAt(drawn.word, 5);
+      const pushOnly = buildAt(drawn.word, 6);
 
       const seen = yield* Effect.gen(function* () {
         const host = yield* BuildHost;
         const standIn = yield* StandIn;
+        const at = DateTime.toEpochMillis(yield* DateTime.now);
+
+        const elsewhere = (event: string, branch: string) =>
+          standIn.add({
+            event,
+            workflow: WORKFLOW,
+            head_branch: branch,
+            head_sha: commit,
+            status: "in_progress",
+            conclusion: null,
+            created: at,
+            updated: at,
+            started: at,
+            attempt: 1,
+          });
+
+        // The stand-in answers every branch's runs, whatever branch the host asks for: a run of the same workflow on another branch, and one of
+        // another event on the CI branch of a build not started yet.
+        yield* elsewhere("push", `feature/${drawn.word}`);
+        yield* elsewhere("create", ciBranch(pushOnly));
 
         for (let index = 0; index < drawn.inTurn; index += 1) {
           yield* host.start(inTurn, commit, JOBS);
@@ -299,6 +322,8 @@ it.effect.prop(
         yield* standIn.ref(`refs/heads/${ciBranch(deleted)}`, undefined);
         const deletedExit = yield* Effect.exit(host.start(deleted, commit, JOBS));
 
+        yield* host.start(pushOnly, commit, JOBS);
+
         yield* standIn.refuseRefs(true);
         const refusedExit = yield* Effect.exit(host.start(refused, commit, JOBS));
 
@@ -308,9 +333,11 @@ it.effect.prop(
           made: (yield* sentTo(Routes.CreateRef.route)).map((each) => decodeRef(each.body).ref),
           exits: { sameExit, movedExit, deletedExit, refusedExit },
         };
-      }).pipe(Effect.provide(world({ held: [commit, other] })));
+      }).pipe(Effect.provide(world({ held: [commit, other], branchFilter: "ignored" })));
 
-      const runsOn = (build: BuildId) => seen.runs.filter((run) => run.head_branch === ciBranch(build)).length;
+      const runsOn = (build: BuildId) =>
+        seen.runs.filter((run) => run.head_branch === ciBranch(build) && run.event === "push").length;
+
       const refFor = (build: BuildId) => seen.refs.get(`refs/heads/${ciBranch(build)}`);
 
       for (const build of [inTurn, atOnce]) {
@@ -321,117 +348,126 @@ it.effect.prop(
       expect(Exit.isSuccess(seen.exits.sameExit), "(k) a branch of CI's at the same commit is found").toBe(true);
       expect(runsOn(same), "(k) and no run is started for it").toBe(0);
       expect(Exit.isFailure(seen.exits.movedExit), "(k) a branch of CI's at another commit fails").toBe(true);
-      expect(refFor(moved), "(k) and stays place it was").toBe(other);
+      expect(refFor(moved), "(k) and stays where it was").toBe(other);
       expect(Exit.isSuccess(seen.exits.deletedExit), "(k) a deleted branch whose run is kept is found").toBe(true);
       expect(
         seen.made.filter((ref) => ref === `refs/heads/${ciBranch(deleted)}`).length,
         "(k) and is not made again",
       ).toBe(1);
       expect(refFor(deleted), "(k) so it stays deleted").toBe(undefined);
+      expect(refFor(pushOnly), "(k) a run of another event on CI's branch is not the build: its branch is made").toBe(
+        commit,
+      );
+      expect(runsOn(pushOnly), "(k) and its push run started").toBe(1);
       expect(Exit.isFailure(seen.exits.refusedExit), "(l) a push GitHub refuses for another reason fails").toBe(true);
       expect(refFor(refused), "(l) and makes no branch").toBe(undefined);
     }),
   RUNS,
 );
 
-// G3. Plant: report every run each poll: (m) red; replay the first poll's runs to a late subscriber: (n) red; read a run on any branch as CI's: (m) red.
+// G3. Plant: report every run each poll: (m) red; replay the first poll's runs to a late subscriber: (n) red; read a run on any branch as CI's: (m) red;
+// compare a running build by its time, so a run sent with no run_started_at is reported again when only updated_at moves: (m) red.
 it.effect.prop(
-  "G3 changes: each change after the subscriber joined is reported once, in order; an unchanged poll and a change of updated_at alone report nothing new; runs on other branches or events are never reported; a run seen before joining is not replayed",
+  "G3 changes: each change after the subscriber joined is reported once, in order; an unchanged poll and a change of updated_at alone report nothing new, whether GitHub sends run_started_at or not; runs on other branches or events are never reported; a run seen before joining is not replayed",
   { drawn: pollTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
       const scene = pollScene(drawn);
       const commit = toCommit(commitAt(drawn.pool, 1));
 
-      const seen = yield* Effect.gen(function* () {
-        const host = yield* BuildHost;
-        const standIn = yield* StandIn;
-        const state = new Map<BuildId, "queued" | "running" | "ended">();
-        const expected: Array<string> = [];
-        let made = 0;
+      // The scene once as GitHub sends a run's start time, and once as it sends none.
+      for (const sendsStart of [true, false]) {
+        const seen = yield* Effect.gen(function* () {
+          const host = yield* BuildHost;
+          const standIn = yield* StandIn;
+          const state = new Map<BuildId, "queued" | "running" | "ended">();
+          const expected: Array<string> = [];
+          let made = 0;
 
-        let watcher:
-          | { readonly seen: Ref.Ref<ReadonlyArray<HostBuild>>; readonly fiber: Fiber.Fiber<void, unknown> }
-          | undefined;
+          let watcher:
+            | { readonly seen: Ref.Ref<ReadonlyArray<HostBuild>>; readonly fiber: Fiber.Fiber<void, unknown> }
+            | undefined;
 
-        const some = (wanted: "queued" | "running", pick: number): BuildId | undefined => {
-          const all = [...state].flatMap(([build, now]) => (now === wanted ? [build] : []));
+          const some = (wanted: "queued" | "running", pick: number): BuildId | undefined => {
+            const all = [...state].flatMap(([build, now]) => (now === wanted ? [build] : []));
 
-          return all[pick % Math.max(1, all.length)];
-        };
+            return all[pick % Math.max(1, all.length)];
+          };
 
-        for (const [index, step] of scene.steps.entries()) {
-          if (index === scene.join) {
-            watcher = yield* reader;
-          }
-
-          const pick = drawn.steps[index - 2]?.pick ?? 0;
-          const queued = some("queued", pick);
-          const running = some("running", pick);
-          const at = yield* DateTime.now;
-          const joined = watcher !== undefined;
-
-          if (step.kind === "run" && queued !== undefined) {
-            yield* standIn.move(ciBranch(queued), "in_progress");
-            state.set(queued, "running");
-
-            if (joined) {
-              expected.push(words(new HostRunning({ build: queued, at })));
+          for (const [index, step] of scene.steps.entries()) {
+            if (index === scene.join) {
+              watcher = yield* reader;
             }
-          } else if (step.kind === "end" && running !== undefined) {
-            const report = reportFrom(step.verdicts);
-            yield* standIn.move(ciBranch(running), "completed", {
-              conclusion: step.conclusion,
-              jobs: jobsFrom(report),
-            });
-            state.set(running, "ended");
 
-            if (joined) {
-              expected.push(words(new HostEnded({ build: running, at, jobs: report })));
+            const pick = drawn.steps[index - 2]?.pick ?? 0;
+            const queued = some("queued", pick);
+            const running = some("running", pick);
+            const at = yield* DateTime.now;
+            const joined = watcher !== undefined;
+
+            if (step.kind === "run" && queued !== undefined) {
+              yield* standIn.move(ciBranch(queued), "in_progress");
+              state.set(queued, "running");
+
+              if (joined) {
+                expected.push(words(new HostRunning({ build: queued, at })));
+              }
+            } else if (step.kind === "end" && running !== undefined) {
+              const report = reportFrom(step.verdicts);
+              yield* standIn.move(ciBranch(running), "completed", {
+                conclusion: step.conclusion,
+                jobs: jobsFrom(report),
+              });
+              state.set(running, "ended");
+
+              if (joined) {
+                expected.push(words(new HostEnded({ build: running, at, jobs: report })));
+              }
+            } else if (step.kind === "touch" && running !== undefined) {
+              yield* standIn.touch(ciBranch(running));
+            } else if (step.kind === "nothing") {
+              // An unchanged poll.
+            } else if (step.kind === "elsewhere") {
+              yield* standIn.add({
+                event: step.place === "branch" ? "push" : "create",
+                workflow: WORKFLOW,
+                head_branch:
+                  step.place === "branch" ? `feature/${drawn.word}` : ciBranch(buildAt(drawn.word, 900 + index)),
+                head_sha: commit,
+                status: "in_progress",
+                conclusion: null,
+                created: DateTime.toEpochMillis(at),
+                updated: DateTime.toEpochMillis(at),
+                started: DateTime.toEpochMillis(at),
+                attempt: 1,
+              });
+            } else {
+              const build = buildAt(drawn.word, made);
+              made += 1;
+              yield* standIn.hold(commit);
+              yield* host.start(build, commit, JOBS);
+              state.set(build, "queued");
             }
-          } else if (step.kind === "touch" && running !== undefined) {
-            yield* standIn.touch(ciBranch(running));
-          } else if (step.kind === "nothing") {
-            // An unchanged poll.
-          } else if (step.kind === "elsewhere") {
-            yield* standIn.add({
-              event: step.place === "branch" ? "push" : "create",
-              workflow: WORKFLOW,
-              head_branch:
-                step.place === "branch" ? `feature/${drawn.word}` : ciBranch(buildAt(drawn.word, 900 + index)),
-              head_sha: commit,
-              status: "in_progress",
-              conclusion: null,
-              created: DateTime.toEpochMillis(at),
-              updated: DateTime.toEpochMillis(at),
-              started: DateTime.toEpochMillis(at),
-              attempt: 1,
-            });
-          } else {
-            const build = buildAt(drawn.word, made);
-            made += 1;
-            yield* standIn.hold(commit);
-            yield* host.start(build, commit, JOBS);
-            state.set(build, "queued");
+
+            yield* tick;
           }
 
           yield* tick;
-        }
+          const all = watcher === undefined ? [] : yield* Ref.get(watcher.seen);
 
-        yield* tick;
-        const all = watcher === undefined ? [] : yield* Ref.get(watcher.seen);
+          if (watcher !== undefined) {
+            yield* Fiber.interrupt(watcher.fiber);
+          }
 
-        if (watcher !== undefined) {
-          yield* Fiber.interrupt(watcher.fiber);
-        }
+          return { all, expected };
+        }).pipe(Effect.provide(world({ startAs: "queued", jobs: ["check", "lint", "e2e.0"], sendsStart })));
 
-        return { all, expected };
-      }).pipe(Effect.provide(world({ startAs: "queued", jobs: ["check", "lint", "e2e.0"] })));
-
-      expect(scene.join, "(n) the subscriber joins after a run is already there").toBeGreaterThanOrEqual(2);
-      expect(seen.all.map(words), "(m) each change after it joined, once, in order, and nothing else").toEqual(
-        seen.expected,
-      );
+        expect(scene.join, "(n) the subscriber joins after a run is already there").toBeGreaterThanOrEqual(2);
+        expect(
+          seen.all.map(words),
+          `(m) each change after it joined, once, in order, and nothing else${sendsStart ? "" : ", with no run_started_at"}`,
+        ).toEqual(seen.expected);
+      }
     }),
   RUNS,
 );
@@ -537,9 +573,90 @@ it.effect.prop(
   RUNS,
 );
 
-// G5. Plant: compare updated_at with `>`: (p) red; read only the first page: (p) red.
+// G9. Plant: set the baseline at the first poll that answers, and not at the time the reader joined, so a build started, or started and ended, while the
+// first poll failed is never reported: (o) red.
 it.effect.prop(
-  "G5 list: list(since) gives each of CI's runs updated at or after since once, across pages, and none created before since minus the look-back; the query sent carries created and per_page from the settings",
+  "G9 a failed first poll: after a 500, a dropped connection or a rate limit on a reader's first poll, a build started, or started and ended, before the next poll that answers is reported as it is then, and one GitHub answered in between was reported then too",
+  { drawn: failTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const commit = toCommit(commitAt(drawn.pool, 1));
+
+      // Each failure GitHub may get over, as the stand-in gives it on the first poll: a rate limit lasts until `until`.
+      const troubles: ReadonlyArray<{
+        readonly label: string;
+        readonly limited: boolean;
+        readonly give: (until: number) => Trouble;
+      }> = [
+        { label: "a 500", limited: false, give: () => ({ kind: "status", status: 500 }) },
+        { label: "a dropped connection", limited: false, give: () => ({ kind: "drop" }) },
+        { label: "a rate limit", limited: true, give: (until) => ({ kind: "limit", until }) },
+      ];
+
+      const patterns = ["a start", "a start and an end", "a start, a poll and an end"] as const;
+
+      const seen: Array<{
+        readonly label: string;
+        readonly got: ReadonlyArray<string>;
+        readonly want: ReadonlyArray<string>;
+      }> = [];
+
+      for (const trouble of troubles) {
+        for (const pattern of patterns) {
+          const build = buildAt(drawn.word, 0);
+
+          const got = yield* Effect.gen(function* () {
+            const host = yield* BuildHost;
+            const standIn = yield* StandIn;
+            const until = DateTime.toEpochMillis(yield* DateTime.now) + drawn.limitPolls * 10_000 + 3_000;
+
+            yield* standIn.fail(Routes.ListRuns.route, trouble.give(until));
+            const watcher = yield* reader;
+
+            yield* host.start(build, commit, JOBS);
+
+            if (pattern === "a start, a poll and an end") {
+              yield* tick;
+            }
+
+            if (pattern !== "a start") {
+              yield* standIn.move(ciBranch(build), "completed", {
+                conclusion: "success",
+                jobs: jobsFrom(reportFrom([true, true, true])),
+              });
+            }
+
+            for (let index = 0; index <= drawn.limitPolls + 2; index += 1) {
+              yield* tick;
+            }
+
+            const all = yield* Ref.get(watcher.seen);
+            yield* Fiber.interrupt(watcher.fiber);
+
+            return all.filter((change) => change.build === build).map((change) => change._tag);
+          }).pipe(Effect.provide(world({ startAs: "in_progress", held: [commit] })));
+
+          const want =
+            pattern === "a start"
+              ? ["HostRunning"]
+              : pattern === "a start and an end" || trouble.limited
+                ? ["HostEnded"]
+                : ["HostRunning", "HostEnded"];
+
+          seen.push({ label: `${trouble.label}, then ${pattern}`, got, want });
+        }
+      }
+
+      for (const each of seen) {
+        expect(each.got, `(o) ${each.label}: reported as it was at each poll that answered`).toEqual(each.want);
+      }
+    }),
+  RUNS,
+);
+
+// G5. Plant: compare updated_at with `>`: (p) red; read only the first page: (p) red; list runs of every event: (p) red.
+it.effect.prop(
+  "G5 list: list(since) gives each of CI's runs updated at or after since once, across pages, and none created before since minus the look-back, on another branch or of another event; the query sent carries created and per_page from the settings",
   { drawn: sinceTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -548,7 +665,7 @@ it.effect.prop(
       const lookback = drawn.hours * 3600 * 1000;
       const offset = (index: number) => (drawn.offsets[index] ?? 1) * 1000;
 
-      // The plan's class (p), by kind: place each run was created and when it last changed, and whether list gives it.
+      // The plan's class (p), by kind: where each run was created and when it last changed, and whether list gives it.
       const kinds = [
         { created: sinceMillis - lookback - offset(0), updated: sinceMillis + offset(1), ours: true, given: false },
         { created: sinceMillis - lookback + offset(2), updated: sinceMillis - offset(3), ours: true, given: false },
@@ -556,6 +673,14 @@ it.effect.prop(
         { created: sinceMillis - lookback + offset(5), updated: sinceMillis + offset(0), ours: true, given: true },
         { created: sinceMillis + offset(1), updated: sinceMillis + offset(1) + offset(2), ours: true, given: true },
         { created: sinceMillis - offset(3), updated: sinceMillis + offset(4), ours: false, given: false },
+        // A run of another event on CI's branch, in the window: never the build.
+        {
+          created: sinceMillis - offset(5),
+          updated: sinceMillis + offset(2),
+          ours: true,
+          given: false,
+          event: "create",
+        },
       ];
 
       const seen = yield* Effect.gen(function* () {
@@ -574,7 +699,7 @@ it.effect.prop(
             }
 
             yield* standIn.add({
-              event: "push",
+              event: "event" in kind ? kind.event : "push",
               workflow: WORKFLOW,
               head_branch: kind.ours ? ciBranch(build) : `feature/${drawn.word}-${made}`,
               head_sha: commit,

@@ -77,11 +77,14 @@ const noted = (error: GitHub.GitHubError | GitHub.RateLimited): Effect.Effect<vo
 const failed = (error: GitHub.GitHubError | GitHub.RateLimited): Effect.Effect<never, HostError> =>
   Effect.andThen(noted(error), Effect.fail(new HostError()));
 
-/** A host build as plain words, to tell whether a run says something new: its tag, its time and, for an ending, each job's verdict by name. */
+/**
+ * A host build as plain words, to tell whether a run says something new: its tag and, for an ending or a cancel, its time and each job's verdict by name. A
+ * running build's time is left out: a run GitHub sends with no `run_started_at` is dated by its `updated_at`, which moves while it runs.
+ */
 const inWords = (build: HostBuild): string =>
   [
     build._tag,
-    DateTime.formatIso(build.at),
+    ...(Predicate.isTagged(build, "HostRunning") ? [] : [DateTime.formatIso(build.at)]),
     ...(Predicate.isTagged(build, "HostEnded")
       ? Object.entries(build.jobs)
           .toSorted(([a], [b]) => (a < b ? -1 : 1))
@@ -271,8 +274,9 @@ export const layer = (options: {
       });
 
       const changes: Stream.Stream<HostBuild, HostError> = Stream.unwrap(
-        Effect.sync(() => {
-          // One reader's own poll: this state lives in the one fiber that pulls its stream, so it is plain locals.
+        Effect.map(DateTime.now, (joinedAt) => {
+          // One reader's own poll: this state lives in the one fiber that pulls its stream, so it is plain locals. The reader joined at `joinedAt`, when
+          // its stream started, whatever its first poll answers: a run that changed at or after it is a change the reader must see.
           let joined = false;
           let runKeys: ReadonlyMap<number, string> = new Map();
           let reported: ReadonlyMap<BuildId, HostBuild> = new Map();
@@ -305,8 +309,8 @@ export const layer = (options: {
                 if (keys.get(run.id) !== key) {
                   keys.set(run.id, key);
 
-                  if (!joined) {
-                    // The first poll sets the baseline: what a run already says is not a change the reader saw happen.
+                  if (!joined && DateTime.isLessThan(run.updated_at, joinedAt)) {
+                    // The first poll sets the baseline: what a run said before the reader joined is not a change it saw happen.
                     if (run.status !== "completed") {
                       Option.map(
                         Translate.hostBuild({ build, run, jobs: [], timedOut: new Set(), asked: [] }),
@@ -326,7 +330,7 @@ export const layer = (options: {
                 }
               }
 
-              // Only a poll that read everything moves the reader's state, so a failed one is asked again whole.
+              // Only a poll that read everything moves the reader's state, so a failed one is asked again whole, from the same join time.
               joined = true;
               runKeys = keys;
               reported = now;

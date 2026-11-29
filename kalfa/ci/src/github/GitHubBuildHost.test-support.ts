@@ -471,120 +471,163 @@ const added = (
   steps: steps.map((each, index) => ({ name: `step ${index}`, status: "completed", conclusion: each })),
 });
 
+/** What a cancel law draws once: the run's own texture, the canceled jobs and their times, the gaps around the first cancel, and step lists. */
+export const cancelTexture = Arbitrary.all({
+  run: runTexture,
+  // Each canceled job beside the case's own: seconds after the first cancel (the first is at 0), and its steps around its own `cancelled` step.
+  cancels: Arbitrary.array(
+    Arbitrary.all({
+      after: between(0, 120),
+      before: Arbitrary.array(pick(["success", "skipped"]), { minLength: 0, maxLength: 3 }),
+      tail: Arbitrary.array(pick(["success", "skipped", "failure", "cancelled", null]), { minLength: 0, maxLength: 3 }),
+    }),
+    { minLength: 1, maxLength: 3 },
+  ),
+  early: between(1, 300),
+  late: between(1, 300),
+  later: between(1, 120),
+  ahead: Arbitrary.array(pick(["success", "skipped"]), { minLength: 0, maxLength: 3 }),
+  behind: Arbitrary.array(pick(["success", "skipped", "failure", "cancelled", null]), { minLength: 0, maxLength: 3 }),
+});
+
+type CancelTexture = typeof cancelTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** A job of a cancel case, ended at a time in seconds or at none, with its steps' conclusions in the order they ran. */
+const ended = (
+  id: number,
+  name: string,
+  conclusion: string,
+  at: number | null,
+  steps: ReadonlyArray<string | null>,
+): WireJob => ({
+  id,
+  name,
+  status: "completed",
+  conclusion,
+  completed_at: at === null ? null : iso(at),
+  steps: steps.map((each, index) => ({ name: `step ${index}`, status: "completed", conclusion: each })),
+});
+
+/** One cancel case: its run, and whether the build ended (true) or was canceled (false), as the plan's D3 says. */
+interface CancelCase extends RunCase {
+  readonly ends: boolean;
+}
+
 /**
- * The plan's class (f): `cancelled` runs, one case each, with the drawn jobs ended `success` or `skipped` beside them so they change nothing: a job
- * `failure` before the first cancel; a `failure` after it (the freeze, run 46215864934); a canceled job with the time-limit note; one with another note; a
- * canceled job whose own step failed (the red job that asked `stop the run`, run 46217106786); and no failed job.
+ * The plan's class (f): `cancelled` runs, one case per ordering, each built from the drawn jobs, times and step lists. Every case holds the drawn canceled
+ * jobs, each ended at its drawn time from the first cancel and with a failed step only after its own `cancelled` step, so they never make an ending; the
+ * drawn jobs that ended `success` or `skipped`; and `ci-required` failed after the last cancel, as in a freeze (run 46215864934).
  */
-export const cancelCases = (texture: RunTexture): ReadonlyArray<RunCase> => {
-  const quiet = drawnJobs(texture, (drawn) => (drawn === "skipped" ? "skipped" : "success")).filter(
+export const cancelCases = (texture: CancelTexture): ReadonlyArray<CancelCase> => {
+  const run = texture.run;
+
+  const quiet = drawnJobs(run, (drawn) => (drawn === "skipped" ? "skipped" : "success")).filter(
     (job) => !["check", "typecheck", "ci-required"].includes(job.name),
   );
 
-  const start = texture.started + 120;
-  const cancelAt = start + Arr.getUnsafe(texture.gaps, 0);
-  const lateAt = cancelAt + Arr.getUnsafe(texture.gaps, 1);
-  const earlyAt = cancelAt - Arr.getUnsafe(texture.gaps, 2) / 1000 - 1;
-  const base = texture.id + 100;
-  const updated = iso(texture.started + 3600);
+  const first = run.started + 600;
+  const base = run.id + 100;
+  const updated = iso(run.started + 3600);
+  const last = first + Math.max(...texture.cancels.map((each) => each.after), 0);
 
-  const canceled = (id: number, steps: ReadonlyArray<string | null> = ["success", "cancelled"]) =>
-    added(id, "check", "cancelled", cancelAt, steps);
+  const cancels = (times: boolean): ReadonlyArray<WireJob> =>
+    texture.cancels.map((each, index) =>
+      ended(base + 10 + index, `cancel-${index}`, "cancelled", times ? first + (index === 0 ? 0 : each.after) : null, [
+        ...each.before,
+        "cancelled",
+        ...each.tail,
+      ]),
+    );
 
-  const required = added(base + 9, "ci-required", "failure", lateAt);
+  const required = ended(base + 9, "ci-required", "failure", last + texture.late + 120, ["success", "failure"]);
 
   const make = (
     label: string,
+    ends: boolean,
     jobs: ReadonlyArray<WireJob>,
-    annotations: RunCase["annotations"],
-    ended: ReadonlySet<number> | undefined,
-  ): RunCase => {
+    notes: RunCase["annotations"] = {},
+    timed: ReadonlySet<number> = new Set(),
+  ): CancelCase => {
     const all = [...quiet, ...jobs];
 
     const asked = [
       ...quiet.filter((job) => isJobName(job.name)).map((job) => job.name),
-      "check",
-      "ci-required",
-      "typecheck",
+      ...jobs.filter((job) => isJobName(job.name)).map((job) => job.name),
     ];
+
+    const canceledNotes = Object.fromEntries(
+      all
+        .filter((job) => job.conclusion === "cancelled")
+        .map((job) => [job.id, [{ message: Arr.getUnsafe(OTHER_NOTES, 0), annotation_level: "failure" }]] as const),
+    );
 
     return {
       label,
-      run: runFrom(texture, "completed", "cancelled"),
+      ends,
+      run: runFrom(run, "completed", "cancelled"),
       jobs: all,
-      annotations,
+      annotations: { ...canceledNotes, ...notes },
       asked,
-      expected:
-        ended === undefined
-          ? { kind: "HostCanceled", at: updated }
-          : { kind: "HostEnded", at: updated, jobs: modelReport(all, asked, ended) },
+      expected: ends
+        ? { kind: "HostEnded", at: updated, jobs: modelReport(all, asked, timed) }
+        : { kind: "HostCanceled", at: updated },
     };
   };
 
+  const own = (steps: ReadonlyArray<string | null>) =>
+    ended(base + 1, "check", "cancelled", first + texture.later, steps);
+
   return [
-    make(
-      "a job failed before the first cancel",
-      [
-        added(base + 1, "typecheck", "failure", Math.floor(earlyAt), ["success", "failure"]),
-        canceled(base + 2),
-        required,
-      ],
-      { [base + 2]: [{ message: Arr.getUnsafe(OTHER_NOTES, 0), annotation_level: "failure" }] },
-      new Set(),
-    ),
-    make(
-      "a job failed after the first cancel (a freeze)",
-      [
-        canceled(base + 2),
-        added(base + 3, "typecheck", "cancelled", cancelAt, ["success", "cancelled", null]),
-        required,
-      ],
-      {
-        [base + 2]: [{ message: Arr.getUnsafe(OTHER_NOTES, 0), annotation_level: "failure" }],
-        [base + 3]: [],
-      },
-      undefined,
-    ),
+    make("a job failed before the first cancel", true, [
+      ...cancels(true),
+      ended(base + 2, "typecheck", "failure", first - texture.early, ["success", "failure"]),
+      required,
+    ]),
+    make("a job failed in the same second as the first cancel", false, [
+      ...cancels(true),
+      ended(base + 2, "typecheck", "failure", first, ["success", "failure"]),
+      required,
+    ]),
+    make("a job failed after the first cancel, before a later one", false, [
+      ...cancels(true),
+      ended(base + 2, "typecheck", "failure", first + texture.late, ["success", "failure"]),
+      ended(base + 3, "later-cancel", "cancelled", first + texture.late + texture.later, ["success", "cancelled"]),
+      required,
+    ]),
+    make("no canceled job has a time, and a job failed", true, [...cancels(false), required]),
+    make("a canceled job's own step failed before its cancel", true, [
+      ...cancels(true),
+      own([...texture.ahead, "failure", ...texture.ahead, "cancelled", ...texture.behind]),
+      required,
+    ]),
+    make("a canceled job's own step failed after its cancel (an if: always() step)", false, [
+      ...cancels(true),
+      own([...texture.ahead, "cancelled", ...texture.behind, "failure"]),
+      required,
+    ]),
+    make("a canceled job's own step failed and it has no cancelled step (stop the run)", true, [
+      ...cancels(true),
+      own([...texture.ahead, "failure", ...texture.ahead]),
+      required,
+    ]),
     make(
       "a canceled job with the time-limit note",
-      [canceled(base + 2), required],
+      true,
+      [...cancels(true), own(["success", "cancelled"]), required],
       {
-        [base + 2]: [
+        [base + 1]: [
           { message: TIME_LIMIT_TEXT, annotation_level: "failure" },
           { message: Arr.getUnsafe(OTHER_NOTES, 1), annotation_level: "failure" },
         ],
       },
-      new Set([base + 2]),
+      new Set([base + 1]),
     ),
-    make(
-      "a canceled job with another note",
-      [canceled(base + 2), required],
-      { [base + 2]: OTHER_NOTES.map((message) => ({ message, annotation_level: "failure" })) },
-      undefined,
-    ),
-    make(
-      "a canceled job whose own step failed (stop the run)",
-      [
-        added(base + 1, "typecheck", "cancelled", cancelAt + 5, ["success", "failure", "cancelled"]),
-        canceled(base + 2),
-        required,
-      ],
-      {
-        [base + 1]: [{ message: "The run was canceled by @github-actions[bot].", annotation_level: "failure" }],
-        [base + 2]: [{ message: "The run was canceled by @github-actions[bot].", annotation_level: "failure" }],
-      },
-      new Set(),
-    ),
-    make("no failed job", [canceled(base + 2)], { [base + 2]: [] }, undefined),
+    make("a canceled job with another note", false, [...cancels(true), own(["success", "cancelled"]), required], {
+      [base + 1]: OTHER_NOTES.map((message) => ({ message, annotation_level: "failure" })),
+    }),
+    make("no job failed", false, cancels(true)),
   ];
 };
-
-/** The cases of the plan's class (f) that end as a build, by label: every other one is a cancel. */
-export const ENDING_CANCELS: ReadonlyArray<string> = [
-  "a job failed before the first cancel",
-  "a canceled job with the time-limit note",
-  "a canceled job whose own step failed (stop the run)",
-];
 
 // ---- the vectors
 
@@ -660,7 +703,7 @@ interface StandRun {
 }
 
 /** How one request to the stand-in fails: an answer with this status, a dropped connection, a rate limit until a time, or an answer that does not decode. */
-type Trouble =
+export type Trouble =
   | { readonly kind: "status"; readonly status: number; readonly message?: string }
   | { readonly kind: "drop" }
   | { readonly kind: "limit"; readonly until: number }
@@ -681,6 +724,10 @@ export interface StandInOptions {
   readonly startAs?: "queued" | "in_progress";
   readonly jobs?: ReadonlyArray<string>;
   readonly poll?: Duration.Input;
+  /** `ignored`: a list of runs answers every branch's runs whatever branch it asks for, so only the host's own check keeps another branch's out. */
+  readonly branchFilter?: "exact" | "ignored";
+  /** `false`: every run is sent with no `run_started_at`, as GitHub sends some. */
+  readonly sendsStart?: boolean;
 }
 
 /**
@@ -741,7 +788,7 @@ const reply = (
   body: body === undefined ? "" : JSON.stringify(body),
 });
 
-const toWire = (run: StandRun) => ({
+const toWire = (run: StandRun, sendsStart: boolean) => ({
   id: run.id,
   event: run.event,
   head_branch: run.head_branch,
@@ -750,7 +797,7 @@ const toWire = (run: StandRun) => ({
   conclusion: run.conclusion,
   created_at: isoText(run.created),
   updated_at: isoText(run.updated),
-  ...(run.started === undefined ? {} : { run_started_at: isoText(run.started) }),
+  ...(run.started === undefined || !sendsStart ? {} : { run_started_at: isoText(run.started) }),
   run_attempt: run.attempt,
 });
 
@@ -886,7 +933,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
               (run) =>
                 run.workflow === WORKFLOW &&
                 (query["event"] === undefined || run.event === query["event"]) &&
-                (query["branch"] === undefined || run.head_branch === query["branch"]) &&
+                (options.branchFilter === "ignored" ||
+                  query["branch"] === undefined ||
+                  run.head_branch === query["branch"]) &&
                 run.created >= from,
             )
             .toReversed();
@@ -902,7 +951,12 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
 
           return reply(
             200,
-            { total_count: all.length, workflow_runs: all.slice((page - 1) * size, page * size).map(toWire) },
+            {
+              total_count: all.length,
+              workflow_runs: all
+                .slice((page - 1) * size, page * size)
+                .map((each) => toWire(each, options.sendsStart ?? true)),
+            },
             page < last ? { link: [link(page + 1, "next"), link(last, "last")].join(", ") } : {},
           );
         }
@@ -910,7 +964,9 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
         case "GET /repos/{owner}/{repo}/actions/runs/{run_id}": {
           const run = runs.find((each) => each.id === number(params["run_id"]));
 
-          return run === undefined ? reply(404, { message: "Not Found" }) : reply(200, toWire(run));
+          return run === undefined
+            ? reply(404, { message: "Not Found" })
+            : reply(200, toWire(run, options.sendsStart ?? true));
         }
 
         case "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs": {
@@ -1189,7 +1245,7 @@ export const failTexture = Arbitrary.all({
   limitPolls: between(2, 5),
 });
 
-/** The plan's class (p): the page size, how many of each kind of run, and place `since` falls. */
+/** The plan's class (p): the page size, how many of each kind of run, and where `since` falls. */
 export const sinceTexture = Arbitrary.all({
   pool: text(HEX, 40, 40),
   word: text(LOWER, 1, 12),

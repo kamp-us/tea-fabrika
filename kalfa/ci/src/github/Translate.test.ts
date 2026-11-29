@@ -6,7 +6,7 @@ import type { HostBuild } from "../BuildHost.ts";
 import { asBuildId, buildText, toJob } from "../CI.test-support.ts";
 import {
   cancelCases,
-  ENDING_CANCELS,
+  cancelTexture,
   type Expected,
   type RunCase,
   runTexture,
@@ -85,22 +85,22 @@ it.effect.prop(
 );
 
 // R2. Plant: read any `failure` as an ending, so the freeze case ends failed: (f) red; read every `cancelled` as a cancel: (f) red; read the time-limit
-// note in a note that only says the run was canceled: (f) red; leave out a canceled job's own failed step: (f) and the stop-the-run vector red.
+// note in a note that only says the run was canceled: (f) red; leave out a canceled job's own failed step: (f) and the stop-the-run vector red; count a
+// failed step after the job's own cancel: (f) red; take the last cancel for the first (`min` to `max`): (f) red; count a failure in the same second as
+// the first cancel as before it (`<` to `<=`): (f) red; read a failure as no ending when no canceled job has a time: (f) red.
 it.effect.prop(
-  "R2 a cancel or an ending: each cancelled run of (f) answers HostEnded exactly when a failure ended before the first cancel, a canceled job's own step failed or a job has the time-limit note, the noted job failed; else HostCanceled",
-  { drawn: runTexture },
+  "R2 a cancel or an ending: each cancelled run of (f) answers HostEnded exactly when a failure ended before the first cancel (or no canceled job has a time), a canceled job's own step failed before its own cancel, or a job has the time-limit note, the noted job failed; else HostCanceled",
+  { drawn: cancelTexture },
   ({ drawn }) =>
     Effect.sync(() => {
       const cases = cancelCases(drawn);
 
-      expect(cases.length, "(f) every cancelled case, in every run").toBe(6);
+      expect(cases.length, "(f) every ordering of a cancel, in every run").toBe(10);
 
       for (const each of cases) {
         const answer = translate(each);
 
-        expect(answer.kind, `(f) ${each.label}`).toBe(
-          ENDING_CANCELS.includes(each.label) ? "HostEnded" : "HostCanceled",
-        );
+        expect(answer.kind, `(f) ${each.label}`).toBe(each.ends ? "HostEnded" : "HostCanceled");
         expect(answer, `(f) ${each.label}, with each asked job's verdict`).toEqual(each.expected);
       }
     }),
@@ -108,7 +108,7 @@ it.effect.prop(
 );
 
 // R2, the vectors. Plant: as R2 above; and match the time-limit note in any note of a job, so the freeze's "canceled by" note is a time limit: red.
-it("R2 vector: three real runs of this repository answer as the rule says: the freeze cancel is a cancel, the run its red job stopped is an ending, and the time limit's job is the one timed out", () => {
+it("R2 vector: a cancel or an ending: three real runs of this repository answer as the rule says: the freeze cancel is a cancel, the run its red job stopped is an ending, and the time limit's job is the one timed out", () => {
   // vector: runs 46215864934, 46217106786 and 46212474889 as GitHub answered (logins and runner paths redacted); no generator makes GitHub's own words.
   const read = (name: "run-freeze-cancel" | "run-stop-the-run" | "run-time-limit", asked: ReadonlyArray<string>) => {
     const each = vector(name);
