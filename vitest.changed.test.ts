@@ -1075,3 +1075,113 @@ it("L14 a changed layer-rules.json brings back the code files that name it, and 
   );
   complete(tally, ["none", "lint", "layer", "both", "layer in a comment"], "L14");
 });
+
+/** The chain's helper: a module that names the lint config, which no test imports. */
+const HELPER = 'export const name = ".oxlintrc.json";\n';
+
+/** One scratch repo: the files of a case, a real reader and a plain module beside them. */
+const chainRepo = (files: Readonly<Record<string, string>>) => {
+  const texts = {
+    "tools/reader.ts": 'export const name = ".oxlintrc.json";\n',
+    "tools/other.ts": "export const other = 1;\n",
+    ...files,
+  };
+  return lintRepo(texts, Object.keys(texts));
+};
+
+/**
+ * What `narrow` hands back for a change to `.oxlintrc.json` alone: the config's own import chain is left out of
+ * the readers (Vitest selects every test when one of its files changes), so `helper` never comes back, and
+ * the real reader does. Each row is one way the chain is written or found.
+ */
+const CHAINS: readonly { readonly form: string; readonly files: Record<string, string> }[] = [
+  {
+    form: "a plain import",
+    files: { "vitest.config.ts": 'import { name } from "./helper.ts";\nvoid name;\n', "helper.ts": HELPER },
+  },
+  {
+    form: "an export from",
+    files: { "vitest.config.ts": 'export * from "./helper.ts";\n', "helper.ts": HELPER },
+  },
+  {
+    form: "a multi-line import, whose from is on a line of its own",
+    files: { "vitest.config.ts": 'import {\n  name,\n} from "./helper.ts";\nvoid name;\n', "helper.ts": HELPER },
+  },
+  {
+    form: "a side-effect import",
+    files: { "vitest.config.ts": 'import "./helper.ts";\n', "helper.ts": HELPER },
+  },
+  {
+    form: "a dynamic import",
+    files: { "vitest.config.ts": 'const loaded = await import("./helper.ts");\nvoid loaded;\n', "helper.ts": HELPER },
+  },
+  {
+    form: "a name with no extension that is a .mts file",
+    files: { "vitest.config.ts": 'import { name } from "./helper";\nvoid name;\n', "helper.mts": HELPER },
+  },
+  {
+    form: "a folder with an index.ts",
+    files: { "vitest.config.ts": 'import { name } from "./lib";\nvoid name;\n', "lib/index.ts": HELPER },
+  },
+  {
+    form: "a folder with an index.js",
+    files: { "vitest.config.ts": 'import { name } from "./lib";\nvoid name;\n', "lib/index.js": HELPER },
+  },
+  {
+    form: "a file the config's own helper imports",
+    files: {
+      "vitest.config.ts": 'import { first } from "./first.ts";\nvoid first;\n',
+      "first.ts": 'import { name } from "./helper.ts";\nexport const first = name;\n',
+      "helper.ts": HELPER,
+    },
+  },
+  {
+    form: "a setup file's import, beside a config that imports nothing",
+    files: {
+      "vitest.config.ts": "export default {};\n",
+      "vitest.setup.ts": 'import { name } from "./helper.ts";\nvoid name;\n',
+      "helper.ts": HELPER,
+    },
+  },
+];
+
+it.each(CHAINS)(
+  "vector: L16 a module the config reaches through $form comes back as no reader of a lint change",
+  ({ files }) => {
+    // Plan law L5's import chain, one row per form. Plants, each run once on vitest.changed.ts in a scratch copy and
+    // restored: drop the multi-line `} from` alternative of `IMPORT` (red on the multi-line row), the side-effect
+    // `import "./x"` alternative (red on the side-effect row), the dynamic `import("./x")` alternative (red on the
+    // dynamic row), `.mts` from the extension list (red on the .mts row), `/index.ts` and `/index.js` (red on each
+    // index row), and `|setup` from `RUNNER` (red on the setup row). Each red is the helper in the list.
+    const out = narrow([".oxlintrc.json"], chainRepo(files));
+    expect(out).toEqual(["tools/reader.ts"]);
+  },
+);
+
+it("vector: L17 a vitest config inside fixtures/, node_modules/ or dist/ roots no chain, so a module it imports still comes back as a reader", () => {
+  // Plan law L5. Plant, run once on vitest.changed.ts in a scratch copy and restored: `code(file)` dropped from the
+  // choice of chain roots (red: the helper a toy repo's config imports is missing from the list).
+  for (const folder of IGNORED_FOLDERS) {
+    const out = narrow(
+      [".oxlintrc.json"],
+      chainRepo({
+        "vitest.config.ts": "export default {};\n",
+        [`${folder}/vitest.config.ts`]: 'import { name } from "../../tools/helper.ts";\nvoid name;\n',
+        "tools/helper.ts": HELPER,
+      }),
+    );
+    expect(out.toSorted(), folder).toEqual(["tools/helper.ts", "tools/reader.ts"]);
+  }
+});
+
+it("vector: L18 a lint file inside fixtures/, node_modules/ or dist/ is no lint change: it stays in the list and brings back no reader", () => {
+  // Plan law L1. Plant, run once on vitest.changed.ts in a scratch copy and restored: `lint()` without the
+  // `!OUTSIDE` exclusion (red: the lint file leaves the list and the reader takes its place).
+  for (const folder of IGNORED_FOLDERS) {
+    for (const name of [".oxlintrc.json", "oxlint-blocks.json"]) {
+      const path = `${folder}/${name}`;
+      const out = narrow([path], chainRepo({ "vitest.config.ts": "export default {};\n", [path]: "{}\n" }));
+      expect(out, path).toEqual([path]);
+    }
+  }
+});
