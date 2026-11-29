@@ -1,6 +1,4 @@
 {
-  ".agents/skills/lead/scripts/leakgrep.patches.test.ts": 166.1,
-  ".agents/skills/lead/scripts/leakgrep.test.ts": 29.4,
   ".agents/skills/lead/scripts/loosening.test.ts": 196.3,
   ".agents/skills/lead/scripts/mutbox.test.ts": 41.5,
   ".agents/skills/plan/scripts/plancheck.draft.test.ts": 162.7,

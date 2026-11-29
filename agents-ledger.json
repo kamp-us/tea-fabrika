@@ -12,11 +12,6 @@
 		},
 		{
 			"file": ".agents/skills/lead/scripts/botpush.mjs",
-			"rule": "fabrika(no-node-imports)",
-			"code": "import { fileURLToPath } from \"node:url\";"
-		},
-		{
-			"file": ".agents/skills/lead/scripts/botpush.mjs",
 			"rule": "fabrika(no-promises)",
 			"code": "const api = async (path, init = {}, auth = `Bearer ${jwt}`) => {"
 		},

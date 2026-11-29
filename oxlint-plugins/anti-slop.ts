@@ -187,7 +187,7 @@ const Written = Schema.fromJsonString(
 );
 
 /** The config's text with its comments cut out, as oxc-parser finds them, so it is JSON. */
-const uncommented = (text: string): string => {
+export const uncommented = (text: string): string => {
   const prefix = "export default ";
   const { comments } = parseSync("oxlintrc.ts", `${prefix}${text}`);
 

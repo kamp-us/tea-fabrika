@@ -26,7 +26,7 @@ const script = (path) => /^\.agents\/skills\/[^/]+\/scripts\//.test(path);
 const old = (path) => trees.some((tree) => path.startsWith(tree)) && !path.startsWith("packages/fabrika-design/");
 
 /**
- * Paths no heavy job reads: a docs or instructions kind (DocsOnly.ts: Markdown no program reads,
+ * Paths no heavy job reads but check's lint, which reads every path (`linted`): a docs or instructions kind (DocsOnly.ts: Markdown no program reads,
  * skill prose, AGENTS.md, CLAUDE.md and agent definitions), and a path `shown` lists: the paths
  * `displayOnly` proved change nothing but how GitHub shows a diff.
  * @param {string} path
@@ -42,6 +42,29 @@ const quiet = (path, shown) => kind(path) !== "code" || shown.includes(path);
  * check reads it. workflow-lint.ts holds check.yaml to exactly this list, and its test holds every
  * path the list matches to no heavy job here. */
 export const ignored = [".kalfa/quests/*.md"];
+
+/**
+ * A path check.yaml's `paths-ignore` lists, each `*` any name without a `/`.
+ * @param {string} path
+ */
+const planned = (path) =>
+  ignored.some((glob) =>
+    new RegExp(
+      `^${glob
+        .split("*")
+        .map((part) => part.replace(/[.^$+?()[\]{}|\\]/g, "\\$&"))
+        .join("[^/]*")}$`,
+    ).test(path),
+  );
+
+/**
+ * A path the check job's `pnpm lint` reads: every path, docs and instruction text included, since its text pass
+ * (oxlint-plugins/tracked-text.ts) reads every tracked text file for the two text rules (plan A1 of
+ * .kalfa/quests/no-leakgrep-PLAN.md). A signed plan is the one left out: a pull request of plans alone starts no
+ * run, and plancheck.sh runs the text pass on the plan instead (A2).
+ * @param {string} path
+ */
+const linted = (path) => !planned(path);
 
 /**
  * A file under .agents/skills/: no next/ test reads one. A file there that is no script and no
@@ -178,10 +201,10 @@ export const classify = (paths, event, _proven = [], shown = []) => {
     return { ...all, build: touched };
   }
 
-  // The typecheck is its own job so it answers at once, beside lint and build. It reads what check
-  // reads.
+  // The typecheck is its own job so it answers at once, beside lint and build. It reads code; check's lint also reads
+  // every text file.
   return {
-    check: !paths.every((path) => quiet(path, shown)),
+    check: paths.some(linted),
     typecheck: !paths.every((path) => quiet(path, shown)),
     next: scope(paths, event, [], shown) !== "none",
     build: touched,

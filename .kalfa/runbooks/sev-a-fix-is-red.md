@@ -8,7 +8,7 @@ Written from 2026-11-15, when issue 1297 took four full runs for three causes, a
 found real faults in every CI fix but one and each landed after one fix round, two at most. Their field notes are
 `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`. `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head and the leak grep is clean.
+`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 
@@ -26,7 +26,7 @@ from `sev-main-is-red.md`.
 ## Steps
 
 - [ ] Read why. Name the missing part: not the fix, `ci-required` not a success at
-  the head, or a head behind origin/main. A leak hit is the leak grep's refusal, not a red check.
+  the head, or a head behind origin/main.
 - [ ] A red job: read its failing steps and test lines. A flaky law is fixed the day it is seen, never run again
   until green.
 - [ ] A review that sent it back: one fix agent writes the law and the fix together. After the second sent-back review the lead decides a further

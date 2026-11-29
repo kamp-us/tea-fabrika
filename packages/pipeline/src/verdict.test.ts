@@ -8,7 +8,7 @@ const HEAD = "bbe83ec08ab6a5140af3c7bef7f918b9380a753d";
 const BASE = "eced6e282f48424c88c9db21f8378339e37dd912";
 
 const marker = (namespace: string, polarity: string, clause: string, head = HEAD) =>
-  `${namespace}: ${polarity} @ ${head} content:c2e1ec85c84f — ${clause}`;
+  `${namespace}: ${polarity} @ ${head} content:c2e1ec85c84f \u2014 ${clause}`;
 
 describe("reading a marker line", () => {
   it("reads the namespace, the polarity, the commit and the reason", () => {
@@ -25,7 +25,7 @@ describe("reading a marker line", () => {
     // The marker's dash is stored data. Kept as written, so a reformat never reads this old line as new text.
     // oxfmt-ignore
     const read = parseMarker(
-			`review-code: PASS range:${BASE}..${HEAD} content:ec88294e7cd7 — record fixed`,
+			`review-code: PASS range:${BASE}..${HEAD} content:ec88294e7cd7 \u2014 record fixed`,
 		);
 
     expect(read).toMatchObject({
@@ -40,9 +40,9 @@ describe("reading a marker line", () => {
     // The marker's dash is stored data. Kept as written, so a reformat never reads this old line as new text.
     // oxfmt-ignore
     expect(
-			parseMarker("review-doc: PASS @ 7982558 — the guard boundary is written down"),
+			parseMarker("review-doc: PASS @ 7982558 \u2014 the guard boundary is written down"),
 		).toMatchObject({head: "7982558"});
-    expect(parseMarker("governance: PASS — merge-ready.")).toMatchObject({
+    expect(parseMarker("governance: PASS \u2014 merge-ready.")).toMatchObject({
       namespace: "governance",
       head: null,
       clause: "merge-ready.",
@@ -56,8 +56,8 @@ describe("reading a marker line", () => {
 
   it("refuses a line that is not a marker", () => {
     expect(parseMarker("## review-code: FAIL at bbe83ec0")).toBeNull();
-    expect(parseMarker("review-code: advisory — criteria satisfied")).toBeNull();
-    expect(parseMarker("ship: LANDED — PR #7389")).toBeNull();
+    expect(parseMarker("review-code: advisory \u2014 criteria satisfied")).toBeNull();
+    expect(parseMarker("ship: LANDED \u2014 PR #7389")).toBeNull();
     expect(parseMarker("Repair round 1 for the review-skill FAIL at bbe83ec0.")).toBeNull();
   });
 });
@@ -87,7 +87,7 @@ describe("the verdicts in one comment", () => {
       "",
       "<!-- fabrika:superseded -->",
       "",
-      "## Superseded verdict — 2026-09-28",
+      "## Superseded verdict \u2014 2026-09-28",
       "",
       marker("review-code", "FAIL", "totals off by two"),
       "",
@@ -134,7 +134,7 @@ describe("a comment's verdicts over its life", () => {
   });
 
   it("without the earlier texts, dates the standing verdict at the last edit and the oldest retired one at creation", () => {
-    const body = `${pass}\n\n## Superseded verdict — 2026-09-28\n\n${fail}\n`;
+    const body = `${pass}\n\n## Superseded verdict \u2014 2026-09-28\n\n${fail}\n`;
 
     expect(postedIn(comment(body, 1_000, 9_000), null).map((p) => [p.marker.polarity, p.at])).toEqual([
       ["PASS", 9_000],
@@ -185,11 +185,11 @@ describe("the findings in a failed verdict", () => {
       "",
       "## Findings",
       "",
-      "**1 — the branch is renamed and the message says nothing changed (blocking).**",
+      "**1 \u2014 the branch is renamed and the message says nothing changed (blocking).**",
       "",
       "Tested on a scratch repo.",
       "",
-      "**2 — the remedy points at a tree with no special view (non-blocking).**",
+      "**2 \u2014 the remedy points at a tree with no special view (non-blocking).**",
       "",
       "## Deviations",
       "",
@@ -205,7 +205,7 @@ describe("the findings in a failed verdict", () => {
     // The marker's dash is stored data. Kept as written, so a reformat never reads this old line as new text.
     // oxfmt-ignore
     expect(found[0]?.title).toBe(
-			"1 — the branch is renamed and the message says nothing changed (blocking).",
+			"1 \u2014 the branch is renamed and the message says nothing changed (blocking).",
 		);
     expect(found[0]?.text).toContain("Tested on a scratch repo.");
   });
@@ -239,8 +239,8 @@ describe("the findings in a failed verdict", () => {
       "",
       "## Findings",
       "",
-      "- **Blocking** — the three substitutions.",
-      "- **Non-blocking** — the push became a verb.",
+      "- **Blocking** \u2014 the three substitutions.",
+      "- **Non-blocking** \u2014 the push became a verb.",
     ].join("\n");
 
     expect(findingsIn(body).map((f) => f.blocking)).toEqual([true, false]);
@@ -250,18 +250,18 @@ describe("the findings in a failed verdict", () => {
     const body = [
       "## Findings",
       "",
-      "### F1 — the new test is red at head",
+      "### F1 \u2014 the new test is red at head",
       "",
       "It fails.",
       "",
-      "### F5 — a nit: the bound is per command",
+      "### F5 \u2014 a nit: the bound is per command",
       "",
       "Small.",
     ].join("\n");
 
     expect(findingsIn(body).map((f) => [f.title, f.blocking])).toEqual([
-      ["F1 — the new test is red at head", true],
-      ["F5 — a nit: the bound is per command", false],
+      ["F1 \u2014 the new test is red at head", true],
+      ["F5 \u2014 a nit: the bound is per command", false],
     ]);
   });
 
@@ -312,18 +312,18 @@ describe("the findings in a failed verdict", () => {
       "| 1 | It claims | **PASS** |",
       "| 3 | The route exists | **FAIL** |",
       "",
-      "- AC7 — the suite is green: [FAIL]",
+      "- AC7 \u2014 the suite is green: [FAIL]",
     ].join("\n");
 
     expect(findingsIn(body).map((f) => [f.from, f.title])).toEqual([
       ["row", "3 The route exists FAIL"],
-      ["row", "- AC7 — the suite is green: [FAIL]"],
+      ["row", "- AC7 \u2014 the suite is green: [FAIL]"],
     ]);
   });
 
   it("falls back to a paragraph that opens with a bold FAIL", () => {
     const found = findingsIn(
-      "**Scope.** Six files.\n\n**FAIL — the new fences contradict the record.** Three lines.\n\n**Gate half.** Clean.",
+      "**Scope.** Six files.\n\n**FAIL \u2014 the new fences contradict the record.** Three lines.\n\n**Gate half.** Clean.",
     );
 
     expect(found).toHaveLength(1);

@@ -11,7 +11,9 @@
 # A plan also gets `advice:` lines, which never change the exit: a type or lint law with an fc.
 # generator, a test law with an fc. generator and no run count, and a Validation section that tells
 # a boxed step to run `--changed` or a typecheck. Draft mode also refuses a class id, a letter like
-# `(k)` under a `## Generators` section, that no laws row's Plant cell names. The plan is leak-grepped.
+# `(k)` under a `## Generators` section, that no laws row's Plant cell names. Draft and approved
+# modes also fail each line holding an em dash or a home folder path, by the repo's two text rules
+# (oxlint-plugins/tracked-text.ts).
 set -eu
 draft=0
 case ${1:-} in --draft) draft=1; shift;; --approved) draft=approved; shift;; esac
@@ -27,9 +29,8 @@ if ! git -C "$root" rev-parse --show-toplevel >/dev/null 2>&1; then
     [ -n "$root" ] || { echo "plancheck: this script is outside a git checkout and MAIN is not set" >&2; exit 1; }
 fi
 cd "$root"
-sh "$here/../../lead/scripts/leakgrep.sh" --text "$plan" >&2
 python3 - "$plan" "$here/../../step-commit/scripts/exam.py" "$draft" <<'PY'
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys
 plan, exam, draft = sys.argv[1:]
 def norm(w):
     while w.startswith("./"): w = w[2:]
@@ -208,7 +209,15 @@ def classes():
     seen = {m[1] for cell in planted for m in CLASS.finditer(cell)}
     return [f"plan classes: class ({c}) under ## Generators is in no laws row's Plant cell; "
             f"give ({c}) a plant that a generator missing it would let pass" for c in listed if c not in seen]
+# Decision 0097's two text rules (an em dash, a home folder path) on the plan's own text, where the leak check ran: a
+# pull request of plans alone starts no CI run, so nothing else reads it. tracked-text.ts, run on the file, reads it
+# through both rules as the repo's .oxlintrc.json turns them on, tracked or not.
+def text_rules():
+    ran = subprocess.run(["node", os.path.join(os.getcwd(), "oxlint-plugins/tracked-text.ts"), plan], capture_output=True, text=True)
+    if ran.returncode: return ["plan text: the text rules did not run: " + (ran.stderr.strip() or f"exit {ran.returncode}")]
+    return ran.stdout.splitlines()
 if draft in ("1", "approved"):
+    bad.extend(text_rules())
     if draft == "1": bad.extend(classes())
     if not opening: bad.append("plan_section_missing: opening fenced block")
     if not laws_table: bad.append("plan_section_missing: laws table")

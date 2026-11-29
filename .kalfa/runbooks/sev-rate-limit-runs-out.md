@@ -8,7 +8,7 @@ Written from 2026-11-18, when the sev loop kept asking GitHub to cancel runs it 
 REST limit for the login reached 0 of 5,000 at 02:01 Pacific: 1,522 GitHub calls failed, and nothing landed from
 02:00 to 03:50. Pull request 1617 made the loop ask each refused run once and wait out a limit
 (`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head and the leak grep is clean.
+`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 

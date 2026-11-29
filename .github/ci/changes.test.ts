@@ -44,6 +44,18 @@ const safe = fc.oneof(
   word.map((s) => `docs/${s}/notes.md`),
 );
 
+/** Docs and instruction Markdown outside docs/ and the skill trees: the root files, a decision, a tooling README. */
+const docsText = fc.oneof(
+  fc.constantFrom("AGENTS.md", "CLAUDE.md", "README.md", "oxlint-plugins/README.md", "kalfa/ci/README.md"),
+  word.map((s) => `.kalfa/decisions/0100-${s}.md`),
+  word.map((s) => `.kalfa/patterns/${s}.md`),
+);
+
+const scopedEvent = fc.constantFrom("pull_request", "merge_group", "push");
+
+/** What a change that holds only text no program reads runs: check, for its lint's text pass, and nothing else. */
+const lintOnly = { check: true, typecheck: false, next: false, build: false };
+
 const today = fc
   .tuple(fc.constantFrom("apps", "programs", "packages/fabrika"), word)
   .map(([dir, s]) => `${dir}/${s}.ts`);
@@ -146,11 +158,10 @@ it("property: a merge queue's group and a push get the flags a pull request gets
   );
 });
 
-it("scenario: a merge queue's group of Markdown skips the heavy jobs, and one of next/ files runs check and next", () => {
+it("scenario: a merge queue's group of Markdown runs only check, and one of next/ files runs check and next", () => {
   // scenario: the two cases named in the queue-follows-its-paths rule, written out so the flags are read here and not only
-  // compared with a pull request's.
-  const quiet = { check: false, typecheck: false, next: false, build: false };
-  expect(ci.jobs(["docs/a.md"], "merge_group", false)).toEqual(quiet);
+  // compared with a pull request's. Markdown still runs check, whose lint holds the text pass (plan A1).
+  expect(ci.jobs(["docs/a.md"], "merge_group", false)).toEqual(lintOnly);
   // Every run that can read its changed paths picks its jobs from them: the build is today's library, so a group of next/ files alone no longer builds.
   expect(ci.jobs(["next/packages/libfabrika/src/a.ts"], "merge_group", false)).toEqual({
     ...heavy,
@@ -158,17 +169,33 @@ it("scenario: a merge queue's group of Markdown skips the heavy jobs, and one of
   });
 });
 
-it("skill prose and safe paths skip heavy jobs", () => {
+// Plan A1 (.kalfa/quests/no-leakgrep-PLAN.md, Amendment 2): `pnpm lint` in the check job holds the text pass, the
+// one reader of an em dash or a home path in Markdown, so a docs-only change still runs check, on every event that
+// follows its paths. The other jobs stay off. Plant, run once on changes.mjs: check off for a docs-only list again
+// (the code at 4adfe0d), red.
+it("property: skill prose and other docs or instruction text run only check, on a pull request, a merge queue's group and a push", () => {
   fc.assert(
-    fc.property(fc.array(fc.oneof(safe, prose), { minLength: 1, maxLength: 12 }), (paths) => {
-      expect(ci.classify(paths, "pull_request")).toEqual({
-        check: false,
-        typecheck: false,
-        next: false,
-        build: false,
-      });
-    }),
-    options,
+    fc.property(
+      fc.array(fc.oneof(safe, prose, docsText), { minLength: 1, maxLength: 12 }),
+      scopedEvent,
+      (paths, event) => {
+        expect(ci.classify(paths, event)).toEqual(lintOnly);
+      },
+    ),
+    {
+      ...options,
+      examples: [
+        // pinned: the review of 4adfe0d, each of these gave check false, so no job read its text.
+        [["docs/x.md"], "pull_request"],
+        [["AGENTS.md"], "pull_request"],
+        [[".kalfa/decisions/0100-x.md"], "pull_request"],
+        [["README.md"], "pull_request"],
+        [[".agents/skills/lead/SKILL.md"], "pull_request"],
+        [["oxlint-plugins/README.md"], "pull_request"],
+        [["docs/x.md"], "merge_group"],
+        [["docs/x.md"], "push"],
+      ],
+    },
   );
 });
 
@@ -446,7 +473,7 @@ it("property: a ready pull request and every other event run what classify says"
       fc.pre(ready);
       expect(ci.jobs(paths, event, draft)).toEqual(flags);
     }),
-    // Lists where check is off are rare in `list`, so one is pinned: a docs-only ready PR builds nothing.
+    // Docs-only lists are rare in `list`, so one is pinned: a docs-only ready PR builds nothing.
     { ...options, examples: [[["docs/a.md"], "pull_request", false]] },
   );
 });
@@ -513,10 +540,10 @@ it("scenario: a push with no commit before it reads no paths, so it runs every j
   }
 });
 
-it("property: a push of Markdown no check reads or skill prose starts no heavy job", () => {
+it("property: a push of Markdown no program reads or skill prose runs only check", () => {
   fc.assert(
     fc.property(fc.array(fc.oneof(safe, prose), { minLength: 1, maxLength: 12 }), (paths) => {
-      expect(ci.jobs(paths, "push", false)).toMatchObject(quietJobs);
+      expect(ci.jobs(paths, "push", false)).toEqual(lintOnly);
     }),
     // pinned: one decision file, the push that started every job.
     { ...options, examples: [[[".kalfa/decisions/0175-every-run-follows-its-paths.md"]]] },
@@ -541,10 +568,6 @@ const elsewhere = fc.oneof(safe, next, prose, tooling, otherSkill, rerun);
 const todaysFile = fc.oneof(today, fc.constantFrom("packages/fabrika-design/src/colors.ts", "fixtures/toy/src/a.ts"));
 
 const off = { build: false };
-
-const scopedEvent = fc.constantFrom("pull_request", "merge_group", "push");
-
-const quietJobs = { check: false, typecheck: false, next: false, build: false };
 
 it("property: a run that touches no file of today's version does not build it, on a pull request, a merge queue's group and a push", () => {
   fc.assert(
@@ -649,12 +672,14 @@ it("scenario: plain Markdown under today's trees is no file of today's version",
 
 // The table (@kalfa/ci/DocsOnly.test-support) is the one answer every tool reads. CI's classify skips
 // its heavy jobs exactly on the table's docs-only rows, and the classifier the lead's tools use agrees.
-// Plant: changes.mjs's quiet takes only the docs kind, so instruction text starts the heavy jobs.
-it("vector: the fixed table (@kalfa/ci/DocsOnly.test-support) gets the same answer from CI as from the lead's tools: classify skips check, typecheck and next exactly on its docsOnly rows", () => {
+// Plant: changes.mjs's quiet takes only the docs kind, so instruction text starts the heavy jobs. Check runs on every
+// row, docs-only ones too, for its lint's text pass (plan A1).
+it("vector: the fixed table (@kalfa/ci/DocsOnly.test-support) gets the same answer from CI as from the lead's tools: classify skips typecheck and next exactly on its docsOnly rows, and runs check on all", () => {
   for (const row of TABLE) {
     const flags = ci.classify(row.paths, "pull_request");
 
-    expect(!flags.check && !flags.typecheck && !flags.next, row.pr).toBe(row.docsOnly);
+    expect(flags.check, row.pr).toBe(true);
+    expect(!flags.typecheck && !flags.next, row.pr).toBe(row.docsOnly);
     expect(docsOnly(row.paths), row.pr).toBe(row.docsOnly);
   }
 });
@@ -2341,7 +2366,8 @@ const attributesJobs = async (event: string, diff: string, base: string | null =
 // build starts only for a file of today's version, which no root attributes file is.
 const fullRun = { check: "true", typecheck: "true", next: "true", build: "false" };
 
-const quietRun = { check: "false", typecheck: "false", next: "false", build: "false" };
+// A display-only edit runs check alone: the text pass in its lint reads .gitattributes too (plan A1).
+const quietRun = { check: "true", typecheck: "false", next: "false", build: "false" };
 
 // Git's attribute grammar: a pattern, then words that each set (`name`), unset (`-name`), leave
 // unspecified (`!name`) or give a value to (`name=value`) one attribute.
@@ -2393,7 +2419,7 @@ const mark = fc.constantFrom("+", "-");
 
 const edit = (line: fc.Arbitrary<string>) => fc.tuple(mark, line).map(([m, text]) => `${m}${text}`);
 
-it("property: a .gitattributes edit of only linguist attributes, comments or blank lines runs no heavy job", async () => {
+it("property: a .gitattributes edit of only linguist attributes, comments or blank lines runs only check", async () => {
   await fc.assert(
     fc.asyncProperty(fc.array(edit(quietLine), { minLength: 1, maxLength: 6 }), scopedEvent, async (lines, event) => {
       expect(await attributesJobs(event, attributesDiff(...lines))).toEqual(quietRun);
