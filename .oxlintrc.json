@@ -643,6 +643,11 @@
       "rules": { "fabrika/no-redacted-value": "off" }
     },
     {
+      // The turbo cache Worker's stored token hash, opened in one place to be compared, in constant time, with the hash of the token a request shows.
+      "files": ["kalfa/turbo-cache/src/internal/token.ts"],
+      "rules": { "fabrika/no-redacted-value": "off" }
+    },
+    {
       // Our own source exports by name, never by default. A default the platform loads, a
       // Cloudflare Worker's, is an inline edge on its one line, never an override here.
       "files": ["next/**", "kalfa/**", "packages/**", "programs/**", "apps/**"],

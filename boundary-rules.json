@@ -91,6 +91,10 @@
     "kalfa-transport": {
       "imports": ["kalfa-diagnostics"],
       "pure": false
+    },
+    "kalfa-turbo-cache": {
+      "imports": ["kalfa-diagnostics"],
+      "pure": false
     }
   },
   "libraries": {
@@ -121,7 +125,8 @@
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/permissions": "kalfa-permissions",
     "kalfa/program": "kalfa-program",
-    "kalfa/transport": "kalfa-transport"
+    "kalfa/transport": "kalfa-transport",
+    "kalfa/turbo-cache": "kalfa-turbo-cache"
   },
   "libraryRoots": ["next", "kalfa"],
   "acrossDeployables": ["relative-import-crosses-workspace"]
