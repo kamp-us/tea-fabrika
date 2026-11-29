@@ -1,0 +1,565 @@
+import { readFileSync } from "node:fs";
+import { afterAll, expect, it } from "@effect/vitest";
+import { runsFor } from "@kampus/vitest";
+import { Schema } from "effect";
+import { parse } from "yaml";
+import { lintWorkflow } from "../workflow-lint.ts";
+import { literals, runCheck } from "./config.ts";
+
+const text = readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8");
+
+type Edit = (workflow: any) => void;
+
+const stepOf = (workflow: any, job: string, name: string) => {
+  const found = workflow.jobs[job].steps.filter(
+    (step: Record<string, unknown>) => step["name"] === name || step["id"] === name,
+  );
+
+  expect(found, `${job} needs exactly one step named "${name}"`).toHaveLength(1);
+
+  return found[0];
+};
+
+const refused = (apply: Edit, guard: string) => {
+  expect(lintWorkflow(text), "the real workflow is accepted before the fault").toEqual([]);
+
+  const workflow = parse(text);
+
+  apply(workflow);
+
+  return lintWorkflow(JSON.stringify(workflow)).filter((error) => error.startsWith(`check.yaml: ${guard}:`));
+};
+
+/** The cases a property drew: the mutation box caps a property's count to `MUTATE_RUNS`, so a tally is read only after all of them. */
+const capped = (runs: number) => Math.min(runs, Number(process.env.MUTATE_RUNS) || runs);
+
+/** The keys the check step lists, which are the keys the two jobs read. */
+const KEYS = [
+  "most_integration",
+  "most_tooling",
+  "limit_integration",
+  "limit_tooling",
+  "max_parallel",
+  "select_timeout_minutes",
+  "select_set_timeout_minutes",
+  "related_integration_timeout_minutes",
+  "related_tooling_timeout_minutes",
+] as const;
+
+// R4. Each fault writes a number out where the real workflow reads CI_CONFIG, and the law must refuse it, naming the place.
+// Plants, each run once on config.ts and restored, are in the commit bodies: `literal` always false, 0 and 1 not exempt,
+// strings read as digits only, expressions not read, steps not read.
+const R4_FAULTS: Record<string, [Edit, string]> = {
+  select_job: [(w) => (w.jobs.select["timeout-minutes"] = 10), "select.timeout-minutes"],
+  select_step_timeout: [
+    (w) => (stepOf(w, "select", "set")["timeout-minutes"] = 5),
+    "select.steps[set].timeout-minutes",
+  ],
+  select_env: [(w) => (stepOf(w, "select", "set").env.MOST_TOOLING = 6), "select.steps[set].env.MOST_TOOLING"],
+  select_env_text: [
+    (w) => (stepOf(w, "select", "set").env.LIMIT_TOOLING = "30"),
+    "select.steps[set].env.LIMIT_TOOLING",
+  ],
+  select_new_env: [(w) => (stepOf(w, "select", "set").env.EXTRA = 7), "select.steps[set].env.EXTRA"],
+  related_parallel: [(w) => (w.jobs.related.strategy["max-parallel"] = 11), "related.strategy.max-parallel"],
+  related_job: [(w) => (w.jobs.related["timeout-minutes"] = 33), "related.timeout-minutes"],
+  related_step: [
+    (w) => (stepOf(w, "related", "tooling")["timeout-minutes"] = 30),
+    "related.steps[tooling].timeout-minutes",
+  ],
+  related_env: [(w) => (stepOf(w, "related", "integration").env.WIDTH = 4), "related.steps[integration].env.WIDTH"],
+};
+
+it.each(Object.entries(R4_FAULTS))("scenario: R4 refuses a number written out, %s", (_name, [apply, place]) => {
+  const errors = refused(apply, "R4");
+
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain(place);
+});
+
+it("scenario: R4 allows 0 and 1, where they are a switch, and an expression with no number, anywhere", () => {
+  const edits: Edit[] = [
+    (w) => (stepOf(w, "select", "set").env.SWITCH = 1),
+    (w) => (stepOf(w, "select", "set").env.SWITCH = 0),
+    (w) => (stepOf(w, "select", "set").env.SWITCH = `\${{ 1 }}`),
+    (w) => (stepOf(w, "select", "set").env.SWITCH = "'0'"),
+    (w) => (stepOf(w, "related", "time table")["timeout-minutes"] = 1),
+    (w) => (stepOf(w, "select", "set").env.OTHER = `\${{ github.run_attempt }}`),
+    (w) => (stepOf(w, "select", "set").env.OTHER = `\${{ matrix.leg-2 || 'tooling' }}`),
+    (w) => (stepOf(w, "select", "set").env.OTHER = "tooling 2"),
+  ];
+
+  for (const apply of edits) {
+    expect(refused(apply, "R4")).toEqual([]);
+  }
+});
+
+/** How a number is written: as YAML, as a string `Number()` reads, or inside an expression. */
+const NumberForm = Schema.Literals([
+  "yaml",
+  "digits",
+  "signed",
+  "padded",
+  "decimal",
+  "exponent",
+  "hex",
+  "expression",
+  "negative",
+  "quoted",
+  "fallback",
+]);
+
+const written = (form: typeof NumberForm.Type, number: number): unknown => {
+  switch (form) {
+    case "yaml":
+      return number;
+    case "digits":
+      return String(number);
+    case "signed":
+      return `+${number}`;
+    case "padded":
+      return ` ${number} `;
+    case "decimal":
+      return `${number}.0`;
+    case "exponent":
+      return `${number}e0`;
+    case "hex":
+      return `0x${number.toString(16)}`;
+    case "expression":
+      return `\${{ ${number} }}`;
+    case "negative":
+      return `\${{ -${number} }}`;
+    case "quoted":
+      return `\${{ '${number}' }}`;
+    case "fallback":
+      return `\${{ github.run_attempt || ${number} }}`;
+  }
+};
+
+/** Where R4 reads a number: each place, the path the error names, and how a value goes there. */
+const NUMBER_PLACES: Record<string, [string, (w: any, value: unknown) => void]> = {
+  "select job": ["select.timeout-minutes", (w, value) => (w.jobs.select["timeout-minutes"] = value)],
+  "select step": [
+    "select.steps[set].timeout-minutes",
+    (w, value) => (stepOf(w, "select", "set")["timeout-minutes"] = value),
+  ],
+  "select env": [
+    "select.steps[set].env.MAX_PARALLEL",
+    (w, value) => (stepOf(w, "select", "set").env.MAX_PARALLEL = value),
+  ],
+  "related job": ["related.timeout-minutes", (w, value) => (w.jobs.related["timeout-minutes"] = value)],
+  "related step": [
+    "related.steps[integration].timeout-minutes",
+    (w, value) => (stepOf(w, "related", "integration")["timeout-minutes"] = value),
+  ],
+  "related env": [
+    "related.steps[tooling].env.EXTRA",
+    (w, value) => (stepOf(w, "related", "tooling").env.EXTRA = value),
+  ],
+  "related parallel": [
+    "related.strategy.max-parallel",
+    (w, value) => (w.jobs.related.strategy["max-parallel"] = value),
+  ],
+};
+
+const NumberPlace = Schema.Literals([
+  "select job",
+  "select step",
+  "select env",
+  "related job",
+  "related step",
+  "related env",
+  "related parallel",
+]);
+
+const R4_RUNS = runsFor({ fast: 100, full: 200 });
+
+const r4 = { cases: 0, forms: new Set<string>(), places: new Set<string>() };
+
+// Plants: `literal` reads strings as digits only (red: signed, decimal, exponent, hex), expressions not read (red:
+// expression, negative, quoted, fallback), steps not read (red: select step, related step, related env).
+it.prop(
+  "R4 refuses any number past 1, written as YAML, as a string Number() reads or inside an expression, in an env value, a timeout or a leg limit of the select and related jobs",
+  {
+    number: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 500 })),
+    form: NumberForm,
+    place: NumberPlace,
+  },
+  ({ number, form, place }) => {
+    r4.cases++;
+    r4.forms.add(form);
+    r4.places.add(place);
+
+    const [path, put] = NUMBER_PLACES[place]!;
+
+    const errors = refused((w) => put(w, written(form, number)), "R4");
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(path);
+  },
+  { arbitrary: { seed: 119120, runs: R4_RUNS, size: 100 } },
+);
+
+// R3. The variable's one check step: first, reading `vars.CI_CONFIG`, failing with its name, listing exactly the keys
+// read, holding the relations between them, and nothing else on the step.
+const script = (w: any, find: string, put: string) => {
+  expect(w.jobs.select.steps[0].run, `the check step's script holds ${find}`).toContain(find);
+
+  w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replace(find, put);
+};
+
+const R3_FAULTS: Record<string, Edit> = {
+  check_missing: (w) => w.jobs.select.steps.shift(),
+  check_not_first: (w) => w.jobs.select.steps.splice(1, 0, w.jobs.select.steps.shift()),
+  check_other_variable: (w) => (w.jobs.select.steps[0].env = { CI_CONFIG: `\${{ vars.OTHER }}` }),
+  check_extra_key: (w) => (w.jobs.select.steps[0]["continue-on-error"] = true),
+  check_no_exit: (w) => (w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replaceAll("process.exit(1)", "")),
+  check_missing_open: (w) => script(w, "if (missing !== undefined) {", "if (false) {"),
+  check_no_name: (w) =>
+    (w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replace(
+      "repository variable is missing or lacks",
+      "is wrong",
+    )),
+  key_unlisted: (w) => (stepOf(w, "select", "set").env.MOST_TOOLING = `\${{ fromJSON(vars.CI_CONFIG).most_extra }}`),
+  key_listed_unread: (w) =>
+    (w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replace(
+      "max_parallel: 11,",
+      "max_parallel: 11,\n  idle: 3,",
+    )),
+  key_dropped_from_list: (w) =>
+    (w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replace("limit_tooling: 30,\n", "")),
+  relation_dropped: (w) => script(w, "config.limit_tooling < config.related_tooling_timeout_minutes", "true"),
+  relation_loosened: (w) =>
+    script(
+      w,
+      "config.select_set_timeout_minutes < config.select_timeout_minutes",
+      "config.select_set_timeout_minutes <= config.select_timeout_minutes",
+    ),
+  relation_sum_dropped: (w) =>
+    script(
+      w,
+      "config.most_integration + config.most_tooling <= config.max_parallel",
+      "config.most_tooling <= config.max_parallel",
+    ),
+  relation_unnamed: (w) => script(w, `"limit_integration < related_integration_timeout_minutes"`, `"a relation"`),
+  relation_fails_open: (w) => script(w, "if (broken !== undefined) {", "if (false) {"),
+  relation_names_all: (w) => script(w, `breaks \${broken[0]}`, `breaks \${JSON.stringify(keys)}`),
+  check_unset_passes: (w) => script(w, "config = undefined;", "config = keys;"),
+  check_fails_always: (w) => script(w, "if (broken !== undefined) {", "if (true) {"),
+};
+
+it.each(Object.entries(R3_FAULTS))("scenario: R3 refuses the check step fault %s", (_name, apply) => {
+  expect(refused(apply, "R3").length).toBeGreaterThan(0);
+});
+
+/** The check step's script as check.yaml has it. */
+const check = () => stepOf(parse(text), "select", "check CI_CONFIG").run;
+
+it("vector: the CI_CONFIG value set on the repository passes the check step", () => {
+  const set = {
+    most_integration: 5,
+    most_tooling: 6,
+    limit_integration: 17,
+    limit_tooling: 30,
+    max_parallel: 11,
+    select_timeout_minutes: 10,
+    select_set_timeout_minutes: 5,
+    related_integration_timeout_minutes: 20,
+    related_tooling_timeout_minutes: 33,
+  };
+
+  expect(runCheck(check(), JSON.stringify(set)).code).toBe(0);
+});
+
+it("scenario: the check step fails when the variable is unset, not JSON, or a key is missing or not a whole number from 1", () => {
+  const good = Object.fromEntries(KEYS.map((key) => [key, 50]));
+
+  for (const value of [
+    undefined,
+    "",
+    "not json",
+    "null",
+    "{}",
+    JSON.stringify({ ...good, max_parallel: 0 }),
+    JSON.stringify({ ...good, limit_tooling: 2.5 }),
+  ]) {
+    expect(runCheck(check(), value).code, String(value)).not.toBe(0);
+  }
+});
+
+/** The relations the old fixed numbers kept: each sum of `parts` is under `bound`, or at most it when not `strict`. */
+const RELATIONS = [
+  { parts: ["limit_integration"], bound: "related_integration_timeout_minutes", strict: true },
+  { parts: ["limit_tooling"], bound: "related_tooling_timeout_minutes", strict: true },
+  { parts: ["most_integration", "most_tooling"], bound: "max_parallel", strict: false },
+  { parts: ["select_set_timeout_minutes"], bound: "select_timeout_minutes", strict: true },
+] as const;
+
+const Part = Schema.Int.check(Schema.isBetween({ minimum: 4, maximum: 40 }));
+
+const Gap = Schema.Int.check(Schema.isBetween({ minimum: -3, maximum: 20 }));
+
+const RELATION_RUNS = runsFor({ fast: 100, full: 200 });
+
+const relations = { cases: 0, reached: new Set<string>() };
+
+// Plants: each relation's check dropped from the script (red: that relation broken, the step passes), `<` loosened to
+// `<=` (red: a gap of 0), the broken relation's name left out of the error (red: the names).
+it.prop(
+  "the check step passes a config exactly when its four relations hold, and its error names a broken relation and no held one",
+  {
+    most_integration: Part,
+    most_tooling: Part,
+    limit_integration: Part,
+    limit_tooling: Part,
+    select_set_timeout_minutes: Part,
+    gaps: Schema.Tuple([Gap, Gap, Gap, Gap]),
+  },
+  ({ gaps, ...parts }) => {
+    relations.cases++;
+
+    const config: Record<string, number> = { ...parts };
+
+    RELATIONS.forEach((relation, index) => {
+      config[relation.bound] = relation.parts.reduce((sum, part) => sum + config[part]!, 0) + gaps[index]!;
+    });
+
+    const holds = RELATIONS.map((relation, index) => (relation.strict ? gaps[index]! > 0 : gaps[index]! >= 0));
+
+    const result = runCheck(check(), JSON.stringify(config));
+    const said = result.errors.join("\n");
+
+    const broken = RELATIONS.filter((_, index) => !holds[index]);
+
+    for (const relation of broken) {
+      relations.reached.add(relation.bound);
+    }
+
+    if (broken.length === 0) {
+      relations.reached.add("none");
+      expect(result).toEqual({ code: 0, errors: [] });
+
+      return;
+    }
+
+    expect(result.code).not.toBe(0);
+    expect(broken.some((relation) => [...relation.parts, relation.bound].every((key) => said.includes(key)))).toBe(
+      true,
+    );
+
+    for (const relation of RELATIONS.filter((_, index) => holds[index])) {
+      for (const key of [...relation.parts, relation.bound]) {
+        expect(said).not.toContain(key);
+      }
+    }
+  },
+  { arbitrary: { seed: 119120, runs: RELATION_RUNS, size: 100 } },
+);
+
+/** How a read of CI_CONFIG is written: the one exact form, or spaced, bracketed or in another letter case. */
+const ReadForm = Schema.Literals(["exact", "spaced", "bracket", "case"]);
+
+const Space = Schema.Literals(["", " ", "  ", "\t"]);
+
+const ReadPlace = Schema.Literals(["select job env", "select step env", "related job env", "related step env"]);
+
+const READ_PLACES: Record<typeof ReadPlace.Type, [string, (w: any, value: string) => void]> = {
+  "select job env": ["select.env.EXTRA", (w, value) => (w.jobs.select.env = { EXTRA: value })],
+  "select step env": ["select.steps[set].env.EXTRA", (w, value) => (stepOf(w, "select", "set").env.EXTRA = value)],
+  "related job env": ["related.env.EXTRA", (w, value) => (w.jobs.related.env = { EXTRA: value })],
+  "related step env": [
+    "related.steps[integration].env.EXTRA",
+    (w, value) => (stepOf(w, "related", "integration").env.EXTRA = value),
+  ],
+};
+
+const Wrap = Schema.Literals(["whole", "format", "text"]);
+
+/** How a read sits in its value: the whole expression, an argument of a call, or after text. */
+const WRAPS: Record<typeof Wrap.Type, (read: string) => string> = {
+  whole: (read) => `\${{ ${read} }}`,
+  format: (read) => `\${{ format('{0}', ${read}) }}`,
+  text: (read) => `x-\${{ ${read} }}`,
+};
+
+const swap = (letter: string) => (letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase());
+
+/** `words` with the letters `flips` names swapped in case; when that changes nothing, the first letter is swapped. */
+const cased = (words: readonly string[], flips: readonly boolean[]): string[] => {
+  let at = 0;
+
+  const out = words.map((word) =>
+    [...word].map((letter) => (flips[at++ % flips.length] ? swap(letter) : letter)).join(""),
+  );
+
+  return out.join() === words.join() ? [swap(words[0]![0]!) + words[0]!.slice(1), ...words.slice(1)] : out;
+};
+
+const readOf = (
+  form: typeof ReadForm.Type,
+  key: string,
+  spaces: readonly string[],
+  flips: readonly boolean[],
+): string => {
+  switch (form) {
+    case "exact":
+      return `fromJSON(vars.CI_CONFIG).${key}`;
+    case "bracket":
+      return `fromJSON(vars.CI_CONFIG)[${spaces[0]}'${key}'${spaces[1]}]`;
+    case "case": {
+      const [call, context, name] = cased(["fromJSON", "vars", "CI_CONFIG"], flips);
+
+      return `${call}(${context}.${name}).${key}`;
+    }
+
+    case "spaced": {
+      const gaps = spaces.every((space) => space === "") ? [" ", ...spaces.slice(1)] : spaces;
+
+      return `fromJSON${gaps[0]}(${gaps[1]}vars.CI_CONFIG${gaps[2]})${gaps[3]}.${key}`;
+    }
+  }
+};
+
+const R3_RUNS = runsFor({ fast: 100, full: 200 });
+
+const r3 = { cases: 0, reached: new Set<string>() };
+
+// Plants: the exact-form check dropped, so only the key list judges (red: spaced, bracket and case reads of a listed key),
+// mentions read with letter case kept (red: case reads), spaces after `vars` not read as a mention (red: none, kept by
+// the spaced form's other gaps), the check step's own value not exempt (red: the real workflow).
+it.prop(
+  "R3 refuses every read of CI_CONFIG in the select and related jobs but the exact form of a listed key, and names its place",
+  {
+    form: ReadForm,
+    key: Schema.Literals(KEYS),
+    listed: Schema.Boolean,
+    spaces: Schema.Tuple([Space, Space, Space, Space]),
+    flips: Schema.Tuple([Schema.Boolean, Schema.Boolean, Schema.Boolean, Schema.Boolean, Schema.Boolean]),
+    wrap: Wrap,
+    place: ReadPlace,
+  },
+  ({ form, key, listed, spaces, flips, wrap, place }) => {
+    r3.cases++;
+    r3.reached.add(`${form} ${listed ? "listed" : "unlisted"}`);
+    r3.reached.add(wrap);
+    r3.reached.add(place);
+
+    const read = readOf(form, listed ? key : `${key}_more`, spaces, flips);
+
+    const value = WRAPS[wrap](read);
+
+    const [path, put] = READ_PLACES[place];
+
+    const errors = refused((w) => put(w, value), "R3");
+
+    // Only the exact form of a listed key is accepted; any other form is refused at its own place.
+    expect(errors.length === 0).toBe(form === "exact" && listed);
+    expect(form === "exact" || errors.some((error) => error.includes(path))).toBe(true);
+  },
+  { arbitrary: { seed: 119120, runs: R3_RUNS, size: 100 } },
+);
+
+/** The classes of `all` a property never drew: empty when it reached every one. */
+const unreached = (all: readonly string[], reached: ReadonlySet<string>) => all.filter((name) => !reached.has(name));
+
+afterAll(() => {
+  // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
+  expect(r4.cases).toBe(capped(R4_RUNS));
+  expect(r3.cases).toBe(capped(R3_RUNS));
+  expect(relations.cases).toBe(capped(RELATION_RUNS));
+
+  expect(r4.cases === R4_RUNS ? unreached(NumberForm.literals, r4.forms) : []).toEqual([]);
+  expect(r4.cases === R4_RUNS ? unreached(NumberPlace.literals, r4.places) : []).toEqual([]);
+  expect(
+    r3.cases === R3_RUNS
+      ? unreached(
+          [
+            ...ReadForm.literals.flatMap((form) => [`${form} listed`, `${form} unlisted`]),
+            ...Wrap.literals,
+            ...ReadPlace.literals,
+          ],
+          r3.reached,
+        )
+      : [],
+  ).toEqual([]);
+  expect(
+    relations.cases === RELATION_RUNS
+      ? unreached(["none", ...RELATIONS.map((relation) => relation.bound)], relations.reached)
+      : [],
+  ).toEqual([]);
+});
+
+// R1, the shape of each read: every slot reads its own key, so a swap of two keys is red where the old law's swap of two numbers was.
+const R1_SLOTS: Record<string, Edit> = {
+  select_job_key: (w) =>
+    (w.jobs.select["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).select_set_timeout_minutes }}`),
+  select_job_unguarded: (w) =>
+    (w.jobs.select["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).select_timeout_minutes }}`),
+  step_key: (w) =>
+    (stepOf(w, "select", "set")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).select_timeout_minutes }}`),
+  env_most_integration: (w) =>
+    (stepOf(w, "select", "set").env.MOST_INTEGRATION = `\${{ fromJSON(vars.CI_CONFIG).most_tooling }}`),
+  env_most_tooling: (w) =>
+    (stepOf(w, "select", "set").env.MOST_TOOLING = `\${{ fromJSON(vars.CI_CONFIG).most_integration }}`),
+  env_limit_integration: (w) =>
+    (stepOf(w, "select", "set").env.LIMIT_INTEGRATION = `\${{ fromJSON(vars.CI_CONFIG).limit_tooling }}`),
+  env_limit_tooling: (w) =>
+    (stepOf(w, "select", "set").env.LIMIT_TOOLING = `\${{ fromJSON(vars.CI_CONFIG).limit_integration }}`),
+  env_parallel_missing: (w) => delete stepOf(w, "select", "set").env.MAX_PARALLEL,
+  env_parallel_key: (w) =>
+    (stepOf(w, "select", "set").env.MAX_PARALLEL = `\${{ fromJSON(vars.CI_CONFIG).most_tooling }}`),
+  related_parallel_key: (w) =>
+    (w.jobs.related.strategy["max-parallel"] = `\${{ fromJSON(vars.CI_CONFIG).most_tooling }}`),
+  related_integration_step: (w) =>
+    (stepOf(w, "related", "integration")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).limit_tooling }}`),
+  related_tooling_step: (w) =>
+    (stepOf(w, "related", "tooling")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).limit_integration }}`),
+  related_fault_step: (w) =>
+    (stepOf(w, "related", "consumer fault")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).limit_integration }}`),
+  related_job_swapped: (w) =>
+    (w.jobs.related["timeout-minutes"] =
+      `\${{ fromJSON(needs.select.outputs.projects)[matrix.shard] == 'tooling' && fromJSON(vars.CI_CONFIG).related_integration_timeout_minutes || fromJSON(vars.CI_CONFIG).related_tooling_timeout_minutes }}`),
+};
+
+it.each(Object.entries(R1_SLOTS))(
+  "scenario: R1 or the job-limit law refuses a slot that reads another key, %s",
+  (_name, apply) => {
+    expect(lintWorkflow(text)).toEqual([]);
+
+    const workflow = parse(text);
+
+    apply(workflow);
+
+    expect(lintWorkflow(JSON.stringify(workflow)).length).toBeGreaterThan(0);
+  },
+);
+
+// What `literals` reads: the jobs it is given, their env values, `max-parallel` and `timeout-minutes`, steps included, and nothing else.
+it("scenario: literals reads only the named jobs, and reports the place of each number", () => {
+  const workflow = {
+    jobs: {
+      held: {
+        "timeout-minutes": 20,
+        env: { A: 2, B: "x", C: 1, D: 0 },
+        strategy: { "max-parallel": 3 },
+        steps: [
+          { name: "go", env: { E: "4" }, "timeout-minutes": 5 },
+          { id: "stop", "timeout-minutes": 1 },
+        ],
+      },
+      other: { "timeout-minutes": 20, env: { A: 2 } },
+    },
+  };
+
+  expect(literals(workflow, ["held"]).toSorted()).toEqual(
+    [
+      "held.timeout-minutes",
+      "held.env.A",
+      "held.strategy.max-parallel",
+      "held.steps[go].env.E",
+      "held.steps[go].timeout-minutes",
+    ].toSorted(),
+  );
+  expect(literals(workflow, ["other"]).toSorted()).toEqual(["other.env.A", "other.timeout-minutes"]);
+  expect(literals(workflow, [])).toEqual([]);
+});

@@ -341,6 +341,8 @@ const checklistFixture = "next/apps/fabrika/src/checklist-instance.laws.integrat
 type Project = (typeof PROJECTS)[number];
 
 export type Sizing = Readonly<Record<Project, { readonly most: number; readonly limit: number }>> & {
+  /** The most legs the related job runs at once: its `max-parallel`, from the workflow's configuration. A selection with more throws. */
+  readonly parallel: number;
   readonly table: Readonly<Record<string, number>>;
 };
 
@@ -406,8 +408,10 @@ export const select = (event: string | undefined, lists: Lists, sizing: Sizing) 
     }
   }
 
-  if (Object.keys(legs).length > 9) {
-    throw new Error("related: the selection must fit check.yaml's related max-parallel of nine legs");
+  if (Object.keys(legs).length > sizing.parallel) {
+    throw new Error(
+      `related: the selection makes ${Object.keys(legs).length} legs, more than the ${sizing.parallel} the related job runs at once (MAX_PARALLEL)`,
+    );
   }
 
   // P1 has one owning leg, in tooling: any other placement is a selector error. P2 is never added by
@@ -651,6 +655,7 @@ export const run = (step: Step) => {
       most: whole("MOST_TOOLING", env["MOST_TOOLING"]),
       limit: room(whole("LIMIT_TOOLING", env["LIMIT_TOOLING"]), E2E_SETUP),
     },
+    parallel: whole("MAX_PARALLEL", env["MAX_PARALLEL"]),
     table: rowsAt("full"),
   };
 
