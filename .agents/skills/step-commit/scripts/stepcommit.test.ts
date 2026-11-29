@@ -1766,22 +1766,36 @@ describe("a commit lints the files it commits, as CI does, today's tooling", () 
     }
   });
 
-  // Plant: pass the stub every staged path, or the whole repo, or skip the check for a step.
-  it("scenario: the linter reads the committed JS and TS paths and nothing else, for every step, and a finding commits nothing", () => {
+  // Plan A3 (.kalfa/quests/no-leakgrep-PLAN.md, Amendment 2): lint.ts holds the text pass, so every committed text file
+  // goes to it, Markdown, JSON and YAML too. Plants: pass the stub every staged path (a deleted one too), or the whole
+  // repo, or only JS and TS (the code at 4adfe0d), or skip the check for a step.
+  it("scenario: the linter reads every committed file still in the tree and nothing else, for every step, and a finding commits nothing", () => {
     for (const step of ["tests", "build", "lead"] satisfies Step[]) {
       withRepo(
         [
           ["src/owned.ts", step],
           ["src/notes.md", step],
+          ["src/data.json", step],
+          ["src/conf.yaml", step],
           ["src/old.ts", step],
         ],
         (r) => {
           r.changed("src/owned.ts");
           r.changed("src/notes.md", "notes\n");
+          r.changed("src/data.json", '{ "a": 1 }\n');
+          r.changed("src/conf.yaml", "a: 1\n");
           rmSync(join(r.repo, "src/old.ts"));
-          const got = r.commit(step, ["src/owned.ts", "src/notes.md", "src/old.ts"], true);
+
+          const got = r.commit(
+            step,
+            ["src/owned.ts", "src/notes.md", "src/data.json", "src/conf.yaml", "src/old.ts"],
+            true,
+          );
+
           expect(got.code, got.text).toBe(0);
-          expect(r.linted()).toEqual([["src/owned.ts"]]);
+          expect(r.linted().map((paths) => paths.toSorted())).toEqual([
+            ["src/conf.yaml", "src/data.json", "src/notes.md", "src/owned.ts"],
+          ]);
         },
       );
     }

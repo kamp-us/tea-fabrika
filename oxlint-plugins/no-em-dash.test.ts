@@ -1,8 +1,8 @@
-// Decision 0097's em dash rule, in code (oxlint, through plant.ts) and in every other tracked text file
-// (tracked-text.ts on a planted git tree). The generators are the plan's (.kalfa/quests/no-leakgrep-PLAN.md): (h) the
-// em dash at each place of the place list, (i) the look-alikes that pass (U+2013, a hyphen, `--`, and the escapes
-// a pattern spells it with), and (f) an allowed folder. The character is built from its code point here, so this
-// file holds none.
+// Decision 0097's banned characters rule for the em dash, in code (oxlint, through plant.ts) and in every other
+// tracked text file (tracked-text.ts on a planted git tree). The generators are the plan's
+// (.kalfa/quests/no-leakgrep-PLAN.md): (h) the em dash at each place of the place list, (i) the look-alikes that pass
+// (U+2013, a hyphen, `--`, and the escapes a pattern spells it with), and (f) an allowed folder. The character is built
+// from its code point here, so this file holds none.
 import { afterAll, describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Record as Rec, Result } from "effect";
 import * as fc from "fast-check";
