@@ -1,5 +1,5 @@
 // The anti-slop rules the owner took (we use the anti-slop plugin as it ships, never our own copy of its rules) are the exam, so each is seen to fire through the
-// repository's own oxlint.config.ts, everywhere in the scope but the folders its block excludes (L2,
+// repository's own .oxlintrc.json, everywhere in the scope but the folders its block excludes (L2,
 // L3). The config names no other rule of the two plugins, and never turns a taken one down (L3, L5).
 // The zero lock in anti-slop.ts is a property of its own (L4), and no block may set a taken rule
 // below error (L9). The config loads the two plugins from vendor/anti-slop/ and from nowhere else (L7).
@@ -13,7 +13,7 @@
 //   hits in place of `loose`.
 // - L9: `lowered` reads only the blocks that set a taken rule at error.
 // - L5: add `{ "files": ["next/**"], "rules": { "anti-slop/no-runtime-typeof": "off" } }` at the end.
-// - L7: load `anti-slop` from `./oxlint-plugins/fixtures/edited-copy/index.ts` in `oxlint.config.ts`.
+// - L7: load `anti-slop` from `./oxlint-plugins/fixtures/edited-copy/index.ts` in `.oxlintrc.json`.
 //   The scenario then reads a line naming that path.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -31,7 +31,7 @@ import {
   folders,
   lock,
   lowered,
-  named,
+  covered,
   SCOPE,
   strays,
   TAKEN,
@@ -301,15 +301,28 @@ describe("L3 a taken rule holds everywhere but the folders its block excludes", 
         Arr.filter(
           SCOPE,
           (glob) =>
-            !named(
+            !covered(
               Arr.map(blocksOf(rule), (block) => block.files),
               glob,
-              packageFolders(ROOT),
+              folders(ROOT),
             ),
         ),
         rule,
       ).toEqual([]);
     }
+  });
+
+  // pinned: the review of PR 2568. A block that drops `kalfa/**` and keeps only the one package that keeps its own
+  // config leaves every other kalfa folder out, so the glob is not named; each folder named, it is.
+  // Plant: `covered` took a package's own folder for the whole glob, as `named` does: red, the dropped scope passed.
+  it("pinned: a scope glob is named only when every folder of the scope under it is reached", () => {
+    const scope = folders(ROOT);
+    const kalfa = Arr.filter(scope, (folder) => folder.startsWith("kalfa/"));
+
+    expect(kalfa.length).toBeGreaterThan(1);
+    expect(covered([["kalfa/ledger/**"]], "kalfa/**", scope)).toBe(false);
+    expect(covered([["kalfa/**"]], "kalfa/**", scope)).toBe(true);
+    expect(covered([kalfa], "kalfa/**", scope)).toBe(true);
   });
 
   it.each(OFF)(
@@ -821,7 +834,7 @@ it("L11: a base config that fails to run reads as no base config", () => {
   expect(drawn).toBe(RUNS);
 });
 
-// T2544: a base whose lint config is split per package (lint-config.ts) reads as the lists its packages write. Each
+// T2544: a base whose lint config is split per package (@kalfa/quality/oxlint/config/base) reads as the lists its packages write. Each
 // taken rule has a block in each package, its excludeFiles written in the package, so a rule's list is the union of
 // the packages' lists, written from the top, and the whole scope is named by the packages that cover it.
 // Plant: baseConfig wrote only the root's config to its temp folder: red, the lists read as none.

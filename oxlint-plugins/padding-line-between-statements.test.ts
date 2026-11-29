@@ -1,5 +1,5 @@
 // `padding-line-between-statements` against generated files: where it fires, and what its fix
-// writes. The planted files sit beside this one, so the repository's own oxlint.config.ts runs.
+// writes. The planted files sit beside this one, so the repository's own .oxlintrc.json runs.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";

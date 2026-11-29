@@ -1,7 +1,7 @@
 // P15 slice 1, next/. The brain's code per program, one tea machine (0046): law L11 of the approved
 // plan on the real `init` and reducer, and L20's type rows for the code facts' program names.
 //
-// L19, lint rows (A1): node imports and Promise edges are checked by oxlint.config.ts's
+// L19, lint rows (A1): node imports and Promise edges are checked by .oxlintrc.json's
 // fabrika/no-node-imports and fabrika/no-promises; package.json's lint:layers reads layer-rules.json.
 // Review checks Code.ts's one machine/no I/O and CodeStore.ts's contract-only file. No existing
 // lint rule enforces those two parts; ticket 509 owns the missing one-machine check.

@@ -1,4 +1,4 @@
-// T2498: the lint config is code (`oxlint.config.ts`), and the readers that need its blocks as written
+// T2498, T2544: a lint config may be code (each package's `oxlint.config.ts`), and the readers that need its blocks as written
 // (plant.ts, one-rule.test-support.ts, tracked-text.ts, anti-slop.ts's base read) take its value from
 // config.ts as JSON text. These laws hold that reading: any value a config file exports comes back
 // whole, a file Node cannot run throws and never reads as an empty config, and the repo's own config

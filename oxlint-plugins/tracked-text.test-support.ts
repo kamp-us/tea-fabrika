@@ -1,5 +1,5 @@
 // A small git tree for the text rules' laws (no-em-dash.test.ts, no-home-path.test.ts, tracked-text.test.ts): the
-// files given, each staged unless it is listed as untracked, with the repo's own `oxlint.config.ts` unless a law gives
+// files given, each staged unless it is listed as untracked, with the repo's own `.oxlintrc.json` unless a law gives
 // its own. Each tree sits in one temp folder per test file, removed after the file's laws.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

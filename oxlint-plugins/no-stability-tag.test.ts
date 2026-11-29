@@ -1,6 +1,6 @@
 // `fabrika/no-stability-tag`, E1 of the Effect-check sweep (no @stability tag until the first release, and each unstable Effect part is named once). Law 1 runs in process through
 // oxlint's RuleTester on generated doc blocks and reads the exact text the fix writes. Law 2 lints
-// planted files at their real paths with the repo's own `oxlint.config.ts`, so the scope is the
+// planted files at their real paths with the repo's own `.oxlintrc.json`, so the scope is the
 // config's: the four folders fire, the 16 files of pull request 1366 included, and every other path does not.
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -131,7 +131,7 @@ describe("law 2: with the real config the rule fires in next/, .agents/, .github
   );
 
   // `examples` runs every listed path once, so the seed cannot leave one out; the generated draws
-  // come on top. Plant: an "off" override in oxlint.config.ts for ledger/Log.ts alone turns this red.
+  // come on top. Plant: an "off" override in .oxlintrc.json for ledger/Log.ts alone turns this red.
   it("fires on the tag line in each folder it covers, tests, internal/ and the 16 files of pull request 1366 included", () => {
     const paths = [...IN_SCOPE, ...FORMERLY_OFF];
 
@@ -149,7 +149,7 @@ describe("law 2: with the real config the rule fires in next/, .agents/, .github
   it("scenario: the config's error block lists the oxlint-plugins/ folder", () => {
     const config = configText(join(import.meta.dirname, ".."));
 
-    // The configs are split per package (lint-config.ts), so the folder's block is one of several that set the rule.
+    // The configs are split per package (@kalfa/quality/oxlint/config/base), so the folder's block is one of several that set the rule.
     const blocks = [
       ...config.matchAll(/"files":\s*\[([^\]]*)\],\s*"rules":\s*\{\s*"fabrika\/no-stability-tag":\s*"error"/g),
     ];

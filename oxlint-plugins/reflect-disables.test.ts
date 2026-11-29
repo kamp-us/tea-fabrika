@@ -4,7 +4,7 @@
 // config allows are the ones read. A file's ignore comments that cover a Reflect line count, in each
 // form and spelling oxlint honors; one that covers only a JSON.parse, a string or a comment does not.
 // Plant: make the rule count no comment (`used` never grows), or raise a named file's count in
-// `oxlint.config.ts`, and the extra comments pass.
+// `.oxlintrc.json`, and the extra comments pass.
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
 import { plant } from "./plant.ts";

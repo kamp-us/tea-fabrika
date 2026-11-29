@@ -1,5 +1,5 @@
 // Each generated case runs in process through oxlint's RuleTester; one oxlint run per property over
-// every case's file then proves the repo's own oxlint.config.ts wires the rule for next/ tests. The
+// every case's file then proves the repo's own .oxlintrc.json wires the rule for next/ tests. The
 // last property is the config's and lint.ts's own law, so it stays on oxlint and lint.ts.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

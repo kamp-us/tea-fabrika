@@ -4,7 +4,7 @@
 //     (demlik issue 913), its `imports` list names the rows it may reach (issue 763), `roots` fails a
 //     library or tuval file that no row claims (issue 947), and `testFiles` keeps a test to the
 //     upward and sideways rules only (issue 948).
-//   - `fabrika/package-imports` (oxlint, `oxlint.config.ts`) holds the names of our own packages each
+//   - `fabrika/package-imports` (oxlint, `.oxlintrc.json`) holds the names of our own packages each
 //     part may import, as written. Its laws are `oxlint-plugins/package-imports.test.ts`.
 // These laws run the real tool on planted trees, with the real rule file where the rule data is the
 // subject, so each wall is seen to fire before it is trusted on `next/` (ticket 987). Written by the

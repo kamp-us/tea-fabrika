@@ -393,7 +393,7 @@ it("L6: near names (`offer`, `thereof`, `Of`, `OF`, `ofs`) pass in every shape",
 });
 
 // The exam's path laws (next/apps/fabrika/src/exam/no-of.integration.test.ts, item 4), moved here by the exam-to-lint rule:
-// the same rule through the real `oxlint.config.ts`, so tests are held too, a module's own `of` passes and a
+// the same rule through the real `.oxlintrc.json`, so tests are held too, a module's own `of` passes and a
 // named import fires. Plant: pass a named import of `of` in the rule, and line 13 of `fires` stops firing.
 const CODE = "fabrika(no-of)";
 

@@ -1,11 +1,11 @@
-// `edge-comment` (Tier 1, P35; small-exam item 6), the config half: no line of `oxlint.config.ts` turns
+// `edge-comment` (Tier 1, P35; small-exam item 6), the config half: no line of `.oxlintrc.json` turns
 // an edge rule off for a `next/` file that is not a test, so the list of edge files cannot come back
 // through the config, and `.agents/` is held to next/'s rules (lead tooling under .agents/ follows next/'s code rules). The planted half, which spawns
 // oxlint in a temp folder, is edge-comment.integration.test.ts.
 //
 // K11 (ticket 1073), pinned: today's break after pull requests 1369 and 1371, when the `.agents/`
 // mirror law sat in an `.integration.` file and so never ran on the pull requests that broke it. This
-// file reads `oxlint.config.ts` only, so it is plain and runs on every pull request and queue group
+// file reads `.oxlintrc.json` only, so it is plain and runs on every pull request and queue group
 // (a test's kind follows what it uses, never its name). Plant, run once and restored: these laws back in the `.integration.` file, and
 // `vitest list --project next` no longer lists them.
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
 
-// The config's value, as `oxlint.config.ts` exports it.
+// The configs' blocks, as config.ts reads them.
 const Config = Schema.Struct({
   ignorePatterns: Schema.Array(Schema.String),
   overrides: Schema.Array(
@@ -35,7 +35,7 @@ const reader: { readonly writtenText: (root: string) => string } = await import(
 
 const loaded = { default: JSON.parse(reader.writtenText(ROOT)) };
 
-describe("oxlint.config.ts", () => {
+describe(".oxlintrc.json", () => {
   const config = Schema.decodeUnknownSync(Config)(loaded.default);
   const RULES = ["fabrika/no-promises", "fabrika/no-effect-run-outside-edge", "fabrika/edge-comment"];
   const TESTS = ["next/**/*.test.ts", "next/**/*.test.tsx"];

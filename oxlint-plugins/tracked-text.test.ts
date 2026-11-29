@@ -213,7 +213,7 @@ describe("T3: a lint.ts path run on files oxlint does not read runs the text pas
   }, 120_000);
 });
 
-/** A rule's level as `oxlint.config.ts` may write it, and whether it turns the rule on. */
+/** A rule's level as `.oxlintrc.json` may write it, and whether it turns the rule on. */
 const LEVELS: ReadonlyArray<readonly [unknown, boolean]> = [
   ["error", true],
   ["warn", true],

@@ -1,4 +1,4 @@
-// T2369 and T2380: a block of `oxlint.config.ts` that names `eslint/no-restricted-imports` drops the bans of the blocks above it unless it writes them
+// T2369 and T2380: a block of `.oxlintrc.json` that names `eslint/no-restricted-imports` drops the bans of the blocks above it unless it writes them
 // again. This test asks oxlint itself whether every import ban still holds, for every tracked file, and reads which kalfa packages the kalfa product block
 // reaches.
 //
@@ -37,7 +37,7 @@ const RULE = "eslint/no-restricted-imports";
 
 const CODE = "eslint(no-restricted-imports)";
 
-/** One block of `oxlint.config.ts` that sets the rule: the root `rules` is a block for every file. */
+/** One block of `.oxlintrc.json` that sets the rule: the root `rules` is a block for every file. */
 interface Block {
   readonly files: ReadonlyArray<string>;
   readonly excludeFiles: ReadonlyArray<string>;

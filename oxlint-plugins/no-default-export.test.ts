@@ -1,4 +1,4 @@
-// oxlint's own `import/no-default-export`, as `oxlint.config.ts` sets it (our own source uses named exports only): on for our source,
+// oxlint's own `import/no-default-export`, as `.oxlintrc.json` sets it (our own source uses named exports only): on for our source,
 // off for the tooling and config a tool loads by its default, and a platform default passes only
 // under an inline edge comment on the line above it.
 import { it } from "@effect/vitest";

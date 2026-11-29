@@ -152,7 +152,8 @@ const effectProcessKalfaLedgerSpawns = {
   message: "@kalfa/ledger spawns no process.",
 };
 
-const effectPlatformAnyKalfaLedgerNo = {
+// The product files: no platform package, no test tool, and no hash library (only EntryId.ts hashes).
+const noPlatformTestToolsNorHash = {
   group: [
     "@effect/platform-*",
     "@effect/platform-*/**",
@@ -175,12 +176,14 @@ const anyNextAnyKalfaLedgerImports = {
   message: "@kalfa/ledger imports no path out of its own folder.",
 };
 
-const effectPlatformAnyKalfaLedgerNo2 = {
+// EntryId.ts: the same, less the hash library it is the one file to import.
+const noPlatformNorTestTools = {
   group: ["@effect/platform-*", "@effect/platform-*/**", "@effect/vitest/**", "vitest/**", "fast-check/**"],
   message: "@kalfa/ledger: no platform package and no test tools in product files.",
 };
 
-const effectPlatformAnyKalfaLedgerNo3 = {
+// LedgerTest.ts: no platform package, and of the test tools only the roots of `vitest` and `@effect/vitest`.
+const noPlatformButTestRoots = {
   group: ["@effect/platform-*", "@effect/platform-*/**", "fast-check/**", "fast-sha256/**"],
   message:
     "@kalfa/ledger: no platform package, and no test tool but the roots of `vitest` and `@effect/vitest` (the Test.ts file).",
@@ -262,7 +265,7 @@ export default packageConfig([
             nodeAnyKalfaLedgerImports,
             opentelemetryAnyKalfaLedgerImports,
             effectProcessKalfaLedgerSpawns,
-            effectPlatformAnyKalfaLedgerNo,
+            noPlatformTestToolsNorHash,
             kalfaAnyKalfaLedgerImports,
             anyNextAnyKalfaLedgerImports,
             anyOxlintPluginsPlantTs,
@@ -300,7 +303,7 @@ export default packageConfig([
             nodeAnyKalfaLedgerImports,
             opentelemetryAnyKalfaLedgerImports,
             effectProcessKalfaLedgerSpawns,
-            effectPlatformAnyKalfaLedgerNo2,
+            noPlatformNorTestTools,
             kalfaAnyKalfaLedgerImports,
             anyNextAnyKalfaLedgerImports,
             anyOxlintPluginsPlantTs,
@@ -337,7 +340,7 @@ export default packageConfig([
             nodeAnyKalfaLedgerImports,
             opentelemetryAnyKalfaLedgerImports,
             effectProcessKalfaLedgerSpawns,
-            effectPlatformAnyKalfaLedgerNo3,
+            noPlatformButTestRoots,
             kalfaAnyKalfaLedgerImports,
             anyNextAnyKalfaLedgerImports,
             anyOxlintPluginsPlantTs,

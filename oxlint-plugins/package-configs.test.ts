@@ -1,11 +1,11 @@
-// T2544: each package keeps its own lint config, built on the shared base (lint-config.ts), and `pnpm lint`
+// T2544: each package keeps its own lint config, built on the shared base (@kalfa/quality/oxlint/config/base), and `pnpm lint`
 // lints each file under the config nearest to it, as oxlint does on its own. These laws hold that no folder
 // loses a rule on the way:
 //
 //   P1  in each package, a planted finding of each rule family fires: a base rule, a block the packages share,
 //       and the package's own block;
 //   P2  the run refuses each config that could take a folder out: a stray config file, an empty or hand-made
-//       one, and an option only the root may set;
+//       one, one that ignores its whole folder or extends another, and an option only the root may set;
 //   P3  the flat config the readers take (config.ts) gives each file the rules its nearest config gives it, as
 //       oxlint itself matches the blocks.
 //
@@ -201,41 +201,54 @@ it("scenario: P1, in each package a base rule, a shared block and its own block 
   expect(own.length).toBeGreaterThan(0);
 });
 
-/** One way to break a scratch repo's configs, and the path the refusal must name. */
-const BREAKS: Readonly<Record<string, (at: string, folder: string, config: Written) => string>> = {
+/** One way to break a scratch repo's configs: the path the refusal must name, and what the refusal says of it. */
+interface Break {
+  readonly named: string;
+  readonly says: string;
+}
+
+const own = (folder: string, says: string): Break => ({ named: `${folder}/${CONFIG}`, says });
+
+/** Writes `config` as the package's own config, changed by `change`. */
+const changed = (at: string, folder: string, config: Written, change: Readonly<Record<string, unknown>>) =>
+  put(at, `${folder}/${CONFIG}`, `export default ${JSON.stringify({ ...config, ...change })};\n`);
+
+const BREAKS: Readonly<Record<string, (at: string, folder: string, config: Written) => Break>> = {
   stray: (at, folder) => {
     put(at, `${folder}/stray/.oxlintrc.json`, "{}\n");
 
-    return `${folder}/stray/.oxlintrc.json`;
+    return { named: `${folder}/stray/.oxlintrc.json`, says: "oxlint reads this file as its folder's config" };
   },
   empty: (at, folder) => {
     put(at, `${folder}/${CONFIG}`, "export default {};\n");
 
-    return `${folder}/${CONFIG}`;
+    return own(folder, "its rules differ");
   },
   plugins: (at, folder, config) => {
-    put(at, `${folder}/${CONFIG}`, `export default ${JSON.stringify({ ...config, jsPlugins: [] })};\n`);
+    changed(at, folder, config, { jsPlugins: [] });
 
-    return `${folder}/${CONFIG}`;
+    return own(folder, "its jsPlugins differ");
   },
   rule: (at, folder, config) => {
     const [, ...kept] = Object.entries(config.rules ?? {});
-    put(
-      at,
-      `${folder}/${CONFIG}`,
-      `export default ${JSON.stringify({ ...config, rules: Object.fromEntries(kept) })};\n`,
-    );
+    changed(at, folder, config, { rules: Object.fromEntries(kept) });
 
-    return `${folder}/${CONFIG}`;
+    return own(folder, "its rules differ");
+  },
+  ignores: (at, folder, config) => {
+    changed(at, folder, config, { ignorePatterns: ["**"] });
+
+    return own(folder, "its ignorePatterns are not");
+  },
+  extends: (at, folder, config) => {
+    changed(at, folder, config, { extends: [] });
+
+    return own(folder, "extends is no field");
   },
   options: (at, folder, config) => {
-    put(
-      at,
-      `${folder}/${CONFIG}`,
-      `export default ${JSON.stringify({ ...config, options: { reportUnusedDisableDirectives: "error" } })};\n`,
-    );
+    changed(at, folder, config, { options: { reportUnusedDisableDirectives: "error" } });
 
-    return `${folder}/${CONFIG}`;
+    return own(folder, "only the root's config may set options");
   },
 };
 
@@ -263,9 +276,14 @@ it("P2: the run refuses each config that could take a folder out, and passes the
         const folder = PACKAGES[i] ?? "";
         const git = spawnSync("git", ["init", "-q", at], { encoding: "utf8" });
         expect(git.status).toBe(0);
-        const named = BREAKS[kind]?.(at, folder, configs[i] ?? { rules: {}, overrides: [] }) ?? "";
+        const made = BREAKS[kind]?.(at, folder, configs[i] ?? { rules: {}, overrides: [] });
 
-        expect(checkConfigs(at, true).some((line) => line.startsWith(`${named}:`))).toBe(true);
+        expect(made).toBeDefined();
+        // Each break is refused by its own check, naming the file, whatever else the run also says of it.
+        expect(
+          checkConfigs(at, true).some((line) => made !== undefined && line.startsWith(`${made.named}: ${made.says}`)),
+          kind,
+        ).toBe(true);
       },
     ),
     { seed: 119120, numRuns: RUNS },
@@ -305,7 +323,8 @@ export default { meta: { name: "probe" }, rules };
 `,
   );
 
-  for (const file of files) {
+  // A config's own path holds its probe twin, never an empty file: oxlint would take that as the folder's config.
+  for (const file of files.filter((each) => !CONFIGS.includes(each))) {
     put(at, file, "");
   }
 

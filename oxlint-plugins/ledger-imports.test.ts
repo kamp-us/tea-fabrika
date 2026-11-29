@@ -1,4 +1,4 @@
-// L1, T2082: what the Ledger's source files may import, read through the repository's own `oxlint.config.ts`. The plan's lint law is the config itself, so this
+// L1, T2082: what the Ledger's source files may import, read through the repository's own `.oxlintrc.json`. The plan's lint law is the config itself, so this
 // plants one import line of each kind in each kind of file under `kalfa/ledger/src` and asks the config which lines it refuses. It runs oxlint's built-in
 // `no-restricted-imports` rule alone, as the config's blocks hold it.
 //

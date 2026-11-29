@@ -206,8 +206,9 @@ const uncommented = (text: string): string => {
 
 /**
  * Whether a rule's blocks name `glob` of the scope in their `files`: the glob itself, or, with the config split
- * per package (lint-config.ts), each package folder under it, each written as `<folder>/**`. `packages` are the
- * folders that keep a config of their own; configs.ts refuses a code file under the scope outside them.
+ * per package (@kalfa/quality/oxlint/config/base), each package folder under it, each written as `<folder>/**`. `packages` are the
+ * folders that keep a config of their own. It reads the base's text alone, so it cannot see a folder outside the
+ * packages; the lock's own check of HEAD (`covered`) asks that of each folder of the scope.
  */
 export const named = (
   files: ReadonlyArray<ReadonlyArray<string>>,
@@ -219,6 +220,25 @@ export const named = (
   return (
     Arr.some(files, (list) => list.includes(glob)) ||
     (under.length > 0 && Arr.every(under, (folder) => Arr.some(files, (list) => list.includes(`${folder}/**`))))
+  );
+};
+
+/**
+ * Whether a rule's blocks name `glob` of the scope in their `files`: the glob itself, or each folder of the scope
+ * under it (`folders`), each reached by a glob a block names. A block that drops `kalfa/**` and keeps only one
+ * package's folder leaves the other kalfa folders out, and that is refused.
+ */
+export const covered = (
+  files: ReadonlyArray<ReadonlyArray<string>>,
+  glob: string,
+  scope: ReadonlyArray<string>,
+): boolean => {
+  const under = Arr.filter(scope, (folder) => covers(glob, folder));
+
+  return (
+    Arr.some(files, (list) => list.includes(glob)) ||
+    (under.length > 0 &&
+      Arr.every(under, (folder) => Arr.some(files, (list) => Arr.some(list, (each) => covers(each, folder)))))
   );
 };
 
@@ -493,7 +513,6 @@ export const audit = (root: string, printed: string, base: Base | null): Readonl
   }
 
   const scope = folders(root);
-  const packages = packageFolders(root);
 
   const unlocked = Arr.flatMap(TAKEN, (rule) => {
     const on = blocks(rule);
@@ -508,10 +527,10 @@ export const audit = (root: string, printed: string, base: Base | null): Readonl
     const narrow = Arr.filter(
       SCOPE,
       (glob) =>
-        !named(
+        !covered(
           Arr.map(on, (block) => block.files),
           glob,
-          packages,
+          scope,
         ),
     );
 

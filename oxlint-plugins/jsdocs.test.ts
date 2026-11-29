@@ -2,7 +2,7 @@
 // `docs/plan/effect-rules-big.md`, with laws 3 to 9 of the draft that plan cites (laws 1 and 2 are the
 // rule itself, in `pnpm lint`). Laws 3 to 7 run in process through oxlint's RuleTester on generated
 // files, seed 119120; law 8 runs the real oxlint over Effect 4.1.3's own source; law 9 lints planted
-// files at their real paths with the repo's own `oxlint.config.ts`.
+// files at their real paths with the repo's own `.oxlintrc.json`.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

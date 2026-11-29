@@ -1,4 +1,4 @@
-// A config that holds one rule of the repo's own `oxlint.config.ts` and nothing else, for a law that reads one rule's fires. Under the whole config a
+// A config that holds one rule of the repo's own `.oxlintrc.json` and nothing else, for a law that reads one rule's fires. Under the whole config a
 // run costs the other rules' work: over the tree's 800 to 950 files it took 16 s (in CI 45 s) and the one rule over the same files takes 0.3 s, and
 // one planted file costs 0.35 s, 0.07 s of it with no JS plugin to load. The rule's blocks are the real config's own, in its own order (the base
 // entry, then each override that names it, each cut to that one rule), so the rule meets each file as it does under `pnpm lint`.

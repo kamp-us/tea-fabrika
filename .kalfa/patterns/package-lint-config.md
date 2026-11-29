@@ -47,12 +47,12 @@ set is rules and no files, and the package writes where in its own folder each a
 4. Give the package `@kalfa/quality` as a devDependency, and add `./oxlint.config.ts` to the
    `defaultExportTools` entry's files (oxlint loads the config by its default export).
 5. Prove it: the package's laws in `oxlint-plugins/package-configs.test.ts` (P1 at `:170`, a planted finding per
-   family; P3 at `:358`, the flat config equals the nested ones) run on every package that keeps a config.
+   family; P3 at `:379`, the flat config equals the nested ones) run on every package that keeps a config.
 
 ## Where it applies
 
 Packages that keep an `oxlint.config.ts` with a `package.json` beside it (`packageFolders`,
-`oxlint-plugins/config.ts:162`). Today's frozen folders stay on the root config. Rule options that name paths
+`oxlint-plugins/config.ts:159`). Today's frozen folders stay on the root config. Rule options that name paths
 (`allow`, `files` of `package-imports`) stay written from the top: the rule reads them against the folder
 oxlint runs in.
 
@@ -63,5 +63,5 @@ the extended blocks' globs from the package's folder and drops the root's ignore
 findings in `kalfa/ledger/src` gave 0). A package config that leaves the base out, or an empty one, turns rules
 off with no error, so `pnpm lint` refuses a package config whose base fields differ from the root's
 (`checkConfigs`, `oxlint-plugins/configs.ts:55`) and lints with one flat config (`flatConfig`,
-`oxlint-plugins/config.ts:224`; `lint.ts:86`), so a stray config in a folder cannot take it out. The why is
+`oxlint-plugins/config.ts:221`; `lint.ts:86`), so a stray config in a folder cannot take it out. The why is
 [decision 0098](../decisions/0098-each-package-owns-its-own-parts.md).

@@ -1,8 +1,9 @@
 // The lint configs as their own files write them, for the readers that need their blocks as written and
-// not as `oxlint --print-config` resolves them (levels such as "error", options not yet wrapped). A config
-// is code (`oxlint.config.ts`), so Node runs it in a child process and prints its value.
+// not as `oxlint --print-config` resolves them (levels such as "error", options not yet wrapped). The root's is
+// JSON with comments (`.oxlintrc.json`), read with its comments cut; a package's is code (`oxlint.config.ts`),
+// so Node runs it in a child process and prints its value.
 //
-// The repo has one config at the top and one in each package that keeps its own (lint-config.ts builds
+// The repo has one config at the top and one in each package that keeps its own (@kalfa/quality/oxlint/config/base builds
 // them). Oxlint lints each file under the config nearest to it, and reads each config's globs from that
 // config's folder. The readers here take one flat config instead (`flatConfig`): the same rules for each
 // file, with every glob written from the top, so a reader can write it into a scratch folder and lint a

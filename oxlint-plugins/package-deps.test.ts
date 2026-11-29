@@ -1,5 +1,5 @@
 // M4 (a test that reads files as text declares its reads, and shape checks are lint rules): `fabrika/package-deps` fires on each import break of the exam's planted trees and on
-// nothing else, through the repo's own `oxlint.config.ts`, and reads an `exports` map by Node's
+// nothing else, through the repo's own `.oxlintrc.json`, and reads an `exports` map by Node's
 // longest-pattern rule. These laws were the import half of the exam's
 // next/apps/fabrika/src/exam/deps.integration.test.ts until the exam-to-lint rule made it this rule; its real-tree law
 // is the rule's run in `pnpm lint`. Each planted tree keeps the exam's files, at `next/` paths.

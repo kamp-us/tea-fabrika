@@ -897,7 +897,7 @@ describe("Reflect ban L4 each tracked code file of next/ ends with the setting t
   // file has could still pass, and a folder at warn is judged by a fire in any of its files.
   // A glob that only client/ meets cannot fail it: client/'s block comes last, so those files end
   // at error whatever the warn block says, which is the point of the order.
-  // Plants, each in a scratch copy of oxlint.config.ts: add "next/packages/libfabrika/**",
+  // Plants, each in a scratch copy of .oxlintrc.json: add "next/packages/libfabrika/**",
   // "next/apps/fabrika/e2e/**", "next/packages/libfabrika/src/access/inner/**" or
   // "next/packages/libfabrika/src/**/*.test.ts" to the JSON.parse warn block's files; move client/'s block back before the warn block; drop a retry entry from client/'s
   // block; set client/'s block to "warn"; drop the four entries from the block for next/ whole.
