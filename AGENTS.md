@@ -5,6 +5,10 @@ issues, as [`.kalfa/issue-tracker.md`](./.kalfa/issue-tracker.md) says. Every ti
 ([the lead skill](./.agents/skills/lead/SKILL.md#tickets-and-tracker-posts)). The app's own tracker is no longer used
 for this repo's tickets, because cloud sessions cannot reach it.
 
+**Standard tools first.** When this repo's way and the standard tool's way differ (GitHub, Vitest, Turborepo, oxlint,
+pnpm, git), start from the standard tool. Our custom tooling is suspect until it proves it is needed: question it,
+don't build on it ([0100](./.kalfa/decisions/0100-skills-say-what-good-looks-like.md)).
+
 ## Two versions, side by side
 
 `next/` is what we are building. Read [`next/AGENTS.md`](./next/AGENTS.md) before you touch a file there. Everything
