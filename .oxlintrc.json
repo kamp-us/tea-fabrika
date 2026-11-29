@@ -5763,7 +5763,6 @@
         "scripts/typecheck-lock.test.ts"
       ],
       "excludeFiles": [
-        ".agents/**",
         ".github/ci/**",
         "next/apps/fabrika/**",
         "next/packages/libfabrika/src/access/**",

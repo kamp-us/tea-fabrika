@@ -389,6 +389,8 @@ visible, and never weaken the rules to hide this message.
    3 runner minutes: `gh workflow run scheduled.yaml --ref <branch> -f integration=<path>`, more
    paths split by spaces, each an `.integration.test.ts` file the branch has (`.github/ci/proof.ts`
    refuses any other). The branch needs main's `.github/ci/proof.ts` and `scheduled.yaml`.
+   `node .agents/skills/lead/scripts/ci/preflight.ts --repo kamp-us/tea-fabrika --branch <branch> --head <sha>`
+   reads, without starting anything, whether the branch's head holds the shared job groups a proof run needs.
    Keep the test's own temp home, label, files and processes;
    one Electron app at a time, each with its own short `FABRIKA_HOME`, never `FABRIKA_FOREGROUND=1`.
    No focus taken and nothing left behind. Look at every screenshot.
