@@ -1,0 +1,68 @@
+Slice 2 laws: H1 to H4 (the host suite in /test and the memory host), C1 to C10 and S1 (CI over the memory host and a watched memory ledger), T4 (types), and P1 extended for ./memory and ./test. Each plant was run once in a scratch copy of the tree, against a throwaway reference of BuildHost.ts, MemoryBuildHost.ts and CI.ts, and undone. Full depth, one file at a time, on the reference: C1 7.5 s, C9 8.5 s, C10 3.5 s, S1 2.2 s, C6 1.7 s, C4 1.1 s, the rest under 1 s.
+
+C9 checks every get after a restart; its Slots-Equal part waits for a public read of the fold (2157's Read.slots), as the plan's dated line says.
+
+Plant: H1: start a new build on each call (s): AssertionError: changes reported build:ngnlj-9_EBw-Bws98BEj.at-once running once: expected [ …(3) ] to deeply equal [ Array(1) ]
+Plant: H2: answer true for every commit (t): AssertionError: a commit not held is not: expected [ true, true ] to deeply equal [ false, false ]
+Plant: H2: read the held list only at layer build (t): AssertionError: a commit held later is held: expected [ false, false, false ] to deeply equal [ true, true, true ]
+Plant: H3: compare since with > (u): AssertionError: (u) list since 1970-01-01T00:00:01.000Z gives each build changed at or after it once, as it is now: expected [ …(10) ] to deeply equal [ …(11) ]
+Plant: H3: replay older changes to a late subscriber (v): AssertionError: (v) a late subscriber sees no change from before it joined: expected false to be true // Object.is equality
+Plant: H3: report a cancel as HostEnded (w): AssertionError: an early subscriber sees every change of the moves, in order, once: expected [ …(12) ] to deeply equal [ …(12) ]
+Plant: H4: make fail ignore changes: Error: the reader that had joined is done: not so after 100 yields
+Plant: H4: fail with none leaves the call failing: HostError: a call made after fail with none still fails (the new reader's probe start)
+Plant: C1: skip the admit round after an ending (d): AssertionError: drawn: CI answers each build as the model does after each call: expected [ …(6) ] to deeply equal []
+Plant: C1: start the asked jobs as an empty list when none are named (c): AssertionError: drawn: CI answers each build as the model does after each call: expected [ …(16) ] to deeply equal []
+Plant: C2: compare only the commit (k): AssertionError: a repeat that changes the commit, the class or the jobs is IdReused: expected [ 'CiRefused IdReused', …(4) ] to deeply equal [ 'CiRefused IdReused', …(4) ]
+Plant: C2: keep jobs as asked, unsorted (j): AssertionError: a repeat of an equal ask answers the same build: expected [ …(4) ] to deeply equal [ …(4) ]
+Plant: C2 guard: delete the id-reuse equality, a known id always answers: AssertionError: a repeat that changes the commit, the class or the jobs is IdReused: expected [ 'answered', 'answered', …(3) ] to deeply equal [ 'CiRefused IdReused', …(4) ]
+Plant: C3: call holds before the class check (l): AssertionError: each refused ask fails with its error, writes nothing, and only a new request of a commit asks holds: expected [ { …(4) }, { …(4) }, { …(4) }, …(4) ] to deeply equal [ { …(4) }, { …(4)
+Plant: C3: call holds on every request (m): AssertionError: each refused ask fails with its error, writes nothing, and only a new request of a commit asks holds: expected [ { …(4) }, { …(4) }, { …(4) }, …(4) ] to deeply equal [ { …(4) }, { …(4)
+Plant: C3: append before holds (m): AssertionError: each refused ask fails with its error, writes nothing, and only a new request of a commit asks holds: expected [ { …(4) }, { …(4) }, { …(4) }, …(4) ] to deeply equal [ { …(4) }, { …(4)
+Plant: C3: check the class before the jobs (l): AssertionError: each refused ask fails with its error, writes nothing, and only a new request of a commit asks holds: expected [ { …(4) }, { …(4) }, { …(4) }, …(4) ] to deeply equal [ { …(4) }, { …(4)
+Plant: C3 guard: delete the class check: AssertionError: each refused ask fails with its error, writes nothing, and only a new request of a commit asks holds: expected [ { …(4) }, { …(4) }, { …(4) }, …(4) ] to deeply equal [ { …(4) }, { …(4)
+Plant: C3 guard: delete the holds answer check: AssertionError: each refused ask fails with its error, writes nothing, and only a new request of a commit asks holds: expected [ { …(4) }, { …(4) }, { …(4) }, …(4) ] to deeply equal [ { …(4) }, { …(4)
+Plant: C4: append the admit with no expected revision (n): AssertionError: (n) fewer rivals than the bound, of the drawn kind: every Admitted CI wrote named the head it read: expected undefined to be 4 // Object.is equality
+Plant: C4: retry without reading again (n): AssertionError: (n) fewer rivals than the bound, of the drawn kind: the call answers its build: expected 'CiUnavailable RevisionConflict' to be 'build:.mF7BpACQ:::6AEw:cG-.asked' // Object.is equality
+Plant: C4: retry with no bound (o): AssertionError: (o) as many rivals as the bound: the call fails unavailable with the conflict: expected 'answered' to be 'CiUnavailable RevisionConflict' // Object.is equality
+Plant: C4: one conflict short of the bound fails (n): AssertionError: (n) fewer rivals than the bound, of the drawn kind: the call answers its build: expected 'CiUnavailable RevisionConflict' to be 'build:.mF7BpACQ:::6AEw:cG-.asked' // Object.is equality
+Plant: C5: start before the append (q): AssertionError: after rivals: CI started what it admitted: expected 5 to be 1 // Object.is equality
+Plant: C5: start after a failed admit append (q): AssertionError: an admit refused: and no build was started: expected [ { …(2) } ] to deeply equal []
+Plant: C6: map BadRow to CiRefused (p): AssertionError: (p) BadRow on the append of Requested: CI's own error is at the top: expected 'CiRefused' to be 'CiUnavailable' // Object.is equality
+Plant: C6: let TooBig through untouched (q): AssertionError: the real byte limit is TooBig: expected 'TooBig' to be 'CiRefused TooBig' // Object.is equality
+Plant: C6: let a read failure through as the Ledger's own (p): AssertionError: (p) Unreachable on read, request: CI's own error is at the top: expected 'Unreachable' to be 'CiUnavailable' // Object.is equality
+Plant: C6: take a BadEntry as CiRefused (q): AssertionError: a BadEntry is a defect: expected CiRefused { _tag: 'CiRefused', …(1) } to be 'died' // Object.is equality
+Plant: C7: skip an undecodable Requested (r): AssertionError: a Requested whose body CI cannot decode: request and get fail unavailable with a BadRow: expected [ 'answered', 'answered' ] to deeply equal [ 'CiUnavailable BadRow', …(1) ]
+Plant: C7: fail on an unknown type (r): AssertionError: an entry of a type CI does not know: is skipped, and a request is taken: expected false to be true // Object.is equality
+Plant: C7: skip a fact Slots refuses (r): AssertionError: an Admitted of a build not on record: request and get fail unavailable with a BadRow: expected [ 'answered', 'answered' ] to deeply equal [ 'CiUnavailable BadRow', …(1) ]
+Plant: C8: write every repository to one stream ci (x): AssertionError: each admits its own build into its one slot: expected [ 'Running', 'Waiting' ] to deeply equal [ 'Running', 'Running' ]
+Plant: C9: keep a build's state in the layer, outside the stream (c): AssertionError: drawn: the new layer answers every get as the old one did: expected [ 'NoSuchBuild', 'NoSuchBuild', …(4) ] to deeply equal [ 'Passed', 'Passed', 'Failed', …(3) ]
+Plant: C10: write Ended for any host build (h): CiUnavailable BadRow: the next request fails, since the stranger's Ended breaks the stream
+Plant: C10: die on a changes failure: AssertionError: a changes failure logs one warning: expected 1 to be 2 // Object.is equality
+Plant: C10: stop the fiber on a failed round: Error: the endings after it are never read, so the next build waits and the host never started build:5A3CLbCiGECQu--mKL7B.e1
+Plant: S1: name the request span ci.ask: AssertionError: every span of the table is made, and no other: expected [ Array(5) ] to deeply equal [ 'ci.admit', 'ci.get', …(3) ]
+Plant: S1: put the job list in ci.start (i): AssertionError: every span holds exactly its attributes: expected [ …(22) ] to deeply equal []
+Plant: S1: leave error.type off a failed span: AssertionError: every span holds exactly its attributes: expected [ …(4) ] to deeply equal []
+Plant: S1: put the slot count on ci.admit: AssertionError: every span holds exactly its attributes: expected [ …(12) ] to deeply equal []
+Plant: T4: add IdReused to request's error: src/CI.types.test.ts(25,5): error TS2344: Type 'Effect<string & Brand<"@kalfa/ledger/EntryId"> & Brand<"@kalfa/ci/BuildId">, CiRefused
+Plant: T4: require Ledger and MemoryBuildHost of CI.layer: src/CI.types.test.ts(34,60): error TS2344: Type 'Layer<CI, never, BuildHost
+Plant: P1: drop ./memory from the exports: AssertionError: the entry points, each to its source file: expected { '.': './src/index.ts', …(4) } to deeply equal { '.': './src/index.ts', …(5) }
+Plant: P1: point ./test at a file that is not there: AssertionError: the entry points, each to its source file: expected { '.': './src/index.ts', …(5) } to deeply equal { '.': './src/index.ts', …(5) }
+
+Reach, classes (j) to (x):
+| Class | Law | Plant seen red |
+|---|---|---|
+| (j) repeat with an equal ask, jobs named in another order or with a repeat | C2 | keep jobs as asked, unsorted |
+| (k) repeat that changes only the commit, the class or the jobs | C2 | compare only the commit |
+| (l) unknown class, unknown job, both | C3 | call holds before the class check; check the class before the jobs |
+| (m) commit not held, holds failing, new id and known id | C3 | call holds on every request; append before holds |
+| (n) 1 to conflicts - 1 rivals | C4, C5 | no expected revision; retry without reading again |
+| (o) exactly conflicts rivals | C4 | retry with no bound |
+| (p) Unreachable, StorageFailed, BadRow on read and append | C6 | map BadRow to CiRefused; read failure let through |
+| (q) AdmissionRefused and TooBig on Requested and Admitted | C5, C6 | start before the append; TooBig untouched; BadEntry as CiRefused |
+| (r) foreign entries on CI's stream | C7 | skip an undecodable Requested; fail on an unknown type |
+| (s) start of one build 1 to 5 times, in turn and at once | H1 | start a new build on each call |
+| (t) holds of held, not held and later-held commits | H2 | answer true; read the held list only at build |
+| (u) list since before, at and after each last change | H3 | compare since with > |
+| (v) a subscriber that joins between changes | H3 | replay older changes |
+| (w) a cancel of a running build | H3 | report a cancel as HostEnded |
+| (x) two repositories over one ledger and one host | C8 | one stream ci |

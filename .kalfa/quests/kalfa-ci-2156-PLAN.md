@@ -67,6 +67,8 @@ them: each picks how the code does what the protocol, 0083, 0090, 1864, 1870 and
   jobs do, since no counting job can fail it. The build refuses it at request time when that is a one-line check in
   `ci.request`; otherwise it stays this doubt and the request is taken. What settles it: the verdict ticket 2157, or the
   review.
+  2026-11-29, tests: it stays this doubt and the request is taken. No error `request` may fail with fits the case, and a
+  new one would change T4.
 
 ## What changes, in one paragraph
 
@@ -400,6 +402,9 @@ never calls, so it also runs under vitest.
 | C10, the fiber: an ending of a build that is not running is not written; the same ending reported twice is kept once; a `changes` failure logs one warning and leaves `request` and `get` working | test | Effect Arbitrary: endings | write `Ended` for any host build: (h) red; die on a `changes` failure: red | kalfa/ci/src/CI.test.ts |
 | S1, spans: under a tracer held in memory, each call and host step makes its span from the Spans table, with exactly those attribute keys, `error.type` on a failure, and no body, job list or setting value in any attribute. 100 runs | test | Effect Arbitrary: asks | name the request span `ci.ask`: red; put the job list in `ci.start`: (i) red | kalfa/ci/src/CI.test.ts |
 | T4, the service's types: `request`'s error is exactly `UnknownClass \| UnknownJob \| NoSuchCommit \| CiRefused \| CiUnavailable`; `get(Read.build(id))` is `Effect<Build, NoSuchBuild \| CiUnavailable>`; `CI.layer` is `Layer<CI, never, BuildHost \| Ledger>`, and a layer that gives the memory `Ledger` satisfies it | type | type | add `IdReused` to `request`'s error: red; require `Ledger` and `MemoryBuildHost`: red | kalfa/ci/src/CI.types.test.ts |
+
+2026-11-29, tests, on C9: the law checks that every `get` answers as before after a restart. Its `Slots` `Equal` part waits
+for a public read of the fold, such as 2157's `Read.slots`; no read is added only for the test.
 
 The tests step adds one override to `.oxlintrc.json` for `kalfa/ci/src/DocsOnly.ts`: oxlint's `no-restricted-imports`
 refusing every import, with the reason beside it (CI's changes job runs the file before any install).

@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Array as Arr, DateTime, Effect, Exit, Fiber, Option, Ref, Stream } from "effect";
 import { BuildHost } from "./BuildHost.ts";
 import * as BuildHostTest from "./BuildHostTest.ts";
-import { asBuildId, buildText, commitsFrom, eventually, jobOf } from "./CI.test-support.ts";
+import { asBuildId, buildText, commitsFrom, eventually, toJob } from "./CI.test-support.ts";
 import { HostError } from "./Errors.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
 
@@ -41,7 +41,7 @@ it.effect(
       const other = Arr.getUnsafe(commits, 1);
       const build = asBuildId(buildText("h4.one"));
       const second = asBuildId(buildText("h4.two"));
-      const jobs: Arr.NonEmptyReadonlyArray<ReturnType<typeof jobOf>> = [jobOf("check")];
+      const jobs: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [toJob("check")];
 
       const seen = yield* Effect.gen(function* () {
         const host = yield* BuildHost;
@@ -53,13 +53,16 @@ it.effect(
         const running = Arr.getUnsafe(yield* host.list(DateTime.makeUnsafe(0)), 0);
         yield* host.cancel(running);
         const order = yield* controls.calls;
+
         // A reader that has joined: it keeps what it sees, and the law starts probes until it sees one.
         const reader = () =>
           Effect.gen(function* () {
             const seen = yield* Ref.make<ReadonlyArray<string>>([]);
+
             const fiber = yield* Effect.forkChild(
               Stream.runForEach(host.changes, (change) => Ref.update(seen, (all) => [...all, change.build])),
             );
+
             let probes = 0;
 
             yield* eventually(
@@ -77,9 +80,14 @@ it.effect(
 
             return { seen, fiber };
           });
+
         const early = yield* reader();
 
-        const failed: Array<{ readonly call: MemoryBuildHost.Call; readonly error: HostError; readonly exit: Exit.Exit<unknown, HostError> }> = [];
+        const failed: Array<{
+          readonly call: MemoryBuildHost.Call;
+          readonly error: HostError;
+          readonly exit: Exit.Exit<unknown, HostError>;
+        }> = [];
 
         for (const call of CALLS) {
           const error = new HostError({});
@@ -109,15 +117,14 @@ it.effect(
             continue;
           }
 
-          const exit = yield* Effect.exit(
-            call === "holds"
-              ? host.holds(commit)
-              : call === "start"
-                ? host.start(second, commit, jobs)
-                : call === "cancel"
-                  ? host.cancel(running)
-                  : host.list(DateTime.makeUnsafe(0)),
-          );
+          const asks: Readonly<Record<Exclude<MemoryBuildHost.Call, "changes">, Effect.Effect<unknown, HostError>>> = {
+            holds: host.holds(commit),
+            start: host.start(second, commit, jobs),
+            cancel: host.cancel(running),
+            list: host.list(DateTime.makeUnsafe(0)),
+          };
+
+          const exit = yield* Effect.exit(asks[call]);
 
           failed.push({ call, error, exit });
         }

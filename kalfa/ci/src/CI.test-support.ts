@@ -1008,22 +1008,22 @@ const decodeJob = Schema.decodeUnknownSync(JobName);
 const decodeRepository = Schema.decodeUnknownSync(Repository);
 
 /** A commit id from its text. */
-export const commitOf = (text: string): CommitId => decodeCommit(text);
+export const toCommit = (text: string): CommitId => decodeCommit(text);
 
 /** A request id from its text. */
-export const requestOf = (text: string): RequestId => decodeRequest(text);
+export const toRequest = (text: string): RequestId => decodeRequest(text);
 
 /** A priority class from its text. */
-export const classOf = (text: string): PriorityClass => decodeClass(text);
+export const toClass = (text: string): PriorityClass => decodeClass(text);
 
 /** A job name from its text. */
-export const jobOf = (text: string): JobName => decodeJob(text);
+export const toJob = (text: string): JobName => decodeJob(text);
 
 /** A repository from its text. */
-export const repositoryOf = (text: string): Repository => decodeRepository(text);
+export const toRepository = (text: string): Repository => decodeRepository(text);
 
 /** The Ledger stream CI keeps the facts of a repository on: part of the stored shape, so a law may name it. */
-export const streamOf = (repository: string): string => `ci/${repository}`;
+export const streamFor = (repository: string): string => `ci/${repository}`;
 
 /** `count` distinct commits made from a pool of hex text: each is 40 characters, and its index is written into its last characters. */
 export const commitsFrom = (pool: string, count: number, from = 0): ReadonlyArray<CommitId> =>
@@ -1031,11 +1031,11 @@ export const commitsFrom = (pool: string, count: number, from = 0): ReadonlyArra
     const mark = (from + index).toString(16).padStart(6, "0");
     const start = (from + index) % Math.max(1, pool.length - 34);
 
-    return commitOf(`${pool.slice(start, start + 34)}${mark}`);
+    return toCommit(`${pool.slice(start, start + 34)}${mark}`);
   });
 
 /** Waits for something a fiber does: reads again after `Effect.yieldNow`, at most 100 times, then fails the law loudly. No real time passes. */
-export const eventually = <E, R>(check: Effect.Effect<boolean, E, R>, what: string): Effect.Effect<void, E, R> =>
+export const eventually = <E, R>(check: Effect.Effect<boolean, E, R>, goal: string): Effect.Effect<void, E, R> =>
   Effect.gen(function* () {
     for (let tries = 0; tries < 100; tries += 1) {
       if (yield* check) {
@@ -1045,7 +1045,7 @@ export const eventually = <E, R>(check: Effect.Effect<boolean, E, R>, what: stri
       yield* Effect.yieldNow;
     }
 
-    return yield* Effect.die(new Error(`${what}: not so after 100 yields`));
+    return yield* Effect.die(new Error(`${goal}: not so after 100 yields`));
   });
 
 // ---- hosts: the plan's classes (s) to (w)
@@ -1100,7 +1100,7 @@ export const hostScene = (texture: HostTexture): HostScene => {
   const unheld = commits.slice(texture.held, texture.held + texture.unheld);
   const later = commits.slice(texture.held + texture.unheld);
   const build = (name: string) => asBuildId(buildText(`${texture.ids.slice(0, 20)}.${name}`));
-  const jobs: Arr.NonEmptyReadonlyArray<JobName> = [jobOf("check"), jobOf("lint"), jobOf("e2e.0")];
+  const jobs: Arr.NonEmptyReadonlyArray<JobName> = [toJob("check"), toJob("lint"), toJob("e2e.0")];
   const state = new Map<BuildId, "running" | "ended" | "canceled">();
   const moves: Array<HostMove> = [];
   let made = 0;
@@ -1132,6 +1132,7 @@ export const hostScene = (texture: HostTexture): HostScene => {
       const report = Object.fromEntries(
         jobs.flatMap((job, at) => (next() % 5 === 0 ? [] : [[job, Arr.getUnsafe(texture.verdicts, at)] as const])),
       );
+
       state.set(some, "ended");
       moves.push({ kind: "end", build: some, jobs: decodeReport(report) });
     } else {
@@ -1164,9 +1165,9 @@ export const hostScene = (texture: HostTexture): HostScene => {
 };
 
 /** The tag of the change a move makes, or none for a start of a build the host already has. */
-export const changeOf = (move: HostMove): "HostRunning" | "HostEnded" | "HostCanceled" | undefined =>
+export const changeFor = (move: HostMove): "HostRunning" | "HostEnded" | "HostCanceled" | undefined =>
   Match.value(move).pipe(
-    Match.when({ kind: "start" }, (each) => (each.again ? undefined : "HostRunning" as const)),
+    Match.when({ kind: "start" }, (each) => (each.again ? undefined : ("HostRunning" as const))),
     Match.when({ kind: "end" }, () => "HostEnded" as const),
     Match.when({ kind: "cancel" }, () => "HostCanceled" as const),
     Match.exhaustive,
@@ -1207,11 +1208,11 @@ export class Watched extends Context.Service<
 >()("@kalfa/ci/test/Watched") {}
 
 /** Every entry a stream holds now, read from a Ledger with no trouble. */
-export const entriesOf = (ledger: Ledger["Service"], stream: string): Effect.Effect<ReadonlyArray<Entry>> =>
+export const entriesIn = (ledger: Ledger["Service"], stream: string): Effect.Effect<ReadonlyArray<Entry>> =>
   ledger.read(stream, Revision.make(0)).pipe(Stream.runCollect, Effect.orDie);
 
 /** The fold of a stream's facts by the law itself, from `Slots.empty`: a broken row is a bug of the law's setup, so it dies. */
-export const foldedOf = (entries: ReadonlyArray<Entry>, values: Settings.Values): Slots =>
+export const foldEntries = (entries: ReadonlyArray<Entry>, values: Settings.Values): Slots =>
   entries.reduce((slots, entry) => {
     if (!["Requested", "Admitted", "Ended"].includes(entry.type)) {
       return slots;
@@ -1219,9 +1220,14 @@ export const foldedOf = (entries: ReadonlyArray<Entry>, values: Settings.Values)
 
     const fact = Result.getOrThrow(fromEntry(entry));
 
-    return Result.getOrThrowWith(slots.apply(fact), (error) => new Error(`the stream holds a fact Slots refuses: ${error._tag}`))
-      .slots;
+    return Result.getOrThrowWith(
+      slots.apply(fact),
+      (error) => new Error(`the stream holds a fact Slots refuses: ${error._tag}`),
+    ).slots;
   }, Slots.empty(values));
+
+/** The build an admit's body names, when it names one. */
+const admittedBody = Schema.decodeUnknownOption(Schema.Struct({ build: Schema.String }));
 
 /**
  * A Ledger around a new memory ledger: it passes CI's calls through, logs each, and puts the trouble a law sets in their way. Its rivals write real facts
@@ -1236,13 +1242,17 @@ export const watchedLedger = <R>(
 ): Layer.Layer<Ledger | Watched, never, R> =>
   Layer.effectContext(
     Effect.gen(function* () {
-      const inner = yield* Effect.provide(Ledger.useSync((each) => each), MemoryLedger.layer(settings));
+      const inner = yield* Effect.provide(
+        Ledger.useSync((each) => each),
+        MemoryLedger.layer(settings),
+      );
+
       const calls = yield* hostCalls;
       const log = yield* Ref.make<ReadonlyArray<Logged>>([]);
       const trouble = yield* Ref.make<Trouble>({});
       const rivals = yield* Ref.make(0);
 
-      const headOf = (name: string) => Effect.map(entriesOf(inner, name), (entries) => entries.length);
+      const headIn = (name: string) => Effect.map(entriesIn(inner, name), (entries) => entries.length);
 
       const note = (logged: Omit<Logged, "hostCalls">) =>
         Effect.flatMap(calls, (count) => Ref.update(log, (all) => [...all, { ...logged, hostCalls: count }]));
@@ -1251,37 +1261,33 @@ export const watchedLedger = <R>(
       const rival = (target: string, kind: "request" | "admit") =>
         Effect.gen(function* () {
           const made = yield* Ref.getAndUpdate(rivals, (count) => count + 1);
-          const entries = yield* entriesOf(inner, stream);
-          const slots = foldedOf(entries, values);
-          const running = entries.filter(
-            (entry) =>
-              entry.type === "Admitted" &&
-              Option.match(Option.liftThrowable(() => Result.getOrThrow(fromEntry(entry)))(), {
-                onNone: () => false,
-                onSome: (fact) =>
-                  fact._tag === "Admitted" &&
-                  Option.exists(slots.build(fact.build), (build) => build._tag === "Running"),
-              }),
-          ).length;
-          const other = entries.flatMap((entry) => {
+          const entries = yield* entriesIn(inner, stream);
+          const slots = foldEntries(entries, values);
+
+          const states = entries.flatMap((entry) => {
             const fact = Result.getOrUndefined(fromEntry(entry));
 
-            return fact?._tag === "Requested" &&
-              buildFor(fact.request) !== target &&
-              Option.exists(slots.build(buildFor(fact.request)), (build) => build._tag === "Waiting")
-              ? [buildFor(fact.request)]
+            return fact !== undefined && Predicate.isTagged(fact, "Requested")
+              ? [[buildFor(fact.request), Option.getOrUndefined(slots.build(buildFor(fact.request)))] as const]
               : [];
-          })[0];
+          });
+
+          const running = states.filter(([, now]) => now !== undefined && Predicate.isTagged(now, "Running")).length;
+
+          const other = states.find(
+            ([build, now]) => build !== target && now !== undefined && Predicate.isTagged(now, "Waiting"),
+          )?.[0];
 
           const fact: Fact =
             kind === "admit" && other !== undefined && running < values.slots
               ? Admitted.make({ build: other })
               : Requested.make({
-                  request: requestOf(`rival.${made}`),
-                  commit: commitOf("f".repeat(40)),
+                  request: toRequest(`rival.${made}`),
+                  commit: toCommit("f".repeat(40)),
                   class: Arr.getUnsafe(values.classes, values.classes.length - 1),
                   jobs: values.jobs,
                 });
+
           const { id, entry } = toEntry(fact);
 
           yield* Effect.orDie(inner.append(stream, id, entry));
@@ -1295,16 +1301,15 @@ export const watchedLedger = <R>(
             if (entry.type === "Admitted" && now.rivals !== undefined && now.rivals.times > 0) {
               const left = now.rivals.times - 1;
               yield* Ref.set(trouble, { ...now, rivals: { ...now.rivals, times: left } });
-              const body = entry.body;
-              yield* rival(
-                typeof body === "object" && body !== null && "build" in body ? String(body.build) : "",
-                now.rivals.kind,
-              );
+              yield* rival(Option.getOrUndefined(admittedBody(entry.body))?.build ?? "", now.rivals.kind);
             }
 
-            const head = yield* headOf(name);
+            const head = yield* headIn(name);
             const failing = now.append !== undefined && now.append.type === entry.type ? now.append.error : undefined;
-            const exit = yield* Effect.exit(failing === undefined ? inner.append(name, id, entry, options) : Effect.fail(failing));
+
+            const exit = yield* Effect.exit(
+              failing === undefined ? inner.append(name, id, entry, options) : Effect.fail(failing),
+            );
 
             yield* note({
               kind: "append",
@@ -1324,9 +1329,14 @@ export const watchedLedger = <R>(
           Stream.unwrap(
             Effect.gen(function* () {
               const now = yield* Ref.get(trouble);
-              const head = yield* headOf(name);
+              const head = yield* headIn(name);
 
-              yield* note({ kind: "read", stream: name, head, outcome: now.read === undefined ? "read" : now.read._tag });
+              yield* note({
+                kind: "read",
+                stream: name,
+                head,
+                outcome: now.read === undefined ? "read" : now.read._tag,
+              });
 
               return now.read === undefined ? inner.read(name, after, options) : Stream.fail(now.read);
             }),
@@ -1377,7 +1387,10 @@ export const recording = () => {
   const logger = Logger.make((options) => {
     lines.push({
       level: options.logLevel,
-      text: [...Arr.ensure(options.message).map((part) => Inspectable.toStringUnknown(part)), Inspectable.toStringUnknown(options.cause)].join(" "),
+      text: [
+        ...Arr.ensure(options.message).map((part) => Inspectable.toStringUnknown(part)),
+        Inspectable.toStringUnknown(options.cause),
+      ].join(" "),
     });
   });
 
@@ -1388,7 +1401,8 @@ export const recording = () => {
 export const ciAttributes = (span: Tracer.Span): Readonly<Record<string, unknown>> =>
   Object.fromEntries(
     [...span.attributes].filter(
-      ([key]) => key.startsWith("cicd.") || key.startsWith("vcs.") || key.startsWith("kalfa.ci.") || key === "error.type",
+      ([key]) =>
+        key.startsWith("cicd.") || key.startsWith("vcs.") || key.startsWith("kalfa.ci.") || key === "error.type",
     ),
   );
 
@@ -1427,7 +1441,7 @@ export const resolved = (raw: RawSettings, named: ReadonlyArray<string> | undefi
 
 /** Whether a build of these jobs passes with this report: every job that counts passed. */
 export const passes = (jobs: ReadonlyArray<RawJob>, report: Readonly<Record<string, string>>): boolean =>
-  jobs.every((job) => !job.counts || Object.hasOwn(report, job.name) && report[job.name] === "passed");
+  jobs.every((job) => !job.counts || (Object.hasOwn(report, job.name) && report[job.name] === "passed"));
 
 const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, start: number, name: string) => {
   let cursor = start;
@@ -1439,7 +1453,10 @@ const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
   const settle = (): void => {
     for (;;) {
       const running = rows.filter((row) => row.state === "running").length;
-      const next = rows.filter((row) => row.state === "waiting").toSorted((a, b) => a.rank - b.rank || a.age - b.age)[0];
+
+      const next = rows
+        .filter((row) => row.state === "waiting")
+        .toSorted((a, b) => a.rank - b.rank || a.age - b.age)[0];
 
       if (running >= raw.slots || next === undefined) {
         return;
@@ -1452,20 +1469,26 @@ const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
   return {
     rows: () => rows,
     roll,
-    request: (classIndex: number): void => {
+    request: (classIndex: number, unnamed = false): void => {
       const id = `${pool.slice(roll() % 60, (roll() % 60) + 12 + (roll() % 40))}.${name.length}.${calls.length}`;
-      const commit = [roll(), roll(), roll(), roll(), roll()].map((part) => part.toString(16).padStart(8, "0")).join("");
+
+      const commit = [roll(), roll(), roll(), roll(), roll()]
+        .map((part) => part.toString(16).padStart(8, "0"))
+        .join("");
+
       const rank = classIndex % raw.classes.length;
       const word = roll() % 3;
       const mask = roll();
       const subset = raw.jobs.filter((_, index) => ((mask >> index) & 1) === 1).map((job) => job.name);
+
       // Named jobs: none named, the setting's in another order with a repeat, or a drawn few; never an empty list.
       const named =
-        word === 0 || subset.length === 0
+        unnamed || word === 0 || subset.length === 0
           ? undefined
           : word === 1
             ? [...subset.toReversed(), Arr.getUnsafe(subset, 0)]
             : subset;
+
       const klass = Arr.getUnsafe(raw.classes, rank);
       const play: Play = { kind: "request", id, commit, class: klass, named };
 
@@ -1517,6 +1540,8 @@ export const plays = (texture: HistoryTexture): ReadonlyArray<Played> => {
   const raw = settingsFrom(texture.settings);
   const ranked = rankedSettings(texture);
   const drawn = player(raw, texture.rolls, texture.pool, 3, "drawn");
+  // A request that names no jobs, in every drawn play.
+  drawn.request(drawn.roll(), true);
 
   for (let index = 0; index < 6 + texture.count; index += 1) {
     if (drawn.roll() % 3 !== 0 || !drawn.end(drawn.roll())) {
@@ -1550,7 +1575,9 @@ export const playMissed = (played: Played): string | undefined => {
     const waited = played.calls.some((call) => call.after.some((row) => row.state === "waiting"));
     const unnamed = played.calls.some((call) => call.play.kind === "request" && call.play.named === undefined);
 
-    return ends > 0 && unnamed ? undefined : `a drawn play with ${ends} endings, ${waited ? "" : "no "}wait, ${unnamed ? "" : "no "}request that names no jobs`;
+    return ends > 0 && unnamed
+      ? undefined
+      : `a drawn play with ${ends} endings, ${waited ? "" : "no "}wait, ${unnamed ? "" : "no "}request that names no jobs`;
   }
 
   const last = played.calls.at(-1);
@@ -1561,8 +1588,10 @@ export const playMissed = (played: Played): string | undefined => {
   }
 
   const admitted = last.after.find(
-    (row) => row.state === "running" && before.after.some((each) => each.build === row.build && each.state === "waiting"),
+    (row) =>
+      row.state === "running" && before.after.some((each) => each.build === row.build && each.state === "waiting"),
   );
+
   const behind = last.after.find((row) => row.state === "waiting");
 
   return admitted !== undefined && behind !== undefined && admitted.rank < behind.rank && admitted.age > behind.age
@@ -1571,14 +1600,22 @@ export const playMissed = (played: Played): string | undefined => {
 };
 
 /** What a model row must answer as. */
-export const expectedTag = (row: Row): string =>
-  row.state === "waiting" ? "Waiting" : row.state === "running" ? "Running" : passes(row.jobs, row.report) ? "Passed" : "Failed";
+export const expectedTag = (row: Row): string => {
+  switch (row.state) {
+    case "waiting":
+      return "Waiting";
+    case "running":
+      return "Running";
+    case "ended":
+      return passes(row.jobs, row.report) ? "Passed" : "Failed";
+  }
+};
 
 /** The ask of a request play. */
-export const askOf = (play: Extract<Play, { kind: "request" }>): BuildRequest =>
+export const toAsk = (play: Extract<Play, { kind: "request" }>): BuildRequest =>
   new BuildRequest({
-    commit: commitOf(play.commit),
-    class: classOf(play.class),
+    commit: toCommit(play.commit),
+    class: toClass(play.class),
     ...(play.named === undefined ? {} : { jobs: Schema.decodeUnknownSync(Schema.NonEmptyArray(JobName))(play.named) }),
   });
 
@@ -1606,9 +1643,16 @@ export const repeatSettings = (texture: RepeatTexture): RawSettings => {
 };
 
 /** A job name and a class the settings do not list, each valid by its own pattern. */
-export const unlisted = (raw: RawSettings, texture: RepeatTexture): { readonly job: string; readonly class: string } => {
+export const unlisted = (
+  raw: RawSettings,
+  texture: RepeatTexture,
+): { readonly job: string; readonly class: string } => {
   let job = `Zq${texture.pool.replaceAll(/[^A-Za-z0-9]/gu, "").slice(0, 8)}`;
-  let klass = `zq${texture.pool.toLowerCase().replaceAll(/[^a-z0-9]/gu, "").slice(0, 8)}`;
+
+  let klass = `zq${texture.pool
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]/gu, "")
+    .slice(0, 8)}`;
 
   while (raw.jobs.some((each) => each.name === job)) {
     job = `${job}0`;

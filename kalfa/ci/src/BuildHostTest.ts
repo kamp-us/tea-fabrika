@@ -6,11 +6,11 @@
 // another until one is seen, at most 100 times. No law waits on real time; the clock is the test's own.
 import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Array as Arr, DateTime, Effect, Fiber, type Layer, Ref, Stream } from "effect";
+import { Array as Arr, DateTime, Effect, Fiber, type Layer, Predicate, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { BuildId, Report } from "./Build.ts";
 import { BuildHost, type HostBuild } from "./BuildHost.ts";
-import { changeOf, eventually, hostScene, hostTexture, type HostScene, SEED } from "./CI.test-support.ts";
+import { changeFor, eventually, hostScene, hostTexture, type HostScene, SEED } from "./CI.test-support.ts";
 
 /** A kind of build host, as the laws reach it: how to make one that holds commits, and how the host holds one more or ends a build. */
 export interface Subject<R> {
@@ -43,7 +43,7 @@ const word = (change: HostBuild): string => `${change._tag} ${change.build}`;
 
 /** A change whole, as plain words: its tag, its build, its time and, for an ending, each job's verdict. */
 const whole = (change: HostBuild): string =>
-  `${word(change)} ${DateTime.formatIso(change.at)} ${change._tag === "HostEnded" ? JSON.stringify(change.jobs) : ""}`;
+  `${word(change)} ${DateTime.formatIso(change.at)} ${Predicate.isTagged(change, "HostEnded") ? JSON.stringify(change.jobs) : ""}`;
 
 /**
  * A subscriber to the host's changes that keeps each one it sees, and has joined when this returns: it starts probes until it sees one. `from` is the
@@ -53,9 +53,11 @@ const subscribe = (scene: HostScene, from: number) =>
   Effect.gen(function* () {
     const host = yield* BuildHost;
     const seen = yield* Ref.make<ReadonlyArray<HostBuild>>([]);
+
     const fiber = yield* Effect.forkChild(
       Stream.runForEach(host.changes, (change) => Ref.update(seen, (all) => [...all, change])),
     );
+
     let probes = from;
 
     yield* eventually(
@@ -160,19 +162,32 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 
           const answers = yield* Effect.gen(function* () {
             const host = yield* BuildHost;
-            const ask = (commits: ReadonlyArray<CommitId>) => Effect.forEach(commits, (commit) => host.holds(commit));
-            const before = { held: yield* ask(scene.held), unheld: yield* ask(scene.unheld), later: yield* ask(scene.later) };
 
-            yield* Effect.forEach(scene.later, subject.hold);
+            const ask = (commits: ReadonlyArray<CommitId>) =>
+              Effect.forEach(commits, (commit) => host.holds(commit), { concurrency: 1 });
 
-            const after = { held: yield* ask(scene.held), unheld: yield* ask(scene.unheld), later: yield* ask(scene.later) };
+            const before = {
+              held: yield* ask(scene.held),
+              unheld: yield* ask(scene.unheld),
+              later: yield* ask(scene.later),
+            };
+
+            yield* Effect.forEach(scene.later, subject.hold, { concurrency: 1 });
+
+            const after = {
+              held: yield* ask(scene.held),
+              unheld: yield* ask(scene.unheld),
+              later: yield* ask(scene.later),
+            };
 
             return { before, after };
           }).pipe(Effect.provide(subject.host(scene.held)));
 
           expect(answers.before.held, "each held commit is held").toEqual(scene.held.map(() => true));
           expect(answers.before.unheld, "a commit not held is not").toEqual(scene.unheld.map(() => false));
-          expect(answers.before.later, "a commit to be held later is not held yet").toEqual(scene.later.map(() => false));
+          expect(answers.before.later, "a commit to be held later is not held yet").toEqual(
+            scene.later.map(() => false),
+          );
           expect(answers.after.held, "a held commit stays held").toEqual(scene.held.map(() => true));
           expect(answers.after.unheld, "a commit not held stays so").toEqual(scene.unheld.map(() => false));
           expect(answers.after.later, "a commit held later is held").toEqual(scene.later.map(() => true));
@@ -189,13 +204,17 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
       ({ drawn }) =>
         Effect.gen(function* () {
           const scene = hostScene(drawn);
-          const commit = scene.commit;
+
           const expected = scene.moves.flatMap((move) => {
-            const tag = changeOf(move);
+            const tag = changeFor(move);
 
             return tag === undefined ? [] : [`${tag} ${move.build}`];
           });
-          expect(expected.some((each) => each.startsWith("HostCanceled")), "(w) the scene cancels a running build").toBe(true);
+
+          expect(
+            expected.some((each) => each.startsWith("HostCanceled")),
+            "(w) the scene cancels a running build",
+          ).toBe(true);
           expect(scene.join, "(v) the late subscriber misses some moves").toBeGreaterThanOrEqual(1);
           expect(scene.join, "(v) and sees others").toBeLessThan(scene.moves.length);
 
@@ -203,6 +222,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             const host = yield* BuildHost;
             yield* TestClock.adjust(1000);
             const early = yield* subscribe(scene, 0);
+
             const move = (index: number) =>
               Effect.gen(function* () {
                 const each = scene.moves[index];
@@ -265,29 +285,41 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           const probes = new Set(Array.from({ length: 200 }, (_, index) => scene.probe(index)));
           const moved = seen.all.filter((change) => !probes.has(change.build));
 
-          expect(moved.map(word), "an early subscriber sees every change of the moves, in order, once").toEqual(expected);
+          expect(moved.map(word), "an early subscriber sees every change of the moves, in order, once").toEqual(
+            expected,
+          );
           expect(
-            seen.all.every((change, index) => index === 0 || DateTime.isGreaterThanOrEqualTo(change.at, Arr.getUnsafe(seen.all, index - 1).at)),
+            seen.all.every(
+              (change, index) =>
+                index === 0 || DateTime.isGreaterThanOrEqualTo(change.at, Arr.getUnsafe(seen.all, index - 1).at),
+            ),
             "in the order they happened",
           ).toBe(true);
 
           // The late subscriber's first change is one of its own probes, and from there it sees exactly what the early one saw, up to its last probe.
           const first = seen.fromLate[0];
+
           const own = Array.from({ length: seen.lateProbes[1] - seen.lateProbes[0] }, (_, index) =>
             scene.probe(seen.lateProbes[0] + index),
           );
-          expect(first !== undefined && own.includes(first.build), "(v) a late subscriber sees no change from before it joined").toBe(true);
+
+          expect(
+            first !== undefined && own.includes(first.build),
+            "(v) a late subscriber sees no change from before it joined",
+          ).toBe(true);
           const from = seen.all.findIndex((change) => change.build === first?.build);
           expect(seen.fromLate.map(whole), "(v) and every change after it joined, in order, once").toEqual(
             seen.all.slice(from, from + seen.fromLate.length).map(whole),
           );
-          expect(seen.all[from + seen.fromLate.length - 1]?.build, "up to its last probe").toBe(scene.probe(seen.lateProbes[1]));
+          expect(seen.all[from + seen.fromLate.length - 1]?.build, "up to its last probe").toBe(
+            scene.probe(seen.lateProbes[1]),
+          );
           expect(
             seen.fromLate.filter((change) => !probes.has(change.build)).map(word),
             "(v) which are the moves after it joined",
           ).toEqual(
             scene.moves.slice(scene.join).flatMap((move) => {
-              const tag = changeOf(move);
+              const tag = changeFor(move);
 
               return tag === undefined ? [] : [`${tag} ${move.build}`];
             }),
@@ -298,13 +330,17 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
               .filter((change) => DateTime.isGreaterThanOrEqualTo(change.at, since))
               .map(whole)
               .toSorted();
+
             // The probes started before the early subscriber joined are the one change it never saw: they are left out of what list gave.
             const got = listed
               .filter((change) => seen.last.has(change.build) || !probes.has(change.build))
               .map(whole)
               .toSorted();
 
-            expect(got, `(u) list since ${DateTime.formatIso(since)} gives each build changed at or after it once, as it is now`).toEqual(want);
+            expect(
+              got,
+              `(u) list since ${DateTime.formatIso(since)} gives each build changed at or after it once, as it is now`,
+            ).toEqual(want);
           }
 
           yield* done("H3");
