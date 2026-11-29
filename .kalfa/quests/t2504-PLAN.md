@@ -1,4 +1,4 @@
-
+Approved by the lead agent, builds decision 0099
 # Plan: ticket 2504, monorepo M8: delete the custom test selection; turbo `--affected` drives CI
 
 Today's CI tooling (the CI scripts, the workflows and the root Vitest config). Nothing in `next/` changes, beyond one
