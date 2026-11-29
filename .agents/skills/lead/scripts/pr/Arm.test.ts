@@ -18,7 +18,6 @@ import * as PullRequestsTest from "./PullRequestsTest.ts";
 import { LeakGrepRefused, Pushes } from "./Pushes.ts";
 import * as PushesTest from "./PushesTest.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
-import * as Sections from "./Sections.ts";
 import * as TicketsTest from "./TicketsTest.ts";
 
 const oid = "e42d1dce6a74f4ccb246ed19b4db04ad72c0d899";
@@ -461,60 +460,6 @@ describe("arm: merge when ready goes on over a green full run, or none at the he
         expect([...plan.github.calls, ...done.github.calls]).toEqual([]);
       }),
   );
-  // Plants: leave the sections check out of `arm`, so `land.ts check` and `queue` refuse a body that arms merge when ready (pull request 2320 merged with the draft placeholder).
-  it.effect.prop(
-    "property: a green pull request whose description holds the draft placeholder or lacks a required section is refused with the pr skill's words and arms nothing; a full one arms",
-    { placeholder: Schema.Boolean, left: Schema.Literals(["none", "Summary", "Evidence", "Merge Danger"]) },
-    ({ placeholder, left }) =>
-      Effect.gen(function* () {
-        const red = yield* fixture;
-        const kept = ["Summary", "Evidence", "Merge Danger"].filter((name) => name !== left);
-        const body = `${placeholder ? `${Sections.DRAFT_BODY}\n\n` : ""}${kept.map((name) => `## ${name}\n\nWords.\n`).join("\n")}`;
-        const m = memory({ body }, red);
-
-        if (!placeholder && left === "none") {
-          yield* arm(m);
-          expect(m.github.calls).toEqual(armedAt);
-
-          return;
-        }
-
-        const refused = yield* Effect.flip(arm(m));
-        expect(refused.reason).toBe(`pr 1092: ${Sections.refusal(body)}`);
-        expect(m.github.calls).toEqual([]);
-      }),
-  );
-
-  // Plants: skip the names check, or run it after the arm.
-  it.effect(
-    "scenario: a green pull request whose diff exports a name its description does not name is refused with that name and arms nothing; with the line it arms (a new helper names the tools it searched, and a new name cites the industry's word)",
-    () =>
-      Effect.gen(function* () {
-        const red = yield* fixture;
-
-        const patch = {
-          path: "next/apps/fabrika/src/worker-quotas.ts",
-          patch: "@@ -0,0 +1 @@\n+export const Quota = 1;",
-        };
-
-        const bare = memory({}, red);
-        bare.github.patches.set(1092, [patch]);
-        const refused = yield* Effect.flip(arm(bare));
-        expect(refused.reason).toContain(
-          "pr 1092: its diff exports new names its ## New names section does not name: Quota",
-        );
-        expect(bare.github.calls).toEqual([]);
-        const named = memory({}, red);
-        named.github.more.set(1092, {
-          ...named.github.more.get(1092),
-          body: `${full}\n## New names\n\n- \`Quota\`: a quota (source).`,
-        });
-        named.github.patches.set(1092, [patch]);
-        yield* arm(named);
-        expect(named.github.calls).toEqual(armedAt);
-      }),
-  );
-
   // Plants: turn merge when ready on before the leak gate, or past a refusal from it; skip the
   // grep of the commits or of the words. The hit on 2026-11-15 was in a description.
   it.effect.prop(

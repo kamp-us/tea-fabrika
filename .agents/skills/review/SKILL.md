@@ -43,18 +43,18 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
      seen, why something was refused).
    - "No rough first versions": no stub, dead button or "(not yet)".
    - Existing tools first: each helper, function
-     or tool the diff adds has its plan's `## Existing tools` line, and the line shows a real
-     search, with what was found or why none fits. One with no line, a search that could not have
-     found the one already in the repo, or a copy of one is sent back. `copies (advice)` in the
+     or tool the diff adds duplicates none already in the repo, in a package it installs or on npm.
+     Search for each one yourself. A copy of an existing one is sent back. `copies (advice)` in the
      check job names each clone the diff adds; say for each whether it is a real copy.
-   - Each new name (type, service, function, file, setting, record field) has its line under the
-     description's `## New names`: the industry's word, with a source that says it. Check each line
+   - Each new name (type, service, function, file, setting, record field) is the industry's word, with a
+     source that says it; the description's `## New names` section lists each exported one (no tool checks
+     it: the review does). Check each name
      against its context's `GLOSSARY.md` (the contexts are in `.kalfa/glossary/GLOSSARY-MAP.md`) and
      the names rule: one word per idea, the
      glossary's word where it has one, and a plain gloss for an obscure one. A line whose source
      does not name the thing is a finding.
    - Domain words are in the glossary ([domain-modeling skill](https://github.com/kamp-us/tea-fabrika/pull/1668)). A domain word names a thing the
-     project is about, not a library or industry term the pull request's `## New names` cites.
+     project is about, not a library or industry term.
      Every new domain word in the change (code names, plan text, examples) must be in its
      context's `GLOSSARY.md` with an `_Avoid_` line, or it is a finding. The plan lists these
      words and the build writes them; check both. The word is the industry's where one exists,

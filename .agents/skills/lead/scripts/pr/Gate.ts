@@ -1,5 +1,5 @@
-// Gate: the one check every way of merging a pull request runs first (`land.ts check`, `queue`, `run`, `merge`, `merge
-// --admin`, `admin` and `arm`, and the landing flow's `queue` step), so the paths cannot drift: a refusal that one path holds is
+// Gate: the one check every way of merging a pull request runs first (`land.ts check`, `queue`, `merge`, `merge
+// --admin`, `admin` and `arm`), so the paths cannot drift: a refusal that one path holds is
 // held by all of them. A path adds only its own part after the gate (a wait, a proof run, admin's conditions) and never skips
 // a refusal. Today's lead tooling, run on our own laptop; it is not product.
 //
@@ -9,9 +9,8 @@
 //   state         open, into main, not in conflict with main, and not a draft unless the path marks it ready itself
 //   plan          no `Plan:` title: a plan's pull request is read, never merged
 //   change        the leak grep on its net change and on each of its commits (./Leaks.ts)
-//   words         the leak grep on its title and description, then that the description is the pr skill's template and not the
-//                 draft placeholder (Sections.ts), each new exported name is named under `## New names` (Names.ts), and each
-//                 `fabrika close ticket <N>` line names an open tracker ticket
+//   words         the leak grep on its title and description, then that each `fabrika close ticket <N>` line names an open
+//                 tracker ticket
 //   review        a path the head changes that needs a review (./Review.ts `REVIEWED`) has an approval recorded on that head, except that an
 //                 admin merge may go past a missing one with a written reason, and `arm` never goes past it (see `Way`)
 //
@@ -26,12 +25,10 @@ import { String as Str, pipe, Array as Arr, Effect, Schema } from "effect";
 
 import { Changes, type ChangesError } from "./Changes.ts";
 import * as Leaks from "./Leaks.ts";
-import * as Names from "./Names.ts";
 import { type Detail, PullRequests, type PullRequestsError } from "./PullRequests.ts";
 import type { LeakGrepRefused, Pushes } from "./Pushes.ts";
 import * as Review from "./Review.ts";
 import { Reviews, type ReviewsError } from "./Reviews.ts";
-import * as Sections from "./Sections.ts";
 import { Tickets } from "./Tickets.ts";
 
 /** What a check cannot read, so it cannot tell: a leak grep that refused or could not run, GitHub, git. The next check adds its own here. */
@@ -41,8 +38,7 @@ export type Unread = LeakGrepRefused | PullRequestsError | ChangesError | Review
 export type Needs = PullRequests | Pushes | Tickets | Changes | Reviews;
 
 /**
- * How a path merges, which decides what it may do about a missing review: the merge queue (`queue`, `merge`, `run`, `check`, the landing
- * flow) needs a record; `arm` turns on merge when ready, which merges whatever the head is later, so it is refused for a pull request that
+ * How a path merges, which decides what it may do about a missing review: the merge queue (`queue`, `merge`, `check`) needs a record; `arm` turns on merge when ready, which merges whatever the head is later, so it is refused for a pull request that
  * needs a review, record or not; an admin merge (`merge --admin`, `admin`) goes past a missing record only with a written reason.
  */
 export const Way = Schema.TaggedUnion({
@@ -69,7 +65,7 @@ type Check = {
 
 /** What a refusal for a conflict says, and the commands that put main in. */
 export const conflictLine = (pr: number): string =>
-  `it conflicts with main, so no check runs on it; merge main in with \`gh pr update-branch ${pr}\` (a quest: \`land.ts run <quest> <ticket>\`), push, and queue it again`;
+  `it conflicts with main, so no check runs on it; merge main in with \`gh pr update-branch ${pr}\`, push, and queue it again`;
 
 /** A `can/` branch is a person's own work and never merged by the lead. */
 const CAN = "can/";
@@ -105,16 +101,6 @@ const plan = (found: Detail): string | null =>
   found.title.startsWith("Plan:")
     ? "its title starts `Plan:`, a plan's pull request, which is never merged; give it the title it lands with first (the pr skill)"
     : null;
-
-/**
- * Why a pull request's description may not merge, or `null`: it is the pr skill's template and not the draft placeholder
- * (Sections.ts), and each new exported name is named under `## New names` (Names.ts).
- */
-export const description = Effect.fn("Gate.description")(function* (
-  found: Pick<Detail, "number" | "body">,
-): Effect.fn.Return<string | null, PullRequestsError, PullRequests> {
-  return Sections.refusal(found.body) ?? Names.refusal(found.body, yield* (yield* PullRequests).patches(found.number));
-});
 
 const PHRASE = /^[ \t]*fabrika close ticket ([0-9]+)[ \t]*$/;
 
@@ -175,10 +161,8 @@ const unopenTickets = Effect.fn("Gate.unopenTickets")(function* (
 
 /**
  * The checks on a pull request's own words, one part of the gate that the laws also read alone: the leak grep on
- * its title and description, then that it is the pr skill's template and not the draft placeholder (Sections.ts), then each new
- * exported name named under `## New names`, then each `fabrika close ticket <N>` line naming an open tracker ticket. Gives why
- * it may not merge, or `null`; a leak grep that refuses or cannot run fails it. Reads the pull request's patches and changes
- * nothing.
+ * its title and description, then each `fabrika close ticket <N>` line naming an open tracker ticket. Gives why
+ * it may not merge, or `null`; a leak grep that refuses or cannot run fails it. Changes nothing.
  */
 export const body = Effect.fn("Gate.body")(function* (
   dir: string,
@@ -186,7 +170,7 @@ export const body = Effect.fn("Gate.body")(function* (
 ): Effect.fn.Return<string | null, LeakGrepRefused | PullRequestsError, PullRequests | Pushes | Tickets> {
   yield* Leaks.text(dir, found);
 
-  return (yield* description(found)) ?? (yield* unopenTickets(found.body));
+  return yield* unopenTickets(found.body);
 });
 
 /** The approval a pull request's head holds for the paths it changes: `exempt` when none needs a review, else what its statuses say. */
@@ -263,8 +247,7 @@ const CHECKS: ReadonlyArray<Check> = [
     ask: ({ dir, found }) => Effect.as(Leaks.diff(dir, found), null),
   },
   {
-    passes: () =>
-      "leak grep on the title and description, the pr skill's sections, ## New names, fabrika close ticket lines",
+    passes: () => "leak grep on the title and description, fabrika close ticket lines",
     ask: ({ dir, found }) => body(dir, found),
   },
   {

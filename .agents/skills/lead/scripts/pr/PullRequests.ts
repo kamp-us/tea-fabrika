@@ -45,14 +45,6 @@ export const Detail = Schema.Struct({
 export type Detail = typeof Detail.Type;
 
 /**
- * One file a pull request changes, as GitHub's files list gives it: its path, and its unified diff
- * hunks, `null` where GitHub shows none (a binary file, or one too big to show).
- */
-export const Patch = Schema.Struct({ path: Schema.String, patch: Schema.NullOr(Schema.String) });
-
-export type Patch = typeof Patch.Type;
-
-/**
  * One entry of the merge queue for main, as GitHub's `mergeQueue` lists it: the pull request in it
  * and how it stands there (`AWAITING_CHECKS`, `QUEUED`, `LOCKED`, `MERGEABLE`, `UNMERGEABLE`). Any
  * entry has a build running or about to, which an admin merge to main restarts.
@@ -110,8 +102,6 @@ export class PullRequests extends Context.Service<
     readonly openIssues: Effect.Effect<ReadonlyArray<number>, PullRequestsError>;
     /** The path of every file pull request `number` changes. */
     readonly files: (number: number) => Effect.Effect<ReadonlyArray<string>, PullRequestsError>;
-    /** Each file pull request `number` changes, with its diff hunks (pr/Names.ts reads them, a new helper names the tools it searched, and a new name cites the industry's word). */
-    readonly patches: (number: number) => Effect.Effect<ReadonlyArray<Patch>, PullRequestsError>;
     /**
      * Turns on GitHub's merge when ready for pull request `number`, as a squash, pinned to the head
      * `oid` (the lead turns on merge when ready once the steps passed, and GitHub queues it on green): GitHub queues it once `ci-required` is green there, and never on another head.
