@@ -246,6 +246,14 @@ const R3_FAULTS: Record<string, Edit> = {
   relation_names_all: (w) => script(w, `breaks \${broken[0]}`, `breaks \${JSON.stringify(keys)}`),
   check_unset_passes: (w) => script(w, "config = undefined;", "config = keys;"),
   check_fails_always: (w) => script(w, "if (broken !== undefined) {", "if (true) {"),
+  // The optional keys: each listed with its format, its check in the script, and none read as required.
+  optional_dropped: (w) => script(w, `  turbo_team: "slug",\n`, ""),
+  optional_check_dropped: (w) => script(w, "if (bad !== undefined) {", "if (false) {"),
+  optional_unnamed: (w) => script(w, `holds "\${bad}"`, "holds an optional key"),
+  optional_required: (w) => script(w, "config[key] !== undefined && !fits(", "!fits("),
+  optional_format_swapped: (w) => script(w, `turbo_api: "url",`, `turbo_api: "slug",`),
+  optional_listed_required: (w) =>
+    script(w, "  related_tooling_timeout_minutes: 33,", "  related_tooling_timeout_minutes: 33,\n  turbo_api: 1,"),
 };
 
 it.each(Object.entries(R3_FAULTS))("scenario: R3 refuses the check step fault %s", (_name, apply) => {
@@ -254,6 +262,97 @@ it.each(Object.entries(R3_FAULTS))("scenario: R3 refuses the check step fault %s
 
 /** The check step's script as check.yaml has it. */
 const check = () => stepOf(parse(text), "select", "check CI_CONFIG").run;
+
+// The two turbo keys a later step will read (PR 2525): optional, so a value without them passes, and each checked
+// when present, so a bad one fails the run's first step naming it.
+const OPTIONAL = { turbo_api: "url", turbo_team: "slug" } as const;
+
+/** How a value for an optional key is drawn: missing, fitting its format, or not. */
+const Drawn = Schema.Literals(["missing", "good", "bad"]);
+
+const GOOD = {
+  url: ["https://turbo-cache.example.workers.dev", "https://cache.example.dev/v8", "https://a.b"],
+  slug: ["placeholder-team", "kamp", "a-1", "0"],
+} as const;
+
+const BAD = {
+  url: [
+    "http://cache.example.dev",
+    "ftp://cache.example.dev",
+    "cache.example.dev",
+    "https://a:b@cache.example.dev",
+    "",
+    5,
+    true,
+  ],
+  slug: ["Has-Caps", "under_score", "a/b", "", "with space", 7, null],
+} as const;
+
+const OPTIONAL_RUNS = runsFor({ fast: 300, full: 600 });
+
+const optional = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on check.yaml's check step and restored: the optional keys' check dropped (red: a bad value
+// passes); a missing optional key failed (red: a value without the turbo keys); the bad key's name left out of the error
+// (red: the name); the https test dropped (red: http and ftp pass); the slug test made to take capitals (red: Has-Caps).
+it.prop(
+  "the check step passes a config whose turbo_api and turbo_team are each missing or in their format, and fails one in no format, naming that key",
+  {
+    api: Drawn,
+    team: Drawn,
+    pick: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })),
+  },
+  ({ api, team, pick }) => {
+    optional.cases++;
+    optional.reached.add(`turbo_api ${api}`);
+    optional.reached.add(`turbo_team ${team}`);
+
+    // Today's nine values, which keep every relation; only the optional keys vary.
+    const base: Record<string, unknown> = {
+      most_integration: 5,
+      most_tooling: 6,
+      limit_integration: 17,
+      limit_tooling: 30,
+      max_parallel: 11,
+      select_timeout_minutes: 10,
+      select_set_timeout_minutes: 5,
+      related_integration_timeout_minutes: 20,
+      related_tooling_timeout_minutes: 33,
+    };
+
+    const value = (drawn: typeof Drawn.Type, format: "url" | "slug") =>
+      drawn === "good" ? GOOD[format][pick % GOOD[format].length] : BAD[format][pick % BAD[format].length];
+
+    // Each value out of format is a class of its own: a check that takes one of them is red only when it is drawn.
+    for (const [key, drawn] of [
+      ["turbo_api", api],
+      ["turbo_team", team],
+    ] as const) {
+      if (drawn === "bad") {
+        optional.reached.add(`${key} bad ${pick % BAD[OPTIONAL[key]].length}`);
+      }
+    }
+
+    if (api !== "missing") {
+      base["turbo_api"] = value(api, OPTIONAL.turbo_api);
+    }
+
+    if (team !== "missing") {
+      base["turbo_team"] = value(team, OPTIONAL.turbo_team);
+    }
+
+    const result = runCheck(check(), JSON.stringify(base));
+    const said = result.errors.join("\n");
+
+    const bad = [api === "bad" ? "turbo_api" : undefined, team === "bad" ? "turbo_team" : undefined].filter(
+      (key) => key !== undefined,
+    );
+
+    expect(result.code === 0, said).toBe(bad.length === 0);
+    expect(bad.length === 0 || bad.some((key) => said.includes(`"${key}"`)), said).toBe(true);
+  },
+  { arbitrary: { seed: 119120, runs: OPTIONAL_RUNS, size: 100 } },
+);
 
 it("vector: the CI_CONFIG value set on the repository passes the check step", () => {
   const set = {
@@ -269,6 +368,17 @@ it("vector: the CI_CONFIG value set on the repository passes the check step", ()
   };
 
   expect(runCheck(check(), JSON.stringify(set)).code).toBe(0);
+  // The value the owner sets once the turbo keys land, with placeholders for them, passes too.
+  expect(
+    runCheck(
+      check(),
+      JSON.stringify({
+        ...set,
+        turbo_api: "https://turbo-cache.placeholder.workers.dev",
+        turbo_team: "placeholder-team",
+      }),
+    ).code,
+  ).toBe(0);
 });
 
 it("scenario: the check step fails when the variable is unset, not JSON, or a key is missing or not a whole number from 1", () => {
@@ -463,6 +573,18 @@ it.prop(
 const unreached = (all: readonly string[], reached: ReadonlySet<string>) => all.filter((name) => !reached.has(name));
 
 afterAll(() => {
+  expect(optional.cases).toBe(capped(OPTIONAL_RUNS));
+  expect(
+    optional.cases === OPTIONAL_RUNS
+      ? unreached(
+          (Object.keys(OPTIONAL) as (keyof typeof OPTIONAL)[]).flatMap((key) => [
+            ...Drawn.literals.map((drawn) => `${key} ${drawn}`),
+            ...BAD[OPTIONAL[key]].map((_, index) => `${key} bad ${index}`),
+          ]),
+          optional.reached,
+        )
+      : [],
+  ).toEqual([]);
   // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
   expect(r4.cases).toBe(capped(R4_RUNS));
   expect(r3.cases).toBe(capped(R3_RUNS));
