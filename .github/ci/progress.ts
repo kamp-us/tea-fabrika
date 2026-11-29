@@ -1,7 +1,28 @@
 // Today's CI diagnostics. Events describe observations; they never decide a test verdict.
 import type { Path } from "effect";
 import { Result, Schema } from "effect";
-import type { Leg } from "./time-table.ts";
+
+/** Which leg of which run, each as GitHub's environment gives it. */
+export type Leg = {
+  readonly run: string;
+  readonly attempt: string;
+  readonly workflow: string;
+  readonly event: string;
+  readonly sha: string;
+  readonly job: string;
+  readonly leg: string;
+};
+
+/** The leg this process runs in, from GitHub's environment; a name it does not give is empty. */
+export const legOf = (env: Readonly<Record<string, string | undefined>>): Leg => ({
+  run: env["GITHUB_RUN_ID"] ?? "",
+  attempt: env["GITHUB_RUN_ATTEMPT"] ?? "",
+  workflow: env["GITHUB_WORKFLOW"] ?? "",
+  event: env["GITHUB_EVENT_NAME"] ?? "",
+  sha: env["HEAD"] ?? "",
+  job: env["GITHUB_JOB"] ?? "",
+  leg: env["LEG"] ?? "",
+});
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
