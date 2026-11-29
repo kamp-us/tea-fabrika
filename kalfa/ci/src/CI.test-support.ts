@@ -3,26 +3,60 @@
 // history is valid whatever the code under test does. Each law applies, to each value it draws, one made for every class the plan names, so every
 // class is reached in every run and no run can pass on less.
 import { SettingGroup } from "@kalfa/config";
-import { child, EntryId, EntryName } from "@kalfa/ledger";
+import type { CommitId } from "@kalfa/git/CommitId";
+import {
+  BadRow,
+  child,
+  type Entry,
+  EntryId,
+  EntryName,
+  type Failure,
+  Ledger,
+  type Refusal as LedgerRefusal,
+  Revision,
+  type Settings as LedgerSettings,
+  StorageFailed,
+  Unreachable,
+} from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
 import {
   Arbitrary,
   Array as Arr,
+  Cause,
   ConfigProvider,
+  Context,
   Effect,
   Exit,
   FileSystem,
+  Inspectable,
   Layer,
+  Logger,
   Match,
   Option,
   Path,
+  Predicate,
+  Redacted,
+  Ref,
   Result,
   Schema,
+  Stream,
+  Tracer,
 } from "effect";
-import { type Build, BuildId, PriorityClass } from "./Build.ts";
+import {
+  type Build,
+  BuildId,
+  buildFor,
+  BuildRequest,
+  JobName,
+  PriorityClass,
+  type Report,
+  Repository,
+  type RequestId,
+} from "./Build.ts";
 import type { Fact } from "./Fact.ts";
-import { Admitted, Ended, Requested } from "./Fact.ts";
+import { Admitted, Ended, fromEntry, Requested, toEntry } from "./Fact.ts";
 import * as Settings from "./Settings.ts";
-import type { Slots } from "./Slots.ts";
+import { Slots } from "./Slots.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 119120;
@@ -963,3 +997,668 @@ export const asks = (texture: AskTexture): ReadonlyArray<Ask> => {
     };
   });
 };
+
+// ======================================================================================================================================================
+// Slice 2: the host, the Ledger around CI, and what a run of CI saw. The laws of the host (`BuildHostTest.ts`, the `/test` entry point) and of CI
+// (`CI.test.ts`) read these. Every value goes through its schema, so a made id, commit or name is a real one.
+// ======================================================================================================================================================
+
+const decodeJob = Schema.decodeUnknownSync(JobName);
+
+const decodeRepository = Schema.decodeUnknownSync(Repository);
+
+/** A commit id from its text. */
+export const commitOf = (text: string): CommitId => decodeCommit(text);
+
+/** A request id from its text. */
+export const requestOf = (text: string): RequestId => decodeRequest(text);
+
+/** A priority class from its text. */
+export const classOf = (text: string): PriorityClass => decodeClass(text);
+
+/** A job name from its text. */
+export const jobOf = (text: string): JobName => decodeJob(text);
+
+/** A repository from its text. */
+export const repositoryOf = (text: string): Repository => decodeRepository(text);
+
+/** The Ledger stream CI keeps the facts of a repository on: part of the stored shape, so a law may name it. */
+export const streamOf = (repository: string): string => `ci/${repository}`;
+
+/** `count` distinct commits made from a pool of hex text: each is 40 characters, and its index is written into its last characters. */
+export const commitsFrom = (pool: string, count: number, from = 0): ReadonlyArray<CommitId> =>
+  Arr.makeBy(count, (index) => {
+    const mark = (from + index).toString(16).padStart(6, "0");
+    const start = (from + index) % Math.max(1, pool.length - 34);
+
+    return commitOf(`${pool.slice(start, start + 34)}${mark}`);
+  });
+
+/** Waits for something a fiber does: reads again after `Effect.yieldNow`, at most 100 times, then fails the law loudly. No real time passes. */
+export const eventually = <E, R>(check: Effect.Effect<boolean, E, R>, what: string): Effect.Effect<void, E, R> =>
+  Effect.gen(function* () {
+    for (let tries = 0; tries < 100; tries += 1) {
+      if (yield* check) {
+        return;
+      }
+
+      yield* Effect.yieldNow;
+    }
+
+    return yield* Effect.die(new Error(`${what}: not so after 100 yields`));
+  });
+
+// ---- hosts: the plan's classes (s) to (w)
+
+/** What a host law draws once: a pool of commit text, how many commits are held, not held and held later, how often one build is started, and the moves. */
+export const hostTexture = Arbitrary.all({
+  pool: text(HEX, 120, 120),
+  ids: text(ID_CHARS, 80, 80),
+  held: between(1, 4),
+  unheld: between(1, 4),
+  later: between(1, 3),
+  inTurn: between(1, 5),
+  atOnce: between(1, 5),
+  builds: between(2, 5),
+  rolls: Arbitrary.array(between(0, 1_000_000), { minLength: 16, maxLength: 16 }),
+  gaps: Arbitrary.array(between(0, 3), { minLength: 16, maxLength: 16 }),
+  join: between(1, 1_000),
+  verdicts: Arbitrary.array(pick(verdicts), { minLength: 6, maxLength: 6 }),
+});
+
+type HostTexture = typeof hostTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** One move on a host: start a build (new, or one it started before), end a running one with a report, or cancel a running one. */
+export type HostMove =
+  | { readonly kind: "start"; readonly build: BuildId; readonly commit: CommitId; readonly again: boolean }
+  | { readonly kind: "end"; readonly build: BuildId; readonly jobs: Report }
+  | { readonly kind: "cancel"; readonly build: BuildId };
+
+/** A host scene: the commits held, not held and held later, the build started in turn and the one started at once, the moves, and the jobs builds run. */
+export interface HostScene {
+  readonly held: ReadonlyArray<CommitId>;
+  /** A held commit, for builds whose commit does not matter. */
+  readonly commit: CommitId;
+  readonly unheld: ReadonlyArray<CommitId>;
+  readonly later: ReadonlyArray<CommitId>;
+  readonly jobs: Arr.NonEmptyReadonlyArray<JobName>;
+  readonly inTurn: { readonly build: BuildId; readonly times: number };
+  readonly atOnce: { readonly build: BuildId; readonly times: number };
+  readonly moves: ReadonlyArray<HostMove>;
+  /** How long the clock moves before each move, in milliseconds: 0 makes two changes at the same time. */
+  readonly gaps: ReadonlyArray<number>;
+  /** How many moves a late subscriber misses: at least one, and fewer than all of them. */
+  readonly join: number;
+  /** A fresh build id for each probe a law sends: a law tells its subscriber has joined by the first probe it sees. */
+  readonly probe: (index: number) => BuildId;
+}
+
+/** The host scene a texture makes, walked against a model of the host: an end or a cancel only of a running build, and a cancel of a running build always. */
+export const hostScene = (texture: HostTexture): HostScene => {
+  const commits = commitsFrom(texture.pool, texture.held + texture.unheld + texture.later);
+  const held = commits.slice(0, texture.held);
+  const unheld = commits.slice(texture.held, texture.held + texture.unheld);
+  const later = commits.slice(texture.held + texture.unheld);
+  const build = (name: string) => asBuildId(buildText(`${texture.ids.slice(0, 20)}.${name}`));
+  const jobs: Arr.NonEmptyReadonlyArray<JobName> = [jobOf("check"), jobOf("lint"), jobOf("e2e.0")];
+  const state = new Map<BuildId, "running" | "ended" | "canceled">();
+  const moves: Array<HostMove> = [];
+  let made = 0;
+  let roll = 0;
+  const next = (): number => texture.rolls[roll++ % texture.rolls.length] ?? 0;
+  const commit = (): CommitId => Arr.getUnsafe(held, next() % held.length);
+
+  const startNew = (): void => {
+    const id = build(`b${made}`);
+    made += 1;
+    state.set(id, "running");
+    moves.push({ kind: "start", build: id, commit: commit(), again: false });
+  };
+
+  const running = (): ReadonlyArray<BuildId> => [...state].flatMap(([id, now]) => (now === "running" ? [id] : []));
+
+  for (let index = 0; index < 12; index += 1) {
+    const word = next() % 4;
+    const live = running();
+    const some = live[next() % Math.max(1, live.length)];
+
+    if (some === undefined || (word === 0 && made < texture.builds)) {
+      startNew();
+    } else if (word === 1) {
+      const known = [...state.keys()];
+      const again = Arr.getUnsafe(known, next() % known.length);
+      moves.push({ kind: "start", build: again, commit: commit(), again: true });
+    } else if (word === 2) {
+      const report = Object.fromEntries(
+        jobs.flatMap((job, at) => (next() % 5 === 0 ? [] : [[job, Arr.getUnsafe(texture.verdicts, at)] as const])),
+      );
+      state.set(some, "ended");
+      moves.push({ kind: "end", build: some, jobs: decodeReport(report) });
+    } else {
+      state.set(some, "canceled");
+      moves.push({ kind: "cancel", build: some });
+    }
+  }
+
+  // (w): a cancel of a running build, in every scene.
+  if (!moves.some((move) => move.kind === "cancel")) {
+    startNew();
+    const last = Arr.getUnsafe(running(), 0);
+    state.set(last, "canceled");
+    moves.push({ kind: "cancel", build: last });
+  }
+
+  return {
+    held,
+    commit: Arr.getUnsafe(held, 0),
+    unheld,
+    later,
+    jobs,
+    inTurn: { build: build("in-turn"), times: texture.inTurn },
+    atOnce: { build: build("at-once"), times: texture.atOnce },
+    moves,
+    gaps: Arr.makeBy(moves.length, (index) => texture.gaps[index % texture.gaps.length] ?? 1),
+    join: 1 + (texture.join % (moves.length - 1)),
+    probe: (index) => build(`probe${index}`),
+  };
+};
+
+/** The tag of the change a move makes, or none for a start of a build the host already has. */
+export const changeOf = (move: HostMove): "HostRunning" | "HostEnded" | "HostCanceled" | undefined =>
+  Match.value(move).pipe(
+    Match.when({ kind: "start" }, (each) => (each.again ? undefined : "HostRunning" as const)),
+    Match.when({ kind: "end" }, () => "HostEnded" as const),
+    Match.when({ kind: "cancel" }, () => "HostCanceled" as const),
+    Match.exhaustive,
+  );
+
+// ---- a Ledger around the memory ledger, which lets a law put trouble in CI's way and see what CI wrote: the plan's classes (n) to (q)
+
+/** One call CI made on the Ledger, as the wrapper saw it: a read and the head it gave, or an append, its expected revision and how it ended. */
+export interface Logged {
+  readonly kind: "read" | "append";
+  readonly stream: string;
+  readonly head: number;
+  readonly id?: string;
+  readonly type?: string;
+  readonly expected?: number;
+  readonly outcome: string;
+  /** How many calls the memory host had been asked when the call ended: a law reads the order of an append and a start from it. */
+  readonly hostCalls: number;
+}
+
+/** What goes wrong from now on: rivals before CI's admits, a failing read, or an append of one type that fails or is refused. */
+export interface Trouble {
+  readonly rivals?: { readonly times: number; readonly kind: "request" | "admit" };
+  readonly read?: Failure;
+  readonly append?: { readonly type: string; readonly error: Failure | LedgerRefusal };
+}
+
+/** The wrapper's own service: the memory ledger under it, what CI did, and the trouble to put in its way. */
+export class Watched extends Context.Service<
+  Watched,
+  {
+    readonly inner: Ledger["Service"];
+    readonly log: Effect.Effect<ReadonlyArray<Logged>>;
+    readonly trouble: (trouble: Trouble) => Effect.Effect<void>;
+    /** How many rivals have been written so far. */
+    readonly rivals: Effect.Effect<number>;
+  }
+>()("@kalfa/ci/test/Watched") {}
+
+/** Every entry a stream holds now, read from a Ledger with no trouble. */
+export const entriesOf = (ledger: Ledger["Service"], stream: string): Effect.Effect<ReadonlyArray<Entry>> =>
+  ledger.read(stream, Revision.make(0)).pipe(Stream.runCollect, Effect.orDie);
+
+/** The fold of a stream's facts by the law itself, from `Slots.empty`: a broken row is a bug of the law's setup, so it dies. */
+export const foldedOf = (entries: ReadonlyArray<Entry>, values: Settings.Values): Slots =>
+  entries.reduce((slots, entry) => {
+    if (!["Requested", "Admitted", "Ended"].includes(entry.type)) {
+      return slots;
+    }
+
+    const fact = Result.getOrThrow(fromEntry(entry));
+
+    return Result.getOrThrowWith(slots.apply(fact), (error) => new Error(`the stream holds a fact Slots refuses: ${error._tag}`))
+      .slots;
+  }, Slots.empty(values));
+
+/**
+ * A Ledger around a new memory ledger: it passes CI's calls through, logs each, and puts the trouble a law sets in their way. Its rivals write real facts
+ * to CI's stream on the memory ledger, as another writer would, before CI's append of an admit: another request, or another waiting build's admit into a
+ * free slot.
+ */
+export const watchedLedger = <R>(
+  values: Settings.Values,
+  stream: string,
+  hostCalls: Effect.Effect<Effect.Effect<number>, never, R>,
+  settings?: LedgerSettings,
+): Layer.Layer<Ledger | Watched, never, R> =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const inner = yield* Effect.provide(Ledger.useSync((each) => each), MemoryLedger.layer(settings));
+      const calls = yield* hostCalls;
+      const log = yield* Ref.make<ReadonlyArray<Logged>>([]);
+      const trouble = yield* Ref.make<Trouble>({});
+      const rivals = yield* Ref.make(0);
+
+      const headOf = (name: string) => Effect.map(entriesOf(inner, name), (entries) => entries.length);
+
+      const note = (logged: Omit<Logged, "hostCalls">) =>
+        Effect.flatMap(calls, (count) => Ref.update(log, (all) => [...all, { ...logged, hostCalls: count }]));
+
+      // A rival writes one real fact: another waiting build's admit into a free slot when there is one, and else another request.
+      const rival = (target: string, kind: "request" | "admit") =>
+        Effect.gen(function* () {
+          const made = yield* Ref.getAndUpdate(rivals, (count) => count + 1);
+          const entries = yield* entriesOf(inner, stream);
+          const slots = foldedOf(entries, values);
+          const running = entries.filter(
+            (entry) =>
+              entry.type === "Admitted" &&
+              Option.match(Option.liftThrowable(() => Result.getOrThrow(fromEntry(entry)))(), {
+                onNone: () => false,
+                onSome: (fact) =>
+                  fact._tag === "Admitted" &&
+                  Option.exists(slots.build(fact.build), (build) => build._tag === "Running"),
+              }),
+          ).length;
+          const other = entries.flatMap((entry) => {
+            const fact = Result.getOrUndefined(fromEntry(entry));
+
+            return fact?._tag === "Requested" &&
+              buildFor(fact.request) !== target &&
+              Option.exists(slots.build(buildFor(fact.request)), (build) => build._tag === "Waiting")
+              ? [buildFor(fact.request)]
+              : [];
+          })[0];
+
+          const fact: Fact =
+            kind === "admit" && other !== undefined && running < values.slots
+              ? Admitted.make({ build: other })
+              : Requested.make({
+                  request: requestOf(`rival.${made}`),
+                  commit: commitOf("f".repeat(40)),
+                  class: Arr.getUnsafe(values.classes, values.classes.length - 1),
+                  jobs: values.jobs,
+                });
+          const { id, entry } = toEntry(fact);
+
+          yield* Effect.orDie(inner.append(stream, id, entry));
+        });
+
+      const ledger = Ledger.of({
+        append: (name, id, entry, options) =>
+          Effect.gen(function* () {
+            const now = yield* Ref.get(trouble);
+
+            if (entry.type === "Admitted" && now.rivals !== undefined && now.rivals.times > 0) {
+              const left = now.rivals.times - 1;
+              yield* Ref.set(trouble, { ...now, rivals: { ...now.rivals, times: left } });
+              const body = entry.body;
+              yield* rival(
+                typeof body === "object" && body !== null && "build" in body ? String(body.build) : "",
+                now.rivals.kind,
+              );
+            }
+
+            const head = yield* headOf(name);
+            const failing = now.append !== undefined && now.append.type === entry.type ? now.append.error : undefined;
+            const exit = yield* Effect.exit(failing === undefined ? inner.append(name, id, entry, options) : Effect.fail(failing));
+
+            yield* note({
+              kind: "append",
+              stream: name,
+              head,
+              id,
+              type: entry.type,
+              ...(options?.expectedRevision === undefined ? {} : { expected: options.expectedRevision }),
+              outcome: Exit.isSuccess(exit)
+                ? "kept"
+                : Option.match(Exit.findErrorOption(exit), { onNone: () => "died", onSome: (error) => error._tag }),
+            });
+
+            return yield* exit;
+          }),
+        read: (name, after, options) =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              const now = yield* Ref.get(trouble);
+              const head = yield* headOf(name);
+
+              yield* note({ kind: "read", stream: name, head, outcome: now.read === undefined ? "read" : now.read._tag });
+
+              return now.read === undefined ? inner.read(name, after, options) : Stream.fail(now.read);
+            }),
+          ),
+      });
+
+      return Context.make(Ledger, ledger).pipe(
+        Context.add(Watched, {
+          inner,
+          log: Ref.get(log),
+          trouble: (next) => Ref.set(trouble, next),
+          rivals: Ref.get(rivals),
+        }),
+      );
+    }),
+  );
+
+/** One failure of the Ledger's of each class, each with a hidden cause of its own. */
+export const failures = (): ReadonlyArray<Failure> => [
+  new Unreachable({ cause: Redacted.make(new Error("no route")) }),
+  new StorageFailed({ cause: Redacted.make(new Error("disk")) }),
+  new BadRow({ cause: Redacted.make(new Error("row")) }),
+];
+
+// ---- what a run saw: the spans CI made and the lines it logged (this package's copy of the shape `@kalfa/ledger`'s test support has)
+
+/** Every span a tracer made, under a tracer that delegates to the one the test runs under. */
+export const watching = Effect.gen(function* () {
+  const delegate = yield* Tracer.Tracer;
+  const spans: Array<Tracer.Span> = [];
+
+  const tracer = Tracer.make({
+    span(options) {
+      const span = delegate.span(options);
+      spans.push(span);
+
+      return span;
+    },
+  });
+
+  return { spans, tracer };
+});
+
+/** Every line a logger was handed, with its level. */
+export const recording = () => {
+  const lines: Array<{ readonly level: string; readonly text: string }> = [];
+
+  const logger = Logger.make((options) => {
+    lines.push({
+      level: options.logLevel,
+      text: [...Arr.ensure(options.message).map((part) => Inspectable.toStringUnknown(part)), Inspectable.toStringUnknown(options.cause)].join(" "),
+    });
+  });
+
+  return { lines, layer: Logger.layer([logger]) };
+};
+
+/** The attributes of a span in the names CI's spans own: OpenTelemetry's `cicd.*` and `vcs.*`, `kalfa.ci.*` and `error.type`. */
+export const ciAttributes = (span: Tracer.Span): Readonly<Record<string, unknown>> =>
+  Object.fromEntries(
+    [...span.attributes].filter(
+      ([key]) => key.startsWith("cicd.") || key.startsWith("vcs.") || key.startsWith("kalfa.ci.") || key === "error.type",
+    ),
+  );
+
+/** The tag of the error a span ended with, or none when it succeeded. */
+export const failedTag = (span: Tracer.Span): string | undefined =>
+  Predicate.isTagged(span.status, "Ended") && Exit.isFailure(span.status.exit)
+    ? Option.match(Cause.findErrorOption(span.status.exit.cause), {
+        onNone: () => "defect",
+        onSome: (error) => (Predicate.hasProperty(error, "_tag") ? String(error._tag) : "unknown"),
+      })
+    : undefined;
+
+// ---- plays: the plan's classes (c) and (d) as calls on CI, walked against a model that admits as soon as a slot is free
+
+/** One call a law makes on CI or on the host: a request, or the host's end of a running build. */
+export type Play =
+  | {
+      readonly kind: "request";
+      readonly id: string;
+      readonly commit: string;
+      readonly class: string;
+      readonly named: ReadonlyArray<string> | undefined;
+    }
+  | { readonly kind: "end"; readonly build: string; readonly report: Readonly<Record<string, "passed" | "failed">> };
+
+/** A play and its model: the calls, the settings, and after each call the rows the model holds. */
+export interface Played {
+  readonly name: string;
+  readonly raw: RawSettings;
+  readonly calls: ReadonlyArray<{ readonly play: Play; readonly after: ReadonlyArray<Row> }>;
+}
+
+/** The jobs a request runs: the setting's when it names none, and else the named ones in the setting's order, each once. */
+export const resolved = (raw: RawSettings, named: ReadonlyArray<string> | undefined): ReadonlyArray<RawJob> =>
+  named === undefined ? raw.jobs : raw.jobs.filter((job) => named.includes(job.name));
+
+/** Whether a build of these jobs passes with this report: every job that counts passed. */
+export const passes = (jobs: ReadonlyArray<RawJob>, report: Readonly<Record<string, string>>): boolean =>
+  jobs.every((job) => !job.counts || Object.hasOwn(report, job.name) && report[job.name] === "passed");
+
+const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, start: number, name: string) => {
+  let cursor = start;
+  let rows: ReadonlyArray<Row> = [];
+  const calls: Array<{ readonly play: Play; readonly after: ReadonlyArray<Row> }> = [];
+  const roll = (): number => rolls[cursor++ % rolls.length] ?? 0;
+
+  // The model's rule: admit while a slot is free, the highest class first and the oldest within it.
+  const settle = (): void => {
+    for (;;) {
+      const running = rows.filter((row) => row.state === "running").length;
+      const next = rows.filter((row) => row.state === "waiting").toSorted((a, b) => a.rank - b.rank || a.age - b.age)[0];
+
+      if (running >= raw.slots || next === undefined) {
+        return;
+      }
+
+      rows = rows.map((row) => (row === next ? { ...row, state: "running" } : row));
+    }
+  };
+
+  return {
+    rows: () => rows,
+    roll,
+    request: (classIndex: number): void => {
+      const id = `${pool.slice(roll() % 60, (roll() % 60) + 12 + (roll() % 40))}.${name.length}.${calls.length}`;
+      const commit = [roll(), roll(), roll(), roll(), roll()].map((part) => part.toString(16).padStart(8, "0")).join("");
+      const rank = classIndex % raw.classes.length;
+      const word = roll() % 3;
+      const mask = roll();
+      const subset = raw.jobs.filter((_, index) => ((mask >> index) & 1) === 1).map((job) => job.name);
+      // Named jobs: none named, the setting's in another order with a repeat, or a drawn few; never an empty list.
+      const named =
+        word === 0 || subset.length === 0
+          ? undefined
+          : word === 1
+            ? [...subset.toReversed(), Arr.getUnsafe(subset, 0)]
+            : subset;
+      const klass = Arr.getUnsafe(raw.classes, rank);
+      const play: Play = { kind: "request", id, commit, class: klass, named };
+
+      rows = [
+        ...rows,
+        {
+          build: buildText(id),
+          request: id,
+          commit,
+          class: klass,
+          rank,
+          age: rows.length,
+          jobs: resolved(raw, named),
+          state: "waiting",
+          report: {},
+        },
+      ];
+      settle();
+      calls.push({ play, after: rows });
+    },
+    end: (index: number): boolean => {
+      const live = rows.filter((row) => row.state === "running");
+      const row = live[index % Math.max(1, live.length)];
+
+      if (row === undefined) {
+        return false;
+      }
+
+      const report = Object.fromEntries(
+        row.jobs.flatMap((job) => {
+          const word = roll();
+
+          return word % 7 === 0 ? [] : [[job.name, Arr.getUnsafe(verdicts, word % 2)] as const];
+        }),
+      );
+
+      rows = rows.map((each) => (each === row ? { ...each, state: "ended", report } : each));
+      settle();
+      calls.push({ play: { kind: "end", build: row.build, report }, after: rows });
+
+      return true;
+    },
+    played: (): Played => ({ name, raw, calls }),
+  };
+};
+
+/** The plays of one run: a drawn walk of requests and endings, with fewer, as many and more waiting than slots, and (d), an ending that frees the last slot while a higher and a lower class wait, the lower asked first. */
+export const plays = (texture: HistoryTexture): ReadonlyArray<Played> => {
+  const raw = settingsFrom(texture.settings);
+  const ranked = rankedSettings(texture);
+  const drawn = player(raw, texture.rolls, texture.pool, 3, "drawn");
+
+  for (let index = 0; index < 6 + texture.count; index += 1) {
+    if (drawn.roll() % 3 !== 0 || !drawn.end(drawn.roll())) {
+      drawn.request(drawn.roll());
+    }
+  }
+
+  while (drawn.end(drawn.roll())) {
+    // Every build that runs ends, so the walk also ends with builds admitted after an ending.
+  }
+
+  const freed = player(ranked, texture.rolls, texture.pool, 50, "freed");
+  const high = freed.roll() % (ranked.classes.length - 1);
+  const low = high + 1 + (freed.roll() % (ranked.classes.length - 1 - high));
+
+  for (let index = 0; index < ranked.slots; index += 1) {
+    freed.request(low);
+  }
+
+  freed.request(low);
+  freed.request(high);
+  freed.end(freed.roll());
+
+  return [drawn.played(), freed.played()];
+};
+
+/** Why a play is not of the class its name says, or none. */
+export const playMissed = (played: Played): string | undefined => {
+  if (played.name === "drawn") {
+    const ends = played.calls.filter((call) => call.play.kind === "end").length;
+    const waited = played.calls.some((call) => call.after.some((row) => row.state === "waiting"));
+    const unnamed = played.calls.some((call) => call.play.kind === "request" && call.play.named === undefined);
+
+    return ends > 0 && unnamed ? undefined : `a drawn play with ${ends} endings, ${waited ? "" : "no "}wait, ${unnamed ? "" : "no "}request that names no jobs`;
+  }
+
+  const last = played.calls.at(-1);
+  const before = played.calls.at(-2);
+
+  if (last === undefined || before === undefined || last.play.kind !== "end") {
+    return "no ending last";
+  }
+
+  const admitted = last.after.find(
+    (row) => row.state === "running" && before.after.some((each) => each.build === row.build && each.state === "waiting"),
+  );
+  const behind = last.after.find((row) => row.state === "waiting");
+
+  return admitted !== undefined && behind !== undefined && admitted.rank < behind.rank && admitted.age > behind.age
+    ? undefined
+    : "the ending did not admit a higher class asked after a lower one";
+};
+
+/** What a model row must answer as. */
+export const expectedTag = (row: Row): string =>
+  row.state === "waiting" ? "Waiting" : row.state === "running" ? "Running" : passes(row.jobs, row.report) ? "Passed" : "Failed";
+
+/** The ask of a request play. */
+export const askOf = (play: Extract<Play, { kind: "request" }>): BuildRequest =>
+  new BuildRequest({
+    commit: commitOf(play.commit),
+    class: classOf(play.class),
+    ...(play.named === undefined ? {} : { jobs: Schema.decodeUnknownSync(Schema.NonEmptyArray(JobName))(play.named) }),
+  });
+
+// ---- asks: the plan's classes (j) to (m), repeats and refused asks
+
+/** What a law of repeats or refusals draws once. */
+export const repeatTexture = Arbitrary.all({
+  settings: settingsTexture,
+  pool: text(ID_CHARS, 120, 120),
+  commits: text(HEX, 80, 80),
+  rolls: Arbitrary.array(between(0, 1_000_000), { minLength: 8, maxLength: 8 }),
+});
+
+type RepeatTexture = typeof repeatTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** Settings for repeats and refusals: two classes at least and two jobs at least, so a repeat can change only the class or only the jobs. */
+export const repeatSettings = (texture: RepeatTexture): RawSettings => {
+  const base = settingsFrom({
+    ...texture.settings,
+    classCount: Math.max(2, texture.settings.classCount),
+    jobCount: Math.max(2, texture.settings.jobCount),
+  });
+
+  return { ...base, slots: Math.max(2, base.slots) };
+};
+
+/** A job name and a class the settings do not list, each valid by its own pattern. */
+export const unlisted = (raw: RawSettings, texture: RepeatTexture): { readonly job: string; readonly class: string } => {
+  let job = `Zq${texture.pool.replaceAll(/[^A-Za-z0-9]/gu, "").slice(0, 8)}`;
+  let klass = `zq${texture.pool.toLowerCase().replaceAll(/[^a-z0-9]/gu, "").slice(0, 8)}`;
+
+  while (raw.jobs.some((each) => each.name === job)) {
+    job = `${job}0`;
+  }
+
+  while (raw.classes.includes(klass)) {
+    klass = `${klass}0`;
+  }
+
+  return { job, class: klass };
+};
+
+// ---- places: the plan's class (x)
+
+/** What a law of two repositories draws: their names, and the request ids. */
+export const placeTexture = Arbitrary.all({
+  settings: settingsTexture,
+  owner: text([...LOWER, ...DIGITS, "-"], 1, 20),
+  names: Arbitrary.array(text([...LOWER, ...DIGITS, "-", "_", "."], 1, 30), { minLength: 2, maxLength: 2 }),
+  ids: text(ID_CHARS, 60, 60),
+  commits: text(HEX, 80, 80),
+});
+
+// ---- ledgers: the plan's classes (n) to (r), the trouble a Ledger puts in CI's way
+
+/** What a law of the Ledger around CI draws once: settings, a conflict bound from 2, the builds already waiting, and the rivals. */
+export const ledgerTexture = Arbitrary.all({
+  settings: settingsTexture,
+  conflicts: between(2, 6),
+  waiting: between(1, 3),
+  rivals: between(0, 1_000),
+  kind: pick(["request", "admit"] as const),
+  pool: text(ID_CHARS, 120, 120),
+  commits: text(HEX, 80, 80),
+});
+
+type LedgerTexture = typeof ledgerTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** The settings of a Ledger law: 1 to 3 slots, and the drawn conflict bound. */
+export const ledgerSettings = (texture: LedgerTexture): RawSettings => {
+  const base = settingsFrom(texture.settings);
+
+  return { ...base, slots: Math.min(3, base.slots), conflicts: texture.conflicts };
+};
+
+/** A request fact of a build already waiting on CI's stream before CI's call: written by another writer, of the settings' lowest class. */
+export const waitingFact = (raw: RawSettings, texture: LedgerTexture, index: number): Fact =>
+  requestFact(
+    `${texture.pool.slice(index * 10, index * 10 + 20)}.waiting.${index}`,
+    Arr.getUnsafe(commitsFrom(texture.commits, 4), 3),
+    Arr.getUnsafe(raw.classes, raw.classes.length - 1),
+    raw.jobs,
+  );
