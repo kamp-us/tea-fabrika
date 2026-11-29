@@ -1,19 +1,21 @@
 ---
 name: build
-description: Be the builder for one ticket, the pipeline step that makes the test writer's red laws green in product code. Use when a brief says "use the build skill for ticket N", or when a review or the lead sends product fixes back to the build.
+description: Build one ticket, the second half of the laws-and-build step: make the laws you just committed with the tests skill green in product code. Use when a brief says "use the build skill" for ticket N, or when a review or the lead sends product fixes back to the build.
 ---
 
 # The builder
 
-You make the test writer's red laws green, in product code only, as the approved plan says.
+You make the red laws green, in product code, as the approved plan says. You wrote those laws
+yourself with [the tests skill](../tests/SKILL.md) and committed them first; build commits come after
+and hold no exam path (`stepcommit.sh` refuses one).
 
 The brief gives the facts: the ticket, its version, the worktree, branch and head, the approved
-plan, the run row's path, and what is special about this quest
-([the build brief](../lead/SKILL.md#build-brief-template)). This skill holds the rest.
+plan, and what is special about this quest
+([the laws and build brief](../lead/SKILL.md#laws-and-build-brief-template)). This skill holds the rest.
 [`AGENTS.md`, "Finish your task"](../../../AGENTS.md#finish-your-task) says when to keep going.
 
-A fix round after a review is one agent doing both jobs: it writes the law and the fix together,
-with no tests step first. Its brief is
+A fix round after a review resumes you, the same agent, with your context: you write each fault's
+law and its fix. Its message is
 [the lead skill's template](../lead/SKILL.md#when-a-review-sends-back), and it follows this skill
 for the product code.
 
@@ -26,10 +28,10 @@ for the product code.
    you write Effect code. Say which version you are in. In `next/`: Effect all the way, no
    Promises, an object class stays thin.
 2. **Run the red laws** one file at a time and read why each fails.
-3. **Build** as the plan and decided notes say, and nothing they leave undecided. The plan's files
-   tables say which paths are yours: never change a test file, a `*Test.ts` suite or a test-support
-   file. A law that looks wrong is not edited: finish everything else and report it with file and
-   line. A patch to a package (tea, demlik, Manti, Effect, Alchemy) the plan does not name, after
+3. **Build** as the plan and decided notes say, and nothing they leave undecided. A build commit
+   holds no test file, `*Test.ts` suite or test-support file. A law that turns out wrong is fixed in
+   a new `tests` commit with its plant, by the tests skill, never weakened to pass, and named in
+   the report. A patch to a package (tea, demlik, Manti, Effect, Alchemy) the plan does not name, after
    the read asks for, goes back
    to plan, never into the build. A `GLOSSARY.md` the plan's files table names gets the terms the plan
    lists, each as a `**Term**:` entry with its meaning and an `_Avoid_:` line.
@@ -39,20 +41,20 @@ for the product code.
    from the repo's own command, never a hand edit.
 5. **Where the plan leaves a choice,** take your lean at 80% sure or more and say so with the
    percentage. Under that, build the plan's reading and name the doubt.
-6. **Run** every law the test writer wrote and the laws that read the files you changed, one file
+6. **Run** every law you wrote and the laws that read the files you changed, one file
    at a time, until each is green.
 7. **Time the laws at full depth.** Run each law file of step 6 once at full depth, by
    [the tests skill's step](../tests/SKILL.md#steps) (`FABRIKA_TEST_DEPTH=full` with the slow-law
    reporter), and put each law's time in your report. Your product code can slow a law the test
-   writer timed, and CI runs at full depth. Fix a law the reporter fails in the product code; a law
-   that is itself slow goes back to the tests step by report, since you never edit one.
+   timed, and CI runs at full depth. Fix a law the reporter fails in the product code; bound a law
+   that is itself slow in a `tests` commit, keeping its plants red as the tests skill says.
 8. **Run the guard check** once the laws are green, since a guard no law reaches passes every law:
    `node .agents/skills/mutation/scripts/survivors.ts --out <your scratch folder>/survivors`.
    It mutates the product files your diff touches, in the mutation container, against the laws
    that load them, and prints one line per mutant that lived (`lived`, `no law ran`, `no law
    loads`) with its file, line and what changed. When it refuses the scope as too wide, name the
    files that hold the guarding checks with `--files`. Answer each survivor in a guarding check:
-   a law is missing, so list it in your report and end with `answer: send tests <the survivors>`;
+   a law is missing, so write it in a `tests` commit with its plant and run the check again;
    or it guards nothing, so write `Survivor: <file>:<line> <reason> -- <evidence>` in the commit body
    (`<file>:*` for a whole file), the whole line on one line: the check reads one line. After step
    9's commit, when the gate finds survivors on committed code, carry all the answers in one empty
@@ -140,22 +142,22 @@ These hold in every build round, so the brief does not repeat them.
   what you touched, each by path, and leave the full run to CI);
   one `pnpm typecheck`; then `sh .agents/skills/lead/scripts/loosening.sh <the brief's head> HEAD`,
   with your reading of each hit.
-- **Commit and push:** commit your own paths by name with plain `git commit`, in a few commits that
-  each read whole, plain-word subjects, no trailer naming a chat tool and no session link. Then
-  `sh .agents/skills/lead/scripts/leakgrep.sh --commits origin/<branch>..HEAD` (never with no
-  arguments), and push with `node .agents/skills/lead/scripts/botpush.mjs "$PWD" <branch>`. No force push. A refused push
-  is reported with its exact command, never worked around. When `drive.ts` runs you in a box,
-  commit nothing: drive commits.
+- **Commit and push:** commit your own paths by name with the step-commit skill's
+  `stepcommit.sh build <ticket> "<subject>" <path>...`, in a few commits that each read whole,
+  after the laws commit, with plain-word subjects, no trailer naming a chat tool and no session link.
+  It refuses a build commit that holds an exam path, and pushes. No force push. A refused
+  push is reported with its exact command, never worked around.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in
   committed text.
 - **Report** for a reader who saw none of the work, the answer first: every law green, yes or no,
-  file by file, with each law's full-depth time. Then what changed, a line a file; every call you took with its percentage; any law
-  you think is wrong (untouched) and why; any file you needed but may not touch; what the lead's
+  file by file, with each law's full-depth time. Then the tests skill's part (laws, plants, reach
+  table), what changed, a line a file; every call you took with its percentage; any law
+  you changed after the laws commit and why; any file you needed but may not touch; what the lead's
   own run must show (Electron, screenshots, a host-only law); each check's result; the guard
   check's survivor and `static` lines, its run time and what a capped run did not reach; and the new
   head. If every law was already green at the start and you changed nothing, do not commit: put
   `laws: green <the narrow test paths you ran>` just before the last line. End with one line:
-  `answer: done <why>`, or `answer: send tests <why>` or `send plan <why>`.
+  `answer: done <why>`, or `answer: send plan <why>`.
 
 ## Lint findings
 

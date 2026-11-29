@@ -1,10 +1,11 @@
-// The laws every secret store passes (M1a to M1h), exported as `/test`. A runner gives a `Subject`: how to make an empty store of its own kind
+// The laws every secret store passes (M1a to M1h, and M2 for one that signs), exported as `/test`. A runner gives a `Subject`: how to make an empty store of its own kind
 // and how a person puts a value into it or takes one out. The suite draws a texture, makes one value for every class the plan names, puts
 // each into the store and asks the store's `holds` port. A store that passes these answers as every other one does. Later parts of the
 // suite check a store's other ports, which a store that has them passes too.
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, type Layer, Option, Schema } from "effect";
 import * as Name from "./Name.ts";
+import type * as PublicKeys from "./PublicKeys.ts";
 import {
   acceptedNames,
   between,
@@ -23,7 +24,9 @@ import {
   valueTexture,
   type Value,
 } from "./Secrets.test-support.ts";
-import type * as Store from "./Store.ts";
+import * as Signature from "./Signature.ts";
+import { bytesClasses, bytesTexture } from "./Signer.test-support.ts";
+import * as Store from "./Store.ts";
 
 /** The name the laws that are not about a label ask for. */
 const NAME = Schema.decodeUnknownSync(Name.SecretName)("transport/turn-key");
@@ -392,6 +395,171 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
               expect(reading(held, value.text)?.exact, `${value.id}: and still the value, byte for byte`).toBe(true);
             }
           }
+        }),
+      run,
+    );
+  });
+};
+
+/** A kind of secret store that signs, as the laws reach it: how to make an empty one and how a person puts a key or a text that is no key into an item. */
+export interface SignsSubject<Item, R> {
+  /** The store under test. It signs. */
+  readonly store: Store.Store<string, Item, R>;
+  /** A new, empty store: one for each run of each law. */
+  readonly empty: Layer.Layer<R>;
+  /** A person puts a key of the algorithm, made from the seed, into an item, which replaces what it held. A seed makes one key. */
+  readonly putKey: (item: Item, algorithm: Signature.Algorithm, seed: string) => Effect.Effect<void, never, R>;
+  /** A person puts a text that is no key into an item. */
+  readonly putText: (item: Item, text: string) => Effect.Effect<void, never, R>;
+  /** Checks a signature the way the subject's keys are checked. */
+  readonly verify: (
+    key: typeof PublicKeys.PublicKey.Type,
+    signature: Uint8Array,
+    bytes: Uint8Array,
+  ) => Effect.Effect<boolean, never, R>;
+  /** Items the store takes, written as a route writes them: at least three, each different. */
+  readonly items: ReadonlyArray<string>;
+}
+
+/** What a store's answer to a sign or a current-key read says in a few words: `found`, or `missing` and why. */
+const said = (answer: Store.Found<unknown> | Store.Missing): string =>
+  answer instanceof Store.Found ? "found" : `missing ${answer.reason}`;
+
+const signsDrawn = Arbitrary.all({
+  bytes: bytesTexture,
+  seeds: Arbitrary.array(nameTexture.pipe(Arbitrary.map((each) => each.word)), { minLength: 4, maxLength: 4 }),
+  text: valueTexture,
+});
+
+/**
+ * The laws of a store's `signs` port (M2): a key put in an item signs bytes that check against the answer's public key, a key put again is a new version,
+ * `current` is the newest, an item with a value where a key signs is `Missing kind` and a key of another algorithm `Missing algorithm`, and an item never
+ * put is `Missing absent`.
+ */
+export const signsSuite = <Item, R>(name: string, subject: SignsSubject<Item, R>, options: SuiteOptions): void => {
+  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+
+  const port = subject.store.signs;
+
+  if (port === undefined) {
+    throw new Error(`the ${subject.store.id} store has no signs port`);
+  }
+
+  const itemAt = (index: number): Item => {
+    const text = subject.items[index];
+
+    if (text === undefined) {
+      throw new Error(`the subject lists no item ${index}`);
+    }
+
+    return Schema.decodeUnknownSync(subject.store.item)(text);
+  };
+
+  describe(`${name}: the shared laws of a secret store that signs`, () => {
+    // Plant: give the same version after a second put; answer `current` with the first key; answer an old key's signature for a new put; sign with a key of
+    // another algorithm; answer `Missing kind` for a key of another algorithm; answer `Found` for an item never put; answer `Missing absent` for a value.
+    it.effect.prop(
+      "M2 signs: a key put in an item signs bytes that check against the answer's public key and its version, a key put again is a new version whose public key is the one that signs, current is the newest, a value where a key signs is Missing kind and a key of another algorithm Missing algorithm, and an item never put is Missing absent",
+      { drawn: signsDrawn },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const bytes = bytesClasses(drawn.bytes);
+          const [first, second, third, fourth] = drawn.seeds.map((seed, index) => `${seed}-${index}`);
+          const key = Name.SecretName.make("transport/turn-key");
+          const rsa = Signature.rsaPkcs1v15Sha256;
+
+          expect(
+            bytes.map((each) => each.id),
+            "the generator reaches every class of bytes",
+          ).toEqual(["empty", "one byte", "64 KB", "a key's text"]);
+
+          yield* Effect.gen(function* () {
+            // An item never put.
+            expect(
+              said(yield* port.sign(itemAt(0), key, rsa, bytes[0]?.bytes ?? new Uint8Array(0))),
+              "a sign of nothing",
+            ).toBe("missing absent");
+            expect(said(yield* port.current(itemAt(0), key, rsa)), "current of nothing").toBe("missing absent");
+
+            yield* subject.putKey(itemAt(0), rsa, first ?? "");
+
+            const versions: Array<string> = [];
+
+            for (const each of bytes) {
+              const answer = yield* port.sign(itemAt(0), key, rsa, each.bytes);
+
+              if (!(answer instanceof Store.Found)) {
+                return expect.unreachable(`${each.id}: a put key did not sign: ${answer.reason}`);
+              }
+
+              const { signature, version, publicKey } = answer.value;
+
+              versions.push(version);
+
+              expect(publicKey.version, `${each.id}: the public key says the version that signed`).toBe(version);
+              expect(publicKey.algorithm, `${each.id}: and the algorithm`).toBe(rsa.name);
+              expect(yield* subject.verify(publicKey, signature, each.bytes), `${each.id}: the signature checks`).toBe(
+                true,
+              );
+            }
+
+            expect(new Set(versions).size, "one key, one version, whatever the bytes").toBe(1);
+
+            const before = yield* port.current(itemAt(0), key, rsa);
+
+            // The same key put again, and another key.
+            yield* subject.putKey(itemAt(0), rsa, second ?? "");
+
+            const signed = bytes[3]?.bytes ?? new Uint8Array(0);
+            const answer = yield* port.sign(itemAt(0), key, rsa, signed);
+            const after = yield* port.current(itemAt(0), key, rsa);
+
+            if (!(answer instanceof Store.Found && before instanceof Store.Found && after instanceof Store.Found)) {
+              return expect.unreachable("a put key did not sign");
+            }
+
+            expect(answer.value.version, "a key put again is a new version").not.toBe(versions[0]);
+            expect(after.value, "current is the key that signs").toEqual(answer.value.publicKey);
+            expect(after.value.version, "and its version is not the first one's").not.toBe(before.value.version);
+            expect(
+              yield* subject.verify(answer.value.publicKey, answer.value.signature, signed),
+              "the new signature checks with the new key",
+            ).toBe(true);
+            expect(
+              yield* subject.verify(before.value, answer.value.signature, signed),
+              "and not with the key it replaced",
+            ).toBe(false);
+
+            // A value where a key signs, a key of another algorithm, and items that do not know each other.
+            yield* subject.putText(itemAt(1), `${third ?? ""} a value`);
+
+            expect(said(yield* port.sign(itemAt(1), key, rsa, signed)), "a value where a key signs").toBe(
+              "missing kind",
+            );
+            expect(said(yield* port.current(itemAt(1), key, rsa)), "current of a value").toBe("missing kind");
+
+            yield* subject.putKey(itemAt(2), Signature.ed25519, fourth ?? "");
+
+            expect(said(yield* port.sign(itemAt(2), key, rsa, signed)), "a key of another algorithm").toBe(
+              "missing algorithm",
+            );
+            expect(said(yield* port.current(itemAt(2), key, rsa)), "current of a key of another algorithm").toBe(
+              "missing algorithm",
+            );
+
+            const ed = yield* port.sign(itemAt(2), key, Signature.ed25519, signed);
+
+            expect(
+              ed instanceof Store.Found
+                ? yield* subject.verify(ed.value.publicKey, ed.value.signature, signed)
+                : "not found",
+              "and asked for its own algorithm it signs",
+            ).toBe(true);
+            expect(
+              said(yield* port.sign(itemAt(0), key, rsa, signed)),
+              "an item keeps its key while the others are put",
+            ).toBe("found");
+          }).pipe(Effect.provide(subject.empty));
         }),
       run,
     );

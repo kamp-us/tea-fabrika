@@ -7,8 +7,8 @@ import { decode, PATH } from "./.github/ci/shard-cache.mjs";
 // How `--shard k/n` splits the test files over the check's machines: each machine gets about the
 // same seconds, not the same count of files. vitest's own split gives each the same count, so two
 // two-minute lane files can land on one machine while another runs only one-second files. On each
-// machine the heaviest file starts first, so its workers end near the same time and the split's
-// sums hold; a heavy file that starts late runs alone at the end.
+// machine the files with no row start first, then the heaviest, so its workers end near the same
+// time and the split's sums hold; a heavy file that starts late runs alone at the end.
 
 const LANE = "packages/pipeline/src/stages/pipeline/lane";
 
@@ -80,8 +80,15 @@ export const measured: Readonly<Record<string, number>> = readTable(join(import.
  * slowest keeps the row an older run gave it, which may be stale, and a file seen in one run only
  * leans heavy. The two Toml settings files under next/packages/libfabrika/src/settings are in no
  * sample and keep their rows, which pull request 1583 moves. A file with no row here falls back to
- * its row above, then to the median. Refresh a row from the report a scheduled run's leg uploads, or
- * from the leg's time table.
+ * its row above, then to the median of the rows read. Refresh a row from the report a scheduled
+ * run's leg uploads, or from the leg's time table.
+ *
+ * Runs 46124683233, 45991514997 and 46169525856 (scheduled.yaml on main, attempt 1, all five next
+ * legs) added 41 `next`-project files that had no row and took 5 s or more, 36 of them under
+ * kalfa/, and refreshed QuotaRunner.test.ts from 524 s to 131.5 s. Those samples are each file's
+ * line of the default reporter, `✓ next <path> (<n> tests) <ms>ms`, which is the number the leg's
+ * time table prints, and `fullSamples` keeps each one with its job. The legs split by these rows and
+ * so does the size step (`legs.ts`), one table for both.
  */
 export const full: Readonly<Record<string, number>> = readTable(join(import.meta.dirname, "vitest.shards.full.json"));
 
@@ -232,8 +239,8 @@ export const restLoads = (count: number): number[] => {
 
 /**
  * vitest's own sequencer with two changes: `shard` keeps this machine's files of `assign`, and
- * `sort` starts the heaviest file first. Both read `rows`, the seconds per file at this run's depth:
- * the schedule's at full depth, the merge line's otherwise.
+ * `sort` starts files with no row first, then the heaviest. Both read `rows`, the seconds per file at
+ * this run's depth: the schedule's at full depth, the merge line's otherwise.
  */
 export class Shards extends BaseSequencer {
   /** The seconds per file this sequencer splits and orders by. */
@@ -268,9 +275,14 @@ export class Shards extends BaseSequencer {
    * vitest's own order, with the table's seconds where vitest's results cache has none. vitest runs
    * a failed file first, then the longer one, by its cache. CI keeps no cache, so vitest falls back to
    * file size, and on main run 43618656328 StartChild (531 s) started 284 s in, behind smaller files,
-   * and its machine took 816 s. Here each of vitest's pools runs a failed file first, then the
-   * heaviest row, a file with no row counting the mean of the rows as in `shard`; equal seconds keep vitest's
-   * order. A pool is what vitest 5's `groupSpecs` makes: one per group order, every project of that
+   * and its machine took 816 s. Here each of vitest's pools runs a failed file first, then every
+   * file with no row, then the heaviest row; equal seconds keep vitest's order. A file with no row
+   * starts before every file with one, since its length is unknown and a late start turns an unknown
+   * long file into a leg that runs into the job's limit: watch.laws.integration.test.ts on scheduled
+   * runs 43723335863 and 43771306886, then kalfa/git/src/MemoryRepository.test.ts on run
+   * 46189661115, which started 7.0 min into its leg's step and was still running at the job's
+   * limit. The cost is that a known heavy file waits behind the files with no row, about their
+   * seconds over three workers. A pool is what vitest 5's `groupSpecs` makes: one per group order, every project of that
    * order in it, and one more for the projects that run one isolated file at a time. vitest's own
    * sort puts projects one after another by name, but they share the pool, so on a leg that runs
    * `next` and `next-integration` that order only made the heavy integration files start last.
@@ -290,10 +302,14 @@ export class Shards extends BaseSequencer {
 
     const rank = (spec: TestSpecification) => groups.get(groupOf(spec)) ?? groups.size;
     const failed = (spec: TestSpecification) => this.ctx.cache.getTestSpecificationResult(spec)?.failed === true;
-    const none = unmeasured(this.rows);
-    const seconds = (spec: TestSpecification) => this.rowOf(relative(root, spec.moduleId)) ?? none;
+    const bare = (spec: TestSpecification) => this.rowOf(relative(root, spec.moduleId)) === undefined;
+    const seconds = (spec: TestSpecification) => this.rowOf(relative(root, spec.moduleId)) ?? 0;
     return sorted.toSorted(
-      (a, b) => rank(a) - rank(b) || Number(failed(b)) - Number(failed(a)) || seconds(b) - seconds(a),
+      (a, b) =>
+        rank(a) - rank(b) ||
+        Number(failed(b)) - Number(failed(a)) ||
+        Number(bare(b)) - Number(bare(a)) ||
+        seconds(b) - seconds(a),
     );
   }
 }

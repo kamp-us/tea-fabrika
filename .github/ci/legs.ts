@@ -13,7 +13,8 @@
 // End-to-end legs run the `next-visual` project. A pull request starts them only when it carries the
 // `visual` label, and a merge queue group never does (a test that needs a real resource runs only in main's full run, the owner's ruling of 2026-11-18). A push
 // to main runs the visual files its change reaches. Main's full run (scheduled.yaml) runs them all.
-// Global triggers select every file.
+// A rerun trigger (a lockfile, a package.json, a tsconfig) is no reason to list every file here: the run passes
+// `--changed` and Vitest selects every file only when a trigger survives vitest.changed.ts's narrowing.
 //
 // The reader tests (changes.mjs's `readers`) read source as text, so `--changed`, which follows
 // imports, misses them. A sized run adds them to the vitest files, each once, and prints that list
@@ -23,10 +24,10 @@
 // and never more than half the next job's limit less the leg's setup, so a leg cannot run into the
 // timeout. An end-to-end leg's files may take that half less its own, longer setup:
 // vitest.shards.test.ts's E4 budget, the one the count of e2e legs is pinned with. Seconds come from
-// the table CI keeps in the Actions cache (shard-cache.mjs), else from the seed in git
-// (vitest.shards.json and vitest.shards.full.json), a file with no row at the table's mean, and
-// `assign` splits them, so this split is the one `Shards` makes on each leg. The size step prints
-// which of the two it read.
+// the full-depth rows every leg splits by, since every leg runs at full depth: the table CI keeps in
+// the Actions cache (shard-cache.mjs), else the seed in git (vitest.shards.full.json over
+// vitest.shards.json). A file with no row counts the table's mean, and `assign` splits them, so this
+// split is the one `Shards` makes on each leg. The size step prints which of the two it read.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -96,38 +97,41 @@ export const budgetOf = (value: string | undefined): number => {
   return seconds;
 };
 
+/** The rows the next job's legs split by: every leg runs at FABRIKA_TEST_DEPTH full. */
+export const rows = rowsAt("full");
+
 /** A file's row, or undefined when the table has none, as `Shards` reads it. */
 const rowOf = (table: Readonly<Record<string, number>>, path: string) =>
   Rec.has(table, path) ? table[path] : undefined;
 
 /** Each leg's files when `assign` splits `files` over `count` legs, as `Shards` keeps them. */
-export const split = (files: readonly string[], count: number, rows = rowsAt("full")): string[][] => {
+export const split = (files: readonly string[], count: number, table = rows): string[][] => {
   const placed = assign(
-    files.map((path) => ({ path, seconds: rowOf(rows, path) })),
+    files.map((path) => ({ path, seconds: rowOf(table, path) })),
     count,
     [],
-    unmeasured(rows),
+    unmeasured(table),
   );
 
   return Array.from({ length: count }, (_, leg) => files.filter((_, i) => placed[i] === leg));
 };
 
 /** The seconds of a leg's files, a file with no row at the table's mean. */
-export const seconds = (files: readonly string[], rows: Readonly<Record<string, number>> = rowsAt("full")) => {
-  const guess = unmeasured(rows);
+export const seconds = (files: readonly string[], table: Readonly<Record<string, number>>) => {
+  const guess = unmeasured(table);
 
-  return files.reduce((sum, path) => sum + (rowOf(rows, path) ?? guess), 0);
+  return files.reduce((sum, path) => sum + (rowOf(table, path) ?? guess), 0);
 };
 
 /**
  * The fewest legs, up to `most`, whose longest share fits `limit` seconds. When no count fits (one
  * file alone is over), the fewest that make the longest share as short as it gets. No file, no leg.
  */
-export const fewest = (files: readonly string[], most: number, limit: number, rows = rowsAt("full")): number => {
+export const fewest = (files: readonly string[], most: number, limit: number, table = rows): number => {
   const tried = Array.from({ length: Math.min(most, files.length) }, (_, i) => {
     const count = i + 1;
 
-    return { count, longest: Math.max(...split(files, count, rows).map((leg) => seconds(leg, rows))) };
+    return { count, longest: Math.max(...split(files, count, table).map((leg) => seconds(leg, table))) };
   });
 
   const shortest = tried.reduce<(typeof tried)[number] | undefined>(
@@ -143,7 +147,10 @@ const LINE = new Set(["pull_request", "merge_group", "push"]);
 
 const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
 
-/** Vitest's installed matcher and the configured global rerun triggers. */
+/**
+ * Vitest's installed matcher and the configured global rerun triggers. A branch's proof run (proof.ts) still
+ * tests git's raw paths against it; this file's size step does not, since Vitest decides the triggers.
+ */
 export const isTrigger = (path: string): boolean =>
   match.isMatch(path, testConfig.test.forceRerunTriggers, { dot: true });
 
@@ -166,13 +173,13 @@ const visual = (run: Run) => run.event === "push" || (run.event === "pull_reques
  * The legs a run starts: sized on a merge line run, each kind to its own limit, else `full`, each
  * with no end-to-end leg where the visual tests may not start.
  */
-export const size = (run: Run, selected: Selected, full: Legs, limit: Limits, rows = rowsAt("full")): Legs => {
+export const size = (run: Run, selected: Selected, full: Legs, limit: Limits, table = rows): Legs => {
   const e2e = visual(run) ? full.e2e : 0;
 
   return sizes(run)
     ? {
-        vitest: fewest(selected.vitest, full.vitest, limit.vitest, rows),
-        e2e: fewest(selected.e2e, e2e, limit.e2e, rows),
+        vitest: fewest(selected.vitest, full.vitest, limit.vitest, table),
+        e2e: fewest(selected.e2e, e2e, limit.e2e, table),
       }
     : { vitest: full.vitest, e2e };
 };
@@ -276,7 +283,11 @@ if (import.meta.main) {
   const limit = limits(nextMinutes(workflow), budgetOf(env.budget));
   const head = spawnSync("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root, encoding: "utf8" });
   const paths = head.status === 0 ? readPaths(run.base, head.stdout.trim(), run.event) : null;
-  const force = paths === null || paths.some(isTrigger);
+  // Unreadable history lists everything. A readable change always passes `--changed`, a lockfile, a
+  // `package.json` or a `tsconfig*.json` among it: Vitest runs vitest.changed.ts, which narrows those
+  // files to the tests they reach, and then decides the rerun triggers itself, selecting every file only
+  // when one survives. Testing git's raw paths against the triggers here would select every file first.
+  const force = paths === null;
   // `--changed` from the base on a run of all of next/; none on a run of the reader tests alone.
   const changed = validSha(run.base) && !force ? [`--changed=${run.base}`] : [];
   const sized = sizes(run);
@@ -293,9 +304,7 @@ if (import.meta.main) {
       }
     : { vitest: [], e2e: [] };
 
-  // One table for the sizing and the note: the cached one when CI restored it, else the seed.
-  const rows = rowsAt("full");
-  const legs = size(run, selected, full, limit, rows);
+  const legs = size(run, selected, full, limit);
   const lines = outputs(run, legs, selected, force);
   const missed = selected.vitest.length - picked.length;
 

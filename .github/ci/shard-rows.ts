@@ -51,5 +51,11 @@ export const nextFiles = (root: string) =>
     ),
   );
 
+/**
+ * One project's test files, as a Promise: the `next` project alone is what the size step lists on a
+ * pull request (`vitest list --project next`), where `nextFiles` also holds `next-integration`.
+ */
+export const projectFiles = (root: string, name: string) => Effect.runPromise(selected(root, name));
+
 /** next/'s visual files, the `next-visual` project: the end-to-end legs run them. */
 export const visualFiles = (root: string) => Effect.runPromise(selected(root, "next-visual"));

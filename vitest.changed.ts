@@ -12,12 +12,13 @@
 //   the root package.json         a changed script's tests; other keys and those scripts, all
 //
 // A package reached also reaches every package that depends on it and every package inside its
-// folder, and a test that names the changed file by its path reads it as text. Unknown means all, never none: when a
+// folder, and a test that names the changed file by its path, or holds a glob that lists it, reads it as text. Unknown means all, never none: when a
 // file cannot be read, parsed or tied to a package, it stays in the list, and its trigger selects
 // every test as before. This is how Nx's `projectsAffectedByDependencyUpdates: "auto"` and
 // Turborepo's lockfile diff read a lockfile change.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { posix, resolve } from "node:path";
 import type { VCSProvider } from "vitest/node";
 import { parseAllDocuments } from "yaml";
@@ -32,10 +33,13 @@ export type Repository = {
   readonly files: readonly string[];
 };
 
+/** Whether a test file's text reads a changed file. A `RegExp` is one. */
+type Reader = { readonly test: (text: string) => boolean };
+
 /** What one changed file reaches: every test, or the tests of some packages and of the readers. */
 type Reach =
   | { readonly _tag: "all" }
-  | { readonly _tag: "some"; readonly packages: readonly string[]; readonly readers: readonly RegExp[] };
+  | { readonly _tag: "some"; readonly packages: readonly string[]; readonly readers: readonly Reader[] };
 
 const ALL: Reach = { _tag: "all" };
 const NONE: Reach = { _tag: "some", packages: [], readers: [] };
@@ -47,13 +51,35 @@ const test = (path: string) =>
 const LOCKFILE = "pnpm-lock.yaml";
 const TSCONFIG = /^tsconfig.*\.json$/;
 
+// Vitest's installed picomatch, as vitest.config.ts and legs.ts load it.
+const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
+
+/** The quoted globs in a text: strings with a `*` whose last part holds a letter, so `*` and `**` alone are none. */
+const globs = (text: string): string[] =>
+  [...text.matchAll(/["'`]([^"'`\s]*\*[^"'`\s]*)["'`]/g)]
+    .map((found) => found[1] ?? "")
+    .filter((glob) => /[A-Za-z]/.test(glob.split("/").at(-1) ?? ""));
+
 /**
- * Tests that name a file by its path from the top read it as text, as vitest.config.ts's
- * `githubReads` takes them. A name in a comment counts. A reader on a rerun trigger's path, such as
- * oxlint-plugins/, makes Vitest select all, so it is never missed. next/'s tests that read every
- * manifest or tsconfig are changes.mjs's `readers`, which a sized run always adds.
+ * Whether a glob may list `path`. It matches the full path. A glob with no `/` also matches the file
+ * name, so it reaches at any depth, as a git pathspec's `*` crosses `/` (`git ls-files "*tsconfig*.json"`
+ * lists nested ones). picomatch's `basename` option tests the file name alone, so a glob with a `/`
+ * never gets it.
  */
-const names = (file: string) => new RegExp(file.replaceAll(".", "\\."));
+const lists = (glob: string, path: string): boolean =>
+  match.isMatch(path, glob, { dot: true }) ||
+  (!glob.includes("/") && match.isMatch(path, glob, { dot: true, basename: true }));
+
+/**
+ * Tests that name a file by its path from the top, or hold a glob that lists it, read it as text, as
+ * vitest.config.ts's `githubReads` takes them. A name or glob in a comment counts. A reader on a
+ * rerun trigger's path, such as oxlint-plugins/, makes Vitest select all, so it is never missed.
+ * next/'s tests that read every manifest or tsconfig are changes.mjs's `readers`, which a sized run
+ * always adds.
+ */
+const reads = (file: string): Reader => ({
+  test: (text) => text.includes(file) || globs(text).some((glob) => lists(glob, file)),
+});
 
 /** Tests that name a script, as `pnpm lint:twin` or `"lint:twin"` does, may run it. */
 const script = (name: string) =>
@@ -268,7 +294,7 @@ const lockReach = (before: Lock | undefined, now: Lock | undefined): Reach => {
     return ALL;
   }
 
-  return { _tag: "some", packages, readers: [names(LOCKFILE)] };
+  return { _tag: "some", packages, readers: [reads(LOCKFILE)] };
 };
 
 /** Quoted strings in a tsconfig: its `extends` among them. JSON with comments needs no parser for that. */
@@ -301,7 +327,7 @@ const tsconfigReach = (path: string, workspace: Workspace, repo: Repository): Re
     .filter((file) => file !== path && TSCONFIG.test(posix.basename(file)) && ownerOf(workspace, file) !== owner)
     .some((file) => strings(repo.now(file) ?? "").some((value) => points(file, value)));
 
-  return extended ? ALL : { _tag: "some", packages: [owner], readers: [names(path)] };
+  return extended ? ALL : { _tag: "some", packages: [owner], readers: [reads(path)] };
 };
 
 /** The root `package.json`'s keys that narrow: scripts, and dependencies the lockfile then decides. */
@@ -419,7 +445,7 @@ const manifestReach = (path: string, changed: readonly string[], workspace: Work
     const now = parseJson(repo.now(path));
     return now === undefined || [...changedScripts(before, now).names].some(unnamed)
       ? ALL
-      : { _tag: "some", packages: [dir], readers: [names(path)] };
+      : { _tag: "some", packages: [dir], readers: [reads(path)] };
   }
 
   return workspace.before.has(dir) ? NONE : ALL;

@@ -163,8 +163,6 @@ on one throwaway branch, pushed and kept out of main. Copy the shots the page li
 
 ### 10. Open a docs-only pull request
 
-leakgrep.sh checks added text; private words stay outside the repo.
-
 - Write its title and body with the pr skill.
 - Beside the pr skill's parts, the body carries: the scope line; each principle with its kind, its
   lean or "No lean, the owner picks", and where the running example breaks it, at `file:line`; for
@@ -174,7 +172,7 @@ leakgrep.sh checks added text; private words stay outside the repo.
   the prototype branch; what it cannot tell us.
 - It opens as a draft, and it lands after the owner's yes (step 11).
 
-**Done when** the draft is open, and the pr skill's leakgrep check passed on its body.
+**Done when** the draft is open, and the pr skill's `land.ts check` passed on its body.
 
 ### 11. Walk the owner through it
 
@@ -204,8 +202,8 @@ An approved page is done when the app shows it, so every study ends here.
   into the ticket's spec as user stories until it is built, then lives as a test whose name reads
   like the principle, so a reader finds it by the page's own words.
 - Bring it to the owner as one yes or no: approve the plan? On a yes, file the build as a tracker
-  ticket with `from` set to the page's pull request. The test writer starts as soon as a slot is
-  free, then the build and one review, as for every pull request.
+  ticket with `from` set to the page's pull request. The laws-and-build agent starts as soon as a slot is
+  free, then one review, as for every pull request.
 - The build folds the pick in properly, as the prototype skill says: rewritten, not promoted.
 
 **Done when** the quest is saved and the owner answered it.

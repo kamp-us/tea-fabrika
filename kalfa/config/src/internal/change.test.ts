@@ -49,7 +49,10 @@ const unreadable = standIn((text) => Result.succeed(`${text}\n= = =\n`));
 /** One that drops a table. */
 const dropsTable = standIn((text) => Result.succeed(text.slice(0, text.indexOf("[b]"))));
 
-const run = (format: Format) => Effect.exit(set(group, format, place, TEXT, one, 5));
+/** The group as an edit reads it: its own keys, and the keys around them left out. */
+const reader = { app: group.app, settings: group.settings, others: "ignore" } as const;
+
+const run = (format: Format) => Effect.exit(set(reader, format, place, TEXT, one, 5));
 
 it.effect(
   "scenario: E11 a format that changes another key, one whose answer does not parse, and one that drops a table each answer edit and no text",
@@ -122,7 +125,9 @@ it.effect.prop(
 
       const text = `[a.rules.${JSON.stringify(secret)}]\nn = 1\n\n[b]\nthree = 3\n`;
       const value = { [secret]: { n: 2, [other]: 3 } };
-      const exit = yield* Effect.exit(set(withRules, format, place, text, rules, value));
+
+      const editing = { app: withRules.app, settings: withRules.settings, others: "ignore" } as const;
+      const exit = yield* Effect.exit(set(editing, format, place, text, rules, value));
 
       expect(reached, "the stand-in's set ran: the record under its own header is edited by the format").toBe(true);
       expect(Exit.isFailure(exit), "no text comes back").toBe(true);
