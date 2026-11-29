@@ -126,18 +126,24 @@ closes or allows nothing. The runbooks say when each command runs.
 S=.agents/skills/sev/scripts/sev.ts
 node $S status                                   # the level now, since when, why, a sev1's named fix, a sev0 loop's last heartbeat
 node $S open 0 --reason "..." --allow <branch>   # a sev0, on the owner's call; in the background
-node $S next <branch>                            # that fix alone is allowed; the one before is canceled from now
-node $S allow <branch>                           # one more ready pull request's branch, without replacing the list
+node $S next <branch>                            # REPLACES the allow list with this one fix; it prints each branch it dropped
+node $S allow <branch>                           # ADDS one branch to the list, keeping the rest
 node $S fix <branch>                             # a sev1's one fix landing now; --drop lets it go
 node $S close --by lead                          # every fix merged; --by owner when he called it off
 node $S loop                                     # the cancel loop again, from any session; the loop before it ends on its next read
 gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/merge -f merge_method=squash -f sha=<head>  # admin merge: see below
 ```
 
+- **`next` replaces, `allow` adds.** An `allow` before a `next` is dropped by it: run `allow` again
+  for any branch `next` printed as dropped that must keep its runs. The allow list holds only fix
+  branches and pull requests ready to land, never a lane that is still building. Tell a lane "hold" or
+  "go" only after the allow-list command has run and printed its line.
 - **An admin merge, in full:** only the commander makes it, one at a time, at the `<head>` the fix
   owner's `ready <pr> <sha>` line names, once `ci-required` is a success at that head. A fix also needs
   a branch the log names (`next`, or `open --allow`) and origin/main, with the fix before it, in its
-  head; a ready pull request that is not a fix needs `allow`. Nothing else gates it: the leak grep is
+  head; a ready pull request that is not a fix needs `allow`. Read that the head holds origin/main at the
+  moment of the merge, not when the lane said ready: on 2026-11-28 pull request 2508 said ready one
+  minute before 2486 merged and changed the same file. Nothing else gates it: the leak grep is
   gone (decision 0097).
 - **The loop is safe to start again from anywhere.** The newest loop wins: a loop that reads a
   newer loop's start in the log ends at once, so a loop in a container that went away never cancels

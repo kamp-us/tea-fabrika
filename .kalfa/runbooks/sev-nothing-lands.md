@@ -42,8 +42,13 @@ fit, and do not argue the level while a sev is on.
 - [ ] Size up: list the fixes and the ready pull requests. The order is the sev fixes first, then the format and
   code-quality sweeps, then the rest in the order they became ready, a child right after its parent. With no order from the owner, the fix the others
   wait on goes first.
-- [ ] Merges go one at a time, and only the commander makes them. Take the `ready <pr> <sha>` lines in the order
-  below, and never start a merge while one is in flight.
+- [ ] Merges go one at a time, and only the commander makes them. Lanes never merge and never turn on merge when
+  ready in a sev0. Take the `ready <pr> <sha>` lines in the order below, and never start a merge while one is in
+  flight. Right before each merge, read that the head still holds origin/main: a merge since the lane said ready
+  may have moved main (on 2026-11-28, 2508 said ready one minute before 2486 changed the same file).
+- [ ] The allow list holds only fix branches and pull requests ready to land, never a lane still building.
+  `sev.ts next` replaces the list and prints what it dropped; `sev.ts allow` adds one. Tell a lane "hold" or "go"
+  only after that command ran.
 - [ ] A fix: `sev.ts next <branch>` makes it the only allowed branch. Its owner merges current main into its branch
   and pushes, waits for `ci-required` at the new head, and sends `ready <pr> <sha>`; then admin-merge it at that sha. Check first that the branch is a fix the log names,
   `ci-required` is a success at its head and origin/main is in its history. Read the answer before the next fix.

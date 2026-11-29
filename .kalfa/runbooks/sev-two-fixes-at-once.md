@@ -28,7 +28,10 @@ A second sev fix is ready while one is landing, or two fixes touch the same file
   `ci-required` green there, its owner's `ready <pr> <sha>`, then admin-merge it at that sha. Read the answer.
 - [ ] Then name the second. Its head must hold main with the first fix in it, so merge main into its branch and push,
   and wait for `ci-required` at the new head; its owner sends a new `ready <pr> <sha>`. Never admin-merge a fix
-  whose head lacks origin/main, or at any sha but the one in the owner's line. That
+  whose head lacks origin/main, or at any sha but the one in the owner's line. Read that the head holds origin/main
+  at the moment of the merge, not when its owner said ready.
+- [ ] `sev.ts next <branch>` replaces the whole allow list and prints each branch it dropped; `sev.ts allow` adds one.
+  After a `next`, `allow` again any dropped branch that must keep its runs, then tell its lane "go". That
   is the check that two fixes which each pass alone also pass together.
 - [ ] Two fixes in one file: the second owner merges main in and resolves the conflict on its own branch.
 - [ ] A chain of pull requests is plain pull requests, never a native stack: a child targets its parent's branch, the

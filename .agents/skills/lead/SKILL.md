@@ -619,6 +619,13 @@ these caps. Each one came from a laptop that became unusable. This list is their
 - `pnpm build` writes `@kampus/fabrika-old`'s `dist/`, what a pack holds. No check needs it; CI
   runs it too.
 
+## Handing work over
+
+- **A handoff commits only checked work:** format, lint and the narrow tests ran on it and passed. Work in
+  progress that has not been checked goes on its own branch, pushed, and the handoff names that branch and
+  what is left on it. On 2026-11-28 three of four fix pull requests were handed over with an unchecked commit on
+  top, and the next owner had to find and undo it before CI could be read.
+
 ## Never
 
 - Write a step's work, or reset a branch to take a step's work over.
