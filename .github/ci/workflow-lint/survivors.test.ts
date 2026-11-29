@@ -70,6 +70,12 @@ const goodWorkflow = (second: string): Record<string, unknown> => ({
   jobs: { survivors: goodJob(), [second]: goodJob() },
 });
 
+/** The cases a property drew: the mutation box caps a property's count to `MUTATE_RUNS`, so a tally is read only after all of them. */
+const capped = (runs: number) => Math.min(runs, Number(process.env.MUTATE_RUNS) || runs);
+
+/** The classes of `all` a property never drew: empty when it reached every one. */
+const unreached = (all: readonly string[], reached: ReadonlySet<string>) => all.filter((name) => !reached.has(name));
+
 const lint = (w: Record<string, unknown>, reverse: boolean) => {
   const jobs = reverse ? Object.fromEntries(Object.entries(map(w["jobs"])).toReversed()) : w["jobs"];
   const shaped = { ...w, jobs };
@@ -105,6 +111,28 @@ const secret = fc.constantFrom(
   expr("toJSON(secrets)"),
   expr("github['token']"),
 );
+
+// An env name the shell, node or git reads as it starts, or a lowercase name, which the run's own variables use.
+const SHELL_KEYS = [
+  "PATH",
+  "BASH_ENV",
+  "ENV",
+  "BASH_FUNC_f%%",
+  "SHELLOPTS",
+  "BASHOPTS",
+  "PS4",
+  "IFS",
+  "CDPATH",
+  "GLOBIGNORE",
+  "HOME",
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "GIT_DIR",
+  "GIT_CONFIG_PARAMETERS",
+  "LD_PRELOAD",
+  "files",
+  "base",
+];
 
 // A line right after BASE that assigns `base` or `head` again, which would change what the call scores.
 const AFTER = {
@@ -206,6 +234,15 @@ const forms = fc.oneof(
   fc.record({
     rule: fc.constantFrom("SV8"),
     value: fc.constantFrom<unknown>(true, "true", 1, "delete", "no-with", "extra"),
+    where,
+  }),
+  fc.record({
+    rule: fc.constantFrom("SV10"),
+    place: fc.constantFrom("env", "shell", "dir", "github-env"),
+    level: fc.constantFrom("workflow", "job", "step"),
+    key: fc.constantFrom(...SHELL_KEYS),
+    shell: fc.constantFrom("sh", "bash {0}", "bash --rcfile x {0}", "bash -e {0}", "pwsh", "python", "Bash"),
+    file: fc.constantFrom("GITHUB_ENV", "GITHUB_PATH"),
     where,
   }),
   fc.record({
@@ -415,6 +452,51 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
       break;
     }
 
+    case "SV10": {
+      const job = target(form.where);
+      const holders = { workflow: w, job, step: survivorsStep(job) };
+      const holder = holders[form.level];
+
+      const runDefaults = (key: string, value: string) => {
+        holder["defaults"] = { run: { ...map(map(holder["defaults"])["run"]), [key]: value } };
+      };
+
+      switch (form.place) {
+        case "env":
+          holder["env"] = { ...map(holder["env"]), [form.key]: "x" };
+          break;
+        case "shell":
+          if (form.level === "step") {
+            holder["shell"] = form.shell;
+          } else {
+            runDefaults("shell", form.shell);
+          }
+
+          break;
+        case "dir":
+          if (form.level === "step") {
+            holder["working-directory"] = "x";
+          } else {
+            runDefaults("working-directory", "x");
+          }
+
+          break;
+        case "github-env": {
+          const steps = allSteps(job);
+
+          const line =
+            form.file === "GITHUB_ENV" ? 'echo "BASH_ENV=x" >> "$GITHUB_ENV"' : 'echo /tmp >> "$GITHUB_PATH"';
+
+          steps.splice(steps.indexOf(survivorsStep(job)), 0, { run: line });
+
+          job["steps"] = steps;
+          break;
+        }
+      }
+
+      break;
+    }
+
     case "SV9": {
       const holders = { workflow: w, job: target(form.where), step: survivorsStep(target(form.where)) };
       const holder = holders[form.level];
@@ -425,7 +507,13 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
   }
 };
 
-const RULES = ["SV1", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
+const RULES = ["SV1", "SV10", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
+
+// A shell or working directory set with an input breaks both SV5 and SV10; every other form breaks one rule.
+const SHELL_PLACES = ["shell", "dir", "workflow-shell", "job-shell"];
+
+const rulesOf = (form: Form) =>
+  form.rule === "SV5" && SHELL_PLACES.includes(form.place) ? ["SV10", "SV5"] : [form.rule];
 
 // Coverage: each rule, each kind of SV6 setter and each kind of end of flags is drawn, or the file fails loudly. A
 // fixed seed makes the draw the same each run.
@@ -435,6 +523,22 @@ const setterKinds = new Set<string>();
 
 const endKinds = new Set<string>();
 
+const SKIP_RUNS = runsFor({ fast: 400, full: 400 });
+
+const MOVE_RUNS = runsFor({ fast: 400, full: 400 });
+
+const HIDDEN_RUNS = runsFor({ fast: 300, full: 300 });
+
+const REDIRECT_RUNS = runsFor({ fast: 400, full: 400 });
+
+const skipped = { cases: 0, reached: new Set<string>() };
+
+const moved = { cases: 0, reached: new Set<string>() };
+
+const hidden = { cases: 0, reached: new Set<string>() };
+
+const redirected = { cases: 0, reached: new Set<string>() };
+
 afterAll(() => {
   expect([...drawn].toSorted()).toEqual(RULES);
   expect([...setterKinds].toSorted()).toEqual(
@@ -443,6 +547,31 @@ afterAll(() => {
   expect([...endKinds].toSorted()).toEqual(
     ["--answered", "--base"].flatMap((flag) => ["end", "quoted", "separator"].map((shape) => `${flag} ${shape}`)),
   );
+
+  // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
+  expect(skipped.cases).toBe(capped(SKIP_RUNS));
+  expect(moved.cases).toBe(capped(MOVE_RUNS));
+  expect(hidden.cases).toBe(capped(HIDDEN_RUNS));
+  expect(redirected.cases).toBe(capped(REDIRECT_RUNS));
+
+  expect(skipped.cases === SKIP_RUNS ? unreached(Object.keys(SKIPS), skipped.reached) : []).toEqual([]);
+  expect(
+    moved.cases === MOVE_RUNS
+      ? unreached(
+          MOVES.flatMap((_, index) => [`${index} before`, `${index} after`]),
+          moved.reached,
+        )
+      : [],
+  ).toEqual([]);
+  expect(hidden.cases === HIDDEN_RUNS ? unreached(Object.keys(HIDDEN), hidden.reached) : []).toEqual([]);
+  expect(
+    redirected.cases === REDIRECT_RUNS
+      ? unreached(
+          REDIRECTS.flatMap((op) => [`${op} --answered`, `${op} --base`]),
+          redirected.reached,
+        )
+      : [],
+  ).toEqual([]);
 });
 
 it("pinned: the real survivors workflow passes", () => {
@@ -456,8 +585,10 @@ it("pinned: the good workflow these laws break passes, in any key order", () => 
 
 // Plant: weaken one rule's check (read only the job named survivors, match `if` by substring, find `--answered` or
 // `--base` anywhere in a run or after a bare `--`, read only steps for inputs, count only `base=` lines after the
-// merge-base line, drop the permissions, persist-credentials, env or --base check): its form passes.
-it("each broken form, in the job named survivors or a second one and in any key order, is named by its one rule", () => {
+// merge-base line, drop the permissions, persist-credentials, env or --base check, read env keys only on the step,
+// read no defaults, accept any shell that starts with bash, drop the working-directory or GITHUB_ENV check): its
+// form passes.
+it("each broken form, in the job named survivors or a second one and in any key order, is named by its rules", () => {
   fc.assert(
     fc.property(forms, second, fc.boolean(), (form, name, reverse) => {
       drawn.add(form.rule);
@@ -465,11 +596,33 @@ it("each broken form, in the job named survivors or a second one and in any key 
       const w = goodWorkflow(name);
       plant(w, form, name);
 
-      expect(lint(w, reverse)).toEqual([expect.stringContaining(`survivors.yaml: ${form.rule} `)]);
+      expect(
+        lint(w, reverse)
+          .map((error) => error.split(" ")[1])
+          .toSorted(),
+      ).toEqual(rulesOf(form));
     }),
     { seed: 119120, numRuns: runsFor({ fast: 2000, full: 2000 }) },
   );
 });
+
+// The command word spelled as the shell still runs it: quoted, split by an empty quote, or behind a backslash.
+type Spelling = "plain" | "double" | "split" | "backslash";
+
+const spell = (line: string, how: Spelling) => {
+  const cut = line.indexOf(" ");
+  const word = cut === -1 ? line : line.slice(0, cut);
+  const rest = cut === -1 ? "" : line.slice(cut);
+
+  const spelled = {
+    plain: word,
+    double: `"${word}"`,
+    split: `${word.charAt(0)}""${word.slice(1)}`,
+    backslash: `\\${word}`,
+  };
+
+  return `${spelled[how]}${rest}`;
+};
 
 // A line that sets `name` with the name in plain sight: an assignment of any shape, or a builtin that sets the
 // variable it is given. Each one must be refused after the merge-base line.
@@ -492,29 +645,40 @@ const sets = (name: string) => [
 ];
 
 // A line that sets `name` by a name built from two halves, so the word never shows: a builtin that takes a
-// computed name, or an arithmetic context, which assigns what a variable's value names.
-const computed = (name: string) =>
+// computed name, or an arithmetic context (a parameter's offset, length or subscript, a numeric test), which assigns
+// what a variable's value names. `setter` is the command the law spells as the shell still runs it.
+const computed = (name: string, how: Spelling) =>
   [
-    'printf -v "$a$b" %s x',
-    'eval "$a$b=x"',
-    'declare "$a$b=x"',
-    'typeset "$a$b=x"',
-    'local "$a$b=x"',
-    'readonly "$a$b=x"',
-    'export "$a$b=x"',
-    'read -r "$a$b"',
-    'mapfile -t "$a$b" < /dev/null',
-    'readarray "$a$b" < /dev/null',
-    'unset "$a$b"',
-    'let "$a$b=1"',
-    'getopts x "$a$b"',
-    "(( $a$b = 1 ))",
-    "echo $[ $a$b = 1 ]",
-    "files[$a$b=1]=x",
-    "v=$a$b=1; [[ $v -eq 1 ]]",
-    'echo "$a$b=x" > x.sh; source x.sh',
-    'echo "$a$b=x" > x.sh; . ./x.sh',
-  ].map((line) => `a=${name.slice(0, 2)} b=${name.slice(2)}; ${line}`);
+    { setup: "", setter: 'printf -v "$a$b" %s x' },
+    { setup: "", setter: 'eval "$a$b=x"' },
+    { setup: "", setter: 'declare "$a$b=x"' },
+    { setup: "", setter: 'typeset "$a$b=x"' },
+    { setup: "", setter: 'local "$a$b=x"' },
+    { setup: "", setter: 'readonly "$a$b=x"' },
+    { setup: "", setter: 'export "$a$b=x"' },
+    { setup: "", setter: 'read -r "$a$b"' },
+    { setup: "", setter: 'mapfile -t "$a$b" < /dev/null' },
+    { setup: "", setter: 'readarray "$a$b" < /dev/null' },
+    { setup: "", setter: 'unset "$a$b"' },
+    { setup: "", setter: 'let "$a$b=1"' },
+    { setup: "", setter: 'getopts x "$a$b"' },
+    { setup: "", setter: 'wait -n -p "$a$b"' },
+    { setup: "git rev-parse x & ", setter: 'wait -n -p "$a$b"' },
+    { setup: "", setter: "(( $a$b = 1 ))" },
+    { setup: "", setter: "echo $[ $a$b = 1 ]" },
+    { setup: "", setter: "echo $(( $a$b = 1 ))" },
+    { setup: "", setter: "files[$a$b=1]=x" },
+    { setup: "v=$a$b=1; ", setter: "[[ $v -eq 1 ]]" },
+    { setup: "v=$a$b=1; x=abc; ", setter: `echo "\${x:v}"` },
+    { setup: "v=$a$b=1; x=abc; ", setter: `echo "\${x:0:v}"` },
+    { setup: "v=$a$b=1; x=abc; ", setter: `echo \${x: -1:v}` },
+    { setup: "v=$a$b=1; x=(a); ", setter: `echo "\${x[v]}"` },
+    { setup: "v=$a$b=1; x=(a); ", setter: `echo "\${x[@]:v}"` },
+    { setup: "x=(a); ", setter: `echo "\${#x[$a$b=1]}"` },
+    { setup: "x=(a); ", setter: '[ -v "x[$a$b=1]" ]' },
+    { setup: 'echo "$a$b=x" > x.sh; ', setter: "source x.sh" },
+    { setup: 'echo "$a$b=x" > x.sh; ', setter: ". ./x.sh" },
+  ].map(({ setup, setter }) => `a=${name.slice(0, 2)} b=${name.slice(2)}; ${setup}${spell(setter, how)}`);
 
 // A line before the merge-base line that sets `name` later on, and the line after it that sets it off.
 const earlier = (name: string) => [
@@ -525,22 +689,6 @@ const earlier = (name: string) => [
   { before: `shopt -s expand_aliases; alias f='${name}=x'`, after: "f" },
 ];
 
-// The command word spelled as the shell still runs it: quoted, split by an empty quote, or behind a backslash.
-const spell = (line: string, how: "plain" | "double" | "split" | "backslash") => {
-  const cut = line.indexOf(" ");
-  const word = cut === -1 ? line : line.slice(0, cut);
-  const rest = cut === -1 ? "" : line.slice(cut);
-
-  const spelled = {
-    plain: word,
-    double: `"${word}"`,
-    split: `${word.charAt(0)}""${word.slice(1)}`,
-    backslash: `\\${word}`,
-  };
-
-  return `${spelled[how]}${rest}`;
-};
-
 const setters = fc.record({
   name: fc.constantFrom("base", "head"),
   kind: fc.constantFrom("plain", "computed", "earlier"),
@@ -550,8 +698,9 @@ const setters = fc.record({
 });
 
 // Plant: count only `base=` and `head=` lines after the merge-base line (the lint as review sent it back), or read
-// the words without taking out the shell's quotes, or look for the setting builtins only after the merge-base line:
-// a setter passes.
+// the words without taking out the shell's quotes, or look for the setting builtins only after the merge-base line,
+// or let a run start a command off the list (wait, printf, a `[` with any operand), or read a parameter expansion
+// with an offset, length or subscript: a setter passes.
 it("SV6: after the merge-base line base and head are only read, and no line of the run sets a variable by a name the lint cannot read", () => {
   fc.assert(
     fc.property(setters, second, fc.boolean(), ({ name, kind, at, how, where: place }, other, reverse) => {
@@ -567,7 +716,7 @@ it("SV6: after the merge-base line base and head are only read, and no line of t
           return run.replace(BASE, `${pair.before}\n${BASE}\n${pair.after}`);
         }
 
-        const lines = kind === "plain" ? sets(name).map((line) => spell(line, how)) : computed(name);
+        const lines = kind === "plain" ? sets(name).map((line) => spell(line, how)) : computed(name, how);
 
         return run.replace(BASE, `${BASE}\n${lines[at % lines.length]!}`);
       });
@@ -667,9 +816,9 @@ it("SV6: a second --base is counted however the shell spells it", () => {
 const operand = fc.constantFrom("github.event_name == 'workflow_dispatch'", "!cancelled()", "true", "always()");
 
 // Plant: refuse every `if` that is not the bare guard, call a note line a second call, compare flags as written and
-// not as the shell unquotes them, end the command at a redirection's `&`, or refuse a read of base or head: a safe
-// form fails.
-it("safe forms pass: the guard joined by &&, a noted or split call, an input held in env, a quoted flag or a redirection in the call (SV4, SV6), a read of base or head (SV6)", () => {
+// not as the shell unquotes them, end the command at a redirection's `&`, refuse a read of base or head, refuse a
+// redirection to an fd or /dev/null, refuse a `shell: bash` written out, or refuse every env key: a safe form fails.
+it("safe forms pass: the guard joined by &&, a noted or split call, an input held in env, a quoted flag or a redirection in the call (SV4, SV6), a read of base or head (SV6), shell: bash and a plain env name (SV10)", () => {
   const safe = fc.record({
     others: fc.array(operand, { maxLength: 3 }),
     at: fc.nat(3),
@@ -678,36 +827,242 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
     note: fc.constantFrom("", "# survivors.ts --answered", "# node survivors.ts --head x", "# --base origin/main"),
     split: fc.boolean(),
     quoted: fc.constantFrom("", '"', "'"),
-    redirect: fc.constantFrom("", " 2>&1", " &> log", " > log 2>&1", " <&0"),
+    redirect: fc.constantFrom("", " 2>&1", " &> log", " > log 2>&1", " <&0", " 2>/dev/null", " >&2", " 3>&-"),
+    shell: fc.constantFrom("none", "workflow", "job", "step"),
+    env: fc.boolean(),
     reads: fc.boolean(),
     name: second,
     reverse: fc.boolean(),
   });
 
   fc.assert(
-    fc.property(safe, ({ others, at, wrap, spaced, note, split, quoted, redirect, reads, name, reverse }) => {
-      const w = goodWorkflow(name);
-      const parts: string[] = [...others];
-      parts.splice(Math.min(at, parts.length), 0, GUARD);
-      const joined = parts.join(spaced ? " && " : "&&");
+    fc.property(
+      safe,
+      ({ others, at, wrap, spaced, note, split, quoted, redirect, shell, env, reads, name, reverse }) => {
+        const w = goodWorkflow(name);
 
-      for (const job of Object.values(map(w["jobs"])).map(map)) {
-        job["if"] = wrap ? expr(joined) : joined;
-        editRun(job, (run) => {
-          const flagged = CALL.replace("--answered", `${quoted}--answered${quoted}`)
-            .replace("--base", `${quoted}--base${quoted}`)
-            .replace(' --head "$head"', ` --head "$head"${redirect}`);
+        if (shell === "workflow") {
+          w["defaults"] = { run: { shell: "bash" } };
+        }
 
-          const call = split ? flagged.replace(` ${quoted}--answered`, ` \\\n  ${quoted}--answered`) : flagged;
-          const read = reads ? `${BASE}\necho "$base" "\${head}" $base` : BASE;
+        if (env) {
+          w["env"] = { NOTE: "x", LANG_NOTE: "y" };
+        }
 
-          return run.replace(CALL, `${note === "" ? "" : `${note}\n`}${call}`).replace(BASE, read);
-        });
-      }
+        const parts: string[] = [...others];
+        parts.splice(Math.min(at, parts.length), 0, GUARD);
+        const joined = parts.join(spaced ? " && " : "&&");
 
-      expect(lint(w, reverse)).toEqual([]);
-    }),
+        for (const job of Object.values(map(w["jobs"])).map(map)) {
+          job["if"] = wrap ? expr(joined) : joined;
+
+          if (shell === "job") {
+            job["defaults"] = { run: { shell: "bash" } };
+          } else if (shell === "step") {
+            survivorsStep(job)["shell"] = "bash";
+          }
+
+          editRun(job, (run) => {
+            const flagged = CALL.replace("--answered", `${quoted}--answered${quoted}`)
+              .replace("--base", `${quoted}--base${quoted}`)
+              .replace(' --head "$head"', ` --head "$head"${redirect}`);
+
+            const call = split ? flagged.replace(` ${quoted}--answered`, ` \\\n  ${quoted}--answered`) : flagged;
+            const read = reads ? `${BASE}\necho "$base" "\${head}" $base` : BASE;
+
+            return run.replace(CALL, `${note === "" ? "" : `${note}\n`}${call}`).replace(BASE, read);
+          });
+        }
+
+        expect(lint(w, reverse)).toEqual([]);
+      },
+    ),
     { seed: 119120, numRuns: runsFor({ fast: 100, full: 100 }) },
+  );
+});
+
+// How the merge-base line can be written on its own line and still not run, or not run in the run's own shell: in a
+// branch, after an operator that joins it to the line before, inside a quote, a here-document or a substitution, or
+// in a subshell, a group, a loop, a case or a function.
+const SKIPS = {
+  branch: { before: 'if [ -z "$head" ]; then', after: "fi" },
+  else: { before: 'if [ -n "$head" ]; then\necho x\nelse', after: "fi" },
+  elif: { before: 'if [ -n "$head" ]; then\necho x\nelif [ -n "$head" ]; then', after: "fi" },
+  and: { before: "git rev-parse x &&", after: "" },
+  or: { before: "git rev-parse x ||", after: "" },
+  pipe: { before: "git rev-parse x |", after: "" },
+  double: { before: 'echo "', after: '"' },
+  single: { before: "echo '", after: "'" },
+  heredoc: { before: "echo <<EOF", after: "EOF" },
+  substitution: { before: "x=$(", after: ")" },
+  subshell: { before: "(", after: ")" },
+  group: { before: "{", after: "}" },
+  while: { before: "while false; do", after: "done" },
+  for: { before: "for x in; do", after: "done" },
+  case: { before: "case x in y)", after: ";; esac" },
+  function: { before: "f() {", after: "}" },
+};
+
+// Plant: drop the depth count of if and fi, read the separator before the merge-base line as a new line always,
+// let a quote or a substitution run past a line's end, or read a here-document's body as commands: the skipped
+// merge-base line passes.
+it("SV6: the merge-base line runs at the top level of the run, unconditionally and in the run's own shell, before the first call", () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...(Object.keys(SKIPS) as Array<keyof typeof SKIPS>)),
+      where,
+      second,
+      fc.boolean(),
+      (skip, place, other, reverse) => {
+        skipped.cases++;
+        skipped.reached.add(skip);
+
+        const w = goodWorkflow(other);
+        const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
+        const { before, after } = SKIPS[skip];
+
+        editRun(job, (run) => run.replace(BASE, [before, BASE, after].filter((line) => line !== "").join("\n")));
+
+        expect(lint(w, reverse)).toEqual([expect.stringContaining("survivors.yaml: SV6 ")]);
+      },
+    ),
+    { seed: 119120, numRuns: SKIP_RUNS },
+  );
+});
+
+// A line that changes which node, git or survivors.ts the call runs, or the folder it runs in: a search path, a
+// working folder, a tool table, a git that writes the tree or reads another folder, a write into the tooling, or a
+// node that is not the call.
+const MOVES = [
+  "PATH=/tmp:$PATH",
+  "PATH=./bin",
+  "IFS=-",
+  "CDPATH=/tmp",
+  "export PATH=/tmp",
+  "GIT_DIR=/tmp git rev-parse x",
+  "cd /tmp",
+  "cd .agents",
+  "pushd /tmp",
+  "popd",
+  "hash -p /tmp/node node",
+  "enable -n echo",
+  "command -p git rev-parse x",
+  "builtin cd /tmp",
+  'git checkout "$head" -- .agents',
+  "git -C /tmp rev-parse x",
+  "git -c core.fsmonitor=x rev-parse x",
+  "echo x > .agents/skills/mutation/scripts/survivors.ts",
+  'echo x > "$OUT"',
+  "echo x >> ../x",
+  "node -e 'process.exit(0)'",
+  "node --require ./x.js .agents/skills/mutation/scripts/survivors.ts --version",
+  "[ -v x ]",
+];
+
+// Plant: let a run assign an uppercase name, start any command, start git with any subcommand, start node on any
+// file, or write a redirection to any path: the line passes.
+it("SV6: before the call the run keeps the runner's search path, working folder and tooling: it uses only plain assignments, if, [ -n or -z, echo, git rev-parse, fetch or merge-base, and node on survivors.ts", () => {
+  fc.assert(
+    fc.property(
+      fc.nat(MOVES.length - 1),
+      fc.constantFrom("before", "after"),
+      where,
+      second,
+      fc.boolean(),
+      (index, at, place, other, reverse) => {
+        moved.cases++;
+        moved.reached.add(`${index} ${at}`);
+
+        const w = goodWorkflow(other);
+        const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
+        const line = MOVES[index]!;
+
+        editRun(job, (run) => run.replace(BASE, at === "before" ? `${line}\n${BASE}` : `${BASE}\n${line}`));
+
+        expect(lint(w, reverse)).toEqual([expect.stringContaining("survivors.yaml: SV6 ")]);
+      },
+    ),
+    { seed: 119120, numRuns: MOVE_RUNS },
+  );
+});
+
+// An array or a name the call expands that can hold a flag: an array assigned more than --files "$FILES", an array
+// assigned a plain value, a second array, or an env name, which a dispatch input fills.
+const HIDDEN = {
+  base: (run: string) => run.replace("files=()", "files=(--base origin/main)"),
+  head: (run: string) => run.replace("files=()", "files=(--head origin/main)"),
+  answered: (run: string) => run.replace("files=()", "files=(--answered)"),
+  more: (run: string) => run.replace('files=(--files "$FILES")', 'files=(--files "$FILES" --base origin/main)'),
+  quoted: (run: string) => run.replace("files=()", 'files=("--base" origin/main)'),
+  scalar: (run: string) => run.replace("files=()", "files=--base=origin/main"),
+  late: (run: string) => run.replace(CALL, `files=(--base origin/main)\n${CALL}`),
+  other: (run: string) => run.replace(CALL, `more=(--base origin/main)\n${CALL} "\${more[@]}"`),
+  env: (run: string) => run.replace(CALL, CALL.replace(`\${files[@]}`, `\${FILES[@]}`)),
+  unassigned: (run: string) =>
+    run.replace(CALL, `${CALL} "\${extra[@]}"`).replace("files=()", "files=()\nextra=(--base x)"),
+};
+
+// Plant: read no array the call expands, or accept any array value, or let an array be assigned a plain value, or
+// accept an uppercase array name: the hidden flag passes.
+it('SV6: an array the call expands is assigned only () or (--files "$FILES"), so it hides no --base, --head or --answered', () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...(Object.keys(HIDDEN) as Array<keyof typeof HIDDEN>)),
+      where,
+      second,
+      fc.boolean(),
+      (shape, place, other, reverse) => {
+        hidden.cases++;
+        hidden.reached.add(shape);
+
+        const w = goodWorkflow(other);
+        const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
+
+        editRun(job, HIDDEN[shape]);
+
+        expect(lint(w, reverse)).toEqual([expect.stringContaining("survivors.yaml: SV6 ")]);
+      },
+    ),
+    { seed: 119120, numRuns: HIDDEN_RUNS },
+  );
+});
+
+// A redirection operator, whose next word is the file it opens and never an argument of the call.
+const REDIRECTS = [">", ">>", "<", "2>", "1>", "2>>", "&>", "&>>", ">|", "<<<", "<>", ">&", "0<"];
+
+// Plant: read a redirection's operator as a word of its own, or keep its target as a word of the call, or keep an
+// fd number before it as a word: the flag behind it is counted.
+it("SV4, SV6: a redirection and the file it opens are not words of the call, so --answered or --base as its target is not a flag", () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...REDIRECTS),
+      fc.constantFrom("--answered", "--base"),
+      fc.boolean(),
+      where,
+      second,
+      fc.boolean(),
+      (op, flag, attached, place, other, reverse) => {
+        redirected.cases++;
+        redirected.reached.add(`${op} ${flag}`);
+
+        const w = goodWorkflow(other);
+        const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
+        const given = flag === "--answered" ? " --answered" : ' --base "$base"';
+        const without = CALL.replace(given, "");
+
+        editRun(job, (run) =>
+          run.replace(
+            CALL,
+            without.replace(' --out "$OUT"', ` ${op}${attached ? "" : " "}${given.trim()} --out "$OUT"`),
+          ),
+        );
+
+        expect(lint(w, reverse)).toEqual([
+          expect.stringContaining(`survivors.yaml: ${flag === "--answered" ? "SV4" : "SV6"} `),
+        ]);
+      },
+    ),
+    { seed: 119120, numRuns: REDIRECT_RUNS },
   );
 });
 
