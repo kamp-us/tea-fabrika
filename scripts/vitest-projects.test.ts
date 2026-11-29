@@ -8,14 +8,19 @@ import { Schema } from "effect";
 import { afterAll, expect } from "vitest";
 import config, { projects, testConfig } from "../vitest.config.ts";
 
-// Today's tooling, serving both versions. Monorepo M6 gives every next/ package its own config; a test there that reads
-// the whole repo (all of next/, layer-rules.json, the lockfile, the root lint config) stays in the root next project
-// until M4 moves it to an uncached check task, so its package's own config leaves it out. A package with its own vitest.config.ts runs its own tests (turbo's `test`
+// Today's tooling, serving both versions. A package with its own vitest.config.ts runs its own tests (turbo's `test`
 // task, monorepo M1), so the root's `next` project leaves its folder out, or the old next legs would run them twice;
 // the root still lists that config as a project, so a root `--changed` runs them; and `testConfig`, the one flat config
-// Stryker reads, still reaches them, so mutation keeps testing the package. Plants are in the commit body.
+// Stryker reads, still reaches them, so mutation keeps testing the package. Monorepo M6 gives every next/ package its
+// own config too; a test there that reads the whole repo (the lockfile, the root lint config, layer-rules.json) stays in
+// the root next project until M4 moves it to an uncached check task, so its package's own config leaves it out. Plants
+// are in the commit body.
 
 const RUNS = runsFor({ fast: 100, full: 200 });
+
+// VP1 draws a folder from every package (25 after monorepo M6), and its tally needs each drawn on a full count, so it
+// runs more cases than the others.
+const VP1_RUNS = runsFor({ fast: 400, full: 600 });
 
 /** The cases a property drew: the mutation box caps a property's count to `MUTATE_RUNS`, so a tally is read only after all of them. */
 const capped = (runs: number) => Math.min(runs, Number(process.env.MUTATE_RUNS) || runs);
@@ -35,24 +40,10 @@ const OWN = globSync(["kalfa/*/vitest.config.ts", "next/{packages,programs,apps}
   .map((path) => path.slice(0, -"/vitest.config.ts".length))
   .toSorted();
 
-// pinned: monorepo M1's done-when, ledger's tests no longer run in the root `next` project; and M6's, no next/
-// package's tests do.
-const OWN_DRAWN = [
-  ...new Set([
-    "kalfa/ledger",
-    "next/packages/libfabrika",
-    "next/packages/tuval",
-    "next/packages/vitest",
-    "next/programs/chaos",
-    "next/programs/checklist",
-    "next/programs/counter",
-    "next/programs/inbox",
-    "next/programs/pipeline",
-    "next/programs/tezgah",
-    "next/apps/fabrika",
-    ...OWN,
-  ]),
-];
+// pinned: monorepo M1's done-when, ledger's tests no longer run in the root `next` project; M3's, every kalfa
+// package runs its own tests; and M6's, every next/ package does too. So each package folder is drawn whether it has a
+// config or not. Plant: delete one package's vitest.config.ts.
+const OWN_DRAWN = [...new Set([...PACKAGES, ...OWN])];
 
 // pinned: the whole-repo readers of next/apps/fabrika's exam that stay in the root next project (monorepo M6), each
 // read named beside it. This test's own list, never the config's.
@@ -76,8 +67,6 @@ for (const folder of OWN) {
   );
   owned.set(folder, loaded.default.test ?? {});
 }
-
-const SHARED = PACKAGES.filter((folder) => !OWN_DRAWN.includes(folder));
 
 /** The root's own project of `name`'s test settings, the one with that name. */
 const named = (name: string) => projects.flatMap((project) => (project.test.name === name ? [project.test] : []))[0];
@@ -123,27 +112,18 @@ it.prop(
     expect(listed, `${folder}/vitest.config.ts is a root project`).toContain(resolve(root, folder, "vitest.config.ts"));
     expect(picks(testConfig.test, path), `${path} is out of testConfig, which Stryker reads`).toBe(true);
   },
-  { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
+  { arbitrary: { seed: 119120, runs: VP1_RUNS, size: 30 } },
 );
 
-const vp2 = { cases: 0 };
-
-it.prop(
-  "VP2: a test file in a package with no config of its own stays in the root next project",
-  {
-    folder: Schema.Literals(SHARED),
-    segment: Segment,
-    file: File,
-    kind: Kind,
-  },
-  ({ folder, segment, file, kind }) => {
-    vp2.cases++;
-    // Plant: leave out every kalfa/ folder, not only those with a config.
-    const path = `${folder}/src/${segment}${file}${kind}`;
-    expect(picks(named("next") ?? {}, path), `${path} is in the next project`).toBe(true);
-  },
-  { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
-);
+// scenario: the real tree's test files, as the next project's globs pick them; no generated input says which files exist.
+it("VP2 scenario: every kalfa/ and next/ package has its own vitest.config.ts, so the root next project picks no test file but the whole-repo readers", () => {
+  // Plant: delete one package's vitest.config.ts, and its files are back in the next project.
+  expect(OWN, "every package folder has its own config").toEqual(PACKAGES);
+  const files = globSync(["kalfa/*/src/**/*.test.{ts,tsx}", "next/{packages,programs,apps}/*/src/**/*.test.{ts,tsx}"], {
+    cwd: root,
+  });
+  expect(files.filter((path) => picks(named("next") ?? {}, path)).toSorted()).toEqual(READERS.toSorted());
+});
 
 const vp3 = { cases: 0, readers: new Set<string>() };
 
@@ -162,11 +142,32 @@ it.prop(
 );
 
 afterAll(() => {
-  expect(vp1.cases).toBe(capped(RUNS));
-  expect(vp2.cases).toBe(capped(RUNS));
+  expect(vp1.cases).toBe(capped(VP1_RUNS));
   expect(vp3.cases).toBe(capped(RUNS));
   // Every reader was drawn, on a full count.
   expect(vp3.cases === RUNS ? [...vp3.readers].toSorted() : READERS.toSorted()).toEqual(READERS.toSorted());
   // Every folder with its own config was drawn, on a full count.
-  expect(vp1.cases === RUNS ? [...vp1.own].toSorted() : OWN_DRAWN.toSorted()).toEqual(OWN_DRAWN.toSorted());
+  expect(vp1.cases === VP1_RUNS ? [...vp1.own].toSorted() : OWN_DRAWN.toSorted()).toEqual(OWN_DRAWN.toSorted());
+});
+
+// The test base's own setup (a fresh HOME, no XDG folders, one seed for both engines), by its path. A package's own run
+// starts from its own folder and reads only its own config, so the config itself must name the base.
+const BASE_SETUP = join(root, "kalfa/quality/src/vitest/Setup.ts");
+
+// scenario: each own config on disk, read as Vitest loads it; no generated input says what a config file holds.
+it("VP4 scenario: every package's own config runs the test base's setup and both 60 s limits, so its own run gets a fresh home and the one seed", async () => {
+  for (const folder of OWN_DRAWN) {
+    const own: {
+      readonly default: {
+        readonly test?: {
+          readonly setupFiles?: string | string[];
+          readonly testTimeout?: number;
+          readonly hookTimeout?: number;
+        };
+      };
+    } = await import(join(root, folder, "vitest.config.ts"));
+    const test = own.default.test ?? {};
+    expect([test.setupFiles ?? []].flat(), `${folder}'s config names the base's setup`).toContain(BASE_SETUP);
+    expect([test.testTimeout, test.hookTimeout], `${folder}'s limits`).toEqual([60_000, 60_000]);
+  }
 });

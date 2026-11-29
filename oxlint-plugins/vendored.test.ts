@@ -21,7 +21,7 @@ import { Array as Arr, pipe, Option, Predicate, Record as Rec, Schema } from "ef
 import fc from "fast-check";
 import { parseSync } from "oxc-parser";
 import { afterAll, describe, expect, it } from "vitest";
-import { projects } from "../vitest.config.ts";
+import { projects } from "../vitest.projects.ts";
 import { verify } from "./vendored.ts";
 
 const ROOT = join(import.meta.dirname, "..");

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
 import { createVitest } from "vitest/node";
-import { parseAllDocuments, stringify } from "yaml";
+import { isMap, isScalar, parseAllDocuments, stringify } from "yaml";
 import { changedFiles, narrow, type Repository } from "./vitest.changed.ts";
 
 // Today's CI and the laptop, both versions. Covers vitest.changed.ts, which hands Vitest's
@@ -919,4 +919,50 @@ it("vector: L12 on this repo's own files, a change to kalfa/git's manifest or ts
   expect(tsconfig).not.toContain("kalfa/git/tsconfig.json");
   expect(tsconfig).toContain("oxlint-plugins/duplicate-packages.test.ts");
   expect(tsconfig).toContain("oxlint-plugins/vendored.test.ts");
+});
+
+// L13 (ticket 2488). On this repo's own files, a lockfile change to one of `kalfa/config`'s own dependencies holds
+// every test that imports `@kalfa/config` by its name, so a test of the package's public entries runs when only its
+// dependencies change. The change is one specifier in `kalfa/config`'s importer, the lockfile otherwise as it is.
+// P1 (`scripts/kalfa-config.test.ts`) is such a test, so `scripts` names `@kalfa/config` itself. Plant, run once and
+// restored: drop `@kalfa/config` from `scripts/package.json` and its lockfile importer (red: P1 is not in the answer).
+it("vector: L13 on this repo's own files, a lockfile change to a dependency of kalfa/config holds every test that imports @kalfa/config by name", () => {
+  const listed = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 2 ** 28 });
+  expect(listed.status, listed.stderr).toBe(0);
+
+  const files = listed.stdout.split("\0").filter((file) => file !== "");
+  const now = (path: string) => {
+    try {
+      return readFileSync(join(ROOT, path), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+
+  const lock = parseAllDocuments(now("pnpm-lock.yaml") ?? "");
+  const main = Array.isArray(lock) ? lock.at(-1) : undefined;
+  expect(main, "the lockfile parses").toBeDefined();
+  const deps = main?.getIn(["importers", "kalfa/config", "dependencies"]);
+  const first: unknown = isMap(deps) ? deps.items[0]?.key : undefined;
+  expect(isScalar(first), "kalfa/config's importer has a dependency").toBe(true);
+  main?.setIn(
+    ["importers", "kalfa/config", "dependencies", String(isScalar(first) ? first.value : ""), "specifier"],
+    "0.0.0-before",
+  );
+  const before = Array.isArray(lock) ? lock.map((doc) => doc.toString()).join("") : "";
+  expect(before).not.toBe(now("pnpm-lock.yaml"));
+
+  const repo: Repository = { before: (path) => (path === "pnpm-lock.yaml" ? before : now(path)), now, files };
+  const answer = narrow(["pnpm-lock.yaml"], repo);
+
+  const importers = files.filter(
+    (file) =>
+      /\.test\.[cm]?[jt]sx?$/.test(file) &&
+      !/(?:^|\/)(?:fixtures|node_modules|dist)\//.test(file) &&
+      /\bfrom\s+["']@kalfa\/config(?:\/[^"']*)?["']/.test(now(file) ?? ""),
+  );
+
+  expect(importers.length, "some test imports @kalfa/config by name").toBeGreaterThan(0);
+  expect(answer, "the change is narrowed, not all").not.toContain("pnpm-lock.yaml");
+  expect(importers.filter((file) => !answer.includes(file))).toEqual([]);
 });

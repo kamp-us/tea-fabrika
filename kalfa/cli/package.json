@@ -9,7 +9,9 @@
   },
   "scripts": {
     "build": "rslib build",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run",
+    "lint": "node ../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalfa/diagnostics": "workspace:*"
@@ -17,6 +19,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@rslib/core": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",

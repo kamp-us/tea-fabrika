@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { base } from "../../../../kalfa/quality/src/vitest/index.ts";
 
 // Today's tooling. Only the labeled package-import scenario starts real Stryker.
 const script = join(import.meta.dirname, "run.sh");
@@ -247,7 +248,8 @@ console.log(JSON.stringify(resolved.test));
       expect(JSON.parse(imported.stdout)).toMatchObject({
         include: ["math.test.ts"],
         maxWorkers: 1,
-        setupFiles: ["./scripts/vitest.setup.ts"],
+        // The shared base's setup first, which the root config reads by path from kalfa/quality, then the root's own.
+        setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(root, "scripts/vitest.setup.ts")],
         testTimeout: 10_000,
         hookTimeout: 10_000,
       });

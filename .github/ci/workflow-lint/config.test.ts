@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterAll, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { parse } from "yaml";
 import { lintWorkflow } from "../workflow-lint.ts";
 import { literals, runCheck } from "./config.ts";
@@ -246,6 +246,21 @@ const R3_FAULTS: Record<string, Edit> = {
   relation_names_all: (w) => script(w, `breaks \${broken[0]}`, `breaks \${JSON.stringify(keys)}`),
   check_unset_passes: (w) => script(w, "config = undefined;", "config = keys;"),
   check_fails_always: (w) => script(w, "if (broken !== undefined) {", "if (true) {"),
+  // The optional keys: each listed with its format, its check in the script, and none read as required.
+  optional_dropped: (w) => script(w, `  turbo_team: "slug",\n`, ""),
+  optional_check_dropped: (w) => script(w, "if (bad !== undefined) {", "if (false) {"),
+  optional_unnamed: (w) => script(w, `holds "\${bad}"`, "holds an optional key"),
+  optional_required: (w) => script(w, "config[key] !== undefined && !fits(", "!fits("),
+  optional_format_swapped: (w) => script(w, `turbo_api: "url",`, `turbo_api: "slug",`),
+  // A key in a format R3 cannot read, which the step's `fits` would refuse for every value (issue 2511's switch).
+  optional_unknown_format: (w) =>
+    script(w, `  turbo_team: "slug",\n`, `  turbo_team: "slug",\n  next_enabled: "boolean",\n`),
+  // A line of the optional list R3 cannot read, though it is a third key the script would check: a quoted name.
+  optional_odd_line: (w) => script(w, `  turbo_team: "slug",\n`, `  turbo_team: "slug",\n  "turbo_token": "url",\n`),
+  // The refused value printed back into the run log.
+  optional_echoed: (w) => script(w, `holds "\${bad}"`, `holds "\${bad}" as \${JSON.stringify(config[bad])}`),
+  optional_listed_required: (w) =>
+    script(w, "  related_tooling_timeout_minutes: 33,", "  related_tooling_timeout_minutes: 33,\n  turbo_api: 1,"),
 };
 
 it.each(Object.entries(R3_FAULTS))("scenario: R3 refuses the check step fault %s", (_name, apply) => {
@@ -254,6 +269,108 @@ it.each(Object.entries(R3_FAULTS))("scenario: R3 refuses the check step fault %s
 
 /** The check step's script as check.yaml has it. */
 const check = () => stepOf(parse(text), "select", "check CI_CONFIG").run;
+
+// The two turbo keys a later step will read (PR 2525): optional, so a value without them passes, and each checked
+// when present, so a bad one fails the run's first step naming it.
+const OPTIONAL = { turbo_api: "url", turbo_team: "slug" } as const;
+
+/** How a value for an optional key is drawn: missing, fitting its format, or not. */
+const Drawn = Schema.Literals(["missing", "good", "bad"]);
+
+const GOOD = {
+  url: ["https://turbo-cache.example.workers.dev", "https://cache.example.dev/v8", "https://a.b"],
+  slug: ["placeholder-team", "kamp", "a-1", "0"],
+} as const;
+
+const BAD = {
+  url: [
+    "http://cache.example.dev",
+    "ftp://cache.example.dev",
+    "cache.example.dev",
+    "https://a:b@cache.example.dev",
+    "https://user:hunter2@cache.example.dev",
+    "https://:tok@cache.example.dev",
+    // What the WHATWG parser takes and the raw string is not: spaces around, a tab or newline inside, no `//`,
+    // capitals; and a port, a query and a host with no dot, which the one pattern leaves out.
+    " https://cache.example.dev ",
+    "https://cache.exa\tmple.dev\n",
+    "https:cache.example.dev",
+    "HTTPS://Cache.Example.DEV",
+    "https://cache.example.dev:8443",
+    "https://cache.example.dev/?team=a",
+    "https://localhost",
+    "",
+    5,
+    true,
+  ],
+  slug: ["Has-Caps", "under_score", "a/b", "", "with space", 7, null],
+} as const;
+
+const OPTIONAL_RUNS = runsFor({ fast: 300, full: 600 });
+
+const optional = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on check.yaml's check step and restored: the optional keys' check dropped (red: a bad value
+// passes); a missing optional key failed (red: a value without the turbo keys); the bad key's name left out of the error
+// (red: the name); the https test dropped (red: http and ftp pass); the slug test made to take capitals (red: Has-Caps).
+it.prop(
+  "the check step passes a config whose turbo_api and turbo_team are each missing or in their format, and fails one in no format, naming that key",
+  {
+    api: Drawn,
+    team: Drawn,
+    pick: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })),
+  },
+  ({ api, team, pick }) => {
+    optional.cases++;
+    optional.reached.add(`turbo_api ${api}`);
+    optional.reached.add(`turbo_team ${team}`);
+
+    // Today's nine values, which keep every relation; only the optional keys vary.
+    const base: Record<string, unknown> = {
+      most_integration: 5,
+      most_tooling: 6,
+      limit_integration: 17,
+      limit_tooling: 30,
+      max_parallel: 11,
+      select_timeout_minutes: 10,
+      select_set_timeout_minutes: 5,
+      related_integration_timeout_minutes: 20,
+      related_tooling_timeout_minutes: 33,
+    };
+
+    const value = (drawn: typeof Drawn.Type, format: "url" | "slug") =>
+      drawn === "good" ? GOOD[format][pick % GOOD[format].length] : BAD[format][pick % BAD[format].length];
+
+    // Each value out of format is a class of its own: a check that takes one of them is red only when it is drawn.
+    for (const [key, drawn] of [
+      ["turbo_api", api],
+      ["turbo_team", team],
+    ] as const) {
+      if (drawn === "bad") {
+        optional.reached.add(`${key} bad ${pick % BAD[OPTIONAL[key]].length}`);
+      }
+    }
+
+    if (api !== "missing") {
+      base["turbo_api"] = value(api, OPTIONAL.turbo_api);
+    }
+
+    if (team !== "missing") {
+      base["turbo_team"] = value(team, OPTIONAL.turbo_team);
+    }
+
+    const result = runCheck(check(), JSON.stringify(base));
+    const said = result.errors.join("\n");
+
+    const bad = [api === "bad" ? "turbo_api" : undefined, team === "bad" ? "turbo_team" : undefined].filter(
+      (key) => key !== undefined,
+    );
+
+    expect(result.code === 0, said).toBe(bad.length === 0);
+    expect(bad.length === 0 || bad.some((key) => said.includes(`"${key}"`)), said).toBe(true);
+  },
+  { arbitrary: { seed: 119120, runs: OPTIONAL_RUNS, size: 100 } },
+);
 
 it("vector: the CI_CONFIG value set on the repository passes the check step", () => {
   const set = {
@@ -269,6 +386,17 @@ it("vector: the CI_CONFIG value set on the repository passes the check step", ()
   };
 
   expect(runCheck(check(), JSON.stringify(set)).code).toBe(0);
+  // The value the owner sets once the turbo keys land, with placeholders for them, passes too.
+  expect(
+    runCheck(
+      check(),
+      JSON.stringify({
+        ...set,
+        turbo_api: "https://turbo-cache.placeholder.workers.dev",
+        turbo_team: "placeholder-team",
+      }),
+    ).code,
+  ).toBe(0);
 });
 
 it("scenario: the check step fails when the variable is unset, not JSON, or a key is missing or not a whole number from 1", () => {
@@ -462,7 +590,139 @@ it.prop(
 /** The classes of `all` a property never drew: empty when it reached every one. */
 const unreached = (all: readonly string[], reached: ReadonlySet<string>) => all.filter((name) => !reached.has(name));
 
+// [secrets] A refused value is the owner's, and a URL can carry a user and a password: the step's output never holds
+// any part of it, in the plain or the encoded form. Made-up words, drawn so no other text of the step holds them.
+const Word = Schema.String.check(Schema.isPattern(/^[a-z0-9]{6,14}$/));
+
+const Leak = Schema.Literals(["user and password", "password alone", "user alone", "encoded password", "team"]);
+
+const SECRET_RUNS = runsFor({ fast: 200, full: 400 });
+
+const secrets = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on check.yaml's check step and restored: the refused value printed back with
+// `JSON.stringify(config[bad])` (red: the user and password in the line); the value printed with its user and password
+// cleared by `new URL` (red: the encoded password, the team, the user alone in another form).
+it.prop(
+  "[secrets] the check step's output, when it refuses turbo_api or turbo_team, holds no part of the refused value, a user, a password or a team token, in plain or encoded form",
+  { leak: Leak, user: Word, pass: Word, host: Word },
+  ({ leak, user, pass, host }) => {
+    secrets.cases++;
+    secrets.reached.add(leak);
+
+    const secret = `s${pass}`;
+    const name = `u${user}`;
+
+    const value = {
+      "user and password": `https://${name}:${secret}@${host}.example.dev`,
+      "password alone": `https://:${secret}@${host}.example.dev`,
+      "user alone": `https://${name}@${host}.example.dev/cache`,
+      "encoded password": `https://${name}:${encodeURIComponent(`${secret}@/#`)}@${host}.example.dev`,
+      team: `Team_${secret}`,
+    }[leak];
+
+    const key = leak === "team" ? "turbo_team" : "turbo_api";
+
+    const config = {
+      most_integration: 5,
+      most_tooling: 6,
+      limit_integration: 17,
+      limit_tooling: 30,
+      max_parallel: 11,
+      select_timeout_minutes: 10,
+      select_set_timeout_minutes: 5,
+      related_integration_timeout_minutes: 20,
+      related_tooling_timeout_minutes: 33,
+      [key]: value,
+    };
+
+    const result = runCheck(check(), JSON.stringify(config));
+    const said = result.errors.join("\n");
+
+    expect(result.code).not.toBe(0);
+    expect(said).toContain(`"${key}"`);
+
+    for (const word of [secret, name, host, encodeURIComponent(secret), encodeURIComponent(`${secret}@/#`)]) {
+      expect(said.includes(word), `${leak}: ${word} in ${said}`).toBe(false);
+    }
+  },
+  { arbitrary: { seed: 119120, runs: SECRET_RUNS, size: 100 } },
+);
+
+// runCheck keeps its answers, since one lint runs the same check step many times. Four made-up steps share the same
+// values, and each answers with its own exit code and its own line, so an answer kept for the wrong step or value shows.
+const STEPS = [0, 1, 2, 3].map((code) => ({
+  code,
+  run: `node <<'JS'\nconsole.error("step ${code}", process.env.CI_CONFIG ?? "unset");\nprocess.exit(${code});\nJS\n`,
+}));
+
+const VALUES = ["unset", "{}", "a", "[1]"] as const;
+
+const Call = Schema.Struct({
+  step: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: STEPS.length - 1 })),
+  value: Schema.Literals(VALUES),
+});
+
+const REPEAT_RUNS = runsFor({ fast: 100, full: 200 });
+
+const repeats = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on config.ts and restored: the kept answer keyed by the value alone (red: another step's
+// answer); the answer kept as the same object, not frozen (red: a caller's change shows in the next answer).
+it.prop(
+  "runCheck gives each step and value the same answer on a first and a repeat call, whatever ran in between",
+  { calls: Schema.Array(Call).check(Schema.isMinLength(2)) },
+  ({ calls }) => {
+    repeats.cases++;
+
+    const seen = new Map<string, number>();
+
+    calls.forEach(({ step, value }, index) => {
+      const key = `${step} ${value}`;
+      const last = seen.get(key);
+
+      if (last !== undefined) {
+        repeats.reached.add(last === index - 1 ? "repeat at once" : "repeat after another call");
+      }
+
+      if (calls.slice(0, index).some((call) => call.value === value && call.step !== step)) {
+        repeats.reached.add("same value, another step before");
+      }
+
+      seen.set(key, index);
+
+      const result = runCheck(STEPS[step]!.run, value === "unset" ? undefined : value);
+
+      expect(result, key).toEqual({ code: STEPS[step]!.code, errors: [`step ${step} ${value}`] });
+
+      // A caller that changes an answer must not change the next one; a frozen answer refuses the change.
+      Result.try(() => Reflect.apply(Array.prototype.push, result.errors, ["changed"]));
+    });
+  },
+  { arbitrary: { seed: 119120, runs: REPEAT_RUNS, size: 30 } },
+);
+
 afterAll(() => {
+  expect(repeats.cases).toBe(capped(REPEAT_RUNS));
+  expect(
+    repeats.cases === REPEAT_RUNS
+      ? unreached(["repeat at once", "repeat after another call", "same value, another step before"], repeats.reached)
+      : [],
+  ).toEqual([]);
+  expect(secrets.cases).toBe(capped(SECRET_RUNS));
+  expect(secrets.cases === SECRET_RUNS ? unreached(Leak.literals, secrets.reached) : []).toEqual([]);
+  expect(optional.cases).toBe(capped(OPTIONAL_RUNS));
+  expect(
+    optional.cases === OPTIONAL_RUNS
+      ? unreached(
+          (Object.keys(OPTIONAL) as (keyof typeof OPTIONAL)[]).flatMap((key) => [
+            ...Drawn.literals.map((drawn) => `${key} ${drawn}`),
+            ...BAD[OPTIONAL[key]].map((_, index) => `${key} bad ${index}`),
+          ]),
+          optional.reached,
+        )
+      : [],
+  ).toEqual([]);
   // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
   expect(r4.cases).toBe(capped(R4_RUNS));
   expect(r3.cases).toBe(capped(R3_RUNS));

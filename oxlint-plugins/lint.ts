@@ -77,12 +77,33 @@ if (!hidden.ok) {
 // The one config at the top of the repo, on purpose. On its own, oxlint obeys a config in any folder
 // and a `.eslintignore` where it runs, and either could take a folder out of the checks. The config's
 // own `ignorePatterns` still apply, and those are read in review.
+/**
+ * A package's own `lint` task, started in a package folder of this repo, runs oxlint from the repo's top, with each
+ * path given from there: a rule's options keyed by a file's path from the top (an `allow` of `fabrika/inner-cause`)
+ * then read the same as in the whole run. Any other start (the top itself, or a law's stand-in tree, which holds no
+ * package.json of its own at its top) runs where it was started, as before.
+ */
+const inside =
+  process.cwd() !== ROOT &&
+  !relative(ROOT, process.cwd()).startsWith("..") &&
+  existsSync(join(process.cwd(), "package.json"));
+
+const at = inside ? ROOT : process.cwd();
+
 /** What oxlint said, or `null` when it did not finish and report: that must never read as clean. */
 const lint = (args: readonly string[]): readonly Diagnostic[] | null => {
   const ran = spawnSync(
     join(ROOT, "node_modules", ".bin", "oxlint"),
-    [`--config=${join(ROOT, ".oxlintrc.json")}`, "--disable-nested-config", "--no-ignore", "--format=json", ...args],
-    { cwd: process.cwd(), encoding: "utf8", maxBuffer: 2 ** 30 },
+    [
+      `--config=${join(ROOT, ".oxlintrc.json")}`,
+      "--disable-nested-config",
+      "--no-ignore",
+      "--format=json",
+      ...Arr.map(args, (arg) =>
+        arg.startsWith("-") || !inside ? arg : relative(at, resolve(process.cwd(), arg)) || ".",
+      ),
+    ],
+    { cwd: at, encoding: "utf8", maxBuffer: 2 ** 30 },
   );
 
   const read = Result.getOrNull(
@@ -155,7 +176,7 @@ const lines = new Map<string, readonly string[]>();
 
 /** A finding as the ledger keys it: its file from the repo's top, its rule and its line of code. */
 const finding = (d: Diagnostic): Finding => {
-  const file = relative(ROOT, resolve(process.cwd(), d.filename ?? ""));
+  const file = relative(ROOT, resolve(at, d.filename ?? ""));
 
   if (!lines.has(file)) {
     lines.set(file, existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf8").split("\n") : []);
@@ -248,7 +269,7 @@ const stuck =
     ? []
     : stale(
         warnLines(JSON.parse(printed.stdout)),
-        Arr.map(advised, (d) => ({ ...d, filename: relative(ROOT, resolve(process.cwd(), d.filename ?? "")) })),
+        Arr.map(advised, (d) => ({ ...d, filename: relative(ROOT, resolve(at, d.filename ?? "")) })),
       );
 
 for (const { _tag, line } of stuck) {

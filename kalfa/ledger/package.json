@@ -7,7 +7,7 @@
   "scripts": {
     "test": "vitest run",
     "lint": "node ../../oxlint-plugins/lint.ts .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
     ".": "./src/index.ts",
@@ -33,8 +33,8 @@
     }
   },
   "devDependencies": {
-    "tea-fabrika": "workspace:*",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",
