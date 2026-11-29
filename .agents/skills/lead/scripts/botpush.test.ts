@@ -7,14 +7,13 @@ import { describe, expect, it } from "vitest";
 
 const options = { seed: 119120, numRuns: 10 };
 
-const word = fc.stringMatching(/^[a-z]{8,12}$/).map((s) => `private_${s}`);
-
 const ranges = ["tip", "saved", "diverged", "undone", "held"] as const;
 
-// cloud: the run is a cloud session with no keychain (the marker set, the keychain read refused).
+// cloud: the run is a cloud session with no keychain (the marker set, the keychain read refused). The text the change
+// adds holds a home path of a drawn shape and an em dash, which the old leak check refused (decision 0097).
 const input = fc.record({
-  word,
-  leak: fc.boolean(),
+  name: fc.stringMatching(/^[a-z][a-z0-9]{1,8}$/),
+  home: fc.constantFrom("/home/", "/Users/", "C:\\Users\\"),
   range: fc.constantFrom(...ranges),
   notes: fc.boolean(),
   cloud: fc.boolean(),
@@ -53,175 +52,118 @@ globalThis.fetch = async (url) => { log({http: String(url)}); return {ok: true, 
 syncBuiltinESMExports();
 `;
 
-describe("T325 K6 botpush, today's tooling", () => {
-  // Each case runs in a tree with step notes and in one without (today's tooling signs no commit with a step key; the bot pushes agent branches with no step signature: plain
-  // commits). Plants: omit the leakgrep call (the "held" range, a leak in a commit an origin ref
-  // already holds, is the one only it catches); omit its --commits call; skip both leak greps when
-  // the tree has no step notes. Removed private text and the repo URL must still push.
-  // The same laws hold in a cloud session with no keychain: a leak refuses and pushes nothing (plant: in
-  // the cloud path, push before the leak grep runs), and a clean change still goes out.
-  it("scans every submitted commit from the merge base at the requested source", () => {
+describe("B1: botpush pushes a change holding a home path and an em dash, with no leak call, today's tooling", () => {
+  // Decision 0097: no push waits on a leak check any more. Each case runs in a tree with step notes and in one without,
+  // in a cloud session and on the laptop, from each source range. Only botpush.mjs is copied into the scripts folder,
+  // so a call to any other script there fails the run. Plant: keep a leakgrep call: red (exit 1, nothing pushed).
+  it("property: any change from any range is pushed once, whatever text it adds", () => {
     fc.assert(
-      fc.property(input, ({ word, leak, range, notes, cloud }) => {
+      fc.property(input, ({ name, home, range, notes, cloud }) => {
         const dir = mkdtempSync(join(tmpdir(), "push-"));
+        const added = `${home}${name}/work and one ${String.fromCodePoint(0x2014)} dash`;
 
         try {
           const scripts = join(dir, ".agents/skills/lead/scripts");
           mkdirSync(scripts, { recursive: true });
-
-          for (const file of ["botpush.mjs", "leakgrep.sh"]) {
-            cpSync(join(import.meta.dirname, file), join(scripts, file));
-          }
-
+          cpSync(join(import.meta.dirname, "botpush.mjs"), join(scripts, "botpush.mjs"));
           writeFileSync(join(dir, "shim.mjs"), shim);
-          const words = join(tmpdir(), `words-${dir.split("/").at(-1)}`);
-          writeFileSync(words, `${word}\n${"https://github.com/usirin/tea-fabrika".split("/").slice(-2).join("\n")}\n`);
 
-          try {
-            const git = (...args: string[]) => {
-              const out = spawnSync(
-                "git",
-                ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", ...args],
-                { cwd: dir, encoding: "utf8" },
-              );
-
-              expect(out.status, out.stderr).toBe(0);
-
-              return out.stdout.trim();
-            };
-
-            git("init", "-q");
-            // A leaked case must add the word; a clean case must remove it.
-            writeFileSync(join(dir, "subject.md"), `${leak ? "safe base" : word}\n`);
-            git("add", "subject.md");
-            git("commit", "-qm", "base");
-            git("update-ref", "refs/remotes/origin/main", "HEAD");
-            writeFileSync(
-              join(dir, "subject.md"),
-              `https://github.com/usirin/tea-fabrika/pull/532\n${leak ? word : "safe addition"}\n`,
-            );
-            git("add", "subject.md");
-            git("commit", "-qm", "change");
-            const source = git("rev-parse", "HEAD");
-
-            if (range === "diverged") {
-              const text = readFileSync(join(dir, "subject.md"), "utf8");
-              git("checkout", "-qb", "upstream", "HEAD^");
-              writeFileSync(join(dir, "subject.md"), text);
-              writeFileSync(join(dir, "upstream.md"), "safe upstream\n");
-              git("add", "subject.md", "upstream.md");
-              git("commit", "-qm", "independent upstream change");
-              git("update-ref", "refs/remotes/origin/main", "HEAD");
-              git("checkout", "--detach", source);
-            }
-
-            // The change commit is one an origin ref already holds, so the per-commit grep (--commits
-            // ... --not --remotes=origin) skips it, and only the net diff from origin/main carries it.
-            if (range === "held") {
-              git("update-ref", "refs/remotes/origin/held", "HEAD");
-            }
-
-            // The leak check reads each pushed commit on its own: each commit is read on its own, so a later commit changes no answer.
-            if (range === "undone") {
-              writeFileSync(join(dir, "subject.md"), "safe again\n");
-              git("add", "subject.md");
-              git("commit", "-qm", "the next commit takes the change back");
-            }
-
-            writeFileSync(join(dir, "tip.md"), "safe followup\n");
-            git("add", "tip.md");
-            git("commit", "-qm", "safe followup");
-
-            if (range === "saved") {
-              writeFileSync(join(dir, "subject.md"), `${leak ? "safe after source" : word}\n`);
-              git("add", "subject.md");
-              git("commit", "-qm", "opposite result after source");
-            }
-
-            const sourceArgs = range === "saved" ? [source] : [];
-
-            if (notes) {
-              git("notes", "--ref=fabrika", "add", "-m", "throwaway");
-            }
-
-            const pushed = join(dir, "pushed");
-            writeFileSync(pushed, "");
-
-            const out = spawnSync(
-              process.execPath,
-              ["--import", join(dir, "shim.mjs"), join(scripts, "botpush.mjs"), dir, "fabrikalfa/test", ...sourceArgs],
-              {
-                cwd: dir,
-                encoding: "utf8",
-                timeout: 10_000,
-                env: {
-                  ...process.env,
-                  GH_REPO: "example/repo",
-                  FABRIKA_LEAK_WORDS: words,
-                  TEST_PUSH_LOG: pushed,
-                  TEST_SECURITY: cloud ? "missing" : undefined,
-                  CLAUDE_CODE_REMOTE: cloud ? "true" : undefined,
-                  TYPESAFE_API_KEY: undefined,
-                },
-              },
-            );
-
-            expect(out.error).toBeUndefined();
-            expect({ code: out.status, pushed: readFileSync(pushed, "utf8") }, out.stdout + out.stderr).toEqual({
-              code: leak ? 1 : 0,
-              pushed: leak ? "" : "push\n",
+          const git = (...args: string[]) => {
+            const out = spawnSync("git", ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", ...args], {
+              cwd: dir,
+              encoding: "utf8",
             });
-            // A refusing shared checker must stop this caller even when its text is safe.
-            writeFileSync(join(scripts, "leakgrep.sh"), "#!/bin/sh\necho 'leakgrep: planted refusal' >&2\nexit 1\n");
-            writeFileSync(pushed, "");
 
-            const refused = spawnSync(
-              process.execPath,
-              ["--import", join(dir, "shim.mjs"), join(scripts, "botpush.mjs"), dir, "fabrikalfa/test", ...sourceArgs],
-              {
-                cwd: dir,
-                encoding: "utf8",
-                env: {
-                  ...process.env,
-                  GH_REPO: "example/repo",
-                  FABRIKA_LEAK_WORDS: words,
-                  TEST_PUSH_LOG: pushed,
-                  TEST_SECURITY: cloud ? "missing" : undefined,
-                  CLAUDE_CODE_REMOTE: cloud ? "true" : undefined,
-                  TYPESAFE_API_KEY: undefined,
-                },
-              },
-            );
+            expect(out.status, out.stderr).toBe(0);
 
-            expect(refused.status).toBe(1);
-            expect(readFileSync(pushed, "utf8")).toBe("");
-          } finally {
-            rmSync(words, { force: true });
+            return out.stdout.trim();
+          };
+
+          git("init", "-q");
+          writeFileSync(join(dir, "subject.md"), "safe base\n");
+          git("add", "subject.md");
+          git("commit", "-qm", "base");
+          git("update-ref", "refs/remotes/origin/main", "HEAD");
+          writeFileSync(join(dir, "subject.md"), `https://github.com/example/repo/pull/532\n${added}\n`);
+          git("add", "subject.md");
+          git("commit", "-qm", "change");
+          const source = git("rev-parse", "HEAD");
+
+          if (range === "diverged") {
+            const text = readFileSync(join(dir, "subject.md"), "utf8");
+            git("checkout", "-qb", "upstream", "HEAD^");
+            writeFileSync(join(dir, "subject.md"), text);
+            writeFileSync(join(dir, "upstream.md"), "safe upstream\n");
+            git("add", "subject.md", "upstream.md");
+            git("commit", "-qm", "independent upstream change");
+            git("update-ref", "refs/remotes/origin/main", "HEAD");
+            git("checkout", "--detach", source);
           }
+
+          // The change commit is one an origin ref already holds.
+          if (range === "held") {
+            git("update-ref", "refs/remotes/origin/held", "HEAD");
+          }
+
+          // A later commit takes the change back.
+          if (range === "undone") {
+            writeFileSync(join(dir, "subject.md"), "safe again\n");
+            git("add", "subject.md");
+            git("commit", "-qm", "the next commit takes the change back");
+          }
+
+          writeFileSync(join(dir, "tip.md"), `${added}\n`);
+          git("add", "tip.md");
+          git("commit", "-qm", "followup");
+
+          if (range === "saved") {
+            writeFileSync(join(dir, "subject.md"), "after source\n");
+            git("add", "subject.md");
+            git("commit", "-qm", "a commit after the source");
+          }
+
+          if (notes) {
+            git("notes", "--ref=fabrika", "add", "-m", "throwaway");
+          }
+
+          const pushed = join(dir, "pushed");
+          writeFileSync(pushed, "");
+
+          const out = spawnSync(
+            process.execPath,
+            [
+              "--import",
+              join(dir, "shim.mjs"),
+              join(scripts, "botpush.mjs"),
+              dir,
+              "fabrikalfa/test",
+              ...(range === "saved" ? [source] : []),
+            ],
+            {
+              cwd: dir,
+              encoding: "utf8",
+              timeout: 10_000,
+              env: {
+                ...process.env,
+                GH_REPO: "example/repo",
+                TEST_PUSH_LOG: pushed,
+                TEST_SECURITY: cloud ? "missing" : undefined,
+                CLAUDE_CODE_REMOTE: cloud ? "true" : undefined,
+                TYPESAFE_API_KEY: undefined,
+              },
+            },
+          );
+
+          expect(out.error).toBeUndefined();
+          expect({ code: out.status, pushed: readFileSync(pushed, "utf8") }, out.stdout + out.stderr).toEqual({
+            code: 0,
+            pushed: "push\n",
+          });
         } finally {
           rmSync(dir, { recursive: true, force: true });
         }
       }),
-      {
-        ...options,
-        // numRuns must cover every pinned example, or fast-check drops the ones past it.
-        numRuns: 40,
-        // pinned: earlier commits, a saved source and diverged main must all be scanned, in a tree with
-        // step notes and in one without.
-        examples: ranges.flatMap((range) =>
-          [true, false].flatMap((notes) =>
-            [true, false].flatMap((cloud) =>
-              [true, false].map(
-                (leak) =>
-                  // SAFETY: each example is one record of `input`: a word, three booleans and a range.
-                  [{ word: "private_aaaaaaaa", leak, range, notes, cloud }] as [
-                    typeof input extends fc.Arbitrary<infer T> ? T : never,
-                  ],
-              ),
-            ),
-          ),
-        ),
-      },
+      options,
     );
   });
 });

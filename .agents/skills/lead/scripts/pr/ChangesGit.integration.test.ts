@@ -43,6 +43,8 @@ describe("I1: the changed paths on real git (slice 2)", () => {
         const dir = yield* fs.makeTempDirectoryScoped({ prefix: "changes-" });
 
         git(dir, "init", "-q", "--initial-branch=main");
+        // The checkout is its own origin, so the fetch the layer makes first finds main and the head there.
+        git(dir, "remote", "add", "origin", dir);
 
         for (const [from] of MOVED) {
           mkdirSync(dirname(join(dir, from)), { recursive: true });
@@ -66,6 +68,51 @@ describe("I1: the changed paths on real git (slice 2)", () => {
         const paths = yield* (yield* Changes).paths(dir, git(dir, "rev-parse", "HEAD"));
 
         expect([...paths].toSorted()).toEqual(MOVED.flat().toSorted());
+      }).pipe(Effect.scoped, Effect.provide(ChangesGit.layer), Effect.provide(NodeServices.layer)),
+    30_000,
+  );
+});
+
+describe("G1: the gate's Changes check reads a head never fetched into the checkout", () => {
+  // The leak step that fetched `origin main <head>` before this check is gone (decision 0097), so the check fetches
+  // first itself (D3 of .kalfa/quests/no-leakgrep-PLAN.md). Only real git shows a ref the checkout lacks.
+  // Plant, run once: drop the fetch, so the diff names an unknown head: red.
+  it.effect(
+    "scenario: a branch pushed to origin after the checkout was cloned, and a main that moved since, read as the branch's own paths",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const top = yield* fs.makeTempDirectoryScoped({ prefix: "changes-fetch-" });
+        const origin = join(top, "origin.git");
+        const checkout = join(top, "checkout");
+        const other = join(top, "other");
+
+        git(top, "init", "-q", "--bare", "--initial-branch=main", origin);
+        git(top, "clone", "-q", origin, other);
+        writeFileSync(join(other, "base.md"), "base\n");
+        git(other, "add", ".");
+        git(other, "commit", "-qm", "base");
+        git(other, "push", "-q", "origin", "HEAD:main");
+        // The gate's checkout: cloned now, and never fetched again before the check.
+        git(top, "clone", "-q", origin, checkout);
+
+        // Another session pushes a branch, and main moves on with a file the branch does not touch.
+        git(other, "checkout", "-q", "-b", "topic");
+        mkdirSync(join(other, "docs"), { recursive: true });
+        writeFileSync(join(other, "docs/added.md"), "added\n");
+        git(other, "add", ".");
+        git(other, "commit", "-qm", "the branch");
+        const head = git(other, "rev-parse", "HEAD");
+        git(other, "push", "-q", "origin", "topic");
+        git(other, "checkout", "-q", "main");
+        writeFileSync(join(other, "main.md"), "main moved\n");
+        git(other, "add", ".");
+        git(other, "commit", "-qm", "main moves");
+        git(other, "push", "-q", "origin", "main");
+
+        const paths = yield* (yield* Changes).paths(checkout, head);
+
+        expect([...paths]).toEqual(["docs/added.md"]);
       }).pipe(Effect.scoped, Effect.provide(ChangesGit.layer), Effect.provide(NodeServices.layer)),
     30_000,
   );
