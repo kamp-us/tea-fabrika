@@ -56,7 +56,7 @@ jobs:
           OUT: ${{ runner.temp }}/survivors
         run: |
           if ! git rev-parse --verify --quiet "origin/$HEAD_INPUT^{commit}" > /dev/null; then
-            git fetch --no-tags origin "$HEAD_INPUT"
+            git fetch --no-tags origin -- "$HEAD_INPUT:refs/survivors/head"
             head=$(git rev-parse --verify "FETCH_HEAD^{commit}")
           else
             head=$(git rev-parse --verify "origin/$HEAD_INPUT^{commit}")

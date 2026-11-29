@@ -236,6 +236,29 @@ const queuesPerHead = (workflow: Record<string, unknown>, jobs: ReadonlyArray<Re
   );
 };
 
+/** Each step a job holds, in order: the checkout, the pnpm action, the install, the survivors run, the upload. */
+const STEPS: ReadonlyArray<(step: Record<string, unknown>) => boolean> = [
+  (step) => step["uses"] === "actions/checkout@v7" && !Object.hasOwn(step, "run"),
+  (step) => step["uses"] === "./.github/actions/pnpm" && !Object.hasOwn(step, "run"),
+  (step) => step["run"] === "pnpm install --frozen-lockfile" && !Object.hasOwn(step, "uses"),
+  (step) => Predicate.isString(step["run"]) && step["run"].includes("survivors.ts") && !Object.hasOwn(step, "uses"),
+  (step) => step["uses"] === "actions/upload-artifact@v7" && !Object.hasOwn(step, "run"),
+];
+
+/** A job holds exactly the known steps in order, and no container or service, which would change what runs them. */
+const knownSteps = (job: Record<string, unknown>) => {
+  const steps = allSteps(job);
+
+  return (
+    Array.isArray(job["steps"]) &&
+    job["steps"].length === STEPS.length &&
+    steps.length === STEPS.length &&
+    STEPS.every((known, index) => known(steps[index] ?? {})) &&
+    !Object.hasOwn(job, "container") &&
+    !Object.hasOwn(job, "services")
+  );
+};
+
 /** A token or a secret read into an environment. */
 const holdsToken = (env: unknown) => strings(env).some((text) => /\$\{\{[\s\S]*(?:secrets|token|toJSON)/i.test(text));
 
@@ -246,10 +269,11 @@ interface Token {
   readonly elements?: ReadonlyArray<string>;
 }
 
-/** One simple command of a run: its words less redirections, the operator before it, and whether a substitution holds it. */
+/** One simple command of a run: its words less redirections, the operators around it, and whether a substitution holds it. */
 interface Simple {
   readonly words: ReadonlyArray<Token>;
   readonly before: string;
+  readonly after: string;
   readonly nested: boolean;
   readonly raw: string;
 }
@@ -449,7 +473,7 @@ const script = (source: string): Simple[] | undefined => {
 
     const cut = (operator: string) => {
       if (words.length > 0) {
-        found.push({ words, before, nested, raw: source.slice(begin, end) });
+        found.push({ words, before, after: operator, nested, raw: source.slice(begin, end) });
         before = operator;
       } else if (!(operator === "\n" && JOINS.includes(before))) {
         before = operator;
@@ -538,11 +562,24 @@ const parts = (command: Simple) => {
 const TOOL = ".agents/skills/mutation/scripts/survivors.ts";
 
 /** What git may do: read refs and objects, or fetch them, never write the working tree or read another folder. */
-const GIT = ["rev-parse", "fetch", "merge-base"];
+const GIT = ["rev-parse", "merge-base"];
+
+/**
+ * The one fetch the run may make: options end before the input, so a value that starts with `-` is no option, and the
+ * input is the source of a refspec whose destination is fixed, so an input that names a destination of its own is
+ * not a refspec git takes.
+ */
+const FETCH = 'fetch --no-tags origin -- "$HEAD_INPUT:refs/survivors/head"';
+
+/** The two ways the run may set head: the commit of the fetched head, or of the branch already fetched. */
+const HEADS = [
+  'head=$(git rev-parse --verify "FETCH_HEAD^{commit}")',
+  'head=$(git rev-parse --verify "origin/$HEAD_INPUT^{commit}")',
+];
 
 /**
  * A command on the list a run that calls survivors.ts may use: plain assignments of lowercase names, `if`, `[ -n x ]`
- * or `[ -z x ]` (one operand, so no `-o` joins a `-v`), `echo`, git rev-parse, fetch or merge-base, node on
+ * or `[ -z x ]` (one operand, so no `-o` joins a `-v`), `echo`, git rev-parse or merge-base, the one FETCH, node on
  * survivors.ts, and `exit 1`, which only fails the run. None of them sets a variable by
  * a computed name, evaluates arithmetic, changes the search path or the working folder, or runs other code.
  */
@@ -552,7 +589,7 @@ const listed = (command: Simple) => {
   return (
     name === undefined ||
     name.text === "echo" ||
-    (name.text === "git" && GIT.includes(args[0]?.text ?? "")) ||
+    (name.text === "git" && (GIT.includes(args[0]?.text ?? "") || args.map((word) => word.raw).join(" ") === FETCH)) ||
     (name.text === "node" && args[0]?.text === TOOL) ||
     (name.text === "[" && args.length === 3 && ["-n", "-z"].includes(args[0]?.raw ?? "")) ||
     (name.text === "exit" && args.length === 1 && args[0]?.raw === "1")
@@ -590,8 +627,10 @@ const SETS = /^(?:base|head)=/;
 
 /**
  * The run holds the merge-base line as a command of its own at the top level, before its first call: no `if` is
- * open around it and no `&&`, `||` or `|` joins it to the line before. Every command of the run is on the list, so
- * the only way to set a variable is a plain assignment, and no command after the merge-base line assigns base or head.
+ * open around it, no `&&`, `||` or `|` joins it to the line before, and no `&`, `|` or `|&` sends it to the background
+ * or into a pipeline, where base would keep its old value. Every command of the run is on the list, so the only way
+ * to set a variable is a plain assignment; head is set only by one of HEADS, and no command after the merge-base line
+ * assigns base or head.
  */
 const keepsBase = (commands: ReadonlyArray<Simple>) => {
   const top = commands.filter((command) => !command.nested);
@@ -603,8 +642,12 @@ const keepsBase = (commands: ReadonlyArray<Simple>) => {
     base !== undefined &&
     open[at] === 0 &&
     ["start", "\n", ";"].includes(base.before) &&
+    ["\n", ";", "end"].includes(base.after) &&
     at < top.findIndex((command) => CALL.test(command.raw)) &&
     commands.every(listed) &&
+    commands.every((command) =>
+      parts(command).assignments.every((word) => !word.raw.startsWith("head=") || HEADS.includes(word.raw)),
+    ) &&
     !commands
       .slice(commands.indexOf(base) + 1)
       .some((command) => parts(command).assignments.some((word) => SETS.test(word.raw)))
@@ -654,6 +697,20 @@ const keepsArrays = (call: string, commands: ReadonlyArray<Simple>) =>
       assigned.every((word) => word.elements !== undefined && ELEMENTS.includes(word.elements.join(" ")))
     );
   });
+
+/**
+ * The call reads each array of the run only as `"${name[@]}"`, quoted: a plain read gives one element, which
+ * keepsArrays never sees, and an unquoted one splits the elements' values into more words.
+ */
+const readsWhole = (call: string, commands: ReadonlyArray<Simple>) => {
+  const arrays = commands.flatMap((command) =>
+    parts(command).assignments.flatMap((word) => (word.elements === undefined ? [] : [word.raw.split("=")[0] ?? ""])),
+  );
+
+  return [...arrays, ...[...call.matchAll(ARRAY)].map(([, name = ""]) => name)].every(
+    (name) => !new RegExp(`\\$\\{?[#!]?${name}(?!\\w)`).test(call.replaceAll(`"\${${name}[@]}"`, "")),
+  );
+};
 
 /** A call's flags hold one `--base` or `--base=<value>`, and it is `--base "$base"`. */
 const passesBase = (call: string) => {
@@ -727,10 +784,15 @@ export const lintSurvivors = (text: string): ReadonlyArray<string> => {
   if (
     mentions.length === 0 ||
     !mentions.every(
-      (line) => CALL.test(line) && JSON.stringify(flags(line, "--answered")) === JSON.stringify(["--answered"]),
+      (line) =>
+        CALL.test(line) &&
+        JSON.stringify(flags(line, "--answered")) === JSON.stringify(["--answered"]) &&
+        !words(line).some((word) => word.text.startsWith("--answers")),
     )
   ) {
-    errors.push("survivors.yaml: SV4 the job runs survivors.ts, and each call passes --answered");
+    errors.push(
+      "survivors.yaml: SV4 the job runs survivors.ts, and each call passes --answered and no --answers, since the answers are the commit bodies'",
+    );
   }
 
   const sv5 = withoutGroup(workflow);
@@ -746,7 +808,9 @@ export const lintSurvivors = (text: string): ReadonlyArray<string> => {
 
     return (
       calls.length === 0 ||
-      (read !== undefined && keepsBase(read) && calls.every((call) => passesBase(call) && keepsArrays(call, read)))
+      (read !== undefined &&
+        keepsBase(read) &&
+        calls.every((call) => passesBase(call) && keepsArrays(call, read) && readsWhole(call, read)))
     );
   });
 
@@ -761,6 +825,12 @@ export const lintSurvivors = (text: string): ReadonlyArray<string> => {
   if (!based) {
     errors.push(
       'survivors.yaml: SV6 each call passes --base "$base", the merge base of main and the branch, set at the top level of the run before the call, by a run that uses only the listed commands and expands no array but --files "$FILES", or a branch behind main is scored on main\'s newer files',
+    );
+  }
+
+  if (!jobs.every(knownSteps)) {
+    errors.push(
+      "survivors.yaml: SV13 each job holds only the checkout, the pnpm action, the install, the survivors run and the upload, in that order, with no container or service",
     );
   }
 
