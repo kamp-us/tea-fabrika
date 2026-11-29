@@ -1,7 +1,6 @@
 import { Record as Rec, Result } from "effect";
 // Today's CI, serving both versions. Who may touch issues (the merge line runs only the tests a change reaches, and a schedule runs every test).
 import { parse } from "yaml";
-import { VERDICT } from "./scheduled.ts";
 import { isMap, map } from "./shared.ts";
 
 /**
@@ -10,7 +9,7 @@ import { isMap, map } from "./shared.ts";
  * label, and the hourly mutation run's heartbeat, under its own label (`mutation-heartbeat`, which switches on no sev1). lintScheduled and lintMutation hold what each grants.
  */
 const ISSUE_JOBS: Readonly<Record<string, string>> = {
-  ".github/workflows/scheduled.yaml": VERDICT,
+  ".github/workflows/scheduled.yaml": "report",
   ".github/workflows/mutation-heartbeat.yaml": "heartbeat",
 };
 

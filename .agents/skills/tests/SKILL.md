@@ -79,7 +79,7 @@ this skill for the law. The reviewer reads that law on its recheck.
      show no product file before you commit. A plant that was not run or not recorded counts as not run,
      and its law is not done. An old plant test may go, since it is not a law; removing or
      narrowing a law still waits on the owner. A lint rule's own
-     planted lines (`oxlint-plugins/plants.test.ts`, `oxlint-plugins/plant.ts`) are its
+     planted lines (`oxlint-plugins/plants.repo.test.ts`, `oxlint-plugins/plant.ts`) are its
      test inputs and stay. Each law names its plant in a comment, as the neighbors do.
    - **Plant each guarding check's deletion.** Before you commit, list each guarding check the plan
      names (a scope, a re-read, an equality, a schema, an own-key read) and show its deletion plant
@@ -169,8 +169,7 @@ The test config and typecheck.ts hold worker, home and typecheck limits.
   calls `launchctl`, starts Electron or needs the real machine. Write it, mark it as the plan says
   (host-only, or `*.integration.test.ts` on CI's schedule), and name it in the report as not run
   here. A law that reaches a signal uses a stand-in or a spy, as the neighbors do. An integration
-  file is refused on the laptop by its name alone (`vitest.hostrun.ts`), so it runs only in CI or
-  in a cloud box.
+  file runs only through its package's `test:integration` script, in CI or in a cloud box.
 - A law never reads the person's home folder or app data, not even to guard against it. A law that
   breaks on one machine is fixed by removing what it leaned on, never by catching the error.
 - A sandbox may refuse sockets (`EPERM`), file watches (`EMFILE`), `ps` or Electron. Say which law
@@ -188,8 +187,8 @@ These hold in every laws round, so the brief does not repeat them.
   A ticket that adds a workspace package runs one `pnpm install --offline` without
   `--frozen-lockfile` once its `package.json` is in, then checks the lockfile diff holds only the
   new importer.
-  A ticket that adds a `layer-rules.json` row updates the list `oxlint-plugins/layers.test.ts` pins, in
-  the same commit, and runs `nice -n 15 pnpm exec vitest run --maxWorkers=1 oxlint-plugins/layers.test.ts`
+  A ticket that adds a `layer-rules.json` row updates the list `oxlint-plugins/layers.repo.test.ts` pins, in
+  the same commit, and runs `nice -n 15 pnpm exec vitest run --maxWorkers=1 oxlint-plugins/layers.repo.test.ts`
   once. A draft's CI never runs that test, so a missed row first shows red when the pull request is ready.
 - **Do not start subagents.** Do not mark the pull request ready, merge it or wait on CI.
 - **Write scratch files only in your own scratch folder,** the one your brief names. A folder another agent

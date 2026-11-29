@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Our testing, linting and formatting tooling, one subpath per tool: /stryker, the plant runner (a Stryker-made mutant named by its code shape, with the law that must kill it), /vitest, the test helpers (the test depth, the Recorder, the Stub, the test database, and the shared test settings a Vitest config merges), and /oxlint, the Effect lint rules an oxlint config loads as one plugin.",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "lint": "node ../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },

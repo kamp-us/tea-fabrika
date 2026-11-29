@@ -139,8 +139,6 @@ export const argv = (key: Request["case"], report: string): readonly string[] =>
   "exec",
   "vitest",
   "run",
-  "--project",
-  cases[key].project,
   "--maxWorkers=1",
   "--fileParallelism=false",
   "--reporter=json",

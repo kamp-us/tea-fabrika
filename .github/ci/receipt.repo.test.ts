@@ -17,7 +17,7 @@ const PACKAGE = "kalfa/config/src/Package.integration.test.ts";
 
 const word = Schema.String.check(Schema.isPattern(/^[a-z]{1,8}$/));
 
-// A next-integration file Vitest lists beside P2, so a listing that drops P2 still lists something.
+// A file Vitest lists beside P2, so a listing that drops P2 still lists something.
 const INTEGRATION_READER = "next/apps/fabrika/src/build.integration.test.ts";
 
 // A stand-in `pnpm`, first on PATH, that answers `vitest list` from a model file, so the receipt step lists P2 the
@@ -207,7 +207,7 @@ const everyLeg = (token: string): Case[] => [
     (given) => void (given.event = event),
   ]),
   ["the event is missing", ["event"], (given) => void (given.event = undefined)],
-  ["P2 is not listed in next-integration", ["discovery"], (given) => void (given.listed = [])],
+  ["P2 is not listed in @kalfa/config", ["discovery"], (given) => void (given.listed = [])],
   [
     "another file is listed in its place",
     ["discovery"],
@@ -481,7 +481,7 @@ for (const leg of LEGS) {
         join(temp, "model.json"),
         JSON.stringify({
           root: ROOT,
-          universe: { "next-integration": leg === "discovery" ? [INTEGRATION_READER] : [PACKAGE, INTEGRATION_READER] },
+          universe: { "@kalfa/config": leg === "discovery" ? [INTEGRATION_READER] : [PACKAGE, INTEGRATION_READER] },
           reach: [],
         }),
       );

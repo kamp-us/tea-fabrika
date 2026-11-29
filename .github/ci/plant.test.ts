@@ -221,7 +221,6 @@ it.effect.prop(
       const args = argv(key, "/private/result.json");
       expect(args).toContain(`^${Regex.escape(selected.selector)}$`);
       expect(args).toContain(selected.test);
-      expect(args[args.indexOf("--project") + 1]).toBe(key.startsWith("host-") ? "tooling" : "next-integration");
       const selection = new RegExp(args.at(-1) ?? "(?!)");
       expect(selection.test(selected.selector)).toBe(true);
       expect(selection.test(`prefix ${selected.selector}`)).toBe(false);

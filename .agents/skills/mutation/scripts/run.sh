@@ -73,7 +73,7 @@ OUTSIDE_SETUP=
 [ ! -f .agents/skills/mutation/scripts/outside.setup.ts ] || OUTSIDE_SETUP=./.agents/skills/mutation/scripts/outside.setup.ts
 export OUTSIDE_SETUP
 cat > vitest.mutation.config.ts <<'TS'
-import {testConfig as base} from "./vitest.config.ts";
+import base from "./vitest.config.ts";
 import {defineConfig} from "vitest/config";
 const include = process.env.RELATED?.split(",").map(p => p.trim()).filter(Boolean);
 if (!include?.length) throw new Error("RELATED must list the test paths");
@@ -83,7 +83,8 @@ const names = process.env.TEST_NAMES;
 // and covers the rule's mutants for the test (outside.ts, ticket 1314).
 // run.sh sets OUTSIDE_SETUP only where the file exists; a toy repo has none, so its config stays as it was.
 const setupFiles = [...(base.test?.setupFiles ?? []), ...(process.env.OUTSIDE_SETUP ? [process.env.OUTSIDE_SETUP] : [])];
-export default defineConfig({...base, test: {...base.test, include, setupFiles, maxWorkers: 1,
+// The root's shared settings without its projects: Stryker runs one flat set of files.
+export default defineConfig({...base, test: {...base.test, projects: undefined, include, setupFiles, maxWorkers: 1,
   ...(names ? {testNamePattern: names} : {}),
   testTimeout: limit, hookTimeout: limit,
 	exclude: [...(base.test?.exclude ?? []), "**/node_modules/**", "**/dist/**",

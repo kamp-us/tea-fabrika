@@ -386,14 +386,8 @@ visible, and never weaken the rules to hide this message.
 7. **Obtain proof the laptop cannot supply** before the first review. Use eligible CI for each
    law. Launchd, real Electron and process-signal laws use eligible disposable CI, never the owner's
    laptop. A workflow's green result
-   proves only the laws it actually ran. A proof run you start runs the `.integration.` laws its
-   changed set reaches, so an adapter's real-binary laws run before merge; a full set and pull
-   requests and the merge queue run none. To run named ones alone, on one leg and one slot, about
-   3 runner minutes: `gh workflow run scheduled.yaml --ref <branch> -f integration=<path>`, more
-   paths split by spaces, each an `.integration.test.ts` file the branch has (`.github/ci/proof.ts`
-   refuses any other). The branch needs main's `.github/ci/proof.ts` and `scheduled.yaml`.
-   `node .agents/skills/lead/scripts/ci/preflight.ts --repo kamp-us/tea-fabrika --branch <branch> --head <sha>`
-   reads, without starting anything, whether the branch's head holds the shared job groups a proof run needs.
+   proves only the laws it actually ran. Pull requests and the merge queue run no `.integration.` law; to run
+   them before merge, start the full run on the branch: `gh workflow run scheduled.yaml --ref <branch>`.
    Keep the test's own temp home, label, files and processes;
    one Electron app at a time, each with its own short `FABRIKA_HOME`, never `FABRIKA_FOREGROUND=1`.
    No focus taken and nothing left behind. Look at every screenshot.
@@ -573,12 +567,11 @@ These run on a laptop a person is using. A prompt can't see the load, so every a
 these caps. Each one came from a laptop that became unusable. This list is their one home, and
 [`AGENTS.md`](../../../AGENTS.md#go-easy-on-the-machine) points every agent here:
 
-- **Tests:** `nice -n 15 pnpm exec vitest run <test file> ...` while you work, each file by its path (a
-  folder or pattern is refused), then `--changed origin/main` once at the end. `--maxWorkers` defaults to
-  3. Never the full suite locally: the test config refuses it, and its message names the rule. When a change
-  makes `--changed` the full suite (the lockfile, a tsconfig, `layer-rules.json`, `oxlint-plugins/**`),
-  the laptop refuses it too: run the test files you touched and those that read the changed file. A run
-  that needs what CI lacks (Electron shots, a stage with workerd) still runs here.
+- **Tests:** `nice -n 15 pnpm exec vitest run <test file> ... --maxWorkers=3` while you work, each file by
+  its path, then `pnpm exec turbo run test --affected` once at the end. Never the full suite locally. When a
+  change reaches every package (the lockfile, a tsconfig), run the test files you touched and those that read
+  the changed file, and leave the full run to CI. A run that needs what CI lacks (Electron shots, a stage with
+  workerd) still runs here.
 - **With two or more code agents running:** `nice -n 19`, `--maxWorkers=1`, one `pnpm typecheck` at
   the very end. `tsgo` takes about 8 cores, so small jobs add up.
 - **Count actual productive workers** under.

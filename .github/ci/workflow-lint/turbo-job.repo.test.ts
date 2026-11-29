@@ -202,7 +202,7 @@ const rootJson = (file: string) => JSON.parse(readFileSync(new URL(`../../../${f
 it("TB8 scenario: the root turbo.json's check task is the root's own, uncached, and the root check script runs the tooling project and the next project, which holds only the whole-repo exam readers", () => {
   const task = rootJson("turbo.json").tasks["//#check"];
   expect(task?.cache).toBe(false);
-  expect(rootJson("package.json").scripts?.check).toBe("vitest run --project tooling --project next");
+  expect(rootJson("package.json").scripts?.check).toBe("vitest run --project repo");
 });
 
 afterAll(() => {

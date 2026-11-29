@@ -12,7 +12,6 @@
         "$TURBO_ROOT$/pnpm-workspace.yaml",
         "$TURBO_ROOT$/tsconfig.json",
         "$TURBO_ROOT$/vitest.config.ts",
-        "$TURBO_ROOT$/vitest.hostrun.ts",
         "$TURBO_ROOT$/exam-paths.json",
         "$TURBO_ROOT$/.oxlintrc.json",
         "$TURBO_ROOT$/oxlint-plugins/**",

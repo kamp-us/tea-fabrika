@@ -34,7 +34,7 @@ export const CHECK_RUN = "pnpm exec turbo run check --summarize";
 const WHOLE_REPO = [
   `pnpm exec turbo run typecheck --force --summarize ${FROZEN}`,
   `pnpm exec turbo run test --force --summarize ${COUNTS} ${FROZEN} -- ${WORKERS} ${REPORT}`,
-  'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
+  'pnpm exec vitest run --project repo --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
 ].join("\n");
 
 const LABEL = "contains(github.event.pull_request.labels.*.name, 'fast-times')";

@@ -1,6 +1,5 @@
-// Today's CI, both versions. Vitest's own list of the test files a run would pick, which a branch's proof run
-// (proof.ts) and the package receipt check (receipt.ts) read. It came out of legs.ts when monorepo M8 deleted the
-// merge line's custom selection.
+// Today's CI, both versions. Vitest's own list of the test files a run would pick, which the package receipt check
+// (receipt.ts) reads.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";

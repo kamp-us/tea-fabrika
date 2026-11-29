@@ -1,17 +1,4 @@
-// @tea-fabrika/ci's own tests, run by its `test` script (turbo's `test` task) from this folder: the plain tests only, as a
-// pull request runs them. The root config lists this file as a project of its own, so a root `--changed` still runs
-// them, and its `tooling` project keeps only the whole-repo tests here (repo-wide.ts), which this config leaves out.
+// The shared test settings (@kalfa/quality/vitest), and Vitest's own include: every test file in this package.
 import { base } from "@kalfa/quality/vitest";
-import { defineConfig, mergeConfig } from "vitest/config";
-import { REPO_WIDE } from "./repo-wide.ts";
 
-export default mergeConfig(
-  base,
-  defineConfig({
-    test: {
-      name: "@tea-fabrika/ci",
-      include: ["*.test.ts", "workflow-lint/*.test.ts"],
-      exclude: ["**/node_modules/**", "**/fixtures/**", "**/*.integration.test.ts", ...REPO_WIDE],
-    },
-  }),
-);
+export default base;

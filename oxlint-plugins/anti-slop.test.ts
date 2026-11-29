@@ -216,7 +216,7 @@ const isExcluded = (rule: string, folder: string): boolean =>
 
 /**
  * A folder of the scope that a rule's block does not exclude, where its plant must fire: this test's
- * own folder while it is not excluded, as plants.test.ts plants beside itself, else the first.
+ * own folder while it is not excluded, as plants.repo.test.ts plants beside itself, else the first.
  */
 const included = (rule: string): Option.Option<string> =>
   Arr.findFirst(["oxlint-plugins/**", ...folders(ROOT)], (folder) => tree(folder) && !isExcluded(rule, folder));
