@@ -1,0 +1,148 @@
+// RestTest.layer: the Rest service in memory, on the issues, labels and comments GitHub's REST API
+// would hold, for the routes the sev log and the alerts read. It asks GitHub nothing. Every call is
+// kept in order in `calls`, and a law makes a method refuse with `failing`, as GitHub's 502 would.
+// Today's lead tooling.
+import { Array as Arr, Effect, Layer, Option } from "effect";
+import { Rest, RestError, type Method } from "./Rest.ts";
+
+export type Issue = {
+  readonly number: number;
+  readonly title: string;
+  readonly labels: ReadonlyArray<string>;
+  state: "open" | "closed";
+  readonly created_at: string;
+  readonly pull_request?: true;
+};
+
+export type Comment = {
+  readonly id: number;
+  readonly issue: number;
+  body: string;
+  readonly author_association: string;
+};
+
+/** GitHub as the layer sees it; a law may change any of it while a store runs. */
+export type World = {
+  readonly issues: Array<Issue>;
+  readonly comments: Array<Comment>;
+  readonly labels: Set<string>;
+  /** The methods that answer 502 while they are in the set. */
+  readonly failing: Set<Method>;
+  /** Every call, as `METHOD endpoint`, answered or refused. */
+  readonly calls: Array<string>;
+};
+
+export const world = (issues: ReadonlyArray<Issue> = [], comments: ReadonlyArray<Comment> = []): World => ({
+  issues: [...issues],
+  comments: [...comments],
+  labels: new Set(),
+  failing: new Set(),
+  calls: [],
+});
+
+const json = (value: unknown) => JSON.stringify(value);
+
+const onePage = <A>(items: ReadonlyArray<A>, query: URLSearchParams): ReadonlyArray<A> => {
+  const size = Number(query.get("per_page") ?? "30");
+  const page = Number(query.get("page") ?? "1");
+
+  return items.slice((page - 1) * size, page * size);
+};
+
+const refused = (status: number, endpoint: string) =>
+  Effect.fail(RestError.make({ reason: `gh api ${endpoint}: HTTP ${status}`, status }));
+
+/** What GitHub answers `method` at `endpoint` with `fields`, by the world as it is now. */
+const answer = (w: World, method: Method, endpoint: string, fields: Readonly<Record<string, string>>) => {
+  const [path = "", search = ""] = endpoint.split("?");
+  const query = new URLSearchParams(search);
+  const parts = path.split("/");
+  const tail = parts.slice(3).join("/");
+
+  if (method === "GET" && tail === "issues") {
+    const label = query.get("labels");
+    const state = query.get("state") ?? "open";
+
+    const rows = Arr.filter(
+      w.issues,
+      (i) => (label === null || i.labels.includes(label)) && (state === "all" || i.state === state),
+    );
+
+    return Effect.succeed(json(onePage(rows, query)));
+  }
+
+  if (method === "POST" && tail === "labels") {
+    if (w.labels.has(fields["name"] ?? "")) {
+      return refused(422, endpoint);
+    }
+
+    w.labels.add(fields["name"] ?? "");
+
+    return Effect.succeed(json({ name: fields["name"] }));
+  }
+
+  if (method === "POST" && tail === "issues") {
+    const number = Arr.reduce(w.issues, 0, (top, i) => Math.max(top, i.number)) + 1;
+    const label = fields["labels[]"];
+    w.issues.push({
+      number,
+      title: fields["title"] ?? "",
+      labels: label === undefined ? [] : [label],
+      state: "open",
+      created_at: "2026-11-29T00:00:00Z",
+    });
+
+    return Effect.succeed(json({ number }));
+  }
+
+  const onIssue = /^issues\/([0-9]+)\/comments$/.exec(tail);
+
+  if (onIssue !== null) {
+    const issue = Number(onIssue[1]);
+
+    if (method === "GET") {
+      return Effect.succeed(
+        json(
+          onePage(
+            Arr.filter(w.comments, (c) => c.issue === issue),
+            query,
+          ),
+        ),
+      );
+    }
+
+    const id = Arr.reduce(w.comments, 0, (top, c) => Math.max(top, c.id)) + 1;
+    w.comments.push({ id, issue, body: fields["body"] ?? "", author_association: "OWNER" });
+
+    return Effect.succeed(json({ id }));
+  }
+
+  const edited = /^issues\/comments\/([0-9]+)$/.exec(tail);
+
+  if (method === "PATCH" && edited !== null) {
+    const found = Arr.findFirst(w.comments, (c) => c.id === Number(edited[1]));
+
+    if (Option.isNone(found)) {
+      return refused(404, endpoint);
+    }
+
+    found.value.body = fields["body"] ?? "";
+
+    return Effect.succeed(json({ id: found.value.id }));
+  }
+
+  return refused(404, endpoint);
+};
+
+export const layer = (w: World): Layer.Layer<Rest> =>
+  Layer.succeed(
+    Rest,
+    Rest.of({
+      call: (method, endpoint, fields = {}) =>
+        Effect.suspend(() => {
+          w.calls.push(`${method} ${endpoint}`);
+
+          return w.failing.has(method) ? refused(502, endpoint) : answer(w, method, endpoint, fields);
+        }),
+    }),
+  );

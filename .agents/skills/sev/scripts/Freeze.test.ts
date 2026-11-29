@@ -3,11 +3,23 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Recorder, runsFor } from "@kampus/vitest";
-import { Array as Arr, String as Str, pipe, DateTime, Duration, Effect, Fiber, FileSystem, Schema } from "effect";
+import {
+  Array as Arr,
+  String as Str,
+  pipe,
+  DateTime,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Schema,
+} from "effect";
 import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
 import * as Freeze from "./Freeze.ts";
 import * as Level from "./Level.ts";
+import { Log } from "./Log.ts";
 import { Run, WorkflowRuns, WorkflowRunsError } from "./WorkflowRuns.ts";
 import * as WorkflowRunsTest from "./WorkflowRunsTest.ts";
 
@@ -593,5 +605,69 @@ describe("delay", () => {
         Duration.toSeconds(Freeze.delay(Duration.seconds(20), DateTime.makeUnsafe("2026-11-18T10:08:55Z"), now)),
       ).toBe(433);
     },
+  );
+});
+
+describe("a loop started again", () => {
+  it.effect(
+    "scenario: the newest loop takes over: the one before ends on its next read, and only the newest cancels from then on",
+    () => {
+      const github = WorkflowRunsTest.world([]);
+
+      return law(
+        Effect.gen(function* () {
+          const dir = yield* home;
+          // The loop of a container that went away but is still running.
+          const old = yield* started(dir);
+          yield* pass(5);
+          // A session elsewhere starts the loop again.
+          const taken = yield* Effect.forkChild(Freeze.loop(dir, Duration.seconds(20), 8));
+          yield* finished(old);
+
+          const lines = yield* Level.log(dir);
+          expect(Arr.map(lines, (e) => e._tag)).toEqual(["opened", "looping", "looping", "ended"]);
+          expect(Freeze.running(lines)).toBe(1);
+
+          github.runs.push(otherPr);
+          yield* until(Effect.map(cancels, (ids) => ids.length === 1));
+          yield* pass(60);
+          expect(yield* cancels).toEqual([4]);
+          expect(Arr.filter(yield* tags(dir), (t) => t === "canceled")).toHaveLength(1);
+
+          expect(yield* ending(dir)).toBe("answered");
+          yield* finished(taken);
+        }),
+        github,
+      );
+    },
+  );
+
+  it("vector: a loop is superseded only by a newer looping line than its own", () => {
+    const me = { at: "2026-11-29T02:00:01.000Z", pid: 41 };
+    const looping = (at: string, pid: number) => Level.Entry.cases.looping.make({ at, pid });
+    expect(Freeze.supersedes([looping(me.at, me.pid)], me)).toBe(false);
+    expect(Freeze.supersedes([looping(me.at, me.pid), looping("2026-11-29T02:05:00.000Z", 9)], me)).toBe(true);
+    // Another container's process can hold the same pid.
+    expect(Freeze.supersedes([looping(me.at, me.pid), looping("2026-11-29T02:05:00.000Z", 41)], me)).toBe(true);
+  });
+
+  it.effect("scenario: each beat leaves a heartbeat in the log's store, which a reader sees move", () =>
+    law(
+      Effect.gen(function* () {
+        const dir = yield* home;
+        const log = yield* Log;
+        expect(yield* log.lastBeat(dir)).toEqual(Option.none());
+
+        const loop = yield* started(dir);
+        yield* until(Effect.map(log.lastBeat(dir), Option.isSome));
+        const first = yield* log.lastBeat(dir);
+        yield* pass(25);
+        const second = yield* log.lastBeat(dir);
+        expect(Option.getOrThrow(second) > Option.getOrThrow(first)).toBe(true);
+
+        yield* ending(dir);
+        yield* finished(loop);
+      }),
+    ),
   );
 });
