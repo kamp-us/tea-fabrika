@@ -92,7 +92,7 @@ describe(".oxlintrc.json", () => {
 
     // One expect for the count, the files and the rules, so a failure shows all three at once.
     expect(next).toHaveLength(1);
-    expect(mirrors).toEqual([[[".agents/**/*.ts", ".agents/**/*.mjs"], next[0]?.rules]]);
+    expect(mirrors).toEqual([[[".agents/**/*.ts"], next[0]?.rules]]);
   });
 
   // Each rule of each other override that names an `.agents/` path is matched in `next/`: some
