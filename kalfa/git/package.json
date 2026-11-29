@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Read commits and refs from a git repository with no working copy: one service, an in-memory adapter and an adapter that runs the git binary, and the laws both pass.",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "test:integration": "vitest run integration.test",
     "lint": "node ../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },

@@ -150,7 +150,7 @@ export const noHooks: OxlintOverride["rules"] = {
 
 /**
  * kalfa/config's tests take what next/'s test override sets, less the three edge rules, which stay unset for them
- * (edge-config.test.ts allows "off" for those only on next/ tests).
+ * (edge-config.repo.test.ts allows "off" for those only on next/ tests).
  *
  * @category lint config
  */

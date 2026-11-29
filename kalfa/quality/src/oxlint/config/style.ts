@@ -46,7 +46,7 @@ export const moduleWords: OxlintOverride["rules"] = {
 
 /**
  * kalfa/ (@kalfa is our namespace for tooling packages, which live in kalfa/) takes the block above as its own
- * copy, so that block names next/ folders only (advice.test.ts, Reflect ban L4): the parse rule, the Reflect ban
+ * copy, so that block names next/ folders only (advice.repo.test.ts, Reflect ban L4): the parse rule, the Reflect ban
  * (a field is read through its type or a decode, never past it with Reflect) and the service ID rule.
  *
  * @category lint config

@@ -33,7 +33,7 @@ const coverageKey = (task: Task, separator: string): string => {
   return `${task.file.filepath}#${parts.join(separator)}`.trim();
 };
 
-/** The mutants an instrumented rule file holds; none when the test of this name has no rule beside it (`plants.test.ts`) or the rule is not instrumented. */
+/** The mutants an instrumented rule file holds; none when the test of this name has no rule beside it (`plants.repo.test.ts`) or the rule is not instrumented. */
 const mutantsIn = (file: string): ReadonlyArray<string> =>
   existsSync(file) ? mutantIds(readFileSync(file, "utf8")) : [];
 

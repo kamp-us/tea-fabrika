@@ -667,13 +667,13 @@ describe("each rule refuses what it is there to refuse", () => {
         "no-stage-word",
         // package-imports.test.ts plants one file per part at its next/ path with the real lint config.
         "package-imports",
-        // The real-resource rule is on for next/'s and kalfa/'s test files only: integration-test-name.test.ts plants a plain
+        // The real-resource rule is on for next/'s and kalfa/'s test files only: integration-test-name.repo.test.ts plants a plain
         // and a named file under each and runs oxlint over them with the real lint config.
         "integration-test-name",
         // Ticket 1311's rule reads test files and test kits only: no-sleep-on-test-clock.test.ts plants generated
         // test bodies at those paths and at product paths, with the real lint config.
         "no-sleep-on-test-clock",
-        // Ticket 1029's rule reads only next/'s test files, suites and test kits: test-database.test.ts
+        // Ticket 1029's rule reads only next/'s test files, suites and test kits: test-database.repo.test.ts
         // plants generated lines at those paths, and at product and outside paths it must pass.
         "test-database",
         // The fast-merge-line rule reads only next/'s test files: its scoped plant and its in-memory twin are below.
@@ -1174,7 +1174,7 @@ describe("L10 of the Reflect ban: after the fold the base blocks hold it for all
       ]);
 
       // The list is the JSON.parse warn block and its copy: they advise for that entry alone, and the
-      // rest of their fires block (advice.test.ts). The e2e lock keeps the level of the block it
+      // rest of their fires block (advice.repo.test.ts). The e2e lock keeps the level of the block it
       // writes out again.
       expect(
         Arr.map(blocks, ({ rules }) => {

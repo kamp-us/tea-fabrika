@@ -14,22 +14,22 @@ const PATHS = [
 
 const R6 = [
   'git rev-parse HEAD > "$RUNNER_TEMP/e88-r6-head.txt"',
-  'pnpm exec vitest run --project next-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json"',
-  "next/apps/fabrika/src/brain-life.integration.test.ts",
-  "next/apps/fabrika/src/instance-wire.integration.test.ts",
-  "next/apps/fabrika/src/worker-supervision.integration.test.ts",
+  'pnpm --dir next/apps/fabrika exec vitest run --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json"',
+  "src/brain-life.integration.test.ts",
+  "src/instance-wire.integration.test.ts",
+  "src/worker-supervision.integration.test.ts",
 ].join(" ");
 
 const P8 = [
   'git rev-parse HEAD > "$RUNNER_TEMP/p8-head.txt"',
-  'pnpm exec vitest run --project tooling-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json"',
-  ".github/ci/progress-reporter.integration.test.ts",
+  'pnpm --dir .github/ci exec vitest run --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json"',
+  "progress-reporter.integration.test.ts",
 ].join(" ");
 
 const CONFIG_WATCH = [
   'git rev-parse HEAD > "$RUNNER_TEMP/config-watch-head.txt"',
-  'pnpm exec vitest run --project next-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json"',
-  "kalfa/config/src/SettingGroup.live.integration.test.ts",
+  'pnpm --dir kalfa/config exec vitest run --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json"',
+  "src/SettingGroup.live.integration.test.ts",
 ].join(" ");
 
 /** The host workflow keeps L13 as its default and exposes only fixed remote law suites. */

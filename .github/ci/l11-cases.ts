@@ -201,15 +201,7 @@ export const selected = (request: Request) => {
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const argv = (request: Request, report: string, list = false, reporter?: string) => {
-  const args = [
-    "exec",
-    "vitest",
-    list ? "list" : "run",
-    "--project=next-integration",
-    "--maxWorkers=1",
-    "--fileParallelism=false",
-    file,
-  ];
+  const args = ["exec", "vitest", list ? "list" : "run", "--maxWorkers=1", "--fileParallelism=false", file];
 
   if (request.case === "l11-inputs") {
     args.push("--disableConsoleIntercept");

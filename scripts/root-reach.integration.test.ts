@@ -3,8 +3,8 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
 
-// No tsconfig program reaches kalfa/quality's sources through a root file (vitest.config.ts,
-// vitest.projects.ts). The root config takes the test base from those sources by path, so a package whose program
+// No tsconfig program reaches kalfa/quality's sources through the root file vitest.config.ts.
+// The root config takes the test base from those sources by path, so a package whose program
 // followed a root file into them would type-check another package's files under its own rules (TS377148 in
 // oxlint-plugins, run 46240641240). A package that names @kalfa/quality itself is allowed: that is its dependency.
 // It runs the real tsc, a child process, so it is an integration law. Plants are in the commit body.
@@ -13,7 +13,7 @@ const root = join(import.meta.dirname, "..");
 
 const tsc = join(root, "node_modules", ".bin", "tsc");
 
-const ROOT_FILES = ["vitest.config.ts", "vitest.projects.ts"];
+const ROOT_FILES = ["vitest.config.ts"];
 
 /** An import of a root file, by any number of `../`, in a file's text. */
 const ROOT_IMPORT = /from "(?:\.\.\/)+vitest\.(?:config|shared|projects)\.ts"/;

@@ -80,9 +80,9 @@ Each package owns its own config, scripts, dependencies, tests and rule files; n
 ```sh
 pnpm format                                                            # first: formats and applies safe fixes, in place
 pnpm lint                                                              # changes nothing; a warning fails it too
-nice -n 15 pnpm exec vitest run <test file> ...                        # test files by path while you work; a folder or pattern runs many
-nice -n 15 pnpm exec vitest run <test file> ... --since-last-run       # optional: rerun the same files after an edit; the flag goes after the paths
-nice -n 15 pnpm exec vitest run --changed origin/main                  # once at the end; a trigger file selects every test, see below
+nice -n 15 pnpm exec vitest run <test file> ... --maxWorkers=3         # test files by path while you work; a folder or pattern runs many
+nice -n 15 pnpm exec turbo run test --affected -- --maxWorkers=3       # once at the end: each package's tests your change reaches, as CI runs them
+pnpm check                                                             # once at the end: the whole-repo tests (`*.repo.test.ts`)
 pnpm typecheck                                                         # once, last: an Effect made and dropped fails it
 ```
 
@@ -94,14 +94,12 @@ no local `pnpm typecheck`, and on no local run of more than about five minutes t
 |---|---|
 | Markdown that no program reads, or skill prose | `pnpm lint`, which runs `skillscheck.sh`, skill prose's one reader |
 | Code, a skill script, or Markdown that a program or skill reads | the block above |
-| A dependency's version, a tsconfig, a vitest or oxfmt config, or a file under `fixtures/` | the block above, with the test files of what you touched in place of `--changed`: these select every test, so leave the full run to CI |
+| A dependency's version, a tsconfig, a vitest or oxfmt config, or a file under `fixtures/` | the block above, with the test files of what you touched in place of the turbo run: these reach every package, so leave the full run to CI |
 
-`--since-last-run` keeps its record per worktree, so the first run in a new worktree runs every file you list. It misses
-files a test reads with `fs` and tsconfig edits. The end check stays `--changed origin/main`.
-
-`--maxWorkers` defaults to 3, the most the laptop allows. A broad run is no longer refused: the environment's
-`TURBO_CONCURRENCY` caps how much runs at once (monorepo plan, D4), so a broad run is slow, not refused. An
-`.integration.` file is still refused on the laptop ([`vitest.hostrun.ts`](./vitest.hostrun.ts) holds that rule).
+Each package's `test` script runs its plain tests. Tests that touch a real thing (`*.integration.test.ts`) and a real
+browser or window (`*.visual.test.ts`) run only through the package's `test:integration` and `test:visual` scripts,
+which main's full run (`scheduled.yaml`) runs. Never run one on the laptop that sends a real signal, calls `launchctl`
+or starts Electron. The environment's `TURBO_CONCURRENCY` caps how many packages run at once (monorepo plan, D4).
 
 A lint finding is fixed in the code, never by switching its rule off:
 [the build skill's Lint findings](./.agents/skills/build/SKILL.md#lint-findings) says what to do with each.
