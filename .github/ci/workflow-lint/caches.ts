@@ -228,7 +228,7 @@ export const lintCaches = (files: CacheFiles): string[] => {
     require(map(step["with"])["path"] === SHARD_PATH, `${file}: C5e: a shard times cache step's path is ${SHARD_PATH}`);
     // Any other input changes what a step reads or writes: `lookup-only` restores nothing, so a leg
     // splits by the seed while the size step split by the cache; `enableCrossOsArchive` changes the
-    // cache version, so a restore misses what the save wrote.
+    // cache version on a Windows runner, so one step on Windows would miss what the others wrote.
     const allowed = saves(step) ? SHARD_SAVE_INPUTS : SHARD_RESTORE_INPUTS;
     require(Rec.keys(map(step["with"])).every((input) =>
       allowed.includes(input),
