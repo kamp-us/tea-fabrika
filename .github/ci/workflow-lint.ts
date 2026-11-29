@@ -7,6 +7,7 @@ import { Record as Rec, Result } from "effect";
 import { parse } from "yaml";
 import { cacheFiles, lintCaches } from "./workflow-lint/caches.ts";
 import { ciRequired } from "./workflow-lint/ci-required.ts";
+import { configChecks } from "./workflow-lint/config.ts";
 import { lintHost } from "./workflow-lint/host.ts";
 import { lintIssues } from "./workflow-lint/issues.ts";
 import { lintL11 } from "./workflow-lint/l11.ts";
@@ -20,7 +21,7 @@ import { triggers } from "./workflow-lint/triggers.ts";
 import { turboJob } from "./workflow-lint/turbo-job.ts";
 
 // check.yaml's families of laws, in the order their messages print.
-const CHECK_RULES: readonly Rule[] = [triggers, turboJob, ciRequired, mergeLine];
+const CHECK_RULES: readonly Rule[] = [triggers, turboJob, ciRequired, mergeLine, configChecks];
 
 export const lintWorkflow = (text: string): string[] => {
   const source = Result.try((): unknown => parse(text));

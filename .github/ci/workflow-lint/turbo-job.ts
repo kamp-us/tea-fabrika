@@ -16,16 +16,21 @@ const FROZEN = "--filter='!./packages/*' --filter='!./programs/*' --filter='!./a
  */
 export const REPORT = "--reporter=default --reporter=json --outputFile.json=.turbo/test-report.json";
 
+/** How many package test tasks run at once, and how many workers each one's vitest takes: the step's env, from CI_CONFIG. */
+const COUNTS = '--concurrency="$CONCURRENCY"';
+
+const WORKERS = '--maxWorkers="$MAX_WORKERS"';
+
 /** The job's affected run: the tests of each package its change reaches, then their lint and typecheck. */
 export const TURBO_RUN = [
-  `pnpm exec turbo run test --affected --summarize ${FROZEN} -- ${REPORT}`,
+  `pnpm exec turbo run test --affected --summarize ${COUNTS} ${FROZEN} -- ${WORKERS} ${REPORT}`,
   `pnpm exec turbo run lint typecheck --affected --summarize ${FROZEN}`,
 ].join("\n");
 
 /** The whole repo once, on the `fast-times` label: each package's typecheck and tests, forced, and the root's next project. */
 const WHOLE_REPO = [
   `pnpm exec turbo run typecheck --force --summarize ${FROZEN}`,
-  `pnpm exec turbo run test --force --summarize ${FROZEN} -- ${REPORT}`,
+  `pnpm exec turbo run test --force --summarize ${COUNTS} ${FROZEN} -- ${WORKERS} ${REPORT}`,
   'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
 ].join("\n");
 
@@ -84,10 +89,12 @@ export const turboJob: Rule = ({ jobs }, require) => {
   // that event unchecked.
   require(!("needs" in job) && !("if" in job), "TB1: turbo waits on no job and runs on every event");
 
-  // TB2. No remote cache: nothing in the job reads a secret, a repository variable or the token.
-  require(!/secrets\.|vars\.|github\.token/i.test(
-    text,
-  ), "TB2: turbo reads no secret, no variable and no token: it uses turbo's local cache alone");
+  // TB2. No remote cache: nothing in the job reads a secret, a repository variable but CI_CONFIG (config.ts holds its
+  // reads), or the token.
+  require(!/secrets\.|github\.token/i.test(text) &&
+    !/vars\.(?!CI_CONFIG\b)/.test(
+      text,
+    ), "TB2: turbo reads no secret, no variable but CI_CONFIG and no token: it uses turbo's local cache alone");
 
   // TB3. Fast depth (FABRIKA_TEST_DEPTH unset), no telemetry, and the event's own base for --affected over full history.
   require(!text.includes(

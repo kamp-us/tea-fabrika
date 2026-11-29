@@ -1,8 +1,10 @@
 // Today's CI, serving both versions. What the workflow-lint tests share: `wiring`, a generated valid check.yaml in its
 // one-turbo-job shape (monorepo M8), lookups of a step by its name, and `rejects`, which gives each listed plant to
 // every generated valid workflow, one at a time, so an unrelated error cannot mask it.
+import { readFileSync } from "node:fs";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+import { parse } from "yaml";
 import { lintWorkflow as lint } from "../workflow-lint.ts";
 
 export const options = { seed: 119120, numRuns: 100 };
@@ -22,9 +24,32 @@ export const frozen = "--filter='!./packages/*' --filter='!./programs/*' --filte
 /** What each package's test run writes: its JSON report, beside it. */
 export const report = "--reporter=default --reporter=json --outputFile.json=.turbo/test-report.json";
 
+/** A defaulted read of one CI_CONFIG key, with `gap` around its operator. */
+export const reads = (key: string, fallback: number, gap = " ") =>
+  `\${{ fromJSON(vars.CI_CONFIG${gap}||${gap}'{}').${key}${gap}||${gap}${fallback} }}`;
+
+/** The keys the turbo job reads, with the defaults its check step lists. */
+export const defaults = {
+  turbo_timeout_minutes: 90,
+  turbo_run_timeout_minutes: 30,
+  turbo_times_timeout_minutes: 60,
+  turbo_tables_timeout_minutes: 2,
+  turbo_test_concurrency: 2,
+  turbo_test_max_workers: 2,
+};
+
+/** check.yaml's check step script: the real one, read from the checked-in workflow, so a law plants into its text. */
+export const checkScript = (): string => {
+  const real: { jobs: { turbo: { steps: { name?: string; run?: string }[] } } } = parse(
+    readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8"),
+  );
+
+  return real.jobs.turbo.steps.find((step) => step.name === "check CI_CONFIG")?.run ?? "";
+};
+
 /** The turbo step's two commands, every event. */
 export const turboRun = [
-  `pnpm exec turbo run test --affected --summarize ${frozen} -- ${report}`,
+  `pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY" ${frozen} -- --maxWorkers="$MAX_WORKERS" ${report}`,
   `pnpm exec turbo run lint typecheck --affected --summarize ${frozen}`,
 ].join("\n");
 
@@ -95,9 +120,10 @@ const valid = (gap: string) => {
     jobs: {
       turbo: {
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 90,
+        "timeout-minutes": reads("turbo_timeout_minutes", defaults.turbo_timeout_minutes, gap),
         env: { TURBO_TELEMETRY_DISABLED: "1", TURBO_SCM_BASE: spaced(scmBase) },
         steps: [
+          { name: "check CI_CONFIG", env: { CI_CONFIG: `\${{ vars.CI_CONFIG }}` }, run: checkScript() },
           {
             name: "checkout",
             uses: "actions/checkout@v7",
@@ -115,7 +141,15 @@ const valid = (gap: string) => {
               "restore-keys": `turbo-\${{ runner.os }}-`,
             },
           },
-          { name: "turbo", "timeout-minutes": 30, run: turboRun },
+          {
+            name: "turbo",
+            "timeout-minutes": reads("turbo_run_timeout_minutes", defaults.turbo_run_timeout_minutes, gap),
+            env: {
+              CONCURRENCY: reads("turbo_test_concurrency", defaults.turbo_test_concurrency, gap),
+              MAX_WORKERS: reads("turbo_test_max_workers", defaults.turbo_test_max_workers, gap),
+            },
+            run: turboRun,
+          },
           {
             name: "save the turbo cache",
             if: `\${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}`,
@@ -129,10 +163,14 @@ const valid = (gap: string) => {
             name: "whole-repo times",
             if: fastTimesLabel,
             "continue-on-error": true,
-            "timeout-minutes": 60,
+            "timeout-minutes": reads("turbo_times_timeout_minutes", defaults.turbo_times_timeout_minutes, gap),
+            env: {
+              CONCURRENCY: reads("turbo_test_concurrency", defaults.turbo_test_concurrency, gap),
+              MAX_WORKERS: reads("turbo_test_max_workers", defaults.turbo_test_max_workers, gap),
+            },
             run: [
               `pnpm exec turbo run typecheck --force --summarize ${frozen}`,
-              `pnpm exec turbo run test --force --summarize ${frozen} -- ${report}`,
+              `pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY" ${frozen} -- --maxWorkers="$MAX_WORKERS" ${report}`,
               'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
             ].join("\n"),
           },
@@ -140,7 +178,7 @@ const valid = (gap: string) => {
             name: "fast times",
             if: `\${{ !cancelled() }}`,
             "continue-on-error": true,
-            "timeout-minutes": 2,
+            "timeout-minutes": reads("turbo_tables_timeout_minutes", defaults.turbo_tables_timeout_minutes, gap),
             run: 'node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files \'**/.turbo/test-report.json\'',
           },
           {

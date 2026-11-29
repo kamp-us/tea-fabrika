@@ -143,7 +143,7 @@ const plants: Plant[] = [
   ["turbo runs every package", (w) => setRun(w, turboRun.replaceAll(" --affected", ""))],
   ["turbo runs the frozen folders", (w) => setRun(w, turboRun.replaceAll(" --filter='!./apps/*'", ""))],
   ["turbo drops typecheck", (w) => setRun(w, turboRun.replace(" typecheck", ""))],
-  ["turbo drops the tests' report", (w) => setRun(w, turboRun.replace(` -- ${report}`, ""))],
+  ["turbo drops the tests' report", (w) => setRun(w, turboRun.replace(` ${report}`, ""))],
   [
     "turbo hands the report to lint and typecheck too, in one run",
     (w) => setRun(w, `pnpm exec turbo run test lint typecheck --affected --summarize ${report}`),
