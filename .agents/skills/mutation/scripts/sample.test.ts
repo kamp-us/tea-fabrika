@@ -437,7 +437,7 @@ describe("T655 every changed file holds a mutant before any holds two, today's t
     }
   }, 60_000);
 
-  // 0089: of the lead tooling, only quest code is sampled. Plant: drop `inScope` from the diff's loop.
+  // 0089: of the lead tooling, only the flow folder is sampled. Plant: drop `inScope` from the diff's loop.
   it("scenario: a changed flow script and product file are sampled; another lead script, the old quest script included, is not", () => {
     const { dir, git, put } = repo();
     const code = (n: number) => `export const f = (a: number) => (a > ${n} ? a + 1 : a - 1);\n`;

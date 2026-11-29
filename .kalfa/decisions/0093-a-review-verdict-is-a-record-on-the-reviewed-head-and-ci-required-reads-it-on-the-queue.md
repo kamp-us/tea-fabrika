@@ -19,7 +19,8 @@ path meets. The owner ruled on 2026-11-26, on the research in `.kalfa/research/r
   its own: nothing posts it on the queue's temporary commit, so the entry would wait out the 180-minute timeout and be
   removed. The ruleset's merge-queue grouping goes from `HEADGREEN` to `ALLGREEN`, so an entry with no verdict cannot ride
   along behind a green head entry.
-- **An admin merge needs a written override reason and is logged.** The ruleset's bypass mode for the admin role goes from
+- **An admin merge needs a written override reason and is logged** (since decision 0095 the plain admin merge records
+  no reason; only GitHub's bypass log remains). The ruleset's bypass mode for the admin role goes from
   `always` to `pull_request`, never `exempt`, so each bypass shows in the pull request and in the audit log. `land.ts`
   refused an admin merge with no verdict unless the lead passed a reason (gone with `land.ts`, decision 0095).
 - **Changes under `next/` and `kalfa/` need a review. Docs and lead tooling do not,** as today.
@@ -55,7 +56,7 @@ changes).
 - A pull request put in the queue by hand with no verdict fails at the end of its queue run, not before. The `land.ts`
   paths checked first (gone, decision 0095), so the gate is the only check once it is built.
 - An admin can still merge. The bypass is now loud and carries a reason, but it is not blocked, because sev work needs it.
-- Settled by ticket 2338's plan, and built in `pr/Review.ts`: how a record carries over a merge of main into the branch, which
+- Settled by ticket 2338's plan, and built in `pr/Review.ts` (deleted by decision 0095): how a record carries over a merge of main into the branch, which
   makes a new head with no new code. The record on the new head is a carry, written when the patch id of the change's own
   diff is the same, in the way decision 0066 chose for approvals.
 - Not decided here: the hourly mutation run's restart and its heartbeat (https://github.com/kamp-us/tea-fabrika/issues/2340).

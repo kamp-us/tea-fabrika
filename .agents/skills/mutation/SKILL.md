@@ -141,8 +141,8 @@ A `Survivor:` line answers only with a proof in its evidence (`plant:`, `rg:` or
 A later commit takes a row back with `Survivor-withdrawn: <file>:<line> <reason>`: the place then has no row, so a `refused` line of old code is gone and a mutant that lived there is listed again.
 A call whose base, tree, files and scripts match a saved run reads it and starts no box, and a call that
 needs the box waits its turn in line, one box at a time; its header holds the settings and says how.
-`mutbox.ts run --wait <seconds>` takes a place in the same line. Drive's mutation step still refuses at the
-lock before it starts mutbox, and the hourly run on CI has a lock of its own.
+`mutbox.ts run --wait <seconds>` takes a place in the same line. The hourly run on CI has a lock of
+its own.
 
 ## The hourly run, in CI
 

@@ -303,7 +303,7 @@ Read the header before you run one; this table only says what each is for.
 | Script | What it is for |
 |---|---|
 | `mutbox.ts` | the mutation run's Stryker sample in a container |
-| `botpush.mjs` | push a branch and its plain step notes as the bot, in one atomic push |
+| `botpush.mjs` | push a branch as the bot |
 | `worktree.ts <name> <branch>` | make `../tf-<name>` on a new branch from `origin/main`, upstream `origin/<branch>`, packages installed |
 | `publish.ts <branch> [--title <t>] [--body-file <f>]` | leak-check, refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.sh` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
 | `stepcommit.sh --empty lead <ticket> "<subject>"` | open a slice's draft PR on a fresh branch with a lead commit that holds no files (`--commit-only` makes the commit and pushes nothing); then run `publish.ts` as above |
@@ -321,13 +321,13 @@ Every commit leaves the machine when it is made. `stepcommit.sh`
 runs `publish.ts` itself, so neither step nor lead pushes by hand. A commit step that cannot push exits 6 and names the command to run
 where the push can.
 
-Keep the bot's explicit atomic push of notes plus branch. On a person's branch, notes-only as the
-bot and branch-only as the person are two intended writes. A refusal stops the step.
+`botpush.mjs` still pushes `refs/notes/fabrika` with the branch when an older commit carries a step
+note, though nothing reads those notes now (decision 0095). A refusal stops the step.
 
 A cloud session (the cloud sets `CLAUDE_CODE_REMOTE=true`) has no keychain, so `botpush.mjs` there, and only
 there, pushes the branch with one plain non-force `git push origin` through the session's own git config,
-after every guard above it has run. Step notes need the bot's key: a cloud push sends the branch alone and
-prints one line saying the notes were skipped, and the bot's draft refuses in one line, so the lead opens it.
+after every guard above it has run. A cloud push sends the branch alone and prints one line saying any
+notes were skipped, and the bot's draft refuses in one line, so the lead opens the pull request.
 On the laptop a missing key still refuses.
 
 When the session's permission check refuses a step agent its normal push (`botpush.mjs`, or a plain

@@ -20,7 +20,7 @@ No decision in this folder governed signing. It came from the Tier 1 plan (P32),
 
 ## Consequences
 
-- `box.sh new` accepts a base that origin/main holds, the quest's own branch, or the head of another `fabrikalfa/` branch. It no longer asks that head to carry a signed build or lead link, so the start check `base_not_signed` is now `base_not_known`.
+- (`box.sh` is gone, decision 0095.) `box.sh new` accepted a base that origin/main holds, the quest's own branch, or the head of another `fabrikalfa/` branch. It no longer asks that head to carry a signed build or lead link, so the start check `base_not_signed` is now `base_not_known`.
 - Nothing proves who made a commit. A commit made by hand passes the gate like one `stepcommit.sh` made. The review, not a key, is what we trust.
 - A person who wants their own commits signed can still sign them. Nothing reads it.
 - `botpush.mjs` still pushes `refs/notes/fabrika` with the branch when the tree has notes. Nothing remote reads them now. Stopping that push is a follow-up.

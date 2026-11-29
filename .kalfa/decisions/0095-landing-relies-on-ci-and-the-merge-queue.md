@@ -11,8 +11,9 @@ caught, and because the queue and required CI already stand in front of every me
 - `land.ts` (`check`, `queue`, `merge`, `admin`, `arm`, `wait`, `last`, `review`, `merged`) and its tests.
 - The `pr/` and `ci/` modules only it used: the gate, queue, merge, arm and review paths, the ticket and close readers,
   the land log and its record under `runs/land/`, the changed-paths reader and the checks reader.
-- The box tooling's leftovers in `stepcommit.sh`: its lead-ticket checks (`unknown_ticket`, `shared_ticket`) and the
-  plain step note on `refs/notes/fabrika`, which only `box.sh` and `chain.ts` read. Both are gone, so decision 0094's
+- The box tooling (`box.sh`, `drive.ts`, `chain.ts`) and its leftovers in `stepcommit.sh`: the lead-ticket checks
+  (`unknown_ticket`, `shared_ticket`), the owner check, the per-package typecheck, and the plain step note on
+  `refs/notes/fabrika`, which only `box.sh` and `chain.ts` read. Both are gone, so decision 0094's
   "What stays" lines on them no longer hold.
 
 ## What stays

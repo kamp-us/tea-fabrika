@@ -93,7 +93,7 @@ branch = git("branch", "--show-current").stdout.decode().strip()
 def check(paths):
     if role == "build":
         exam = subprocess.run([sys.executable, str(here / "exam.py"), "exam-paths.json", *paths], capture_output=True)
-        if exam.returncode: refuse("a build may not commit exam paths; answer send to tests", 3)
+        if exam.returncode: refuse("a build may not commit exam paths; commit the laws as a tests commit first", 3)
 check(named)
 # A case-only rename on a disk that ignores case (id.ts to Id.ts): git keeps the index's old name
 # and stages nothing new under the new one, so the old entry goes first. Only a tracked path that
