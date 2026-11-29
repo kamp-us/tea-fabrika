@@ -1324,10 +1324,10 @@ it.effect.prop(
         { name: "a secret as the wrong member", text: "", value: { main: { n: two } }, reason: "invalid" },
         { name: "a secret name and member", text: "", value: { [one]: { [two]: two } }, reason: "invalid" },
         {
-          name: "a record refused for another key of the file",
-          text: `[nobody]\nqqqq = ${quoted}\n`,
+          name: "a record refused for a minimum version that is no version",
+          text: `demo-version = ${quoted}\n`,
           value: { [one]: { [two]: 1 } },
-          reason: "unknown",
+          reason: "invalid",
         },
         {
           name: "a text that is not TOML",

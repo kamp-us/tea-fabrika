@@ -17,7 +17,8 @@ _Avoid_: option, config key, parameter, variable, host setting
 
 **Setting group**:
 The settings one program reads together, under one app. A program reads its group only through the group's layer,
-which starts it.
+which starts it. Its start reads only its own keys in a configuration file, and leaves out every other key, since
+another package of the app may own it.
 _Avoid_: config object, settings bag, namespace
 
 **Default**:
@@ -44,11 +45,12 @@ One value read from the environment, named by the app's prefix and the setting's
 _Avoid_: env, env var
 
 **Repo configuration**:
-The app's settings file inside a repository. It changes through a change request.
+The app's settings file inside a repository. It changes through a change request. Every package of the app shares it.
 _Avoid_: project config, local config, repo file
 
 **User configuration**:
-The app's settings file in a person's config home. User means the person whose config home it is.
+The app's settings file in a person's config home. User means the person whose config home it is. Every package of the
+app shares it.
 _Avoid_: person file, global config, home file, dotfile
 
 **File format**:

@@ -138,6 +138,33 @@ no rendering shows it, and every codec, `Schema.toCodecJson` included, writes it
 way. Code that must see a cause reads it on purpose with `Redacted.value`. Every refusal ends the span of its call: `config.layer`, `config.set`,
 `config.remove`, `config.edit` or the command's own.
 
+## One file, many packages
+
+Every package of an app keeps its settings in the one `.<app>/<app>.toml`, so a package cannot tell another package's key
+from a typo. A group's start, its edits (`SettingGroup.edit`, `SettingGroup.set`, `SettingGroup.remove`) and its file
+follower read only the keys on the way to one of the group's own settings, or inside one, and leave every other key out
+before the strict check. Every fault on an own key still stops the start: a value its schema refuses, a setting in a file
+its scope leaves out, `<app>-version` in the user file, a plain value where its table belongs, or a member its value does
+not name. An edit leaves every key it does not own as it was, byte for byte.
+
+```toml
+# .demo/demo.toml, shared by two packages of the app "demo"
+[github]
+api-url = "https://api.github.com"
+poll-intervl = "5 seconds"        # a typo of github.poll-interval
+[secrets]
+routes = { token = "op://vault/item" }
+```
+
+`SettingGroup.layer` of the `github` group starts, and leaves `secrets.*` and `github.poll-intervl` out; the `secrets`
+group starts the same way. The typo is in no message, no log and no span of a start. `kalfa config list` reads every
+group joined and reports it, with the nearest name:
+
+```
+.demo/demo.toml, line 4: there is no setting github.poll-intervl. Did you mean github.poll-interval?
+  demo would not start with these settings.
+```
+
 ## Change one setting in a file's text
 
 `SettingGroup.edit(group, text, file)` changes one setting in the text of a configuration file. It is pure: no
@@ -291,7 +318,8 @@ carrier's own failures are the app's to handle: the stream cannot fail.
 `SettingGroup.jsonSchema(group, file)` is the editor's JSON Schema of one configuration file, as the text a repo
 commits: `"repo"` for `.<app>/<app>.toml` and `"user"` for the person's file. It holds the settings that file's scope
 allows, each with its description and its default, and the repo's also holds `<app>-version`. A key no setting names is
-refused. The text is the same for a group with its settings in another order, and it ends in one line break.
+refused, as the `config` command refuses it. For a file several packages share, commit the command's `schema`, which
+joins every group: an editor then marks only a key no package owns. The text is the same for a group with its settings in another order, and it ends in one line break.
 `SettingGroup.reference(group)` is the Markdown reference: one section per setting, by name, with its description, its
 files, its variable and flag, its default and whether a change applies live or at a restart. A file-only setting says
 `none: file-only` for its variable and flag, and a required one says `none: required` for its default.
@@ -322,7 +350,8 @@ does, a number up to the largest safe integer included. The quiet window of a gr
 `@kalfa/config/Cli` exports `config(app, groups, { version, repo })`, an `effect/cli` command named by its root name
 that answers questions about every group of one app. `@kalfa/cli` mounts it as its built-in `config`, and an app can mount
 it under its own command. It takes every group, so one file shared by many packages is checked against all of them: a
-key of a group left out is refused as unknown. `repo` is the folder that holds `.<app>/`, and is handed in: the command
+key of a group left out is refused as unknown. It is where a key no installed package owns is caught, so run
+`kalfa config list` after editing the file by hand. `repo` is the folder that holds `.<app>/`, and is handed in: the command
 reads no other folder, the current one included. `version` is the running app's.
 
 | Subcommand | Prints |
