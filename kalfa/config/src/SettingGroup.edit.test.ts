@@ -437,7 +437,7 @@ it.effect.prop(
 
 // Plants: (p) turn a plain value where the key's table goes into an empty table before the first check, as `drop`
 // does for a value above the key: the edit fails `edit` where the start fails `invalid`, red; (p) check only the answer: a fault after an inserted line is named one line late, red; (p) skip both
-// whole-file checks: a file with an unknown key gets text, red; (q) check the input whole with the edited setting in
+// whole-file checks: a file with a bad value gets text, red; (q) check the input whole with the edited setting in
 // it: a bad old value cannot be fixed, red.
 it.effect.prop(
   "E7 the whole text is checked: a fault elsewhere fails with its own reason and its line in the input, and a fault at the edited setting is fixed",
@@ -466,8 +466,8 @@ it.effect.prop(
         seen.add(`${scene.fault}:${scene.side}`);
       }
 
-      // Six faults, before and after the table, except the version's, which only fits before it.
-      expect(seen.size, "every fault, on each side").toBe(11);
+      // Four faults, before and after the table, except the version's, which only fits before it.
+      expect(seen.size, "every fault, on each side").toBe(7);
 
       // A plain value where the key's table goes, of each kind and at each depth: the edit refuses as the start does.
       const depths = new Set<string>();
@@ -624,7 +624,6 @@ it.effect.prop(
         invalid: "invalid",
         refused: "invalid",
         other: "invalid",
-        unknown: "unknown",
         version: "invalid",
       };
 

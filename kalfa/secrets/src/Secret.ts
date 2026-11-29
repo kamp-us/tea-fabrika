@@ -12,24 +12,6 @@ import type * as Errors from "./Errors.ts";
 import * as Name from "./Name.ts";
 import * as Secrets from "./Secrets.ts";
 
-type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never;
-
-/**
- * A name as written in code: `N` itself when it is one text, and `never` when it is plain text, a union of names, a template with a hole
- * of plain text, or `any`, since a name that is not written cannot be compared with a route.
- *
- * @category models
- */
-export type Literal<N extends string> = 0 extends 1 & N
-  ? never
-  : string extends N
-    ? never
-    : Record<never, never> extends Record<N, 1>
-      ? never
-      : IsUnion<N> extends true
-        ? never
-        : N;
-
 /**
  * A declared secret. Yielding it fetches the value, hidden, and needs the proof key `I` and the `Secrets` service.
  *
@@ -62,7 +44,7 @@ export type Any = Secret<string, any, any>;
  * @category constructors
  */
 export const make = <const N extends string, I>(
-  name: N & Literal<N>,
+  name: N & Name.Literal<N>,
   options: { readonly fetch: Context.Key<I, Name.Proof> },
 ): Secret<N, string, I> => {
   if (!Schema.is(Name.SecretName)(name)) {

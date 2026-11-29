@@ -1198,15 +1198,16 @@ export const refused = (draw: Draws): ReadonlyArray<Refused> => {
 
 /** (p) A fault elsewhere in the file: the reason, and the line it sits on in the input. */
 interface Faulty extends Scene {
-  readonly fault: "near" | "far" | "scope" | "bad" | "table" | "version";
+  readonly fault: "scope" | "bad" | "table" | "version";
   readonly side: "before" | "after";
-  readonly reason: "unknown" | "scope" | "invalid";
+  readonly reason: "scope" | "invalid";
   readonly line: number;
   readonly value: unknown;
 }
 
 export const faulty = (draw: Draws): ReadonlyArray<Faulty> => {
-  const faults = ["near", "far", "scope", "bad", "table", "version"] as const;
+  // A key no setting of the group names is no fault of an edit (ticket 2057): it is left out, as a start leaves it.
+  const faults = ["scope", "bad", "table", "version"] as const;
 
   return faults.flatMap((fault, f) =>
     (["before", "after"] as const).flatMap((side, n): ReadonlyArray<Faulty> => {
@@ -1225,8 +1226,6 @@ export const faulty = (draw: Draws): ReadonlyArray<Faulty> => {
       const key = later.at(-1);
 
       const block: ReadonlyArray<string> = {
-        near: [header(later.slice(0, -1)), `${K}${key}z${c.G}1`],
-        far: [header(later.slice(0, -1)), `${K}qqqqzz${c.G}1`],
         scope: [header(later.slice(0, -1)), `${K}${key}${c.G}"robots"`],
         bad: [header(later.slice(0, -1)), `${K}${key}${c.G}12`],
         table: [`${K}${header(later)}`, `x${c.G}1`],
@@ -1235,8 +1234,6 @@ export const faulty = (draw: Draws): ReadonlyArray<Faulty> => {
 
       // The minimum version may not be set in the user file at all: that is a scope fault, not a bad version.
       const reasons: Record<Faulty["fault"], Faulty["reason"]> = {
-        near: "unknown",
-        far: "unknown",
         scope: "scope",
         bad: "invalid",
         table: "invalid",
@@ -1451,13 +1448,6 @@ export const hiding = (draw: Draws): ReadonlyArray<Hiding> => {
       target: declare("text", r.path.join(".")),
       others: [declare("rule", r.later.join("."))],
       text: body(c, [header(r.later.slice(0, -1)), line(c, r.later, quoted)]),
-      value: secret,
-    })),
-    // an unknown key's value
-    make("unknown", 4, (r, c) => ({
-      target: declare("text", r.path.join(".")),
-      others: [declare("port", r.other.join("."))],
-      text: body(c, [header(r.tp), `qqqqzz${c.G}${quoted}`]),
       value: secret,
     })),
     // the minimum version's value

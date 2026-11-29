@@ -18,6 +18,7 @@ import {
   summary,
 } from "./Fetch.test-support.ts";
 import { nameTexture, SEED, watched } from "./Secrets.test-support.ts";
+import { keyStartDrawn, keyStarts, keySummary, signDeps, signEnvironment } from "./Sign.test-support.ts";
 
 /** The first typed failure of an exit, or nothing. */
 const firstFailure = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
@@ -169,6 +170,45 @@ it.effect.prop(
       }).pipe(
         Effect.provide(environment([store.store], [once, aside, once], [route(name), route(other)], memoryDeps())),
       );
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
+);
+
+// R4. Plant: compare the places as text (the pairs where the alphabet and the order differ build); take `holds` as enough to sign (z builds); take `signs` as
+// enough to fetch (a secret routed to a store that only signs builds); check the place before the port (z is refused for its place); skip the place check
+// (k builds); check `declared` from the end (the first-problem start gives the last); name the key's place in the error in place of the store's.
+it.effect.prop(
+  "R4 place and port: Secrets.layer fails RouteRefused place, naming the store's place, for a signing key whose store sits looser than the key accepts, RouteRefused port signs for a key routed to a store that only holds, and RouteRefused port holds for a secret routed to a store that only signs, always the first problem in declared order, and builds when every key's store is no looser than it accepts",
+  { drawn: keyStartDrawn },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const all = keyStarts(drawn);
+
+      expect(
+        all.map((each) => each.id),
+        "the generator reaches every class, the right start and the mixed one",
+      ).toEqual(["k", "z", "holds", "right", "first"]);
+
+      for (const start of all) {
+        const { exit } = yield* watched(
+          Effect.scoped(Layer.build(signEnvironment(start.stores, start.declared, start.routes, signDeps()))),
+        );
+
+        if (start.expected === undefined) {
+          expect(Exit.isSuccess(exit), `${start.id}: every route is right, so the layer builds`).toBe(true);
+        } else {
+          const failure = firstFailure(exit);
+
+          expect(Option.isSome(failure), `${start.id}: the start fails with an error`).toBe(true);
+          expect(Option.map(failure, keySummary), `${start.id}: the first problem`).toEqual(
+            Option.some(start.expected),
+          );
+        }
+      }
+
+      const mixed = all.find((each) => each.id === "first");
+
+      expect(mixed?.declared.length, "the mixed start lists the three bad classes and a good key on each side").toBe(5);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );

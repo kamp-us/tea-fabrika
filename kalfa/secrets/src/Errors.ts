@@ -83,7 +83,8 @@ export class RouteMissing extends Schema.TaggedError<RouteMissing, { readonly br
 
 /**
  * A route that cannot work, found when the app starts. The reason says what is wrong: `store` for a store no one listed, `item` for an
- * item the store does not read, and `port` for a store that cannot do what the secret needs, which the `port` names.
+ * item the store does not read, `port` for a store that cannot do what the secret needs, which the `port` names, and `place` for a
+ * signing key whose store sits in a place looser than the key accepts, which the `place` names.
  *
  * @category errors
  */
@@ -92,7 +93,8 @@ export class RouteRefused extends Schema.TaggedError<RouteRefused, { readonly br
   {
     secret: Name.SecretName,
     store: Name.StoreId,
-    reason: Schema.Literals(["store", "item", "port"]),
-    port: Schema.optional(Schema.Literals(["holds"])),
+    reason: Schema.Literals(["store", "item", "port", "place"]),
+    port: Schema.optional(Schema.Literals(["holds", "signs"])),
+    place: Schema.optional(Schema.Literals(["store", "runtime", "memory"])),
   },
 ) {}

@@ -24,8 +24,9 @@
 // and never more than half the next job's limit less the leg's setup, so a leg cannot run into the
 // timeout. An end-to-end leg's files may take that half less its own, longer setup:
 // vitest.shards.test.ts's E4 budget, the one the count of e2e legs is pinned with. Seconds come from
-// vitest.shards.json's table, a file with no row at the table's median, and `assign` splits them, so
-// this split is the one `Shards` makes on each leg.
+// the full-depth rows (vitest.shards.full.json over vitest.shards.json), the rows every leg splits by
+// since every leg runs at full depth, a file with no row at those rows' median, and `assign` splits
+// them, so this split is the one `Shards` makes on each leg.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -34,7 +35,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Record as Rec, Config } from "effect";
 import { testConfig } from "../../vitest.config.ts";
-import { assign, measured, median } from "../../vitest.shards.ts";
+import { assign, median, rowsAt } from "../../vitest.shards.ts";
 import { readers, readPaths, validSha } from "./changes.mjs";
 import { readEnv, stepFiles } from "./step-env.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
@@ -95,12 +96,15 @@ export const budgetOf = (value: string | undefined): number => {
   return seconds;
 };
 
+/** The rows the next job's legs split by: every leg runs at FABRIKA_TEST_DEPTH full. */
+export const rows = rowsAt("full");
+
 /** A file's row, or undefined when the table has none, as `Shards` reads it. */
 const rowOf = (table: Readonly<Record<string, number>>, path: string) =>
   Rec.has(table, path) ? table[path] : undefined;
 
 /** Each leg's files when `assign` splits `files` over `count` legs, as `Shards` keeps them. */
-export const split = (files: readonly string[], count: number, table = measured): string[][] => {
+export const split = (files: readonly string[], count: number, table = rows): string[][] => {
   const placed = assign(
     files.map((path) => ({ path, seconds: rowOf(table, path) })),
     count,
@@ -180,7 +184,7 @@ const fitPast = (
  * does that), so it is no cap and prints nothing. When one file alone is over the limit, no count
  * fits and no cap is to blame, so it prints nothing either.
  */
-export const fewest = (files: readonly string[], most: number, limit: number, table = measured): number => {
+export const fewest = (files: readonly string[], most: number, limit: number, table = rows): number => {
   const capped = search(files, most, limit, table);
 
   if (capped.fits) {
@@ -229,7 +233,7 @@ const visual = (run: Run) => run.event === "push" || (run.event === "pull_reques
  * The legs a run starts: sized on a merge line run, each kind to its own limit, else `full`, each
  * with no end-to-end leg where the visual tests may not start.
  */
-export const size = (run: Run, selected: Selected, full: Legs, limit: Limits, table = measured): Legs => {
+export const size = (run: Run, selected: Selected, full: Legs, limit: Limits, table = rows): Legs => {
   const e2e = visual(run) ? full.e2e : 0;
 
   return sizes(run)
@@ -366,11 +370,11 @@ if (import.meta.main) {
 
   const vitestNote =
     run.scope === "all"
-      ? `${selected.vitest.length} vitest files (${seconds(selected.vitest, measured).toFixed(1)} s, ${missed} of them reader tests \`--changed\` missed)`
-      : `${selected.vitest.length} reader test files (${seconds(selected.vitest, measured).toFixed(1)} s)`;
+      ? `${selected.vitest.length} vitest files (${seconds(selected.vitest, rows).toFixed(1)} s, ${missed} of them reader tests \`--changed\` missed)`
+      : `${selected.vitest.length} reader test files (${seconds(selected.vitest, rows).toFixed(1)} s)`;
 
   const note = sized
-    ? `legs: ${vitestNote} on ${legs.vitest} legs of at most ${limit.vitest} s, ${selected.e2e.length} end-to-end files (${seconds(selected.e2e, measured).toFixed(1)} s) on ${legs.e2e} legs`
+    ? `legs: ${vitestNote} on ${legs.vitest} legs of at most ${limit.vitest} s, ${selected.e2e.length} end-to-end files (${seconds(selected.e2e, rows).toFixed(1)} s) on ${legs.e2e} legs`
     : `legs: the full matrix, on ${run.event || "an unknown event"} with all of next/${validSha(run.base) ? "" : " and no base commit"}`;
 
   console.log(note);

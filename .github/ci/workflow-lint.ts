@@ -9,7 +9,6 @@ import { cacheFiles, lintCaches } from "./workflow-lint/caches.ts";
 import { changesJob } from "./workflow-lint/changes.ts";
 import { checkJob } from "./workflow-lint/check-job.ts";
 import { ciRequired } from "./workflow-lint/ci-required.ts";
-import { lintCiSpeed } from "./workflow-lint/ci-speed.ts";
 import { classifyStep } from "./workflow-lint/classify.ts";
 import { configChecks } from "./workflow-lint/config.ts";
 import { failFast } from "./workflow-lint/fail-fast.ts";
@@ -96,7 +95,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         .flatMap(([path, text]) => lintNoTooling(path, text)),
       ...lintIssues(files.workflows),
       ...lintCaches(files),
-      ...lintCiSpeed(read(".github/workflows/ci-speed.yaml")),
       ...lintHost(read(".github/workflows/host.yaml")),
       ...lintPlant(read(".github/workflows/plant.yaml")),
       ...lintL11(read(".github/workflows/l11-exercise.yaml")),

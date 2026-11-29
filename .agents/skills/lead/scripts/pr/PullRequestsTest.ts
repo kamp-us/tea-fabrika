@@ -4,7 +4,6 @@ import { Array as Arr, Effect, Layer, Option, Schema } from "effect";
 import {
   type Detail,
   type Merged,
-  type Patch,
   type PullRequest,
   PullRequests,
   PullRequestsError,
@@ -37,7 +36,6 @@ export type Failing = Partial<
     | "queue"
     | "openIssues"
     | "files"
-    | "patches"
     | "arm"
     | "admin",
     string
@@ -59,7 +57,6 @@ export type World = {
   /** The files each pull request changes, by number: none when absent. */
   readonly files: Map<number, ReadonlyArray<string>>;
   /** The diff hunks of each file a pull request changes, by number: none when absent. */
-  readonly patches: Map<number, ReadonlyArray<Patch>>;
   /** When each pull request merged and was last updated, by number, as ISO times (see `dated`). */
   readonly dates: Map<number, { readonly mergedAt: string; readonly updatedAt: string }>;
 };
@@ -72,7 +69,6 @@ export const world = (prs: ReadonlyArray<PullRequest> = []): World => ({
   queue: [],
   issues: new Set(),
   files: new Map(),
-  patches: new Map(),
   dates: new Map(),
 });
 
@@ -157,7 +153,6 @@ export const layer = (w: World, failing: Failing = {}): Layer.Layer<PullRequests
       queue: Effect.map(fails("queue"), () => (w.queue.length > 1 ? w.queue.shift() : w.queue[0]) ?? []),
       openIssues: Effect.map(fails("openIssues"), () => [...w.issues]),
       files: (number) => Effect.map(fails("files"), () => w.files.get(number) ?? []),
-      patches: (number) => Effect.map(fails("patches"), () => w.patches.get(number) ?? []),
       arm: (number, oid) =>
         Effect.map(fails("arm"), () => {
           w.calls.push(Call.cases.arm.make({ number, oid }));

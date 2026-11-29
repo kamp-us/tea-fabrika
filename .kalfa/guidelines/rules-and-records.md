@@ -67,7 +67,7 @@ a reader   -> reads the home; git log is its history; the comment or the record 
   generated output directly" and generates `LLMS.md` from compiled examples in `ai-docs/src`
   ([Effect's AGENTS.md](https://github.com/Effect-TS/effect/blob/main/.agents/AGENTS.md)).
 - **Example:** `.github/ci/workflow-lint/issues.ts:16`, a check whose message says the rule and its
-  why: `"only scheduled.yaml's report job and ci-speed.yaml's measure job may touch issues"`.
+  why: `"only scheduled.yaml's report job and mutation-heartbeat.yaml's heartbeat job may touch issues"`.
 - **Held by:** and the review.
 - **Breaks today:** `next follows effects code style:12` names `effect@4.1.2`;
   the lockfile pins `effect@4.1.3`.
@@ -141,11 +141,8 @@ a reader   -> reads the home; git log is its history; the comment or the record 
   so the yes names a commit and no text is hashed; `oxlint-plugins/format.ts --check` compares a
   file with what the formatter makes now.
 - **Held by:** the review.
-- **Breaks today:** `.agents/skills/lead/scripts/skillscheck.sh:18-40` and `:99-148` require about
-  40 exact sentences in skills, which keeps copies alive; `.agents/skills/lead/scripts/box.sh:102`
-  hashes a plan's typed text. Both are older tooling, and each goes when its tool is rebuilt on
-  the kalfa packages. The full list is `.kalfa/research/byte-for-byte-checks.md` on branch
-  `research/byte-for-byte-checks`.
+- **Breaks today:** the skills' exact-sentence table and the plan's approval hash were deleted. The full list is
+  `.kalfa/research/byte-for-byte-checks.md` on branch `research/byte-for-byte-checks`.
 
 ## R8: a finding seen twice becomes a check, measured before it blocks
 
