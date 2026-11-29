@@ -12,6 +12,7 @@ import {
   EntryName,
   type Failure,
   Ledger,
+  type NewEntry,
   type Refusal as LedgerRefusal,
   Revision,
   type Settings as LedgerSettings,
@@ -1188,9 +1189,14 @@ interface Logged {
   readonly hostCalls: number;
 }
 
-/** What goes wrong from now on: rivals before CI's admits, a failing read, or an append of one type that fails or is refused. */
+/**
+ * What goes wrong from now on: rivals before CI's admits, a failing read, an append of one type that fails or is refused, or a foreign entry written
+ * once, right after CI's next kept append of one type, so it is the head CI reads next.
+ */
 export interface Trouble {
-  readonly rivals?: { readonly times: number; readonly kind: "request" | "admit" };
+  /** `times` rivals before CI's admits, one before each; with `afterwards`, one admit lands after them and `afterwards` more rivals follow, in a second stretch. */
+  readonly rivals?: { readonly times: number; readonly kind: "request" | "admit"; readonly afterwards?: number };
+  readonly foreign?: { readonly after: string; readonly id: string; readonly entry: NewEntry };
   readonly read?: Failure;
   readonly append?: { readonly type: string; readonly error: Failure | LedgerRefusal };
 }
@@ -1302,6 +1308,9 @@ export const watchedLedger = <R>(
               const left = now.rivals.times - 1;
               yield* Ref.set(trouble, { ...now, rivals: { ...now.rivals, times: left } });
               yield* rival(Option.getOrUndefined(admittedBody(entry.body))?.build ?? "", now.rivals.kind);
+            } else if (entry.type === "Admitted" && now.rivals?.afterwards !== undefined && now.rivals.afterwards > 0) {
+              // The first stretch is over: this admit lands, and the second stretch starts with the next one.
+              yield* Ref.set(trouble, { ...now, rivals: { kind: now.rivals.kind, times: now.rivals.afterwards } });
             }
 
             const head = yield* headIn(name);
@@ -1322,6 +1331,13 @@ export const watchedLedger = <R>(
                 ? "kept"
                 : Option.match(Exit.findErrorOption(exit), { onNone: () => "died", onSome: (error) => error._tag }),
             });
+
+            const foreign = (yield* Ref.get(trouble)).foreign;
+
+            if (foreign !== undefined && Exit.isSuccess(exit) && foreign.after === entry.type) {
+              yield* Ref.update(trouble, ({ foreign: _, ...rest }) => rest);
+              yield* Effect.orDie(inner.append(name, toRequest(foreign.id), foreign.entry));
+            }
 
             return yield* exit;
           }),

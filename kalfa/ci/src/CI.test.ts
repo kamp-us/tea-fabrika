@@ -214,9 +214,10 @@ it.effect.prop(
   RUNS,
 );
 
-// C2. Plant: compare only the commit of a repeat (k) red; keep jobs as asked, unsorted (j) red; append a repeat again (j) red.
+// C2. Plant: compare only the commit of a repeat (k) red; keep jobs as asked, unsorted (j) red; append a repeat again (j) red; compare job names only,
+// not whether each counts (z) red.
 it.effect.prop(
-  "C2 one id, one build: a repeat with an equal ask answers the same build, writes nothing and calls no host; a repeat that changes the commit, the class or the jobs fails CiRefused with IdReused; jobs named in another order or with a repeat equal the setting's order",
+  "C2 one id, one build: a repeat with an equal ask answers the same build, writes nothing and calls no host; a repeat that changes the commit, the class or the jobs fails CiRefused with IdReused; jobs named in another order or with a repeat equal the setting's order; a repeat through a layer whose settings flip an asked job's counts fails CiRefused with IdReused and writes nothing",
   { drawn: repeatTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -301,6 +302,46 @@ it.effect.prop(
         fact?._tag === "Requested" ? fact.jobs.map((job) => job.name) : undefined,
         "jobs named out of order and with a repeat are kept in the setting's order, once each",
       ).toEqual(names.filter((name) => subset.includes(name)));
+
+      // (z): the same commit, class and job names, asked again through a second layer over the same ledger and host whose settings flip one job's
+      // counts. A job that does not count is made to count; when every job counts, the first stops, and another still counts.
+      const flip = Math.max(
+        0,
+        raw.jobs.findIndex((job) => !job.counts),
+      );
+
+      const flipped = yield* startedValues({
+        ...raw,
+        jobs: raw.jobs.map((job, index) => (index === flip ? { ...job, counts: !job.counts } : job)),
+      });
+
+      const repeat = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const shared = yield* Layer.build(
+            Layer.provideMerge(watchedLedger(values, STREAM, hostCalls), MemoryBuildHost.layer([held])),
+          );
+
+          const before = yield* Layer.build(
+            CI.layer(values, REPOSITORY).pipe(Layer.provide(Layer.succeedContext(shared))),
+          );
+
+          const after = yield* Layer.build(
+            CI.layer(flipped, REPOSITORY).pipe(Layer.provide(Layer.succeedContext(shared))),
+          );
+
+          const taken = yield* Effect.exit(Effect.provide(request(ask(held, first), one), before));
+          const entries = (yield* Effect.provide(stored, shared)).length;
+          const asked = yield* Effect.exit(Effect.provide(request(ask(held, first), one), after));
+
+          return { taken, asked, written: (yield* Effect.provide(stored, shared)).length - entries };
+        }),
+      );
+
+      expect(Exit.isSuccess(repeat.taken), "(z): the first ask is taken").toBe(true);
+      expect(said(repeat.asked), "(z): a repeat whose settings flip an asked job's counts is IdReused").toBe(
+        "CiRefused IdReused",
+      );
+      expect(repeat.written, "(z): and writes nothing").toBe(0);
     }),
   RUNS,
 );
@@ -469,9 +510,9 @@ const seed = (facts: ReadonlyArray<ReturnType<typeof waitingFact>>) =>
   );
 
 // C4. Plant: append the admit with no expected revision (n) red; retry without reading again (n) red; retry with no bound (o) red; count conflicts
-// across rounds without starting again after a landed admit (n) red.
+// across rounds without starting again after a landed admit (n) red; count conflicts across admits, not in a row (drop `conflicts = 0`) (n) red.
 it.effect.prop(
-  "C4 the round: under 1 to conflicts - 1 competing appends CI reads again and admits only what the slots allow, never more running than slots; at conflicts in a row it fails CiUnavailable whose reason is RevisionConflict; every Admitted CI wrote named the expected revision of the head it read",
+  "C4 the round: under 1 to conflicts - 1 competing appends CI reads again and admits only what the slots allow, never more running than slots; at conflicts in a row it fails CiUnavailable whose reason is RevisionConflict; every Admitted CI wrote named the expected revision of the head it read; conflicts split across admits that land never add up to the bound",
   { drawn: ledgerTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -549,6 +590,31 @@ it.effect.prop(
           }
         }
       }
+
+      // (n), split: conflicts - 1 rivals before the first admit lands and conflicts - 1 before the second, at least conflicts in all. Two slots at
+      // least and two builds waiting at least, so one call makes two admits.
+      const split = yield* startedValues({ ...raw, slots: Math.max(2, raw.slots) });
+      const stretch = raw.conflicts - 1;
+      const id = `${drawn.pool.slice(20, 40)}.split`;
+
+      const seen = yield* Effect.gen(function* () {
+        yield* seed(waiting);
+        yield* trouble({ rivals: { times: stretch, kind: "request", afterwards: stretch } });
+        const exit = yield* Effect.exit(request(ask(commit, klass), id));
+
+        return { exit, ...(yield* admitsSeen) };
+      }).pipe(Effect.provide(world(split, [commit])));
+
+      expect(seen.rivals, "(n) split: every rival of both stretches was met").toBe(2 * stretch);
+      expect(seen.rivals, "(n) split: at least the bound in all").toBeGreaterThanOrEqual(raw.conflicts);
+      expect(
+        seen.admits.filter((each) => each.outcome === "kept").length,
+        "(n) split: two admits landed",
+      ).toBeGreaterThanOrEqual(2);
+      expect(
+        Exit.isSuccess(seen.exit) ? seen.exit.value : said(seen.exit),
+        "(n) split: conflicts split across admits that land never add up to the bound, so the call answers its build",
+      ).toBe(buildText(id));
     }),
   RUNS,
 );
@@ -724,9 +790,10 @@ it.effect.prop(
   RUNS,
 );
 
-// C7. Plant: skip an undecodable Requested (r) red; fail on an entry of a type CI does not know (r) red; skip an admit Slots refuses (r) red.
+// C7. Plant: skip an undecodable Requested (r) red; fail on an entry of a type CI does not know (r) red; skip an admit Slots refuses (r) red; keep the
+// head where it was when an entry is skipped (r) red.
 it.effect.prop(
-  "C7 a broken stream: each entry on CI's stream that CI cannot use fails request and get as CiUnavailable whose reason is a BadRow; an entry of a type CI does not know is skipped",
+  "C7 a broken stream: each entry on CI's stream that CI cannot use fails request and get as CiUnavailable whose reason is a BadRow; an entry of a type CI does not know is skipped, and the head CI reads moves past it",
   { drawn: ledgerTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -794,13 +861,42 @@ it.effect.prop(
           expect(tagSaid(seen.read), `${each.label}: and get answers`).not.toMatch(/^Ci/u);
         }
       }
+
+      // (r), at the head: an entry of a type CI does not know, written right after CI's request, is the head CI reads before its admit.
+      const atHead = `${drawn.pool.slice(80, 100)}.head`;
+
+      const seen = yield* Effect.gen(function* () {
+        yield* trouble({
+          foreign: {
+            after: "Requested",
+            id: "foreign.head",
+            entry: { type: "Note", body: { word: drawn.pool.slice(0, 8) } },
+          },
+        });
+        const exit = yield* Effect.exit(request(ask(commit, klass), atHead));
+        const kept = yield* stored;
+
+        return { exit, kept, ...(yield* admitsSeen) };
+      }).pipe(Effect.provide(world(values, [commit])));
+
+      const note = seen.kept.find((entry) => entry.id === "foreign.head");
+
+      expect(note?.type, "(r) at the head: the entry CI does not know is on the stream").toBe("Note");
+      expect(
+        Exit.isSuccess(seen.exit) ? seen.exit.value : said(seen.exit),
+        "(r) at the head: it is skipped, and the request answers its build",
+      ).toBe(buildText(atHead));
+      expect(
+        seen.admits.map((each) => [each.outcome, each.expected]),
+        "(r) at the head: the admit lands first time, naming the skipped entry's revision as the head",
+      ).toEqual([["kept", note?.revision]]);
     }),
   RUNS,
 );
 
 // C8. Plant: write every repository to one stream `ci` (x) red; count the slots of every repository together (x) red.
 it.effect.prop(
-  "C8 one repository per layer: two layers for two repositories over one ledger and one host each admit their own build into their one slot, and neither sees the other's",
+  "C8 one repository per layer: two layers for two repositories over one ledger, each with its own host, under the same request id and under different ones, each admit their own build into their one slot, each host is asked to start only its own repository's commit, and neither layer sees the other's",
   { drawn: placeTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -809,70 +905,93 @@ it.effect.prop(
       const [nameA, nameB] = drawn.names.map((name, index) => `${index}${name}`);
       const repositories = [toRepository(`${drawn.owner}/${nameA}`), toRepository(`${drawn.owner}/${nameB}`)] as const;
       const commits = commitsFrom(drawn.commits, 2);
+      const [commitA, commitB] = [Arr.getUnsafe(commits, 0), Arr.getUnsafe(commits, 1)];
       const klass = Arr.getUnsafe(raw.classes, 0);
-      const ids = [`${drawn.ids.slice(0, 20)}.a`, `${drawn.ids.slice(20, 40)}.b`] as const;
       const second = `${drawn.ids.slice(40, 60)}.a2`;
 
-      const seen = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const shared = yield* Layer.build(Layer.merge(MemoryLedger.layer(), MemoryBuildHost.layer(commits)));
+      // (x): the same request id in both repositories, and a different one in each.
+      for (const [label, ids] of [
+        ["the same request id", [`${drawn.ids.slice(0, 20)}.same`, `${drawn.ids.slice(0, 20)}.same`]],
+        ["different request ids", [`${drawn.ids.slice(0, 20)}.a`, `${drawn.ids.slice(20, 40)}.b`]],
+      ] as const) {
+        const seen = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const ledger = yield* Layer.build(MemoryLedger.layer());
+            const hostA = yield* Layer.build(MemoryBuildHost.layer([commitA]));
+            const hostB = yield* Layer.build(MemoryBuildHost.layer([commitB]));
 
-          const a = yield* Layer.build(
-            CI.layer(values, repositories[0]).pipe(Layer.provide(Layer.succeedContext(shared))),
-          );
+            const a = yield* Layer.build(
+              CI.layer(values, repositories[0]).pipe(Layer.provide(Layer.succeedContext(Context.merge(ledger, hostA)))),
+            );
 
-          const b = yield* Layer.build(
-            CI.layer(values, repositories[1]).pipe(Layer.provide(Layer.succeedContext(shared))),
-          );
+            const b = yield* Layer.build(
+              CI.layer(values, repositories[1]).pipe(Layer.provide(Layer.succeedContext(Context.merge(ledger, hostB)))),
+            );
 
-          const inA = <A, E>(effect: Effect.Effect<A, E, CI.CI>) => Effect.provide(effect, a);
-          const inB = <A, E>(effect: Effect.Effect<A, E, CI.CI>) => Effect.provide(effect, b);
+            const inA = <A, E>(effect: Effect.Effect<A, E, CI.CI>) => Effect.provide(effect, a);
+            const inB = <A, E>(effect: Effect.Effect<A, E, CI.CI>) => Effect.provide(effect, b);
 
-          const asked = [
-            yield* Effect.exit(inA(request(ask(Arr.getUnsafe(commits, 0), klass), ids[0]))),
-            yield* Effect.exit(inB(request(ask(Arr.getUnsafe(commits, 1), klass), ids[1]))),
-          ];
+            const asked = [
+              yield* Effect.exit(inA(request(ask(commitA, klass), ids[0]))),
+              yield* Effect.exit(inB(request(ask(commitB, klass), ids[1]))),
+            ];
 
-          return {
-            asked,
-            own: [
-              tagSaid(yield* Effect.exit(inA(get(buildText(ids[0]))))),
-              tagSaid(yield* Effect.exit(inB(get(buildText(ids[1]))))),
-            ],
-            other: [
-              tagSaid(yield* Effect.exit(inA(get(buildText(ids[1]))))),
-              tagSaid(yield* Effect.exit(inB(get(buildText(ids[0]))))),
-            ],
-            next: [
-              said(yield* Effect.exit(inA(request(ask(Arr.getUnsafe(commits, 0), klass), second)))),
-              tagSaid(yield* Effect.exit(inA(get(buildText(second))))),
-            ],
-            streams: yield* Effect.provide(
-              Effect.forEach(
-                repositories,
-                (repository) =>
-                  Ledger.use((ledger) =>
-                    Effect.map(entriesIn(ledger, streamFor(repository)), (entries) => entries.length),
-                  ),
-                { concurrency: 1 },
+            return {
+              asked,
+              own: [
+                tagSaid(yield* Effect.exit(inA(get(buildText(ids[0]))))),
+                tagSaid(yield* Effect.exit(inB(get(buildText(ids[1]))))),
+              ],
+              // With different ids, each layer asks for the other's build; with the same id, there is no other build to ask for.
+              other:
+                ids[0] === ids[1]
+                  ? ["NoSuchBuild", "NoSuchBuild"]
+                  : [
+                      tagSaid(yield* Effect.exit(inA(get(buildText(ids[1]))))),
+                      tagSaid(yield* Effect.exit(inB(get(buildText(ids[0]))))),
+                    ],
+              next: [
+                said(yield* Effect.exit(inA(request(ask(commitA, klass), second)))),
+                tagSaid(yield* Effect.exit(inA(get(buildText(second))))),
+              ],
+              hosts: [yield* Effect.provide(calls, hostA), yield* Effect.provide(calls, hostB)],
+              streams: yield* Effect.provide(
+                Effect.forEach(
+                  repositories,
+                  (repository) =>
+                    Ledger.use((each) =>
+                      Effect.map(entriesIn(each, streamFor(repository)), (entries) => entries.length),
+                    ),
+                  { concurrency: 1 },
+                ),
+                ledger,
               ),
-              shared,
-            ),
-          };
-        }),
-      );
+            };
+          }),
+        );
 
-      expect(seen.asked.map(Exit.isSuccess), "each layer takes its own request").toEqual([true, true]);
-      expect(seen.own, "each admits its own build into its one slot").toEqual(["Running", "Running"]);
-      expect(seen.other, "and neither sees the other's").toEqual(["NoSuchBuild", "NoSuchBuild"]);
-      expect(seen.next, "a second build of one repository waits for that repository's slot").toEqual([
-        "answered",
-        "Waiting",
-      ]);
-      expect(
-        seen.streams.every((count) => count > 0),
-        "each repository's facts are on its own stream",
-      ).toBe(true);
+        expect(seen.asked.map(Exit.isSuccess), `${label}: each layer takes its own request`).toEqual([true, true]);
+        expect(seen.own, `${label}: each admits its own build into its one slot`).toEqual(["Running", "Running"]);
+        expect(seen.other, `${label}: and neither sees the other's`).toEqual(["NoSuchBuild", "NoSuchBuild"]);
+        expect(seen.next, `${label}: a second build of one repository waits for that repository's slot`).toEqual([
+          "answered",
+          "Waiting",
+        ]);
+        expect(
+          // CI's fiber also reads each host's changes; this law is about what each host is asked to hold and start.
+          seen.hosts.map((asked) =>
+            asked.filter((each) => each.call !== "changes").map((each) => `${each.call} ${each.about}`),
+          ),
+          `${label}: each host is asked about its own repository's commit and starts only its own build`,
+        ).toEqual([
+          [`holds ${commitA}`, `start ${buildText(ids[0])}`, `holds ${commitA}`],
+          [`holds ${commitB}`, `start ${buildText(ids[1])}`],
+        ]);
+        expect(
+          seen.streams.every((count) => count > 0),
+          `${label}: each repository's facts are on its own stream`,
+        ).toBe(true);
+      }
     }),
   RUNS,
 );
@@ -933,9 +1052,10 @@ it.effect.prop(
   RUNS,
 );
 
-// C10. Plant: write Ended for any host build (h) red; die on a changes failure red; stop the fiber on a failed round red.
+// C10. Plant: write Ended for any host build (h) red; die on a changes failure red; stop the fiber on a failed round red; drop the Running check, so
+// Ended is written for any build on record (y) red.
 it.effect.prop(
-  "C10 the fiber: an ending of a build that is not running is not written; the same ending reported twice is kept once; a round that fails logs a warning and the fiber reads on; a changes failure logs one warning and leaves request and get working",
+  "C10 the fiber: an ending of a build that is not running is not written; the same ending reported twice is kept once; a round that fails logs a warning and the fiber reads on; a changes failure logs one warning and leaves request and get working; an ending of a build CI holds as waiting, or a second ending with another report of an ended build, writes nothing, logs no warning, and leaves get answering as before",
   { drawn: endingTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -1001,6 +1121,35 @@ it.effect.prop(
         yield* request(ask(commit, klass), id("last"));
         yield* controls.end(asBuildId(buildText(id("last"))), {});
         yield* waitEnded(buildText(id("last")));
+
+        // (y): the lost build and `fill` take both slots, so `waits` waits. The host starts `waits` itself and ends it, and reports a second ending,
+        // with another report, of the first ended build. Then `fill` ends: once its ending is kept, the fiber has read both before it.
+        const [fill, waits, first] = [buildText(id("fill")), buildText(id("waits")), buildText(id("e0"))];
+        const firstReport = Arr.getUnsafe(all, 0).report;
+
+        const otherReport = Object.fromEntries(
+          raw.jobs.map((job) => [
+            job.name,
+            firstReport[job.name] === "passed" ? ("failed" as const) : ("passed" as const),
+          ]),
+        );
+
+        yield* request(ask(commit, klass), id("fill"));
+        yield* request(ask(commit, klass), id("waits"));
+        const waitingBefore = tagSaid(yield* Effect.exit(get(waits)));
+        yield* host.start(asBuildId(waits), commit, [toJob(Arr.getUnsafe(raw.jobs, 0).name)]);
+        yield* controls.end(asBuildId(waits), {});
+        yield* controls.end(asBuildId(first), otherReport);
+        yield* controls.end(asBuildId(fill), {});
+        const fillEnded = yield* waitEnded(fill);
+
+        const late = {
+          waitingBefore,
+          fillEnded,
+          waits: tagSaid(yield* Effect.exit(get(waits))),
+          first: tagSaid(yield* Effect.exit(get(first))),
+        };
+
         const warnedBefore = logs.lines.filter((line) => line.level === "Warn").length;
 
         yield* controls.fail("changes", Option.some(new HostError({})));
@@ -1016,7 +1165,7 @@ it.effect.prop(
         const after = yield* Effect.exit(request(ask(commit, klass), id("after")));
         const read = yield* Effect.exit(get(buildText(id("after"))));
 
-        return { verdicts, warnedLost, warnedBefore, after, read, kept: yield* stored };
+        return { verdicts, warnedLost, warnedBefore, late, after, read, kept: yield* stored };
       }).pipe(Effect.provide(world(values, [commit]).pipe(Layer.provide(logs.layer))));
 
       expect(seen.verdicts, "each ending is read, and decides the verdict").toEqual(all.map((each) => each.verdict));
@@ -1028,6 +1177,27 @@ it.effect.prop(
       });
 
       expect(ended.includes(stranger), "an ending of a build that is not running is not written").toBe(false);
+      expect(
+        ended.includes(asBuildId(buildText(id("waits")))),
+        "(y): an ending of a build CI holds as waiting is not written",
+      ).toBe(false);
+      expect(
+        seen.late,
+        "(y): and get answers as before: the waiting build is admitted when a slot frees, the ended one keeps its first verdict",
+      ).toEqual({
+        waitingBefore: "Waiting",
+        fillEnded: "Failed",
+        waits: "Running",
+        first: Arr.getUnsafe(all, 0).verdict,
+      });
+      expect(
+        seen.kept.flatMap((entry) => {
+          const fact = Result.getOrUndefined(fromEntry(entry));
+
+          return fact?._tag === "Ended" && fact.build === buildText(id("e0")) ? [fact.jobs] : [];
+        }),
+        "(y): the ended build keeps its first report, once",
+      ).toEqual([Arr.getUnsafe(all, 0).report]);
       expect(
         all.map((_, index) => ended.filter((build) => build === buildText(id(`e${index}`))).length),
         "the same ending reported twice is kept once",

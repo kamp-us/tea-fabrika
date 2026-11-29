@@ -1,7 +1,7 @@
 // H4: the memory host. It runs the shared laws of `/test` on `@kalfa/ci/memory`, then checks its controls once each. It runs in memory on every pull
 // request.
 import { expect, it } from "@effect/vitest";
-import { Array as Arr, DateTime, Effect, Exit, Fiber, Option, Ref, Stream } from "effect";
+import { Array as Arr, Cause, DateTime, Effect, Exit, Fiber, Option, Ref, Stream } from "effect";
 import { BuildHost } from "./BuildHost.ts";
 import * as BuildHostTest from "./BuildHostTest.ts";
 import { asBuildId, buildText, commitsFrom, eventually, toJob } from "./CI.test-support.ts";
@@ -175,5 +175,48 @@ it.effect(
         "fail with none makes each call answer again",
       ).toEqual([true, true, true, true]);
       expect(seen.read, "and a new reader of changes sees the next change").toEqual([second]);
+    }),
+);
+
+// H4, one host per repository. Plant: drop the commit check in `start`, so a build is found under another commit.
+it.effect(
+  "H4 scenario: a start of a build the host holds under another commit dies, naming the build and both commits, and a start of it under the same commit is still found",
+  () =>
+    // scenario: one build started under commit c1, then under c2, then under c1 again; the misuse is one fixed sequence, a host shared by two repositories.
+    Effect.gen(function* () {
+      const commits = commitsFrom("fedcba9876543210".repeat(4), 2);
+      const first = Arr.getUnsafe(commits, 0);
+      const other = Arr.getUnsafe(commits, 1);
+      const build = asBuildId(buildText("h4.shared"));
+      const jobs: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [toJob("check")];
+
+      const seen = yield* Effect.gen(function* () {
+        const host = yield* BuildHost;
+        const started = yield* Effect.exit(host.start(build, first, jobs));
+        const elsewhere = yield* Effect.exit(host.start(build, other, jobs));
+        const again = yield* Effect.exit(host.start(build, first, jobs));
+        const listed = yield* host.list(DateTime.makeUnsafe(0));
+
+        return { started, elsewhere, again, listed };
+      }).pipe(Effect.provide(MemoryBuildHost.layer(commits)));
+
+      expect(Exit.isSuccess(seen.started), "the first start is taken").toBe(true);
+
+      const died = Exit.isFailure(seen.elsewhere) ? Cause.squash(seen.elsewhere.cause) : undefined;
+      const said = died instanceof Error ? died.message : String(died);
+
+      expect(
+        Exit.isFailure(seen.elsewhere) && Cause.hasDies(seen.elsewhere.cause),
+        "a start under another commit dies",
+      ).toBe(true);
+      expect(
+        [build, first, other].every((word) => said.includes(word)),
+        "and names the build and both commits",
+      ).toBe(true);
+      expect(Exit.isSuccess(seen.again), "a start under the same commit is still found").toBe(true);
+      expect(
+        seen.listed.map((each) => `${each._tag} ${each.build}`),
+        "and the host still holds the one build, running",
+      ).toEqual([`HostRunning ${build}`]);
     }),
 );
