@@ -10,7 +10,7 @@ import { Record as Rec } from "effect";
 const REAL_CONFIG = readFileSync(join(import.meta.dirname, "..", ".oxlintrc.json"), "utf8");
 
 /** What a tree holds: tracked files, untracked ones, tracked symlinks (path to target), and a config's text. */
-export interface Tree {
+interface Tree {
   readonly files: Readonly<Record<string, string | Uint8Array>>;
   readonly untracked?: Readonly<Record<string, string>>;
   readonly links?: Readonly<Record<string, string>>;
@@ -69,7 +69,7 @@ export const trees = () => {
 };
 
 /** The kinds of file a place sits in: two that oxlint lints, four that tracked-text.ts reads. */
-export type Kind = "ts" | "tsx" | "md" | "json" | "yaml" | "sh";
+type Kind = "ts" | "tsx" | "md" | "json" | "yaml" | "sh";
 
 /**
  * One place a hit can sit: its file kind, whether it sits inside a quoted string (where a lone backslash
@@ -107,7 +107,7 @@ export const PLACES: ReadonlyArray<Place> = [
 ];
 
 /** Where each kind of file sits in a planted tree, at a path no allow list names. */
-export const FILE_OF: Readonly<Record<Kind, string>> = {
+const FILE_OF: Readonly<Record<Kind, string>> = {
   ts: "packages/planted/src/text.ts",
   tsx: "packages/planted/src/text.tsx",
   md: "docs/planted.md",

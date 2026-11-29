@@ -7,14 +7,7 @@ import { describe, expect, it } from "vitest";
 import { PullRequestsError } from "../pr/PullRequests.ts";
 import { NotQueued } from "../pr/Queue.ts";
 import { landDecision } from "./flows/land-decision.ts";
-import {
-  commitOutcome,
-  createdPr,
-  listedPr,
-  passOrStuck,
-  queueRefused,
-  runners as landing,
-} from "./landing.ts";
+import { commitOutcome, createdPr, listedPr, passOrStuck, queueRefused, runners as landing } from "./landing.ts";
 import * as Step from "./Step.ts";
 
 const ran = <A, E>(law: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>

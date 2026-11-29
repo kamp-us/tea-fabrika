@@ -626,29 +626,26 @@ describe("land.ts, today's tooling", () => {
   for (const exporting of [false, true]) {
     it(`property: \`land.ts check\` refuses the same bodies as \`land.ts queue\`, names each missing name with its file, and changes nothing, ${exporting ? "with" : "without"} a new export`, () => {
       fc.assert(
-        fc.property(
-          fc.record({ named: fc.boolean(), exports: fc.constant(exporting) }),
-          ({ named, exports }) => {
-            const section = named ? "\\n\\n## New names\\n\\n- `newThing`: the industry's word, with its source." : "";
-            const body = `${full}${section}`;
-            const world = { ...fine, body, ...(exports ? { patch: "newThing" } : {}) };
-            const checked = land({ ...world, command: ["check", "77"] });
-            const queued = land({ ...world, command: ["queue", "77"] });
-            const refused = exports && !named;
+        fc.property(fc.record({ named: fc.boolean(), exports: fc.constant(exporting) }), ({ named, exports }) => {
+          const section = named ? "\\n\\n## New names\\n\\n- `newThing`: the industry's word, with its source." : "";
+          const body = `${full}${section}`;
+          const world = { ...fine, body, ...(exports ? { patch: "newThing" } : {}) };
+          const checked = land({ ...world, command: ["check", "77"] });
+          const queued = land({ ...world, command: ["queue", "77"] });
+          const refused = exports && !named;
 
-            expect(checked.code, checked.err).toBe(refused ? 1 : 0);
-            expect(queued.code, queued.err).toBe(refused ? 1 : 0);
+          expect(checked.code, checked.err).toBe(refused ? 1 : 0);
+          expect(queued.code, queued.err).toBe(refused ? 1 : 0);
 
-            if (refused) {
-              for (const said of [checked.err, queued.err]) {
-                expect(said).toContain("new names its ## New names section does not name: newThing (src/thing.ts)");
-              }
+          if (refused) {
+            for (const said of [checked.err, queued.err]) {
+              expect(said).toContain("new names its ## New names section does not name: newThing (src/thing.ts)");
             }
+          }
 
-            // `check` reads and asks nothing that changes: no ready, no merge, no edit.
-            expect(checked.calls.filter((c) => /^gh pr (ready|merge|edit)|-X (PATCH|POST)/.test(c))).toEqual([]);
-          },
-        ),
+          // `check` reads and asks nothing that changes: no ready, no merge, no edit.
+          expect(checked.calls.filter((c) => /^gh pr (ready|merge|edit)|-X (PATCH|POST)/.test(c))).toEqual([]);
+        }),
         { seed: 1270, numRuns: 4 },
       );
     }, 300_000);

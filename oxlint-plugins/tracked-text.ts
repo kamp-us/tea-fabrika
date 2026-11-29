@@ -34,7 +34,7 @@ const RULES: ReadonlyArray<TextRule> = [
 const LINTED = /\.[cm]?[jt]sx?$/;
 
 /** One hit in a file this pass read, placed as oxlint places its own. */
-export interface Hit {
+interface Hit {
   readonly file: string;
   readonly line: number;
   readonly column: number;
@@ -43,7 +43,7 @@ export interface Hit {
 }
 
 /** What a run read, what it found, and each stale allow entry (a whole run only). */
-export interface Pass {
+interface Pass {
   readonly read: ReadonlyArray<string>;
   readonly hits: ReadonlyArray<Hit>;
   readonly stale: ReadonlyArray<string>;
