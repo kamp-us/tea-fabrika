@@ -7,7 +7,12 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as Errors from "./Errors.ts";
 import * as Secrets from "./index.ts";
+import * as MemoryStore from "./MemoryStore.ts";
+import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
+import * as Signature from "./Signature.ts";
+import * as Signer from "./Signer.ts";
+import * as SigningKey from "./SigningKey.ts";
 import * as Store from "./Store.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -89,4 +94,14 @@ it("E1 scenario: the root entry point gives the Store and Recorder modules and t
   expect(Secrets.Recorder, "the recorder").toBe(Recorder);
   expect(Secrets.StoreFailed, "a store that cannot answer").toBe(Errors.StoreFailed);
   expect(Secrets.RecordFailed, "a recorder that cannot write").toBe(Errors.RecordFailed);
+});
+
+// E4. Plant: drop `PublicKeys` from `index.ts`; export a copy of `Signer` and not the module itself; leave `Signature` out; drop `publicKeys` from `/memory`.
+it("E4 scenario: the root entry point gives the Signature, Signer, SigningKey and PublicKeys modules, the very ones their files make, and the memory entry point gives the kept public keys' slot", () => {
+  // scenario: the entry points at head; no generated input says what a module re-exports.
+  expect(Secrets.Signature, "the algorithms").toBe(Signature);
+  expect(Secrets.Signer, "what signs with a held key").toBe(Signer);
+  expect(Secrets.SigningKey, "the declaration of a signing key").toBe(SigningKey);
+  expect(Secrets.PublicKeys, "the public keys' slot").toBe(PublicKeys);
+  expect(MemoryStore.publicKeys, "the memory entry point's slot").toBeDefined();
 });
