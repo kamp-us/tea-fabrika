@@ -11,6 +11,7 @@ import { checkJob } from "./workflow-lint/check-job.ts";
 import { ciRequired } from "./workflow-lint/ci-required.ts";
 import { lintCiSpeed } from "./workflow-lint/ci-speed.ts";
 import { classifyStep } from "./workflow-lint/classify.ts";
+import { configChecks } from "./workflow-lint/config.ts";
 import { failFast } from "./workflow-lint/fail-fast.ts";
 import { lintHost } from "./workflow-lint/host.ts";
 import { lintIssues } from "./workflow-lint/issues.ts";
@@ -53,6 +54,7 @@ const CHECK_RULES: readonly Rule[] = [
   mergeLine,
   nextLaws,
   relatedChecks,
+  configChecks,
   timeTables,
 ];
 
