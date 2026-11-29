@@ -138,7 +138,7 @@ concurrency:
 # pull request never waits on a full run. A group is a queue that admits one job: the legs pinned to
 # one group run one after the other, so each count is how many legs run at once.
 
-# `actions: read` lets each leg's time table read its own job's steps, and no more: a token that
+# `actions: read` lets the gate read this workflow's runs, and no more: a token that
 # cannot write actions cannot cancel a run. `contents: read` is the checkout's. The report job alone
 # takes `issues: write`, in its own map. workflow-lint.ts holds all three.
 permissions:
@@ -293,6 +293,16 @@ jobs:
             ${{ runner.temp }}/kalfa-config-package/receipt.json
           if-no-files-found: error
           retention-days: 90
+      # The packages that run their own tests (monorepo M1, each with its own vitest.config.ts): the `next` project
+      # leaves their folders out, so this is where main's full run reaches them, at full depth, every non-frozen
+      # package, nothing narrowed. Once, on numbered leg 4, with next's step limit (SC23).
+      - name: package tests
+        if: matrix.shard == '4'
+        timeout-minutes: *next-limit
+        env:
+          FABRIKA_TEST_DEPTH: full
+          TURBO_TELEMETRY_DISABLED: "1"
+        run: pnpm exec turbo run test --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
       # `--with-deps` runs apt itself, with no limit. apt.sh refreshes the lists first, on a mirror
       # that answers, as in check.yaml.
       - name: chromium
@@ -330,33 +340,6 @@ jobs:
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
           retention-days: 7
-      # The leg's time table (time-table.ts), as in check.yaml: each step's seconds from GitHub's jobs
-      # API, read with the workflow's token, and the ten slowest test files of the leg's report, in
-      # the job summary. On every result, and it never fails the job. Last of the job's commands.
-      - name: time table
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          JOB_ID: ${{ job.check_run_id }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          LEG: ${{ matrix.shard }}
-          REPORT: ${{ runner.temp }}/results.json
-        run: node .github/ci/time-table.ts
-      # The same numbers as one small JSON per leg, to follow each leg's balance over time. The run
-      # attempt is in its name, so a rerun keeps the first attempt's file beside its own. Its own
-      # limit, as the time table's: each upload took about 1 s on check run 43657196726.
-      - name: timings
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: actions/upload-artifact@v7
-        with:
-          name: timings-${{ github.job }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/timings-${{ github.job }}-${{ matrix.shard }}.json
-          if-no-files-found: warn
-          retention-days: 90
 
   # What a branch's proof run tests (a branch's proof run runs only the tests its change reaches, proof.ts). Only on a hand start on a branch other than
   # main, so main's push, catch-up and hand start never narrow (SC17). The whole history, blobless as
@@ -464,27 +447,6 @@ jobs:
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
           retention-days: 7
-      - name: time table
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          JOB_ID: ${{ job.check_run_id }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          LEG: ${{ matrix.shard }}
-          REPORT: ${{ runner.temp }}/results.json
-        run: node .github/ci/time-table.ts
-      - name: timings
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: actions/upload-artifact@v7
-        with:
-          name: timings-${{ github.job }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/timings-${{ github.job }}-${{ matrix.shard }}.json
-          if-no-files-found: warn
-          retention-days: 90
 
   # The verdict. On main: red opens one `ci-scheduled` issue naming the commits since the last
   # green full run, the legs that made it red and the failing tests, or comments on the open

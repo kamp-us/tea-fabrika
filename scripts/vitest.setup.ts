@@ -1,11 +1,6 @@
-// Today's tooling. Every test file gets fresh homes without reading inherited paths.
+// Today's tooling. The root config's own setup, after the shared base's (a fresh HOME, no XDG folders and one seed for
+// both property engines): the fabrika app's home, which the tests the root config runs read.
 import { tmpdir } from "node:os";
-import { Arbitrary } from "effect";
-import fc from "fast-check";
-import { testHomes } from "./testhome.ts";
+import { fabrikaHome } from "./testhome.ts";
 
-testHomes(process.env, tmpdir());
-
-// One reproducible seed for both property engines (0579), never set inside a law.
-fc.configureGlobal({ seed: 119120 });
-Arbitrary.configureGlobal({ check: { seed: 119120 }, sample: { seed: 119120 } });
+fabrikaHome(process.env, tmpdir());

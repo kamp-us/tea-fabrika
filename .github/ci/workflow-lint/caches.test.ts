@@ -140,6 +140,30 @@ for (const [name, plant, error] of [
     },
     ".github/workflows/check.yaml: a cache save runs on main only, its if starting github.ref=='refs/heads/main'",
   ],
+  // The turbo job's save is the one off main (monorepo M1): turbo's own folder, under the key its restore made, so a
+  // second run of the same head replays every task. Plant: exempt every save in the turbo job, or every save of
+  // turbo's folder.
+  [
+    "C2: the turbo job saves another folder on every ref",
+    (f: Files) => {
+      step(checkYaml(f), "turbo", "save the turbo cache").with!["path"] = "node_modules";
+    },
+    ".github/workflows/check.yaml: a cache save runs on main only, its if starting github.ref=='refs/heads/main'",
+  ],
+  [
+    "C2: another job saves turbo's folder on every ref",
+    (f: Files) => {
+      checkYaml(f).jobs["typecheck"]!.steps.push(structuredClone(step(checkYaml(f), "turbo", "save the turbo cache")));
+    },
+    ".github/workflows/check.yaml: a cache save runs on main only, its if starting github.ref=='refs/heads/main'",
+  ],
+  [
+    "C2: the turbo job saves on every ref under a key of its own",
+    (f: Files) => {
+      step(checkYaml(f), "turbo", "save the turbo cache").with!["key"] = "turbo-fixed";
+    },
+    ".github/workflows/check.yaml: a cache save runs on main only, its if starting github.ref=='refs/heads/main'",
+  ],
   [
     "C3: a full-history checkout with every blob",
     (f: Files) => {

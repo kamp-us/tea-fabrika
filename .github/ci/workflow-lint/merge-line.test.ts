@@ -71,7 +71,7 @@ const plants: Plant[] = [
   [
     "T6: the next job runs today's promise checks",
     (w) => {
-      w.jobs.next.steps.splice(place(w, "next", "shard times"), 0, { name: "promises", run: "pnpm promises" });
+      w.jobs.next.steps.splice(place(w, "next", "install") + 1, 0, { name: "promises", run: "pnpm promises" });
     },
   ],
   // No event runs the tests of today's version or its app end to end, and the no-tooling-tests-on-the-merge-line rule: none runs a

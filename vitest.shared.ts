@@ -1,24 +1,21 @@
-// What every Vitest config in the repo shares: the root's and each package's own (a package merges it with `mergeConfig`).
-// It is in turbo.json's `globalDependencies`, since a change here changes every test. Importing it runs nothing.
-import { join } from "node:path";
-import { defineConfig } from "vitest/config";
+import { defineConfig, mergeConfig } from "vitest/config";
+// What every package's own Vitest config in this repo shares (a package merges it with `mergeConfig`): the shared base
+// from @kalfa/quality/vitest (a fresh home, one seed for both property engines, one time limit for every test and
+// hook; decisions 0098 and 0047), and this repo's package-run report. It is in turbo.json's `globalDependencies`, since
+// a change here changes every test. Importing it runs nothing.
+// The base by path, on purpose: the root package.json names no workspace package, so a change to @kalfa/quality
+// never enters turbo's global hash (monorepo M3).
+import { base } from "./kalfa/quality/src/vitest/index.ts";
 
-export default defineConfig({
-  test: {
-    // Fresh homes for every test file, and one seed for both property engines (scripts/vitest.setup.ts). The path is
-    // absolute, so a package's config, whose root is its own folder, reaches the same file.
-    setupFiles: [join(import.meta.dirname, "scripts/vitest.setup.ts")],
-    // One time limit for every test, chosen from measured times, not vitest's 5 s default,
-    // which turned main red 6 times for slow tests and found no bug (experiment 125).
-    // Measured on 2026-10-24: the slowest test in 128 CI runs took 17.9 s (60 s is 3.3 times
-    // that); with two whole suites side by side on one laptop, the slowest took 28.4 s (60 s
-    // is 2.1 times that). A test does not set its own limit to get room on a busy machine; if
-    // tests grow slower, measure again and change this number.
-    testTimeout: 60_000,
-    // The same limit for a `beforeAll` or `afterAll`, for the same reason, not vitest's 10 s
-    // default, which failed a git set-up on CI once with no bug (code-host-local). A hook is
-    // set-up for its tests, so it gets their limit. Measured on 2026-10-24 with three whole
-    // suites side by side: no file's hooks took more than 1.5 s in all.
-    hookTimeout: 60_000,
-  },
-});
+export default mergeConfig(
+  base,
+  defineConfig({
+    test: {
+      // A package's own run (its `test` script, turbo's `test` task) also writes a JSON report beside it, which the
+      // turbo job's fast-times step tables on every run and turbo caches with the task (turbo.json's `outputs`). The
+      // root config takes only the base, so a root run reports as before.
+      reporters: ["default", "json"],
+      outputFile: { json: ".turbo/test-report.json" },
+    },
+  }),
+);

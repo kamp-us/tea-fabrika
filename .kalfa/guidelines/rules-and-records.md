@@ -138,8 +138,8 @@ a reader   -> reads the home; git log is its history; the comment or the record 
   writing it back does not give the same bytes either: "complete roundtripping is impossible"
   ([mdast-util-to-markdown](https://github.com/syntax-tree/mdast-util-to-markdown#security)).
 - **Example:** Delivery's approval is "A yes given on one changeset" (`kalfa/delivery/GLOSSARY.md`),
-  so the yes names a commit and no text is hashed; `oxlint-plugins/format.ts --check` compares a
-  file with what the formatter makes now.
+  so the yes names a commit and no text is hashed; `pnpm lint:format` compares a file with what the
+  formatter makes now.
 - **Held by:** the review.
 - **Breaks today:** the skills' exact-sentence table and the plan's approval hash were deleted. The full list is
   `.kalfa/research/byte-for-byte-checks.md` on branch `research/byte-for-byte-checks`.

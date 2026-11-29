@@ -1,0 +1,21 @@
+/**
+ * The test settings a package's vitest.config.ts merges with `mergeConfig(base, ...)`: the setup file (a fresh home
+ * and one seed for both property engines) and one time limit for every test and every hook. Importing it runs nothing.
+ */
+import { join } from "node:path";
+import { defineConfig } from "vitest/config";
+
+/**
+ * The shared settings. The setup path is absolute, so a config whose root is its own folder reaches the same file.
+ * The limit is well above the slowest test seen on a busy machine, not Vitest's 5 s and 10 s defaults, which fail
+ * slow tests that have no bug. A test does not raise its own limit; if tests grow slower, measure again and change it.
+ *
+ * @category config
+ */
+export const base = defineConfig({
+  test: {
+    setupFiles: [join(import.meta.dirname, "Setup.ts")],
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+  },
+});

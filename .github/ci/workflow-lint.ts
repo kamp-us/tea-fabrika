@@ -25,9 +25,9 @@ import { relatedChecks } from "./workflow-lint/related.ts";
 import { lintScheduled } from "./workflow-lint/scheduled.ts";
 import { ends, legs, map, nextJob, numbered, type Require, type Rule } from "./workflow-lint/shared.ts";
 import { lintSurvivors } from "./workflow-lint/survivors.ts";
-import { timeTables } from "./workflow-lint/time-tables.ts";
 import { token } from "./workflow-lint/token.ts";
 import { triggers } from "./workflow-lint/triggers.ts";
+import { turboJob } from "./workflow-lint/turbo-job.ts";
 import { typecheckJob } from "./workflow-lint/typecheck-job.ts";
 
 /** The next job's full vitest legs in a workflow's text, for the law on how the table splits. */
@@ -55,7 +55,7 @@ const CHECK_RULES: readonly Rule[] = [
   nextLaws,
   relatedChecks,
   configChecks,
-  timeTables,
+  turboJob,
 ];
 
 export const lintWorkflow = (text: string): string[] => {
@@ -105,9 +105,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
     const manifest: unknown = JSON.parse(read("package.json"));
 
-    const lint = String(map(map(manifest)["scripts"])["lint"]);
+    // `pnpm lint` runs every `lint:` script of the root package.json, so one of them runs this file.
+    const scripts = Rec.toEntries(map(map(manifest)["scripts"]));
 
-    if (!lint.includes("node .github/ci/workflow-lint.ts")) {
+    if (!scripts.some(([name, run]) => name.startsWith("lint:") && run === "node .github/ci/workflow-lint.ts")) {
       errors.push("pnpm lint must run workflow-lint.ts");
     }
 

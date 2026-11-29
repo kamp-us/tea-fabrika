@@ -14,6 +14,14 @@ import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
 import * as Settings from "./Settings.ts";
 
+// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+const QUALITY = ["@kal", "fa/quality"].join("");
+
+/** The dev dependencies but the shared test settings. */
+const devOnly = (deps: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+
 const root = join(import.meta.dirname, "..");
 
 const Manifest = Schema.Struct({
@@ -40,7 +48,7 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
 
   const named = [
     ...Object.keys(found.dependencies ?? {}),
-    ...Object.keys(found.devDependencies),
+    ...Object.keys(devOnly(found.devDependencies)),
     ...Object.keys(found.peerDependencies),
     ...Object.keys(found.optionalDependencies ?? {}),
   ];
@@ -61,7 +69,7 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
     [part("@kal", "fa/git")]: "workspace:*",
   });
   expect(
-    [found.devDependencies, found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
+    [devOnly(found.devDependencies), found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
       Object.keys(each).filter((name) => name === part("@kal", "fa/config") || name === part("@kal", "fa/git")),
     ),
     "and only a dependency",
