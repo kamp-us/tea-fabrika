@@ -1363,6 +1363,42 @@ it.each(CYCLES)(
   },
 );
 
+/**
+ * The tests of this repo that run a module of the plugin folder or `vendor/` without importing it, found by
+ * reading every test under both folders for a file name or path that no import reaches (the review's search).
+ */
+const RUN_BY_NAME = [
+  ["oxlint-plugins/stylelint.ts", "oxlint-plugins/stylelint.test.ts"],
+  ["oxlint-plugins/css/no-raw-color.ts", "oxlint-plugins/stylelint.test.ts"],
+  ["oxlint-plugins/exact-versions.ts", "oxlint-plugins/exact-versions.test.ts"],
+  ["oxlint-plugins/parallel.ts", "oxlint-plugins/parallel.test.ts"],
+  ["oxlint-plugins/workspace-reach.ts", "oxlint-plugins/workspace-reach.test.ts"],
+  ["oxlint-plugins/law-ids.ts", "oxlint-plugins/law-ids.test.ts"],
+  ["vendor/anti-slop/src/index.ts", "vendor/anti-slop/src/rules/require-readable-spacing-cli.test.ts"],
+] as const;
+
+it.each(RUN_BY_NAME)(
+  "vector: L25 on this repo's own files, a change to %s brings back %s, which runs it without importing it",
+  (changed, test) => {
+    // L23 on this repo's own files, as L12 is L11's. Plant, run once on vitest.changed.ts in a scratch copy and
+    // restored: the same as L23's first plant (red on every row: the test is not in the answer).
+    const listed = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 2 ** 28 });
+    expect(listed.status, listed.stderr).toBe(0);
+
+    const now = (path: string) => {
+      try {
+        return readFileSync(join(ROOT, path), "utf8");
+      } catch {
+        return undefined;
+      }
+    };
+    const files = listed.stdout.split("\0").filter((file) => file !== "");
+
+    expect(files).toContain(test);
+    expect(narrow([changed], { before: now, now, files })).toContain(test);
+  },
+);
+
 // L11. Which tests a narrowed change selects beyond its packages: the readers, tests whose text names the
 // changed file by its path from the top, or holds a quoted glob that lists it. Many tests scan every
 // manifest or tsconfig (`git ls-files "kalfa/*/package.json"`), so the glob is the declaration, as an
