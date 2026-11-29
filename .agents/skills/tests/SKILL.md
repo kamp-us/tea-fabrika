@@ -179,7 +179,7 @@ These hold in every tests round, so the brief does not repeat them.
   new importer.
   A ticket that adds a `layer-rules.json` row updates the list `oxlint-plugins/layers.test.ts` pins, in
   the same commit, and runs `nice -n 15 pnpm exec vitest run --maxWorkers=1 oxlint-plugins/layers.test.ts`
-  once. A draft's CI never runs that test, so a missed row first shows red when the pull request is ready.
+  once. A pull request's CI runs only the tests a change reaches, so a missed row can first show red late.
 - **Do not start subagents.** Do not mark the pull request ready, merge it or wait on CI.
 - **Write scratch files only in your own scratch folder,** the one your brief names. A folder another agent
   shares is never written.

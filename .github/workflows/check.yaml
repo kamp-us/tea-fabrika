@@ -7,9 +7,9 @@ on:
   push:
     branches:
       - main
-  # A draft runs only the fast jobs; marking it ready (`ready_for_review`) starts the full set on
-  # the same head (changes.mjs's `jobs`, the push-every-commit rule's amendment of 2026-11-11). Adding a label
-  # (`labeled`) runs it again, so the `visual` label starts the visual tests (a test that needs a real resource runs only in main's full run): they are
+  # A draft runs every job but the build, tests included, so its checks are a whole answer;
+  # marking it ready (`ready_for_review`) starts the full set, build too, on the same head
+  # (changes.mjs's `jobs`). Adding a label (`labeled`) runs it again, so the `visual` label starts the visual tests (a test that needs a real resource runs only in main's full run): they are
   # opt-in on a pull request, and never run in the merge queue.
   # A pull request that changes only signed plans starts no run (ticket 988). GitHub
   # compares the whole pull request with its base, so a later push of any other path starts the
@@ -107,7 +107,7 @@ jobs:
       # The commit a sized run's end-to-end legs narrow from, `--changed`; empty on any other run.
       base: ${{ steps.size.outputs.base }}
       build: ${{ steps.diff.outputs.build }}
-      related: ${{ (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && steps.diff.outputs.check != 'false' }}
+      related: ${{ (github.event_name == 'merge_group' || github.event_name == 'pull_request') && steps.diff.outputs.check != 'false' }}
     steps:
       # Every checkout here leaves the token out of .git/config (`persist-credentials: false`), so
       # no test or install script can read the `actions: write` token from it (ticket 990). No job
@@ -220,7 +220,10 @@ jobs:
       # same expressions as its outputs above) covers what a group of the same two trees needs, so a
       # run that tests less never stands in for one; it counts only once the run ends green. A day is
       # enough: main moves many times a day, and a record of an older main matches no group. Neither
-      # step may fail the run: without a record the group runs its tests.
+      # step may fail the run: without a record the group runs its tests. A draft run leaves none,
+      # though it runs the tests: it skips the build, so its run is not the one the queue may take
+      # in place of its own, and the ready run on the same head leaves the record. A draft's
+      # `ci-required (draft)` could never vouch for one anyway (changes.mjs's `vouches`).
       - name: record
         id: record
         if: github.event_name == 'pull_request' && !github.event.pull_request.draft
@@ -265,7 +268,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
-  # On a draft this job is lint alone, and it says so in its name: a draft's `lint` never stands in
+  # On a draft this job is lint alone (the build skips on changes' build flag: it is no test, and it
+  # builds today's frozen packages), and it says so in its name: a draft's `lint` never stands in
   # for the ready run's `check` on the same head, which catchup.sh waits for.
   check:
     name: ${{ github.event.pull_request.draft && 'lint' || 'check' }}
@@ -642,7 +646,8 @@ jobs:
   # On a draft it is named `ci-required (draft)`: GitHub makes a job's check run only when its needs
   # end, so for the whole ready run the draft's green `ci-required` on the same head would be the
   # latest one and would satisfy the ruleset. Under its own name it never does; a draft cannot
-  # merge anyway.
+  # merge anyway. A draft now runs the tests, but not the build, so its green is still less than the
+  # ready run's, and the name stays.
   # When a red job stops the run (`stop the run`, in changes), this is the one job that keeps
   # running: a normal cancel leaves an `always()` job be. It needs no `actions: write`, so it drops it.
   ci-required:

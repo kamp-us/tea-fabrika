@@ -189,11 +189,14 @@ export const classify = (paths, event, _proven = [], shown = []) => {
 };
 
 /**
- * What one event runs: classify's flags. A draft pull request runs only the fast jobs: changes,
- * typecheck and check's lint (owner, 2026-11-11, the push-every-commit rule's amendment). Marking it ready starts
- * a run with `draft` false, so the full set runs on that head before it can merge. Only a pull
- * request can be a draft; on any other event, a merge queue's group and a push included, the flag
- * is ignored. No event starts a tooling test (the merge line runs no tooling tests, and the schedule runs them all): their author runs the narrow ones on the
+ * What one event runs: classify's flags. A draft pull request runs every job a ready one runs but
+ * the build: the tests (next, and the related tooling tests the workflow starts from the same
+ * paths), typecheck and check's lint, so a step agent or a reviewer reads a whole answer on a draft.
+ * The build stays off because it is no test, it builds today's frozen packages, and a draft whose
+ * `check` job skips it is the one named `lint` (check.yaml), which never stands in for a ready
+ * run's `check`. Marking it ready starts a run with `draft` false, so the build runs on that head
+ * before it can merge. Only a pull request can be a draft; on any other event, a merge queue's
+ * group and a push included, the flag is ignored. No event starts a tooling test (the merge line runs no tooling tests, and the schedule runs them all): their author runs the narrow ones on the
  * laptop, and the full run (scheduled.yaml) runs them all, at most once an hour (main's full run starts on a push to main and an hourly catch-up).
  * @param {readonly string[] | null} paths
  * @param {string} event
@@ -206,7 +209,7 @@ export const jobs = (paths, event, draft, _proven = [], shown = []) => {
   const flags = classify(paths, event, [], shown);
 
   if (event === "pull_request" && draft) {
-    return { ...flags, next: false, build: false };
+    return { ...flags, build: false };
   }
 
   return flags;
@@ -614,8 +617,10 @@ const groupNeeds = (base, head, run) => {
  * A ready pull request run's record, or why it records none. The run tested TESTED (`github.sha`,
  * the merge commit) and picked its tests from BASE; CHECK to FILTER are what its changes job
  * printed. It records only when that selection covers what a merge queue group of the same two trees
- * needs, so a run that tested less never stands in for one. A draft run records nothing: it runs
- * no test. Nor does any other event, or a tree git cannot read.
+ * needs, so a run that tested less never stands in for one. A draft run records nothing, though it
+ * now runs the tests: it skips the build, so it is not the run the merge queue may rely on, and the
+ * ready run that follows on the same head leaves the record under the same name. Nor does any other
+ * event, or a tree git cannot read.
  * @param {Record<string, string | undefined>} env
  * @param {Runner} [run]
  * @returns {{name: string, record: {tree: string, base: string, ran: Selection, needed: Selection}} | {name: null, reason: string}}
@@ -653,7 +658,7 @@ export const record = (env, run = git) => {
 /**
  * Whether a run found through its record vouches for a group's tree: a run of this workflow on a
  * pull request from this repository, not a fork, that ended `success` with its required check
- * `ci-required` green. A draft's is `ci-required (draft)`, so a draft run never vouches.
+ * `ci-required` green. A draft's is `ci-required (draft)`, so a draft run never vouches, tests or not.
  * @param {WorkflowRun} found
  * @param {readonly Job[]} list
  * @param {string} workflow

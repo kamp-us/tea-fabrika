@@ -69,7 +69,7 @@ export const changesJob: Rule = ({ jobs }, require) => {
   }
 
   require(compact(outputs["related"]) ===
-    compact(RELATED), "R1: ready PR and queue checks select their missing projects");
+    compact(RELATED), "R1: pull request (draft or ready) and queue checks select their missing projects");
   const exposed = [...FLAGS, "next", "filter", "related", ...LEGS_OUTPUTS.map(([name]) => name)].toSorted();
   require(JSON.stringify(Rec.keys(outputs).toSorted()) ===
     JSON.stringify(exposed), "S1: changes exposes its flags, filter and the size step's outputs, and nothing else");

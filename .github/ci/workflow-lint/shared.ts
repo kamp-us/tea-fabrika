@@ -81,7 +81,7 @@ export const env = {
   EVENT: `\${{ github.event_name }}`,
 };
 
-// The classifier also reads whether the pull request is a draft (the push-every-commit rule's amendment of 2026-11-11).
+// The classifier also reads whether the pull request is a draft: a draft runs everything a ready run runs but the build.
 export const classifier = { ...env, DRAFT: `\${{ github.event.pull_request.draft }}` };
 
 // A pull request that asked for its visual tests (a test that needs a real resource runs only in main's full run). Only a pull request has labels, so this is
@@ -93,7 +93,7 @@ export const VISUAL_LABEL = "contains(github.event.pull_request.labels.*.name, '
 export const VISUAL_ROUTE = `(github.event_name == 'push' || ${VISUAL_LABEL})`;
 
 export const RELATED =
-  "(github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && steps.diff.outputs.check != 'false'";
+  "(github.event_name == 'merge_group' || github.event_name == 'pull_request') && steps.diff.outputs.check != 'false'";
 
 // The token changes' classify step reads.
 export const TOKEN = `\${{ github.token }}`;
