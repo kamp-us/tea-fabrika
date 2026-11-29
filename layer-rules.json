@@ -415,9 +415,9 @@
     },
     {
       "name": "kalfa-github",
-      "layer": 2,
+      "layer": 3,
       "paths": ["kalfa/github/src"],
-      "imports": ["kalfa-config"]
+      "imports": ["kalfa-config", "kalfa-secrets"]
     },
     {
       "name": "kalfa-cli",

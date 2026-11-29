@@ -808,6 +808,9 @@ importers:
       '@kalfa/config':
         specifier: workspace:*
         version: link:../config
+      '@kalfa/secrets':
+        specifier: workspace:*
+        version: link:../secrets
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'

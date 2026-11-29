@@ -65,7 +65,7 @@
       "pure": false
     },
     "kalfa-github": {
-      "imports": ["kalfa-config"],
+      "imports": ["kalfa-config", "kalfa-secrets"],
       "pure": false
     },
     "kalfa-secrets": {

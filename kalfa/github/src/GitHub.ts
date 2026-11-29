@@ -48,7 +48,7 @@ class Declared<
   Query,
   Payload,
   Body extends "json" | "text",
-  Auth extends "login" | "none",
+  Auth extends "login" | "none" | "app",
 > extends Data.TaggedClass("Route")<{
   readonly route: R;
   readonly method: Method;
@@ -73,7 +73,8 @@ class Declared<
  * caller gave: `success` for the answer, `query` as a Struct of the declared fields, `payload` for the body, and
  * `bodiless` for the 2xx statuses that carry no body. Each Schema was checked against the description when the route
  * was declared. `body` says how the answer is read (`"json"` unless declared, or `"text"`), `auth` who the request is sent
- * as (`"login"` unless declared `"none"`), and `accept` is the media type asked for, there only when declared.
+ * as (`"login"` unless declared `"none"`, nobody, or `"app"`, the App itself), and `accept` is the media type asked for, there only
+ * when declared.
  *
  * @category models
  */
@@ -83,7 +84,7 @@ export type Route<
   Query,
   Payload,
   Body extends "json" | "text" = "json",
-  Auth extends "login" | "none" = "login",
+  Auth extends "login" | "none" | "app" = "login",
 > = Declared<R, Success, Query, Payload, Body, Auth>;
 
 const split = (text: string): { readonly method: Method; readonly path: string } => {
@@ -156,7 +157,7 @@ export const route = <
 };
 
 /**
- * Who a request is sent as, decided by `call`: the service's own login, nobody, or the token one call brought.
+ * Who a request is sent as, decided by `call`: the service's own login, nobody, the token one call brought, or the App.
  *
  * @category models
  */
@@ -167,6 +168,8 @@ export type Auth = Data.TaggedEnum<{
   None: Record<never, never>;
   /** The token one call was given. */
   Token: { readonly token: Redacted.Redacted<string> };
+  /** The App itself: a route declared `auth: "app"` is sent with the App token. */
+  App: Record<never, never>;
 }>;
 
 /**
@@ -281,6 +284,21 @@ export class Unavailable extends Schema.TaggedError<Unavailable, { readonly bran
 }) {}
 
 /**
+ * The client could not log in: GitHub turned the App token back when the live Layer was built, or an App token could not be made.
+ *
+ * **Details**
+ *
+ * `login` says which login failed: `"app"`, the App itself. `cause` is what failed: the `GitHubError` of the start check's `GET /app`,
+ * or the error the key's sign gave (a Secrets error, or the key's own). It never holds the token.
+ *
+ * @category errors
+ */
+export class LoginFailed extends Schema.TaggedError<LoginFailed, { readonly brand: unique symbol }>()("LoginFailed", {
+  login: Schema.Literals(["app"]),
+  cause: Schema.Defect(),
+}) {}
+
+/**
  * Why a call failed, named by the route text.
  *
  * **Details**
@@ -292,7 +310,7 @@ export class Unavailable extends Schema.TaggedError<Unavailable, { readonly bran
  */
 export class GitHubError extends Schema.TaggedError<GitHubError, { readonly brand: unique symbol }>()("GitHubError", {
   operation: Schema.String,
-  reason: Schema.Union([ClientError, ServerError, Unavailable, Undecodable]),
+  reason: Schema.Union([ClientError, ServerError, Unavailable, Undecodable, LoginFailed]),
 }) {}
 
 /**
@@ -336,7 +354,7 @@ export type AnyRoute = Route<
   Schema.Constraint,
   Schema.Constraint,
   "json" | "text",
-  "login" | "none"
+  "login" | "none" | "app"
 >;
 
 /**
@@ -352,7 +370,7 @@ export type Input<Op extends AnyRoute> =
     infer Q extends Schema.Constraint,
     infer P extends Schema.Constraint,
     "json" | "text",
-    "login" | "none"
+    "login" | "none" | "app"
   >
     ? Check.Input<R, Q, P>
     : never;
@@ -370,7 +388,7 @@ export type Success<Op extends AnyRoute> =
     Schema.Constraint,
     Schema.Constraint,
     "json" | "text",
-    "login" | "none"
+    "login" | "none" | "app"
   >
     ? Check.Returned<R, S>
     : never;
@@ -387,22 +405,22 @@ export type Services<Op extends AnyRoute> =
     infer Q extends Schema.Constraint,
     infer P extends Schema.Constraint,
     "json" | "text",
-    "login" | "none"
+    "login" | "none" | "app"
   >
     ? Check.Needed<Q, P, S>
     : never;
 
 /**
- * What a call may bring beside its input: the token it is sent with, in place of the service's login. A route declared
- * `auth: "none"` sends no token, so it takes none.
+ * What a call may bring beside its input: the token it is sent with, in place of the service's login. Only a route sent as the login
+ * takes one: a route declared `auth: "none"` sends no token, and one declared `auth: "app"` is sent as the App.
  *
  * @category models
  */
 export type CallOptions<Op extends AnyRoute> =
   Op extends Route<RouteName, Schema.Constraint, Schema.Constraint, Schema.Constraint, "json" | "text", infer A>
-    ? "none" extends A
-      ? { readonly token?: never }
-      : { readonly token?: Redacted.Redacted<string> }
+    ? [Exclude<A, "login">] extends [never]
+      ? { readonly token?: Redacted.Redacted<string> }
+      : { readonly token?: never }
     : never;
 
 // What `call` reads of its input when it knows nothing of the route's types: the three parts, each as it was given.
@@ -430,10 +448,11 @@ const prepare = Effect.fnUntraced(function* (
   given: CallInput,
   options?: { readonly token?: Redacted.Redacted<string> },
 ) {
-  // The one place every call passes through, the live layer's and the fake's alike: a token a none route would drop is a
-  // mistake in the code that called, so it dies with the route and never the token, before anything is sent.
-  if (op.auth === "none" && options?.token !== undefined) {
-    return yield* Effect.die(`${op.route} is declared auth: "none", so it sends no token`);
+  // The one place every call passes through, the live layer's and the fake's alike: a token on a route not sent as the login (a
+  // none route would drop it, an app route is sent as the App) is a mistake in the code that called, so it dies with the route and
+  // never the token, before anything is sent.
+  if (op.auth !== "login" && options?.token !== undefined) {
+    return yield* Effect.die(`${op.route} is declared auth: "${op.auth}", so it takes no token of the call's`);
   }
 
   const filled = yield* Effect.fromResult(wire.fill(op.path, given.params ?? {})).pipe(
@@ -481,9 +500,11 @@ const prepare = Effect.fnUntraced(function* (
     auth:
       op.auth === "none"
         ? Auth.None()
-        : options?.token === undefined
-          ? Auth.Login()
-          : Auth.Token({ token: options.token }),
+        : op.auth === "app"
+          ? Auth.App()
+          : options?.token === undefined
+            ? Auth.Login()
+            : Auth.Token({ token: options.token }),
     ...(op.accept === undefined ? {} : { accept: op.accept }),
   } satisfies Request;
 });
@@ -590,7 +611,7 @@ export type Pageable<Op extends AnyRoute> = (
     Schema.Constraint,
     Schema.Constraint,
     "json" | "text",
-    "login" | "none"
+    "login" | "none" | "app"
   >
     ? (each: Check.Pageable<R, S>) => void
     : never
@@ -715,7 +736,8 @@ export const pages = paged as <Op extends AnyRoute>(
 ) => Stream.Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
 
 /**
- * What the live Layer logs in as: `Login.Token` holds a plain token.
+ * What the live Layer logs in as: `Login.Token` holds a plain token, and `Login.App` the App's id and signing key. `Login.appLogin`
+ * writes the App's JWT.
  *
  * @category models
  */
