@@ -170,6 +170,9 @@ describe("next workflow coverage", () => {
   const denominator = Number(/\|\|\s*([1-9]\d*)\s*\}\}$/.exec(expression)?.[1]);
   const contexts: Vitest[] = [];
   let nextSpecs: TestSpecification[];
+  // The next/ files a package's own project runs (its own vitest.config.ts, turbo's `test` task; monorepo M6): a
+  // project whose root is its package's folder, not the repo's.
+  let ownFiles: string[];
   const repoPath = (spec: TestSpecification) => relative(root, spec.moduleId).replaceAll("\\", "/");
 
   const partition = async (specs: TestSpecification[]) => {
@@ -192,9 +195,13 @@ describe("next workflow coverage", () => {
     Effect.gen(function* () {
       const baseline = yield* made({ root, watch: false, maxWorkers: 1 });
       contexts.push(baseline);
-      nextSpecs = (yield* promised(() => baseline.globTestSpecifications())).filter((spec) =>
+
+      const discovered = (yield* promised(() => baseline.globTestSpecifications())).filter((spec) =>
         repoPath(spec).startsWith("next/"),
       );
+
+      nextSpecs = discovered.filter((spec) => spec.project.config.root === root);
+      ownFiles = discovered.filter((spec) => spec.project.config.root !== root).map(repoPath);
 
       for (const index of indices) {
         contexts.push(yield* made({ root, watch: false, maxWorkers: 1, shard: `${index}/${denominator}` }));
@@ -202,26 +209,33 @@ describe("next workflow coverage", () => {
     }),
   );
 
-  it.live("scenario: workflow shards partition every config-discovered next file exactly once", () =>
-    Effect.gen(function* () {
-      // Real config discovery and each configured sequencer run without executing a test.
-      expect(Number.isInteger(denominator)).toBe(true);
-      expect(indices.toSorted((a, b) => Number(a) - Number(b))).toEqual(
-        Array.from({ length: denominator }, (_, i) => String(i + 1)),
-      );
-      const universe = nextSpecs.map(repoPath);
-      expect(universe.length).toBeGreaterThan(0);
-      expect(new Set(universe).size).toBe(universe.length);
-      const kept: string[][] = [];
+  // Monorepo M6: each next/ package's own project covers its plain files, so the universe is every config-discovered
+  // next file, and each is covered exactly once, by the root next shards (next, next-integration, next-visual) or by
+  // its package's own project. Plant: put one package's folder back into the root next include (red: its files are
+  // counted twice).
+  it.live(
+    "scenario: workflow shards and the packages' own projects partition every config-discovered next file exactly once",
+    () =>
+      Effect.gen(function* () {
+        // Real config discovery and each configured sequencer run without executing a test.
+        expect(Number.isInteger(denominator)).toBe(true);
+        expect(indices.toSorted((a, b) => Number(a) - Number(b))).toEqual(
+          Array.from({ length: denominator }, (_, i) => String(i + 1)),
+        );
+        const universe = [...nextSpecs.map(repoPath), ...ownFiles];
+        expect(universe.length).toBeGreaterThan(0);
+        expect(ownFiles.length).toBeGreaterThan(0);
+        expect(new Set(universe).size).toBe(universe.length);
+        const kept: string[][] = [];
 
-      for (const context of contexts.slice(1)) {
-        const specs = yield* promised(() => Promise.resolve(context.globTestSpecifications(["next/"])));
-        const Sequencer = context.config.sequence.sequencer;
-        kept.push((yield* promised(() => Promise.resolve(new Sequencer(context).shard(specs)))).map(repoPath));
-      }
+        for (const context of contexts.slice(1)) {
+          const specs = yield* promised(() => Promise.resolve(context.globTestSpecifications(["next/"])));
+          const Sequencer = context.config.sequence.sequencer;
+          kept.push((yield* promised(() => Promise.resolve(new Sequencer(context).shard(specs)))).map(repoPath));
+        }
 
-      complete(kept, universe);
-    }),
+        complete([...kept, ownFiles], universe);
+      }),
   );
 
   it("real configured shards preserve generated subsets, order and unmeasured files", () =>
@@ -301,13 +315,25 @@ describe("next workflow coverage", () => {
       .map(repoPath)
       .toSorted();
 
-  it("scenario: each fallback filter reaches exactly the configured next project, Kalfa's ordinary laws included, and no ordinary Kalfa law joins related", async () => {
-    const configured = named(await contexts[0]!.globTestSpecifications(), "next");
+  // Monorepo M3: a kalfa package runs its own plain laws (its `test` task, from its own vitest.config.ts, which the root
+  // lists as a project of its own), so the next project holds none of them. Plant: make @kalfa/config's own config
+  // include no file, so its plain laws run nowhere (red: they are in no project).
+  it("scenario: each fallback filter reaches exactly the configured next project, Kalfa's ordinary laws run once in their package's own project and in no next, related or other project", async () => {
+    const all = await contexts[0]!.globTestSpecifications();
+
+    const configured = named(all, "next");
 
     const kalfa = ordinaryKalfa();
 
     expect(kalfa.length).toBeGreaterThan(0);
-    expect(configured).toEqual(expect.arrayContaining(kalfa));
+    // Each ordinary Kalfa law runs exactly once, and in its package's own project.
+    expect(
+      all
+        .filter((spec) => kalfa.includes(repoPath(spec)))
+        .map((spec) => `${spec.project.name} ${repoPath(spec)}`)
+        .toSorted(),
+    ).toEqual(kalfa.map((path) => `@kalfa/config ${path}`));
+    expect(configured.filter((path) => kalfa.includes(path))).toEqual([]);
 
     for (const [which, filters] of Object.entries(fallbacks())) {
       expect(filters.length, `${which} fallback names its roots`).toBeGreaterThan(0);
@@ -322,14 +348,12 @@ describe("next workflow coverage", () => {
     expect(sizing).toEqual(running);
 
     // `related` runs the integration and tooling projects: no ordinary Kalfa law is among them.
-    const all = await contexts[0]!.globTestSpecifications();
-
     const related = [...named(all, "next-integration"), ...named(all, "tooling")];
 
     expect(related.filter((path) => kalfa.includes(path))).toEqual([]);
   });
 
-  it("scenario: the fallback's shards partition the configured next project once each, Kalfa's ordinary laws included", async () => {
+  it("scenario: the fallback's shards partition the configured next project once each, and Kalfa's ordinary laws are in no shard", async () => {
     const [filters] = Object.values(fallbacks());
 
     const universe = named(await contexts[0]!.globTestSpecifications(), "next");
@@ -345,6 +369,7 @@ describe("next workflow coverage", () => {
     }
 
     complete(kept, universe);
-    expect(kept.flat()).toEqual(expect.arrayContaining(ordinaryKalfa()));
+    // They run in their package's own project instead (the law above), so a next shard never runs them twice.
+    expect(kept.flat().filter((path) => ordinaryKalfa().includes(path))).toEqual([]);
   });
 });

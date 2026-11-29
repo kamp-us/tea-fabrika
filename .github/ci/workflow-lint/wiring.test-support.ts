@@ -206,10 +206,10 @@ export const tokenElsewhere = (): Record<string, unknown> => ({
 // The turbo job (monorepo M1): beside the old jobs, not required, at fast depth, on turbo's local cache alone.
 export const frozen = "--filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'";
 
-const report = "-- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json";
+const report = "-- --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json";
 
 export const turboRun = [
-  `pnpm exec turbo run test --affected --summarize ${frozen} ${report}`,
+  `pnpm exec turbo run test --affected --summarize --concurrency=2 ${frozen} ${report}`,
   `pnpm exec turbo run lint typecheck --affected --summarize ${frozen}`,
 ].join("\n");
 
@@ -220,7 +220,7 @@ export const checkRun = "pnpm exec turbo run check --summarize";
 // the root's `next` project, each at fast depth.
 export const wholeRepo = [
   `pnpm exec turbo run typecheck --force --summarize ${frozen}`,
-  `pnpm exec turbo run test --force --summarize ${frozen} ${report}`,
+  `pnpm exec turbo run test --force --summarize --concurrency=2 ${frozen} ${report}`,
   'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
 ].join("\n");
 

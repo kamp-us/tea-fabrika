@@ -3,7 +3,7 @@ import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect, Record as Rec, Schema } from "effect";
 import { createVitest } from "vitest/node";
-import config, { projects } from "../../vitest.config.ts";
+import { OWN_CONFIGS, projects } from "../../vitest.projects.ts";
 import { full, measured } from "../../vitest.shards.ts";
 
 /** A file of today's frozen version: CI runs none of its tests, so no row may time one (ticket 2496). */
@@ -82,7 +82,7 @@ export const projectFiles = (root: string, name: string) => Effect.runPromise(se
 export const ownFiles = (root: string) =>
   Effect.runPromise(
     Effect.forEach(
-      (config.test?.projects ?? []).flatMap((project) => (typeof project === "string" ? [project] : [])),
+      OWN_CONFIGS,
       (path) =>
         Effect.acquireUseRelease(
           vitestCall(() =>

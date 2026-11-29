@@ -8,16 +8,15 @@
 // file reads `.oxlintrc.json` only, so it is plain and runs on every pull request and queue group
 // (a test's kind follows what it uses, never its name). Plant, run once and restored: these laws back in the `.integration.` file, and
 // `vitest list --project next` no longer lists them.
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { String as Str, pipe, Array as Arr, Record as Rec, Option, Schema } from "effect";
 
-import { parseSync } from "oxc-parser";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
 
-// `.oxlintrc.json` is JSON with comments, which a JavaScript parser reads as one object.
+// The configs' blocks, as config.ts reads them.
 const Config = Schema.Struct({
   ignorePatterns: Schema.Array(Schema.String),
   overrides: Schema.Array(
@@ -28,29 +27,16 @@ const Config = Schema.Struct({
   ),
 });
 
-// oxc-parser's tree, read loosely: only literals, arrays and objects are walked.
-type Tree = any;
+// The configs' blocks as each writes them, the root's and each package's own (decision 0098), a package's globs
+// written from the top: oxlint-plugins/config.ts reads them, loaded by its path as the root's config was.
+const reader: { readonly writtenText: (root: string) => string } = await import(
+  pathToFileURL(join(ROOT, "oxlint-plugins", "config.ts")).href
+);
 
-const toValue = (node: Tree): Schema.Json => {
-  if (node.type === "ObjectExpression") {
-    return Rec.fromEntries(node.properties.map((p: Tree) => [p.key.value ?? p.key.name, toValue(p.value)]));
-  }
-
-  if (node.type === "ArrayExpression") {
-    return node.elements.map(toValue);
-  }
-
-  if (node.type === "Literal") {
-    return node.value;
-  }
-
-  throw new Error(`.oxlintrc.json holds a ${node.type}`);
-};
+const loaded = { default: JSON.parse(reader.writtenText(ROOT)) };
 
 describe(".oxlintrc.json", () => {
-  const text = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
-  const tree: Tree = parseSync("oxlintrc.ts", `export default ${text}`).program;
-  const config = Schema.decodeUnknownSync(Config)(toValue(tree.body[0].declaration));
+  const config = Schema.decodeUnknownSync(Config)(loaded.default);
   const RULES = ["fabrika/no-promises", "fabrika/no-effect-run-outside-edge", "fabrika/edge-comment"];
   const TESTS = ["next/**/*.test.ts", "next/**/*.test.tsx"];
 

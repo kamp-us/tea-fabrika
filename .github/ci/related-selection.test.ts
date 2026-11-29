@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
-import { projects } from "../../vitest.config.ts";
+import { OWN_CONFIGS, projects } from "../../vitest.projects.ts";
 import { classify } from "./changes.mjs";
 import { isTrigger } from "./legs.ts";
 import {
@@ -449,12 +449,30 @@ const included = (name: string, file: string) => {
   );
 };
 
+const KALFA_CONFIG = join(fileURLToPath(new URL("../..", import.meta.url)), "kalfa/config");
+
+/** kalfa/config's own project (monorepo M3): its own vitest.config.ts, which the root lists as a project of its own. */
+const own: { readonly test?: { readonly include?: string[]; readonly exclude?: string[] } } = (
+  await import(join(KALFA_CONFIG, "vitest.config.ts"))
+).default;
+
+/** Whether kalfa/config's own project runs the file, a path from the repo's root, as Vitest's matcher answers. */
+const inOwn = (file: string) =>
+  OWN_CONFIGS.includes(join(KALFA_CONFIG, "vitest.config.ts")) &&
+  file.startsWith("kalfa/config/") &&
+  match.isMatch(file.slice("kalfa/config/".length), own.test?.include ?? [], { dot: true }) &&
+  !match.isMatch(file.slice("kalfa/config/".length), own.test?.exclude ?? [], { dot: true });
+
+// Monorepo M3 moved the package's ordinary laws from the root's next project to the package's own project, which its
+// `test` task runs. Plant: make kalfa/config's own config include no file (red: the ordinary laws run nowhere); or put
+// kalfa/ back in the next project (red: they run twice).
 it.prop(
-  "D1 the package's ordinary laws are in next alone, built files in no project, P2 in next-integration alone and P1 in tooling alone; a package path runs check and typecheck, never today's build, and of its Markdown only the README, which its archive ships, is not skipped",
+  "D1 the package's ordinary laws are in its own project alone, built files in no project, P2 in next-integration alone and P1 in tooling alone; a package path runs check and typecheck, never today's build, and of its Markdown only the README, which its archive ships, is not skipped",
   { word, event: Schema.Literals(["pull_request", "merge_group", "push"]) },
   ({ word, event }) => {
     for (const file of [`kalfa/config/src/${word}.test.ts`, "kalfa/config/src/App.test.ts"]) {
-      expect(included("next", file), file).toBe(true);
+      expect(inOwn(file), `${file} is in the package's own project`).toBe(true);
+      expect(included("next", file), file).toBe(false);
       expect(included("next-integration", file), file).toBe(false);
       expect(included("tooling", file), file).toBe(false);
     }
@@ -463,10 +481,13 @@ it.prop(
       for (const project of ["next", "next-integration", "tooling"]) {
         expect(included(project, file), `${project} ${file}`).toBe(false);
       }
+
+      expect(inOwn(file), `own ${file}`).toBe(false);
     }
 
     expect(included("next-integration", PACKAGE)).toBe(true);
     expect(included("next", PACKAGE)).toBe(false);
+    expect(inOwn(PACKAGE)).toBe(false);
     expect(included("tooling", PACKAGE)).toBe(false);
     expect(included("tooling", CONSUMER)).toBe(true);
     expect(included("next", CONSUMER)).toBe(false);

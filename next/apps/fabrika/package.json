@@ -11,6 +11,8 @@
     "grant": "node grant.ts",
     "hands": "node hands.ts",
     "settings": "node cli.ts settings",
+    "test": "vitest run",
+    "lint": "node ../../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -26,6 +28,7 @@
     "@kalfa/config": "workspace:*"
   },
   "devDependencies": {
+    "@kalfa/quality": "workspace:*",
     "@cloudflare/workers-types": "5.20261027.1",
     "@alchemy.run/cloudflare-runtime": "2.0.0-beta.85",
     "@demlik/tea": "catalog:",

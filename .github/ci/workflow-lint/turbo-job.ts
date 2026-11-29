@@ -16,14 +16,21 @@ const FROZEN = "--filter='!./packages/*' --filter='!./programs/*' --filter='!./a
  * Each package's test run writes its JSON report where the fast-times step reads it and turbo caches it with the task
  * (turbo.json's test outputs). The flags go to vitest from here, once, not from each package's config or script.
  */
-export const REPORT = "-- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json";
+export const REPORT = "-- --maxWorkers=2 --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json";
+
+/**
+ * Two packages' tests at once, each on two vitest workers: the runner's four cores, never more. Turbo's default of ten
+ * tasks, each with vitest's own worker count, starved a law of @kalfa/diagnostics that takes 10 s alone past its 60 s
+ * limit (monorepo M3).
+ */
+export const TEST_CONCURRENCY = "--concurrency=2";
 
 /**
  * The job's one affected run: every task of each package its change reaches, and a run summary for the tables. The tests
  * run on their own, since turbo hands the flags after `--` to every task it runs.
  */
 export const TURBO_RUN = [
-  `pnpm exec turbo run test --affected --summarize ${FROZEN} ${REPORT}`,
+  `pnpm exec turbo run test --affected --summarize ${TEST_CONCURRENCY} ${FROZEN} ${REPORT}`,
   `pnpm exec turbo run lint typecheck --affected --summarize ${FROZEN}`,
 ].join("\n");
 
@@ -33,7 +40,7 @@ export const CHECK_RUN = "pnpm exec turbo run check --summarize";
 /** The whole repo once, on the `fast-times` label: each package's typecheck and tests, forced, and the root's next project. */
 const WHOLE_REPO = [
   `pnpm exec turbo run typecheck --force --summarize ${FROZEN}`,
-  `pnpm exec turbo run test --force --summarize ${FROZEN} ${REPORT}`,
+  `pnpm exec turbo run test --force --summarize ${TEST_CONCURRENCY} ${FROZEN} ${REPORT}`,
   'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
 ].join("\n");
 
