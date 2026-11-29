@@ -196,16 +196,9 @@ spent rounds ends `stuck: rounds_spent`), and the same line goes on where the pi
    the merge question, after a fresh review if the old one does not stand there.
 4. **Inside a live run nothing but ship merges.** If the quest cannot go on, what is left is a by-hand
    change, under [the by-hand rule](../../AGENTS.md#how-a-change-lands): the owner's yes, green CI,
-   and an agent merges after a leak grep. The other choice is a new ticket. Say exactly what is left:
+   and an agent merges. The other choice is a new ticket. Say exactly what is left:
    a claim, a branch, a pull request.
 5. Log it in `field/`. A stuck quest teaches as much as a merged one.
-
-## The leak check
-
-Today the leak check is a by-hand grep, before the merge yes, when the branch is already public. A gate
-before the push (nothing is pushed before review) is not built. A
-person or an agent reads the pull request's added lines and greps them for keys, machine paths, personal
-names and account names. Do not give the merge yes until that is clean.
 
 ## What to report
 

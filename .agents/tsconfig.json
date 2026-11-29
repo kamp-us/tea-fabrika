@@ -51,8 +51,6 @@
     // Fails on its own: the checks it breaks, with counts. Fix the file, then delete its line.
     // TS2379
     "skills/lead/scripts/botpush.test.ts",
-    // TS2345 x2, TS2769
-    "skills/lead/scripts/leakgrep.patches.test.ts",
     // newSchemaClass x3
     "skills/lead/scripts/pr/Publish.test.ts",
     // TS7006 x3, TS2307 x2

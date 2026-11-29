@@ -474,8 +474,9 @@ it.prop(
       expect(classify([path], event), path).toMatchObject({ check: true, typecheck: true, build: false });
     }
 
-    // Any other Markdown of the package is docs: no program reads it (@kalfa/ci/DocsOnly).
-    expect(classify([`kalfa/config/${word}.md`], event)).toMatchObject({ check: false, typecheck: false });
+    // Any other Markdown of the package is docs: no program reads it (@kalfa/ci/DocsOnly), and check's lint still reads
+    // its text (plan A1 of .kalfa/quests/no-leakgrep-PLAN.md).
+    expect(classify([`kalfa/config/${word}.md`], event)).toMatchObject({ check: true, typecheck: false });
   },
   options,
 );

@@ -682,6 +682,10 @@ describe("each rule refuses what it is there to refuse", () => {
         // The Reflect ban's L5 counts ignore comments per file, so reflect-disables.test.ts generates
         // its files at next/ and tooling paths and runs them with the real lint config.
         "reflect-disables",
+        // Decision 0097's two text rules read every file's whole text: no-em-dash.test.ts and no-home-path.test.ts
+        // plant generated text at every place, in code through the real lint config and in text files through tracked-text.ts.
+        "no-em-dash",
+        "no-home-path",
       ];
 
       const missing = Arr.filter(

@@ -122,6 +122,7 @@ Before `claude -p`, a repo-wide `rg` or `pnpm build`, read
 Write-ups are read by busy people, some of them not native English speakers.
 
 - Plain everyday words and short sentences. Give the answer first.
+- Use commas, colons or parentheses, not em dashes.
 - American English everywhere: color, behavior, canceled. Saved prompts, results and stored data values stay as they
   are.
 - Size work in files, lines and agent hours, never human days. At most one simple table per section. No box drawings.

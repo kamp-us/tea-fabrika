@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Match } from "effect";
@@ -40,15 +40,12 @@ const modeCheck = (text: string, mode: "--draft" | "--approved") => {
   try {
     const path = join(folder, "plan.md");
     writeFileSync(path, Buffer.from(text));
-    const words = join(folder, "words");
-    writeFileSync(words, "private_generated\n");
 
     const ran = spawnSync("sh", [script, mode, path], {
       encoding: "utf8",
       timeout: 5_000,
       env: {
         ...process.env,
-        FABRIKA_LEAK_WORDS: words,
         NODE_COMPILE_CACHE: process.env.NODE_V8_COVERAGE ? undefined : compileCache,
         TYPESAFE_API_KEY: undefined,
       },
@@ -137,63 +134,62 @@ describe("T321 K11 what a draft needs, today's tooling", () => {
   });
 });
 
-describe("T325 K6 plancheck, today's tooling", () => {
-  // No domain Schema for draft text. Plant: skip the shared checker or ignore its refusal.
-  it("checks every draft addition with leakgrep and preserves clean plans", () => {
-    fc.assert(
-      fc.property(fc.record({ suffix: word, leak: fc.boolean(), draft: fc.boolean() }), ({ suffix, leak, draft }) => {
-        const dir = mkdtempSync(join(tmpdir(), "pc-leak-"));
+// Plan A2 (.kalfa/quests/no-leakgrep-PLAN.md, Amendment 2): a plan-only pull request starts no CI run, so plancheck's
+// --draft and --approved run decision 0097's two text rules on the plan file, where the leak check ran. The character
+// and the home folder are built here, so this file holds neither. Plant, run once in a scratch copy: plancheck at
+// 4adfe0d, which reads no text rule, red.
+describe("A2 the text rules in the draft and approved checks, today's tooling", () => {
+  const DASH = String.fromCodePoint(0x2014);
 
-        try {
-          const root = join(dir, "repo"),
-            scripts = join(root, ".agents/skills");
+  const RULES = ["fabrika/no-em-dash", "fabrika/no-home-path"] as const;
 
-          for (const part of ["plan", "lead", "step-commit"]) {
-            mkdirSync(join(scripts, part, "scripts"), { recursive: true });
-          }
+  /** The body lines a hit replaces: the heading and a fenced line. One more hit ends the plan. */
+  const PLACES = ["# Today's tooling", "plan -> check -> approve"];
 
-          for (const file of ["plan/scripts/plancheck.sh", "lead/scripts/leakgrep.sh", "step-commit/scripts/exam.py"]) {
-            cpSync(join(import.meta.dirname, "../..", file), join(scripts, file));
-          }
+  /** One line holding an em dash and a home path, in either order, each among drawn words. */
+  const hits = fc.tuple(word, word, word, fc.boolean()).map(([a, b, name, dashFirst]) => {
+    const dash = `${a} ${DASH} ${b}`;
+    const home = `cd ${"/home/"}${name}/${a}`;
 
-          cpSync(join(import.meta.dirname, "../../../../exam-paths.json"), join(root, "exam-paths.json"));
-          symlinkSync(join(import.meta.dirname, "../../../../node_modules"), join(root, "node_modules"));
-          expect(spawnSync("git", ["init", "-q", root]).status).toBe(0);
-          const privateWord = `private_${suffix}`;
-          const words = join(dir, "words");
-          writeFileSync(
-            words,
-            `${privateWord}\n${"https://github.com/usirin/tea-fabrika".split("/").slice(-2).join("\n")}\n`,
-          );
-          const plan = join(root, "plan.md");
-          writeFileSync(
-            plan,
-            `# Plan\n\n\`\`\`ts\nconst idea = 1;\n\`\`\`\n\n## Laws\n${laws("fc.record: text")}\n## Files\n${table(["File"], [["src/plain.ts"]])}\nhttps://github.com/usirin/tea-fabrika/pull/532\n${leak ? privateWord : "Safe text."}\n`,
-          );
+    return dashFirst ? `${dash}, then ${home}` : `${home}, then ${dash}`;
+  });
 
-          const run = () =>
-            spawnSync("sh", [join(scripts, "plan/scripts/plancheck.sh"), ...(draft ? ["--draft"] : []), plan], {
-              cwd: root,
-              encoding: "utf8",
-              timeout: 5_000,
-              env: { ...process.env, FABRIKA_LEAK_WORDS: words, TYPESAFE_API_KEY: undefined },
+  const MODES = ["--draft", "--approved"] as const;
+
+  it("scenario: the clean plan these hits go into passes both checks", () => {
+    for (const mode of MODES) {
+      const ran = modeCheck(complete(), mode);
+      expect(ran.code, ran.text).toBe(0);
+    }
+  });
+
+  parts(
+    2,
+    "property: every line holding an em dash or a home path fails --draft and --approved, each named once by line and rule",
+    (slot) => {
+      fc.assert(
+        fc.property(fc.array(hits, { minLength: PLACES.length + 1, maxLength: PLACES.length + 1 }), (lines) => {
+          const plan = PLACES.reduce((text, at, i) => text.replace(at, lines[i] ?? ""), complete(lines.at(-1)));
+          const numbers = lines.map((line) => plan.split("\n").indexOf(line) + 1);
+          expect(numbers.every((n) => n > 0)).toBe(true);
+
+          for (const mode of MODES) {
+            const ran = modeCheck(plan, mode);
+            expect(ran.code, ran.text).toBe(1);
+
+            const named = ran.text.split("\n").flatMap((line) => {
+              const m = /^line (\d+):.*\((fabrika\/[a-z-]+)\)$/.exec(line);
+
+              return m ? [`${m[1]} ${m[2]}`] : [];
             });
 
-          const out = run();
-          expect(out.error).toBeUndefined();
-          expect(out.status, out.stdout + out.stderr).toBe(leak ? 1 : 0);
-          writeFileSync(
-            join(scripts, "lead/scripts/leakgrep.sh"),
-            "#!/bin/sh\necho 'leakgrep: planted refusal' >&2\nexit 1\n",
-          );
-          expect(run().status).toBe(1);
-        } finally {
-          rmSync(dir, { recursive: true, force: true });
-        }
-      }),
-      { seed: 325, numRuns: 6 },
-    );
-  });
+            expect(named.toSorted()).toEqual(numbers.flatMap((n) => RULES.map((rule) => `${n} ${rule}`)).toSorted());
+          }
+        }),
+        slice({ seed: 97, numRuns: 6 }, slot, 2),
+      );
+    },
+  );
 });
 
 // 2026-11-11: a tests step looped on laws its box could never finish: a type law with an fc.
@@ -316,8 +312,6 @@ describe("laws and validation advice, today's tooling", () => {
       });
       const plan = join(folder, "plan.md");
       writeFileSync(plan, complete(""));
-      const words = join(folder, "words");
-      writeFileSync(words, "private_generated\n");
       const pinned = join(folder, ".agents/skills/plan/scripts/plancheck.sh");
 
       const run = (main: string | undefined) =>
@@ -325,7 +319,7 @@ describe("laws and validation advice, today's tooling", () => {
           encoding: "utf8",
           timeout: 20_000,
           cwd: folder,
-          env: { ...process.env, FABRIKA_LEAK_WORDS: words, TYPESAFE_API_KEY: undefined, MAIN: main },
+          env: { ...process.env, TYPESAFE_API_KEY: undefined, MAIN: main },
         });
 
       const withMain = run(repo);

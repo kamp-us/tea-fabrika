@@ -210,7 +210,7 @@ These hold in every laws round, so the brief does not repeat them.
   table of step 2 under them. The reviewer reads it from
   `git log`, not from your answer, and `stepcommit.sh` refuses a tests commit with no `Plant:`
   line. A fix round commits the same way, `stepcommit.sh --body-file <file> fix ...`, with the plants it ran: a `fix` commit that names a test file (`*.test.ts`, `*.test-support.ts`) is refused without a `Plant:` line.
-  `stepcommit.sh` leak-checks and pushes. No force push. A refused push is reported with its
+  `stepcommit.sh` pushes. No force push. A refused push is reported with its
   exact command, never worked around.
   A laws commit may also carry `Survivor:` answers on their own: `stepcommit.sh --empty --body-file <file> tests <ticket> "<subject>"`, as [the build skill](../build/SKILL.md#steps) shows.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in
