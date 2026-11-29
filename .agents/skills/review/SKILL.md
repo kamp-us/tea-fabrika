@@ -75,8 +75,10 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
      possible there. A hand-written list of cases is a defect.
    - The tests report records a plant and its result for each new law. It is in the tests
      commits' bodies: read them with `git log --format=%B <base>..HEAD`, since the tests step's
-     answer never reaches you. A law with no recorded plant run is not done. A committed plant test is a defect; a lint rule's own planted lines are not
-     one. Plant a break yourself where a law looks weak, and in at least three laws you pick: in
+     answer never reaches you. A law with no recorded plant run is not done. Check the reach table
+     there against the plan's classes: each has a generator and a red plant (a class no generator
+     can draw has the plant alone), and a row missing the plant is a defect. A committed plant test
+     is a defect; a lint rule's own planted lines are not one. Plant a break yourself where a law looks weak, and in at least three laws you pick: in
      your head or in a scratch copy of the tree, never in the branch or its worktree. In a read-only box a command that writes
      ends your turn with no answer, so plant by reading there.
    - Delete at least one guarding check (a scope, a re-read, an equality, a schema, an own-key read)
