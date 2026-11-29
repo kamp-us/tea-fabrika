@@ -16,11 +16,9 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import * as Sections from "./pr/Sections.ts";
 
-// Today's tooling (ticket 652). Git and the leak grep are real, on disposable repos. Botpush and gh
+// Today's tooling (ticket 652). Git is real, on disposable repos. Botpush and gh
 // are stubs that say what they were asked.
 const script = join(import.meta.dirname, "land.ts");
-
-const planted = "plantedleakword652";
 
 /** A description as the pr skill's template writes it, with `\n` as the stub's JSON carries it. */
 const full = "## Summary\\n\\nWhat it does.\\n\\n## Evidence\\n\\nA test.\\n\\n## Merge Danger\\n\\n**Door:** two-way";
@@ -113,8 +111,6 @@ type World = {
   readonly conflict: boolean;
   /** The tree holds a change nobody committed when the lead runs. */
   readonly dirty: boolean;
-  /** A quest commit adds a private word. */
-  readonly leak: boolean;
   readonly open?: string;
   readonly wip?: boolean;
   /** `ci-required` failed at the pushed head. */
@@ -229,7 +225,6 @@ const land = (world: World) => {
       REMOTE: join(dir, "origin"),
       GH_REPO: "owner/repo",
       FABRIKA_COAUTHOR: "Fixture <fixture@example.test>",
-      FABRIKA_LEAK_WORDS: join(dir, "words"),
       LAND_CALLS: join(dir, "calls"),
       LAND_OPEN: world.open ?? "",
       LAND_QUEST: join(dir, "quest"),
@@ -262,7 +257,6 @@ const land = (world: World) => {
     writeFileSync(join(dir, "bin/node"), node, { mode: 0o755 });
     writeFileSync(join(dir, "bin/gh"), gh, { mode: 0o755 });
     writeFileSync(join(dir, "main/.agents/skills/plan/scripts/plancheck.sh"), plancheck, { mode: 0o755 });
-    writeFileSync(join(dir, "words"), `${planted}\n`);
     git(origin, "init", "-q", "--initial-branch=main");
     writeFileSync(join(origin, "quest.txt"), "base\n");
     git(origin, "add", ".");
@@ -278,7 +272,7 @@ const land = (world: World) => {
     }
 
     git(quest, "checkout", "-q", "-b", "fabrikalfa/t652-fixture");
-    writeFileSync(join(quest, "quest.txt"), world.leak ? `the quest, with ${planted}\n` : "the quest\n");
+    writeFileSync(join(quest, "quest.txt"), "the quest\n");
 
     if (world.reviewedPath) {
       mkdirSync(join(quest, "next"), { recursive: true });
@@ -454,7 +448,7 @@ const land = (world: World) => {
   }
 };
 
-const fine: World = { behind: false, conflict: false, dirty: false, leak: false };
+const fine: World = { behind: false, conflict: false, dirty: false };
 
 describe("land.ts, today's tooling", () => {
   // Each run builds a git origin and a clone and runs the script, 1.2 s, so the 10 runs took 12 s here and 26 s of CI's 60 s limit as one law. They are two
@@ -467,11 +461,10 @@ describe("land.ts, today's tooling", () => {
             behind: fc.boolean(),
             conflict: fc.boolean(),
             dirty: fc.constant(dirtyTree),
-            leak: fc.boolean(),
           }),
           (world) => {
             const got = land(world);
-            const faulted = world.dirty || world.conflict || world.leak;
+            const faulted = world.dirty || world.conflict;
 
             const sent = got.calls.filter((c) => /^(push|gh)/.test(c));
             expect(got.code === 0, got.err).toBe(!faulted);
@@ -501,7 +494,7 @@ describe("land.ts, today's tooling", () => {
         /^gh pr create -R owner\/repo --head fabrikalfa\/t652-fixture --title T652 fixture: one quest --body-file /,
       ),
       "gh pr view 77 -R owner/repo --json number,headRefName,headRefOid,state,isDraft,baseRefName,title,body,mergeCommit,mergeable",
-      // The names check (a new helper names the tools it searched, and a new name cites the industry's word) reads the diff after the leak grep and before `ci-required`.
+      // The names check (a new helper names the tools it searched, and a new name cites the industry's word) reads the diff after the merge of main and before `ci-required`.
       "gh api --paginate repos/owner/repo/pulls/77/files --jq .[] | {path: .filename, patch: (.patch // null)}",
       // The quest's wait reads the head, the check at it, and the head again once the check has ended.
       "gh pr view 77 -R owner/repo --json number,headRefName,headRefOid,state,isDraft,baseRefName,title,body,mergeCommit,mergeable",
@@ -539,15 +532,6 @@ describe("land.ts, today's tooling", () => {
     expect(got.code).toBe(1);
     expect(got.err).toContain("refused at the check check: the tree has changes");
     expect(got.status).toBe("M quest.txt");
-    expect(got.calls).toEqual([]);
-  });
-
-  it("T652 scenario: a leak grep hit in a quest commit fails closed, the merge undone, nothing pushed", () => {
-    const got = land({ ...fine, behind: true, leak: true });
-    expect(got.code).toBe(1);
-    expect(got.err).toContain("refused at the leak check");
-    expect(got.err).not.toContain(planted);
-    expect(got.after).toEqual(got.before);
     expect(got.calls).toEqual([]);
   });
 
@@ -591,11 +575,10 @@ describe("land.ts, today's tooling", () => {
             state: fc.constant(prState),
             draft: fc.boolean(),
             red: fc.boolean(),
-            leak: fc.boolean(),
           }),
           (world) => {
             const got = land({ ...fine, ...world, command: ["queue", "77"] });
-            const queues = world.state === "OPEN" && !world.red && !world.leak;
+            const queues = world.state === "OPEN" && !world.red;
 
             expect(got.code, got.err).toBe(queues ? 0 : 1);
             expect(got.err.includes("land: refused at the"), got.err).toBe(!queues);
@@ -639,25 +622,24 @@ describe("land.ts, today's tooling", () => {
   }, 120_000);
 
   // Plants: run `check` on a part of the checks `queue` runs, or let it ask GitHub to change something.
-  // The same split: 8 runs of two script runs each, 22 s here and 27 s of CI's 60 s limit, two laws by whether the body leaks, 4 runs each.
-  for (const leaking of [false, true]) {
-    it(`property: \`land.ts check\` refuses the same bodies as \`land.ts queue\`, names each missing name with its file, and changes nothing, ${leaking ? "with" : "without"} a leak`, () => {
+  // The same split: 8 runs of two script runs each, 22 s here and 27 s of CI's 60 s limit, two laws by whether the diff exports a new name, 4 runs each.
+  for (const exporting of [false, true]) {
+    it(`property: \`land.ts check\` refuses the same bodies as \`land.ts queue\`, names each missing name with its file, and changes nothing, ${exporting ? "with" : "without"} a new export`, () => {
       fc.assert(
         fc.property(
-          fc.record({ named: fc.boolean(), leak: fc.constant(leaking), exports: fc.boolean() }),
-          ({ named, leak, exports }) => {
+          fc.record({ named: fc.boolean(), exports: fc.constant(exporting) }),
+          ({ named, exports }) => {
             const section = named ? "\\n\\n## New names\\n\\n- `newThing`: the industry's word, with its source." : "";
-            const body = `${full}${leak ? ` ${planted}` : ""}${section}`;
+            const body = `${full}${section}`;
             const world = { ...fine, body, ...(exports ? { patch: "newThing" } : {}) };
             const checked = land({ ...world, command: ["check", "77"] });
             const queued = land({ ...world, command: ["queue", "77"] });
-            const refused = leak || (exports && !named);
+            const refused = exports && !named;
 
             expect(checked.code, checked.err).toBe(refused ? 1 : 0);
             expect(queued.code, queued.err).toBe(refused ? 1 : 0);
-            expect(checked.err).not.toContain(planted);
 
-            if (exports && !named && !leak) {
+            if (refused) {
               for (const said of [checked.err, queued.err]) {
                 expect(said).toContain("new names its ## New names section does not name: newThing (src/thing.ts)");
               }
@@ -835,7 +817,7 @@ describe("land.ts, today's tooling", () => {
   });
 });
 
-// R7: `land.ts review` (slice 1 of .kalfa/quests/review-record-PLAN.md). Git and the leak grep are real, on disposable repos; `gh` is a stub
+// R7: `land.ts review` (slice 1 of .kalfa/quests/review-record-PLAN.md). Git is real, on disposable repos; `gh` is a stub
 // that keeps what the record posts (a comment, a status) and gives it back the way GitHub lists a head's statuses.
 const reviewGh = `#!/bin/sh
 echo "gh $*" >>"$LAND_CALLS"
@@ -896,7 +878,6 @@ const reviewing = () => {
     REMOTE: origin,
     GH_REPO: "owner/repo",
     FABRIKA_COAUTHOR: "Fixture <fixture@example.test>",
-    FABRIKA_LEAK_WORDS: join(dir, "words"),
     LAND_CALLS: join(dir, "calls"),
     LAND_QUEST: quest,
     LAND_STATUSES: join(dir, "statuses"),
@@ -921,7 +902,6 @@ const reviewing = () => {
   }
 
   writeFileSync(join(dir, "bin/gh"), reviewGh, { mode: 0o755 });
-  writeFileSync(join(dir, "words"), `${planted}\n`);
   git(origin, "init", "-q", "--initial-branch=main");
   writeFileSync(join(origin, "base.txt"), "base\n");
   git(origin, "add", ".");
@@ -1003,7 +983,7 @@ describe("R7: land.ts review (slice 1)", () => {
   }, 120_000);
 
   // Plants: map a refusal to success; post before the check; name no `--reviewed` in the carry's refusal.
-  it("scenario: each refusal exits 1 with `land: refused at the review check:` and writes nothing: a carry with no earlier approval names `--reviewed`; a reviewed head that is not in the history, is not a commit, holds another change or no change; a closed pull request; flags that do not come together; and a leak", () => {
+  it("scenario: each refusal exits 1 with `land: refused at the review check:` and writes nothing: a carry with no earlier approval names `--reviewed`; a reviewed head that is not in the history, is not a commit, holds another change or no change; a closed pull request; and flags that do not come together", () => {
     const refusals: ReadonlyArray<{
       readonly name: string;
       readonly set: (r: ReturnType<typeof reviewing>) => ReadonlyArray<string>;
@@ -1073,10 +1053,6 @@ describe("R7: land.ts review (slice 1)", () => {
           return ["--reviewer", "a fixture reviewer"];
         },
       },
-      {
-        name: "a reviewer's words the leak grep refuses",
-        set: (r) => ["--reviewed", r.commit("feature.txt", "the change\n"), "--reviewer", `a reviewer ${planted}`],
-      },
     ];
 
     for (const refusal of refusals) {
@@ -1090,7 +1066,6 @@ describe("R7: land.ts review (slice 1)", () => {
         expect(got.stderr, refusal.name).toContain("land: refused at the review check: ");
         expect(got.stdout, refusal.name).toBe("");
         expect(posts(r.calls()), refusal.name).toEqual([]);
-        expect(got.stdout + got.stderr, refusal.name).not.toContain(planted);
 
         if (refusal.says !== undefined) {
           expect(got.stderr, refusal.name).toContain(refusal.says);
@@ -1103,7 +1078,7 @@ describe("R7: land.ts review (slice 1)", () => {
 });
 
 // R11 and the flags of slice 2 (.kalfa/quests/review-record-PLAN.md): a quest that changes a reviewed path records its review before it queues, every
-// command refuses a reviewed path with no record, and an admin merge goes past one only with a reason. Git and the leak grep are real, on
+// command refuses a reviewed path with no record, and an admin merge goes past one only with a reason. Git is real, on
 // disposable repos; `gh` is the stub above, which keeps the record's comment and status and gives them back as GitHub lists a head's statuses.
 const ofCall = (calls: ReadonlyArray<string>, start: string) => calls.findIndex((c) => c.startsWith(start));
 
@@ -1149,11 +1124,8 @@ describe("R11: the quest paths record the review, and every command asks for it 
     expect(got.calls.filter((c) => c.startsWith("gh api -X POST"))).toEqual([]);
   }, 120_000);
 
-  it("scenario: `land.ts run` whose record is refused stops before it queues: a reviewed head that is no commit here, and a reviewer the leak grep refuses, each writes nothing and enqueues nothing", () => {
-    for (const flags of [
-      ["--reviewed", "a".repeat(40), "--reviewer", "a fixture reviewer"],
-      ["--reviewed", "{head}", "--reviewer", `a reviewer ${planted}`],
-    ]) {
+  it("scenario: `land.ts run` whose record is refused stops before it queues: a reviewed head that is no commit here writes nothing and enqueues nothing", () => {
+    for (const flags of [["--reviewed", "a".repeat(40), "--reviewer", "a fixture reviewer"]]) {
       const got = land({ ...fine, reviewedPath: true, command: ["run", "t652f", "652", ...flags] });
 
       expect(got.code, flags.join(" ")).toBe(1);
@@ -1166,7 +1138,6 @@ describe("R11: the quest paths record the review, and every command asks for it 
         got.calls.filter((c) => c.startsWith("gh api -X POST")),
         flags.join(" "),
       ).toEqual([]);
-      expect(got.out + got.err, flags.join(" ")).not.toContain(planted);
     }
   }, 120_000);
 

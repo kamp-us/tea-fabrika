@@ -58,7 +58,6 @@ const checkPaths = [
   [`${LEAD}land.ts`, "land"],
   [`${LEAD}pr/Queue.ts`, "land"],
   [`${LEAD}pr/Arm.ts`, "land"],
-  [`${LEAD}leakgrep.sh`, "land"],
   [".agents/skills/step-commit/scripts/stepcommit.sh", "stepcommit"],
   [".agents/skills/mutation/scripts/survivors.ts", "survivors"],
   [".agents/skills/mutation/scripts/scope.ts", "survivors"],
@@ -90,7 +89,7 @@ const targets = fc
   .uniqueArray(fc.integer({ min: 1, max: 9999 }), { minLength: 1, maxLength: 5 })
   .map((ns) => ns.map(target));
 
-const reasons = fc.constantFrom("no names", "leak", "ticket closed");
+const reasons = fc.constantFrom("no names", "no review", "ticket closed");
 
 /** Every refusal a pull request may be given, from a small pool, so a head and a base share some. */
 const refusalsFor = (pr: number): ReadonlyArray<Refusal> =>
@@ -255,7 +254,7 @@ describe("GitHub's trouble", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1 }),
-        fc.constantFrom("body", "leak", "queue", "check"),
+        fc.constantFrom("body", "review", "queue", "check"),
         trouble,
         (pr, at, cause) => {
           const read = readCheck(pr, 1, line(at, cause));
@@ -268,7 +267,7 @@ describe("GitHub's trouble", () => {
 
   it("a refusal that names no `gh` failure is a refusal, and not tried again", () =>
     fc.assert(
-      fc.property(fc.integer({ min: 1 }), fc.constantFrom("body", "leak"), reasons, (pr, at, cause) => {
+      fc.property(fc.integer({ min: 1 }), fc.constantFrom("body", "review"), reasons, (pr, at, cause) => {
         const read = readCheck(pr, 1, line(at, cause));
         expect(read.refusals).toHaveLength(1);
         expect(flaky(read)).toBe(false);
@@ -486,7 +485,7 @@ describe("a check that cannot be replayed", () => {
 });
 
 describe("reading land.ts check", () => {
-  const check = fc.constantFrom("body", "leak", "queue");
+  const check = fc.constantFrom("body", "review", "queue");
   const trouble = fc.constantFrom("env", "check", "fetch");
 
   const wording = fc.stringMatching(/^[a-z0-9][a-z0-9 ,.:'()-]{0,78}[a-z0-9]$/);

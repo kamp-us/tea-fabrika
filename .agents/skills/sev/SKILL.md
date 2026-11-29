@@ -87,7 +87,7 @@ tool's sessions. What kept the work moving on 2026-11-17, and what slowed it:
   coordinator that relays status adds a wait to every question; it fills slots and keeps one
   writer per file instead.
 - **No agent waits on CI or on a reply.** It keeps building, reviews, and arms its own pull request
-  when the checks are green and the leak grep is clean; in a sev0 it marks it ready instead, and the
+  when the checks are green; in a sev0 it marks it ready instead, and the
   lead admin-merges it in order. Only what needs the lead's machine waits.
 - **No native stacks**. Each layer is a plain pull request and lands on its own, bottom
   first: through the queue on a normal day, by admin merge in a sev0. On 2026-11-18 a three-layer
@@ -99,9 +99,6 @@ tool's sessions. What kept the work moving on 2026-11-17, and what slowed it:
 - **The code-quality sweeps count as sev work:** lint rules, Effect checks, mock and exam sweeps. Bad
   code on main poisons every later agent's context. A sweep with a fix command is one pull request per
   rule on [the mechanical branch](../lead/SKILL.md#the-mechanical-branch), not one per folder.
-- **A leak grep checks only a branch's own commits.** Only `base..head` and `--not --remotes=origin`
-  read just those; `base...head` also reads main's new commits. In a shallow clone the check
-  deepens until the range is whole or refuses; it never scans main's old history.
 
 ## The write-up
 

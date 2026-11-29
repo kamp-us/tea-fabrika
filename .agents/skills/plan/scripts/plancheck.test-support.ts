@@ -48,13 +48,11 @@ export const check = (body: string, marker = "Plancheck-Version: 2") => {
   try {
     const plan = join(folder, "plan.md");
     writeFileSync(plan, `Approved by the lead agent, builds ticket 520.\n\n${marker}\n\n${body}\n`);
-    const words = join(folder, "words");
-    writeFileSync(words, "private_generated\n");
 
     const ran = spawnSync("sh", [script, plan], {
       encoding: "utf8",
       timeout: 5_000,
-      env: { ...process.env, FABRIKA_LEAK_WORDS: words, TYPESAFE_API_KEY: undefined },
+      env: { ...process.env, TYPESAFE_API_KEY: undefined },
     });
 
     expect(ran.error).toBeUndefined();
@@ -74,13 +72,11 @@ export const handoff = (text: string, draft = false) => {
   try {
     const plan = join(folder, "plan.md");
     writeFileSync(plan, text);
-    const words = join(folder, "words");
-    writeFileSync(words, "private_generated\n");
 
     const ran = spawnSync("sh", [script, ...(draft ? ["--draft"] : []), plan], {
       encoding: "utf8",
       timeout: 5_000,
-      env: { ...process.env, FABRIKA_LEAK_WORDS: words, TYPESAFE_API_KEY: undefined },
+      env: { ...process.env, TYPESAFE_API_KEY: undefined },
     });
 
     expect(ran.error).toBeUndefined();

@@ -1,11 +1,10 @@
-// Queue: how a finished pull request lands, and what follows its merge (a pull request whose steps passed lands on green CI and a clean leak check alone). Main takes changes
+// Queue: how a finished pull request lands, and what follows its merge (a pull request whose steps passed lands on green CI alone). Main takes changes
 // only through GitHub's merge queue: GitHub tests each pull request on newest main and merges it,
 // so nothing here merges main in, waits on a check or runs one again. Today's lead tooling, run on
 // our own laptop; it is not product.
 //
 //   add      the merge gate (./Gate.ts, which `land.ts check` and every other merge path run too): the pull request is open, into main, not in
-//            conflict with main, not a `can/` branch and not titled `Plan:`; the leak grep on its net change, each of its commits, its title
-//            and its description; the description is the pr skill's template (its `## Summary`, `## Evidence` and `## Merge Danger`) and not
+//            conflict with main, not a `can/` branch and not titled `Plan:`; the description is the pr skill's template (its `## Summary`, `## Evidence` and `## Merge Danger`) and not
 //            the draft placeholder (Sections.ts), with each new exported name named under `## New names` (Names.ts, a new helper names the
 //            tools it searched, and a new name cites the industry's word) and each `fabrika close ticket <N>` line naming an open tracker
 //            ticket (an open GitHub issue is closed by `Closes #<N>`) -> a draft whose head has a CI run
@@ -270,8 +269,8 @@ export const add = Effect.fn("Queue.add")(function* (a: Ask) {
     yield* prs.ready(found.number);
   }
 
-  // With a queue on, a merge call on a head that is not green yet arms auto-merge (a pull request whose steps passed lands on green CI and a clean leak check alone). So the
-  // required check is read first, and anything but a finished success asks nothing. It is read at the head the leak checks ran on.
+  // With a queue on, a merge call on a head that is not green yet arms auto-merge (a pull request whose steps passed lands on green CI alone). So the
+  // required check is read first, and anything but a finished success asks nothing. It is read at the head the gate read.
   const at = yield* required(found.oid, a.wait, found.number).pipe(
     Effect.catchTags({
       Conflicting: () => conflicted(found.number),

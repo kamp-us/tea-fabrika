@@ -1,7 +1,5 @@
-// Today's lead tooling. The laws of `land.ts merge` and of the leak gate every merge path runs
-// (field/notes/2026-11-15-admin-merge-ran-past-a-leak-grep-hit.json). Merge's laws run on the test
-// layers and ask GitHub nothing. The gate's process laws run the real leakgrep.sh, on a word list in
-// a temp folder, and a scripts folder with no leakgrep.sh in it.
+// Today's lead tooling. The laws of `land.ts merge` and of the merge gate every merge path runs.
+// Merge's laws run on the test layers and ask GitHub nothing.
 //
 // R6 of .kalfa/quests/sev-runbooks-PLAN.md (a sev fix is admin-merged one at a time on current main): a sev fix is admin-merged in both levels. Assumed
 // exports of Merge.ts, which the build writes:
@@ -12,20 +10,16 @@
 //   is the build's to add. The plan's AdminFor reads `next` and `open --allow` as a fix, `allow` as a ready pull
 //   request (no pull request is in a stack, and in a sev0 the lead admin-merges ready ones in order), and this file pins that reading.
 // - A fix is admitted only when its head holds origin/main's head, which Merge reads through the `Branches`
-//   service (`behind(oid)` is 0 when the head holds main), beside `ci-required` and the leak gate. A ready pull
+//   service (`behind(oid)` is 0 when the head holds main), beside `ci-required` and the merge gate. A ready pull
 //   request in a sev0 lands with no catch-up (no pull request is in a stack, and in a sev0 the lead admin-merges ready ones in order), and still needs `ci-required` green, as a sev0 branch does today.
 // - `Done`'s admin case says why: `for` is `fix`, `ready` or `other`, and `level` is `sev0` or `sev1` for a fix or a
 //   ready one, and `null` for any other pull request, whose line gives no reason. Every admin merge needs `ci-required` green
 //   at the head, docs included.
 // The `sev` label is no input of Merge in B1: PullRequests reads none, and the route alone grants, so a label
 // alone grants nothing by construction and no law here can vary it.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { NodeServices } from "@effect/platform-node";
-import { afterEach, describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Recorder, runsFor } from "@kampus/vitest";
-import { Effect, Fiber, Layer, Match, Option, Result, Schema } from "effect";
+import { Effect, Fiber, Layer, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { Checks } from "../ci/Checks.ts";
 import * as ChecksTest from "../ci/ChecksTest.ts";
@@ -35,8 +29,7 @@ import * as Merge from "./Merge.ts";
 import { PullRequests } from "./PullRequests.ts";
 import * as PullRequestsGh from "./PullRequestsGh.ts";
 import * as PullRequestsTest from "./PullRequestsTest.ts";
-import { LeakGrepRefused, Pushes } from "./Pushes.ts";
-import * as PushesProcess from "./PushesProcess.ts";
+import { Pushes } from "./Pushes.ts";
 import * as PushesTest from "./PushesTest.ts";
 import type * as Queue from "./Queue.ts";
 import { Reviews } from "./Reviews.ts";
@@ -53,20 +46,6 @@ const title = "Decision 0583: a room is one process";
 /** A description as the pr skill's template writes it. */
 const body = "## Summary\n\nWhat it decides.\n\n## Evidence\n\nA test.\n\n## Merge Danger\n\n**Door:** two-way\n";
 
-/** Which leak check refuses, by its method's name, or none. */
-const Leak = Schema.Literals(["clean", "leakChange", "leakGrep", "leakText"]);
-
-const hit = new LeakGrepRefused({ reason: "leakgrep.sh exited 1" });
-
-/** The one leak check that refuses, with the error it refuses with. */
-const leaking = (leak: typeof Leak.Type): PushesTest.Failing =>
-  Match.value(leak).pipe(
-    Match.when("clean", () => ({})),
-    Match.when("leakChange", () => ({ leakChange: hit })),
-    Match.when("leakGrep", () => ({ leakGrep: hit })),
-    Match.orElse(() => ({ leakText: hit })),
-  );
-
 /** What the pull request changes: docs only, or code. Admin merge treats both alike. */
 const Files = Schema.Literals(["docs", "code"]);
 
@@ -76,7 +55,6 @@ const FILES = {
 } as const;
 
 type World = {
-  readonly leak?: typeof Leak.Type;
   readonly files?: typeof Files.Type;
   readonly required?: "success" | "failure" | "pending";
   readonly title?: string;
@@ -111,7 +89,7 @@ const memory = (w: World = {}) => {
 
   const layer = Layer.mergeAll(
     PullRequestsTest.layer(github),
-    PushesTest.layer(remote, leaking(w.leak ?? "clean")),
+    PushesTest.layer(remote),
     ChecksTest.layer([Option.some(job)], ""),
     BranchesTest.layer({ branches: [], ahead: {}, empty: [], behind: { [oid]: w.behind ?? 0 } }),
     ChangesTest.layer(ChangesTest.world()),
@@ -125,12 +103,12 @@ const memory = (w: World = {}) => {
 const merge = (m: ReturnType<typeof memory>, route: Merge.Route) =>
   Merge.merge({ dir: ".", pr: 1415, route }).pipe(Effect.provide(m.layer));
 
-/** One merge, and the leak checks it asked for, read inside the layer that recorded them. */
+/** One merge, and the pushes it asked for, read inside the layer that recorded them: a merge never pushes. */
 const merged = (m: ReturnType<typeof memory>, route: Merge.Route) =>
   Effect.gen(function* () {
     const answer = yield* Effect.result(Merge.merge({ dir: ".", pr: 1415, route }));
 
-    return { answer, leaks: yield* Recorder.calls(Pushes) };
+    return { answer, pushes: yield* Recorder.calls(Pushes) };
   }).pipe(Effect.provide(m.layer));
 
 const queue = Merge.Route.cases.queue.make({});
@@ -138,37 +116,26 @@ const queue = Merge.Route.cases.queue.make({});
 const admin = (sev0: ReadonlyArray<string> = [], sev1: string | null = null, sev0Fixes: ReadonlyArray<string> = []) =>
   Merge.Route.cases.admin.make({ sev0, sev0Fixes, sev1 });
 
-/** The three leak checks, in order, as the gate runs them on pull request 1415. */
-const gate = [
-  { method: "leakChange", args: [".", oid] },
-  { method: "leakGrep", args: [".", oid] },
-  { method: "leakText", args: [".", `${title}\n\n${body}\n`] },
-];
-
-describe("merge: the lead's one way to merge by hand runs the leak gate first", () => {
-  // Plants: merge before the gate, or past a refusal from it; skip the commit or the word grep;
-  // admin-merge on a red or missing ci-required, docs only or not.
+describe("merge: the lead's one way to merge by hand runs the merge gate first", () => {
+  // Plants: merge before the gate, or past a refusal from it; admin-merge on a red or missing ci-required,
+  // docs only or not.
   it.effect.prop(
-    "property: GitHub's merge is asked once, pinned to the head, only when all three leak checks passed and ci-required is green, by the queue or by --admin, whatever the files are",
+    "property: GitHub's merge is asked once, pinned to the head, only when ci-required is green, by the queue or by --admin, whatever the files are, and nothing is pushed",
     {
       route: Schema.Literals(["queue", "admin"]),
-      leak: Leak,
       files: Files,
       required: Schema.Literals(["success", "failure", "pending"]),
     },
-    ({ route, leak, files, required }) =>
+    ({ route, files, required }) =>
       Effect.gen(function* () {
-        const m = memory({ leak, files, required });
-        const { answer, leaks } = yield* merged(m, route === "queue" ? queue : admin());
-        const merges = leak === "clean" && required === "success";
+        const m = memory({ files, required });
+        const { answer, pushes } = yield* merged(m, route === "queue" ? queue : admin());
+        const merges = required === "success";
 
         const asked = route === "queue" ? "enqueue" : "admin";
         expect(m.github.calls).toEqual(merges ? [{ _tag: asked, number: 1415, oid }] : []);
         expect(answer._tag).toBe(merges ? "Success" : "Failure");
-
-        if (merges) {
-          expect(leaks).toEqual(gate);
-        }
+        expect(pushes).toEqual([]);
       }),
   );
 
@@ -201,31 +168,6 @@ describe("merge: the lead's one way to merge by hand runs the leak gate first", 
           }
         }
       }),
-  );
-
-  // Plant: read only the change, as the 2026-11-15 shell line read only the description, or the reverse.
-  it.effect(
-    "scenario: a leak word in the description refuses --admin on a docs-only pull request, and nothing merges",
-    () =>
-      Effect.gen(function* () {
-        const m = memory({ leak: "leakText" });
-        const { answer, leaks } = yield* merged(m, admin());
-        expect(answer._tag === "Failure" && answer.failure).toMatchObject({ _tag: "LeakGrepRefused" });
-        expect(leaks).toEqual(gate);
-        expect(m.github.calls).toEqual([]);
-      }),
-  );
-
-  it.effect("scenario: a leak word in a commit refuses, with or without --admin, and nothing merges", () =>
-    Effect.gen(function* () {
-      for (const route of [queue, admin()]) {
-        const m = memory({ leak: "leakGrep" });
-        const { answer, leaks } = yield* merged(m, route);
-        expect(answer._tag === "Failure" && answer.failure).toMatchObject({ _tag: "LeakGrepRefused" });
-        expect(leaks).toEqual(gate.slice(0, 2));
-        expect(m.github.calls).toEqual([]);
-      }
-    }),
   );
 
   it.effect(
@@ -336,35 +278,32 @@ describe("merge: a sev fix is admin-merged in both levels, on current main", () 
   // ancestor check of a ready pull request too (a sev0 ready one behind main is refused: red); read the sev1 fix
   // as any branch (a sev1 that names fix y admits x); skip ci-required; ask the catch-up of a branch the level does not name as a fix.
   it.effect.prop(
-    "property: --admin lands a pull request as a fix (the sev1 log's fix, or a sev0's `open --allow` or `next` branch), a ready one (a sev0's `allow` branch) or any other pull request; each needs ci-required green at its head and a clean leak gate, and a fix also a head that holds origin/main, the others no catch-up",
+    "property: --admin lands a pull request as a fix (the sev1 log's fix, or a sev0's `open --allow` or `next` branch), a ready one (a sev0's `allow` branch) or any other pull request; each needs ci-required green at its head and the merge gate, and a fix also a head that holds origin/main, the others no catch-up",
     {
       level: Schema.Literals(["sev1", "sev0"]),
       listing: Listing,
       // A second branch listed beside this one in a sev0, which must not change what happens to this one.
       alsoY: Schema.Boolean,
       // The parts that are wrong in this run, none to two of them, so a single missing part is reached often.
-      faults: Schema.Array(Schema.Literals(["ci", "leak", "behind"])).check(Schema.isMaxLength(2)),
+      faults: Schema.Array(Schema.Literals(["ci", "behind"])).check(Schema.isMaxLength(2)),
       behind: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9 })),
       ci: Schema.Literals(["failure", "pending"]),
-      leak: Schema.Literals(["leakChange", "leakGrep", "leakText"]),
     },
-    ({ level, listing, alsoY, faults, behind, ci, leak }) =>
+    ({ level, listing, alsoY, faults, behind, ci }) =>
       Effect.gen(function* () {
         const role = roleFor(level, listing);
         const holds = !faults.includes("behind");
         const ciOk = !faults.includes("ci");
-        const leakOk = !faults.includes("leak");
 
         const m = memory({
           head: X,
           required: ciOk ? "success" : ci,
-          leak: leakOk ? "clean" : leak,
           behind: holds ? 0 : behind,
         });
 
         const { answer } = yield* merged(m, routeFor(level, listing, alsoY));
 
-        const merges = ciOk && leakOk && (role !== "fix" || holds);
+        const merges = ciOk && (role !== "fix" || holds);
 
         expect(m.github.calls).toEqual(merges ? [{ _tag: "admin", number: 1415, oid }] : []);
         expect(answer._tag).toBe(merges ? "Success" : "Failure");
@@ -383,17 +322,15 @@ describe("merge: a sev fix is admin-merged in both levels, on current main", () 
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 200, full: 600 }) } },
   );
 
-  // Plants: give two missing parts one reason (the ancestor refusal says "not the fix"); let a failed leak
-  // check refuse as NotMerged.
+  // Plant: give two missing parts one reason (the ancestor refusal says "not the fix").
   it.effect.prop(
-    "property: each part a fix lacks refuses on its own, at either level: ci-required not a success and a head behind main give different reasons, and a leak hit is the gate's refusal",
+    "property: each part a fix lacks refuses on its own, at either level: ci-required not a success and a head behind main give different reasons",
     {
       level: Schema.Literals(["sev1", "sev0"]),
       ci: Schema.Literals(["failure", "pending"]),
       behind: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9 })),
-      leak: Schema.Literals(["leakChange", "leakGrep", "leakText"]),
     },
-    ({ level, ci, behind, leak }) =>
+    ({ level, ci, behind }) =>
       Effect.gen(function* () {
         // The one thing that is wrong in each world; every other part is right for the fix.
         const worlds = {
@@ -413,11 +350,6 @@ describe("merge: a sev fix is admin-merged in both levels, on current main", () 
         }
 
         expect(new Set(reasons).size, reasons.join(" | ")).toBe(Object.keys(worlds).length);
-
-        const hit = memory({ head: X, leak });
-        const { answer } = yield* merged(hit, routeFor(level, "fix", false));
-        expect(answer._tag === "Failure" && answer.failure).toMatchObject({ _tag: "LeakGrepRefused" });
-        expect(hit.github.calls).toEqual([]);
       }),
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 100 }) } },
   );
@@ -452,66 +384,6 @@ describe("merge: a sev fix is admin-merged in both levels, on current main", () 
   );
 });
 
-describe("the leak gate's process: the real leakgrep.sh, whose exit code decides", () => {
-  const scripts = import.meta.dirname.replace(/\/pr$/, "");
-  const planted = "plantedleakgate1415";
-  let dir = "";
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  const words = () => {
-    dir = mkdtempSync(join(tmpdir(), "leakgate-"));
-    writeFileSync(join(dir, "words"), `${planted}\n`);
-    vi.stubEnv("FABRIKA_LEAK_WORDS", join(dir, "words"));
-  };
-
-  const withPushes = <A, E>(use: (p: Pushes["Service"]) => Effect.Effect<A, E>) =>
-    Effect.gen(function* () {
-      return yield* use(yield* Pushes);
-    });
-
-  const pushes = (at: string) => Effect.provide(Layer.provide(PushesProcess.layer(at), NodeServices.layer));
-
-  // Plant: read leakgrep.sh's output or ignore its exit code, as the 2026-11-15 shell line did.
-  it.effect(
-    "scenario: a description with a leak word makes leakgrep.sh exit non-zero, and the words check refuses",
-    () =>
-      Effect.gen(function* () {
-        words();
-        const grep = (text: string) => Effect.result(withPushes((p) => p.leakText(import.meta.dirname, text)));
-        const hit = yield* grep(`${title}\n\nIt names ${planted} once.\n`).pipe(pushes(scripts));
-        expect(hit._tag === "Failure" && hit.failure.reason).toMatch(/^leakgrep\.sh --text exited [1-9]/);
-        // The reason names only the kind, never the word.
-        expect(hit._tag === "Failure" && hit.failure.reason.includes(planted)).toBe(false);
-        const clean = yield* grep(`${title}\n\n${body}\n`).pipe(pushes(scripts));
-        expect(clean._tag).toBe("Success");
-      }),
-  );
-
-  // Plant: count a grep that could not start, or exited 127, as a pass.
-  it.effect("scenario: a leak grep that cannot run refuses the words and the commits, never passes them", () =>
-    Effect.gen(function* () {
-      words();
-      const missing = join(dir, "no-scripts-here");
-
-      const text = yield* Effect.result(withPushes((p) => p.leakText(import.meta.dirname, `${title}\n`))).pipe(
-        pushes(missing),
-      );
-
-      const commits = yield* Effect.result(withPushes((p) => p.leakGrep(import.meta.dirname, "HEAD"))).pipe(
-        pushes(missing),
-      );
-
-      for (const ran of [text, commits]) {
-        expect(ran._tag === "Failure" && ran.failure._tag).toBe("LeakGrepRefused");
-      }
-    }),
-  );
-});
-
 const poll = (status: "in_progress" | "success" | "failure") =>
   Option.some(
     status === "in_progress" ? { id: 1, status, conclusion: null } : { id: 1, status: "completed", conclusion: status },
@@ -531,23 +403,22 @@ const waited = (m: ReturnType<typeof memory>, polls: ReadonlyArray<ChecksTest.Po
     return yield* Fiber.join(fiber);
   });
 
-describe("merge: land.ts admin never merges ahead of ci-required, a can/ branch or a leak hit", () => {
+describe("merge: land.ts admin never merges ahead of ci-required or a can/ branch", () => {
   // Plants: ask GitHub's merge while the check is missing or running (the 2026-11-22 shell chain);
-  // mark a draft ready before the leak gate or a can/ refusal; merge a can/ branch; read the check once
+  // mark a draft ready before a can/ refusal; merge a can/ branch; read the check once
   // after marking ready, so a check that has not registered yet is a refusal; drop the wait's limit.
   it.effect.prop(
-    "property: a draft is marked ready, then GitHub's merge is asked once, pinned to the head, only once ci-required has appeared, ended and succeeded, and never for a can/ branch or a leak hit",
+    "property: a draft is marked ready, then GitHub's merge is asked once, pinned to the head, only once ci-required has appeared, ended and succeeded, and never for a can/ branch",
     {
       draft: Schema.Boolean,
       can: Schema.Boolean,
-      leak: Leak,
       before: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
       running: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
       end: Schema.Literals(["success", "failure", "never"]),
     },
-    ({ draft, can, leak, before, running, end }) =>
+    ({ draft, can, before, running, end }) =>
       Effect.gen(function* () {
-        const m = memory({ draft, leak, head: can ? "can/theirs" : branch });
+        const m = memory({ draft, head: can ? "can/theirs" : branch });
 
         const polls = [
           ...Array.from({ length: before }, () => Option.none()),
@@ -556,7 +427,7 @@ describe("merge: land.ts admin never merges ahead of ci-required, a can/ branch 
         ];
 
         const answer = yield* waited(m, polls);
-        const refusedEarly = can || leak !== "clean";
+        const refusedEarly = can;
         const merges = !refusedEarly && end === "success";
 
         expect(answer._tag).toBe(merges ? "Success" : "Failure");
@@ -803,15 +674,11 @@ describe("merge: an admin merge waits for the merge queue to empty (2026-11-22: 
 // R10: the admin override (slice 2 of .kalfa/quests/review-record-PLAN.md)
 // ---------------------------------------------------------------------------------------------------------
 
-/** A word the leak grep refuses in these laws, so a reason holding it is refused by the grep on the override's words and by nothing else. */
-const PLANTED_WORD = "plantedleakword2338";
-
 const ReasonKey = Schema.Literals([
   "none",
   "good",
   "short",
   "edge",
-  "leaky",
   "blank",
   "spaces",
   "tab",
@@ -831,7 +698,6 @@ const REASONS: Record<ReasonKey, string | null> = {
   good: "sev1 fix for the red main",
   short: "x",
   edge: "z".repeat(128),
-  leaky: `words ${PLANTED_WORD} here`,
   blank: "",
   spaces: "   ",
   tab: "\t",
@@ -943,12 +809,7 @@ const overriding = (c: OverrideCase) => {
     ),
   );
 
-  const pushes = Recorder.layer(Pushes, {
-    leakGrep: () => Effect.void,
-    leakChange: () => Effect.void,
-    leakText: (_dir, text) => (text.includes(PLANTED_WORD) ? Effect.fail(hit) : Effect.void),
-    push: () => Effect.void,
-  });
+  const pushes = Recorder.layer(Pushes, { push: () => Effect.void });
 
   const layer = Layer.mergeAll(
     pulls,
@@ -969,7 +830,7 @@ const overriding = (c: OverrideCase) => {
 describe("R10: an admin merge past a missing review is written down first, and only as the last step before the squash", () => {
   // Plants, each run once and restored: write the override right after the gate (before the reads that follow it); write it after the merge;
   // trim nothing, so spaces pass; drop the 128 cap; write an override for a pull request that holds an approval; swallow a failed write;
-  // skip the leak grep on the reason; write one for a pull request that needs no review; let a bad reason through the gate.
+  // write one for a pull request that needs no review; let a bad reason through the gate.
   it.effect.prop(
     "property: an admin merge of a pull request that needs a review and holds none needs a good reason, writes exactly one override (the comment, then a `failure` status holding the reason) as the step just before the pinned squash, and writes nothing when anything refuses before that; one with an approval or no reviewed path writes none",
     OverrideCase.fields,
@@ -979,8 +840,8 @@ describe("R10: an admin merge past a missing review is written down first, and o
         const needs = c.paths !== "docs";
         const writes = needs && !c.approved;
 
-        // Only a pull request that writes one has any use for a reason; a bad or a leaky one beside an approval is no case of this law.
-        if (!writes && reason !== null && (!goodReason(reason) || c.reason === "leaky")) {
+        // Only a pull request that writes one has any use for a reason; a bad one beside an approval is no case of this law.
+        if (!writes && reason !== null && !goodReason(reason)) {
           return;
         }
 
@@ -1045,11 +906,10 @@ describe("R10: an admin merge past a missing review is written down first, and o
 
         // With nothing broken, the merge happens: the path, the reason and the approval alone decide. A head that moves may stop it at a read
         // this law cannot count, so then only a merge is checked: it came with nothing broken.
-        const leaks = writes && c.reason === "leaky";
         const brokenWrite = writes && (c.failing === "comment" || c.failing === "status");
         const squashFails = c.failing === "squash";
         // Nothing before the squash refuses: it is asked, and so the override, if one is due, is written first.
-        const reachesSquash = c.after === "none" && !leaks && !brokenWrite;
+        const reachesSquash = c.after === "none" && !brokenWrite;
         const fine = reachesSquash && !squashFails;
 
         if (c.moves) {
@@ -1083,17 +943,13 @@ describe("R10: an admin merge past a missing review is written down first, and o
           }
         }
 
-        // A refusal before the squash leaves nothing written and nothing merged; a leak in the reason is the grep's own refusal.
+        // A refusal before the squash leaves nothing written and nothing merged.
         if (!reachesSquash && !brokenWrite) {
           expect(merged).toBe(false);
           expect(wrote).toEqual([]);
         }
 
-        if (leaks && c.after === "none" && !c.moves) {
-          expect(Result.isFailure(answer) && answer.failure._tag).toBe("LeakGrepRefused");
-        }
-
-        if (brokenWrite && !leaks && c.after === "none" && !c.moves) {
+        if (brokenWrite && c.after === "none" && !c.moves) {
           expect(merged).toBe(false);
           expect(wrote).toEqual(c.failing === "status" ? ["comment"] : []);
         }

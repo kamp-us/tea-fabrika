@@ -163,8 +163,6 @@ on one throwaway branch, pushed and kept out of main. Copy the shots the page li
 
 ### 10. Open a docs-only pull request
 
-leakgrep.sh checks added text; private words stay outside the repo.
-
 - Write its title and body with the pr skill.
 - Beside the pr skill's parts, the body carries: the scope line; each principle with its kind, its
   lean or "No lean, the owner picks", and where the running example breaks it, at `file:line`; for
@@ -174,7 +172,7 @@ leakgrep.sh checks added text; private words stay outside the repo.
   the prototype branch; what it cannot tell us.
 - It opens as a draft, and it lands after the owner's yes (step 11).
 
-**Done when** the draft is open, and the pr skill's leakgrep check passed on its body.
+**Done when** the draft is open, and the pr skill's `land.ts check` passed on its body.
 
 ### 11. Walk the owner through it
 

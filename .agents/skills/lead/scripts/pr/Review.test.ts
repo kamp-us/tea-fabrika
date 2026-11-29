@@ -1,6 +1,6 @@
 // Today's lead tooling. The review record's laws (./Review.ts; the plan is .kalfa/quests/review-record-PLAN.md, slice 1): which paths need a
-// review and when a head is approved (R1), the record on the wire (R2), the carry rule and the write (R3), the leak gate on the record's
-// words (R4) and the record's types (T1). All on the test layers and `@kalfa/git/memory`: nothing here asks GitHub, git or the leak grep.
+// review and when a head is approved (R1), the record on the wire (R2), the carry rule and the write (R3) and the record's types (T1). All on
+// the test layers and `@kalfa/git/memory`: nothing here asks GitHub or git.
 import { createHash } from "node:crypto";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import * as Commit from "@kalfa/git/Commit";
@@ -9,13 +9,12 @@ import * as MemoryRepository from "@kalfa/git/memory";
 import * as Ref from "@kalfa/git/Ref";
 import * as Settings from "@kalfa/git/Settings";
 import * as Tree from "@kalfa/git/Tree";
-import { Recorder, runsFor } from "@kampus/vitest";
+import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Layer, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import * as BranchesTest from "./BranchesTest.ts";
 import type * as Gate from "./Gate.ts";
 import * as PullRequestsTest from "./PullRequestsTest.ts";
-import { LeakGrepRefused, Pushes } from "./Pushes.ts";
 import * as Review from "./Review.ts";
 import type { Seen } from "./Reviews.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
@@ -918,8 +917,8 @@ const id = (ids: ReadonlyMap<string, CommitId>, key: string): string =>
 
 const reviewerText = (c: HistoryCase): string => c.reviewerWords.join(" ").slice(0, 300).trimEnd() || "a";
 
-/** Runs `record` once on a drawn case, on the test layers, and keeps what it did. `leaks` says which words the leak grep refuses. */
-const run = Effect.fnUntraced(function* (c: HistoryCase, reviewer: string, leaks: string | undefined = undefined) {
+/** Runs `record` once on a drawn case, on the test layers, and keeps what it did. */
+const run = Effect.fnUntraced(function* (c: HistoryCase, reviewer: string) {
   const built = yield* build(c);
   const p = built.plan;
   const head = id(built.ids, p.headKey);
@@ -973,31 +972,16 @@ const run = Effect.fnUntraced(function* (c: HistoryCase, reviewer: string, leaks
       ? Review.Ask.cases.fresh.make({ reviewed: id(built.ids, p.reviewedKey), reviewer, ticket: c.ticket })
       : Review.Ask.cases.carry.make({});
 
-  const pushes = Recorder.layer(Pushes, {
-    leakGrep: () => Effect.void,
-    leakChange: () => Effect.void,
-    leakText: (_dir, text) =>
-      leaks !== undefined && text.includes(leaks)
-        ? Effect.fail(LeakGrepRefused.make({ reason: "leakgrep.sh exited 1" }))
-        : Effect.void,
-    push: () => Effect.void,
-  });
-
   const layers = Layer.mergeAll(
     PullRequestsTest.layer(github),
     BranchesTest.layer({ branches: [], ahead: {}, empty: [] }),
-    pushes,
     ReviewsTest.layer(world, failing),
     MemoryRepository.layer(built.store, SETTINGS).pipe(Layer.provide(Digest.layerWebCrypto)),
   );
 
-  const { result, greps } = yield* Effect.gen(function* () {
-    const done = yield* Review.record({ dir: ".", pr: 7, ask }).pipe(Effect.result);
+  const result = yield* Review.record({ dir: ".", pr: 7, ask }).pipe(Effect.result, Effect.provide(layers));
 
-    return { result: done, greps: yield* Recorder.calls(Pushes, "leakText") };
-  }).pipe(Effect.provide(layers));
-
-  return { built, head, world, result, greps };
+  return { built, head, world, result };
 });
 
 const R3_LAW = { arbitrary: { seed: 1004, runs: runsFor({ fast: 1500, full: 3000 }) } };
@@ -1199,12 +1183,6 @@ describe("R3: the carry rule and the write (slice 1)", () => {
           const layers = Layer.mergeAll(
             PullRequestsTest.layer(github),
             BranchesTest.layer({ branches: [], ahead: {}, empty: [] }),
-            Recorder.layer(Pushes, {
-              leakGrep: () => Effect.void,
-              leakChange: () => Effect.void,
-              leakText: () => Effect.void,
-              push: () => Effect.void,
-            }),
             ReviewsTest.layer(world),
             MemoryRepository.layer(store, SETTINGS).pipe(Layer.provide(Digest.layerWebCrypto)),
           );
@@ -1231,97 +1209,5 @@ describe("R3: the carry rule and the write (slice 1)", () => {
           }).toEqual({ name: one.name, ...expected });
         }
       }).pipe(Effect.orDie),
-  );
-});
-
-// R4: the words in a record go public, so they pass the leak grep before anything is posted.
-const MARKER = "plantedleakwordr4";
-
-/** A pull request that the code can write a fresh record for, and the one thing that goes wrong beside a leaking reviewer. */
-const GOOD: HistoryCase = {
-  ops: ["edit"],
-  shape: "plain",
-  mainAfter: 0,
-  pr: "open",
-  ask: "fresh",
-  pick: "head",
-  at: 0,
-  seeds: [],
-  fault: "none",
-  reviewerWords: ["a"],
-  ticket: null,
-};
-
-const LeakFlow = Schema.Struct({
-  leaks: Schema.Boolean,
-  at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
-  words: Words(4),
-  other: Schema.Literals(["nothing", "closed", "side", "approved", "readFails", "writeFails", "lossy"]),
-});
-
-describe("R4: the leak gate on the record's words [secrets] (slice 1)", () => {
-  // Plants, each run once and restored: run the grep on the status description and not the comment; post the comment before the grep; skip the
-  // grep; print the reviewer in a refusal.
-  it.effect.prop(
-    "R4 property: a reviewer holding a refused word posts no comment and no status, whatever else is wrong with the record, and no output holds the word; a clean reviewer is grepped, in the comment that is posted, before anything is written",
-    LeakFlow.fields,
-    ({ leaks, at, words, other }) =>
-      Effect.gen(function* () {
-        const tokens: Array<string> = [...words];
-        tokens.splice(at % (tokens.length + 1), 0, leaks ? `x${MARKER}y` : "clean");
-        const reviewer = tokens.join(" ");
-
-        const c: HistoryCase = {
-          ...GOOD,
-          pr: other === "closed" ? "closed" : "open",
-          pick: other === "side" ? "side" : "head",
-          fault: other === "readFails" || other === "writeFails" || other === "lossy" ? other : "none",
-          seeds:
-            other === "approved" ? [{ place: "head", at: 0, kind: "pass", pick: "head", pickAt: 0, url: true }] : [],
-        };
-
-        const { world, result, greps } = yield* run(c, reviewer, MARKER);
-        const first = Result.isSuccess(result) ? result.success._tag : result.failure._tag;
-
-        const early: Record<typeof other, string> = {
-          nothing: "fresh",
-          closed: "RecordRefused",
-          side: "RecordRefused",
-          approved: "already",
-          readFails: "ReviewsError",
-          writeFails: "fresh",
-          lossy: "fresh",
-        };
-
-        // Only a write that was reached is held back by the grep.
-        const reachesWrite = other === "nothing" || other === "writeFails" || other === "lossy";
-        expect(first).toBe(
-          leaks && reachesWrite
-            ? "LeakGrepRefused"
-            : other === "writeFails"
-              ? "ReviewsError"
-              : other === "lossy"
-                ? "RecordRefused"
-                : early[other],
-        );
-
-        if (leaks) {
-          expect(world.calls).toEqual([]);
-        }
-
-        if (!leaks && reachesWrite) {
-          expect(greps.some(([, text]) => text.includes(reviewer))).toBe(true);
-        }
-
-        // The grep reads the whole comment, not a part of it: each body the world was sent is, byte for byte, a text the grep read first.
-        for (const sent of world.calls.filter(ReviewsTest.Call.guards.comment)) {
-          expect(greps.some(([, text]) => text === sent.body)).toBe(true);
-        }
-
-        // Every output the code gives: what it returned, and what it wrote.
-        const outputs = JSON.stringify([result, world.calls, [...world.statuses]]);
-        expect(outputs.includes(MARKER)).toBe(false);
-      }),
-    { arbitrary: { seed: 1005, runs: runsFor({ fast: 300, full: 600 }) } },
   );
 });

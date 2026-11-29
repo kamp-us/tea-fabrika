@@ -404,14 +404,6 @@ const clauses = [
 ] as const;
 
 const slice1bClauses = [
-  ["lead", "Scripts", "K6", "leakgrep.sh checks added text; private words stay outside the repo."],
-  ["plan", "Scripts", "K6", "leakgrep.sh checks added text; private words stay outside the repo."],
-  [
-    "guidelines",
-    "10. Open a docs-only pull request",
-    "K6",
-    "leakgrep.sh checks added text; private words stay outside the repo.",
-  ],
   ...["tests", "build", "mutation"].map(
     (skill) =>
       [

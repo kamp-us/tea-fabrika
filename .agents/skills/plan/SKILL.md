@@ -147,7 +147,6 @@ These hold in every plan round, so the brief does not repeat them.
 ## Scripts
 
 plancheck.sh checks the draft; only the lead session reads and approves the whole plan and amendments.
-leakgrep.sh checks added text; private words stay outside the repo.
 
 A draft has a blank first line, `Plancheck-Version: 3` on line two, no unfenced line beginning
 `Approved by the lead agent,`, and one Estimate line, the Size section's last. The check reads the

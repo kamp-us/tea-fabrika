@@ -68,7 +68,7 @@ import {
 import { FAULTS, faultFrom, MUTATION_AGENT, stepProvider } from "./drive.ts";
 import * as BranchesTest from "./pr/BranchesTest.ts";
 import * as PullRequestsTest from "./pr/PullRequestsTest.ts";
-import { LeakGrepRefused } from "./pr/Pushes.ts";
+import { PushRefused } from "./pr/Pushes.ts";
 import * as PushesTest from "./pr/PushesTest.ts";
 import * as ReviewsTest from "./pr/ReviewsTest.ts";
 
@@ -1600,7 +1600,6 @@ describe("T675 a quest stops at its budget (a quest stops at its budget, or when
       ["stuck:step_said", "approved plan ownership must cover both files before stepcommit can commit them", "work"],
       ["stuck:timeout", "stopped after 60 minutes", "work"],
       ["stuck:no_commit", "answered done with no commit", "work"],
-      ["stuck:leak", "added lines leak, nothing pushed", "work"],
       ["stuck:review_committed", "the review left 2 files changed in its box", "work"],
       ["stuck:something_new", "a stuck name nobody sorted", "work"],
     ];
@@ -2017,7 +2016,7 @@ describe("R11: the chain records its review at the head it pushed, and a refused
     readonly quest: string;
     readonly ticket: number | null;
     readonly already: "none" | "draft" | "ready";
-    readonly fault: "none" | "otherChange" | "readFails" | "pushLeak" | "editFails";
+    readonly fault: "none" | "otherChange" | "readFails" | "pushRefused" | "editFails";
   }) =>
     Effect.gen(function* () {
       const { store, head, other } = yield* made;
@@ -2037,7 +2036,7 @@ describe("R11: the chain records its review at the head it pushed, and a refused
         BranchesTest.layer({ branches: [], ahead: {}, empty: [] }),
         PushesTest.layer(
           PushesTest.remote(),
-          a.fault === "pushLeak" ? { leakGrep: LeakGrepRefused.make({ reason: "leakgrep.sh exited 1" }) } : {},
+          a.fault === "pushRefused" ? { push: PushRefused.make({ reason: "push rejected" }) } : {},
         ),
         ReviewsTest.layer(reviews, a.fault === "readFails" ? { read: "gh is down" } : {}),
         MemoryRepository.layer(store, SETTINGS).pipe(Layer.provide(Digest.layerWebCrypto)),
@@ -2065,7 +2064,7 @@ describe("R11: the chain records its review at the head it pushed, and a refused
       quest: Schema.Literals(["trace-x", "t2338", "a-quest"]),
       ticket: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9999 }))),
       already: Schema.Literals(["none", "draft", "ready"]),
-      fault: Schema.Literals(["none", "none", "none", "otherChange", "readFails", "pushLeak", "editFails"]),
+      fault: Schema.Literals(["none", "none", "none", "otherChange", "readFails", "pushRefused", "editFails"]),
     },
     ({ pr, quest, ticket, already, fault }) =>
       Effect.gen(function* () {
@@ -2089,20 +2088,20 @@ describe("R11: the chain records its review at the head it pushed, and a refused
         expect(
           stops || (commented?._tag === "comment" && commented.body.includes(`"ticket":${ticket ?? "null"}`)),
         ).toBe(true);
-        expect(reviews.reads.length > 0).toBe(fault !== "pushLeak" && fault !== "editFails");
+        expect(reviews.reads.length > 0).toBe(fault !== "pushRefused" && fault !== "editFails");
 
         // The pull request is readied (a draft only) once the words are in, whether or not the record is then refused; a refused push readies nothing.
         const readied = github.calls.filter((call) => call._tag === "ready");
-        expect(readied.length).toBe(draft && fault !== "pushLeak" && fault !== "editFails" ? 1 : 0);
+        expect(readied.length).toBe(draft && fault !== "pushRefused" && fault !== "editFails" ? 1 : 0);
       }),
     { arbitrary: { seed: 2347, runs: runsFor({ fast: 120, full: 300 }) } },
   );
 
-  // Scenario: a pull request is already open and the push is refused (the leak grep) or the words are. Whatever the generator draws, these four always
+  // Scenario: a pull request is already open and the push is refused or the words are. Whatever the generator draws, these four always
   // run: the ready step answers no pull request (not the open one's number), asks for no record (not even a read of the statuses before the push), and
   // marks nothing ready. Plants: record before the push when a pull request is open; read a refused push as ready (answer the open one's number).
   for (const already of ["draft", "ready"] as const) {
-    for (const fault of ["pushLeak", "editFails"] as const) {
+    for (const fault of ["pushRefused", "editFails"] as const) {
       effectIt.effect(
         `scenario: with a ${already} pull request open and ${fault}, the ready step answers no pull request and records nothing`,
         () =>

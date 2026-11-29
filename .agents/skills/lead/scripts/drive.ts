@@ -31,7 +31,7 @@
 //   starting   Act     box.sh new, at the quest's head
 //   drafting   Sub     one turn of the agent in the box (`runTurn`), waited on; its typed answer
 //   reading    Gather  collect the tree, then the commits, exam
-//                      paths, leaks and the report
+//                      paths and the report
 //   (update)   Check   pure: what the step answered and what the reads found make one outcome
 //                      (a manifest the lockfile must follow, changed with the lockfile left alone,
 //                      is an ask: a box has no network, so the lead refreshes it outside)
@@ -97,7 +97,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { defineMachine, type DepKeyedSub, type Sub } from "@demlik/tea";
 import { Cmd, run } from "@demlik/tea/effect";
@@ -214,7 +213,6 @@ const drive = outcomesOf({
     "read_failed",
     "record_failed",
     "review_committed",
-    "leak",
     "no_answer",
     "no_commit",
     "push_failed",
@@ -234,7 +232,7 @@ type StuckReason = Extract<Outcome, { kind: "stuck" }>["why"];
 /**
  * Each stuck reason drive names, sorted once. A new reason fails the type check until it is sorted
  * here. A box, an agent harness, a fetch, a read, a push or a report without an answer
- * failing is the tooling. A review that changed files, a leak, a done with no commit and a step
+ * failing is the tooling. A review that changed files, a done with no commit and a step
  * that ran out of its minutes are the work. `step_said` reads its reason too (`faultFrom`).
  */
 const FAULT: Record<StuckReason, Fault> = {
@@ -245,7 +243,6 @@ const FAULT: Record<StuckReason, Fault> = {
   read_failed: "tool",
   record_failed: "tool",
   review_committed: "work",
-  leak: "work",
   no_answer: "tool",
   no_commit: "work",
   push_failed: "tool",
@@ -376,8 +373,6 @@ const Read = Schema.Struct({
   head: Schema.NullOr(Schema.String),
   commits: Schema.Finite,
   exam: Schema.Array(Schema.String),
-  /** `file:line` of each added line that leaks; never the text. */
-  leaks: Schema.Array(Schema.String),
   /** Work the box holds that no branch has, as `N uncommitted files` or `N commits off <branch>`;
    * a box with any is never removed. */
   left: Schema.Array(Schema.String),
@@ -597,10 +592,6 @@ export const decide = (ask: Ask, read: Read, answer: Answer | null = null): Judg
 
   if (ask.step === "review" && read.head !== ask.base) {
     return stuck("review_committed", `the review moved the head to ${pipe(read.head, Str.slice(0, 8))}`);
-  }
-
-  if (read.leaks.length > 0) {
-    return stuck("leak", `added lines leak, nothing pushed: ${Arr.join(read.leaks.slice(0, 10), " ")}`);
   }
 
   if (ask.step === "build" && read.exam.length > 0) {
@@ -990,56 +981,6 @@ export const loadEnv = (): Env => {
   };
 };
 
-// Shapes that leak on any machine: home and temp folders, key prefixes, private keys, em dashes.
-const SHAPES = [
-  /\/Users\/[A-Za-z]/,
-  /\/home\/[a-z]/,
-  /\/private\/(tmp|var)\//,
-  /\/var\/folders\/[a-z0-9_]{2}\//,
-  /\bsk-[A-Za-z0-9_-]{16,}/,
-  /\b(ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{10,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY/,
-  // An em dash, built from its code so this file has none.
-  new RegExp(String.fromCharCode(0x2014)),
-];
-
-/** `file:line` of each added line that leaks. The private words are read here and never printed. */
-const leaksIn = (diff: string, repo: string): string[] => {
-  const file = join(homedir(), ".fabrika/leak-words");
-
-  const words = existsSync(file)
-    ? pipe(
-        Str.split(readFileSync(file, "utf8"), "\n"),
-        Arr.map((w) => pipe(w, Str.trim, Str.toLowerCase)),
-        Arr.filter(Boolean),
-      )
-    : [];
-
-  const hits: string[] = [];
-  let path: string | null = null;
-  let line = 0;
-
-  for (const raw of Str.split(diff, "\n")) {
-    if (pipe(raw, Str.startsWith("+++ "))) {
-      path = pipe(raw, Str.startsWith("+++ b/")) ? pipe(raw, Str.slice(6)) : null;
-    } else if (pipe(raw, Str.startsWith("@@"))) {
-      line = Number(/\+(\d+)/.exec(raw)?.[1] ?? 0);
-    } else if (pipe(raw, Str.startsWith("+")) && path !== null) {
-      const text = pipe(raw, Str.slice(1), Str.replaceAll(repo, ""));
-      const low = Str.toLowerCase(text);
-
-      if (Arr.some(SHAPES, (s) => s.test(text)) || Arr.some(words, (w) => pipe(low, Str.includes(w)))) {
-        hits.push(`${path}:${line}`);
-      }
-
-      line += 1;
-    }
-  }
-
-  return hits;
-};
-
 // Git with no hooks and no repo-set helpers, so nothing Claude wrote into a tree runs as drive.
 const SAFE_GIT = {
   ...process.env,
@@ -1384,7 +1325,6 @@ const handlers = (env: Env, started: readonly Phase[], path: string) => {
         const empty = {
           commits: 0,
           exam: [],
-          leaks: [],
           // SAFETY: an empty array is a string[]; the cast only widens `left` so a Read built from
           // `empty` can carry the held work's lines.
           left: [] as string[],
@@ -1493,18 +1433,10 @@ const handlers = (env: Env, started: readonly Phase[], path: string) => {
           Arr.map((l) => Str.split(l, "\t")[0] ?? l),
         );
 
-        // Each commit's own added lines, so nothing a later commit removed slips past.
-        const diff = git("log", "-p", "-U0", "--no-color", "--format=", `${ask.base}..${head}`);
-
-        if (diff.code !== 0) {
-          return failed("git log -p", diff);
-        }
-
         return {
           head,
           commits,
           exam,
-          leaks: leaksIn(diff.out, env.GH_REPO),
           left: empty.left,
           manifests,
           plancheck: null,

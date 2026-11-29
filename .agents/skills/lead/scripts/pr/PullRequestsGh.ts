@@ -65,7 +65,7 @@ const PatchRow = Schema.fromJsonString(Patch);
 
 /**
  * The merge call that adds a pull request to the queue: a squash, pinned to the head that was
- * checked. It carries no `--admin`, no `--auto` and no other merge method (a pull request whose steps passed lands on green CI and a clean leak check alone).
+ * checked. It carries no `--admin`, no `--auto` and no other merge method (a pull request whose steps passed lands on green CI alone).
  */
 export const mergeArgs = (repo: string, number: number, oid: string): ReadonlyArray<string> => [
   "pr",

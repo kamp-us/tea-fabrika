@@ -5,7 +5,6 @@
 //   format      act     pnpm format in the worktree
 //   lint        check   pnpm lint: red is stuck
 //   lead-commit act     stepcommit.sh lead: commits as the lead (a `lead` step)
-//   leak-grep   check   leakgrep.sh on each commit not on origin: a hit asks for the lead's hand check
 //   bot-push    act     botpush.mjs: the branch, as the bot
 //   open-pr     act     gh: finds the branch's open pull request, or opens one
 //   ci          listen  gh pr checks --watch: waits for CI; red is stuck
@@ -24,8 +23,6 @@ import * as ChecksGh from "../ci/ChecksGh.ts";
 import * as ChangesGit from "../pr/ChangesGit.ts";
 import { PullRequests } from "../pr/PullRequests.ts";
 import * as PullRequestsGh from "../pr/PullRequestsGh.ts";
-import { LeakGrepRefused, Pushes } from "../pr/Pushes.ts";
-import * as PushesProcess from "../pr/PushesProcess.ts";
 import * as Queue from "../pr/Queue.ts";
 import { Reviews } from "../pr/Reviews.ts";
 import * as ReviewsGh from "../pr/ReviewsGh.ts";
@@ -96,19 +93,9 @@ export const commitOutcome = (ran: Ran): Outcome.Outcome =>
     Match.orElse(() => Outcome.stuck(`stepcommit.sh exited ${ran.code}: ${tail(ran.output)}`)),
   );
 
-/** leakgrep.sh fails closed: 1 is a hit for the lead's hand check, anything else but 0 is stuck. */
-export const leakOutcome = (ran: Ran): Outcome.Outcome =>
-  Match.value(ran.code).pipe(
-    Match.when(0, () => Outcome.done("the leak grep is clean on each commit not on origin")),
-    Match.when(1, () => Outcome.ask(`the leak grep has a hit for the lead's hand check: ${tail(ran.output)}`)),
-    Match.orElse(() => Outcome.stuck(`leakgrep.sh could not check (exit ${ran.code}): ${tail(ran.output)}`)),
-  );
-
-/** A refused add: a leak hit asks for the lead's hand check, as leak-grep does; anything else is stuck. */
+/** A refused add is stuck. */
 export const queueRefused = (e: { readonly reason: string }): Outcome.Outcome =>
-  Schema.is(LeakGrepRefused)(e)
-    ? Outcome.ask(`the leak grep refused before the queue: ${e.reason}`)
-    : Outcome.stuck(`not added to the merge queue: ${e.reason}`);
+  Outcome.stuck(`not added to the merge queue: ${e.reason}`);
 
 /** The pull request number in `gh pr list --json number -q .[0].number`'s answer, or `null`. */
 export const listedPr = (ran: Ran): number | null => {
@@ -167,14 +154,6 @@ export const runners: Readonly<Record<string, Runner<Spawns>>> = {
 
     return Outcome.answer(commitOutcome(yield* run(dir, "sh", [stepcommit, "lead", ticket, subject, ...paths])));
   }),
-  "leak-grep": Effect.fn("landing.leakGrep")(function* (step) {
-    const { dir } = yield* readArgs(Dir, step);
-    const leakgrep = yield* script("leakgrep.sh");
-
-    return Outcome.answer(
-      leakOutcome(yield* run(dir, "sh", [leakgrep, "--commits", "HEAD", "--not", "--remotes=origin"])),
-    );
-  }),
   "bot-push": Effect.fn("landing.botPush")(function* (step) {
     const { dir, branch } = yield* readArgs(Branch, step);
 
@@ -213,14 +192,11 @@ export const runners: Readonly<Record<string, Runner<Spawns>>> = {
       return yield* StepFailed.make({ reason: `${dir}'s origin is not a GitHub repo` });
     }
 
-    const scripts = yield* script();
-
     // The `ci` step before this one waited for the checks, so the required one is read once here.
     // Each service is built for this one call, so ChecksGh's ETag cache lives only as long as it.
     return Outcome.answer(
       yield* Queue.add({ dir, pr }).pipe(
         Effect.provideServiceEffect(PullRequests, PullRequestsGh.make(repo, dir)),
-        Effect.provideServiceEffect(Pushes, PushesProcess.make(scripts)),
         Effect.provideServiceEffect(Checks, ChecksGh.make(repo)),
         // The gate's review check reads the paths the head changes from git and the statuses on it from GitHub.
         Effect.provideServiceEffect(Reviews, ReviewsGh.make(repo, dir)),

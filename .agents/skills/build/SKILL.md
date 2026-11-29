@@ -142,8 +142,7 @@ These hold in every build round, so the brief does not repeat them.
   with your reading of each hit.
 - **Commit and push:** commit your own paths by name with plain `git commit`, in a few commits that
   each read whole, plain-word subjects, no trailer naming a chat tool and no session link. Then
-  `sh .agents/skills/lead/scripts/leakgrep.sh --commits origin/<branch>..HEAD` (never with no
-  arguments), and push with `node .agents/skills/lead/scripts/botpush.mjs "$PWD" <branch>`. No force push. A refused push
+  push with `node .agents/skills/lead/scripts/botpush.mjs "$PWD" <branch>`. No force push. A refused push
   is reported with its exact command, never worked around. When `drive.ts` runs you in a box,
   commit nothing: drive commits.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in

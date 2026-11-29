@@ -15,7 +15,6 @@ bad = []
 # A clause has one home (every piece of knowledge has one home, experiment 283): another skill that needs it links the home.
 # No spelling aliases or legacy phrase list. Source: approved skills-friction plan, Amendment 1,
 # required clauses. K20's source is the dated addition to five-steps-for-every-check.md.
-leak = "leakgrep.sh checks added text; private words stay outside the repo."
 caps = "The test config and typecheck.ts hold worker, home and typecheck limits."
 outside = "Something wrong that your task does not cover is one finding row with proof, then keep going: never a fix, a ticket or only a mention, and never a security hole."
 wait = "To wait for a process, wait on its pid or use `pgrep -x <name>`: `pgrep -f` matches the waiting shell's own command line, so that wait never ends."
@@ -28,9 +27,6 @@ clauses = [
     ("lead", "Steps", "K3", "box.sh run --step checks order and slots, and saves the run row."),
     ("step-commit", "", "K4", "stepcommit.sh checks named paths, owners, exam paths and staged formatting."),
     ("plan", "", "K11", "plancheck.sh checks the draft; only the lead session reads and approves the whole plan and amendments."),
-    ("lead", "Scripts", "K6", leak),
-    ("plan", "Scripts", "K6", leak),
-    ("guidelines", "10. Open a docs-only pull request", "K6", leak),
     ("tests", "Go easy on the machine", "K9", caps),
     ("build", "Go easy on the machine", "K9", caps),
     ("mutation", "Go easy on the machine", "K9", caps),

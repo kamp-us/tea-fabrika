@@ -1468,7 +1468,7 @@ Each count is at the swap: ours fired 0 times, since `pnpm lint` was green.
 
 ## No em dash and no home path, decision 0097
 
-`no-em-dash` and `no-home-path` take the two shapes the old leak check read that a lint rule can hold
+`no-em-dash` and `no-home-path` take the two shapes of the retired text check that a lint rule can hold
 ([0097](../.kalfa/decisions/0097-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md)): the em dash
 character (U+2014) and an absolute home folder path. Keys belong to GitHub's secret scanning and push protection,
 and nothing here reads one.

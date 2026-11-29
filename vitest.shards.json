@@ -688,7 +688,6 @@
   ".agents/skills/lead/scripts/loosening.test.ts": 234.6,
   "scripts/caps.test.ts": 108.5,
   "oxlint-plugins/padding-line-between-statements.test.ts": 44.7,
-  ".agents/skills/lead/scripts/leakgrep.test.ts": 34.2,
   ".agents/skills/lead/scripts/mutbox.test.ts": 34,
   "oxlint-plugins/program-package-layout.test.ts": 80.3,
   "vitest.shards.test.ts": 0.3,

@@ -15,7 +15,7 @@
 // origin/main). A check's files are every file in its folder that is no test file, test helper or fixture; the
 // checks the change touches are named from them:
 //
-//   land           land.ts, leakgrep.sh, pr/, ci/ (lead scripts)  replayed for real: git and GitHub are read as they are
+//   land           land.ts, pr/, ci/ (lead scripts)               replayed for real: git and GitHub are read as they are
 //   oxlint         oxlint-plugins/, .oxlintrc.json                replayed: each old pull request's changed files, at its
 //                                                                 merge commit, linted by this version and by the base's
 //   survivors      mutation/scripts/, mutbox.ts                   replayed: `pick` (file scope and cap) on each pull request's
@@ -88,12 +88,7 @@ export const KINDS: ReadonlyArray<Kind> = [
   {
     id: "land",
     label: "land checks",
-    matches: (p) =>
-      !isLaw(p) &&
-      (p === `${LEAD}land.ts` ||
-        p === `${LEAD}leakgrep.sh` ||
-        p.startsWith(`${LEAD}pr/`) ||
-        p.startsWith(`${LEAD}ci/`)),
+    matches: (p) => !isLaw(p) && (p === `${LEAD}land.ts` || p.startsWith(`${LEAD}pr/`) || p.startsWith(`${LEAD}ci/`)),
     replay: Replay.cases.land.make({}),
   },
   {

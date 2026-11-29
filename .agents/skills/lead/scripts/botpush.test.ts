@@ -10,7 +10,7 @@ const options = { seed: 119120, numRuns: 10 };
 const ranges = ["tip", "saved", "diverged", "undone", "held"] as const;
 
 // cloud: the run is a cloud session with no keychain (the marker set, the keychain read refused). The text the change
-// adds holds a home path of a drawn shape and an em dash, which the old leak check refused (decision 0097).
+// adds holds a home path of a drawn shape and an em dash, which no push refuses since decision 0097.
 const input = fc.record({
   name: fc.stringMatching(/^[a-z][a-z0-9]{1,8}$/),
   home: fc.constantFrom("/home/", "/Users/", "C:\\Users\\"),
@@ -52,10 +52,10 @@ globalThis.fetch = async (url) => { log({http: String(url)}); return {ok: true, 
 syncBuiltinESMExports();
 `;
 
-describe("B1: botpush pushes a change holding a home path and an em dash, with no leak call, today's tooling", () => {
-  // Decision 0097: no push waits on a leak check any more. Each case runs in a tree with step notes and in one without,
+describe("B1: botpush pushes a change holding a home path and an em dash, and runs no other script, today's tooling", () => {
+  // Decision 0097: no push waits on a check of the text it sends. Each case runs in a tree with step notes and in one without,
   // in a cloud session and on the laptop, from each source range. Only botpush.mjs is copied into the scripts folder,
-  // so a call to any other script there fails the run. Plant: keep a leakgrep call: red (exit 1, nothing pushed).
+  // so a call to any other script there fails the run. Plant: keep a call to the retired text check: red (exit 1, nothing pushed).
   it("property: any change from any range is pushed once, whatever text it adds", () => {
     fc.assert(
       fc.property(input, ({ name, home, range, notes, cloud }) => {
@@ -221,12 +221,9 @@ describe("T388 botpush retries a notes race once, today's tooling", () => {
           const scripts = join(dir, "work/.agents/skills/lead/scripts");
           mkdirSync(scripts, { recursive: true });
 
-          for (const file of ["botpush.mjs", "leakgrep.sh"]) {
-            cpSync(join(import.meta.dirname, file), join(scripts, file));
-          }
+          cpSync(join(import.meta.dirname, "botpush.mjs"), join(scripts, "botpush.mjs"));
 
           writeFileSync(join(dir, "shim.mjs"), raceShim);
-          writeFileSync(join(dir, "words"), "private_zzzzzzzz\n");
           const work = join(dir, "work");
           const remote = join(dir, "remote.git");
 
@@ -286,7 +283,6 @@ describe("T388 botpush retries a notes race once, today's tooling", () => {
               env: {
                 ...process.env,
                 GH_REPO: "example/repo",
-                FABRIKA_LEAK_WORDS: join(dir, "words"),
                 TEST_PUSH_LOG: pushed,
                 TEST_REMOTE: remote,
                 TEST_RACES: String(races),
@@ -367,19 +363,14 @@ type Ran = { code: number | null; text: string; stderr: string; calls: Call[] };
 
 const runTree = ({ notes, branch, src, security, marker, pushFail }: Tree): Ran => {
   const dir = mkdtempSync(join(tmpdir(), "nonotes-"));
-  // The leak words stay outside the tree, as the checker requires.
-  const words = join(tmpdir(), `words-${dir.split("/").at(-1)}`);
 
   try {
     const scripts = join(dir, ".agents/skills/lead/scripts");
     mkdirSync(scripts, { recursive: true });
 
-    for (const file of ["botpush.mjs", "leakgrep.sh"]) {
-      cpSync(join(import.meta.dirname, file), join(scripts, file));
-    }
+    cpSync(join(import.meta.dirname, "botpush.mjs"), join(scripts, "botpush.mjs"));
 
     writeFileSync(join(dir, "shim.mjs"), shim);
-    writeFileSync(words, "private_zzzzzzzz\n");
 
     const git = (...args: string[]) => {
       const out = spawnSync("git", ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", ...args], {
@@ -420,7 +411,6 @@ const runTree = ({ notes, branch, src, security, marker, pushFail }: Tree): Ran 
         env: {
           ...process.env,
           GH_REPO: "example/repo",
-          FABRIKA_LEAK_WORDS: words,
           TEST_CALLS: calls,
           TEST_PUSH_LOG: pushed,
           TEST_SECURITY: security,
@@ -444,7 +434,6 @@ const runTree = ({ notes, branch, src, security, marker, pushFail }: Tree): Ran 
         .map((line) => JSON.parse(line)),
     };
   } finally {
-    rmSync(words, { force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 };

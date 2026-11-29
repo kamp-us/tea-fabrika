@@ -12,11 +12,6 @@
 		},
 		{
 			"file": ".agents/skills/lead/scripts/botpush.mjs",
-			"rule": "fabrika(no-node-imports)",
-			"code": "import { fileURLToPath } from \"node:url\";"
-		},
-		{
-			"file": ".agents/skills/lead/scripts/botpush.mjs",
 			"rule": "fabrika(no-promises)",
 			"code": "const api = async (path, init = {}, auth = `Bearer ${jwt}`) => {"
 		},
@@ -89,11 +84,6 @@
 			"file": ".agents/skills/lead/scripts/drive.ts",
 			"rule": "fabrika(no-node-imports)",
 			"code": "} from \"node:fs\";"
-		},
-		{
-			"file": ".agents/skills/lead/scripts/drive.ts",
-			"rule": "fabrika(no-node-imports)",
-			"code": "import { homedir } from \"node:os\";"
 		},
 		{
 			"file": ".agents/skills/lead/scripts/drive.ts",

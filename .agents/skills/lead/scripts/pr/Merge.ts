@@ -1,11 +1,11 @@
 // Merge: the one way the lead merges a pull request by hand (`land.ts merge`). Every path runs the
-// leak gate (./Leaks.ts) first and asks nothing of GitHub's merge when it refuses, or when the grep
-// could not run. Today's lead tooling, run on our own laptop; it is not product.
+// merge gate (./Gate.ts) first and asks nothing of GitHub's merge when it refuses, or when a check
+// could not read. Today's lead tooling, run on our own laptop; it is not product.
 //
-//   queue   as Queue.add: open, ready, into main -> the leak gate -> ci-required green -> one
+//   queue   as Queue.add: open, ready, into main -> the merge gate -> ci-required green -> one
 //           pinned squash, which adds it to the merge queue
-//   admin   the merge gate passes (./Gate.ts, which every merge path asks first: open, ready, into main, no `Plan:` title, not a `can/` branch, the leak
-//           gate, the description, each close-ticket line) -> ci-required
+//   admin   the merge gate passes (./Gate.ts, which every merge path asks first: open, ready, into main, no `Plan:` title, not a `can/` branch, the
+//           description, each close-ticket line) -> ci-required
 //           completed and green at the head, for every admin merge; a draft is marked ready first, and
 //           with `wait` the check is given that long to appear and end (`land.ts admin`) -> the head has
 //           not moved since it was read -> for a sev fix, also origin/main's head in its history -> one
@@ -19,14 +19,12 @@
 //           current main), a ready pull request an open sev0 allows (no pull request is in a stack,
 //           and in a sev0 the lead admin-merges ready ones in order), or, for any other, no reason is given.
 //
-// A bare `gh pr merge` skips the gate: on 2026-11-15 a shell line ran the grep, never read its exit
-// code, and merged past a hit (field/notes/2026-11-15-admin-merge-ran-past-a-leak-grep-hit.json).
+// A bare `gh pr merge` skips the gate, so the lead never runs one.
 // Read through its module: `Merge.merge(...)`.
 import { Array as Arr, Duration, Effect, Option, Schedule, Schema } from "effect";
 import { Branches } from "./Branches.ts";
 import * as Gate from "./Gate.ts";
 import { PullRequests, PullRequestsError, type QueueEntry } from "./PullRequests.ts";
-import { Pushes } from "./Pushes.ts";
 import * as Queue from "./Queue.ts";
 import * as Review from "./Review.ts";
 import { Reviews } from "./Reviews.ts";
@@ -52,7 +50,7 @@ export type Route = typeof Route.Type;
 type AdminRoute = typeof Route.cases.admin.Type;
 
 export type Ask = {
-  /** A checkout of the repo, to fetch the head into for the leak gate. */
+  /** A checkout of the repo, to fetch the head into for the merge gate. */
   readonly dir: string;
   readonly pr: number;
   readonly route: Route;
@@ -160,15 +158,13 @@ const queued = Effect.fn("Merge.queued")(function* (pr: number, wait: Queue.Wait
   return last ?? (yield* Effect.fail(failed ?? PullRequestsError.make({ reason: "the merge queue was not read" })));
 });
 
-/** Posts the override on the head: the leak grep on its words first, then the comment and the `failure` status. Gives the reason it wrote. */
+/** Posts the override on the head: the comment and the `failure` status. Gives the reason it wrote. */
 const postOverride = Effect.fn("Merge.postOverride")(function* (
-  dir: string,
   found: { readonly number: number; readonly oid: string },
   reason: string,
 ) {
   const record = Review.Record.cases.override.make({ v: 1, head: found.oid, reason });
 
-  yield* (yield* Pushes).leakText(dir, Review.comment(record));
   yield* (yield* Reviews).write(found.number, record, Option.none());
 
   return reason;
@@ -310,7 +306,7 @@ const admin = Effect.fn("Merge.admin")(function* (
   // It is written only for a pull request that holds no approval; one that holds an approval, or needs none, goes with no override.
   const wrote =
     reason !== null && (yield* Gate.approval(dir, found))._tag === "missing"
-      ? yield* postOverride(dir, found, reason)
+      ? yield* postOverride(found, reason)
       : null;
 
   // A squash that fails after the override was written leaves the override on the head (it is written as the step before the squash, so it cannot

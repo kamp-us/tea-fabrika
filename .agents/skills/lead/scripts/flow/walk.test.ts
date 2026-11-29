@@ -158,7 +158,6 @@ describe("the land-decision flow", () => {
       ["act", "format", false],
       ["check", "lint", false],
       ["act", "lead-commit", true],
-      ["check", "leak-grep", false],
       ["act", "bot-push", false],
       ["act", "open-pr", false],
       ["listen", "ci", false],

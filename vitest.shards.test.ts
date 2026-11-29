@@ -1134,12 +1134,6 @@ const fullSamples: {
       C: ["tests-tooling-1", 134.1],
     },
     ".agents/skills/lead/scripts/land.test.ts": { B: ["tests-tooling-2", 45.2], C: ["tests-tooling-2", 43.7] },
-    ".agents/skills/lead/scripts/leakgrep.patches.test.ts": {
-      A: ["related-6", 166.1],
-      B: ["tests-tooling-1", 190.4],
-      C: ["tests-tooling-1", 162.9],
-    },
-    ".agents/skills/lead/scripts/leakgrep.test.ts": { C: ["tests-tooling-1", 29.4] },
     ".agents/skills/lead/scripts/loosening.test.ts": { B: ["tests-tooling-2", 183.3], C: ["tests-tooling-2", 196.3] },
     ".agents/skills/lead/scripts/mutbox.test.ts": { B: ["tests-tooling-2", 40.6], C: ["tests-tooling-2", 41.5] },
     ".agents/skills/plan/scripts/plancheck.draft.test.ts": {
@@ -1775,7 +1769,6 @@ it("vector: L12 stale non-lane rows hold the three T554 run medians", () => {
     ".agents/skills/plan/scripts/plancheck.test.ts": 106.2,
     "oxlint-plugins/plants.test.ts": 48.2,
     "oxlint-plugins/padding-line-between-statements.test.ts": 44.7,
-    ".agents/skills/lead/scripts/leakgrep.test.ts": 34.2,
     ".agents/skills/lead/scripts/mutbox.test.ts": 34.0,
     ".agents/skills/lead/scripts/skillscheck.test.ts": 25.9,
   };

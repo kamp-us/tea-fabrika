@@ -69,8 +69,6 @@
     "skills/lead/scripts/land.test.ts",
     // newSchemaClass x33, schemaClassMissingBrand x2, instanceOfSchema x2, catchToOrElseSucceed, preferTypedSchemaDecoder
     "skills/lead/scripts/land.ts",
-    // TS2345 x2, TS2769
-    "skills/lead/scripts/leakgrep.patches.test.ts",
     // newSchemaClass x7, preferTypedSchemaDecoder x3, schemaClassMissingBrand x2, schemaNumber, multipleCatchTag, catchToOrElseSucceed, TS2345
     "skills/lead/scripts/movecheck.ts",
     // preferTypedSchemaDecoder

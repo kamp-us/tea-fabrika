@@ -74,7 +74,7 @@ describe("I1: the changed paths on real git (slice 2)", () => {
 });
 
 describe("G1: the gate's Changes check reads a head never fetched into the checkout", () => {
-  // The leak step that fetched `origin main <head>` before this check is gone (decision 0097), so the check fetches
+  // The gate step that fetched `origin main <head>` before this check is gone (decision 0097), so the check fetches
   // first itself (D3 of .kalfa/quests/no-leakgrep-PLAN.md). Only real git shows a ref the checkout lacks.
   // Plant, run once: drop the fetch, so the diff names an unknown head: red.
   it.effect(

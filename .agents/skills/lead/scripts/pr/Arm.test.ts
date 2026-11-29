@@ -7,7 +7,7 @@ import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { TABLE } from "@kalfa/ci/DocsOnly.test-support";
 import { Recorder } from "@kampus/vitest";
-import { Effect, FileSystem, Layer, Match, Schema } from "effect";
+import { Effect, FileSystem, Layer, Schema } from "effect";
 import * as ChecksTest from "../ci/ChecksTest.ts";
 import { type Job, type Run, Runs } from "../ci/Runs.ts";
 import * as RunsGh from "../ci/RunsGh.ts";
@@ -15,7 +15,7 @@ import * as RunsTest from "../ci/RunsTest.ts";
 import * as Arm from "./Arm.ts";
 import * as ChangesTest from "./ChangesTest.ts";
 import * as PullRequestsTest from "./PullRequestsTest.ts";
-import { LeakGrepRefused, Pushes } from "./Pushes.ts";
+import { Pushes } from "./Pushes.ts";
 import * as PushesTest from "./PushesTest.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
 import * as Sections from "./Sections.ts";
@@ -100,8 +100,6 @@ type World = {
   readonly jobs?: ReadonlyArray<Job>;
   readonly automatic?: ReadonlyArray<Run>;
   readonly automaticJobs?: ReadonlyArray<Job>;
-  /** Which leak check refuses, as PushesTest.layer takes it; none when absent. */
-  readonly leak?: PushesTest.Failing;
 };
 
 /** A description as the pr skill's template writes it. */
@@ -144,7 +142,7 @@ const memory = (w: World, red: { readonly jobs: ReadonlyArray<Job>; readonly log
 
   const layer = Layer.mergeAll(
     PullRequestsTest.layer(github),
-    PushesTest.layer(remote, w.leak),
+    PushesTest.layer(remote),
     Layer.effect(
       Runs,
       Effect.map(Runs, (scheduled) =>
@@ -177,27 +175,13 @@ const memory = (w: World, red: { readonly jobs: ReadonlyArray<Job>; readonly log
 
 const arm = (m: ReturnType<typeof memory>) => Arm.arm({ repo, dir: ".", pr: 1092 }).pipe(Effect.provide(m.layer));
 
-/** One arm, and the leak checks it asked for, read inside the layer that recorded them. */
+/** One arm, and the pushes it asked for, read inside the layer that recorded them: arming never pushes. */
 const armed = (m: ReturnType<typeof memory>) =>
   Effect.gen(function* () {
     const answer = yield* Effect.result(Arm.arm({ repo, dir: ".", pr: 1092 }));
 
-    return { answer, leaks: yield* Recorder.calls(Pushes) };
+    return { answer, pushes: yield* Recorder.calls(Pushes) };
   }).pipe(Effect.provide(m.layer));
-
-/** Which leak check refuses, by its method's name, or none. */
-const Leak = Schema.Literals(["clean", "leakChange", "leakGrep", "leakText"]);
-
-const hit = LeakGrepRefused.make({ reason: "leakgrep.sh exited 1" });
-
-/** The one leak check that refuses, with the error it refuses with. */
-const leaking = (leak: typeof Leak.Type): PushesTest.Failing =>
-  Match.value(leak).pipe(
-    Match.when("clean", () => ({})),
-    Match.when("leakChange", () => ({ leakChange: hit })),
-    Match.when("leakGrep", () => ({ leakGrep: hit })),
-    Match.orElse(() => ({ leakText: hit })),
-  );
 
 const armedAt = [{ _tag: "arm", number: 1092, oid }];
 
@@ -515,27 +499,17 @@ describe("arm: merge when ready goes on over a green full run, or none at the he
       }),
   );
 
-  // Plants: turn merge when ready on before the leak gate, or past a refusal from it; skip the
-  // grep of the commits or of the words. The hit on 2026-11-15 was in a description.
-  it.effect.prop(
-    "property: over a green full run it arms only when the leak grep passed on the change, each commit and the title and description; a refusal from any of them, or a grep that could not run, arms nothing",
-    { leak: Leak },
-    ({ leak }) =>
-      Effect.gen(function* () {
-        const red = yield* fixture;
-        const m = memory({ stands: "green", draft: true, leak: leaking(leak) }, red);
-        const { answer, leaks } = yield* armed(m);
-        expect(m.github.calls).toEqual(leak === "clean" ? [{ _tag: "ready", number: 1092 }, ...armedAt] : []);
-        expect(answer._tag === "Failure" && answer.failure._tag).toBe(leak === "clean" ? false : "LeakGrepRefused");
-
-        const ran = [
-          { method: "leakChange", args: [".", oid] },
-          { method: "leakGrep", args: [".", oid] },
-          { method: "leakText", args: [".", `Per-program quotas, in next/ (P34c slice 4)\n\n${full}\n`] },
-        ];
-
-        expect(leaks).toEqual(ran.slice(0, { clean: 3, leakChange: 1, leakGrep: 2, leakText: 3 }[leak]));
-      }),
+  // scenario: the one draft over a green full run, which the retired text check's law read before decision 0097. Plant: arm before
+  // marking the draft ready.
+  it.effect("scenario: over a green full run a draft is marked ready, then armed, and nothing is pushed", () =>
+    Effect.gen(function* () {
+      const red = yield* fixture;
+      const m = memory({ stands: "green", draft: true }, red);
+      const { answer, pushes } = yield* armed(m);
+      expect(answer._tag).toBe("Success");
+      expect(m.github.calls).toEqual([{ _tag: "ready", number: 1092 }, ...armedAt]);
+      expect(pushes).toEqual([]);
+    }),
   );
 });
 

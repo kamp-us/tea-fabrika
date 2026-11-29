@@ -37,9 +37,9 @@ fit, and do not argue the level while a sev is on.
   wait on goes first.
 - [ ] A fix: `sev.ts next <branch>` makes it the only allowed branch. Merge current main into its branch and push,
   wait for `ci-required` at the new head, then `land.ts merge <pr> --admin`. It refuses unless the branch is a fix
-  the log names, `ci-required` is a success at its head, origin/main is in its history and the leak gate is clean. Read the answer before the next fix.
+  the log names, `ci-required` is a success at its head, origin/main is in its history and the merge gate passes. Read the answer before the next fix.
 - [ ] Any other ready pull request (its steps passed): `sev.ts allow <branch>`, then `land.ts merge <pr> --admin`
-  once `ci-required` is green at its head and the leak grep is clean. It is not caught up with main first; one that
+  once `ci-required` is green at its head and the merge gate passes. It is not caught up with main first; one that
   conflicts after an earlier merge gets main merged in as the bot and takes its place again once green.
 - [ ] Decision and docs pull requests land at once, with no wait for the end.
 - [ ] A check that is not required and already known red elsewhere does not hold an admin merge. Find its root cause

@@ -63,7 +63,7 @@ sh .agents/skills/step-commit/scripts/stepcommit.sh build 277 "T277 build: one r
   `refs/notes/fabrika` that says its step and ticket, `{"step":"build","ticket":"277"}`. Nothing signs it
   and nothing checks it against a key. `box.sh` reads it for step order and for the shared-ticket check,
   and `chain.ts` reads it to list a quest's commits by step.
-- **It pushes for you.** A commit is pushed at once, after the leak grep, and the branch gets
+- **It pushes for you.** A commit is pushed at once, and the branch gets
   a draft pull request when it has none. If the push cannot run, it exits 6 with the commit
   made: put the command it prints in your report and go on with your step, and the lead
   runs it. `--commit-only` and a box's commit push nothing here; the quest's host part pushes them.

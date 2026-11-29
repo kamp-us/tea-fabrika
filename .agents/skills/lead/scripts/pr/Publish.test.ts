@@ -6,7 +6,7 @@ import * as Publish from "./Publish.ts";
 import type { PullRequest } from "./PullRequests.ts";
 import * as PullRequestsGh from "./PullRequestsGh.ts";
 import * as PullRequestsTest from "./PullRequestsTest.ts";
-import { LeakGrepRefused, Pushes, PushRefused } from "./Pushes.ts";
+import { Pushes, PushRefused } from "./Pushes.ts";
 import * as PushesProcess from "./PushesProcess.ts";
 import * as PushesTest from "./PushesTest.ts";
 import * as Sections from "./Sections.ts";
@@ -50,17 +50,14 @@ const ask = (branch: string, head: string): Publish.Ask => ({
 
 describe("publish: a commit is pushed when it is made, with a draft PR from the first commit", () => {
   it.effect.prop(
-    "property: the leak grep runs first, the head reaches its branch, and a draft opens only when none is open",
+    "property: the head reaches its branch in one push, and a draft opens only when none is open",
     { b: Branch, head: Sha, already: Already },
     ({ b, head, already }) => {
       const m = memory(already === null ? [] : [open(7, b, already)]);
 
       return Effect.gen(function* () {
         yield* Publish.publish(ask(b, head));
-        expect(yield* Recorder.calls(Pushes)).toEqual([
-          { method: "leakGrep", args: [".", head] },
-          { method: "push", args: [".", b, head] },
-        ]);
+        expect(yield* Recorder.calls(Pushes)).toEqual([{ method: "push", args: [".", b, head] }]);
         expect(m.remote.branches.get(b)).toBe(head);
         expect(m.github.prs.filter((pr) => pr.head === b && pr.state === "OPEN")).toHaveLength(1);
         expect(m.github.calls).toEqual(already === null ? [{ _tag: "draft", branch: b, ...text }] : []);
@@ -84,22 +81,6 @@ describe("publish: a commit is pushed when it is made, with a draft PR from the 
   );
 
   it.effect.prop(
-    "property: a refused leak grep pushes nothing and asks GitHub nothing",
-    { b: Branch, head: Sha },
-    ({ b, head }) => {
-      const m = memory([], { pushes: { leakGrep: new LeakGrepRefused({ reason: "private_word" }) } });
-
-      return Effect.gen(function* () {
-        const e = yield* Effect.flip(Publish.publish(ask(b, head)));
-        expect(e._tag).toBe("LeakGrepRefused");
-        expect(yield* Recorder.calls(Pushes)).toEqual([{ method: "leakGrep", args: [".", head] }]);
-        expect(m.remote.branches.size).toBe(0);
-        expect(m.github.calls).toEqual([]);
-      }).pipe(Effect.provide(m.layer));
-    },
-  );
-
-  it.effect.prop(
     "property: a refused push fails the publish and opens no pull request",
     { b: Branch, head: Sha },
     ({ b, head }) => {
@@ -108,10 +89,7 @@ describe("publish: a commit is pushed when it is made, with a draft PR from the 
       return Effect.gen(function* () {
         const e = yield* Effect.flip(Publish.publish(ask(b, head)));
         expect(e._tag).toBe("PushRefused");
-        expect(yield* Recorder.calls(Pushes)).toEqual([
-          { method: "leakGrep", args: [".", head] },
-          { method: "push", args: [".", b, head] },
-        ]);
+        expect(yield* Recorder.calls(Pushes)).toEqual([{ method: "push", args: [".", b, head] }]);
         expect(m.remote.branches.size).toBe(0);
         expect(m.github.prs).toEqual([]);
       }).pipe(Effect.provide(m.layer));
@@ -296,26 +274,6 @@ describe("publish.ts with --title or --body-file on an open pull request", () =>
             ? `pushed ${b}; PR 7 was already open, and its title and body are updated`
             : `pushed ${b}; PR 7 was already open`,
         );
-      }).pipe(Effect.provide(m.layer));
-    },
-  );
-
-  // Plant: send the given words to GitHub before the leak grep, or skip it for them.
-  it.effect(
-    "scenario: given words are leak-grepped before anything is pushed or edited; a refusal changes nothing",
-    () => {
-      const m = memory([open(7, "fabrikalfa/a", true)], {
-        pushes: { leakText: new LeakGrepRefused({ reason: "private_word" }) },
-      });
-
-      return Effect.gen(function* () {
-        const e = yield* Effect.flip(
-          Publish.publish({ ...ask("fabrikalfa/a", "1".repeat(40)), given: { title: "t", body: "b" } }),
-        );
-
-        expect(e._tag).toBe("LeakGrepRefused");
-        expect(m.remote.branches.size).toBe(0);
-        expect(m.github.calls).toEqual([]);
       }).pipe(Effect.provide(m.layer));
     },
   );

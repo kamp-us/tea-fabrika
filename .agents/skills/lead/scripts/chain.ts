@@ -36,10 +36,10 @@
 //                      goes on, and the last line says why
 //   loosening  Check   loosening.sh on the quest's exam diff, its output posted on the PR (the lead merges once every step passed, and waits on the owner only for real loosening or a new design call):
 //                      0 hits goes on, any hit parks for the lead's hand check, an error is stuck
-//   landing    Act     ./pr/Queue.ts: the merge gate (./pr/Gate.ts: the leak checks on the change, each commit and the PR's title
+//   landing    Act     ./pr/Queue.ts: the merge gate (./pr/Gate.ts: the checks on the change and the PR's title
 //                      and description, the branch and title checks), a wait for `ci-required` at the head within
 //                      `CHAIN_QUEUE_MINUTES` (60), then one squash pinned to that head, which adds
-//                      the PR to GitHub's merge queue (a pull request whose steps passed lands on green CI and a clean leak check alone). GitHub tests it on newest main and
+//                      the PR to GitHub's merge queue (a pull request whose steps passed lands on green CI alone). GitHub tests it on newest main and
 //                      merges it later; the chain never merges main in and never waits for the merge
 //   over               done (queued), ask (parked for the lead, the why in `reason`) or stuck
 //
@@ -1800,7 +1800,7 @@ const handlers = (s: Setup) => {
 
         return { outcome: hosted.outcome._tag, head: hosted.head, reason: hosted.outcome.reason };
       }),
-    // The reviewed head enters GitHub's merge queue (./pr/Queue.ts, a pull request whose steps passed lands on green CI and a clean leak check alone). The wait is for
+    // The reviewed head enters GitHub's merge queue (./pr/Queue.ts, a pull request whose steps passed lands on green CI alone). The wait is for
     // `ci-required` at that head only; the merge is GitHub's, later, and nothing here waits for it.
     land: (cmd: { pr: number }) =>
       Effect.gen(function* () {

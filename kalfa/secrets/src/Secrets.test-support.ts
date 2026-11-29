@@ -212,7 +212,7 @@ const PIECES = [
   "<",
 ] as const;
 
-// The armor of a PEM text, written in pieces: a drawn value that looks like a key must not trip the leak check on this file.
+// The armor of a PEM text, written in pieces: a drawn value that looks like a key must not trip GitHub's push protection on this file.
 const BEGIN = ["-----BEGIN", " PRIVATE", " KEY-----"].join("");
 
 const END = ["-----END", " PRIVATE", " KEY-----"].join("");

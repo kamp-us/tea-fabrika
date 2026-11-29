@@ -26,7 +26,7 @@ from `sev-main-is-red.md`.
 ## Steps
 
 - [ ] Read why. `land.ts merge` names the missing part in its refusal: not the fix, `ci-required` not a success at
-  the head, or a head behind origin/main. A leak hit is the gate's refusal, not a red check.
+  the head, or a head behind origin/main. A merge gate refusal is the gate's own, not a red check.
 - [ ] A red job: read its failing steps and test lines. A flaky law is fixed the day it is seen, never run again
   until green.
 - [ ] A review that sent it back: one fix agent writes the law and the fix together. After the second sent-back review the lead decides a further

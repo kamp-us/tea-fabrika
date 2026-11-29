@@ -1,5 +1,5 @@
 // The flow that lands a docs-only decision pull request (AGENTS.md: added to the merge queue on
-// green CI with a clean leak grep, no plan, tests, review or field rows). Today's lead tooling
+// green CI, no plan, tests, review or field rows). Today's lead tooling
 // (the lead drives work by writing a flow that one program runs, and no agent holds a loop). The lead writes a three-line flow file per decision and runs it:
 //
 //   // BOXES/flows/adr-0065.ts, importing landDecision from this module by its path
@@ -32,7 +32,6 @@ export const landDecision = (d: Decision): Flow.Flow =>
     Step.act("format", { dir: d.dir }),
     Step.check("lint", { dir: d.dir }),
     Step.act("lead-commit", { dir: d.dir, ticket: d.ticket, subject: d.subject, paths: d.paths }, { lead: true }),
-    Step.check("leak-grep", { dir: d.dir }),
     Step.act("bot-push", { dir: d.dir, branch: d.branch }),
     Step.act("open-pr", { dir: d.dir, branch: d.branch, title: d.title, body: d.body }),
     Step.listen("ci", { dir: d.dir, branch: d.branch }),

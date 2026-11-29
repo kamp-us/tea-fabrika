@@ -5,13 +5,11 @@ import { Array as Arr, Effect, Order, Record as Rec } from "effect";
 import type { Scope } from "effect";
 import { describe, expect, it } from "vitest";
 import { PullRequestsError } from "../pr/PullRequests.ts";
-import { LeakGrepRefused } from "../pr/Pushes.ts";
 import { NotQueued } from "../pr/Queue.ts";
 import { landDecision } from "./flows/land-decision.ts";
 import {
   commitOutcome,
   createdPr,
-  leakOutcome,
   listedPr,
   passOrStuck,
   queueRefused,
@@ -51,10 +49,6 @@ describe("what the landing scripts' exit codes mean", () => {
     expect(commitOutcome(r(0))._tag).toBe("done");
     expect(commitOutcome(r(5))._tag).toBe("ask");
     expect(commitOutcome(r(4))._tag).toBe("stuck");
-    expect(leakOutcome(r(0))._tag).toBe("done");
-    expect(leakOutcome(r(1))._tag).toBe("ask");
-    expect(leakOutcome(r(2))._tag).toBe("stuck");
-    expect(queueRefused(LeakGrepRefused.make({ reason: "private_word" }))._tag).toBe("ask");
     expect(queueRefused(NotQueued.make({ reason: "pr 9: draft" }))._tag).toBe("stuck");
     expect(queueRefused(PullRequestsError.make({ reason: "gh: offline" }))._tag).toBe("stuck");
     expect(listedPr(r(0, "812\n"))).toBe(812);

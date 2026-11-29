@@ -323,7 +323,7 @@ Decided by the owner on 2026-11-08; this section follows it.
   (`BOXES/state/<quest>.md`), does its one step, and writes the state file back for the next agent:
   the branch, the heads, what ran and what is next. Nothing is carried in an agent's
   memory. A PR still merges only after every step ran, each by its own agent (plan, tests, build,
-  one review saying merge-ready), with CI green and the leak grep clean. No step is ever
+  one review saying merge-ready), with CI green. No step is ever
   skipped. A fix round after a sent-back review is the one exception: one agent does the tests and
   build work, and the same reviewer is resumed ([above](#when-a-review-sends-back)). Only a new design call or an exam read that does not meet the bar (step 9) comes back to
   the lead. `chain.ts` (tracker ticket 341) chains the mechanical steps in code and starts an
@@ -358,14 +358,14 @@ Read the header before you run one; this table only says what each is for.
 | `runplan.sh` | a read-only plan writer in the main checkout |
 | `botpush.mjs` | push a branch and its plain step notes as the bot, in one atomic push |
 | `worktree.ts <name> <branch>` | make `../tf-<name>` on a new branch from `origin/main`, upstream `origin/<branch>`, packages installed |
-| `publish.ts <branch> [--title <t>] [--body-file <f>]` | leak-check, refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.sh` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
+| `publish.ts <branch> [--title <t>] [--body-file <f>]` | refuse unless the checkout is on `<branch>` (run it from that branch's worktree), push HEAD and open a draft PR when the branch has none; `stepcommit.sh` runs it, and after `--commit-only` you run it, giving a new draft its title and its body (written with the pr skill) in place of the placeholder; on a branch whose PR is open, the same flags set that PR's title and body (draft state unchanged), so never `gh api -X PATCH` by hand |
 | `stepcommit.sh --empty lead <ticket> "<subject>"` | open a slice's draft PR on a fresh branch with a lead commit that holds no files (`--commit-only` makes the commit and pushes nothing); then run `publish.ts` as above |
 | `unlisted.ts` | list each branch with commits not on main and no open PR, and each that is safe to delete |
 | `land.ts ready` | a quest agent's last act: record "ready to land" |
 | `land.ts run <quest> <ticket> [--reviewed <sha> --reviewer <text>]`, `queue`, `merged` | the lead session only: land a ready quest, add a pull request to the merge queue, and close its tickets after the merge |
 | `land.ts last <pr or quest> [--attempts <n>]` | what the record under `runs/land/` says about the newest attempts (default 3) of the commands that ran for a pull request, or a quest: one plain line each, saying it ended (done, refused, failed or interrupted), is still running, or died with no end line. Reads one file, asks GitHub nothing, changes nothing; exits 1 only when it cannot read the file |
 | `land.ts wait <pr>` | wait until `ci-required` has ended at the pull request's current head, as `queue --wait-ci` and `admin --wait` do; exits 0 only on success, names a cancelled run; `--wait-minutes`, `--every-seconds` |
-| `land.ts check <pr>` | the merge gate, alone: the checks that `queue`, `merge`, `admin` and `arm` each run first, so a pull request that passes `check` is refused by none of them on these grounds. Run it after the body is written and before `queue`; it changes nothing and exits 1 on a `can/` branch, a `Plan:` title, a leak, a missing name, or a `fabrika close ticket` line whose number is no open tracker ticket (an open GitHub issue is closed with `Closes #N`) |
+| `land.ts check <pr>` | the merge gate, alone: the checks that `queue`, `merge`, `admin` and `arm` each run first, so a pull request that passes `check` is refused by none of them on these grounds. Run it after the body is written and before `queue`; it changes nothing and exits 1 on a `can/` branch, a `Plan:` title, a missing name, or a `fabrika close ticket` line whose number is no open tracker ticket (an open GitHub issue is closed with `Closes #N`) |
 | `land.ts review <pr> [--reviewed <sha> --reviewer <text> [--ticket <n>]]` | write the review verdict as a record on the pushed head: one pull request comment and one commit status `review`, under your own `gh` login. With `--reviewed` (the head the review report names) and `--reviewer` (who judged) it is a fresh record; with neither it carries the nearest earlier approval over a merge of main (`gh pr update-branch`), writes one status and no comment, and refuses when the two heads hold different changes. A head that is approved already gets nothing. The merge gate reads the record: a pull request that changes a path under `next/` or `kalfa/`, or a root config file, is refused by every path until its head holds one |
 | `replay.ts <pr>` | run a changed check on the last 20 merged and every open pull request before it lands; its header says which checks it replays and which it lists as `not replayed`; see [How a change lands](#how-a-change-lands) |
 | `sizecap.ts` | a diff's or a plan's size, as advice only; run `diff` by hand, since nothing prints it at landing |
@@ -376,7 +376,6 @@ Cleanup is the tooling's job: never ask the owner to free disk.
 box.sh run and runplan.sh strip secret settings and redact saved output.
 fetch --note checks owners and writes missing step notes in MAIN.
 Review and mutation briefs say never to print npm, pnpm or env settings.
-leakgrep.sh checks added text; private words stay outside the repo.
 
 ## Use drive.ts for any step
 
@@ -484,7 +483,7 @@ When the session's permission check refuses a step agent its normal push (`botpu
 non-force push of its own branch), or its merge of a passing test-only fix or a rows-only PR, the lead
 session runs that same command itself, without asking the owner again.
 Report every other refused action to the owner with the exact command and worktree; never route
-around it. A quest agent does not meet this for its landing: it stops at `land.ts ready` (step 8). A rows-only PR lands with `land.ts queue <pr>` on green CI with a clean leak grep; a test-only
+around it. A quest agent does not meet this for its landing: it stops at `land.ts ready` (step 8). A rows-only PR lands with `land.ts queue <pr>` on green CI; a test-only
 fix still runs every step first.
 
 `Cannot update this protected ref.` alone does not prove a push failed. Read the command's exit
@@ -555,7 +554,7 @@ visible, and never weaken the rules to hide this message.
    is `land.ts ready` ([the template](#quest-brief-template)). The PR body file is written with
    [the pr skill](../pr/SKILL.md).
 9. **Land it:** the review says
-   `merge-ready`, CI is green (e2e included), and you read the diff and run the leak grep.
+   `merge-ready`, CI is green (e2e included), and you read the diff.
    Record the review's verdict on the pushed head with `land.ts review <pr> --reviewed <sha> --reviewer "<who>"`; after a merge of main moves the head, run `land.ts review <pr>` to carry it. `land.ts run <quest> <ticket>` takes the same `--reviewed` and `--reviewer` and records right after it opens the pull request. The merge gate (`land.ts check`, `queue`, `merge`, `run`, `admin`, `arm`) refuses a pull request that changes a path under `next/` or `kalfa/`, or a root config file (the root `package.json`, the lockfile, `tsconfig*`, `oxlint-plugins/`, `layer-rules.json`, `vitest*.ts`, the check workflow), until its head holds a record; the refusal says which command to run. A carry walks the head's first parents and needs the same change (an equal patch id of main..head): a merge of main into the branch carries, but a rebase that rewrites the reviewed head never does, even with the same patch, since the old head leaves the history. After such a rebase, record a fresh review on the new head with `--reviewed` and `--reviewer`. `land.ts arm` refuses such a pull request even with a record (merge when ready would merge a later push unreviewed): queue it with `land.ts queue <pr> --wait-ci`, and every reviewed pull request is queued, not armed. An admin merge with no record needs `--override-review "<reason>"`, a one-line reason of at most 128 characters, which is written on the head as an override (a `failure` status) just before the squash; a pull request that changes none of those paths needs none.
    [The tests skill](../tests/SKILL.md#new-and-changed-laws) says what a new or changed law must be.
    Zero hits from loosening.sh mean no owner read is needed.
@@ -595,10 +594,10 @@ visible, and never weaken the rules to hide this message.
    until it exits 0 (the merge gate that every merge path runs first, alone: it prints each new exported name missing from `## New names` with its
    file, and changes nothing), then run `land.ts queue <pr>` once its checks
    are green; it marks a draft ready itself, once a CI run has started at its head, so give it `--wait-ci` to
-   let that run and the new `ci-required` appear. Both leak-check the change, each commit and the title and description, then add it to
+   let that run and the new `ci-required` appear. Both run the merge gate, then add it to
    the queue with one squash pinned to the head; `land.ts`'s header says how. `land.ts merge <pr>`
-   is the only way to merge by hand; a bare `gh pr merge` is never used, since it skips the leak
-   check (it once merged past a printed hit).
+   is the only way to merge by hand; a bare `gh pr merge` is never used, since it skips the merge
+   gate.
    GitHub then tests the pull request on newest main and merges it. Nobody merges main in to catch
    up, and nobody runs the checks again on newest main by hand. The squash commit's title and
    message are the pull request's title and description, so write them to be read on main. Never
@@ -607,7 +606,7 @@ visible, and never weaken the rules to hide this message.
    once a CI run has started at its head (never in the seconds after a push, when a ready event starts
    a second run on one commit and leaves the required check expected),
    waits for `ci-required` to appear and end (`--wait-minutes`, default 30), and refuses unless it is
-   a success at the head it merges, the leak grep is clean and the branch does not start `can/`. The
+   a success at the head it merges, the merge gate passes and the branch does not start `can/`. The
    exceptions are: a sev
    fix at either level, on a branch `sev.ts fix` named in a sev1 or `open --allow` or `next` named in a
    sev0, with current main in its head
@@ -657,7 +656,7 @@ Then `git pull --ff-only origin main` and `pnpm install --frozen-lockfile` in th
   [the mechanical branch](#the-mechanical-branch) instead. No builder starts before an approved plan and
   tests that exist, and `next/` does
   not wait on the pipeline. Today's pipeline programs are paused, so the lead session's agents run
-  the steps by hand, and the lead reads every diff, CI and the leak grep
+  the steps by hand, and the lead reads every diff and CI
   before a merge. [The lead skill](SKILL.md) says how.
   [The tests skill](../tests/SKILL.md#new-and-changed-laws) says what a new or changed
   law must be, and [the lead skill's "Land it" step](#steps) what a
@@ -751,7 +750,7 @@ Decision says why. The notes live outside this repo.
 
 Skills, the lead scripts and the drive script run on our own laptop, so they are not product work
 (owner, 2026-11-09). They skip the plan, tests and review steps. The lead or one agent
-changes them directly, keeps each change small, and merges on green CI with a clean leak grep.
+changes them directly, keeps each change small, and merges on green CI.
 Product code (`next/` and today's app) keeps its steps.
 
 ## Decisions land at once
@@ -767,8 +766,8 @@ owner decides -> write .kalfa/decisions/NNNN-slug.md (only if hard to reverse, s
   in the shape the adr skill gives.
 - **One decision, one PR.** Never batch decisions, and never wait for a code PR or for the end of
   the day.
-- **Merge on green.** A docs-only PR that writes down a decision is merged when CI is green and the
-  leak grep is clean, with no plan, tests, review or review rows. Code PRs keep their steps.
+- **Merge on green.** A docs-only PR that writes down a decision is merged when CI is green, with no
+  plan, tests, review or review rows. Code PRs keep their steps.
 - **Search before you ask.** Before the lead or any step asks the owner or writes a plan, it
   searches `.kalfa/decisions/` and each context's `GLOSSARY.md` for the topic.
 - **Ask in plain words, from the code.** Before a question to the owner, read the code it is about
@@ -783,9 +782,9 @@ The lead owns the count of decisions still missing from the repo. Its status giv
 the open docs PRs carrying them. The owner does not keep the list. Code cannot count decisions
 nobody recorded.
 
-The leak check fails closed: any hit stops the push or merge for the lead's hand check. A later
-commit does not clear a hit in an earlier one; `leakgrep.sh`'s header says
-what counts as a hit.
+Keys are caught by GitHub's secret scanning and push protection; an em dash or a real home path in a
+tracked file fails `pnpm lint` (`fabrika/no-em-dash`, `fabrika/no-home-path`). Nothing reads a pull
+request's title, description or commit messages for them: the review reads those.
 
 ## Go easy on the machine
 

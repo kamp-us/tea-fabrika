@@ -11,7 +11,6 @@ import { NoSuchCommit, Repository } from "@kalfa/git/Repository";
 import { Array as Arr, Effect, Option, Order, Predicate, Result, Schema } from "effect";
 import { Branches } from "./Branches.ts";
 import { PullRequests } from "./PullRequests.ts";
-import { Pushes } from "./Pushes.ts";
 import { Reviews, type Seen } from "./Reviews.ts";
 
 /** The context of the status: the name 0093 gives the record. */
@@ -313,13 +312,7 @@ export const record = Effect.fn("Review.record")(function* (a: {
   readonly pr: number;
   readonly ask: Ask;
 }) {
-  const [prs, branches, pushes, reviews, repo] = [
-    yield* PullRequests,
-    yield* Branches,
-    yield* Pushes,
-    yield* Reviews,
-    yield* Repository,
-  ];
+  const [prs, branches, reviews, repo] = [yield* PullRequests, yield* Branches, yield* Reviews, yield* Repository];
 
   const found = yield* prs.view(a.pr);
 
@@ -355,8 +348,6 @@ export const record = Effect.fn("Review.record")(function* (a: {
         ticket: f.ticket,
       });
 
-      // The comment holds the reviewer's words and the whole record: one grep on all of it, before anything is posted.
-      yield* pushes.leakText(a.dir, comment(pass));
       yield* reviews.write(a.pr, pass, Option.none());
       yield* readBack(reviews, head);
 

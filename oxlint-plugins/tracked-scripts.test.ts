@@ -220,7 +220,6 @@ describe("the NOT_YET_PORTED list", () => {
     ".agents/skills/lead/scripts/fieldrow.py",
     ".agents/skills/lead/scripts/governance.sh",
     ".agents/skills/lead/scripts/keepruns.sh",
-    ".agents/skills/lead/scripts/leakgrep.sh",
     ".agents/skills/lead/scripts/loosening.sh",
     ".agents/skills/lead/scripts/mutbox-entry.sh",
     ".agents/skills/lead/scripts/redact.sh",

@@ -1,9 +1,9 @@
-// Today's lead tooling. Queue's laws (a pull request whose steps passed lands on green CI and a clean leak check alone) on the test layers: nothing here asks GitHub, the
-// tracker or the leak grep, and nothing sweeps. The laws of the retired catchup.sh that still have
+// Today's lead tooling. Queue's laws (a pull request whose steps passed lands on green CI alone) on the test layers: nothing here asks GitHub or the
+// tracker, and nothing sweeps. The laws of the retired catchup.sh that still have
 // a job moved here: the state gate, the one pinned squash, and the ticket close of the ticket-close rule (T410).
 import { describe, expect, it } from "@effect/vitest";
 import { Recorder } from "@kampus/vitest";
-import { Effect, Fiber, Layer, Option, Schema, Match } from "effect";
+import { Effect, Fiber, Layer, Match, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { Checks, ChecksError, type Job } from "../ci/Checks.ts";
 import * as ChecksTest from "../ci/ChecksTest.ts";
@@ -14,7 +14,7 @@ import * as Gate from "./Gate.ts";
 import type { PullRequest } from "./PullRequests.ts";
 import * as PullRequestsGh from "./PullRequestsGh.ts";
 import * as PullRequestsTest from "./PullRequestsTest.ts";
-import { LeakGrepRefused, Pushes } from "./Pushes.ts";
+import { Pushes } from "./Pushes.ts";
 import * as PushesTest from "./PushesTest.ts";
 import * as Queue from "./Queue.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
@@ -35,22 +35,8 @@ const State = Schema.Literals(["OPEN", "CLOSED", "MERGED"]);
 /** How the required check stands at the head: not made yet, or one of GitHub's answers. */
 const Required = Schema.Literals(["none", "queued", "in_progress", "success", "failure", "cancelled", "skipped"]);
 
-/** Which leak check refuses, by its method's name, or none. */
-const Leak = Schema.Literals(["clean", "leakChange", "leakGrep", "leakText"]);
-
 /** A description as the pr skill's template writes it. */
 const full = "## Summary\n\nWhat it does.\n\n## Evidence\n\nA test.\n\n## Merge Danger\n\n**Door:** two-way\n";
-
-const refused = new LeakGrepRefused({ reason: "private_word" });
-
-/** The one leak check that refuses, with the error it refuses with. */
-const leaking = (leak: typeof Leak.Type): PushesTest.Failing =>
-  Match.value(leak).pipe(
-    Match.when("clean", () => ({})),
-    Match.when("leakChange", () => ({ leakChange: refused })),
-    Match.when("leakGrep", () => ({ leakGrep: refused })),
-    Match.orElse(() => ({ leakText: refused })),
-  );
 
 const job = (stands: typeof Required.Type): Option.Option<Job> =>
   stands === "none"
@@ -64,7 +50,6 @@ type World = {
   readonly draft?: boolean;
   readonly more?: PullRequestsTest.More;
   readonly required?: typeof Required.Type;
-  readonly leak?: typeof Leak.Type;
   readonly open?: ReadonlyArray<number>;
   /** The tickets this tooling already closed, as the record holds them. */
   readonly closes?: ReadonlyArray<Close>;
@@ -76,7 +61,7 @@ type World = {
   };
 };
 
-/** Fresh memory for one run: GitHub with pull request 900, the leak grep, the tracker and the sweeps. */
+/** Fresh memory for one run: GitHub with pull request 900, the pushes, the tracker and the sweeps. */
 const memory = (w: World = {}) => {
   const pr: PullRequest = { number: 900, head: "fabrikalfa/x", oid, state: w.state ?? "OPEN", draft: w.draft ?? false };
   const github = PullRequestsTest.world([pr]);
@@ -88,7 +73,7 @@ const memory = (w: World = {}) => {
 
   const layer = Layer.mergeAll(
     PullRequestsTest.layer(github, w.failing?.prs),
-    PushesTest.layer(remote, leaking(w.leak ?? "clean")),
+    PushesTest.layer(remote),
     ChecksTest.layer([job(w.required ?? "success")], ""),
     TicketsTest.layer(tracker, w.failing?.tickets),
     SweepsTest.layer(sweeps, w.failing?.sweep),
@@ -102,12 +87,12 @@ const memory = (w: World = {}) => {
 
 const add = (m: ReturnType<typeof memory>) => Queue.add({ dir: ".", pr: 900 }).pipe(Effect.provide(m.layer));
 
-/** One add, and the leak checks it asked for, read inside the layer that recorded them. */
+/** One add, and the pushes it asked for, read inside the layer that recorded them: adding never pushes. */
 const added = (m: ReturnType<typeof memory>) =>
   Effect.gen(function* () {
     const answer = yield* Effect.result(Queue.add({ dir: ".", pr: 900 }));
 
-    return { answer, leaks: yield* Recorder.calls(Pushes) };
+    return { answer, pushes: yield* Recorder.calls(Pushes) };
   }).pipe(Effect.provide(m.layer));
 
 const settle = (m: ReturnType<typeof memory>) => Queue.settle({ repo, pr: 900 }).pipe(Effect.provide(m.layer));
@@ -140,34 +125,31 @@ const shutAfterFirstRead = (tracker: TicketsTest.World, ticket: number): Layer.L
   ).pipe(Layer.provide(TicketsTest.layer(tracker)));
 };
 
-describe("add: a finished pull request enters GitHub's merge queue by one pinned squash (a pull request whose steps passed lands on green CI and a clean leak check alone)", () => {
-  // Plants: ask the merge before a leak check; ask it on a red or unfinished head (which arms
-  // auto-merge); ask it for a closed one; mark a draft ready before the leak checks or for a pull
-  // request that is refused anyway; pin a head other than the one that was read.
+describe("add: a finished pull request enters GitHub's merge queue by one pinned squash (a pull request whose steps passed lands on green CI alone)", () => {
+  // Plants: ask it on a red or unfinished head (which arms auto-merge); ask it for a closed one;
+  // mark a draft ready for a pull request that is refused anyway; pin a head other than the one that was read.
   it.effect.prop(
-    "property: it is asked once, pinned to the head that was read, only when the pull request is open, into main, clean on all three leak checks and green on ci-required, a draft marked ready first; any other world asks nothing",
+    "property: it is asked once, pinned to the head that was read, only when the pull request is open, into main and green on ci-required, a draft marked ready first; any other world asks nothing, and nothing is pushed",
     {
       state: State,
       draft: Schema.Boolean,
       base: Schema.Literals(["main", "fabrikalfa/parent"]),
-      leak: Leak,
       required: Required,
     },
-    ({ state, draft, base, leak, required }) =>
+    ({ state, draft, base, required }) =>
       Effect.gen(function* () {
         const m = memory({
           state,
           draft,
           more: { base, mergeCommit: state === "MERGED" ? merged : null },
-          leak,
           required,
         });
 
-        const { answer, leaks } = yield* added(m);
+        const { answer, pushes } = yield* added(m);
         const open = state === "OPEN" && base === "main";
-        const enters = open && leak === "clean" && required === "success";
-        // A draft is marked ready once the leak checks pass, even when the check then keeps it out.
-        const readied = open && draft && leak === "clean";
+        const enters = open && required === "success";
+        // A draft is marked ready once the gate passes, even when the check then keeps it out.
+        const readied = open && draft;
 
         expect(m.github.calls).toEqual([
           ...(readied ? [{ _tag: "ready", number: 900 }] : []),
@@ -175,19 +157,7 @@ describe("add: a finished pull request enters GitHub's merge queue by one pinned
         ]);
         expect(answer._tag === "Success" && answer.success._tag === "queued").toBe(enters);
 
-        if (enters) {
-          // Every leak check ran, on the head and on the words a squash puts on main, before the ask.
-          expect(leaks).toEqual([
-            { method: "leakChange", args: [".", oid] },
-            { method: "leakGrep", args: [".", oid] },
-            { method: "leakText", args: [".", `T1: a title\n\n${full}`] },
-          ]);
-        }
-
-        // A pull request that may not enter is refused before anything is fetched or read.
-        if (!open) {
-          expect(leaks).toEqual([]);
-        }
+        expect(pushes).toEqual([]);
       }),
   );
 
@@ -204,23 +174,16 @@ describe("add: a finished pull request enters GitHub's merge queue by one pinned
   );
 
   // Plant: refuse a draft for being a draft, as `land.ts queue` did, so a caller waits for a merge that never comes.
-  it.effect(
-    "scenario: a draft is marked ready after its leak checks and before its ci-required is read, then queued",
-    () =>
-      Effect.gen(function* () {
-        const m = memory({ draft: true });
-        const { answer, leaks } = yield* added(m);
-        expect(answer).toMatchObject({ _tag: "Success", success: { _tag: "queued", pr: 900, oid } });
-        expect(m.github.calls).toEqual([
-          { _tag: "ready", number: 900 },
-          { _tag: "enqueue", number: 900, oid },
-        ]);
-        expect(leaks).toHaveLength(3);
-
-        const leaky = memory({ draft: true, leak: "leakText" });
-        expect(yield* Effect.flip(add(leaky))).toMatchObject({ reason: "private_word" });
-        expect(leaky.github.calls).toEqual([]);
-      }),
+  it.effect("scenario: a draft is marked ready after the gate and before its ci-required is read, then queued", () =>
+    Effect.gen(function* () {
+      const m = memory({ draft: true });
+      const { answer } = yield* added(m);
+      expect(answer).toMatchObject({ _tag: "Success", success: { _tag: "queued", pr: 900, oid } });
+      expect(m.github.calls).toEqual([
+        { _tag: "ready", number: 900 },
+        { _tag: "enqueue", number: 900, oid },
+      ]);
+    }),
   );
 
   it.effect("scenario: a queued answer says queued, never merged, and names the head", () =>
@@ -242,7 +205,7 @@ describe("add: a finished pull request enters GitHub's merge queue by one pinned
         expect(none._tag === "NotQueued" ? none.reason : "").toContain("ci-required is missing");
         const unread = yield* added(memory({ failing: { prs: { view: "gh: offline" } } }));
         expect(unread.answer._tag === "Failure" ? unread.answer.failure._tag : null).toBe("PullRequestsError");
-        expect(unread.leaks).toEqual([]);
+        expect(unread.pushes).toEqual([]);
         const refused = memory({ failing: { prs: { enqueue: "gh: head moved" } } });
         expect((yield* Effect.flip(add(refused)))._tag).toBe("PullRequestsError");
       }),
@@ -446,7 +409,7 @@ describe("add: a finished pull request enters GitHub's merge queue by one pinned
 
 describe("body: the description is the pr skill's template, never the draft placeholder (pull request 2320 merged with the placeholder and a ## New names section)", () => {
   const answer = (text: string) =>
-    Gate.body(".", { number: 900, title: "T1: a title", body: text }).pipe(
+    Gate.body({ number: 900, title: "T1: a title", body: text }).pipe(
       Effect.provide(memory({ more: { body: text } }).layer),
     );
 
@@ -497,10 +460,7 @@ describe("body: a `fabrika close ticket <N>` line must name an open tracker tick
       m.github.issues.add(n);
     }
 
-    return Gate.body(".", { number: 900, title: "T1: a title", body: text }).pipe(
-      Effect.provide(m.layer),
-      Effect.result,
-    );
+    return Gate.body({ number: 900, title: "T1: a title", body: text }).pipe(Effect.provide(m.layer), Effect.result);
   };
 
   // Plants: let a line pass whose number is no open tracker ticket (the 2009 and 2004 mistake: 1843 and 1841 were GitHub issues), or name `Closes #N` in the refusal only when the issue is open.
@@ -538,7 +498,7 @@ describe("body: a `fabrika close ticket <N>` line must name an open tracker tick
       Effect.gen(function* () {
         const m = memory({ open: [7] });
 
-        const plain = yield* Gate.body(".", {
+        const plain = yield* Gate.body({
           number: 900,
           title: "t",
           body: `${full}\nCloses #1843\nfabrika close ticket 5x`,

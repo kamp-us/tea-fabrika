@@ -130,7 +130,6 @@ const recorded = (
     head: commits > 0 ? pipe("c", Str.repeat(40)) : ask.base,
     commits,
     exam: [],
-    leaks: [],
     left: held,
     manifests: [],
     plancheck: null,
@@ -237,7 +236,6 @@ describe("drive takes a skip answer, today's tooling", () => {
         head: ask.base,
         commits: 0,
         exam: [],
-        leaks: [],
         left: [],
         manifests: [],
         plancheck: null,
@@ -384,7 +382,6 @@ describe("T557 drive reads exactly one answer line, today's tooling", () => {
           head: ask.base,
           commits: 0,
           exam: [],
-          leaks: [],
           left: [],
           manifests: [],
           plancheck: null,
@@ -480,7 +477,6 @@ describe("T557 drive reads exactly one answer line, today's tooling", () => {
           head: ask.base,
           commits: 0,
           exam: [],
-          leaks: [],
           left: [],
           manifests: [],
           plancheck: null,
@@ -505,7 +501,6 @@ describe("T557 drive reads exactly one answer line, today's tooling", () => {
           head: ask.base,
           commits: 0,
           exam: [],
-          leaks: [],
           left: [],
           manifests: [],
           plancheck: null,
@@ -762,7 +757,7 @@ describe("T569 a review reads the quest's newest mutation report in its prompt, 
   });
 });
 
-describe("drive still refuses a leak, a build on an exam path and a review that moved the head, today's tooling", () => {
+describe("drive still refuses a build on an exam path and a review that moved the head, today's tooling", () => {
   const sha = fc.stringMatching(/^[0-9a-f]{40}$/);
   const done: Answer = { verb: "done", to: null, reason: "", laws: "a.test.ts" };
 
@@ -771,8 +766,6 @@ describe("drive still refuses a leak, a build on an exam path and a review that 
     commits,
     // SAFETY: an empty array holds no element, so it is a string array.
     exam: [] as string[],
-    // SAFETY: an empty array holds no element, so it is a string array.
-    leaks: [] as string[],
     left: [],
     manifests: [],
     plancheck: null,
@@ -781,8 +774,8 @@ describe("drive still refuses a leak, a build on an exam path and a review that 
     problem: null,
   });
 
-  // Plants: drop the leak check; drop the exam-path check; drop the moved-head check.
-  it("property: with any commits, a leak, a build on an exam path and a review that moved the head are refused, and a clean done is done", () => {
+  // Plants: drop the exam-path check; drop the moved-head check.
+  it("property: with any commits, a build on an exam path and a review that moved the head are refused, and a clean done is done", () => {
     fc.assert(
       fc.property(
         fc.array(sha, { minLength: 1, maxLength: 12 }),
@@ -796,16 +789,9 @@ describe("drive still refuses a leak, a build on an exam path and a review that 
             head: pipe("c", Str.repeat(40)),
           });
 
-          const leak = decide(ask, { ...clean, leaks: ["src/a.ts:3"] }, done);
-          expect(nameOf(leak.outcome)).toBe("stuck:leak");
-          expect(leak.reason).toBe("added lines leak, nothing pushed: src/a.ts:3");
           const exam = decide(ask, { ...clean, exam: ["exam-paths.json"] }, done);
           expect(nameOf(exam.outcome)).toBe("send:tests:exam_paths");
           expect(exam.reason).toBe("the build touched exam paths: exam-paths.json");
-          // A leak wins over the exam path, as before.
-          expect(
-            nameOf(decide(ask, { ...clean, leaks: ["src/a.ts:3"], exam: ["exam-paths.json"] }, done).outcome),
-          ).toBe("stuck:leak");
           const moved = decide({ ...ask, step: "review" }, clean, done);
           expect(nameOf(moved.outcome)).toBe("stuck:review_committed");
           expect(moved.reason).toBe("the review moved the head to cccccccc");
@@ -826,7 +812,6 @@ describe("drive asks the lead for the lockfile, today's tooling", () => {
         head: pipe("c", Str.repeat(40)),
         commits: 1,
         exam: [],
-        leaks: [],
         left: [],
         manifests,
         plancheck: null,
@@ -896,7 +881,6 @@ describe("the box's changes are read from its status, today's tooling", () => {
           head: ask.base,
           commits: 0,
           exam: [],
-          leaks: [],
           left: [],
           manifests: [],
           plancheck: null,
@@ -917,7 +901,6 @@ describe("the box's changes are read from its status, today's tooling", () => {
       head: ask.base,
       commits: 0,
       exam: [],
-      leaks: [],
       left: [],
       manifests: [],
       plancheck: null,
@@ -957,7 +940,6 @@ describe("the box's changes are read from its status, today's tooling", () => {
           head: ask.base,
           commits: 0,
           exam: [],
-          leaks: [],
           left: [],
           manifests: [],
           plancheck: null,
@@ -1435,7 +1417,6 @@ describe("T388 drive accepts a step once its backup push lands, today's tooling"
           head: pipe("c", Str.repeat(40)),
           commits,
           exam: [],
-          leaks: [],
           left: [],
           manifests: [],
           plancheck: null,
@@ -1814,7 +1795,6 @@ describe("drive runs a mutation step's Stryker in the container first, today's t
     head: ask.base,
     commits: 0,
     exam: [],
-    leaks: [],
     left: [],
     manifests: [],
     plancheck: null,

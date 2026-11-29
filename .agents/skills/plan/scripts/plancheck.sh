@@ -35,9 +35,6 @@ if ! git -C "$root" rev-parse --show-toplevel >/dev/null 2>&1; then
     [ -n "$root" ] || { echo "plancheck: this script is outside a git checkout and MAIN is not set" >&2; exit 1; }
 fi
 cd "$root"
-if [ "$draft" != owners ]; then
-    sh "$here/../../lead/scripts/leakgrep.sh" --text "$plan" >&2
-fi
 # Draft mode also prints the plan's size and names each slice with no estimate. Advice only: no
 # number caps a pull request (0099), so it never fails the check.
 if [ "$draft" = 1 ]; then

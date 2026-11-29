@@ -2,7 +2,7 @@
 // refuses every pull request the gate refuses, with the gate's own words, and asks GitHub for nothing then. The paths are `check`
 // (the gate alone), `queue`, `run` (the queue with the quest's wait), `merge`, `merge --admin`, `admin` (with its wait) and `arm`;
 // the flow's landing step is `queue` (flow/landing.ts calls `Queue.add`), and land.test.ts runs each command of the CLI on a
-// pull request that holds two of these refusals. All on the test layers: nothing here asks GitHub, git, the tracker or the leak grep.
+// pull request that holds two of these refusals. All on the test layers: nothing here asks GitHub, git or the tracker.
 //
 // Slice 2 of .kalfa/quests/review-record-PLAN.md adds the review check, last (R8, R9): the gate asks `Changes` for the paths the head changes
 // and, when one needs a review, `Reviews` for the statuses on that head, and each path says its `way` (queue, arm, admin).
@@ -18,7 +18,6 @@ import * as Gate from "./Gate.ts";
 import * as Merge from "./Merge.ts";
 import { PullRequests } from "./PullRequests.ts";
 import * as PullRequestsTest from "./PullRequestsTest.ts";
-import { LeakGrepRefused } from "./Pushes.ts";
 import * as PushesTest from "./PushesTest.ts";
 import * as Queue from "./Queue.ts";
 import * as ReviewsTest from "./ReviewsTest.ts";
@@ -27,9 +26,6 @@ import * as TicketsTest from "./TicketsTest.ts";
 
 const oid = "0123456789abcdef0123456789abcdef01234567";
 
-/** Each leak check says which one refused, so a check asked in the wrong order is told apart. */
-const hit = (method: string) => LeakGrepRefused.make({ reason: `leakgrep.sh exited 1 on ${method}` });
-
 /** Each way a pull request is wrong that the gate refuses. A merged one is no refusal: every path answers it as done. */
 const Defect = Schema.Literals([
   "can",
@@ -37,9 +33,6 @@ const Defect = Schema.Literals([
   "otherBase",
   "conflicting",
   "plan",
-  "leakChange",
-  "leakGrep",
-  "leakText",
   "placeholder",
   "noEvidence",
   "unnamed",
@@ -66,9 +59,6 @@ const ORDER: ReadonlyArray<{ readonly defect: Defect; readonly says: string | ((
   { defect: "otherBase", says: "merges into fabrikalfa/parent, not main" },
   { defect: "conflicting", says: "it conflicts with main" },
   { defect: "plan", says: "its title starts `Plan:`" },
-  { defect: "leakChange", says: "leakgrep.sh exited 1 on leakChange" },
-  { defect: "leakGrep", says: "leakgrep.sh exited 1 on leakGrep" },
-  { defect: "leakText", says: "leakgrep.sh exited 1 on leakText" },
   { defect: "placeholder", says: ".agents/skills/pr/SKILL.md" },
   { defect: "noEvidence", says: ".agents/skills/pr/SKILL.md" },
   { defect: "unnamed", says: "its ## New names section does not name: newThing" },
@@ -186,12 +176,6 @@ const memory = (
     github.patches.set(1415, [{ path: "src/thing.ts", patch: "@@ -0,0 +1 @@\n+export const newThing = 1;" }]);
   }
 
-  const failing: PushesTest.Failing = {
-    ...(has("leakChange") ? { leakChange: hit("leakChange") } : {}),
-    ...(has("leakGrep") ? { leakGrep: hit("leakGrep") } : {}),
-    ...(has("leakText") ? { leakText: hit("leakText") } : {}),
-  };
-
   // The paths git says the head changes, and the statuses GitHub holds on it.
   const changes = ChangesTest.world({
     [oid]: needs
@@ -217,7 +201,7 @@ const memory = (
     ChangesTest.layer(changes, broken.paths === undefined ? {} : { paths: broken.paths }),
     ReviewsTest.layer(reviews, broken.read === undefined ? {} : { read: broken.read }),
     PullRequestsTest.layer(github),
-    PushesTest.layer(PushesTest.remote(), failing),
+    PushesTest.layer(PushesTest.remote()),
     ChecksTest.layer([Option.some({ id: 1, status: "completed", conclusion: "success" })], ""),
     BranchesTest.layer({ branches: [], ahead: {}, empty: [], behind: { [oid]: 0 } }),
     RunsTest.layer(RunsTest.world()),
@@ -271,13 +255,8 @@ const walk = (path: Path, defects: ReadonlyArray<Defect>, changed: Changed = PLA
   }).pipe(Effect.result, Effect.provide(m.layer));
 
   return Effect.map(ended, (result) => ({
-    // A leak grep or git that cannot say passes its own error through; any other refusal is the path's own error carrying the gate's words.
-    refused: Result.isFailure(result)
-      ? {
-          tag: result.failure._tag === "LeakGrepRefused" ? result.failure._tag : "refused",
-          reason: String(result.failure.reason),
-        }
-      : null,
+    // A refusal is the path's own error carrying the gate's words.
+    refused: Result.isFailure(result) ? { tag: "refused", reason: String(result.failure.reason) } : null,
     calls: m.github.calls,
   }));
 };
@@ -537,7 +516,7 @@ describe("the merge gate: every way of merging a pull request asks it first, so 
   // Plant: say "open, into main" of a merged pull request, as the line did.
   it("vector: what a passing gate says it checked, in the order it asked, for `land.ts check` and every path to print; a merged one says so", () => {
     const checks =
-      "no Plan: title; leak grep on the change and each commit; leak grep on the title and description, the pr skill's sections, ## New names, fabrika close ticket lines; a review on the head, or no path that needs one)";
+      "no Plan: title; the pr skill's sections, ## New names, fabrika close ticket lines; a review on the head, or no path that needs one)";
 
     expect(Gate.line({ number: 7, state: "OPEN" })).toBe(
       `pr 7: the merge gate passes (not a can/ branch; open, into main, no conflict; ${checks}`,

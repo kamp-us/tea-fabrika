@@ -14,11 +14,9 @@
 //   land.ts run <quest> <ticket> [--reviewed <sha> --reviewer <text>]
 //     the lead session, in the background:
 //       check        the tree is clean, on the ready branch, at the ready head
-//       leak         the PR body that will be posted, through leakgrep.sh --text
 //       fetch        origin main
 //       merge        main in as the bot, never a rebase; on a conflict, stop and name each file
 //                    with the step that owns it in the plan's files table
-//       leak         the branch's net change and each commit to send, through leakgrep.sh
 //       push         botpush.mjs, to the branch (to its -wip backup for a mid-quest handover, and
 //                    stop there)
 //       pr           open the PR from the body file, or update the open one
@@ -27,9 +25,8 @@
 //       queue        as `land.ts queue <pr> --wait-ci` below
 //
 //   land.ts queue <pr> [--wait-ci] [--wait-minutes <n>] [--every-seconds <n>]
-//     the lead session, for any pull request whose steps passed (pr/Queue.ts, a pull request whose steps passed lands on green CI and a clean leak check alone): first the merge gate
-//     below, which refuses one that is closed, not into main, in conflict with main, a `can/` branch or titled `Plan:`, that leaks (the
-//     leak grep on its net change, each of its commits and its title and description, which become the squash commit's text), whose
+//     the lead session, for any pull request whose steps passed (pr/Queue.ts, a pull request whose steps passed lands on green CI alone): first the merge gate
+//     below, which refuses one that is closed, not into main, in conflict with main, a `can/` branch or titled `Plan:`, or whose
 //     body fails the pr skill's checks; then marks a draft ready for
 //     review, as `admin` does, which starts its real `ci-required`; reads `ci-required` at its
 //     head, once, or with --wait-ci again each minute for up to an hour, in the background (a draft just
@@ -53,8 +50,7 @@
 //     the lead session, after it writes a pull request's body and before `queue`: runs the merge gate (pr/Gate.ts) alone, the one
 //     function that `queue`, `run`, `merge`, `merge --admin`, `admin` and `arm` run first, so `check` refuses exactly what each of them
 //     refuses before it asks for CI or a merge. In order: not a `can/` branch; open, into main and not in conflict with main (a draft
-//     passes: `queue` marks it ready); no `Plan:` title; the leak grep on the net change and each commit; the leak grep on the title and
-//     description, the pr skill's sections and no draft placeholder, each new exported name named under `## New names`, and each
+//     passes: `queue` marks it ready); no `Plan:` title; the pr skill's sections and no draft placeholder, each new exported name named under `## New names`, and each
 //     `fabrika close ticket` line naming an open tracker ticket; and, last, that a pull request that changes a path that
 //     needs a review (next/, kalfa/, a root config file) holds a review record on its head (`land.ts review`). The first refusal is the one printed.
 //     Changes nothing but the refs it fetches. Exits 1 on a refusal, naming what is wrong and the file it comes from; else prints
@@ -69,14 +65,14 @@
 //     patch id of main..head). With neither it is a carry: after a merge of main moved the head (`gh pr update-branch`), it walks the
 //     head's first parents, only through the commits the pull request adds to main, to the nearest approval and writes that approval's
 //     `reviewed` on the new head, pointing at the first comment, and no new comment. A head that holds an approval already gets nothing.
-//     The words go through the leak grep first. Reads the statuses back and refuses unless the head reads as approved. It prints one line.
+//     Reads the statuses back and refuses unless the head reads as approved. It prints one line.
 //     The merge gate reads this record: a pull request that changes a path that needs a review (next/, kalfa/, a root config file) is refused
 //     by every path until its head holds one, and a rebase drops the old head from the history, so a rebased pull request needs a fresh record
 //     (a merge of main carries; a rebase that rewrites the reviewed head never carries).
 //
 //   land.ts arm <pr>
 //     the lead session, the one way merge when ready is turned on (the lead turns on merge when ready once the steps passed, and GitHub queues it on green; a pull request that changes no path needing a review has merge when ready on, and main's full run catches what slips, while one that does is queued with `land.ts queue`, never armed; pr/Arm.ts): runs the merge gate
-//     first, as `queue` does (so a `can/` branch, a `Plan:` title, a leak or a grep that could not run, a body the pr skill's checks
+//     first, as `queue` does (so a `can/` branch, a `Plan:` title, a body the pr skill's checks
 //     refuse, or a conflict with main refuses it; so does a pull request that changes a path that needs a review, record or
 //     not: merge when ready merges whatever the head is later, so it is queued with `land.ts queue <pr> --wait-ci` instead); reads the proof run (scheduled.yaml) on its branch at its head, the
 //     full set or, since the proof-run rule, the changed set, and refuses one that is red or not ended, printing
@@ -92,8 +88,7 @@
 //     docs included. It lands a sev fix at either level (a sev fix is admin-merged one at a time on current main: the branch `sev.ts fix` named in a
 //     sev1, or one `open --allow` or `next` named in a sev0), a ready pull request a sev0 `allow`ed
 //     (no pull request is in a stack, and in a sev0 the lead admin-merges ready ones in order), or any other pull request the owner asked for. A fix also needs origin/main's head in
-//     its history. Every one runs the merge gate first, which `queue` and `arm` run too: the leak gate on the change, each commit,
-//     the title and the description (a refusal on any hit or on a grep that could not run), and the rest of its refusals. An admin merge of a pull request
+//     its history. Every one runs the merge gate first, which `queue` and `arm` run too, and takes all of its refusals. An admin merge of a pull request
 //     that changes a path that needs a review and holds no record needs `--override-review <reason>` (one line, 128 characters at most): the reason is
 //     written on the head as a review override, a comment and a `failure` status, right before the squash, so a merge that refused earlier writes none.
 //
@@ -145,7 +140,7 @@
 // Every refusal before the push puts the tree's HEAD back where it was, so a refused run changes
 // nothing. It never resolves a conflict.
 //
-// Each part is an exported Effect (readReady, checkTree, draftPr, mergeMain, leakCheck,
+// Each part is an exported Effect (readReady, checkTree, draftPr, mergeMain,
 // push, openPr, queue), so the lead's flows (the lead drives work by writing a flow that one program runs, and no agent holds a loop, ticket 656) can run them as steps; `run` only
 // calls them in order.
 
@@ -182,7 +177,6 @@ import * as MainFetch from "./pr/MainFetch.ts";
 import * as Merge from "./pr/Merge.ts";
 import { PullRequests } from "./pr/PullRequests.ts";
 import * as PullRequestsGh from "./pr/PullRequestsGh.ts";
-import { LeakGrepRefused } from "./pr/Pushes.ts";
 import * as PushesProcess from "./pr/PushesProcess.ts";
 import * as Queue from "./pr/Queue.ts";
 import * as Recorded from "./pr/Recorded.ts";
@@ -197,7 +191,6 @@ const Check = Schema.Literals([
   "env",
   "ready",
   "check",
-  "leak",
   "fetch",
   "merge",
   "push",
@@ -528,7 +521,7 @@ export const checkTree = Effect.fn("land.checkTree")(function* ({ ready }: Quest
   }
 });
 
-/** Writes the PR body as it will be posted and leak-greps it; none for a mid-quest handover. */
+/** Writes the PR body as it will be posted; none for a mid-quest handover. */
 export const draftPr = Effect.fn("land.draftPr")(function* ({ quest, ready, env }: Quest) {
   const fs = yield* FileSystem.FileSystem;
 
@@ -545,7 +538,6 @@ export const draftPr = Effect.fn("land.draftPr")(function* ({ quest, ready, env 
 
   const file = `${env.BOXES}/${quest}-land-body.md`;
   yield* fs.writeFileString(file, posted.body);
-  yield* must("leak", "the leak grep refused the PR body", ready.tree, "sh", [`${HERE}/leakgrep.sh`, "--text", file]);
 
   return { title: posted.title, file };
 });
@@ -592,30 +584,6 @@ export const mergeMain = Effect.fn("land.mergeMain")(function* ({ ready, env }: 
   }
 
   return { main };
-});
-
-/** Leak-greps the branch's net change from main and each commit a push would send (the leak check reads each pushed commit on its own). */
-export const leakCheck = Effect.fn("land.leakCheck")(function* ({ ready }: Quest, main: string) {
-  const leakgrep = `${HERE}/leakgrep.sh`;
-
-  const diff = yield* gitIn(ready.tree)(
-    "leak",
-    "the diff from main does not read",
-    "diff",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--unified=0",
-    `${main}...HEAD`,
-  );
-
-  yield* must("leak", "the leak grep refused the branch's change", ready.tree, "sh", [leakgrep], `${diff}\n`);
-  yield* must("leak", "the leak grep refused a commit", ready.tree, "sh", [
-    leakgrep,
-    "--commits",
-    "HEAD",
-    "--not",
-    "--remotes=origin",
-  ]);
 });
 
 /** Pushes with botpush.mjs: to the branch, or to its -wip backup for a mid-quest handover. */
@@ -713,7 +681,7 @@ const gateLines = (pr: number, merged: boolean, overridden = false): ReadonlyArr
   merged ? [] : [Gate.line({ number: pr, state: "OPEN" }, overridden)];
 
 /**
- * Adds pull request `pr` to GitHub's merge queue (pr/Queue.ts): the leak checks, `ci-required`
+ * Adds pull request `pr` to GitHub's merge queue (pr/Queue.ts): the merge gate, `ci-required`
  * green at its head, then one pinned squash. With `wait`, the check is given the quest's hour to end.
  * `dir` is the checkout the head is fetched into: the main checkout unless a quest names its tree.
  */
@@ -725,9 +693,7 @@ export const queue = Effect.fn("land.queue")(function* (
 ) {
   return yield* Queue.add({ dir, pr, ...(wait ? { wait } : {}) }).pipe(
     Effect.provide(queueServices(env)),
-    Effect.mapError(
-      (e) => new Refused({ check: e._tag === "LeakGrepRefused" ? "leak" : "queue", reason: e.reason, output: "" }),
-    ),
+    Effect.mapError((e) => new Refused({ check: "queue", reason: e.reason, output: "" })),
   );
 });
 
@@ -764,7 +730,6 @@ const run = Command.make(
       // Every refusal before the push changes nothing.
       const { main, target, tip } = yield* Effect.gen(function* () {
         const { main } = yield* mergeMain(quest);
-        yield* leakCheck(quest, main);
 
         return { main, ...(yield* push(quest)) };
       }).pipe(Effect.onError(() => back));
@@ -901,12 +866,7 @@ const checkCommand = Command.make(
         Effect.mapError(
           (e) =>
             new Refused({
-              check:
-                e._tag === "LeakGrepRefused"
-                  ? "leak"
-                  : e._tag === "ChangesError" || e._tag === "ReviewsError"
-                    ? "review"
-                    : "body",
+              check: e._tag === "ChangesError" || e._tag === "ReviewsError" ? "review" : "body",
               reason: e.reason,
               output: "",
             }),
@@ -1009,11 +969,11 @@ const reviewCommand = Command.make(
   ),
 );
 
-/** A refusal from a merge path: a leak grep that refused or could not run is the `leak` check's. */
+/** A refusal from a merge path, at its check. */
 const refusedAt =
   (check: typeof Check.Type) =>
   (e: { readonly reason: string }): Refused =>
-    new Refused({ check: e instanceof LeakGrepRefused ? "leak" : check, reason: e.reason, output: "" });
+    new Refused({ check, reason: e.reason, output: "" });
 
 const armCommand = Command.make(
   "arm",
