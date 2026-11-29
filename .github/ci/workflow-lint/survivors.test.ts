@@ -19,6 +19,9 @@ const GUARD = "github.ref == 'refs/heads/main'";
 
 const BASE = 'base=$(git merge-base origin/main "$head")';
 
+// The line that fails the run when the head is already on main, where the merge base is the head and nothing is checked.
+const ON_MAIN = `if git merge-base --is-ancestor "$head" origin/main; then echo "head is on main; pass the PR's head sha" >&2; exit 1; fi`;
+
 // The call is written with its flags in line, so the lint reads the call itself.
 const CALL = `node .agents/skills/mutation/scripts/survivors.ts --head "$head" --base "$base" --answered --out "$OUT" "\${files[@]}"`;
 
@@ -30,6 +33,7 @@ const RUN = [
   '  head=$(git rev-parse --verify "origin/$HEAD_INPUT^{commit}")',
   "fi",
   BASE,
+  ON_MAIN,
   "files=()",
   'if [ -n "$FILES" ]; then files=(--files "$FILES"); fi',
   CALL,
@@ -234,6 +238,24 @@ const forms = fc.oneof(
   fc.record({
     rule: fc.constantFrom("SV8"),
     value: fc.constantFrom<unknown>(true, "true", 1, "delete", "no-with", "extra"),
+    where,
+  }),
+  fc.record({
+    rule: fc.constantFrom("SV11"),
+    shape: fc.constantFrom(
+      "dropped",
+      "after-call",
+      "before-base",
+      "wrapped",
+      "joined",
+      "exit0",
+      "no-exit",
+      "negated",
+      "base",
+      "ref",
+      "message",
+      "else",
+    ),
     where,
   }),
   fc.record({
@@ -497,6 +519,39 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
       break;
     }
 
+    case "SV11":
+      editRun(target(form.where), (run) => {
+        const without = run.replace(`${ON_MAIN}\n`, "");
+
+        switch (form.shape) {
+          case "dropped":
+            return without;
+          case "after-call":
+            return without.replace(CALL, `${CALL}\n${ON_MAIN}`);
+          case "before-base":
+            return without.replace(BASE, `${ON_MAIN}\n${BASE}`);
+          case "wrapped":
+            return run.replace(ON_MAIN, () => `if [ -n "$FILES" ]; then\n${ON_MAIN}\nfi`);
+          case "joined":
+            return run.replace(ON_MAIN, () => `git rev-parse x &&\n${ON_MAIN}`);
+          case "exit0":
+            return run.replace(ON_MAIN, () => ON_MAIN.replace("exit 1", "exit 0"));
+          case "no-exit":
+            return run.replace(ON_MAIN, () => ON_MAIN.replace("exit 1", "echo x"));
+          case "negated":
+            return run.replace(ON_MAIN, () => ON_MAIN.replace("if git", "if ! git"));
+          case "base":
+            return run.replace(ON_MAIN, () => ON_MAIN.replace('"$head" origin', '"$base" origin'));
+          case "ref":
+            return run.replace(ON_MAIN, () => ON_MAIN.replace("origin/main;", "origin/dev;"));
+          case "message":
+            return run.replace(ON_MAIN, () => ON_MAIN.replace("head is on main", "skipped"));
+          case "else":
+            return run.replace(ON_MAIN, () => ON_MAIN.replace("exit 1; fi", "echo x; else exit 1; fi"));
+        }
+      });
+      break;
+
     case "SV9": {
       const holders = { workflow: w, job: target(form.where), step: survivorsStep(target(form.where)) };
       const holder = holders[form.level];
@@ -507,13 +562,19 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
   }
 };
 
-const RULES = ["SV1", "SV10", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
+const RULES = ["SV1", "SV10", "SV11", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
 
 // A shell or working directory set with an input breaks both SV5 and SV10; every other form breaks one rule.
 const SHELL_PLACES = ["shell", "dir", "workflow-shell", "job-shell"];
 
-const rulesOf = (form: Form) =>
-  form.rule === "SV5" && SHELL_PLACES.includes(form.place) ? ["SV10", "SV5"] : [form.rule];
+// An `exit 0` is off the list, so it breaks SV6 as well.
+const rulesOf = (form: Form) => {
+  if (form.rule === "SV5" && SHELL_PLACES.includes(form.place)) {
+    return ["SV10", "SV5"];
+  }
+
+  return form.rule === "SV11" && form.shape === "exit0" ? ["SV11", "SV6"] : [form.rule];
+};
 
 // Coverage: each rule, each kind of SV6 setter and each kind of end of flags is drawn, or the file fails loudly. A
 // fixed seed makes the draw the same each run.
@@ -586,8 +647,9 @@ it("pinned: the good workflow these laws break passes, in any key order", () => 
 // Plant: weaken one rule's check (read only the job named survivors, match `if` by substring, find `--answered` or
 // `--base` anywhere in a run or after a bare `--`, read only steps for inputs, count only `base=` lines after the
 // merge-base line, drop the permissions, persist-credentials, env or --base check, read env keys only on the step,
-// read no defaults, accept any shell that starts with bash, drop the working-directory or GITHUB_ENV check): its
-// form passes.
+// read no defaults, accept any shell that starts with bash, drop the working-directory or GITHUB_ENV check, drop the
+// on-main line's check, its depth, its separator or its place between the merge-base line and the call): its form
+// passes.
 it("each broken form, in the job named survivors or a second one and in any key order, is named by its rules", () => {
   fc.assert(
     fc.property(forms, second, fc.boolean(), (form, name, reverse) => {
@@ -676,6 +738,7 @@ const computed = (name: string, how: Spelling) =>
     { setup: "v=$a$b=1; x=(a); ", setter: `echo "\${x[@]:v}"` },
     { setup: "x=(a); ", setter: `echo "\${#x[$a$b=1]}"` },
     { setup: "x=(a); ", setter: '[ -v "x[$a$b=1]" ]' },
+    { setup: "x=(a); ", setter: '[ -n x -o -v "x[$a$b=1]" ]' },
     { setup: 'echo "$a$b=x" > x.sh; ', setter: "source x.sh" },
     { setup: 'echo "$a$b=x" > x.sh; ', setter: ". ./x.sh" },
   ].map(({ setup, setter }) => `a=${name.slice(0, 2)} b=${name.slice(2)}; ${setup}${spell(setter, how)}`);
@@ -780,7 +843,7 @@ it("SV4, SV6: a word the shell unquotes to --, a word the lint cannot know, or t
 
       // Each form sits before `--out "$OUT"`, whose expansion would end the flags anyway.
       const call = {
-        end: without.replace(' --out "$OUT"', ` ${end}${given} --out "$OUT"`),
+        end: without.replace(' --out "$OUT"', () => ` ${end}${given} --out "$OUT"`),
         separator: without.replace(' --out "$OUT"', ` ${separator} echo${given} --out "$OUT"`),
         quoted: without.replace(
           '--out "$OUT"',
@@ -788,7 +851,7 @@ it("SV4, SV6: a word the shell unquotes to --, a word the lint cannot know, or t
         ),
       }[shape];
 
-      editRun(job, (run) => run.replace(CALL, call));
+      editRun(job, (run) => run.replace(CALL, () => call));
 
       expect(lint(w, reverse)).toEqual([
         expect.stringContaining(`survivors.yaml: ${flag === "--answered" ? "SV4" : "SV6"} `),
@@ -828,6 +891,7 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
     split: fc.boolean(),
     quoted: fc.constantFrom("", '"', "'"),
     redirect: fc.constantFrom("", " 2>&1", " &> log", " > log 2>&1", " <&0", " 2>/dev/null", " >&2", " 3>&-"),
+    inside: fc.boolean(),
     shell: fc.constantFrom("none", "workflow", "job", "step"),
     env: fc.boolean(),
     reads: fc.boolean(),
@@ -838,7 +902,7 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
   fc.assert(
     fc.property(
       safe,
-      ({ others, at, wrap, spaced, note, split, quoted, redirect, shell, env, reads, name, reverse }) => {
+      ({ others, at, wrap, spaced, note, split, quoted, redirect, inside, shell, env, reads, name, reverse }) => {
         const w = goodWorkflow(name);
 
         if (shell === "workflow") {
@@ -865,7 +929,9 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
           editRun(job, (run) => {
             const flagged = CALL.replace("--answered", `${quoted}--answered${quoted}`)
               .replace("--base", `${quoted}--base${quoted}`)
-              .replace(' --head "$head"', ` --head "$head"${redirect}`);
+              .replace(inside ? '"$base"' : '"$head"', (value) =>
+                inside ? `${redirect} ${value}` : `${value}${redirect}`,
+              );
 
             const call = split ? flagged.replace(` ${quoted}--answered`, ` \\\n  ${quoted}--answered`) : flagged;
             const read = reads ? `${BASE}\necho "$base" "\${head}" $base` : BASE;
@@ -894,6 +960,7 @@ const SKIPS = {
   double: { before: 'echo "', after: '"' },
   single: { before: "echo '", after: "'" },
   heredoc: { before: "echo <<EOF", after: "EOF" },
+  "heredoc-listed": { before: "echo <<echo", after: "echo" },
   substitution: { before: "x=$(", after: ")" },
   subshell: { before: "(", after: ")" },
   group: { before: "{", after: "}" },
@@ -951,11 +1018,14 @@ const MOVES = [
   'git checkout "$head" -- .agents',
   "git -C /tmp rev-parse x",
   "git -c core.fsmonitor=x rev-parse x",
-  "echo x > .agents/skills/mutation/scripts/survivors.ts",
+  "echo x > .agents/skills/mutation/scripts/answer.ts",
   'echo x > "$OUT"',
   "echo x >> ../x",
   "node -e 'process.exit(0)'",
-  "node --require ./x.js .agents/skills/mutation/scripts/survivors.ts --version",
+  "node ./x.js",
+  'x=$(git checkout "$head" -- .agents)',
+  "x=`node -e 1`",
+  "node --require ./x.js x.ts",
   "[ -v x ]",
 ];
 
