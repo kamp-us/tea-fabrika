@@ -84,6 +84,10 @@
       "imports": [],
       "pure": false
     },
+    "kalfa-program": {
+      "imports": [],
+      "pure": false
+    },
     "kalfa-transport": {
       "imports": [],
       "pure": false
@@ -116,6 +120,7 @@
     "kalfa/codehost": "kalfa-codehost",
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/permissions": "kalfa-permissions",
+    "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport"
   },
   "libraryRoots": ["next", "kalfa"],

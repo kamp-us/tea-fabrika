@@ -388,7 +388,7 @@ describe("T341 the quest brief is cut into one brief per step, today's tooling",
   // committed yet." Plants: print the none line whenever heads is empty; list only the last commit
   // of each step; drop the unread case into the none line.
   it("property: the round facts name every step commit by step, and say none only when there are none", () => {
-    const commit = fc.record({ step: fc.constantFrom("tests", "build", "lead", "unsigned"), sha });
+    const commit = fc.record({ step: fc.constantFrom("tests", "build", "lead", "plain"), sha });
     fc.assert(
       fc.property(step, fc.array(commit, { maxLength: 8 }), (s, commits) => {
         const text = briefOf(sectionsOf(questBrief), s, {
@@ -1585,7 +1585,7 @@ describe("T675 a quest stops at its budget (a quest stops at its budget, or when
     const cases: readonly (readonly [string, string, "tool" | "work"])[] = [
       ["stuck:fetch_failed", "fetch: stepcommit: not_owner: a.test.ts", "tool"],
       ["stuck:agent_failed", "codex contain: Codex's box would need 1188 lines", "tool"],
-      ["stuck:box_failed", "box.sh new: stuck base_not_signed", "tool"],
+      ["stuck:box_failed", "box.sh new: stuck base_not_known", "tool"],
       ["stuck:no_answer", "no answer line in the report", "tool"],
       ["stuck:push_failed", "botpush: rejected", "tool"],
       ["stuck:record_failed", "redact.sh failed", "tool"],
@@ -1598,11 +1598,6 @@ describe("T675 a quest stops at its budget (a quest stops at its budget, or when
       ["stuck:step_said", "cannot verify the required typecheck guard because pgrep cannot list processes", "tool"],
       ["stuck:step_said", "typecheck fails at door.test.ts:2989: string is not assignable to SinkError", "work"],
       ["stuck:step_said", "approved plan ownership must cover both files before stepcommit can commit them", "work"],
-      ["stuck:unsigned", "commits check: stale_link 62865b7f step lead; stale_link d1ea03a7 step lead", "tool"],
-      ["stuck:unsigned", "commits check: stale_link 62865b7f step lead; and 5 more", "tool"],
-      ["stuck:unsigned", "and 5 more", "work"],
-      ["stuck:unsigned", "commits check: build_touched_exam a7ff4ee8 next/apps/fabrika/tsconfig.json", "work"],
-      ["stuck:unsigned", "commits check: stale_link 62865b7f step lead; build_touched_exam a7ff4ee8 x", "work"],
       ["stuck:timeout", "stopped after 60 minutes", "work"],
       ["stuck:no_commit", "answered done with no commit", "work"],
       ["stuck:leak", "added lines leak, nothing pushed", "work"],
@@ -1613,32 +1608,6 @@ describe("T675 a quest stops at its budget (a quest stops at its budget, or when
     for (const [outcome, reason, fault] of cases) {
       expect([outcome, reason, faultFrom(outcome, reason)]).toEqual([outcome, reason, fault]);
     }
-  });
-
-  // The holds a commits check names, as `commitsSaid` writes them, and the tail's count walked across
-  // each digit boundary (0, 1, 9, 10, 11, 99, 100) and past it. Ticket 724: no law had a tail of 10 or
-  // more, so reading only one digit there would count a pure stale-link hold against the budget.
-  const hold = fc.record({
-    rule: fc.constantFrom("no_exam_list", "build_touched_exam", "broken_chain", "stale_link"),
-    sha: fc.stringMatching(/^[0-9a-f]{8}$/),
-    step: fc.option(fc.constantFrom("tests", "build", "lead"), { nil: undefined }),
-  });
-
-  const tail = fc.option(fc.oneof(fc.constantFrom(0, 1, 9, 10, 11, 99, 100), fc.nat({ max: 100_000 })), {
-    nil: undefined,
-  });
-
-  it("property: a commits check is the tooling exactly when every hold it names is a stale link, whatever its tail", () => {
-    fc.assert(
-      fc.property(fc.array(hold, { minLength: 1, maxLength: 5 }), tail, (holds, more) => {
-        const named = Arr.map(holds, (h) => `${h.rule} ${h.sha}${h.step === undefined ? "" : ` step ${h.step}`}`);
-        const said = [...named, ...(more === undefined ? [] : [`and ${more} more`])];
-        const reason = `commits check: ${Arr.join(said, "; ")}`;
-        const fault = Arr.every(holds, (h) => h.rule === "stale_link") ? "tool" : "work";
-        expect([reason, faultFrom("stuck:unsigned", reason)]).toEqual([reason, fault]);
-      }),
-      options,
-    );
   });
 
   // Plants: give a send or a done a fault; let a stuck with an odd reason have none.
