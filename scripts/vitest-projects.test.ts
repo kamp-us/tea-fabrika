@@ -160,12 +160,15 @@ const WHOLE_REPO = [
 /** The tooling tests in `folder`'s package. */
 const filesIn = (folder: string) => TOOLING_FILES.filter((path) => packageOf(path) === folder);
 
-/** A draw of one test file: a package, then one of its files, so a package of one file is drawn as often as a big one. */
-const drawOf = (path: string) => {
-  const folder = packageOf(path) ?? "";
-
-  return { folder, pick: filesIn(folder).indexOf(path) };
-};
+// pinned: the ticket's whole-repo tests, one of each kind, run from the root and not from their package. A separate case,
+// since the property's Schema draw takes no fast-check `examples` (a plant that dropped one of them stayed green there).
+it("pinned: each whole-repo test the ticket names runs from the root tooling project, not from its package", () => {
+  for (const path of WHOLE_REPO) {
+    const folder = packageOf(path) ?? "";
+    expect(picks(named("tooling") ?? {}, path), `${path} is in the root tooling project`).toBe(true);
+    expect(picks(ownTests.get(folder) ?? {}, path.slice(folder.length + 1)), `${path} is out of ${folder}`).toBe(false);
+  }
+});
 
 const vp3 = { cases: 0, root: 0, own: new Set<string>() };
 
@@ -199,7 +202,7 @@ it.prop(
 
     expect(picks(testConfig.test, path), `${path} is out of testConfig, which Stryker reads`).toBe(true);
   },
-  { arbitrary: { seed: 119121, runs: RUNS, size: 30, examples: WHOLE_REPO.map((path) => [drawOf(path)]) } },
+  { arbitrary: { seed: 119121, runs: RUNS, size: 30 } },
 );
 
 afterAll(() => {

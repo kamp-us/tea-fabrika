@@ -9,7 +9,6 @@ import { isScript, isTest, load, reached } from "./oxlint-plugins/script-reads.m
 import packageJson from "./package.json" with { type: "json" };
 import { changedFiles } from "./vitest.changed.ts";
 import { broadRefusal, cloudBox, hostFiles } from "./vitest.hostrun.ts";
-import { REPO_WIDE } from "./vitest.repo.ts";
 import { Shards } from "./vitest.shards.ts";
 import sharedConfig from "./vitest.shared.ts";
 
@@ -82,7 +81,8 @@ const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.
 // The tooling folders are packages with their own vitest.config.ts too (monorepo M7): `.github/ci`, `oxlint-plugins`,
 // `scripts` and each skill's `scripts/`, found by a glob, so a new skill's config needs no edit here. Each runs its own
 // tests, and the root lists its config as a project, as with next/'s. What the root `tooling` project keeps is the tests
-// that are no package's: the root's own files' tests and the whole-repo tests of vitest.repo.ts.
+// that are no package's: the root's own files' tests, and the whole-repo tests each package names in its own config's
+// `REPO_WIDE` and leaves out of its own run.
 const TOOLING_CONFIGS = globSync(
   [
     "oxlint-plugins/vitest.config.ts",
@@ -94,6 +94,18 @@ const TOOLING_CONFIGS = globSync(
 ).toSorted();
 
 const ROOT_TESTS = TOOLING.filter((glob) => !glob.includes("/"));
+
+/** Each tooling package's whole-repo tests, from the root. */
+const REPO_WIDE = (
+  await Promise.all(
+    TOOLING_CONFIGS.map(async (path) => {
+      const own: { readonly REPO_WIDE: ReadonlyArray<string> } = await import(join(import.meta.dirname, path));
+      const folder = path.slice(0, -"/vitest.config.ts".length);
+
+      return own.REPO_WIDE.map((file) => `${folder}/${file}`);
+    }),
+  )
+).flat();
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
