@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterAll, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { parse } from "yaml";
 import { lintWorkflow } from "../workflow-lint.ts";
 import { literals, runCheck } from "./config.ts";
@@ -649,7 +649,66 @@ it.prop(
   { arbitrary: { seed: 119120, runs: SECRET_RUNS, size: 100 } },
 );
 
+// runCheck keeps its answers, since one lint runs the same check step many times. Four made-up steps share the same
+// values, and each answers with its own exit code and its own line, so an answer kept for the wrong step or value shows.
+const STEPS = [0, 1, 2, 3].map((code) => ({
+  code,
+  run: `node <<'JS'\nconsole.error("step ${code}", process.env.CI_CONFIG ?? "unset");\nprocess.exit(${code});\nJS\n`,
+}));
+
+const VALUES = ["unset", "{}", "a", "[1]"] as const;
+
+const Call = Schema.Struct({
+  step: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: STEPS.length - 1 })),
+  value: Schema.Literals(VALUES),
+});
+
+const REPEAT_RUNS = runsFor({ fast: 100, full: 200 });
+
+const repeats = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on config.ts and restored: the kept answer keyed by the value alone (red: another step's
+// answer); the answer kept as the same object, not frozen (red: a caller's change shows in the next answer).
+it.prop(
+  "runCheck gives each step and value the same answer on a first and a repeat call, whatever ran in between",
+  { calls: Schema.Array(Call).check(Schema.isMinLength(2)) },
+  ({ calls }) => {
+    repeats.cases++;
+
+    const seen = new Map<string, number>();
+
+    calls.forEach(({ step, value }, index) => {
+      const key = `${step} ${value}`;
+      const last = seen.get(key);
+
+      if (last !== undefined) {
+        repeats.reached.add(last === index - 1 ? "repeat at once" : "repeat after another call");
+      }
+
+      if (calls.slice(0, index).some((call) => call.value === value && call.step !== step)) {
+        repeats.reached.add("same value, another step before");
+      }
+
+      seen.set(key, index);
+
+      const result = runCheck(STEPS[step]!.run, value === "unset" ? undefined : value);
+
+      expect(result, key).toEqual({ code: STEPS[step]!.code, errors: [`step ${step} ${value}`] });
+
+      // A caller that changes an answer must not change the next one; a frozen answer refuses the change.
+      Result.try(() => Reflect.apply(Array.prototype.push, result.errors, ["changed"]));
+    });
+  },
+  { arbitrary: { seed: 119120, runs: REPEAT_RUNS, size: 30 } },
+);
+
 afterAll(() => {
+  expect(repeats.cases).toBe(capped(REPEAT_RUNS));
+  expect(
+    repeats.cases === REPEAT_RUNS
+      ? unreached(["repeat at once", "repeat after another call", "same value, another step before"], repeats.reached)
+      : [],
+  ).toEqual([]);
   expect(secrets.cases).toBe(capped(SECRET_RUNS));
   expect(secrets.cases === SECRET_RUNS ? unreached(Leak.literals, secrets.reached) : []).toEqual([]);
   expect(optional.cases).toBe(capped(OPTIONAL_RUNS));

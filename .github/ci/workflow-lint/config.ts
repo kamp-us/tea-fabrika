@@ -88,17 +88,48 @@ interface Checked {
 const heredoc = (run: unknown): string | undefined =>
   Predicate.isString(run) ? /^node <<'JS'\n([\s\S]*)\nJS\n?$/.exec(run)?.[1] : undefined;
 
+/** How many answers runCheck keeps: one lint asks a few dozen, so this holds several lints' worth. */
+const KEPT = 500;
+
+/** The answers runCheck gave, by script and value, oldest first, so the oldest goes when the map is full. */
+const kept = new Map<string, Checked>();
+
 /**
  * Runs the check step's script, the `run` of the step as check.yaml has it, with `value` as `CI_CONFIG` (undefined for
- * unset), in a fresh context with no file system, network or real process, as the runner's Node would run it.
+ * unset), in a fresh context with no file system, network or real process, as the runner's Node would run it. The answer
+ * depends on the script and the value alone, so a repeat call gives back the answer it kept, frozen.
  */
 export const runCheck = (run: unknown, value: string | undefined): Checked => {
-  const errors: string[] = [];
   const source = heredoc(run);
 
   if (source === undefined) {
     return { code: 1, errors: ["the check step's run is not a node <<'JS' heredoc"] };
   }
+
+  const key = JSON.stringify([source, value ?? null]);
+  const known = kept.get(key);
+
+  if (known !== undefined) {
+    return known;
+  }
+
+  const ran = runScript(source, value);
+  const answer: Checked = Object.freeze({ code: ran.code, errors: Object.freeze([...ran.errors]) });
+
+  kept.set(key, answer);
+
+  const oldest = kept.keys().next();
+
+  if (kept.size > KEPT && oldest.done !== true) {
+    kept.delete(oldest.value);
+  }
+
+  return answer;
+};
+
+/** One run of the script in a fresh context, as runCheck describes. */
+const runScript = (source: string, value: string | undefined): Checked => {
+  const errors: string[] = [];
 
   const exit = { code: 0 };
 
