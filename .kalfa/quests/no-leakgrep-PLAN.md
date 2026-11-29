@@ -1,4 +1,4 @@
-Approved by the lead agent, builds 0097; body 8c0f0386ec46
+Approved by the lead agent, builds 0097; body 1ecbaec568e5
 Plancheck-Version: 3
 
 # The leak check goes; two lint rules take its em dash and home path shapes
@@ -137,6 +137,10 @@ G1 needs real git fetch: no stand-in shows a missing ref. It runs in CI, not on 
 | packages/pipeline/src/verdict.ts, packages/pipeline/src/verdict.test.ts, packages/pipeline/src/code-host-github.test.ts, packages/pipeline/src/stages/operate/writes.ts, packages/pipeline/src/stages/operate/writes.test.ts, packages/pipeline/src/stages/sort/brief.ts | build | 0 | no | the em dash fix commit |
 | fixtures/code-host/, fixtures/review/change-first.json, fixtures/review/change-final.json | build | 0 | no | the em dash fix commit: JSON escapes |
 | packages/pipeline/src/tsh/ledger.test.ts, packages/pipeline/src/stages/test-writer/failures.test.ts | build | 0 | no | 3 home paths become a neutral folder |
+| .github/ci/changes.mjs, .github/ci/changes.test.ts | tests | 10 | no | amendment 2, A1: a text path sets `check: true`; its law |
+| .agents/skills/plan/scripts/plancheck.sh, .agents/skills/step-commit/scripts/stepcommit.sh, oxlint-plugins/lint.ts | tests | 20 | both | amendment 2, A2 and A3: the text pass on a plan, on staged text files, on a text-only path run |
+| .agents/skills/step-commit/scripts/stepcommit.test.ts, oxlint-plugins/tracked-text.test.ts | tests | tests | no | amendment 2, the A2 to A4 laws |
+| .kalfa/decisions/0059-checking-what-goes-public-is-repo-tooling.md, kalfa/quality/GLOSSARY.md | lead | docs | no | 0059 points at 0097 |
 
 `.kalfa/quests/` plans and `.kalfa/research/` keep their leak mentions as history; neither holds U+2014 today.
 
@@ -157,6 +161,7 @@ Tracked files (`git ls-files`, then `rg`) at 59c0dfc plus the ADR:
 - Rule shape: `no-stage-word.ts` and its test; an `allow` option: `inner-cause` in `.oxlintrc.json`.
 - `oxlint-plugins/tracked-text.ts`: searched the oxlint-plugins folder and `.agents/skills/lead/scripts/`; `exact-versions.ts`
   (git ls-files, exit codes) and `gitignore.mjs`'s `checkTracked` are the models, none reads text for a character.
+- `.agents/skills/lead/scripts/pr/Leaks.ts`: searched `.agents/skills/lead/scripts/pr/`; it exists on main and is deleted here, not new.
 - Reading `.oxlintrc.json`: `withoutComments` in `one-rule.test-support.ts`. Globs: `node:path` `matchesGlob`.
 
 ## Records
@@ -170,6 +175,25 @@ Read: 0097, the oxlint-plugins README, `no-stage-word.ts`, `lint.ts`, `leakgrep.
    hours, 70% sure (the "both" rows depend on D1).
 
 Estimate: 4 steps, $40
+
+## Amendment 2: every change reaches the text pass (lead, 2026-11-29)
+
+The review of 4adfe0d found that only a change with code in it reaches `pnpm lint`. The lead's calls, one fix round:
+
+- **A1. CI.** `.github/ci/changes.mjs` sets `check: true` for any change holding a path the text pass reads, so a
+  docs-only pull request, a merge group and a push to main run the check job's lint. Its law: `classify` on a
+  docs-only change (`docs/x.md`, `AGENTS.md`, skill prose) gives `check: true`, on every event; the old laws that
+  pinned `check: false` for them change with it. `required.mjs` needs no change.
+- **A2. Plans.** A plan-only change still starts no run (ticket 988 stays). `plancheck.sh` runs the text pass on the
+  plan file where it ran the leak check, for `--draft` and `--approved`. Its law: a plan holding U+2014 or a home path
+  fails both, naming the line.
+- **A3. Commits and path runs.** `stepcommit.sh` hands every staged text file to `lint.ts`, not only JS and TS. A
+  `lint.ts` path run whose paths oxlint does not read runs the text pass on them and exits by it, in place of "No
+  files found to lint". Its law: `lint.ts README.md` with a hit exits 1 naming it, with none exits 0.
+- **A4. A rule turned off.** A law that the text pass skips a rule turned off in `.oxlintrc.json`
+  (`tracked-text.ts:83`).
+- **A5. Words.** The rule's test and comments use the glossary's word ("banned characters"), not "em dash rule".
+- Decision 0059's changed lines are reworded with a pointer to 0097, and 0097 names 0059: the lead does that.
 
 ## Open questions
 
