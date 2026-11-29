@@ -38,7 +38,7 @@ const goes = (keys: ReadonlyArray<number>, signer: number, named: number): Reado
   keys.map((n) => ({ n, revokedBy: signer, revokedKey: named }));
 
 // R1. Plant: take out every key K let in, of any kind ((a) goes out); take out every key of K's human ((b) goes out); take out only keys of kind `window` ((c)); record the key named as the signer;
-// take out a key that was out already again (its first reason is overwritten); take out the sheet.
+// take out the sheet. (Taking out a key that was out already again is A3's plant: R1's fixture never reaches it.)
 it.effect.prop(
   "R1 revoke: after a revoke of K, K is out revoked by the signer with K named, every key that was in, of kind window, agent, hands or command and let in by K is out with K named, and every other key is as it was",
   { scene: sceneTexture },
@@ -105,7 +105,7 @@ it.effect.prop(
         ).toBe(true);
       }
     }),
-  { arbitrary: { runs: 30, seed: SEED } },
+  { arbitrary: { runs: 300, seed: SEED } },
 );
 
 // R2. Plant: treat a key never seen as in ((o) is taken); delete the in check ((p) is taken a second time); delete the self check ((q) is taken); delete the sheet check ((r) is taken); check the self rule
@@ -168,5 +168,5 @@ it.effect.prop(
       expect(answer(once.apply(signedMove(ctx, revoke(N.L, N.R1)))), "with NotIn").toBe("NotIn");
       expect(contextFor(scene).project, "the project the probes name").toBe(ctx.project);
     }),
-  { arbitrary: { runs: 30, seed: SEED } },
+  { arbitrary: { runs: 300, seed: SEED } },
 );
