@@ -1136,7 +1136,10 @@ export const parentId = (span: Tracer.Span): string | undefined => Option.getOrU
 //
 // A value of the package's inside, handed out under a name of its own, is still the same value: `export { mint as seal }` gives a different key and the same function. So the
 // root's values are searched for the inside's own values by identity, and a value is looked into whatever holds it: a field, a symbol key, a hidden property, a getter's
-// result, a static of a function, an item, a map's value, a set's member, a prototype.
+// result (a class's getter read on the object itself), a static of a function, an item, a map's value, a set's member, a prototype.
+//
+// No search by identity sees a value that only a function can reach: a wrapper (`export const seal = (...a) => mint(...a)`) closes over `mint` and holds no property of it, and
+// a `WeakMap` keyed by an exported object cannot be listed. Those are out of this search's reach, so it is not a full seal of the inside.
 
 /** Any value at all: what a module exports, and what one value holds of another. */
 export type Anything = object | string | number | boolean | bigint | symbol | null | undefined;
@@ -1157,6 +1160,16 @@ const PLAIN_PROTOTYPES: ReadonlyArray<unknown> = [
 const holdings = (path: string, value: object): ReadonlyArray<readonly [string, unknown]> => {
   const found: Array<readonly [string, unknown]> = [];
 
+  // A getter is read on `value` itself, wherever on its chain it lives: a class's getter sits on the prototype and reads the object it is called on, so read with the
+  // prototype as `this` it gives nothing, or throws on a private field. A getter that throws holds nothing to find.
+  const read = (at: string, getter: () => Anything): void => {
+    const result = Result.try(() => Reflect.apply(getter, value, []));
+
+    if (Result.isSuccess(result)) {
+      found.push([`${at}()`, result.success]);
+    }
+  };
+
   for (const key of Reflect.ownKeys(value)) {
     const at = `${path}.${String(key)}`;
     const property = Reflect.getOwnPropertyDescriptor(value, key);
@@ -1164,12 +1177,20 @@ const holdings = (path: string, value: object): ReadonlyArray<readonly [string, 
     if (property !== undefined && "value" in property) {
       found.push([at, property.value]);
     } else if (property?.get !== undefined) {
-      // A getter that throws holds nothing to find.
-      const getter = property.get;
-      const read = Result.try(() => Reflect.apply(getter, value, []));
+      read(at, property.get);
+    }
+  }
 
-      if (Result.isSuccess(read)) {
-        found.push([`${at}()`, read.success]);
+  for (
+    let above = Reflect.getPrototypeOf(value);
+    above !== null && !PLAIN_PROTOTYPES.includes(above);
+    above = Reflect.getPrototypeOf(above)
+  ) {
+    for (const key of Reflect.ownKeys(above)) {
+      const getter = Reflect.getOwnPropertyDescriptor(above, key)?.get;
+
+      if (getter !== undefined) {
+        read(`${path}.${String(key)}`, getter);
       }
     }
   }

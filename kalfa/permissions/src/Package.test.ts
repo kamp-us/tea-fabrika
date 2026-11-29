@@ -202,6 +202,8 @@ it("P2 scenario: the package names no app's words and no forbidden error name, d
 
   // A name is not the value. `export { mint as seal } from "./Proof.ts"` gives the same function another key, so each value of the entry points is searched for the inside's own values,
   // by identity, in whatever holds it: a nested namespace, an array, an object, a function's static, a symbol key, a hidden property, a getter's result, a map or a set, a prototype.
+  // Its limit: no search by identity sees the inside behind a wrapper function (`export const seal = (...a) => mint(...a)`) or inside a WeakMap keyed by an exported object, since
+  // neither holds the value as a property anyone can list. P2 does not seal those; a review reads them.
   expect(within.values.size, "the inside's values are read from the modules").toBeGreaterThanOrEqual(
     within.names.length,
   );

@@ -118,7 +118,7 @@ it("K3 type: permission of on: `permission` typed as another type's permission, 
   expectTypeOf(permissionTypes).toBeFunction();
 });
 
-// C1. Plant: type the error as `Denied` only: the error line is red; type the proof as `Proof<unknown>`: the proof line is red.
+// C1. Plant: type the error as `Denied` only: the error line is red; type the proof as `Proof<unknown, string>`: the proof line is red.
 const checkTypes = () => {
   const checked = MayEdit.check("reader:ann", "book:dune");
 
