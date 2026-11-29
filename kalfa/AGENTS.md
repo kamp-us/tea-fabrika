@@ -19,7 +19,8 @@ with a reason.
   Configuration and imports Configuration and Diagnostics. Source control (`@kalfa/git`) imports no kalfa
   package and ranks lowest; CI, Code hosting, Delivery and Reconciliation rank above it. Code hosting (`@kalfa/codehost`)
   imports Source control and Configuration and ranks above both. CI (`@kalfa/ci`) imports Source control, Configuration and the
-  Ledger, and ranks above them. GitHub (`@kalfa/github`) ranks above Secrets
+  Ledger, and ranks above them. CI's GitHub host (`@kalfa/ci/github`) imports CI's core, the GitHub client and
+  Configuration, and ranks above both CI and GitHub. GitHub (`@kalfa/github`) ranks above Secrets
   and Configuration and below Code hosting, CI, Conversation and Identity, which reach GitHub through it
   ([0050](../.kalfa/decisions/0050-a-vendor-client-is-its-own-package.md)).
   Transport (`@kalfa/transport`) imports Diagnostics for `Hidden.Cause` and no other kalfa package, so it ranks just above Diagnostics, beside the Ledger.

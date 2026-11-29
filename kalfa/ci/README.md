@@ -3,10 +3,12 @@
 Our CI: which builds of a repository run, and which start first when there is not room for all of them. CI knows
 commits, never change requests. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-The package holds two things that do not meet:
+The package holds three things:
 
 - **The core** (`@kalfa/ci`): the values, the facts CI keeps on the Ledger, `Slots`, `Read` and the `ci` settings. It
   is pure so far: no host and no Ledger call. The service that asks a build host and writes to the Ledger comes next.
+- **The GitHub host** (`@kalfa/ci/github`): a build host over `@kalfa/github`, described below. It imports the core and
+  the GitHub client; the core imports nothing of it.
 - **The docs-only classifier** (`@kalfa/ci/DocsOnly`), described at the end.
 
 The core imports from this repository's packages only Source control (`@kalfa/git/CommitId`), Configuration
@@ -81,6 +83,46 @@ the reason first: a retry never helps after `BadRow`.
 | `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1 | 10 |
 
 An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` takes.
+
+## The GitHub host
+
+`@kalfa/ci/github` runs builds on GitHub Actions. `layer({ repository, settings })` is a `BuildHost` that needs any
+`GitHub` service from `@kalfa/github`, and names no login.
+
+- **Start.** `start` looks for a run of the workflow on CI's branch for the build (`<prefix>/<build id>`, written so git
+  takes it). When there is none, it makes that branch at the commit, and the push starts the run. A repeat finds the run,
+  or the branch at the same commit, and starts nothing; CI's branch at another commit fails `HostError`.
+- **Holds.** `holds` reads the commit by its id, so a commit kept only on a candidate ref is held too.
+- **Changes.** `changes` asks for one page of the workflow's runs every `github.poll-interval` (30 seconds by default),
+  and reports each run on CI's branches that changed after the reader joined. `@kalfa/github`'s `watch` will take its
+  place when it lands; the poll is one call. A 5xx answer, a lost connection or a rate limit waits and asks again; any
+  other failure ends the stream with `HostError`. `list(since)` reads the runs created since `since` minus the look-back.
+- **Endings.** A run `success` or `failure` is an ending with each asked job's verdict (`skipped` is left out). A run
+  `cancelled` is still an ending when the build was red before it was canceled: a job failed before the first cancel, a
+  canceled job's own step failed (check.yaml's `stop the run`), or a job hit its time limit, which GitHub writes only as
+  the note `has exceeded the maximum execution time of`. Otherwise it is a cancel. CI's branch is deleted at the poll after
+  its ending was reported.
+- **Cancel.** `cancel` fails `HostError`: ticket 2165 builds it.
+- **Errors.** Every GitHub failure is `HostError`. The step's span names why: `error.type` is the GitHub reason's tag, and
+  `http.response.status_code` its status. Nothing GitHub said goes further.
+
+What the app must give it:
+
+- **A login that may start a run.** A push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app logs in
+  as a person or as an installation. The login is the app's wiring, never this host's.
+- **These permissions:** contents, to read a commit and make and delete a branch; actions, to read runs and jobs;
+  checks, to read a job's notes; workflows, when a commit to build changes a workflow file.
+- **A time limit on a step,** not only on a job, where a limit should end red: a job past its `timeout-minutes` ends
+  `cancelled`, and only its note tells it from a cancel.
+
+| Setting | Value | Default |
+|---|---|---|
+| `ci.github.workflow` | the workflow file that is the build, as `check.yaml` | none: required |
+| `ci.github.branch-prefix` | the prefix of CI's branches: parts of letters, digits and `-`, joined by `/` | `kalfa-ci` |
+| `ci.github.page-size` | how many runs one page asks for, 1 to 100 | 100 |
+| `ci.github.lookback` | how far before `since` a list reads runs, as `6 hours` | `6 hours` |
+
+An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `@kalfa/github`'s.
 
 ## The docs-only classifier
 

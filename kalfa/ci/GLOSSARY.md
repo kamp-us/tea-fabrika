@@ -118,3 +118,15 @@ _Avoid_: job result, job status, conclusion
 **Work**:
 What CI must ask of the host after a fact is kept, such as starting a build.
 _Avoid_: command, effect, action, task
+
+### The GitHub host
+
+**CI's branch**:
+The branch CI makes at a build's commit so the host starts the build, named from the build id and deleted after the
+build ends.
+_Avoid_: build branch, temp branch, trigger ref
+
+**Look-back**:
+How far before `since` the host reads runs when it lists what changed, so a run started earlier and still changing is
+not missed.
+_Avoid_: window, grace, buffer
