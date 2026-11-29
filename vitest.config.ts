@@ -81,8 +81,8 @@ const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.
 // The tooling folders are packages with their own vitest.config.ts too (monorepo M7): `.github/ci`, `oxlint-plugins`,
 // `scripts` and each skill's `scripts/`, found by a glob, so a new skill's config needs no edit here. Each runs its own
 // tests, and the root lists its config as a project, as with next/'s. What the root `tooling` project keeps is the tests
-// that are no package's: the root's own files' tests, and the whole-repo tests each package names in its own config's
-// `REPO_WIDE` and leaves out of its own run.
+// that are no package's: the root's own files' tests, and the whole-repo tests each package names in its own
+// repo-wide.ts (`REPO_WIDE`), which its own config imports and leaves out of its own run.
 const TOOLING_CONFIGS = globSync(
   [
     "oxlint-plugins/vitest.config.ts",
@@ -99,7 +99,9 @@ const ROOT_TESTS = TOOLING.filter((glob) => !glob.includes("/"));
 const REPO_WIDE = (
   await Promise.all(
     TOOLING_CONFIGS.map(async (path) => {
-      const own: { readonly REPO_WIDE: ReadonlyArray<string> } = await import(join(import.meta.dirname, path));
+      const own: { readonly REPO_WIDE: ReadonlyArray<string> } = await import(
+        join(import.meta.dirname, path.replace(/vitest\.config\.ts$/, "repo-wide.ts"))
+      );
       const folder = path.slice(0, -"/vitest.config.ts".length);
 
       return own.REPO_WIDE.map((file) => `${folder}/${file}`);

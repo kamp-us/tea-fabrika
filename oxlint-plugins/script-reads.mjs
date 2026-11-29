@@ -157,14 +157,24 @@ export const scriptReads = (tree, exists, prose) => {
 };
 
 /**
+ * Every file under `dir`, never in a `node_modules` folder and never through a link: a skill's `scripts/` is a workspace
+ * package, and its `node_modules` links back up the tree.
+ * @param {string} dir
+ * @returns {import("node:fs").Dirent[]}
+ */
+const files = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() && entry.name !== "node_modules" ? files(join(dir, entry.name)) : entry.isFile() ? [entry] : [],
+  );
+
+/**
  * The scripts tree, and what `reached` and `scriptReads` ask of the rest of the repo, from the disk.
  * @param {string} root
  */
 export const load = (root) => {
   const tree = new Map(
     pipe(
-      readdirSync(join(root, ".agents/skills"), { recursive: true, withFileTypes: true }),
-      Arr.filter((entry) => entry.isFile()),
+      files(join(root, ".agents/skills")),
       Arr.map((entry) => relative(root, join(entry.parentPath, entry.name))),
       Arr.filter(isScript),
       Arr.map((path) => [path, readFileSync(join(root, path), "utf8")]),

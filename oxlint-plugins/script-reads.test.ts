@@ -445,6 +445,13 @@ layer(NodeServices.layer)("load", (it) => {
           yield* fs.writeFileString(path.join(root, file), text);
         }
 
+        // A skill's scripts/ is a workspace package, so pnpm gives it a node_modules: a package's own files, and a link
+        // back up the tree, as a dependency on the repo's root package makes. The walk never goes in (ENAMETOOLONG once).
+        // Plant: walk node_modules too, and the package's file is in the tree.
+        yield* fs.makeDirectory(path.join(root, `${scripts}/node_modules/pkg`), { recursive: true });
+        yield* fs.writeFileString(path.join(root, `${scripts}/node_modules/pkg/index.ts`), "export {};");
+        yield* fs.symlink(path.join(root), path.join(root, `${scripts}/node_modules/up`));
+
         const { tree, exists, prose } = load(root);
         // Only files under a scripts/ folder, at any depth, each with its text.
         expect(Rec.fromEntries(tree)).toEqual(
