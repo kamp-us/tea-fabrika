@@ -23,6 +23,7 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 
 ## Audits
 - [guard-audit-2026-11-28.md](guard-audit-2026-11-28.md): pipeline guards to delete, simplify or keep.
+- [pipeline-event-storm-2026-11-29.md](pipeline-event-storm-2026-11-29.md): event storm of the kalfa build pipeline, hours per stage, top 5 time sinks.
 
 ## CI
 - [ci-event-storm-2026-11-28.md](ci-event-storm-2026-11-28.md): event storm of PR CI, where the time goes, six tickets.
