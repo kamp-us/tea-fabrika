@@ -24,12 +24,6 @@ const PNPM_STORE = /pnpm[\s\S]*store|store[\s\S]*pnpm/i;
 
 const ON_MAIN = "github.ref=='refs/heads/main'";
 
-// Stryker's incremental file, a few KB, is the one cache a pull request keeps for itself: its next push reuses the
-// mutants that did not change (mutation.yaml). The 10 GB limit above was the pnpm store's copies.
-const STRYKER_INCREMENTAL = "reports/stryker-incremental.json";
-
-const isStrykerIncremental = (step: Record<string, unknown>) => map(step["with"])["path"] === STRYKER_INCREMENTAL;
-
 export const lintCaches = (files: CacheFiles): string[] => {
   const errors: string[] = [];
 
@@ -76,7 +70,7 @@ export const lintCaches = (files: CacheFiles): string[] => {
   ];
 
   // C1. actions/cache cannot be told to restore only: it saves from whatever ref it runs on.
-  for (const [path, step] of everyStep.filter(([, s]) => !isStrykerIncremental(s))) {
+  for (const [path, step] of everyStep) {
     require(!uses(step, "actions/cache"), `${path}: use actions/cache/restore, and actions/cache/save on main only`);
   }
 

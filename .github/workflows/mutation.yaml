@@ -47,7 +47,7 @@ jobs:
       - if: steps.files.outputs.mutate != ''
         run: pnpm install --frozen-lockfile
       # Stryker's incremental file, kept per pull request: its next push reruns only the mutants whose code or tests
-      # changed. workflow-lint's caches.ts lets this one small file be saved off main.
+      # changed.
       - if: steps.files.outputs.mutate != ''
         name: incremental
         uses: actions/cache@v6

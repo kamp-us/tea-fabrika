@@ -61,13 +61,6 @@ for (const [name, plant, error] of [
     ".github/workflows/host.yaml: use actions/cache/restore, and actions/cache/save on main only",
   ],
   [
-    "C1: actions/cache in a pull request workflow, of any path but Stryker's incremental file",
-    (f: Files) => {
-      step(f.workflows[".github/workflows/mutation.yaml"]!, "stryker", "incremental").with!["path"] = "node_modules";
-    },
-    ".github/workflows/mutation.yaml: use actions/cache/restore, and actions/cache/save on main only",
-  ],
-  [
     "C1: setup-node's own cache in the shared setup",
     (f: Files) => {
       step(setup(f), "setup", "node").with!["cache"] = "pnpm";
