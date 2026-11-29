@@ -4,7 +4,7 @@ import { Predicate, Record as Rec } from "effect";
 // today's app (T2) or today's promise checks (T6, today's version is frozen and takes no new work; CI runs none of today's version's tests).
 import { parse } from "yaml";
 import { relatedWorkload } from "./related.ts";
-import { CHANGED_FROM_BASE, compact, denominator, map, type Rule, SHARD_OF, steps } from "./shared.ts";
+import { CHANGED_FROM_BASE, compact, denominator, map, NEXT_FILTER, type Rule, SHARD_OF, steps } from "./shared.ts";
 
 // Today's app: its package name, or its folder outside next/. No command in check.yaml runs it.
 const TODAYS_APP = /fabrika-app-old|(?<!next\/)apps\/fabrika\b/;
@@ -28,7 +28,7 @@ const VITEST_VARS: Record<string, (value: unknown) => boolean> = {
     new RegExp(
       `^${SHARD_OF}/(?:${denominator("vitest", String.raw`\d+`)}|${denominator("e2e", String.raw`\d+`)})$`,
     ).test(value),
-  FILTER: (value) => compact(value) === "needs.changes.outputs.files||needs.changes.outputs.filter||'next/ kalfa/'",
+  FILTER: (value) => compact(value) === compact(NEXT_FILTER),
   CHANGED: (value) => compact(value) === compact(CHANGED_FROM_BASE),
 };
 
