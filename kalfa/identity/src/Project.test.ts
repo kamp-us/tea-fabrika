@@ -1,15 +1,19 @@
 import { expect, it } from "@effect/vitest";
-// A1 to A4 and G1, the project: what a created change starts, what the signer's checks refuse and why, what a grant makes, what the model of the plan answers for every history, and that a
+// A1 to A5 and G1, the project: what a created change starts, what the signer's checks refuse and why, what a grant makes, what the model of the plan answers for every history, and that a
 // project is a pure value. They run in memory on every pull request. Each law that names a class of the plan makes one value of that class in every run, so every class is reached in every run.
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { Effect, Result } from "effect";
+import { Base64Url } from "effect/encoding";
 import * as Change from "./Change.ts";
 import {
   answer,
+  between,
+  bytes,
   contextFor,
   created,
   createdSigned,
   finalFixture,
+  fold,
   FORMS,
   formed,
   GRANT_KINDS,
@@ -35,6 +39,7 @@ import {
   type Model,
   type Move,
 } from "./Identity.test-support.ts";
+import * as Ids from "./Ids.ts";
 import { Origin, State } from "./Key.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
@@ -138,7 +143,7 @@ it.effect.prop(
         expect(answer(Project.created(each.signed)), `${each.cls} ${each.note}`).toBe(each.reason);
       }
     }),
-  { arbitrary: { runs: 60, seed: SEED } },
+  { arbitrary: { runs: 200, seed: SEED } },
 );
 
 // A2. Plant: delete the in check ((e) is taken); check the signature over the body without its line feed ((g) is refused wrongly, and every valid signature is refused); verify against the first key of the
@@ -494,4 +499,163 @@ it.effect.prop(
       selfRevokes(project, modelAfter(steps), "the project after the history");
     }),
   { arbitrary: { runs: 60, seed: SEED } },
+);
+
+/** The ways a wrong-length signature is drawn: the real signature cut short or run on, bytes of noise, and zeros. */
+const HOWS = ["the real signature cut or run on", "noise", "zeros"] as const;
+
+// A5. Plant: make the catch in `internal/verify.ts` return true in place of false (a signature of another length than 64 bytes is taken by `apply` and by `created`: a grant is let in and a project
+// is made with no signature). The key arm cannot reach that catch through the public entry points: `apply` looks the key up first, and `created` compares it with the device named in the body, which
+// the key schema made 32 bytes, so a key of another size is UnknownKey and BadSignature there, and is checked for those answers and for never throwing.
+it.effect.prop(
+  "A5 wrong length: a signed value whose signature is not 64 bytes, short or long, is BadSignature from apply for every key that is in and from created, and one whose key is not 32 bytes is no key the project knows, UnknownKey from apply and BadSignature from created, and none of them throws",
+  {
+    scene: sceneTexture,
+    short: between(0, 63),
+    long: between(65, 130),
+    keyShort: between(0, 31),
+    keyLong: between(33, 64),
+    noise: bytes(130),
+  },
+  ({ scene, short, long, keyShort, keyLong, noise }) =>
+    Effect.sync(() => {
+      // A project with a key of every kind that signs, all in: the device and a second human key, and a window, an agent, a hands and a command key, with the sheet. Each is a key the signature is checked for.
+      const ctx = contextFor(scene);
+      const pair = ctx.world;
+
+      const fixture = fold(ctx, undefined, [
+        grant(N.D, N.L, "human"),
+        grant(N.D, N.W, "window"),
+        grant(N.L, N.A, "agent"),
+        grant(N.D, N.H, "hands"),
+        grant(N.L, N.C, "command"),
+      ]);
+
+      const { project } = fixture;
+
+      // Every length the schema refuses is a length under 64 or over it: the edges of both sides are tried in every run, and a length drawn on each side.
+      const lengths = [0, 63, 65, short, long];
+      const keyBytes = [0, 31, 33, keyShort, keyLong];
+
+      // A signed value past the types, as a caller who does not use `make` could build one.
+      const pastTypes = (key: Ids.KeyId, body: string, signature: Uint8Array): Signed.Signed =>
+        new Signed.Signed({ key, body, signature }, { disableChecks: true });
+
+      const resized = (real: Uint8Array, length: number, style: (typeof HOWS)[number]): Uint8Array => {
+        switch (style) {
+          case "the real signature cut or run on":
+            return length <= real.length
+              ? real.slice(0, length)
+              : Uint8Array.from([...real, ...noise.slice(0, length - real.length)]);
+          case "noise":
+            return noise.slice(0, length);
+          case "zeros":
+            return new Uint8Array(length);
+        }
+      };
+
+      // A key whose bytes are not 32: its text is `ed25519:` and that many bytes in base64url, which the key schema refuses.
+      const wrongKey = (count: number): Ids.KeyId =>
+        Ids.KeyId.make(`ed25519:${Base64Url.encode(noise.slice(0, count))}`, { disableChecks: true });
+
+      const grantBody = Change.text(granted(ctx, 300, "window"));
+      const createdBody = Change.text(created(ctx, N.D, N.S));
+      const device = pair(N.D);
+
+      const forApply: Array<Probe> = [];
+      const forCreated: Array<Probe> = [];
+
+      // The signature: every key that is in signs, with its own key named, a grant that is a change and a body that is none. The signature is checked before either body is read, and before the kind.
+      for (const n of livesIn(fixture.model)) {
+        for (const [label, body] of [
+          ["a grant", grantBody],
+          ["a body that is no change", "not json"],
+        ] as const) {
+          const real = ed25519.sign(utf8(body), pair(n).secret);
+
+          // Each length meets each way of drawing it, across the keys: the way turns with the key's number and the length's place.
+          for (const [place, length] of lengths.entries()) {
+            const style = HOWS[(n + place) % HOWS.length] ?? "zeros";
+
+            forApply.push(
+              probe(
+                "signature",
+                `key ${n}, ${label}, ${length} bytes of ${style}`,
+                pastTypes(pair(n).key, body, resized(real, length, style)),
+                "BadSignature",
+              ),
+            );
+          }
+        }
+      }
+
+      const realCreated = ed25519.sign(utf8(createdBody), device.secret);
+
+      for (const length of lengths) {
+        for (const style of HOWS) {
+          forCreated.push(
+            probe(
+              "signature",
+              `the device, ${length} bytes of ${style}`,
+              pastTypes(device.key, createdBody, resized(realCreated, length, style)),
+              "BadSignature",
+            ),
+          );
+        }
+      }
+
+      // The key: a signature that is the device's own and whole, and one of another length, under a key of another size. No project knows such a key, and no created change names one.
+      const realGrant = ed25519.sign(utf8(grantBody), device.secret);
+
+      for (const count of keyBytes) {
+        const key = wrongKey(count);
+
+        for (const length of [64, 63, 65]) {
+          forApply.push(
+            probe(
+              "key",
+              `${count} bytes, a signature of ${length}`,
+              pastTypes(key, grantBody, resized(realGrant, length, "the real signature cut or run on")),
+              "UnknownKey",
+            ),
+          );
+          forCreated.push(
+            probe(
+              "key",
+              `${count} bytes, a signature of ${length}`,
+              pastTypes(key, createdBody, resized(realCreated, length, "the real signature cut or run on")),
+              "BadSignature",
+            ),
+          );
+        }
+      }
+
+      expect([...new Set(forApply.map((each) => each.cls))], "the generator reaches both classes of apply").toEqual([
+        "signature",
+        "key",
+      ]);
+      expect([...new Set(forCreated.map((each) => each.cls))], "and both of created").toEqual(["signature", "key"]);
+      expect(
+        lengths.some((length) => length < 64) && lengths.some((length) => length > 64) && !lengths.includes(64),
+        "the signature lengths are short and long, and never 64",
+      ).toBe(true);
+      expect(
+        keyBytes.some((count) => count < 32) && keyBytes.some((count) => count > 32) && !keyBytes.includes(32),
+        "the key sizes are short and long, and never 32",
+      ).toBe(true);
+
+      const before = keysHeld(project);
+
+      // One expectation for the lot: a `Result` for each, and the ones that answered another reason.
+      const wrong = [
+        ...forApply.map((each) => ({ ...each, entry: "apply", answered: answer(project.apply(each.signed)) })),
+        ...forCreated.map((each) => ({ ...each, entry: "created", answered: answer(Project.created(each.signed)) })),
+      ]
+        .filter((each) => each.answered !== each.reason)
+        .map((each) => `${each.entry} ${each.cls} ${each.note}: ${each.answered}, not ${each.reason}`);
+
+      expect(wrong, "each answers its reason and none throws").toEqual([]);
+      expect(keysHeld(project), "refusals changed nothing").toEqual(before);
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
 );
