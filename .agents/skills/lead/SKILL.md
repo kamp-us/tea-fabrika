@@ -147,8 +147,9 @@ outside the fix sends the quest back only if it breaks the slice's main job. Ans
    gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<n>/ccr/auto_merge -f merge_method=squash
    ```
 
-   The merge queue tests it on newest main and squash-merges it. An admin merge past the queue is only for a sev,
-   as [the sev skill](../sev/SKILL.md) says. If anything is pushed after your read, read again.
+   The merge queue tests it on newest main and squash-merges it. In a sev freeze only a pull request labeled
+   `sev-fix` runs CI, as [sev-commander](../sev-commander/SKILL.md) says. If anything is pushed after your read, read
+   again.
 8. **After the merge,** close any issue that no `Closes #N` line closed, then `git pull --ff-only origin main` and
    `pnpm install --frozen-lockfile` in the main checkout, so the owner can run the app from there.
 
