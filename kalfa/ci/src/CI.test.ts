@@ -1045,8 +1045,8 @@ it.effect.prop(
   RUNS,
 );
 
-/** An attribute value that is one text or one number: no list and no body. */
-const isScalar = Schema.is(Schema.Union([Schema.String, Schema.Number]));
+/** An attribute value that is one text or one finite number: no list and no body. A span number is a count or a time, so NaN or Infinity there is a bug too. */
+const isScalar = Schema.is(Schema.Union([Schema.String, Schema.Finite]));
 
 /** What a span of CI's may hold, by its name: the keys it always has, and the ones it may have. */
 const SPAN_KEYS: Readonly<

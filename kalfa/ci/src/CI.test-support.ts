@@ -1069,7 +1069,7 @@ export const hostTexture = Arbitrary.all({
 type HostTexture = typeof hostTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** One move on a host: start a build (new, or one it started before), end a running one with a report, or cancel a running one. */
-export type HostMove =
+type HostMove =
   | { readonly kind: "start"; readonly build: BuildId; readonly commit: CommitId; readonly again: boolean }
   | { readonly kind: "end"; readonly build: BuildId; readonly jobs: Report }
   | { readonly kind: "cancel"; readonly build: BuildId };
@@ -1176,7 +1176,7 @@ export const changeFor = (move: HostMove): "HostRunning" | "HostEnded" | "HostCa
 // ---- a Ledger around the memory ledger, which lets a law put trouble in CI's way and see what CI wrote: the plan's classes (n) to (q)
 
 /** One call CI made on the Ledger, as the wrapper saw it: a read and the head it gave, or an append, its expected revision and how it ended. */
-export interface Logged {
+interface Logged {
   readonly kind: "read" | "append";
   readonly stream: string;
   readonly head: number;
@@ -1418,7 +1418,7 @@ export const failedTag = (span: Tracer.Span): string | undefined =>
 // ---- plays: the plan's classes (c) and (d) as calls on CI, walked against a model that admits as soon as a slot is free
 
 /** One call a law makes on CI or on the host: a request, or the host's end of a running build. */
-export type Play =
+type Play =
   | {
       readonly kind: "request";
       readonly id: string;
@@ -1440,7 +1440,7 @@ export const resolved = (raw: RawSettings, named: ReadonlyArray<string> | undefi
   named === undefined ? raw.jobs : raw.jobs.filter((job) => named.includes(job.name));
 
 /** Whether a build of these jobs passes with this report: every job that counts passed. */
-export const passes = (jobs: ReadonlyArray<RawJob>, report: Readonly<Record<string, string>>): boolean =>
+const passes = (jobs: ReadonlyArray<RawJob>, report: Readonly<Record<string, string>>): boolean =>
   jobs.every((job) => !job.counts || (Object.hasOwn(report, job.name) && report[job.name] === "passed"));
 
 const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, start: number, name: string) => {
