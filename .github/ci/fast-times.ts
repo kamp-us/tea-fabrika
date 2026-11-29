@@ -10,7 +10,11 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Result, Schema } from "effect";
-import { readFiles, type Section } from "./time-table.ts";
+
+/** What a table read, or why it could not. */
+export type Section<A> =
+  | { readonly _tag: "read"; readonly rows: readonly A[] }
+  | { readonly _tag: "unavailable"; readonly reason: string };
 
 /** D3's budget for one plain test file at fast depth on CI, in seconds. */
 export const BUDGET = 20;
@@ -60,16 +64,35 @@ export const readRun = (input: unknown): Run => {
       };
 };
 
+// Vitest's JSON reporter: one entry per test file, its times in milliseconds since the epoch. A file's `startTime` is
+// its first test's start and its `endTime` its last test's end (Vitest 5.1.2's JSON reporter), so its import, its
+// collection, the setup file and its hooks outside the tests are not in it; the report gives no whole-file time.
+const Report = Schema.Struct({
+  testResults: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      status: Schema.String,
+      startTime: Schema.Finite,
+      endTime: Schema.Finite,
+      assertionResults: Schema.Array(Schema.Unknown),
+    }),
+  ),
+});
+
 /** A Vitest JSON report's files, each with the package `packageOf` names for its path from `root`. */
 export const readTestFiles = (input: unknown, root: string, packageOf: (path: string) => string): Section<TestFile> => {
-  const read = readFiles(input, root);
+  const decoded = Schema.decodeUnknownResult(Report)(input);
 
-  return read._tag === "read"
+  return Result.isSuccess(decoded)
     ? {
         _tag: "read",
-        rows: read.rows.map((file) => ({ path: file.path, package: packageOf(file.path), seconds: file.seconds })),
+        rows: decoded.success.testResults.map((file) => {
+          const path = relative(root, file.name);
+
+          return { path, package: packageOf(path), seconds: Math.max(0, file.endTime - file.startTime) / 1000 };
+        }),
       }
-    : read;
+    : { _tag: "unavailable", reason: "the report is not Vitest's JSON" };
 };
 
 const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll(/\s+/g, " ").trim();
@@ -106,9 +129,9 @@ export const filesTable = (files: Section<TestFile>, how: string): string =>
     `Measured on ${cell(how)}.`,
     ...(files._tag === "read"
       ? [
-          `${files.rows.filter((row) => row.seconds > BUDGET).length} of ${files.rows.length} files took over ${BUDGET} s, D3's budget for one plain test file.`,
+          `${files.rows.filter((row) => row.seconds > BUDGET).length} of ${files.rows.length} files whose tests took over ${BUDGET} s (import and setup not counted), against D3's budget for one plain test file.`,
           table(
-            ["File", "Package", "Seconds", `Over ${BUDGET} s`],
+            ["File", "Package", "Tests' seconds", `Over ${BUDGET} s`],
             [2],
             slowestFirst(files.rows, (row) => row.path).map((row) => [
               row.path,
@@ -192,7 +215,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
       : [
           filesTable(
             { _tag: "read", rows: files },
-            `${runner}, ${depth}; the root run with ${env["FABRIKA_MAX_WORKERS"] ?? "3"} Vitest workers (FABRIKA_MAX_WORKERS), a package's own run with Vitest's default`,
+            `${runner}, ${depth}; the root run with ${env["FABRIKA_MAX_WORKERS"] ?? "3"} Vitest workers (FABRIKA_MAX_WORKERS), a package's own run with Vitest's default; a file's time runs from its first test's start to its last test's end, as Vitest's JSON report gives it, so import, collection, the setup file and hooks outside the tests are not counted`,
           ),
         ]),
     "",

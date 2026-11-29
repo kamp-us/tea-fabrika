@@ -1,8 +1,9 @@
 // Today's CI, serving both versions. check.yaml's turbo job (monorepo M1, ticket 2497): Turborepo runs each affected
 // non-frozen package's test, lint and typecheck, beside the old jobs, at fast depth, on turbo's local cache alone, and
-// tables their times. It is not required yet, so ci-required does not need it and it never cancels the run; it holds
-// no secret, variable or token, since no remote cache is set up. The four laws it is the exception to name it:
-// ci-required.ts, fail-fast.ts, caches.ts (its save is the one off main) and record.ts (its upload).
+// tables their times. It is required (ci-required needs it, and required.mjs never lets it skip), since the next job no
+// longer runs the package tests it runs. It never cancels the run, and it holds no secret, variable or token, since no
+// remote cache is set up. The three laws it is the exception to name it: fail-fast.ts (no stop step, a read-only
+// token), caches.ts (its save is the one off main) and record.ts (its upload).
 import { Predicate } from "effect";
 import { allSteps, cancels, compact, env, map, type Rule, uses } from "./shared.ts";
 
@@ -17,7 +18,7 @@ export const TURBO_RUN = `pnpm exec turbo run test lint typecheck --affected --s
 /** The whole repo once, on the `fast-times` label: each package's typecheck and tests, forced, and the root's next project. */
 const WHOLE_REPO = [
   `pnpm exec turbo run typecheck --force --summarize ${FROZEN}`,
-  `pnpm exec turbo run test --force --summarize ${FROZEN} -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json`,
+  `pnpm exec turbo run test --force --summarize ${FROZEN}`,
   'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
 ].join("\n");
 
@@ -73,8 +74,8 @@ export const turboJob: Rule = ({ jobs }, require) => {
   const at = (find: (step: Record<string, unknown>) => boolean) => list.findIndex(find);
   const text = JSON.stringify(job);
 
-  // TB1. Not required yet: no job needs it, it reads the old selection from changes and select, it runs after any
-  // result of theirs but a cancel, and its token reads contents alone, so it can cancel nothing.
+  // TB1. It reads the old selection from changes and select, it runs after any result of theirs but a cancel, and its
+  // token reads contents alone, so it can cancel nothing.
   require(JSON.stringify(job["needs"]) === JSON.stringify(["changes", "select"]) &&
     compact(job["if"]) ===
       "!cancelled()", "TB1: turbo needs changes and select, and runs after any result of theirs but a cancel");

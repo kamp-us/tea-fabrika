@@ -80,8 +80,11 @@ const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
-  // The setup file and the time limits, shared with each package's own config (vitest.shared.ts).
-  ...sharedConfig.test,
+  // The setup file and the time limits, shared with each package's own config (vitest.shared.ts). Its report settings
+  // are a package run's, so the root takes only these.
+  setupFiles: sharedConfig.test?.setupFiles ?? [],
+  testTimeout: sharedConfig.test?.testTimeout,
+  hookTimeout: sharedConfig.test?.hookTimeout,
   // A changed trigger selects every test in CI. Tests read these files without importing them.
   // `--changed` swaps a lockfile, `tsconfig*.json` or `package.json` it can tie to packages for
   // those packages' tests, and leaves the rest to select all (vitest.changed.ts).

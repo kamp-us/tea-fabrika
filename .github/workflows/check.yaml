@@ -689,8 +689,9 @@ jobs:
       - *stop
 
   # Turborepo beside the old jobs (monorepo M1, ticket 2497): each affected package's test, lint and typecheck, today's
-  # frozen folders left out (a negative filter only takes away from --affected's set). Not required yet: ci-required
-  # does not need it, it never cancels the run, and its token reads contents alone. No remote cache, so no secret or
+  # frozen folders left out (a negative filter only takes away from --affected's set). Required: ci-required needs it
+  # and required.mjs never lets it skip, since the next job no longer runs the package tests it runs. It never cancels
+  # the run, and its token reads contents alone. No remote cache, so no secret or
   # variable: turbo's local cache is kept in actions/cache under the run's commit, so a second run of the same head
   # replays every task. It runs at fast depth (FABRIKA_TEST_DEPTH unset), and tables each turbo run's task times
   # (fast-times.ts) in its job summary and an upload. It waits on select only to print, beside turbo's own pick, what
@@ -758,7 +759,7 @@ jobs:
         timeout-minutes: 60
         run: |-
           pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-          pnpm exec turbo run test --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
+          pnpm exec turbo run test --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
           pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
       - name: fast times
         if: ${{ !cancelled() }}
@@ -776,7 +777,7 @@ jobs:
 
   # The one check from this workflow that GitHub's ruleset for main requires, so a merge made outside
   # catchup.sh is refused while a job above is red. The same name and shape as phoenix's (its ci.yml
-  # and its own decision records). It needs every other job here but turbo (not required yet), and runs even when one failed
+  # and its own decision records). It needs every other job here, turbo included, and runs even when one failed
   # or the run was canceled: a skipped required check counts as passed on GitHub, so this job never
   # skips. required.mjs passes a job's skip only when changes said that job need not run, from the
   # same output its `if:` reads.
@@ -789,7 +790,7 @@ jobs:
   # running: a normal cancel leaves an `always()` job be. It needs no `actions: write`, so it drops it.
   ci-required:
     name: ${{ github.event.pull_request.draft && 'ci-required (draft)' || 'ci-required' }}
-    needs: [changes, check, typecheck, next, select, related]
+    needs: [changes, check, typecheck, next, select, related, turbo]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

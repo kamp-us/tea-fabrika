@@ -19,7 +19,7 @@ export const failFast: Rule = ({ workflow, jobs }, require) => {
   for (const [name, job] of Rec.toEntries(jobs).filter(([name]) => name !== "ci-required")) {
     const list = allSteps(map(job));
     const cancels = list.filter((step) => Predicate.isString(step["run"]) && step["run"].includes("run cancel"));
-    // Turbo is not required yet (monorepo M1): it cancels nothing, and its own read-only token is TB1's (turbo-job.ts).
+    // Turbo (monorepo M1) cancels nothing: a red turbo fails ci-required, and its own read-only token is TB1's (turbo-job.ts).
     const required = name !== TURBO;
     // F1. Last, so `failure()` has seen every other step of the job. The one step that cancels, so
     // no second one can stop a push to main.

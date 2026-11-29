@@ -15,7 +15,8 @@
 //    changes can pass a skip.
 // 5. An ungated job (changes, or one added later) `skipped`: fails.
 // 6. `failure`, `cancelled`, an empty or unknown result: fails, whatever the output says.
-// 7. A gated job, or changes, absent from `needs`: fails.
+// 7. A gated job, changes, or a job of `always`, absent from `needs`: fails.
+// 11. A job of `always` (turbo, monorepo M1) has no skip rule: it runs on every event, so only `success` passes it.
 // 8. `needs` that is not an object, or JSON that does not parse: fails.
 // 9. A matrix job (next) is one `needs` entry; GitHub folds its shards into one result.
 // 10. A `cancelled` job's line says why it may read so, since `stop the run` (check.yaml, ticket 990) cancels
@@ -41,6 +42,13 @@ export const gates = {
   related: ["related"],
 };
 
+/**
+ * The jobs that run on every event and may never skip: each must be in `needs` and end `success`. Turbo (monorepo M1)
+ * runs each affected package's own tests, which the `next` job no longer runs, so a skipped, failed or cancelled turbo
+ * fails the verdict. workflow-lint's ci-required law holds that ci-required needs it.
+ */
+export const always = /** @type {const} */ (["turbo"]);
+
 /** @typedef {{ pass: boolean, lines: string[] }} Verdict */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -60,7 +68,7 @@ export const judge = (needs) => {
   }
 
   const outputs = field(needs["changes"], "outputs");
-  const absent = ["changes", ...gated].filter((name) => !(name in needs));
+  const absent = ["changes", ...gated, ...always].filter((name) => !(name in needs));
   const lines = absent.map((name) => `${name}: not in needs, fail`);
   let pass = absent.length === 0;
 
