@@ -381,7 +381,7 @@ export const displayOnly = (from, head, paths, run) => {
 
 /**
  * A merge queue's run of this workflow, as GitHub's API lists it: the fields `tested` reads.
- * @typedef {{id: number, status: string, conclusion: string | null, head_commit: {tree_id: string} | null, html_url: string}} QueueRun
+ * @typedef {{id: number, status: string, conclusion: string | null, head_commit: {tree_id: string} | null, head_branch: string | null, html_url: string}} QueueRun
  */
 
 /**
@@ -485,23 +485,52 @@ const treeOf = (sha, run) => {
 };
 
 /**
- * The merge queue run that already tested the tree this push brings, or `null`. A queue run counts
- * when it ended `success` and its head has the push's tree. The tree alone is the match, never the
- * commit message: the queue moves main to the very commit it tested, and a squash merge from the
- * queue makes a new commit with that same tree, so the push would test files the queue already
- * passed. When several entries land at once, each entry's own run passed its part, and main's full
- * run (scheduled.yaml) still runs every test within the hour. A matched push saves no tsc cache for
- * main, since typecheck does not run: pull requests restore the newest one an earlier push saved.
- * Any doubt is `null`: a tree git cannot read, a rejected or malformed answer, a run with no link
- * to name, or no such run (an admin merge, a direct push, or a queue run that failed or was
- * canceled).
+ * Whether a queue run built on `base` started from what main held before the push: `before`
+ * itself, or a commit with its tree `from`. A base git cannot read is not.
+ * @param {string | null} base
+ * @param {string} before
+ * @param {string | null} from `before`'s tree
+ * @param {Runner} run
+ */
+const builtOn = (base, before, from, run) =>
+  base !== null && (base === before || (from !== null && treeOf(base, run) === from));
+
+/**
+ * The commit a merge queue run was built on, read from the branch the queue made for it
+ * (`gh-readonly-queue/main/pr-<n>-<base sha>`), or `null` for any other branch name.
+ * @param {string | null} branch
+ * @returns {string | null}
+ */
+const queueBase = (branch) => {
+  const found = typeof branch === "string" ? /^gh-readonly-queue\/main\/pr-\d+-([a-f0-9]{40})$/.exec(branch) : null;
+
+  return found?.[1] ?? null;
+};
+
+/**
+ * The merge queue run that already tested what this push brings, or `null`. A queue run counts
+ * when it ended `success`, its head has the push's tree, and it was built on `before`, or on a
+ * commit git reads with `before`'s tree. The match is by tree and base, never by commit message:
+ * the queue moves main to the very commit it tested, and a squash merge from the queue makes a new
+ * commit with that same tree, so the push would test files the queue already passed. The base
+ * matters when several entries land at once: the queue groups up to three, the last entry's run was
+ * built on the entry before it, so its `--changed` tests missed that entry's files, and that entry's
+ * own run may have failed. Such a push runs in full. A matched push saves no tsc cache for main,
+ * since typecheck does not run: pull requests restore the newest one an earlier push saved. It also
+ * runs no visual e2e leg of the next job, which runs only on a push to main or a pull request
+ * labeled `visual`, never in a queue group: a visual break that came through the queue is caught by
+ * main's full run (scheduled.yaml) within the hour. Any doubt is `null`: a tree git cannot read, a
+ * rejected or malformed answer, a run with no link to name or no base to read, or no such run (an
+ * admin merge, a direct push, or a queue run that failed or was canceled).
+ * @param {string} before what main held before the push
  * @param {string} head the push's commit
  * @param {Runner} run
  * @param {Api} api
  * @returns {Promise<{id: number, url: string, tree: string} | null>}
  */
-const tested = async (head, run, api) => {
+const tested = async (before, head, run, api) => {
   const tree = treeOf(head, run);
+  const from = treeOf(before, run);
 
   if (tree === null) {
     return null;
@@ -513,6 +542,7 @@ const tested = async (head, run, api) => {
         queued.status === "completed" &&
         queued.conclusion === "success" &&
         queued.head_commit?.tree_id === tree &&
+        builtOn(queueBase(queued.head_branch), before, from, run) &&
         typeof queued.id === "number" &&
         typeof queued.html_url === "string" &&
         queued.html_url !== ""
@@ -820,7 +850,7 @@ export const outputs = async ({
   const first = scope(paths, event, [], shown);
 
   if (!same) {
-    const queued = event === "push" && paths !== null && api !== null ? await tested(head, run, api) : null;
+    const queued = event === "push" && paths !== null && api !== null ? await tested(base, head, run, api) : null;
 
     const pulled =
       event === "merge_group" && paths !== null && api !== null ? await matched(base, head, run, api) : null;
