@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, expect, it } from "@effect/vitest";
 import { Config, Effect, Record as Rec, Schema } from "effect";
 import * as fc from "fast-check";
+import { vi } from "vitest";
+import { createVitest } from "vitest/node";
+import { Shards, rowsAt } from "../../vitest.shards.ts";
 import { readers } from "./changes.mjs";
 import {
   budgetOf,
@@ -22,7 +25,7 @@ import {
   split,
   withReaders,
 } from "./legs.ts";
-import { nextFiles, visualFiles } from "./shard-rows.ts";
+import { nextFiles, projectFiles, visualFiles } from "./shard-rows.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
@@ -164,12 +167,75 @@ it("property: a selection whose seconds fit the budget gives one leg", () => {
   );
 });
 
-it("scenario: every next/ file selected, with today's table, gives exactly today's legs", () => {
-  // The real file sets, measured table and check.yaml: a big pull request runs every leg, as now.
+it("scenario: every next/ file selected, with the full-depth rows, gives exactly today's legs", () => {
+  // The real file sets, the full-depth rows (every leg runs at full depth, so legs.ts sizes by them,
+  // T1337) and check.yaml: a big pull request runs every leg, as now. S2 below holds the next
+  // project's files to the same five legs and to what `Shards` keeps on each.
   // Plant: the budget doubled (red: fewer legs than today's).
   expect(shards(size(pr, { vitest, e2e }, full, limit))).toEqual(["e2e-1", "e2e-2", "1", "2", "3", "4", "5"]);
   expect(shards(full)).toEqual([...e2eLegs(workflow), ...vitestLegs(workflow)]);
 });
+
+// T1337, today's CI. Pull request 2401 touched a rerun trigger, so its size step listed every file of
+// the `next` project (376 files, `vitest list --project next`). legs.ts split them by the merge-line
+// rows (3 legs: 1 / 177 / 198 files, leg 1 holding QuotaRunner.test.ts alone), while the legs split
+// by the full-depth rows and ran 1 / 205 / 170 files, and a file with no row started late on leg 2,
+// which ran into the job's 17 minutes (run 46189661115). Here the real `next` files, the real rows
+// and check.yaml's BUDGET and limit go through legs.ts as the size step runs it, and each leg is
+// compared with what a real Vitest's `Shards` keeps for it at full depth.
+// Plant, run once and restored (the reach is in the commit body): legs.ts's default table back to
+// `measured` (red: three legs, and leg 1 holds QuotaRunner.test.ts alone).
+it.effect(
+  "S2 scenario: a pull request that selects the whole next project, sized by legs.ts with its own defaults, gets the full five vitest legs, each leg's files are what Shards keeps at full depth for it, and the longest leg's rows are at most the mean plus the heaviest file",
+  () =>
+    Effect.gen(function* () {
+      const files = yield* promised(() => projectFiles(ROOT, "next"));
+      const rows = rowsAt("full");
+      const legs = size(pr, { vitest: files, e2e: [] }, full, limit);
+      expect(shards(legs)).toEqual(["1", "2", "3", "4", "5"]);
+      expect(legs.vitest).toBe(full.vitest);
+
+      const kept: string[][] = [];
+
+      for (let leg = 1; leg <= legs.vitest; leg++) {
+        // No results cache, as in CI: a file that failed in a local run would not otherwise stay in its place.
+        const instance = yield* promised(() =>
+          createVitest("test", {
+            root: ROOT,
+            watch: false,
+            cache: false,
+            project: ["next"],
+            shard: `${leg}/${legs.vitest}`,
+          }),
+        );
+
+        const mine = yield* Effect.ensuring(
+          promised(async () => {
+            const specs = await instance.globTestSpecifications();
+            expect(specs.map((spec) => relative(ROOT, spec.moduleId)).toSorted()).toEqual(files);
+
+            const Sequencer = class extends Shards {
+              override readonly rows = rows;
+            };
+
+            return (await new Sequencer(instance).shard(specs)).map((spec) => relative(ROOT, spec.moduleId)).toSorted();
+          }),
+          promised(() => instance.close()).pipe(Effect.orDie),
+        );
+
+        kept.push(mine);
+      }
+
+      expect(kept).toEqual(split(files, legs.vitest));
+      expect(kept.flat().toSorted()).toEqual(files);
+      const loads = kept.map((leg) => total(leg, rows));
+      const mean = loads.reduce((sum, load) => sum + load, 0) / legs.vitest;
+      const heaviest = Math.max(...files.map((path) => total([path], rows)));
+      expect(Math.max(...loads), `loads ${loads.map((load) => load.toFixed(0)).join(", ")}`).toBeLessThanOrEqual(
+        mean + heaviest,
+      );
+    }),
+);
 
 // The changed-tests rule narrowed this law: the merge queue and a push to main left it. They size their legs as a pull
 // request does, so none of the three runs the whole suite; the schedule does. Ticket 997 narrowed it
@@ -326,6 +392,89 @@ const budgets = fc.double({ min: 1, max: 1200, noNaN: true }).map((seconds) => (
 /** The longest of `count` legs' table seconds when `split` cuts `files`. */
 const longestOf = (files: readonly string[], count: number, table: Readonly<Record<string, number>>) =>
   Math.max(0, ...split(files, count, table).map((leg) => total(leg, table)));
+
+/** What `run` returns, and the lines it prints with console.log: a law reads them, and nothing shows. */
+const captured = <A>(run: () => A): { readonly value: A; readonly lines: string[] } => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+  try {
+    const value = run();
+
+    return { value, lines: log.mock.calls.map((args) => args.join(" ")) };
+  } finally {
+    log.mockRestore();
+  }
+};
+
+/** The line `fewest` prints when the cap holds the count below what the planner wants. */
+const warning = (most: number, planned: number) =>
+  `::warning::legs: the cap held the count at ${most}, but the planner wanted ${planned}, so a leg runs past its limit`;
+
+/**
+ * Up to 8 of the real next/ files, a scratch table that gives each a whole-second row or none, a cap
+ * of 0 to 3 legs, and a limit that is a whole percent of the table's total. So a cap often holds the
+ * count down, and a file alone can be over the limit. Doubles would lean on tiny rows, which fit any count.
+ */
+const capped = () =>
+  fc
+    .tuple(
+      fc.subarray(vitest, { maxLength: 8 }),
+      fc.array(fc.option(fc.integer({ min: 1, max: 600 }), { nil: undefined }), { minLength: 8, maxLength: 8 }),
+      fc.integer({ min: 0, max: 3 }),
+      fc.integer({ min: 0, max: 100 }),
+    )
+    .map(([files, rows, most, percent]) => {
+      const table: Record<string, number> = {};
+
+      for (const [i, path] of files.entries()) {
+        const row = rows[i];
+
+        if (row !== undefined) {
+          table[path] = row;
+        }
+      }
+
+      return { files, table, most, limit: (percent / 100) * total(files, table) };
+    });
+
+// fewest's warning: one line when the cap holds the count below the fewest legs that fit, naming both
+// counts, and none when the cap allows that count. A cap of 0 is a kind switched off, and a file alone
+// over the limit fits no count, so neither prints a line.
+it("property: fewest prints one line naming the cap and the planner's count when the cap holds the count down, and none when it does not", () => {
+  // Plants, each run once on legs.ts and restored: no line at all (red: a cap that holds the count is
+  // silent); a line on every call with a cap (red: a count the cap allows speaks); the two counts swapped
+  // in the line (red: the line names the wrong pair).
+  fc.assert(
+    fc.property(capped(), ({ files, table, most, limit }) => {
+      // The fewest legs that fit the limit, the count the planner wants; none when no count fits.
+      const fit = files.map((_, i) => longestOf(files, i + 1, table)).findIndex((share) => share <= limit);
+      const planned = fit === -1 ? undefined : fit + 1;
+      const { value, lines } = captured(() => fewest(files, most, limit, table));
+
+      expect(value).toBeLessThanOrEqual(most);
+      expect(lines).toEqual(most > 0 && planned !== undefined && planned > most ? [warning(most, planned)] : []);
+    }),
+    options,
+  );
+});
+
+it("pinned: four 500-second files under a cap of 2 print one line naming 2 and 4, and under a cap of 4 print none", () => {
+  // Two legs of two files each run 1,000 s, past the 830 s room; four legs of one file each run 500 s.
+  const files = ["a", "b", "c", "d"];
+  const table = { a: 500, b: 500, c: 500, d: 500 };
+
+  expect(captured(() => fewest(files, 2, 830, table))).toEqual({ value: 2, lines: [warning(2, 4)] });
+  expect(captured(() => fewest(files, 4, 830, table))).toEqual({ value: 4, lines: [] });
+});
+
+it("pinned: a cap of 0 prints none, and one file alone over the limit prints none, since no cap is to blame", () => {
+  // A cap of 0 switches its kind off. One file of 900 s is over the 830 s room, so no count fits.
+  expect(captured(() => fewest(["a", "b", "c", "d"], 0, 830, { a: 500, b: 500, c: 500, d: 500 }))).toEqual({
+    value: 0,
+    lines: [],
+  });
+  expect(captured(() => fewest(["a"], 1, 830, { a: 900 }))).toEqual({ value: 1, lines: [] });
+});
 
 /**
  * A budget, and either some of the real files with a scratch table, or up to 12 real vitest files

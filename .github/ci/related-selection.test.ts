@@ -28,7 +28,8 @@ const options = { arbitrary: { seed: 119120, runs: 100, size: 100 } };
 
 const sizing: Sizing = {
   "next-integration": { most: 5, limit: 100 },
-  tooling: { most: 2, limit: 200 },
+  tooling: { most: 6, limit: 200 },
+  parallel: 11,
   table: {},
 };
 
@@ -68,7 +69,7 @@ it.prop(
 
     expect(new Set(all).size).toBe(all.length);
 
-    expect(Object.keys(result.legs).length).toBeLessThanOrEqual(7);
+    expect(Object.keys(result.legs).length).toBeLessThanOrEqual(sizing["next-integration"].most + sizing.tooling.most);
 
     expect(Object.keys(result.legs).length === 0).toBe(integration + tooling === 0);
 
@@ -197,9 +198,10 @@ const envOf = (event: string, decoy: string) => ({
   HEAD,
   BASE,
   MOST_INTEGRATION: "5",
-  MOST_TOOLING: "2",
+  MOST_TOOLING: "6",
   LIMIT_INTEGRATION: "17",
   LIMIT_TOOLING: "30",
+  MAX_PARALLEL: "11",
 });
 
 /** git as the select step asks it: the tested commit, the merge base and the change. */
@@ -474,8 +476,9 @@ it.prop(
       expect(classify([path], event), path).toMatchObject({ check: true, typecheck: true, build: false });
     }
 
-    // Any other Markdown of the package is docs: no program reads it (@kalfa/ci/DocsOnly).
-    expect(classify([`kalfa/config/${word}.md`], event)).toMatchObject({ check: false, typecheck: false });
+    // Any other Markdown of the package is docs: no program reads it (@kalfa/ci/DocsOnly), and check's lint still reads
+    // its text (plan A1 of .kalfa/quests/no-leakgrep-PLAN.md).
+    expect(classify([`kalfa/config/${word}.md`], event)).toMatchObject({ check: true, typecheck: false });
   },
   options,
 );
@@ -548,32 +551,84 @@ it.prop(
     expect(printed["consumer"]).toBe(result.consumer);
     expect(Object.keys(result).toSorted()).toEqual(["consumer", "legs", "projects"]);
 
-    // Any other placement throws, and the nine-leg cap still does.
+    // Any other placement throws.
     expect(() =>
       select("push", { "next-integration": () => [...ordinary, CONSUMER], tooling: () => scripts }, sizing),
-    ).toThrow();
-
-    const heavy = (files: readonly string[]) => Object.fromEntries(files.map((file) => [file, 100]));
-
-    const crowded = {
-      "next-integration": Array.from({ length: 9 }, (_, i) => `next/h-${i}.integration.test.ts`),
-      tooling: [CONSUMER, ".github/ci/h-1.test.ts", ".github/ci/h-2.test.ts"],
-    };
-
-    expect(() =>
-      select(
-        "push",
-        { "next-integration": () => crowded["next-integration"], tooling: () => crowded.tooling },
-        {
-          "next-integration": { most: 9, limit: 100 },
-          tooling: { most: 3, limit: 100 },
-          table: heavy([...crowded["next-integration"], ...crowded.tooling]),
-        },
-      ),
     ).toThrow();
   },
   options,
 );
+
+/**
+ * The selection of `integration` and `tooling` files that each fill one leg alone (100 s of table against a
+ * 100 s room), so the leg count is the file count, under a `parallel` limit and caps that never bind.
+ */
+const crowdedAt = (parallel: number, integration: number, tooling: number) => {
+  const files = filesOf(integration, tooling);
+
+  return select(
+    "push",
+    { "next-integration": () => files["next-integration"], tooling: () => files.tooling },
+    {
+      "next-integration": { most: 40, limit: 100 },
+      tooling: { most: 40, limit: 100 },
+      parallel,
+      table: Object.fromEntries([...files["next-integration"], ...files.tooling].map((file) => [file, 100])),
+    },
+  );
+};
+
+const kinds = (result: ReturnType<typeof crowdedAt>) => ({
+  integration: Object.values(result.projects).filter((project) => project === "next-integration").length,
+  tooling: Object.values(result.projects).filter((project) => project === "tooling").length,
+});
+
+// L1: the limit is an input. Plant on related.ts, run once and restored: a constant (9, 10, 11 or 12) in place
+// of `sizing.parallel` is red for a drawn limit on either side of it.
+it.prop(
+  "L1 a selection of exactly `parallel` legs passes and one leg more throws, for any limit and any split of the legs between the two projects",
+  {
+    parallel: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })),
+    share: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 })),
+  },
+  ({ parallel, share }) => {
+    const integration = share % (parallel + 1);
+
+    const result = crowdedAt(parallel, integration, parallel - integration);
+
+    expect(Object.keys(result.legs)).toHaveLength(parallel);
+    expect(kinds(result)).toEqual({ integration, tooling: parallel - integration });
+    expect(() => crowdedAt(parallel, integration, parallel - integration + 1)).toThrow();
+    expect(() => crowdedAt(parallel, integration + 1, parallel - integration)).toThrow();
+  },
+  options,
+);
+
+it("pinned: with a limit of 11, five integration and six tooling legs pass, and a twelfth leg throws", () => {
+  const result = crowdedAt(11, 5, 6);
+
+  expect(Object.keys(result.legs)).toHaveLength(11);
+  expect(kinds(result)).toEqual({ integration: 5, tooling: 6 });
+  expect(() => crowdedAt(11, 5, 7)).toThrow();
+  expect(() => crowdedAt(11, 6, 6)).toThrow();
+});
+
+// L2: the step reads its limit from MAX_PARALLEL. Plants on related.ts, each run once and restored: the limit
+// read from another variable (red); a constant in its place (red); no check (red, a limit of 1 passes two legs).
+it("pinned: the select step takes its leg limit from MAX_PARALLEL, so 2 passes one integration and one tooling leg, and 1, 0 or none throws", () => {
+  const at = (parallel: string | undefined) =>
+    run({
+      env: { ...envOf("push", "push"), MAX_PARALLEL: parallel },
+      git: gitOf([".github/ci/h-0.test.ts"]),
+      list: (args) =>
+        args.includes("next-integration") ? ["next/packages/a/src/b.integration.test.ts"] : [".github/ci/h-0.test.ts"],
+    });
+
+  expect(Object.keys(at("2").record.legs)).toHaveLength(2);
+  expect(() => at("1")).toThrow();
+  expect(() => at("0")).toThrow();
+  expect(() => at(undefined)).toThrow();
+});
 
 // The paths a run's change may touch that Vitest's `forceRerunTriggers` names. Vitest decides what each
 // selects once vitest.changed.ts has narrowed it, so the selector must treat them as any changed file.
@@ -773,9 +828,10 @@ const selectorRun = (given: Selected) => {
       BASE: base,
       HEAD: head,
       MOST_INTEGRATION: "5",
-      MOST_TOOLING: "2",
+      MOST_TOOLING: "6",
       LIMIT_INTEGRATION: "17",
       LIMIT_TOOLING: "30",
+      MAX_PARALLEL: "11",
       RECORD: record,
       GITHUB_OUTPUT: out,
       STAND_IN_MODEL: join(dir, "model.json"),

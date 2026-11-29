@@ -1,6 +1,8 @@
 ---
 name: step-plan
 description: The plan step for one pull request. Use when the lead hands a ticket to the plan writer.
+model: opus
+effort: medium
 disallowedTools: Agent
 skills:
   - plan
