@@ -37,7 +37,12 @@ const main = Effect.fn("publish.main")(function* (asked: Publish.Words) {
 
   const checkedOut = yield* git(dir, "branch", "--show-current");
   const title = yield* git(dir, "log", "-1", "--format=%s", head);
-  const services = Layer.mergeAll(PushesProcess.layer(import.meta.dirname), PullRequestsGh.layer(repo, dir));
+
+  const services = Layer.mergeAll(
+    PushesProcess.layer(import.meta.dirname),
+    PullRequestsGh.layer(repo, dir, process.env.CLAUDE_CODE_REMOTE === "true"),
+  );
+
   const fs = yield* FileSystem.FileSystem;
 
   const body =

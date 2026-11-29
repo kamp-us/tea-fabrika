@@ -22,21 +22,28 @@ const handle = (code: number, out = "https://github.com/owner/repo/pull/71\n") =
     unref: Effect.succeed(Effect.void),
   });
 
-const layers = (code: number) => {
+/** GitHub's REST answer to a new draft: its number and the head it holds. */
+const madeDraft = (sha: string) => JSON.stringify({ number: 71, head: { sha } });
+
+/** gh answers REST calls with `rest`, and every other command (the bot) with the draft's URL. */
+const layers = (code: number, cloud = false, rest: string = madeDraft("a".repeat(40))) => {
   const spawner = Recorder.layer(ChildProcessSpawner.ChildProcessSpawner, {
-    spawn: () => Effect.succeed(handle(code)),
+    spawn: (command) =>
+      Effect.succeed(
+        ChildProcess.isStandardCommand(command) && command.command === "gh" ? handle(code, rest) : handle(code),
+      ),
   });
 
-  return Layer.merge(spawner, PullRequestsGh.layer("owner/repo", ".").pipe(Layer.provide(spawner)));
+  return Layer.merge(spawner, PullRequestsGh.layer("owner/repo", ".", cloud).pipe(Layer.provide(spawner)));
 };
 
 const commandArgs = (command: ChildProcess.StandardCommand) => command.args.map(String);
 
 describe("PullRequestsGh draft actor selection", () => {
   it.effect.prop(
-    "property: agent branches use the bot route; other branches keep the CLI actor and exact text",
-    { branch: Schema.Literals(["fabrikalfa/task", "person/task", "fabrikalfa-wrong/task"]) },
-    ({ branch }) =>
+    "property: on a laptop agent branches use the bot route; other branches, and every branch in a cloud session, get a REST draft as the session's login with the exact text",
+    { branch: Schema.Literals(["fabrikalfa/task", "person/task", "fabrikalfa-wrong/task"]), cloud: Schema.Boolean },
+    ({ branch, cloud }) =>
       Effect.gen(function* () {
         const prs = yield* PullRequests;
         expect(yield* prs.draft(branch, text, "a".repeat(40))).toBe(71);
@@ -48,7 +55,7 @@ describe("PullRequestsGh draft actor selection", () => {
           return yield* Effect.die("expected one command");
         }
 
-        if (branch.startsWith("fabrikalfa/")) {
+        if (branch.startsWith("fabrikalfa/") && !cloud) {
           expect(command.command).toBe("node");
           expect(commandArgs(command)).toEqual([
             expect.stringMatching(/\/botpush\.mjs$/),
@@ -67,22 +74,30 @@ describe("PullRequestsGh draft actor selection", () => {
         } else {
           expect(command.command).toBe("gh");
           expect(commandArgs(command)).toEqual([
-            "pr",
-            "create",
-            "-R",
-            "owner/repo",
-            "--draft",
-            "--base",
-            "main",
-            "--head",
-            branch,
-            "--title",
-            text.title,
-            "--body",
-            text.body,
+            "api",
+            "-X",
+            "POST",
+            "repos/owner/repo/pulls",
+            "-f",
+            `title=${text.title}`,
+            "-f",
+            `head=${branch}`,
+            "-f",
+            "base=main",
+            "-f",
+            `body=${text.body}`,
+            "-F",
+            "draft=true",
           ]);
         }
-      }).pipe(Effect.provide(layers(0))),
+      }).pipe(Effect.provide(layers(0, cloud))),
+  );
+
+  it.effect("scenario: a REST draft that holds another head than the one pushed fails and names both", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip((yield* PullRequests).draft("person/task", text, "a".repeat(40)));
+      expect(error.reason).toBe(`draft 71 holds ${"b".repeat(40)}, not the pushed head ${"a".repeat(40)}`);
+    }).pipe(Effect.provide(layers(0, false, madeDraft("b".repeat(40))))),
   );
 
   // scenario: auth/HTTP refusal stays one failed bot call; no personal-actor recovery follows.
@@ -250,5 +265,144 @@ describe("PullRequestsGh merged read", () => {
     Effect.gen(function* () {
       expect((yield* Effect.flip((yield* PullRequests).merged(200)))._tag).toBe("PullRequestsError");
     }).pipe(Effect.provide(listLayers('{"number":1}'))),
+  );
+});
+
+/** The args of each command the layer ran, in order. */
+const ran = Effect.map(Recorder.calls(ChildProcessSpawner.ChildProcessSpawner, "spawn"), (calls) =>
+  calls.map(([command]) => (ChildProcess.isStandardCommand(command) ? [command.command, ...commandArgs(command)] : [])),
+);
+
+const row = (number: number, state: "open" | "closed", merged: string | null, draft?: boolean) => ({
+  number,
+  state,
+  merged_at: merged,
+  head: { ref: `fabrikalfa/b-${number}`, sha: String(number).padStart(40, "0") },
+  title: "unread",
+  ...(draft === undefined ? {} : { draft }),
+});
+
+describe("PullRequestsGh over REST", () => {
+  it.effect("format: open, closed and merged read as the three states, with the head branch and sha", () =>
+    Effect.gen(function* () {
+      const body = JSON.stringify([
+        row(1, "open", null, true),
+        row(2, "closed", null),
+        row(3, "closed", "2026-11-29T01:00:00Z"),
+      ]);
+
+      expect(yield* PullRequestsGh.pullsIn(body)).toEqual([
+        { number: 1, head: "fabrikalfa/b-1", oid: "1".padStart(40, "0"), state: "OPEN", draft: true },
+        { number: 2, head: "fabrikalfa/b-2", oid: "2".padStart(40, "0"), state: "CLOSED", draft: false },
+        { number: 3, head: "fabrikalfa/b-3", oid: "3".padStart(40, "0"), state: "MERGED", draft: false },
+      ]);
+      expect((yield* Effect.flip(PullRequestsGh.pullsIn('[{"number":1}]')))._tag).toBe("SchemaError");
+    }),
+  );
+
+  it.effect(
+    "format: a pull request read alone keeps its merge commit only once merged, and reads mergeable as three states",
+    () =>
+      Effect.gen(function* () {
+        const one = (over: object) =>
+          JSON.stringify({
+            ...row(5, "open", null, false),
+            base: { ref: "main" },
+            title: "A title",
+            body: null,
+            merge_commit_sha: "c".repeat(40),
+            mergeable: null,
+            ...over,
+          });
+
+        expect(yield* PullRequestsGh.detailIn(one({}))).toEqual({
+          number: 5,
+          head: "fabrikalfa/b-5",
+          oid: "5".padStart(40, "0"),
+          state: "OPEN",
+          draft: false,
+          base: "main",
+          title: "A title",
+          body: "",
+          mergeCommit: null,
+          mergeable: "UNKNOWN",
+        });
+        expect(yield* PullRequestsGh.detailIn(one({ mergeable: false }))).toMatchObject({ mergeable: "CONFLICTING" });
+        expect(
+          yield* PullRequestsGh.detailIn(one({ state: "closed", merged_at: "2026-11-29T01:00:00Z", mergeable: true })),
+        ).toMatchObject({ state: "MERGED", mergeCommit: "c".repeat(40), mergeable: "MERGEABLE" });
+      }),
+  );
+
+  it.effect("pinned: openOn asks the REST list by owner and branch, never gh pr list", () =>
+    Effect.gen(function* () {
+      const found = yield* (yield* PullRequests).openOn("fabrikalfa/b-1");
+      expect(found).toMatchObject({ _tag: "Some", value: { number: 1 } });
+      expect(yield* ran).toEqual([
+        ["gh", "api", "repos/owner/repo/pulls?head=owner%3Afabrikalfa%2Fb-1&state=open&per_page=100&page=1"],
+      ]);
+    }).pipe(Effect.provide(layers(0, true, JSON.stringify([row(1, "open", null)])))),
+  );
+
+  it.effect.prop(
+    "property: ready is gh pr ready on a laptop and the proxy's ready route in a cloud session",
+    { cloud: Schema.Boolean },
+    ({ cloud }) =>
+      Effect.gen(function* () {
+        yield* (yield* PullRequests).ready(9);
+        expect(yield* ran).toEqual([
+          cloud
+            ? ["gh", "api", "-X", "POST", "repos/owner/repo/pulls/9/ccr/ready_for_review"]
+            : ["gh", "pr", "ready", "9", "-R", "owner/repo"],
+        ]);
+      }).pipe(Effect.provide(layers(0, cloud, "{}"))),
+  );
+
+  it.effect(
+    "scenario: in a cloud session arm turns merge when ready on, and off again when the head moved since the check",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip((yield* PullRequests).arm(5, "a".repeat(40)));
+        expect(error.reason).toContain("merge when ready is off again");
+        expect(yield* ran).toEqual([
+          ["gh", "api", "-X", "PUT", "repos/owner/repo/pulls/5/ccr/auto_merge", "-f", "merge_method=squash"],
+          ["gh", "api", "repos/owner/repo/pulls/5"],
+          ["gh", "api", "-X", "DELETE", "repos/owner/repo/pulls/5/ccr/auto_merge"],
+        ]);
+      }).pipe(
+        Effect.provide(
+          layers(
+            0,
+            true,
+            JSON.stringify({
+              ...row(5, "open", null),
+              base: { ref: "main" },
+              title: "t",
+              body: "",
+              merge_commit_sha: null,
+              mergeable: true,
+            }),
+          ),
+        ),
+      ),
+  );
+
+  it.effect("pinned: the admin merge is one REST squash pinned to the head that was checked", () =>
+    Effect.gen(function* () {
+      yield* (yield* PullRequests).admin(5, "a".repeat(40));
+      expect(yield* ran).toEqual([
+        [
+          "gh",
+          "api",
+          "-X",
+          "PUT",
+          "repos/owner/repo/pulls/5/merge",
+          "-f",
+          "merge_method=squash",
+          "-f",
+          `sha=${"a".repeat(40)}`,
+        ],
+      ]);
+    }).pipe(Effect.provide(layers(0, true, "{}"))),
   );
 });
