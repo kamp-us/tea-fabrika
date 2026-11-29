@@ -2,11 +2,11 @@
 // oxlint's RuleTester on generated doc blocks and reads the exact text the fix writes. Law 2 lints
 // planted files at their real paths with the repo's own `.oxlintrc.json`, so the scope is the
 // config's: the four folders fire, the 16 files of pull request 1366 included, and every other path does not.
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as fc from "fast-check";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
+import { configText } from "./config.ts";
 import { noStabilityTag } from "./no-stability-tag.ts";
 import { plant } from "./plant.ts";
 
@@ -147,10 +147,14 @@ describe("law 2: with the real config the rule fires in next/, .agents/, .github
   // there would be written into the repo. The fourth folder is read from the config's own block
   // instead. Plant: dropping "oxlint-plugins/**" from that block turns this red.
   it("scenario: the config's error block lists the oxlint-plugins/ folder", () => {
-    const config = readFileSync(join(import.meta.dirname, "..", ".oxlintrc.json"), "utf8");
-    const block = /"files":\s*\[([^\]]*)\],\s*"rules":\s*\{\s*"fabrika\/no-stability-tag":\s*"error"/.exec(config);
+    const config = configText(join(import.meta.dirname, ".."));
 
-    expect(block?.[1]).toContain('"oxlint-plugins/**"');
+    // The configs are split per package (@kalfa/quality/oxlint/config/base), so the folder's block is one of several that set the rule.
+    const blocks = [
+      ...config.matchAll(/"files":\s*\[([^\]]*)\],\s*"rules":\s*\{\s*"fabrika\/no-stability-tag":\s*"error"/g),
+    ];
+
+    expect(blocks.map((block) => block[1]).some((files) => files?.includes('"oxlint-plugins/**"'))).toBe(true);
   });
 
   it("stays silent on paths outside the four folders", () => {

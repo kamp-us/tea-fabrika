@@ -12,12 +12,12 @@
 // A law about the whole file (a folder nobody listed, a file name) may report on any line, so those
 // cases ask only whether the rule fired. A law about one statement names its line. Line 1 of every
 // planted file is a comment, so no statement shares a line with a whole-file report.
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { Array as Arr, pipe, Record as Rec } from "effect";
 import * as fc from "fast-check";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
+import { printFlat } from "./configs.ts";
 import { modules as modulesRule } from "./modules.ts";
 import { plant } from "./plant.ts";
 
@@ -497,11 +497,8 @@ it("refuses the retired Id module at data/id.ts for generated contents, and take
   const retired = `${SRC}/data/id.ts`;
   const taken = [`${SRC}/Id.ts`, `${SRC}/transport/id.ts`];
 
-  const printed = spawnSync(join(root, "node_modules", ".bin", "oxlint"), ["--print-config"], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 2 ** 28,
-  });
+  // The flat config (config.ts): the rule's lists sit in libfabrika's own config.
+  const printed = printFlat(root);
 
   const config: { overrides: ReadonlyArray<{ rules: Record<string, unknown> }> } = JSON.parse(printed.stdout);
   // `--print-config` prints a setting as `[level, options]`.

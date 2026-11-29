@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 import { join, matchesGlob, relative, resolve } from "node:path";
 import { Array as Arr, Predicate, Result } from "effect";
-import { uncommented } from "./anti-slop.ts";
+import { configText } from "./config.ts";
 import { allowedBy, allowGlobs, type Place } from "./match.ts";
 import { EM_DASH_MESSAGE, emDashes } from "./no-em-dash.ts";
 import { HOME_PATH_MESSAGE, homePaths } from "./no-home-path.ts";
@@ -72,7 +72,7 @@ const textOf = (root: string, file: string): string | null => {
 
 /** The config's ignore globs and each rule's allow list, or `null` for a rule the config does not turn on. */
 const configOf = (root: string) => {
-  const config: unknown = JSON.parse(uncommented(readFileSync(join(root, ".oxlintrc.json"), "utf8")));
+  const config: unknown = JSON.parse(configText(root));
   const read: Record<string, unknown> = Predicate.isObject(config) ? { ...config } : {};
   const ignore = Arr.isArray(read["ignorePatterns"]) ? Arr.filter(read["ignorePatterns"], Predicate.isString) : [];
   const rules: Record<string, unknown> = Predicate.isObject(read["rules"]) ? { ...read["rules"] } : {};
