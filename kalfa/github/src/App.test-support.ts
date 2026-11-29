@@ -291,11 +291,15 @@ interface Jwt {
   readonly signature: string;
 }
 
-/** The three parts of a JWT, or `undefined` when it is not three parts. */
+/** The three parts of a JWT, or `undefined` when it is not three parts, or a part is empty (a JWT sent with no signature). */
 export const jwtParts = (token: string): Jwt | undefined => {
   const [header, claims, signature, ...rest] = token.split(".");
 
-  return header === undefined || claims === undefined || signature === undefined || rest.length > 0
+  return header === undefined ||
+    claims === undefined ||
+    signature === undefined ||
+    rest.length > 0 ||
+    [header, claims, signature].includes("")
     ? undefined
     : { header, claims, signature };
 };
@@ -306,6 +310,13 @@ export const isBase64Url = (part: string): boolean => /^[A-Za-z0-9_-]+$/u.test(p
 /** Whether the signature verifies against a public key over the ASCII of the first two parts and the dot. */
 export const verifiesWith = (jwt: Jwt, publicKey: KeyObject): boolean =>
   verify("sha256", new TextEncoder().encode(`${jwt.header}.${jwt.claims}`), publicKey, decodedBytes(jwt.signature));
+
+/** Whether a token sent on the wire is a JWT whose signature verifies against the first key, the one the laws' stores hold. */
+export const signedByFirst = (token: string | undefined): boolean => {
+  const jwt = jwtParts(token ?? "");
+
+  return jwt !== undefined && verifiesWith(jwt, PAIRS.first.publicKey);
+};
 
 /** The claims a JWT must hold for an App id at a time in milliseconds. */
 export const claimsAt = (appId: string, millis: number) => {

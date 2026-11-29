@@ -48,6 +48,7 @@ import {
   refusing,
   ROUTES,
   setDown,
+  signedByFirst,
   signedFacts,
   signsAsked,
   tokenParts,
@@ -480,7 +481,7 @@ describe("A4, the start check", () => {
 
             expect(start?.method, `${label}: the start check`).toBe("GET");
             expect(start?.url, `${label}: the start check`).toBe("https://api.github.com/app");
-            expect(jwtParts(bearer(start) ?? ""), `${label}: sent with an App token`).toBeDefined();
+            expect(signedByFirst(bearer(start)), `${label}: sent with an App token the key signed`).toBe(true);
 
             if (answer.reason === undefined) {
               expect(Exit.isSuccess(run.exit), `${label}: built`).toBe(true);
@@ -551,6 +552,7 @@ describe("A5, who each route is sent as", () => {
           expect(bearer(app.seen[1]), `${label}: under an App login`).toBe(
             route.auth === "none" ? undefined : bearer(app.seen[0]),
           );
+          expect(signedByFirst(bearer(app.seen[0])), `${label}: the App token the key signed`).toBe(true);
 
           const plain = yield* through(asToken(token), setup, route.call, answering);
           const held = loginFailed(plain.exit);
@@ -600,6 +602,7 @@ describe("A6, one token is reused, then made again", () => {
           expect(run.seen, age.name).toHaveLength(3);
           expect(first === start, `${age.name}: the start's token is reused`).toBe(!age.fresh);
           expect(later, `${age.name}: a later call sends the same token`).toBe(first);
+          expect([start, first].map(signedByFirst), `${age.name}: each token the key signed`).toEqual([true, true]);
           expect(
             run.facts.filter((fact) => Predicate.isTagged(fact, "Signed")),
             age.name,
@@ -633,6 +636,7 @@ describe("A6, one token is reused, then made again", () => {
         expect(calls, label).toHaveLength(texture.together);
         expect(new Set(calls).size, `${label}: one token`).toBe(1);
         expect(calls[0] === start, `${label}: a new one`).toBe(false);
+        expect([start, calls[0]].map(signedByFirst), `${label}: each token the key signed`).toEqual([true, true]);
         expect(
           together.facts.filter((fact) => Predicate.isTagged(fact, "Signed")),
           `${label}: one sign`,
@@ -696,6 +700,10 @@ describe("A7, a later failure fails the call and is not kept", () => {
             expect(Predicate.isTagged(held?.cause, each.tag), `${label}: the cause is the sign's own error`).toBe(true);
             expect(run.seen, `${label}: the start and the mended call only`).toHaveLength(2);
             expect(bearer(run.seen[1]) === bearer(run.seen[0]), `${label}: the mended call signed anew`).toBe(false);
+            expect(run.seen.map(bearer).map(signedByFirst), `${label}: each token the key signed`).toEqual([
+              true,
+              true,
+            ]);
             expect(
               run.facts.filter((fact) => Predicate.isTagged(fact, "Signed")),
               label,
