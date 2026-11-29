@@ -42,7 +42,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && github.event.label.name == 'visual')) }}
 
 # `actions: write` lets each job's last step, `stop the run` (in changes below), cancel its own run,
-# and each test leg's time table read its own job's steps. `contents: read` is the checkout's; no
+# and the classify step read this workflow's runs. `contents: read` is the checkout's; no
 # job uses the other scopes the repository's read-only default gave. ci-required takes `actions`
 # back, since it never cancels. workflow-lint.ts holds this.
 permissions:
@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The classify step's token reads this workflow's runs, their jobs and artifacts, and main's caches; no other step
-    # but the stop steps and the test legs' time tables is given it. It is the workflow's token: a
+    # but the stop steps is given it. It is the workflow's token: a
     # job's own `permissions` would replace that whole map, and the stop step at the end needs its
     # `actions: write`.
     outputs:
@@ -297,17 +297,6 @@ jobs:
       - name: install
         if: ${{ needs.changes.outputs.check != 'false' }}
         run: pnpm install --frozen-lockfile
-      # The clones this change adds, as advice only (a new helper names the tools it searched, and a new name cites the industry's word): jscpd with .jscpd.json, its baseline
-      # built from the pull request's base. It prints warnings and never fails the job; with no base
-      # (the merge queue, a push) it checks nothing. Before lint, so a red lint still shows it.
-      - name: copies (advice)
-        if: ${{ needs.changes.outputs.check != 'false' }}
-        continue-on-error: true
-        # About 2 s on a laptop for the whole tree; the base's blobs come over the blobless clone.
-        timeout-minutes: 3
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: node .github/ci/copies.ts --base "$BASE"
       - name: lint
         if: ${{ needs.changes.outputs.check != 'false' }}
         run: pnpm lint
@@ -431,7 +420,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.shards || ((github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'visual')) && '["e2e-1","e2e-2","1","2","3","4","5"]' || '["1","2","3","4","5"]')) }}
+        # While CI_CONFIG's `next_enabled` is not true (next/ paused, a missing key or variable included), the fallback
+        # starts no visual leg.
+        shard: ${{ fromJSON(needs.changes.outputs.shards || ((fromJSON(vars.CI_CONFIG || '{}').next_enabled && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'visual'))) && '["e2e-1","e2e-2","1","2","3","4","5"]' || '["1","2","3","4","5"]')) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -463,12 +454,14 @@ jobs:
         if: ${{ !startsWith(matrix.shard, 'e2e-') }}
         env:
           SHARD: ${{ matrix.shard }}/${{ needs.changes.outputs.vitest-legs || 5 }}
-          FILTER: ${{ needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/' }}
+          # next/ paused (CI_CONFIG's `next_enabled` not true): Kalfa's laws alone, the ones the change reaches from
+          # the run's base, and a leg with none passes. True: today's filter, unchanged.
+          FILTER: ${{ !fromJSON(vars.CI_CONFIG || '{}').next_enabled && format('kalfa/ --changed={0} --passWithNoTests', github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before) || needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/' }}
           FABRIKA_TEST_DEPTH: full
       # `--with-deps` runs apt itself, with no limit. apt.sh refreshes the lists first, on a mirror
       # that answers.
       - name: chromium
-        if: startsWith(matrix.shard, 'e2e-') && hashFiles('next/**/*.visual.test.ts', 'next/**/*.visual.test.tsx') != ''
+        if: startsWith(matrix.shard, 'e2e-') && fromJSON(vars.CI_CONFIG || '{}').next_enabled && hashFiles('next/**/*.visual.test.ts', 'next/**/*.visual.test.tsx') != ''
         run: |
           sudo sh .github/ci/apt.sh update
           pnpm --filter @kampus/fabrika exec playwright install --with-deps chromium
@@ -479,16 +472,13 @@ jobs:
       # the ones the size step sized these legs with, from the same base commit (changes' `base`).
       # A sized run of the reader tests alone, and a run the size step did not size, have no `base`,
       # and run every visual file.
+      # Every visual file is a next/ file, so while next/ is paused an e2e leg runs no test.
       - run: pnpm exec vitest run --project next-visual $CHANGED --shard "${SHARD#e2e-}" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json="$RUNNER_TEMP/next.json"
-        if: startsWith(matrix.shard, 'e2e-')
+        if: startsWith(matrix.shard, 'e2e-') && fromJSON(vars.CI_CONFIG || '{}').next_enabled
         env:
           SHARD: ${{ matrix.shard }}/${{ needs.changes.outputs.e2e-legs || 2 }}
           CHANGED: ${{ needs.changes.outputs.base && format('--changed={0} --passWithNoTests', needs.changes.outputs.base) || '' }}
           FABRIKA_TEST_DEPTH: full
-      # After both test steps, so a vitest leg and an e2e leg each feed it their own next.json.
-      - name: shard times
-        if: ${{ !cancelled() }}
-        run: node .github/ci/shard-times.ts "$RUNNER_TEMP/next.json"
       # Tier 1, P35: each edge comment this pull request adds, one line with its reason, for the owner.
       # In the step summary and as a note on that line of the diff.
       # It never blocks on an edge: it exits 0, or 2 only when it could not read a file.
@@ -497,35 +487,6 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: node next/apps/fabrika/src/exam/edges.ts --base "$BASE"
-      # The leg's time table (time-table.ts): each step's seconds from GitHub's jobs API, read with
-      # the workflow's token (its `actions: write` reads too), and the ten slowest test files of the
-      # leg's next.json, in the job summary. On every result, a red or canceled leg too, and it never
-      # fails the job: a missing input is an unavailable section, and the script exits 0. Last of the
-      # job's commands, so it times every step before it. workflow-lint.ts holds it in every test leg.
-      - name: time table
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          JOB_ID: ${{ job.check_run_id }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          LEG: ${{ matrix.shard }}
-          REPORT: ${{ runner.temp }}/next.json
-        run: node .github/ci/time-table.ts
-      # The same numbers as one small JSON per leg, to follow each leg's balance over time. The run
-      # attempt is in its name, so a rerun keeps the first attempt's file beside its own. Its own
-      # limit, as the time table's: each upload took about 1 s on run 43657196726.
-      - name: timings
-        if: always()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: actions/upload-artifact@v7
-        with:
-          name: timings-${{ github.job }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/timings-${{ github.job }}-${{ matrix.shard }}.json
-          if-no-files-found: warn
-          retention-days: 90
       - *stop
 
   # Only the projects missing from next's existing matrix, on ready PRs and queue groups. There it
@@ -666,32 +627,98 @@ jobs:
           path: ${{ runner.temp }}/related.json
           if-no-files-found: error
           retention-days: 7
-      - name: time table
-        if: always()
+      - *stop
+
+  # Turborepo beside the old jobs (monorepo M1, ticket 2497): each affected package's test, lint and typecheck, today's
+  # frozen folders left out (a negative filter only takes away from --affected's set). Required: ci-required needs it
+  # and required.mjs never lets it skip, since the next job no longer runs the package tests it runs. It never cancels
+  # the run, and its token reads contents alone. No remote cache, so no secret or
+  # variable: turbo's local cache is kept in actions/cache under the run's commit, so a second run of the same head
+  # replays every task. It runs at fast depth (FABRIKA_TEST_DEPTH unset), and tables each turbo run's task times
+  # (fast-times.ts) in its job summary and an upload. It waits on select only to print, beside turbo's own pick, what
+  # changes and select picked. The `fast-times` label also measures the whole repo once: every non-frozen package's
+  # typecheck and tests, forced, and the root's `next` project (the tooling project runs on no event here, T1).
+  # workflow-lint's turbo-job.ts holds all of this.
+  turbo:
+    needs: [changes, select]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # A first measure, to be set from M1's own times: the whole-repo measure's 60 and the affected run's 30, rounded up.
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm
+      - run: pnpm install --frozen-lockfile
+      # Any cache this ref or main saved: turbo replays a task only when its hash matches, so an older one is safe.
+      - name: restore the turbo cache
+        id: turbo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
+      - name: turbo
+        timeout-minutes: 30
+        run: pnpm exec turbo run test lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+      # Turbo caches a task only once it passed, so a red run still saves the green ones.
+      - name: save the turbo cache
+        if: ${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .turbo/cache
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+      - name: selection beside the old one
+        if: ${{ !cancelled() }}
         continue-on-error: true
-        timeout-minutes: 1
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          JOB_ID: ${{ job.check_run_id }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          LEG: ${{ matrix.shard }}
-          REPORT: ${{ runner.temp }}/related.json
-        run: node .github/ci/time-table.ts
-      - name: timings
-        if: always()
+          CHANGES: ${{ toJSON(needs.changes.outputs) }}
+          SELECT: ${{ toJSON(needs.select.outputs) }}
+        run: |-
+          {
+            echo '### Packages turbo picks (turbo query affected --packages)'
+            echo '```json'
+            pnpm exec turbo query affected --packages
+            echo '```'
+            echo '### What the old jobs picked (the changes and select outputs)'
+            echo '```json'
+            echo "$CHANGES"
+            echo "$SELECT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: whole-repo times
+        if: contains(github.event.pull_request.labels.*.name, 'fast-times')
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: 60
+        run: |-
+          pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec turbo run test --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
+      - name: fast times
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files '**/.turbo/test-report.json'
+      - name: upload the fast times
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: timings-${{ github.job }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/timings-${{ github.job }}-${{ matrix.shard }}.json
+          name: fast-times-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fast-times
           if-no-files-found: warn
           retention-days: 90
-      - *stop
 
   # The one check from this workflow that GitHub's ruleset for main requires, so a merge made outside
   # catchup.sh is refused while a job above is red. The same name and shape as phoenix's (its ci.yml
-  # and its own decision records). It needs every other job here, and runs even when one failed
+  # and its own decision records). It needs every other job here, turbo included, and runs even when one failed
   # or the run was canceled: a skipped required check counts as passed on GitHub, so this job never
   # skips. required.mjs passes a job's skip only when changes said that job need not run, from the
   # same output its `if:` reads.
@@ -704,7 +731,7 @@ jobs:
   # running: a normal cancel leaves an `always()` job be. It needs no `actions: write`, so it drops it.
   ci-required:
     name: ${{ github.event.pull_request.draft && 'ci-required (draft)' || 'ci-required' }}
-    needs: [changes, check, typecheck, next, select, related]
+    needs: [changes, check, typecheck, next, select, related, turbo]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

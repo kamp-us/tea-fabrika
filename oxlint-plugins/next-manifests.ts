@@ -6,6 +6,10 @@
 // `fabrika/package-deps`, and the bundle laws stay in that test. Its laws are in
 // `next-manifests.test.ts`.
 //
+// It also holds today's frozen packages (ticket 2496): no CI job type-checks today's version, so no
+// package under the root `packages/`, `programs/` or `apps/` has a `typecheck` script for
+// `pnpm -r typecheck` to run, but the design package, which `next/` builds on and which stays checked.
+//
 //   node oxlint-plugins/next-manifests.ts            # this repo
 //   node oxlint-plugins/next-manifests.ts <folder>   # another tree, as the test does
 //
@@ -46,6 +50,10 @@ const CONFIG = "@kalfa/config";
 
 const CONFIG_TAKERS: ReadonlySet<string> = new Set(["@kampus/libfabrika", "@kampus/fabrika"]);
 
+/** The shared test settings a package's vitest.config.ts merges: any `next/` package may name it, as a dev dependency
+ *  only (the owner's yes of 2026-11-28; decisions 0098 and 0047). */
+const QUALITY = "@kalfa/quality";
+
 /** What is wrong with a manifest, as the command prints it. */
 const REASONS = {
   public: "not private",
@@ -54,6 +62,8 @@ const REASONS = {
   typecheck: "no typecheck script",
   today: "depends on today's version",
   outside: "depends on a workspace package outside next/",
+  frozen: "today's frozen package has a typecheck script",
+  design: "the design package has no typecheck script",
 } as const;
 
 /** One manifest fault: the manifest, from the top of the tree, which fault, and the dependency it names. */
@@ -63,45 +73,66 @@ interface ManifestFault {
   readonly dependency?: string;
 }
 
-/** Every manifest fault of the `next/` packages under `root`. */
-export const manifestFaults = (root: string): ReadonlyArray<ManifestFault> => {
-  const packages = GROUPS.flatMap((group) => {
-    const folder = join(root, "next", group);
+/** Each package of one of the three groups under `top` (`next/` or the root), by its manifest. */
+const packagesIn = (root: string, top: string) =>
+  GROUPS.flatMap((group) => {
+    const folder = join(root, top, group);
 
     return existsSync(folder)
       ? readdirSync(folder, { withFileTypes: true })
           .filter((entry) => entry.isDirectory() && existsSync(join(folder, entry.name, "package.json")))
           .map((entry) => {
-            const file = `next/${group}/${entry.name}/package.json`;
+            const file = join(top, group, entry.name, "package.json");
 
             return { file, manifest: readManifest(readFileSync(join(root, file), "utf8")) };
           })
       : [];
   });
 
+/** Today's frozen packages: a typecheck script on any but the design package, and none on it. */
+const frozenFaults = (root: string): ReadonlyArray<ManifestFault> =>
+  packagesIn(root, "").flatMap(({ file, manifest: m }): ReadonlyArray<ManifestFault> => {
+    const checked = m.scripts?.["typecheck"] !== undefined;
+
+    if (m.name === DESIGN) {
+      return checked ? [] : [{ file, reason: "design" }];
+    }
+
+    return checked ? [{ file, reason: "frozen" }] : [];
+  });
+
+/** Every manifest fault of the `next/` packages under `root`, then of today's frozen ones. */
+export const manifestFaults = (root: string): ReadonlyArray<ManifestFault> => {
+  const packages = packagesIn(root, "next");
+
   const ours = new Set(packages.map((pkg) => pkg.manifest.name));
 
-  return packages.flatMap(({ file, manifest: m }): ReadonlyArray<ManifestFault> => {
-    const listed = [m.dependencies, m.devDependencies, m.peerDependencies, m.optionalDependencies].flatMap((names) =>
-      Object.entries(names ?? {}),
-    );
+  return packages
+    .flatMap(({ file, manifest: m }): ReadonlyArray<ManifestFault> => {
+      const listed = [m.dependencies, m.peerDependencies, m.optionalDependencies, m.devDependencies].flatMap((names) =>
+        Object.entries(names ?? {}).map(
+          ([dependency, range]) => [dependency, range, names === m.devDependencies] as const,
+        ),
+      );
 
-    return [
-      ...(m.private === true ? [] : [{ file, reason: "public" as const }]),
-      ...(m.version === "0.0.0" ? [] : [{ file, reason: "version" as const }]),
-      ...(m.sideEffects === false ? [] : [{ file, reason: "sideEffects" as const }]),
-      ...(m.scripts?.["typecheck"] === undefined ? [{ file, reason: "typecheck" as const }] : []),
-      ...listed.flatMap(([dependency, range]) => [
-        ...(dependency.endsWith("-old") ? [{ file, reason: "today" as const, dependency }] : []),
-        ...(range.startsWith("workspace:") &&
-        !ours.has(dependency) &&
-        !(dependency === DESIGN && DESIGN_TAKERS.has(m.name)) &&
-        !(dependency === CONFIG && CONFIG_TAKERS.has(m.name))
-          ? [{ file, reason: "outside" as const, dependency }]
-          : []),
-      ]),
-    ];
-  });
+      return [
+        ...(m.private === true ? [] : [{ file, reason: "public" as const }]),
+        ...(m.version === "0.0.0" ? [] : [{ file, reason: "version" as const }]),
+        ...(m.sideEffects === false ? [] : [{ file, reason: "sideEffects" as const }]),
+        ...(m.scripts?.["typecheck"] === undefined ? [{ file, reason: "typecheck" as const }] : []),
+        ...listed.flatMap(([dependency, range, dev]) => [
+          ...(dependency.endsWith("-old") ? [{ file, reason: "today" as const, dependency }] : []),
+          ...(range.startsWith("workspace:") &&
+          !ours.has(dependency) &&
+          !(dependency === DESIGN && DESIGN_TAKERS.has(m.name)) &&
+          !(dependency === CONFIG && CONFIG_TAKERS.has(m.name)) &&
+          !(dependency === QUALITY && dev)
+            ? [{ file, reason: "outside" as const, dependency }]
+            : []),
+        ]),
+      ];
+    })
+    .concat(frozenFaults(root));
 };
 
 if (import.meta.main) {

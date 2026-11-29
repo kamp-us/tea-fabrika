@@ -10,6 +10,14 @@ import manifest from "../package.json" with { type: "json" };
 import * as HistoryTest from "./HistoryTest.ts";
 import * as RepositoryTest from "./RepositoryTest.ts";
 
+// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+const QUALITY = ["@kal", "fa/quality"].join("");
+
+/** The dev dependencies but the shared test settings. */
+const devOnly = (deps: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+
 const Manifest = Schema.Struct({
   name: Schema.String,
   dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -47,7 +55,7 @@ it("K1 scenario: the manifest names no workspace package, has no dependencies, e
   const parsed = Schema.decodeUnknownSync(Manifest)(manifest);
 
   const names = [
-    ...Object.keys(parsed.devDependencies),
+    ...Object.keys(devOnly(parsed.devDependencies)),
     ...Object.keys(parsed.peerDependencies),
     ...Object.keys(parsed.dependencies ?? {}),
   ];

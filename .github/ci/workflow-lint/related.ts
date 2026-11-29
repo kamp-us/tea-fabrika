@@ -141,7 +141,6 @@ export const relatedChecks: Rule = ({ workflow, jobs }, require) => {
       INTEGRATION,
       TOOLING,
       FAULT,
-      "node .github/ci/time-table.ts",
     ]), "R1: only the declared integration and tooling workloads run");
 
   for (const [command, project, limit] of [

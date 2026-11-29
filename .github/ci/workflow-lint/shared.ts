@@ -90,7 +90,17 @@ export const VISUAL_LABEL = "contains(github.event.pull_request.labels.*.name, '
 
 // Where next's full fallback starts the visual legs: a push to main, and a pull request that asked
 // for them. A pull request without the label and a merge queue group never start them (a test that needs a real resource runs only in main's full run).
-export const VISUAL_ROUTE = `(github.event_name == 'push' || ${VISUAL_LABEL})`;
+// CI_CONFIG's `next_enabled` (next/ paused, the owner's call of 2026-11-28): next/'s own tests run only while it is
+// true. `|| '{}'` reads an unset variable as an empty object, so a missing key or variable is off, and no job fails on it.
+export const NEXT_ON = "fromJSON(vars.CI_CONFIG || '{}').next_enabled";
+
+// N1. The next job's vitest FILTER. Paused (`next_enabled` not true): kalfa/ alone, narrowed with `--changed` from the
+// run's base to what the change reaches, and a leg with no such file passes. True: today's filter, changes' files, else
+// its filter, else both roots of the `next` project.
+export const NEXT_FILTER = `!${NEXT_ON} && format('kalfa/ --changed={0} --passWithNoTests', github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before) || needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/'`;
+
+// While next/ is paused the full fallback starts the visual legs on no route.
+export const VISUAL_ROUTE = `(${NEXT_ON} && (github.event_name == 'push' || ${VISUAL_LABEL}))`;
 
 export const RELATED =
   "(github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && steps.diff.outputs.check != 'false'";

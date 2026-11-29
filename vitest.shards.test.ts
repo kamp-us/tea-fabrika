@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depth, runsFor } from "@kampus/vitest";
@@ -9,19 +9,8 @@ import { BaseSequencer, createVitest, type TestSpecification } from "vitest/node
 import { E2E_SETUP, room, split } from "./.github/ci/legs.ts";
 import { nextFiles, visualFiles } from "./.github/ci/shard-rows.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./.github/ci/workflow-lint.ts";
-import { projects } from "./vitest.config.ts";
-import {
-  assign,
-  full,
-  inLaneStep,
-  measured,
-  median,
-  restLoads,
-  rowsAt,
-  Shards,
-  wall,
-  WORKERS,
-} from "./vitest.shards.ts";
+import { projects } from "./vitest.projects.ts";
+import { assign, full, measured, median, rowsAt, Shards } from "./vitest.shards.ts";
 
 /** A file's row in `rows`, or undefined when the table has none, as `Shards` reads it. */
 const rowIn = (rows: Readonly<Record<string, number>>, path: string): number | undefined =>
@@ -711,7 +700,7 @@ it("vector: E5 each end-to-end row is the median of its three samples", () => {
 // restore equal-count assignment, or discard measured script times.
 // T342: all three plants failed their laws. Equal-count placement initially survived
 // the final load bound; checking the least measured load at each placement caught it.
-it("L8: generated sharding assigns once to the least load including starts, independent of input order", () => {
+it("L8: generated sharding assigns once to the least load, independent of input order", () => {
   fc.assert(
     fc.property(
       fc.uniqueArray(fc.record({ path: fc.string({ minLength: 1 }), seconds: fc.integer({ min: 0, max: 500 }) }), {
@@ -720,11 +709,10 @@ it("L8: generated sharding assigns once to the least load including starts, inde
         maxLength: 40,
       }),
       fc.integer({ min: 1, max: 12 }),
-      fc.array(fc.integer({ min: 0, max: 2000 }), { maxLength: 12 }),
-      (files, count, start) => {
-        const machines = assign(files, count, start);
+      (files, count) => {
+        const machines = assign(files, count);
         expect(machines).toHaveLength(files.length);
-        const running = Array.from({ length: count }, (_, i) => start[i] ?? 0);
+        const running = Array.from({ length: count }, () => 0);
 
         for (const { file, index } of files
           .map((file, index) => ({ file, index }))
@@ -741,8 +729,7 @@ it("L8: generated sharding assigns once to the least load including starts, inde
         expect(machines.every((m) => m >= 0 && m < count && Number.isInteger(m))).toBe(true);
         const first = Object.fromEntries(files.map((f, i) => [f.path, machines[i]]));
         const reversed = files.toReversed();
-        expect(Object.fromEntries(reversed.map((f, i) => [f.path, assign(reversed, count, start)[i]]))).toEqual(first);
-        expect(assign(files, count, [])).toEqual(assign(files, count));
+        expect(Object.fromEntries(reversed.map((f, i) => [f.path, assign(reversed, count)[i]]))).toEqual(first);
         const empty = assign(files, count);
         const legacy = Array.from({ length: count }, () => 0);
 
@@ -768,8 +755,6 @@ it("vector: real CI medians include the previously unweighted scripts", () => {
   // Fixed medians from runs 42579837468, 42573088027 and 42571265116, rounded to one decimal.
   // T554 refresh: plancheck.test.ts is the median of runs 42803733957, 42807559589 and 42801440878.
   expect(measured[".agents/skills/plan/scripts/plancheck.test.ts"]).toBe(106.2);
-  expect(measured["apps/fabrika/src/bundles.test.ts"]).toBe(3.7);
-  expect(measured["packages/pipeline/src/laws/standard.test.ts"]).toBe(3.5);
 });
 
 it("vector: the four build files carry their refreshed main-run times", () => {
@@ -797,12 +782,11 @@ it("vector: lead test medians match the three green main CI runs", () => {
 // How the check's test machines split the test files: each gets about the same seconds, not the
 // same count of files.
 
-/** Twelve lane files of about two minutes each, and 300 files of a second. Made up. */
-const HEAVY = Array.from({ length: 12 }, (_, i) => ({ path: `lane.${i}.test.ts`, seconds: 115 + i }));
+/** Twelve heavy files of about two minutes each, and 300 files of a second. Made up. */
+const HEAVY = Array.from({ length: 12 }, (_, i) => ({ path: `heavy.${i}.test.ts`, seconds: 115 + i }));
 const LIGHT = Array.from({ length: 300 }, (_, i) => ({ path: `small.${i}.test.ts`, seconds: 1 }));
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const LANES = "packages/pipeline/src/stages/pipeline";
 
 /** How many files each of `count` machines got. */
 const perMachine = (machines: readonly number[], count: number) =>
@@ -926,7 +910,7 @@ describe("median", () => {
   it("L17: a file with no row counts the median of every row by default", () => {
     fc.assert(
       fc.property(rowFiles, fc.integer({ min: 1, max: 12 }), (files, count) => {
-        expect(assign(files, count)).toEqual(assign(files, count, [], median(Object.values(measured))));
+        expect(assign(files, count)).toEqual(assign(files, count, median(Object.values(measured))));
       }),
       { seed: 119120, numRuns: 100 },
     );
@@ -939,15 +923,14 @@ describe("assign, for a file with no row", () => {
       fc.property(
         rowFiles,
         fc.integer({ min: 1, max: 12 }),
-        fc.array(fc.integer({ min: 0, max: 2000 }), { maxLength: 12 }),
         fc.integer({ min: 0, max: 50 }),
-        (files, count, start, unmeasured) => {
-          const machines = assign(files, count, start, unmeasured);
+        (files, count, unmeasured) => {
+          const machines = assign(files, count, unmeasured);
           const known = files.filter((file) => file.seconds !== undefined);
-          const alone = assign(known, count, start, unmeasured);
+          const alone = assign(known, count, unmeasured);
           expect(known.map((file) => machines[files.indexOf(file)])).toEqual(alone);
           const load = Array.from({ length: count }, (_, m) =>
-            known.reduce((sum, file, i) => sum + (alone[i] === m ? file.seconds! : 0), start[m] ?? 0),
+            known.reduce((sum, file, i) => sum + (alone[i] === m ? file.seconds! : 0), 0),
           );
 
           for (const file of files
@@ -973,38 +956,26 @@ describe("assign, for a file with no row", () => {
               { path: "b.test.ts", seconds: 6 },
             ],
             3,
-            [],
             2,
           ],
           // Made up, median 3: a tie goes to the first machine, a 0 s row is measured, new files
           // spread. a 5 -> 0, b 5 -> 1, zero -> 0; new -> 0 (8); new2 -> 1 (8).
-          [tied, 2, [], 3],
-          // The same with machine 0 starting at 8: a and b -> 1, zero -> 0, new -> 0, new2 -> 1.
-          [tied, 2, [8], 3],
+          [tied, 2, 3],
         ],
       },
     );
   });
 
-  it("L15: new files with no row spread evenly over machines that start level", () => {
+  it("L15: new files with no row spread evenly over the machines", () => {
     // Nine new files, as one pull request can add, never pile onto one machine.
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 20 }),
         fc.integer({ min: 1, max: 12 }),
-        fc.integer({ min: 0, max: 2000 }),
         fc.double({ min: 0.1, max: 600, noNaN: true }),
-        (files, count, level, unmeasured) => {
+        (files, count, unmeasured) => {
           const fresh = Array.from({ length: files }, (_, i) => ({ path: `next/new.${i}.test.ts` }));
-          const per = perMachine(
-            assign(
-              fresh,
-              count,
-              Array.from({ length: count }, () => level),
-              unmeasured,
-            ),
-            count,
-          );
+          const per = perMachine(assign(fresh, count, unmeasured), count);
           expect(Math.max(...per) - Math.min(...per)).toBeLessThanOrEqual(1);
         },
       ),
@@ -1063,7 +1034,7 @@ describe("measured", () => {
 //      file that passed on leg 1 still gives its sample.
 // A sample is the file's seconds in its leg's time table ("Slowest test files", the ten slowest per
 // leg), as the leg's job log printed it: `(endTime - startTime) / 1000` of Vitest's report to one
-// decimal, which the shard-times law holds equal to what `shard-times` reads. A file missing from a
+// decimal, as the `shard-times` step (gone since ticket 2496) read it. A file missing from a
 // run was not among its leg's ten slowest there. Each sample is `[leg, seconds]`, the leg as the
 // run named it; `jobs` maps each run's leg to its job id, because GitHub drops job logs after 90
 // days. Related leg 7 of run A, the second tooling leg, has no log in hand. This fixed snapshot
@@ -2091,111 +2062,18 @@ describe("Shards", () => {
       await legs.close();
     }
   });
-
-  it("scenario: L13 lane-only shards cover every lane once and balance on top of the rest", async () => {
-    // The real repo config selects lanes before sharding. Plant: start lanes from zero.
-    const lanes = readdirSync(join(ROOT, LANES))
-      .filter((name) => /^lane\..*\.test\.ts$/.test(name))
-      .map((name) => `${LANES}/${name}`);
-    const kept: string[][] = [];
-
-    for (const index of [1, 2, 3, 4, 5, 6]) {
-      // This repo's config, as `vitest run --shard k/6` reads it; nothing runs.
-      const vitest = await createVitest("test", { root: ROOT, watch: false, shard: `${index}/6` });
-
-      try {
-        const specs = (await vitest.globTestSpecifications()).filter((spec) =>
-          inLaneStep(relative(ROOT, spec.moduleId)),
-        );
-        const Sequencer = vitest.config.sequence.sequencer;
-        const mine = await new Sequencer(vitest).shard(specs);
-        kept.push(mine.map((spec) => relative(ROOT, spec.moduleId)));
-      } finally {
-        await vitest.close();
-      }
-    }
-
-    expect(
-      kept
-        .flat()
-        .filter((p) => lanes.includes(p))
-        .toSorted(),
-    ).toEqual(lanes.toSorted());
-    const rest = Object.entries(measured)
-      .filter(([path]) => !path.startsWith("next/") && !inLaneStep(path))
-      .map(([path, seconds]) => ({ path, seconds }));
-    const placed = assign(rest, 6);
-    const loads = Array.from({ length: 6 }, (_, i) =>
-      wall(rest.filter((_, j) => placed[j] === i).map((file) => file.seconds)),
-    );
-    expect(restLoads(6)).toEqual(loads);
-    const seconds = kept.map((paths, i) => paths.reduce((sum, p) => sum + (rowOf(p) ?? noRow), loads[i]!));
-    const heaviestLane = Math.max(...lanes.map((path) => rowOf(path) ?? noRow));
-    const biggest = Math.max(
-      ...Object.entries(measured)
-        .filter(([path]) => !path.startsWith("next/"))
-        .map(([, seconds]) => seconds),
-    );
-    expect(Math.max(...seconds)).toBeLessThanOrEqual(Math.max(Math.min(...seconds) + heaviestLane, biggest));
-  });
-
-  it("scenario: a list holding a lane file and another file is split as `assign` does, from zeros", async () => {
-    // Only a list of lane files only starts from `restLoads`: the rest step shares those machines.
-    // `assign` reads the rows of this run's depth, the ones the sequencer reads: every tooling leg of
-    // CI runs at full depth, where a file's full row comes first.
-    // Plants, each run once and restored: start from `restLoads` when any file is a lane file (red);
-    // keep `measured` and run at full depth (red on a tooling file with a full row).
-    const lanes = readdirSync(join(ROOT, LANES))
-      .filter((name) => /^lane\..*\.test\.ts$/.test(name))
-      .map((name) => `${LANES}/${name}`);
-    const rows = rowsAt(depth);
-    const others = Object.keys(rows).filter((path) => !path.startsWith("next/") && !inLaneStep(path));
-    const paths = [...lanes, ...others];
-    const files = paths.map((path) => ({ path, seconds: rowIn(rows, path) }));
-    const placed = assign(files, 6);
-
-    for (const index of [1, 2, 3, 4, 5, 6]) {
-      const vitest = await createVitest("test", { root: ROOT, watch: false, shard: `${index}/6` });
-
-      try {
-        const Sequencer = vitest.config.sequence.sequencer;
-        const mine = await new Sequencer(vitest).shard(paths.map((path) => ({ moduleId: join(ROOT, path) })) as never);
-        expect(mine.map((spec) => relative(ROOT, spec.moduleId))).toEqual(
-          paths.filter((_, i) => placed[i] === index - 1),
-        );
-      } finally {
-        await vitest.close();
-      }
-    }
-  });
 });
 
-it("L9: wall equals the largest file or the shared worker load", () => {
-  // Plant: return the plain sum, ignoring parallel workers.
-  fc.assert(
-    fc.property(fc.array(fc.integer({ min: 0, max: 10000 })), (seconds) => {
-      const biggest = Math.max(0, ...seconds);
-      const shared = seconds.reduce((sum, seconds) => sum + seconds, 0) / WORKERS;
-      const actual = wall(seconds);
-      expect(actual).toBeGreaterThanOrEqual(biggest);
-      expect(actual).toBeGreaterThanOrEqual(shared);
-      expect([biggest, shared]).toContain(actual);
-    }),
-    { seed: 119120, numRuns: 100 },
-  );
-});
-
-it("vector: L12 stale non-lane rows hold the three T554 run medians", () => {
+it("vector: L12 the stale tooling rows hold the three T554 run medians", () => {
   // Runs 42803733957, 42807559589, 42801440878. Gap >20 s; a file with no row counts the median row.
   // The loosening and program-package-layout rows come from PR 757's check run 42874119130, attempts 5 to 14,
   // a median of 10. The plancheck.draft row is one reading, from run 43728081584 attempt 1 (tooling legs).
-  // Plant: restore plancheck's older median. Lane rows await the PR's own run.
+  // Plant: restore plancheck's older median.
   // catchup.test.ts had a row here until catchup.sh was retired for GitHub's merge queue (0162).
   const expected = {
     ".agents/skills/plan/scripts/plancheck.draft.test.ts": 193.3,
     ".agents/skills/lead/scripts/loosening.test.ts": 234.6,
     "oxlint-plugins/program-package-layout.test.ts": 80.3,
-    "packages/fabrika/src/host/fence.laws.test.ts": 117.1,
     "scripts/caps.test.ts": 108.5,
     ".agents/skills/plan/scripts/plancheck.test.ts": 106.2,
     "oxlint-plugins/plants.test.ts": 48.2,
@@ -2274,13 +2152,18 @@ describe("the end-to-end legs", () => {
     // runs at full depth, where the visual files have full rows.
     // Plants: drop `sequence.sequencer`, so Vitest's own split by count keeps other files on each leg
     // (red, with the rows and without them; T967, then on vitest.e2e.config.ts); keep `assign` over
-    // `measured` and run with FABRIKA_TEST_DEPTH=full (red: the split is 1 and 11 files, against 5 and 7).
+    // `measured` and run with FABRIKA_TEST_DEPTH=full (red: the split is 1 and 11 files, against 5 and 7);
+    // let `Shards` count a file with no row at the merge-line median at full depth (red, ticket 2496).
     const count = e2eLegs(workflow).length;
     const files = await visualFiles(ROOT);
     const rows = rowsAt(depth);
+    // A file with no row counts the median of the rows of this depth, as `Shards` counts it. Ticket
+    // 2496: with today's frozen rows gone the merge-line median moved, and at full depth this law,
+    // which counted the merge-line median, no longer matched by chance.
     const placed = assign(
       files.map((path) => ({ path, seconds: rowIn(rows, path) })),
       count,
+      median(Object.values(rows)),
     );
     const kept: string[][] = [];
 
@@ -2376,13 +2259,12 @@ it.each(["vitest.shards.json", "vitest.shards.full.json"])(
         relative(ROOT, s.moduleId),
       );
       const all = (await vitest.globTestSpecifications()).map((s) => relative(ROOT, s.moduleId));
-      // Files that import vitest.shards.ts, directly or through legs.ts, shard-rows.ts or shard-times.ts.
+      // Files that import vitest.shards.ts, directly or through legs.ts or shard-rows.ts.
       expect(picked).toEqual(
         expect.arrayContaining([
           "vitest.shards.test.ts",
           ".github/ci/legs.test.ts",
           ".github/ci/shard-rows.test.ts",
-          ".github/ci/shard-times.test.ts",
           ".github/ci/related.test.ts",
         ]),
       );

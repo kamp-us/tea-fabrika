@@ -36,7 +36,6 @@ export const REPO_WIDE: ReadonlyArray<string> = [
   "workflow-lint/related.test.ts",
   "workflow-lint/scheduled.test.ts",
   "workflow-lint/survivors.test.ts",
-  "workflow-lint/time-tables.test.ts",
   // `git ls-files` over the repo, and `.kalfa/quests/`.
   "workflow-lint/triggers.test.ts",
 ];

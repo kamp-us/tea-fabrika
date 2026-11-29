@@ -1,13 +1,4 @@
-import {
-  loader,
-  type Plant,
-  rejects,
-  step,
-  stepsOf,
-  tableElsewhere,
-  type Timed,
-  token,
-} from "./wiring.test-support.ts";
+import { type Plant, rejects, step, stepsOf, token, tokenElsewhere } from "./wiring.test-support.ts";
 
 // Today's CI, serving both versions. Covers token.ts: the steps that get the token (M1). Each plant
 // is given to every generated valid workflow alone (wiring.test-support.ts), so an unrelated error
@@ -32,19 +23,10 @@ const plants: Plant[] = [
     // SAFETY: the parser pass step spreads `diff`, so it has `diff`'s `env` map of strings.
     (w) => ((step(w, "changes", "parser pass").env as Record<string, string>)["GITHUB_TOKEN"] = token),
   ],
-  // M1: the time table's exact step, in a test job, is the one test step that gets the token. The
-  // same command elsewhere, or with one more variable, does not. The typecheck plant passed the M1
-  // that let any step whose command is the time table's have the token.
-  ["M1: shard times gets the token too", (w) => (step(w, "next", "shard times").env = { GITHUB_TOKEN: token })],
-  [
-    "M1: typecheck runs the time table's command with the token and a loader beside it",
-    (w) => stepsOf(w, "typecheck").splice(-1, 0, tableElsewhere()),
-  ],
-  [
-    "M1: next's time table carries a loader beside the token",
-    // SAFETY: `valid` puts a step named "time table" in next, written in the `Timed` shape with an `env` map.
-    (w) => ((stepsOf(w, "next").find((s) => s["name"] === "time table") as Timed).env!["NODE_OPTIONS"] = loader),
-  ],
+  // M1: no test step gets the token since ticket 2496 took the time tables out, so a test job's step
+  // or one in typecheck that has it is refused.
+  ["M1: a next step gets the token", (w) => (step(w, "next", "install").env = { GITHUB_TOKEN: token })],
+  ["M1: typecheck runs a step with the token", (w) => stepsOf(w, "typecheck").splice(-1, 0, tokenElsewhere())],
 ];
 
 rejects(plants);

@@ -8,7 +8,7 @@ import { it, expect } from "@effect/vitest";
 import { Effect, Schema, Record as Rec } from "effect";
 import * as fc from "fast-check";
 import { createVitest } from "vitest/node";
-import { projects } from "../../vitest.config.ts";
+import { projects } from "../../vitest.projects.ts";
 import { full, measured } from "../../vitest.shards.ts";
 import { main, nextFiles, stale, visualFiles } from "./shard-rows.ts";
 
@@ -68,6 +68,7 @@ const rows = fc
       fc.string(),
       fc.string().map((name) => `next/${name}`),
       fc.string().map((name) => `kalfa/${name}`),
+      fc.constantFrom("apps", "packages", "programs").chain((group) => fc.string().map((name) => `${group}/${name}`)),
     ),
     { maxLength: 50 },
   )
@@ -79,12 +80,30 @@ const rows = fc
 
 // L2. Plants, each run once on shard-rows.ts and restored: return [] always (red); list the
 // selected files with no row, as the old check did (red); drop the next/ prefix test, so a row of
-// today's version counts as stale (red).
-it("L2: stale rows are exactly next/ or Kalfa rows whose file Vitest does not select, sorted in either input order", () => {
+// tooling counts as stale (red). Ticket 2496: today's version is frozen and CI runs none of its
+// tests, so a row for a file under the root apps/, packages/ or programs/ is stale whatever the
+// selection holds. Plants, each run once in a scratch copy: drop the frozen test (red: a frozen row
+// is not listed); judge a frozen row by the selection, as a next/ row is (red: a selected frozen
+// file's row is not listed).
+const FROZEN = /^(?:apps|packages|programs)\//;
+
+it("L2: stale rows are exactly the next/ or Kalfa rows whose file Vitest does not select, and every row of today's frozen version, sorted in either input order", () => {
+  let drawn = 0;
+  const seen = new Set<string>();
+
   fc.assert(
     fc.property(rows, ({ table, files }) => {
+      drawn += 1;
+
+      for (const path of Rec.keys(table).filter((path) => FROZEN.test(path))) {
+        seen.add(files.includes(path) ? "a frozen row whose file is selected" : "a frozen row whose file is not");
+      }
+
       const expected = Rec.keys(table)
-        .filter((path) => (path.startsWith("next/") || path.startsWith("kalfa/")) && !files.includes(path))
+        .filter(
+          (path) =>
+            FROZEN.test(path) || ((path.startsWith("next/") || path.startsWith("kalfa/")) && !files.includes(path)),
+        )
         .toSorted();
 
       expect(stale(table, files)).toEqual(expected);
@@ -95,8 +114,21 @@ it("L2: stale rows are exactly next/ or Kalfa rows whose file Vitest does not se
       examples: [
         // A selected next/ file with no row is not stale: assign places it by its fallback.
         [{ table: { "next/a.test.ts": 1 }, files: ["next/a.test.ts", "next/new.test.ts"] }],
-        // A row for a file gone from the selection is stale; a row outside next/ is not this check's.
-        [{ table: { "next/gone.test.ts": 4, "next/a.test.ts": 0.0, "apps/x.test.ts": 2 }, files: ["next/a.test.ts"] }],
+        // A row for a file gone from the selection is stale; a tooling row is not this check's.
+        [
+          {
+            table: { "next/gone.test.ts": 4, "next/a.test.ts": 0.0, "scripts/x.test.ts": 2 },
+            files: ["next/a.test.ts"],
+          },
+        ],
+        // Ticket 2496: a frozen row is stale even when its file is selected; a folder that only
+        // starts with a frozen name is not frozen.
+        [
+          {
+            table: { "apps/x.test.ts": 2, "packages/p/a.test.ts": 1, "appsish/y.test.ts": 3 },
+            files: ["packages/p/a.test.ts"],
+          },
+        ],
         // T1076: moved rows stay guarded; missing new rows keep the existing fallback.
         [
           {
@@ -109,6 +141,13 @@ it("L2: stale rows are exactly next/ or Kalfa rows whose file Vitest does not se
       ],
     },
   );
+
+  // fast-check counts the examples above among `numRuns`.
+  expect(drawn).toBe(options.numRuns);
+
+  if (drawn === options.numRuns) {
+    expect([...seen].sort()).toEqual(["a frozen row whose file is not", "a frozen row whose file is selected"]);
+  }
 });
 
 // L3. Plants, each run once on shard-rows.ts and restored: narrow the next/ globs to `*.test.ts`,

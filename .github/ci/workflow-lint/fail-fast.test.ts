@@ -24,12 +24,14 @@ it.each(stopping)("F1: %s without its stop step is named by that one error", (jo
   );
 });
 
-it("F1 scenario: in the checked-in check.yaml every job but ci-required ends with the stop step, and loses it alone", () => {
+it("F1 scenario: in the checked-in check.yaml every job but ci-required and turbo ends with the stop step, and loses it alone", () => {
   // The YAML anchor `&stop` in changes and its aliases elsewhere, read as GitHub reads them. Each
   // job's last step taken off gives that job's one error, so each alias lands where the law looks.
+  // Turbo is not required yet (monorepo M1): it cancels nothing, so it has no stop step (turbo-job.test.ts).
   const real = () => parse(readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8"));
-  const jobs = Rec.keys(real().jobs).filter((job) => job !== "ci-required");
+  const jobs = Rec.keys(real().jobs).filter((job) => job !== "ci-required" && job !== "turbo");
   expect(jobs.length).toBeGreaterThan(0);
+  expect(real().jobs.turbo.steps.at(-1)).not.toEqual(stop);
 
   for (const job of jobs) {
     const broken = real();

@@ -34,7 +34,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Record as Rec, Config } from "effect";
-import { testConfig } from "../../vitest.config.ts";
+import { FORCE_RERUN_TRIGGERS } from "../../vitest.projects.ts";
 import { assign, median, rowsAt } from "../../vitest.shards.ts";
 import { readers, readPaths, validSha } from "./changes.mjs";
 import { readEnv, stepFiles } from "./step-env.ts";
@@ -108,7 +108,6 @@ export const split = (files: readonly string[], count: number, table = rows): st
   const placed = assign(
     files.map((path) => ({ path, seconds: rowOf(table, path) })),
     count,
-    [],
     median(Rec.values(table)),
   );
 
@@ -208,8 +207,7 @@ const match = createRequire(import.meta.resolve("vitest/package.json"))("picomat
  * Vitest's installed matcher and the configured global rerun triggers. A branch's proof run (proof.ts) still
  * tests git's raw paths against it; this file's size step does not, since Vitest decides the triggers.
  */
-export const isTrigger = (path: string): boolean =>
-  match.isMatch(path, testConfig.test.forceRerunTriggers, { dot: true });
+export const isTrigger = (path: string): boolean => match.isMatch(path, FORCE_RERUN_TRIGGERS, { dot: true });
 
 /**
  * A run legs.ts sizes: one on the merge line that tests all of next/ from a base commit, or only the

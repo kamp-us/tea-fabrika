@@ -13,6 +13,14 @@ import * as Root from "./index.ts";
 import * as Ledger from "./Ledger.ts";
 import * as Settings from "./Settings.ts";
 
+// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+const QUALITY = ["@kal", "fa/quality"].join("");
+
+/** The dev dependencies but the shared test settings. */
+const devOnly = (deps: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+
 const root = join(import.meta.dirname, "..");
 
 const Manifest = Schema.Struct({
@@ -39,9 +47,17 @@ const EXACT = /^\d+\.\d+\.\d+$/u;
 /** The one other package of this repository the Ledger names, and how: the diagnostics package, as a workspace dependency. */
 const DIAGNOSTICS = part("@kal", "fa/diagnostics");
 
+/**
+ * The repository's root package, by its bare name: a dev dependency alone, so the package's own vitest.config.ts imports
+ * the shared test settings by name (monorepo M1; code-graph refuses a relative import that leaves the package). It is
+ * the one dev-only edge to this repository, and it names it nowhere else.
+ */
+const ROOT_PACKAGE = part("tea-", "fabrika");
+
 // P1. Plant: add `@kalfa/config` to the dependencies; make `fast-sha256` a range (`^1.3.0`); make `@kalfa/diagnostics` a range (`^0.0.0`); move it to the dev dependencies;
 // drop it; name it in the peers; make the package public; add a fourth peer; mark `effect` an optional peer; make `vitest` a required peer; drop `./test`; point `.` at another file;
-// point `./memory` at a file that does not exist; name a `@demlik/` package in the dev dependencies.
+// point `./memory` at a file that does not exist; name a `@demlik/` package in the dev dependencies; name the root package in the
+// dependencies or the peers too; drop its dev edge; make that edge a version.
 it("P1 scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest and vitest (optional), and the exports for the root, /memory, /test and the manifest, each to a file that exists, and no other package of this repository", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
@@ -55,14 +71,24 @@ it("P1 scenario: the manifest is a private package with two dependencies, the ha
     readFileSync(join(root, "package.json"), "utf8"),
   );
 
-  const named = JSON.stringify([rest, Object.keys(found.dependencies).filter((name) => name !== DIAGNOSTICS)]);
+  // The root package's one dev edge is left out, and its bare name is looked for everywhere else.
+  const { [ROOT_PACKAGE]: _root, ...devDependencies } = devOnly(found.devDependencies);
+
+  const named = JSON.stringify([
+    { ...rest, devDependencies },
+    Object.keys(found.dependencies).filter((name) => name !== DIAGNOSTICS),
+  ]);
 
   expect(found.name).toBe(part("@kal", "fa/ledger"));
   expect(found.private, "private").toBe(true);
   expect(
-    [part("@kal", "fa/"), part("@kam", "pus/"), part("@tea-", "fabrika/"), part("@dem", "lik/")].filter((scope) =>
-      named.includes(scope),
-    ),
+    [
+      part("@kal", "fa/"),
+      part("@kam", "pus/"),
+      part("@tea-", "fabrika/"),
+      part("@dem", "lik/"),
+      JSON.stringify(ROOT_PACKAGE),
+    ].filter((scope) => named.includes(scope)),
     "no other package of this repository, and no demlik package, named anywhere",
   ).toEqual([]);
   expect(Object.keys(found.dependencies).toSorted(), "two dependencies: the hash and the diagnostics package").toEqual(
@@ -70,7 +96,14 @@ it("P1 scenario: the manifest is a private package with two dependencies, the ha
   );
   expect(found.dependencies[DIAGNOSTICS], "the diagnostics package is a workspace dependency").toBe("workspace:*");
   expect(found.dependencies["fast-sha256"], "the hash is held at an exact version").toMatch(EXACT);
-  expect(Object.keys(found.devDependencies), "the diagnostics package is no dev dependency").not.toContain(DIAGNOSTICS);
+  expect(Object.keys(devOnly(found.devDependencies)), "the diagnostics package is no dev dependency").not.toContain(
+    DIAGNOSTICS,
+  );
+  expect(
+    devOnly(found.devDependencies)[ROOT_PACKAGE],
+    "the root package is a workspace dev dependency, for the shared test settings",
+  ).toBe("workspace:*");
+  expect(Object.keys(found.dependencies), "the root package is no dependency").not.toContain(ROOT_PACKAGE);
   expect(Object.keys(found.peerDependencies).toSorted(), "three peers: effect and the two test tools").toEqual(
     ["@effect/vitest", "effect", "vitest"].toSorted(),
   );

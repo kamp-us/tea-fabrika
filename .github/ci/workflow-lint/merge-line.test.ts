@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { isIntegration } from "../../../oxlint-plugins/test-names.ts";
-import { projects } from "../../../vitest.config.ts";
+import { projects } from "../../../vitest.projects.ts";
 import { lintWorkflow as lint } from "../workflow-lint.ts";
 import { lintNoTooling } from "./merge-line.ts";
 import {
@@ -71,7 +71,7 @@ const plants: Plant[] = [
   [
     "T6: the next job runs today's promise checks",
     (w) => {
-      w.jobs.next.steps.splice(place(w, "next", "shard times"), 0, { name: "promises", run: "pnpm promises" });
+      w.jobs.next.steps.splice(place(w, "next", "install") + 1, 0, { name: "promises", run: "pnpm promises" });
     },
   ],
   // No event runs the tests of today's version or its app end to end, and the no-tooling-tests-on-the-merge-line rule: none runs a
