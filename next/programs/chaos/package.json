@@ -10,6 +10,8 @@
     "./TargetsTest": "./src/TargetsTest.ts"
   },
   "scripts": {
+    "test": "vitest run",
+    "lint": "node ../../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -18,6 +20,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@kalfa/quality": "workspace:*",
     "@effect/vitest": "catalog:",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",

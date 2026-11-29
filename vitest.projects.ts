@@ -72,7 +72,30 @@ const OWN_RELATIVE = globSync(
   { cwd: import.meta.dirname },
 ).toSorted();
 
-const OWN_FOLDERS = OWN_RELATIVE.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
+const OWN_FOLDERS = OWN_RELATIVE.map((path) => path.slice(0, -"/vitest.config.ts".length));
+
+// NEXT's globs without the folders that have their own config: each glob's package segment (`kalfa/*`) names them as
+// not picked (`kalfa/!(ledger)`), so the `next` project leaves them out by its include, not its exclude, and REPO_READERS
+// below can still be picked from one of them (monorepo M6).
+const NEXT_SHARED = NEXT.map((glob) => {
+  const group = glob.slice(0, glob.indexOf("/*/"));
+  const names = OWN_FOLDERS.filter((folder) => folder.startsWith(`${group}/`)).map((folder) => basename(folder));
+
+  return names.length === 0 ? glob : glob.replace("/*/", `/!(${names.join("|")})/`);
+});
+
+// The tests in a folder with its own config that read the whole repo (the lockfile, the root lint config,
+// layer-rules.json): repo checks, not package tests, which turbo's cache would replay when a file they read but do not
+// declare changes. They stay in the root `next` project, where they ran before their package got its config, and that
+// config leaves them out. Monorepo M4 moves them to an uncached `check` task, and this list goes then.
+const REPO_READERS = [
+  // pnpm-lock.yaml, pnpm-workspace.yaml and the file the workspace registers.
+  "next/apps/fabrika/src/exam/alchemy-lifecycle.test.ts",
+  // The root .oxlintrc.json.
+  "next/apps/fabrika/src/exam/edge-config.test.ts",
+  // The root layer-rules.json.
+  "next/apps/fabrika/src/exam/rows.test.ts",
+];
 
 // Each own config by its path from this folder, not from a run's root, so a run with another `--root` (a stand-in
 // tree) still finds it (monorepo M1). The root config lists them as projects, and shard-rows.ts reads their files.
@@ -146,8 +169,8 @@ export const projects = [
     extends: true,
     test: {
       name: "next",
-      include: [...NEXT],
-      exclude: [...EXCLUDE, ...INTEGRATION, ...VISUAL, ...KALFA_VISUAL, ...OWN_FOLDERS],
+      include: [...NEXT_SHARED, ...REPO_READERS],
+      exclude: [...EXCLUDE, ...INTEGRATION, ...VISUAL, ...KALFA_VISUAL],
     },
   },
   { extends: true, test: { name: "next-integration", include: [...INTEGRATION], exclude: [...EXCLUDE] } },
