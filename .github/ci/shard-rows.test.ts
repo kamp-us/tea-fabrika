@@ -10,7 +10,7 @@ import * as fc from "fast-check";
 import { createVitest } from "vitest/node";
 import { projects } from "../../vitest.config.ts";
 import { full, measured } from "../../vitest.shards.ts";
-import { main, nextFiles, stale, visualFiles } from "./shard-rows.ts";
+import { main, nextFiles, ownFiles, stale, visualFiles } from "./shard-rows.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
 class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
@@ -346,8 +346,14 @@ it.live("scenario: L4 the Node entry passes the real table and file set to the r
     // entry judges the vitest and end-to-end selections together, since one table holds both rows.
     // Plant, run once on shard-rows.ts with the 8 end-to-end rows in the table, and restored: leave
     // e2eFiles out of the entry (red: the entry printed 8 stale rows). The full-depth table,
-    // vitest.shards.full.json, is judged after it, against the same files.
-    const files = [...(yield* promised(() => nextFiles(root))), ...(yield* promised(() => visualFiles(root)))];
+    // vitest.shards.full.json, is judged after it, against the same files. Monorepo M6: a package's own config's files
+    // are judged with them. Plant: leave ownFiles out of the entry (red: the entry exits 1 on the moved files' rows).
+    const files = [
+      ...(yield* promised(() => nextFiles(root))),
+      ...(yield* promised(() => visualFiles(root))),
+      ...(yield* promised(() => ownFiles(root))),
+    ];
+
     const rows = stale(measured, files);
     const fullRows = stale(full, files);
     const result = spawnSync(process.execPath, [".github/ci/shard-rows.ts"], { cwd: root, encoding: "utf8" });
@@ -370,8 +376,11 @@ it.live("scenario: L4 the Node entry passes the real table and file set to the r
 // A test that needs a real resource runs only in main's full run: a next/ test file runs on exactly one layer. Plants, each run once on vitest.config.ts and
 // restored: drop the integration glob from the `next` project's exclude (red: every integration file
 // in two projects); narrow the visual glob to `next/apps/**` (red: tuval's key laws in none).
+// A package with its own vitest.config.ts (monorepo M1, M6) runs its plain files itself, so they are a layer of their
+// own here, and a shard row of one is no stale row. Plant: ownFiles answers no file (red: every package's plain files in
+// none).
 it.live(
-  "scenario: every tracked next/ or Kalfa test file is in exactly one of next, next-integration and next-visual",
+  "scenario: every tracked next/ or Kalfa test file is in exactly one of next, next-integration, next-visual and a package's own config",
   () =>
     Effect.gen(function* () {
       const tracked = spawnSync("git", ["ls-files", "-z", "--", "next", "kalfa"], { cwd: root, encoding: "utf8" })
@@ -382,7 +391,9 @@ it.live(
         Promise.all(["next", "next-integration", "next-visual"].map((name) => selectedBy(root, [name]))),
       );
 
-      const all = [...memory!, ...integration!, ...visual!];
+      const own = yield* promised(() => ownFiles(root));
+
+      const all = [...memory!, ...integration!, ...visual!, ...own];
       expect(new Set(all).size, "a file in two projects").toBe(all.length);
       expect(all.toSorted()).toEqual(tracked.toSorted());
       expect(
