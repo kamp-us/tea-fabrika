@@ -1,8 +1,9 @@
-// S1: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
+// S1 and S2: the spans a run makes, named `program.<call>` with Effect's own calls, to the tracer the app provides. They run in memory on every pull request.
 // The tracer is in memory (`tracing` in the test support) and every drawn run applies every class the plan names.
 import { expect, it } from "@effect/vitest";
-import { Effect, Predicate } from "effect";
+import { Effect, Exit, Predicate } from "effect";
 import {
+  beforeEnd,
   draws,
   effectProgram,
   endings,
@@ -10,9 +11,11 @@ import {
   execute,
   type Go,
   okSteps,
+  reasons,
   SEED,
   stepsProgram,
   tracing,
+  typedSteps,
 } from "./Program.test-support.ts";
 
 const check = (runs: number) => ({ arbitrary: { runs, seed: SEED } });
@@ -36,7 +39,8 @@ it.effect.prop(
       const spans = made.spans().filter((span) => span.name.startsWith("program."));
       const named = (name: string) => spans.filter((span) => span.name === name);
       const [run] = named("program.run");
-      const ran = messages.slice(0, ok.length + 1);
+      // A typed failure keeps the process going, so every message began, the one after the failed one too.
+      const ran = messages;
 
       expect(named("program.run").length, "one run span for the one process").toBe(1);
       expect(run?.attributes.get("kalfa.program.name"), "it names the program").toBe("steps");
@@ -51,7 +55,7 @@ it.effect.prop(
 
       const outputs = named("program.outputs");
 
-      expect(outputs.length, "one outputs span for each step that ended well").toBe(ok.length);
+      expect(outputs.length, "one outputs span for each step that ended well").toBe(ok.length + 1);
       expect(
         outputs.every((span) => span.parent === run?.spanId),
         "each outputs span's parent is the run span",
@@ -123,6 +127,73 @@ it.effect.prop(
         keptSteps.every((span) => span.parent === keptRun?.spanId),
         "each one's parent is the run span",
       ).toBe(true);
+    }),
+  check(100),
+);
+
+/** How a span ended, as plain words: `ok`, or the reasons of its Cause, as `reasons` writes them; `open` while it has not ended. */
+const howEnded = (exit: Exit.Exit<unknown, unknown> | undefined): ReadonlyArray<string> => {
+  if (exit === undefined) {
+    return ["open"];
+  }
+
+  return Exit.isSuccess(exit) ? ["ok"] : reasons(exit.cause);
+};
+
+/** How the step of `message` ended, as `howEnded` writes it. */
+const stepEnd = (message: Go): ReadonlyArray<string> => {
+  switch (message.ending) {
+    case "fail":
+      return [`fail refused ${message.id}`];
+    case "failAndInterrupt":
+      return [`fail refused ${message.id}`, "interrupt"];
+    case "die":
+      return [`die defect ${message.id}`];
+    case "interrupt":
+      return ["interrupt"];
+    default:
+      return ["ok"];
+  }
+};
+
+// S2. Plant: wrap the `program.step` span around the catch, so it ends with `StepFailed`, and (t) is red.
+it.effect.prop(
+  "S2 property: a step's span records how it ended: with a success when the step ended well, with a failure holding the same typed error for a typed error, the same defect for a defect, and an interrupt for a step that interrupted itself, and the run span ends well when only typed errors happened",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const prefix = beforeEnd(draw);
+      const id = prefix.length;
+
+      const runs = [
+        { label: "steps that end well or fail typed", messages: typedSteps(draw) },
+        { label: "a step that dies", messages: [...prefix, ...endingWith(draw, endings(draw).die, "die", id)] },
+        {
+          label: "a step that interrupts itself",
+          messages: [...prefix, ...endingWith(draw, endings(draw).die, "interrupt", id)],
+        },
+      ] as const;
+
+      for (const [index, { label, messages }] of runs.entries()) {
+        const made = tracing();
+
+        yield* execute((reads) => stepsProgram(reads)(), messages).pipe(Effect.withTracer(made.tracer));
+
+        const spans = made.spans();
+        const steps = spans.filter((span) => span.name === "program.step");
+        const ran = index === 0 ? messages : messages.slice(0, id + 1);
+
+        expect(
+          steps.map((span) => howEnded(span.exit)),
+          `${label}: each step span ends as its step did`,
+        ).toEqual(ran.map(stepEnd));
+
+        if (index === 0) {
+          const run = spans.find((span) => span.name === "program.run");
+
+          expect(howEnded(run?.exit), `${label}: the run span ends well`).toEqual(["ok"]);
+        }
+      }
     }),
   check(100),
 );
