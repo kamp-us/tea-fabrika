@@ -5,7 +5,7 @@ import { lintWorkflow as lint } from "../workflow-lint.ts";
 import { env, fastTimesLabel, type Plant, rejects, step, stop, token, type Workflow } from "./wiring.test-support.ts";
 
 // Today's CI, serving both versions. Covers turbo-job.ts, check.yaml's turbo job (monorepo M1, ticket 2497), and the
-// four laws it is the one exception to: ci-required needs it not (not required yet), it ends with no stop step and
+// three laws it is the one exception to: it ends with no stop step and
 // holds a read-only token (it cancels nothing), its cache save is the one off main (C2, held in caches.test.ts, which reads the real files), and its upload is the one
 // beside the record's and the reports (Q1). Each plant is given to every generated valid workflow alone
 // (wiring.test-support.ts), so an unrelated error cannot mask it. Plants on turbo-job.ts are in the commit body.
@@ -21,12 +21,6 @@ const plants: Plant[] = [
     "no turbo job",
     (w) => {
       delete (w.jobs as Partial<Workflow["jobs"]>).turbo;
-    },
-  ],
-  [
-    "ci-required needs turbo, so a red turbo blocks a merge before it is required",
-    (w) => {
-      w.jobs["ci-required"].needs.push("turbo");
     },
   ],
   [
@@ -269,18 +263,18 @@ const plants: Plant[] = [
 
 rejects(plants);
 
-it("TB scenario: the checked-in check.yaml has the turbo job, which lint accepts, and refuses it once required, at full depth or deleted", () => {
+it("TB scenario: the checked-in check.yaml has the turbo job, which ci-required needs and lint accepts, and refuses it once not required, at full depth or deleted", () => {
   const real = (): Workflow => parse(readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8"));
   const clean = real();
   expect(Object.keys(clean.jobs)).toContain("turbo");
-  expect(clean.jobs["ci-required"].needs).not.toContain("turbo");
+  expect(clean.jobs["ci-required"].needs).toContain("turbo");
   expect(lint(JSON.stringify(clean))).toEqual([]);
   // The step's base is the same expression every other job reads the event's base by.
   expect(clean.jobs.turbo.env["TURBO_SCM_BASE"]).toBe(env.BASE);
 
   for (const mutate of [
     (w: Workflow) => {
-      w.jobs["ci-required"].needs.push("turbo");
+      w.jobs["ci-required"].needs = w.jobs["ci-required"].needs.filter((name) => name !== "turbo");
     },
     (w: Workflow) => {
       w.jobs.turbo.env["FABRIKA_TEST_DEPTH"] = "full";

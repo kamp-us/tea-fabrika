@@ -92,6 +92,11 @@ const receipt = (w: Workflow): Step => step(w, "tests", "package receipt");
 
 const archive = (w: Workflow): Step => step(w, "tests", "package archive");
 
+// SC23's step: the packages that run their own tests, at full depth, on one numbered leg (monorepo M1).
+const PACKAGE_TESTS = "pnpm exec turbo run test --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'";
+
+const packageTests = (w: Workflow): Step => step(w, "tests", "package tests");
+
 /** Moves the step named `name` of `tests` to the place of the step named `before`, ahead of it. */
 const put = (w: Workflow, name: string, before: string) => {
   const list = w.jobs["tests"]!.steps;
@@ -326,6 +331,14 @@ it("pinned: the real scheduled.yaml passes, against the real check.yaml", () => 
 
 // S5. Plant, run once on the real scheduled.yaml and restored: e2e-1 first in the matrix, in group 1
 // before tooling-1 (red: the order differs).
+it("SC23 scenario: the real scheduled.yaml runs every package's own tests once, at full depth, on numbered leg 4", () => {
+  const found = real().jobs["tests"]!.steps.filter((s) => s["run"] === PACKAGE_TESTS);
+  expect(found).toHaveLength(1);
+  expect(found[0]!["if"]).toBe("matrix.shard == '4'");
+  expect(found[0]!.env).toEqual({ FABRIKA_TEST_DEPTH: "full", TURBO_TELEMETRY_DISABLED: "1" });
+  expect(lint(real())).toEqual([]);
+});
+
 it("vector: the real scheduled.yaml's start order, both pin maps and both counts are the scheduled-groups rule's", () => {
   // From run 44155250216's leg times (tooling-1 11.7 min, 3 11.6, 2 10.7, 5 10.1, tooling-2 9.3, ...):
   // the five longest legs first, one to a group, then each leg behind the group that frees first. The
@@ -1517,6 +1530,47 @@ const plants: [string, (w: Workflow) => void][] = [
   [
     "SC10: a changed leg keeps no report",
     (w) => void w.jobs["changed"]!.steps.splice(w.jobs["changed"]!.steps.indexOf(step(w, "changed", "results")), 1),
+  ],
+  // SC23, monorepo M1: the packages that run their own tests leave the `next` project, so main's full run reaches them in
+  // one step of numbered leg 4, turbo's test task over every non-frozen package at full depth. Plants on scheduled.ts
+  // are in the commit body.
+  [
+    "SC23: no step runs the packages' own tests",
+    (w) => w.jobs["tests"]!.steps.splice(w.jobs["tests"]!.steps.indexOf(packageTests(w)), 1),
+  ],
+  [
+    "SC23: the packages' tests run at fast depth",
+    (w) => Reflect.deleteProperty(packageTests(w).env!, "FABRIKA_TEST_DEPTH"),
+  ],
+  [
+    "SC23: the packages' tests send telemetry",
+    (w) => Reflect.deleteProperty(packageTests(w).env!, "TURBO_TELEMETRY_DISABLED"),
+  ],
+  [
+    "SC23: the packages' tests take only the affected ones",
+    (w) => (packageTests(w)["run"] = `${PACKAGE_TESTS} --affected`),
+  ],
+  [
+    "SC23: the packages' tests take the frozen folders too",
+    (w) => (packageTests(w)["run"] = PACKAGE_TESTS.replace(" --filter='!./apps/*'", "")),
+  ],
+  ["SC23: the packages' tests run on every leg", (w) => Reflect.deleteProperty(packageTests(w), "if")],
+  ["SC23: the packages' tests run on an end-to-end leg", (w) => (packageTests(w)["if"] = "matrix.shard == 'e2e-1'")],
+  [
+    "SC23: a second step runs the packages' tests",
+    (w) => w.jobs["tests"]!.steps.splice(3, 0, structuredClone(packageTests(w))),
+  ],
+  [
+    "SC23: the packages' tests move to the changed job",
+    (w) => {
+      const moved = packageTests(w);
+      w.jobs["tests"]!.steps.splice(w.jobs["tests"]!.steps.indexOf(moved), 1);
+      w.jobs["changed"]!.steps.splice(3, 0, moved);
+    },
+  ],
+  [
+    "SC23: the changed job runs the packages' tests too",
+    (w) => w.jobs["changed"]!.steps.splice(3, 0, structuredClone(packageTests(w))),
   ],
 ];
 

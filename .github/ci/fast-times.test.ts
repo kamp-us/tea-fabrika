@@ -1,8 +1,11 @@
-import { resolve } from "node:path";
+import { globSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
 import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Schema } from "effect";
 import { afterAll, expect } from "vitest";
+import { parse } from "yaml";
 import { BUDGET, filesTable, readRun, readTestFiles, runTable, type Task, type TestFile } from "./fast-times.ts";
 
 // Today's CI, serving both versions. Covers fast-times.ts, the fast-depth time tables of the turbo job: one table per
@@ -230,11 +233,78 @@ it.prop(
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );
 
+// FT4. Every run tables the plain test files of the package tests it ran (CI run 46228752162 tabled none: ledger's test
+// task wrote no report outside the label's path). So a package with its own vitest.config.ts writes a JSON report on
+// every run, under a path the fast-times step's --files glob reaches and that turbo caches with the task, so a replayed
+// task brings its report back too.
+const repo = join(import.meta.dirname, "..", "..");
+
+// Use Vitest's installed matcher, as the root config does.
+const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
+
+const OWN = globSync(["kalfa/*/vitest.config.ts", "next/{packages,programs,apps}/*/vitest.config.ts"], { cwd: repo })
+  .map((path) => path.slice(0, -"/vitest.config.ts".length))
+  .toSorted();
+
+// pinned: CI run 46228752162, @kalfa/ledger#test ran and no file table followed.
+const OWN_DRAWN = [...new Set(["kalfa/ledger", ...OWN])];
+
+/** The `--files` globs of check.yaml's fast-times step, as the step passes them. */
+const filesGlobs = (): string[] => {
+  const workflow = parse(readFileSync(join(repo, ".github/workflows/check.yaml"), "utf8"));
+  const steps: { name?: string; run?: string }[] = workflow?.jobs?.turbo?.steps ?? [];
+  const run = steps.find((step) => step.name === "fast times")?.run ?? "";
+
+  return [...run.matchAll(/--files\s+(?:'([^']*)'|"([^"]*)"|(\S+))/g)].map(
+    (found) => found[1] ?? found[2] ?? found[3] ?? "",
+  );
+};
+
+const testOutputs = (): string[] =>
+  JSON.parse(readFileSync(join(repo, "turbo.json"), "utf8"))?.tasks?.test?.outputs ?? [];
+
+const ft4 = { cases: 0, folders: new Set<string>() };
+
+// Each folder's own config, as Vitest loads it from that folder.
+const configs = new Map(
+  await Promise.all(
+    OWN_DRAWN.map(async (folder) => [folder, (await import(join(repo, folder, "vitest.config.ts"))).default] as const),
+  ),
+);
+
+it.prop(
+  "FT4: each package with its own vitest.config.ts writes a JSON report on every run, where the fast-times step reads it and turbo caches it with the test task",
+  { folder: Schema.Literals(OWN_DRAWN) },
+  ({ folder }) => {
+    ft4.cases++;
+    ft4.folders.add(folder);
+    // Plant: drop the json reporter from vitest.shared.ts, move its report out of the glob's reach, or leave it out of
+    // the test task's outputs.
+    const test = configs.get(folder)?.test ?? {};
+    const reporters: unknown[] = [test.reporters ?? []].flat();
+    const json = typeof test.outputFile === "object" ? test.outputFile?.json : undefined;
+    expect(
+      reporters.some((reporter) => reporter === "json" || (Array.isArray(reporter) && reporter[0] === "json")),
+      `${folder}'s config writes a JSON report`,
+    ).toBe(true);
+    expect(typeof json, `${folder}'s config names the report's file`).toBe("string");
+    const path = `${folder}/${String(json)}`;
+    expect(
+      filesGlobs().some((glob) => match.isMatch(path, glob, { dot: true })),
+      `${path} is under a --files glob of the fast-times step`,
+    ).toBe(true);
+    expect(testOutputs(), "turbo caches the report with the test task").toContain(String(json));
+  },
+  { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
+);
+
 afterAll(() => {
   // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
   expect(ft1.cases).toBe(capped(RUNS));
   expect(ft2.cases).toBe(capped(RUNS));
   expect(ft3.cases).toBe(capped(RUNS));
+  expect(ft4.cases).toBe(capped(RUNS));
+  expect(ft4.cases === RUNS ? [...ft4.folders].toSorted() : OWN_DRAWN.toSorted()).toEqual(OWN_DRAWN.toSorted());
   expect(ft1.cases === RUNS ? [...ft1.kinds].toSorted() : ["hit", "miss", "none"]).toEqual(["hit", "miss", "none"]);
   expect(ft2.cases === RUNS ? [...ft2.kinds].toSorted() : ["on", "over", "under"]).toEqual(["on", "over", "under"]);
 });

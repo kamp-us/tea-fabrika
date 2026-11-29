@@ -237,7 +237,7 @@ export const turboRun = `pnpm exec turbo run test lint typecheck --affected --su
 // the root's `next` project, each at fast depth.
 export const wholeRepo = [
   `pnpm exec turbo run typecheck --force --summarize ${frozen}`,
-  `pnpm exec turbo run test --force --summarize ${frozen} -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json`,
+  `pnpm exec turbo run test --force --summarize ${frozen}`,
   'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
 ].join("\n");
 
@@ -519,7 +519,7 @@ const valid = (label: string, extra: string) => ({
     turbo: turboJob(),
     "ci-required": {
       name: `\${{ github.event.pull_request.draft && 'ci-required (draft)' || 'ci-required' }}`,
-      needs: ["changes", "check", "typecheck", "next", "select", "related"],
+      needs: ["changes", "check", "typecheck", "next", "select", "related", "turbo"],
       if: "always()",
       "timeout-minutes": 5,
       // SAFETY: ci-required's grant is widened to unknown so a plant can set any shape there.
