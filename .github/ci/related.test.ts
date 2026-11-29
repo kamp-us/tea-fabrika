@@ -28,9 +28,16 @@ const promised = <A>(run: () => PromiseLike<A>) =>
 // vitest.config.ts plugin that hands them to Vitest: every script alone then selects no test.
 const root = join(import.meta.dirname, "../..");
 
+// A skill's scripts/ is a workspace package (monorepo M7): its node_modules (installed packages, about 98,000 files) and
+// `.turbo` (turbo's task output) hold no script of this repo, and its own manifest, turbo config, tsconfig, Vitest config
+// and whole-repo list are no scripts, as oxlint-plugins/script-reads.mjs walks it.
+const NOT_SCRIPT =
+  /(?:^|\/)(?:node_modules|\.turbo)\/|\/scripts\/(?:package\.json|turbo\.json|tsconfig\.json|vitest\.config\.ts|repo-wide\.ts)$/;
+
 const files = readdirSync(join(root, ".agents/skills"), { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
-  .map((entry) => relative(root, join(entry.parentPath, entry.name)));
+  .map((entry) => relative(root, join(entry.parentPath, entry.name)))
+  .filter((path) => !NOT_SCRIPT.test(path));
 
 // A `fixtures/` folder under a skill's scripts holds data, not scripts. vitest.config.ts leaves it
 // out of the tests (`EXCLUDE`) and makes any change to it select every test (`**/fixtures/**` in

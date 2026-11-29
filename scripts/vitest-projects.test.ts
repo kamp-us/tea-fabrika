@@ -80,9 +80,16 @@ const picks = (test: { readonly include?: readonly string[]; readonly exclude?: 
 const ownPicks = (folder: string, path: string) =>
   owned.has(folder) && picks(owned.get(folder) ?? {}, relative(join(root, folder), join(root, path)));
 
-/** Each config path the root's default config lists as a project, from the root. */
+/**
+ * Each config path the root's default config lists as a project, from the root: by its path, or as a project that
+ * extends it (a tooling package's, which adds the root's read plugins, monorepo M7).
+ */
 const listed = (config.test?.projects ?? []).flatMap((project) =>
-  typeof project === "string" ? [resolve(root, project)] : [],
+  typeof project === "string"
+    ? [resolve(root, project)]
+    : typeof project === "object" && "extends" in project && typeof project.extends === "string"
+      ? [resolve(root, project.extends)]
+      : [],
 );
 
 const Segment = Schema.Literals(["", "node/", "internal/", "stryker/deep/", "exam/"]);
