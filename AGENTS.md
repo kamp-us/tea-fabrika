@@ -68,6 +68,9 @@ Read [the design reference](./.agents/skills/plan/references/design.md) before a
 question to the owner, and when you walk a pull request: how to check what is settled, the checks a plan picks, and the
 rules for a design.
 
+Each package owns its own config, scripts, dependencies, tests and rule files; nothing central holds a package's part
+([0098](./.kalfa/decisions/0098-each-package-owns-its-own-parts.md)).
+
 ## Checks
 
 ```sh
