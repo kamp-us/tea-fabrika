@@ -5,12 +5,81 @@ commits, never change requests. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 The package holds two things that do not meet:
 
-- **The core** (`@kalfa/ci`): the values, the facts CI keeps on the Ledger, `Slots`, `Read` and the `ci` settings. It
-  is pure so far: no host and no Ledger call. The service that asks a build host and writes to the Ledger comes next.
+- **The core** (`@kalfa/ci`): the values, the facts CI keeps on the Ledger, `Slots`, `Read`, the `ci` settings, the
+  `BuildHost` seam and the `CI` service that asks a build host and keeps its facts on the Ledger. The memory host is
+  `@kalfa/ci/memory`, and the laws every build host passes are `@kalfa/ci/test`.
 - **The docs-only classifier** (`@kalfa/ci/DocsOnly`), described at the end.
 
 The core imports from this repository's packages only Source control (`@kalfa/git/CommitId`), Configuration
 (`@kalfa/config`) and the Ledger (`@kalfa/ledger`).
+
+## Ask for a build and read it
+
+```ts
+import { CI, Read } from "@kalfa/ci"
+import * as MemoryBuildHost from "@kalfa/ci/memory"
+import * as MemoryLedger from "@kalfa/ledger/memory"
+
+const program = Effect.gen(function* () {
+  const ci = yield* CI.CI
+  const build = yield* ci.request({ commit, class: "main" }, requestId) // build:<request id>
+  return yield* ci.get(Read.build(build)) // Waiting | Running | Passed | Failed
+})
+
+const live = CI.layer(values, repository).pipe(
+  Layer.provide([MemoryBuildHost.layer([commit]), MemoryLedger.layer()]),
+)
+```
+
+`CI.layer(values, repository)` takes checked settings and one repository, and needs a `BuildHost` and a `Ledger`. It
+keeps every fact on the Ledger stream `ci/<repository>` and folds `Slots` from it on every call, so a new layer over the
+same Ledger answers as the old one did.
+
+`request(ask, id)`, in order:
+
+1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, kept in the setting's order with no repeats,
+   each with whether it counts. A job the setting does not list is `UnknownJob`.
+2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
+   is `CiRefused` with `IdReused`.
+3. A new one: a class `ci.classes` does not list is `UnknownClass`. Then the host is asked once whether it holds the
+   commit: no is `NoSuchCommit`.
+4. The `Requested` fact is appended under the request id with no expected revision, since it chooses nothing.
+5. The admit rounds: read, fold, take `slots.admit()`, and append it with the expected revision of the head read. A
+   conflict reads again, at most `ci.conflicts` times in a row; past that the call is `CiUnavailable` with the last
+   `RevisionConflict`. The host starts a build only after its `Admitted` is kept. The rounds end when nothing is
+   admitted.
+
+`get(read)` reads, folds and answers the read.
+
+The layer owns one fiber that reads the host's `changes`. Each `HostEnded` of a build CI holds as running is kept as
+`Ended`, then the admit rounds run, so the next waiting build starts. An ending of a build that is not running is not
+written. A failed round is logged as a warning and the fiber reads on; when `changes` itself fails, the fiber logs a
+warning and stops, so endings are not read again until a restart.
+
+An entry on CI's stream of a type CI does not know is skipped. One of CI's own types that does not decode, or that the
+fold refuses, fails the call as `CiUnavailable` with a `BadRow`.
+
+## The build host
+
+`BuildHost` is what CI asks of the system that runs builds:
+
+| Call | What it does |
+|---|---|
+| `holds(commit)` | whether the host holds the commit, so a build of it can run |
+| `start(build, commit, jobs)` | starts the build, or finds the one started before under this build id |
+| `cancel(build)` | cancels a build; a running one is then `HostCanceled` |
+| `list(since)` | each build whose last change is at or after `since`, once, as it is now |
+| `changes` | every change after the reader joined, in order |
+
+A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`.
+
+The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given and stamps each change with Effect's
+`Clock`. Its controls are on their own service, `MemoryBuildHost`, never on `BuildHost`: `hold` a commit from now on,
+`end` a build it started with a report, `fail` one call with an error (or with none, to answer again), and `calls`, the
+calls asked, in order. A failing `changes` also ends every reader that had joined.
+
+`@kalfa/ci/test` holds the laws every host passes: a host's test gives `suite` a `Subject`, which says how to make a
+host that holds some commits, and how that host holds one more commit and ends a build.
 
 ## The values
 
@@ -20,7 +89,8 @@ The core imports from this repository's packages only Source control (`@kalfa/gi
 - A **priority class** is a lowercase letter, then up to 62 lowercase letters, digits or `-`. A **job name** is a
   letter or digit, then up to 99 letters, digits, `_`, `.` or `-`.
 - A `BuildRequest` is a commit, a class, and the jobs when the asker names them (one at least, or left out).
-- A build is `Waiting`, `Running`, `Passed` or `Failed`. An ended build keeps the host's whole report in `jobs`.
+- A build is `Waiting`, `Running`, `Passed` or `Failed`. An ended build keeps the host's whole report in `jobs`. A
+  **report** is each job's name with its verdict, `passed` or `failed`.
 
 ## The facts and their ids
 
@@ -80,7 +150,22 @@ the reason first: a retry never helps after `BadRow`.
 | `ci.jobs` | each job as `{ name, counts }`, at least one, each name once, at least one that counts | none: required |
 | `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1 | 10 |
 
-An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` takes.
+An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take.
+
+## Spans
+
+Each call and host step is one span. No job list, fact body or setting value is ever an attribute, and a failed span
+also has `error.type`, the failure's tag.
+
+| Span | Attributes |
+|---|---|
+| `ci.request` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known |
+| `ci.get` | `cicd.pipeline.run.id`; `cicd.pipeline.run.state` `pending` or `executing`, or `cicd.pipeline.result` `success` or `failure` |
+| `ci.admit` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `kalfa.ci.class`, `kalfa.ci.expected_revision` |
+| `ci.holds` | `vcs.ref.head.revision` |
+| `ci.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision` |
+
+The `cicd.*` and `vcs.*` names are OpenTelemetry's; the core imports no telemetry package.
 
 ## The docs-only classifier
 

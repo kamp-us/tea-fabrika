@@ -115,6 +115,11 @@ _Avoid_: run, workflow run, host status
 Whether one job passed or failed. Only the jobs that count decide the build's verdict.
 _Avoid_: job result, job status, conclusion
 
+**Report**:
+What the host said of each job of one build when it ended: each job's name with its job verdict. CI keeps the whole
+report, and only the jobs that count decide the build's verdict.
+_Avoid_: results, summary, check runs
+
 **Work**:
 What CI must ask of the host after a fact is kept, such as starting a build.
 _Avoid_: command, effect, action, task

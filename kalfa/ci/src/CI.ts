@@ -19,11 +19,43 @@ import {
   Revision,
   type RevisionConflict,
 } from "@kalfa/ledger";
-import { Array as Arr, Context, Effect, Layer, Option, Predicate, Redacted, Result, Schema, Stream } from "effect";
+import {
+  Array as Arr,
+  Context,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+import {
+  type Build,
+  type BuildId,
+  buildFor,
+  Failed,
+  type BuildRequest,
+  Passed,
+  type Repository,
+  type RequestId,
+  Running,
+  Waiting,
+} from "./Build.ts";
 import { BuildHost, type HostEnded } from "./BuildHost.ts";
-import { type Build, type BuildId, buildFor, Failed, type BuildRequest, Passed, type Repository, type RequestId, Running, Waiting } from "./Build.ts";
-import { CiRefused, CiUnavailable, type HostError, NoSuchCommit, NoSuchBuild, type UnknownClass, UnknownJob } from "./Errors.ts";
-import { Admitted, Ended, type Fact, fromEntry, type Job, Requested, toEntry } from "./Fact.ts";
+import {
+  CiRefused,
+  CiUnavailable,
+  type HostError,
+  NoSuchCommit,
+  NoSuchBuild,
+  type UnknownClass,
+  UnknownJob,
+} from "./Errors.ts";
+import type { Admitted } from "./Fact.ts";
+import { Ended, type Fact, fromEntry, type Job, Requested, toEntry } from "./Fact.ts";
 import type { Read } from "./Read.ts";
 import type * as Settings from "./Settings.ts";
 import { Slots, type Start } from "./Slots.ts";
@@ -53,18 +85,13 @@ const isBuild = Schema.is(Schema.Union([Waiting, Running, Passed, Failed]));
 const isNoSuchBuild = Schema.is(NoSuchBuild);
 
 /** What a span says of where a build stands, in OpenTelemetry's words. */
-const stateOf = (build: Build): Readonly<Record<string, string>> => {
-  switch (build._tag) {
-    case "Waiting":
-      return { "cicd.pipeline.run.state": "pending" };
-    case "Running":
-      return { "cicd.pipeline.run.state": "executing" };
-    case "Passed":
-      return { "cicd.pipeline.result": "success" };
-    case "Failed":
-      return { "cicd.pipeline.result": "failure" };
-  }
-};
+const standing: (build: Build) => Readonly<Record<string, string>> = Match.type<Build>().pipe(
+  Match.tag("Waiting", () => ({ "cicd.pipeline.run.state": "pending" })),
+  Match.tag("Running", () => ({ "cicd.pipeline.run.state": "executing" })),
+  Match.tag("Passed", () => ({ "cicd.pipeline.result": "success" })),
+  Match.tag("Failed", () => ({ "cicd.pipeline.result": "failure" })),
+  Match.exhaustive,
+);
 
 /** What a fold gives: the slots, the requests on record by id, and the revision of the head read. */
 interface Folded {
@@ -76,20 +103,17 @@ interface Folded {
 const badRow = (cause: unknown) => new CiUnavailable({ reason: new BadRow({ cause: Redacted.make(cause) }) });
 
 /** A Ledger error as CI's own: a failure is `CiUnavailable`, a refusal `CiRefused`, a conflict stays itself for the round, a bad entry is CI's own bug. */
-const fromLedger = (error: Refusal | Failure): Effect.Effect<never, CiRefused | CiUnavailable | RevisionConflict> => {
-  switch (error._tag) {
-    case "BadEntry":
-      return Effect.die(error);
-    case "RevisionConflict":
-      return Effect.fail(error);
-    case "AdmissionRefused":
-    case "TooBig":
-    case "IdReused":
-      return Effect.fail(new CiRefused({ reason: error }));
-    default:
-      return Effect.fail(new CiUnavailable({ reason: error }));
-  }
-};
+const fromLedger: (error: Refusal | Failure) => Effect.Effect<never, CiRefused | CiUnavailable | RevisionConflict> =
+  Match.type<Refusal | Failure>().pipe(
+    Match.tag("BadEntry", (error) => Effect.die(error)),
+    Match.tag("RevisionConflict", (error) => Effect.fail(error)),
+    Match.tags({
+      AdmissionRefused: (error) => Effect.fail(new CiRefused({ reason: error })),
+      TooBig: (error) => Effect.fail(new CiRefused({ reason: error })),
+      IdReused: (error) => Effect.fail(new CiRefused({ reason: error })),
+    }),
+    Match.orElse((error) => Effect.fail(new CiUnavailable({ reason: error }))),
+  );
 
 const sameJobs = (a: ReadonlyArray<Job>, b: ReadonlyArray<Job>): boolean =>
   a.length === b.length && a.every((job, index) => job.name === b[index]?.name && job.counts === b[index]?.counts);
@@ -118,7 +142,7 @@ export const layer = (values: Settings.Values, repository: Repository): Layer.La
           ...folded,
           slots: applied.slots,
           requests:
-            fact._tag === "Requested" && !folded.requests.has(fact.request)
+            Predicate.isTagged(fact, "Requested") && !folded.requests.has(fact.request)
               ? new Map(folded.requests).set(fact.request, fact)
               : folded.requests,
         }));
@@ -131,7 +155,10 @@ export const layer = (values: Settings.Values, repository: Repository): Layer.La
           return Result.succeed(moved);
         }
 
-        return Result.mapError(Result.flatMap(fromEntry(entry), (fact) => apply(moved, fact)), badRow);
+        return Result.mapError(
+          Result.flatMap(fromEntry(entry), (fact) => apply(moved, fact)),
+          badRow,
+        );
       };
 
       const fold: Effect.Effect<Folded, CiUnavailable> = ledger.read(stream, Revision.make(0)).pipe(
@@ -270,9 +297,7 @@ export const layer = (values: Settings.Values, repository: Repository): Layer.La
               return yield* new NoSuchCommit({ commit: ask.commit });
             }
 
-            yield* append(id, requested).pipe(
-              Effect.catchTag("RevisionConflict", Effect.die),
-            );
+            yield* append(id, requested).pipe(Effect.catchTag("RevisionConflict", Effect.die));
             yield* rounds;
             yield* Effect.annotateCurrentSpan("cicd.pipeline.run.id", build);
 
@@ -286,7 +311,10 @@ export const layer = (values: Settings.Values, repository: Repository): Layer.La
         const answer = read.answer(folded.slots);
 
         if (Result.isSuccess(answer) && isBuild(answer.success)) {
-          yield* Effect.annotateCurrentSpan({ "cicd.pipeline.run.id": answer.success.build, ...stateOf(answer.success) });
+          yield* Effect.annotateCurrentSpan({
+            "cicd.pipeline.run.id": answer.success.build,
+            ...standing(answer.success),
+          });
         }
 
         if (Result.isFailure(answer) && isNoSuchBuild(answer.failure)) {
@@ -302,7 +330,7 @@ export const layer = (values: Settings.Values, repository: Repository): Layer.La
           const folded = yield* fold;
           const now = folded.slots.build(change.build);
 
-          if (Option.isNone(now) || now.value._tag !== "Running") {
+          if (Option.isNone(now) || !Predicate.isTagged(now.value, "Running")) {
             return;
           }
 
@@ -314,13 +342,13 @@ export const layer = (values: Settings.Values, repository: Repository): Layer.La
 
       yield* host.changes.pipe(
         Stream.runForEach((change) =>
-          change._tag === "HostEnded"
-            ? ended(change).pipe(
-                Effect.catch((error) => Effect.logWarning("ci: an ending could not be kept", error)),
-              )
+          Predicate.isTagged(change, "HostEnded")
+            ? ended(change).pipe(Effect.catch((error) => Effect.logWarning("ci: an ending could not be kept", error)))
             : Effect.void,
         ),
-        Effect.catch((error) => Effect.logWarning("ci: the host's changes failed, and endings are not read until a restart", error)),
+        Effect.catch((error) =>
+          Effect.logWarning("ci: the host's changes failed, and endings are not read until a restart", error),
+        ),
         Effect.forkScoped,
       );
       yield* Effect.yieldNow;

@@ -17,6 +17,7 @@ import {
   HashSet,
   Layer,
   Option,
+  Predicate,
   PubSub,
   Ref,
   Semaphore,
@@ -86,6 +87,7 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
         failing: HashMap.empty(),
         calls: [],
       });
+
       const changed = yield* PubSub.unbounded<Take.Take<HostBuild, HostError>>();
       // One change at a time: the state and the order readers see it in move together.
       const lock = yield* Semaphore.make(1);
@@ -134,7 +136,7 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
               yield* asked("cancel", build.build);
               const now = yield* current(build.build);
 
-              if (Option.isSome(now) && now.value._tag === "HostRunning") {
+              if (Option.isSome(now) && Predicate.isTagged(now.value, "HostRunning")) {
                 yield* put(new HostCanceled({ build: build.build, at: yield* DateTime.now }));
               }
             }),

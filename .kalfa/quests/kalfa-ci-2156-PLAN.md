@@ -552,6 +552,9 @@ Estimate: 8 steps, $84
   the protocol's and the ticket's.
 - Code names: `admit`, `buildFor`, `toEntry`, `fromEntry`, `Start`, `Work`, `Job`, `JobName`, `Repository`, `hold`,
   `end`, `fail`, `calls`, `Subject`, `suite`, `at`, `counts`.
+- 2026-11-29, build: code names the build used that this list did not have. `Report`, the Schema of what the host said
+  of each job (a glossary word, below). `Classes`, `SlotCount`, `Jobs` and `ConflictLimit`, the Schemas of the four
+  `ci` settings' values.
 - New domain words, for `kalfa/ci/GLOSSARY.md`:
   - **Fact**: one thing that happened to a build, as CI keeps it, each one Ledger entry: a build request came, a build
     was admitted, the host said a build ended. _Avoid_: event, record, entry (the Ledger's word for where it is kept).
@@ -563,6 +566,8 @@ Estimate: 8 steps, $84
     _Avoid_: job result, job status, conclusion.
   - **Work**: what CI must ask of the host after a fact is kept, such as starting a build. _Avoid_: command, effect,
     action, task.
+  - **Report** (2026-11-29, build): what the host said of each job of one build when it ended, each job's name with its
+    job verdict. _Avoid_: results, summary, check runs.
 
 ## Records
 
