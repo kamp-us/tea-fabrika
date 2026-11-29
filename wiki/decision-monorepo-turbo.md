@@ -15,3 +15,7 @@ Work started the same night:
 Paused for it: PR 2470 (lint narrowing, ticket 2425) and the #2479 timings-cache lane. Ticket 2492 (layer rules per package) and ticket 2425 are likely folded into the plan's tickets.
 
 Related: [frictions](frictions.md), [CI event storm](ci-event-storm-2026-11-28.md), [lint audit](lint-audit-2026-11-29.md).
+
+## 2026-11-29, later: config in the environment
+
+The owner added a principle the same night: treat the repo and its CI as a distributed system, and apply the twelve-factor rules. First of these: no magic numbers in workflow files. CI tunables (leg caps, max-parallel, timeouts, limits) come from one GitHub repository variable, `CI_CONFIG` (JSON, read with `fromJSON(vars.CI_CONFIG)`), so tuning a number needs no commit and no CI run. workflow-lint is to refuse literal numbers in workflow env, max-parallel and timeouts. PR 2362 (tooling legs) was sent back to start this. The repository-variables API is refused from cloud sessions (HTTP 403 from the proxy, checked 2026-11-29), so the owner or the Mac session sets the variable.
