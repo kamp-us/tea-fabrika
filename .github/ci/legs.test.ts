@@ -10,6 +10,7 @@ import { readers } from "./changes.mjs";
 import {
   budgetOf,
   fewest,
+  isTrigger,
   type Legs,
   limits,
   outputs,
@@ -630,8 +631,11 @@ const FULL = "next/ kalfa/";
 
 const READER_FILTER = readers.join(" ");
 
-/** A git repository the child reads through GIT_DIR: `base` and its child `head`, which adds one next/ file. */
-const repository = () => {
+/**
+ * A git repository the child reads through GIT_DIR: `base` and its child `head`, which adds one next/ file
+ * and, when `trigger` names a path, that file too (a lockfile, a `package.json` or a `tsconfig*.json`).
+ */
+const repository = (trigger: string | null) => {
   const dir = mkdtempSync(join(tmpdir(), "legs-repo-"));
 
   const git = (args: readonly string[]) => {
@@ -655,10 +659,27 @@ const repository = () => {
 
   mkdirSync(join(dir, "next/apps/a/src"), { recursive: true });
   writeFileSync(join(dir, "next/apps/a/src/changed.ts"), "export {};\n");
+
+  if (trigger !== null) {
+    mkdirSync(join(dir, trigger, ".."), { recursive: true });
+    writeFileSync(join(dir, trigger), "{}\n");
+  }
+
   git(["add", "."]);
   git(["commit", "-q", "-m", "change"]);
 
   return { gitDir: join(dir, ".git"), base, home: dir };
+};
+
+// One repository per trigger path, made when a run first needs it and kept: a run only reads it.
+const repositories = new Map<string | null, ReturnType<typeof repository>>();
+
+const repositoryFor = (trigger: string | null) => {
+  const known = repositories.get(trigger) ?? repository(trigger);
+
+  repositories.set(trigger, known);
+
+  return known;
 };
 
 const STAND_IN = (node: string) => `#!${node}
@@ -678,9 +699,7 @@ const files = (model.universe[project] ?? []).filter(
 writeFileSync(out, JSON.stringify(files.map((file) => ({ file: model.root + "/" + file }))));
 `;
 
-const git = repository();
-
-const bin = join(git.home, "bin");
+const bin = join(mkdtempSync(join(tmpdir(), "legs-tools-")), "bin");
 
 mkdirSync(bin);
 
@@ -717,8 +736,73 @@ const RunFilter = Schema.Union([
   Schema.String.check(Schema.isMaxLength(12)),
 ]);
 
+// The paths a run's change may touch that Vitest's `forceRerunTriggers` names: the lockfile, a
+// `package.json` and a `tsconfig*.json`, at the root and nested. Vitest decides what each of them
+// selects, after vitest.changed.ts has narrowed it; the size step must hand Vitest the change, not
+// decide for it.
+const TRIGGERS = [
+  "pnpm-lock.yaml",
+  "package.json",
+  "kalfa/git/package.json",
+  "next/apps/a/package.json",
+  "tsconfig.base.json",
+  "next/apps/a/tsconfig.json",
+] as const;
+
+/** A change that also writes a trigger path, or none. */
+const Trigger = Schema.NullOr(Schema.Literals(TRIGGERS));
+
+/** One start of the size step's main over a stand-in `pnpm`, in a repository whose change adds `trigger`. */
+const startStep = (given: {
+  readonly event: string;
+  readonly filter: string | undefined;
+  readonly readable: boolean;
+  readonly trigger: string | null;
+  readonly universe: Readonly<Record<string, readonly string[]>>;
+  readonly reach: readonly string[];
+}) => {
+  // A generated trigger really is one, so a law over it is never about a path Vitest ignores.
+  if (given.trigger !== null) {
+    expect(isTrigger(given.trigger), given.trigger).toBe(true);
+  }
+
+  const git = repositoryFor(given.trigger);
+  const dir = mkdtempSync(join(tmpdir(), "legs-run-"));
+  const model = join(dir, "model.json");
+  const output = join(dir, "out");
+
+  writeFileSync(model, JSON.stringify({ root: ROOT.replace(/\/$/, ""), universe: given.universe, reach: given.reach }));
+
+  const done = spawnSync(process.execPath, [fileURLToPath(new URL("./legs.ts", import.meta.url))], {
+    encoding: "utf8",
+    env: {
+      PATH: `${bin}:${process.env["PATH"]}`,
+      HOME: git.home,
+      GIT_DIR: git.gitDir,
+      GIT_CONFIG_NOSYSTEM: "1",
+      EVENT: given.event,
+      ...(given.filter === undefined ? {} : { FILTER: given.filter }),
+      // An unreadable base, a valid commit name Git does not have, is the run of everything.
+      BASE: given.readable ? git.base : "b".repeat(40),
+      BUDGET: String(budget),
+      GITHUB_OUTPUT: output,
+      STAND_IN_MODEL: model,
+    },
+  });
+
+  expect(done.status, done.stderr).toBe(0);
+
+  return { lines: readFileSync(output, "utf8").split("\n").filter(Boolean), base: git.base };
+};
+
 /** One run of the size step's main over a stand-in project, and what it must list. */
-const expectOrdinary = (files: Ordinary, mask: readonly boolean[], filter: string | undefined, readable: boolean) => {
+const expectOrdinary = (
+  files: Ordinary,
+  mask: readonly boolean[],
+  filter: string | undefined,
+  readable: boolean,
+  trigger: string | null = null,
+) => {
   const universe = [
     ...files.kalfa.map((w) => `kalfa/config/src/${w}.test.ts`),
     ...files.other.map((w) => `next/packages/libfabrika/src/${w}.test.ts`),
@@ -728,40 +812,16 @@ const expectOrdinary = (files: Ordinary, mask: readonly boolean[], filter: strin
   // A Kalfa law is always among the changed files' reach, so a changed run must list it.
   const reach = universe.filter((_, i) => i === 0 || mask[i % mask.length]);
 
-  const dir = mkdtempSync(join(tmpdir(), "legs-run-"));
-  const model = join(dir, "model.json");
-  const output = join(dir, "out");
+  const { lines } = startStep({ event: "merge_group", filter, readable, trigger, universe: { next: universe }, reach });
 
-  writeFileSync(model, JSON.stringify({ root: ROOT.replace(/\/$/, ""), universe: { next: universe }, reach }));
-
-  const done = spawnSync(process.execPath, [fileURLToPath(new URL("./legs.ts", import.meta.url))], {
-    encoding: "utf8",
-    env: {
-      PATH: `${bin}:${process.env["PATH"]}`,
-      HOME: git.home,
-      GIT_DIR: git.gitDir,
-      GIT_CONFIG_NOSYSTEM: "1",
-      EVENT: "merge_group",
-      ...(filter === undefined ? {} : { FILTER: filter }),
-      // An unreadable base, a valid commit name Git does not have, is the run of everything.
-      BASE: readable ? git.base : "b".repeat(40),
-      BUDGET: String(budget),
-      GITHUB_OUTPUT: output,
-      STAND_IN_MODEL: model,
-    },
-  });
-
-  expect(done.status, done.stderr).toBe(0);
-
-  const printed = readFileSync(output, "utf8")
-    .split("\n")
-    .find((line) => line.startsWith("files="))
-    ?.slice("files=".length);
+  const printed = lines.find((line) => line.startsWith("files="))?.slice("files=".length);
 
   const readerFiles = universe.filter((path) => readers.some((reader) => path.includes(reader)));
 
   // The readers alone narrow, and only when the filter is exactly theirs and the change is readable;
-  // anything else is every ordinary file, or the changed ones.
+  // anything else is every ordinary file, or the changed ones. A change that touches a trigger path is
+  // a readable change like any other: `--changed` goes to Vitest, which runs vitest.changed.ts and
+  // selects every file itself only when a trigger survives it. The stand-in never does.
   const picked = !readable ? universe : filter === READER_FILTER ? [] : reach;
 
   const expected = [...new Set([...picked, ...readerFiles])].toSorted();
@@ -779,15 +839,16 @@ const PARTS = [1, 2] as const;
 
 for (const part of PARTS) {
   it.prop(
-    "property: the size step lists the whole ordinary project, Kalfa's laws included, full or changed, and narrows to the readers only for the exact reader filter" +
+    "property: the size step lists the whole ordinary project, Kalfa's laws included, full or changed (a lockfile, package.json or tsconfig among the changes too), and narrows to the readers only for the exact reader filter" +
       ` (part ${part} of ${PARTS.length})`,
     {
       files: OrdinaryFiles,
       mask: Schema.Array(Schema.Boolean).check(Schema.isMinLength(16), Schema.isMaxLength(16)),
       filter: RunFilter,
       readable: Schema.Boolean,
+      trigger: Trigger,
     },
-    ({ files, mask, filter, readable }) => expectOrdinary(files, mask, filter, readable),
+    ({ files, mask, filter, readable, trigger }) => expectOrdinary(files, mask, filter, readable, trigger),
     { arbitrary: { seed: 119120 + part, runs: 6, size: 100 } },
   );
 }
@@ -807,4 +868,55 @@ it.each([
 ])("scenario: the size step on a readable and an unreadable change, with %s", (_name, filter) => {
   expectOrdinary(pinned, [true], filter, true);
   expectOrdinary(pinned, [true], filter, false);
+});
+
+// LG1, pinned. The property above draws a reach that may be the whole project, so these runs fix one
+// that is not: only the first Kalfa law is reached, and a next/ file and a reader test are not. A
+// readable change that touches a trigger path lists that reach (and the reader tests), as any readable
+// change does; an unreadable one lists everything. Plants, each run once on legs.ts and restored: put
+// `paths.some(isTrigger)` back in `force` (red on the readable run: the whole project is listed);
+// `force` drops `paths === null` (red on the unreadable run: the reach alone is listed).
+it.each(TRIGGERS)(
+  "scenario: LG1 the size step on a readable change that touches %s passes --changed, and on an unreadable one lists everything",
+  (trigger) => {
+    const wide: Ordinary = { kalfa: ["a"], other: ["c"], readers: ["b"] };
+
+    expectOrdinary(wide, [false], FULL, true, trigger);
+    expectOrdinary(wide, [false], FULL, false, trigger);
+  },
+);
+
+// LG2. A push to main whose change is a lockfile and one next/ file, run through the size step over the
+// stand-in. The end-to-end legs narrow with `--changed` from the base the step prints, so a trigger
+// must not take the line away: the visual files the change reaches run, not every one. Plant, run once
+// on legs.ts and restored: pass `force` true for a trigger again, in `outputs` and in `changed` (red:
+// no `base=` line).
+it("scenario: LG2 a push to main whose readable change touches the lockfile prints base= for the end-to-end legs", () => {
+  const visuals = ["next/apps/a/src/a.visual.test.ts", "next/apps/a/src/b.visual.test.ts"];
+  const universe = { next: ["next/apps/a/src/a.test.ts"], "next-visual": visuals };
+  const reach = ["next/apps/a/src/a.test.ts", visuals[0]!];
+
+  const readable = startStep({
+    event: "push",
+    filter: FULL,
+    readable: true,
+    trigger: "pnpm-lock.yaml",
+    universe,
+    reach,
+  });
+
+  expect(readable.lines).toContain(`base=${readable.base}`);
+  expect(readable.lines).toContain("e2e=1");
+
+  // Unreadable history is the run of everything: the end-to-end legs get no base, so they run every file.
+  const unreadable = startStep({
+    event: "push",
+    filter: FULL,
+    readable: false,
+    trigger: "pnpm-lock.yaml",
+    universe,
+    reach,
+  });
+
+  expect(unreadable.lines.filter((line) => line.startsWith("base="))).toEqual([]);
 });
