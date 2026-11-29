@@ -126,20 +126,25 @@ export const make = (
             ? sent
             : Effect.andThen(sent, later(event((gateway) => gateway.webSocketClose(held(accepted), code, "", true))));
         }),
+      // Both read and write when the effect runs, not when it is made, as Alchemy's do: an effect built before a write and run after it sees the write.
       setAttachment: (schema, value) =>
-        Schema.encodeEffect(schema)(value).pipe(
-          Effect.mapError(refused("encode")),
-          Effect.flatMap((encoded) => accepted.keep(encoded)),
+        Effect.suspend(() =>
+          Schema.encodeEffect(schema)(value).pipe(
+            Effect.mapError(refused("encode")),
+            Effect.flatMap((encoded) => accepted.keep(encoded)),
+          ),
         ),
       getAttachment: (schema) =>
-        Option.match(accepted.attachment, {
-          onNone: () =>
-            Effect.fail(
-              new WebSocketAttachmentError({ reason: "missing", message: "WebSocket attachment is missing" }),
-            ),
-          onSome: (kept) =>
-            Schema.decodeUnknownEffect(schema)(structuredClone(kept)).pipe(Effect.mapError(refused("decode"))),
-        }),
+        Effect.suspend(() =>
+          Option.match(accepted.attachment, {
+            onNone: () =>
+              Effect.fail(
+                new WebSocketAttachmentError({ reason: "missing", message: "WebSocket attachment is missing" }),
+              ),
+            onSome: (kept) =>
+              Schema.decodeUnknownEffect(schema)(structuredClone(kept)).pipe(Effect.mapError(refused("decode"))),
+          }),
+        ),
     });
 
     /** Reads the server's end until it closes, and gives each message to the gateway at once, as its own event. */

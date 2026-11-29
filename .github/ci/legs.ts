@@ -13,7 +13,8 @@
 // End-to-end legs run the `next-visual` project. A pull request starts them only when it carries the
 // `visual` label, and a merge queue group never does (a test that needs a real resource runs only in main's full run, the owner's ruling of 2026-11-18). A push
 // to main runs the visual files its change reaches. Main's full run (scheduled.yaml) runs them all.
-// Global triggers select every file.
+// A rerun trigger (a lockfile, a package.json, a tsconfig) is no reason to list every file here: the run passes
+// `--changed` and Vitest selects every file only when a trigger survives vitest.changed.ts's narrowing.
 //
 // The reader tests (changes.mjs's `readers`) read source as text, so `--changed`, which follows
 // imports, misses them. A sized run adds them to the vitest files, each once, and prints that list
@@ -202,7 +203,10 @@ const LINE = new Set(["pull_request", "merge_group", "push"]);
 
 const match = createRequire(import.meta.resolve("vitest/package.json"))("picomatch");
 
-/** Vitest's installed matcher and the configured global rerun triggers. */
+/**
+ * Vitest's installed matcher and the configured global rerun triggers. A branch's proof run (proof.ts) still
+ * tests git's raw paths against it; this file's size step does not, since Vitest decides the triggers.
+ */
 export const isTrigger = (path: string): boolean =>
   match.isMatch(path, testConfig.test.forceRerunTriggers, { dot: true });
 
@@ -335,7 +339,11 @@ if (import.meta.main) {
   const limit = limits(nextMinutes(workflow), budgetOf(env.budget));
   const head = spawnSync("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root, encoding: "utf8" });
   const paths = head.status === 0 ? readPaths(run.base, head.stdout.trim(), run.event) : null;
-  const force = paths === null || paths.some(isTrigger);
+  // Unreadable history lists everything. A readable change always passes `--changed`, a lockfile, a
+  // `package.json` or a `tsconfig*.json` among it: Vitest runs vitest.changed.ts, which narrows those
+  // files to the tests they reach, and then decides the rerun triggers itself, selecting every file only
+  // when one survives. Testing git's raw paths against the triggers here would select every file first.
+  const force = paths === null;
   // `--changed` from the base on a run of all of next/; none on a run of the reader tests alone.
   const changed = validSha(run.base) && !force ? [`--changed=${run.base}`] : [];
   const sized = sizes(run);
