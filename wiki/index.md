@@ -9,6 +9,8 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 - [roles.md](roles.md): who starts work, who talks with the owner, how messages travel.
 - [process.md](process.md): the steps a PR takes, models, lane cap, landing.
 
+- [handoff-2026-11-28-evening.md](handoff-2026-11-28-evening.md): the cloud lead's handoff, Sat 2026-11-28 about 7:10 PM PST: roles, the sev0, live lanes, open asks.
+
 ## Decisions
 - [decision-signing-removed.md](decision-signing-removed.md): signing of steps is being removed (2026-11-28).
 - [decision-tickets-on-github.md](decision-tickets-on-github.md): tickets go to GitHub issues (2026-11-28).
