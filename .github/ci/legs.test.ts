@@ -25,7 +25,7 @@ import {
   split,
   withReaders,
 } from "./legs.ts";
-import { nextFiles, projectFiles, visualFiles } from "./shard-rows.ts";
+import { nextFiles, visualFiles } from "./shard-rows.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
@@ -182,14 +182,17 @@ it("scenario: every next/ file selected, with the full-depth rows, gives exactly
 // by the full-depth rows and ran 1 / 205 / 170 files, and a file with no row started late on leg 2,
 // which ran into the job's 17 minutes (run 46189661115). Here the real `next` files, the real rows
 // and check.yaml's BUDGET and limit go through legs.ts as the size step runs it, and each leg is
-// compared with what a real Vitest's `Shards` keeps for it at full depth.
+// compared with what a real Vitest's `Shards` keeps for it at full depth. Since monorepo M6 every next/ package runs
+// its own plain tests (turbo's `test` task), so the `next` project holds only the 3 whole-repo exam readers; the files
+// the vitest legs carry are `nextFiles`, the `next` and `next-integration` projects (157 files on 2026-11-29), which
+// main's full run splits over the five legs.
 // Plant, run once and restored (the reach is in the commit body): legs.ts's default table back to
 // `measured` (red: three legs, and leg 1 holds QuotaRunner.test.ts alone).
 it.effect(
-  "S2 scenario: a pull request that selects the whole next project, sized by legs.ts with its own defaults, gets the full five vitest legs, each leg's files are what Shards keeps at full depth for it, and the longest leg's rows are at most the mean plus the heaviest file",
+  "S2 scenario: a pull request that selects every file the vitest legs carry, the next and next-integration projects, sized by legs.ts with its own defaults, gets the full five vitest legs, each leg's files are what Shards keeps at full depth for it, and the longest leg's rows are at most the mean plus the heaviest file",
   () =>
     Effect.gen(function* () {
-      const files = yield* promised(() => projectFiles(ROOT, "next"));
+      const files = yield* promised(() => nextFiles(ROOT));
       const rows = rowsAt("full");
       const legs = size(pr, { vitest: files, e2e: [] }, full, limit);
       expect(shards(legs)).toEqual(["1", "2", "3", "4", "5"]);
@@ -204,7 +207,7 @@ it.effect(
             root: ROOT,
             watch: false,
             cache: false,
-            project: ["next"],
+            project: ["next", "next-integration"],
             shard: `${leg}/${legs.vitest}`,
           }),
         );
