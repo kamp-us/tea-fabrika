@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
-import { projects } from "../../vitest.config.ts";
+import { projects } from "../../vitest.projects.ts";
 import { classify } from "./changes.mjs";
 import { isTrigger } from "./legs.ts";
 import {

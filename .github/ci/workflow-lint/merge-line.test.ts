@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { isIntegration } from "../../../oxlint-plugins/test-names.ts";
-import { projects } from "../../../vitest.config.ts";
+import { projects } from "../../../vitest.projects.ts";
 import { lintWorkflow as lint } from "../workflow-lint.ts";
 import { lintNoTooling } from "./merge-line.ts";
 import {
