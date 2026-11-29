@@ -3,7 +3,11 @@
 //
 //   node oxlint-plugins/parallel.ts '<command>' '<command>' ...
 //
-// Each argument is one part, a shell command run with `sh -c`. Every part runs to its end, even
+// Each argument is one part, a shell command run with `sh -c`. `FABRIKA_LINT_JOBS=<n>` lets at most n
+// parts run at once, each next part starting, in the order given, when one ends. Unset, every part
+// starts at once, as on the laptop. A cloud box sets it in its environment: there all 22 parts at
+// once passed the box's memory limit and the kernel killed one (the measured numbers are in the
+// pull request that added the cap). Every part runs to its end, even
 // once another has failed, so one run names every failure. A part's output is held until it ends
 // and is printed whole, in the order the parts were given, so two parts' lines never mix. The run
 // exits 1 when any part did not exit 0, and names those parts last, each with its last line.
@@ -22,6 +26,7 @@ import {
   Duration,
   Effect,
   Fiber,
+  Semaphore,
   pipe,
   Option,
   Record as Rec,
@@ -160,19 +165,44 @@ const named = (ran: Ran): string => {
   return `  ${ran.command} (${said(ran.end)})${line === undefined ? "" : `\n    ${line}`}`;
 };
 
-/** Starts every part now, then prints each whole, in the order given, once it has ended. */
-const all = Effect.fnUntraced(function* (commands: ReadonlyArray<string>) {
+/** The run's other failure: `FABRIKA_LINT_JOBS` set to something that is not a whole number above 0. */
+class BadJobs extends Schema.TaggedError<BadJobs, { readonly brand: unique symbol }>()("BadJobs", {
+  value: Schema.String,
+}) {}
+
+/** How many parts may run at once: `FABRIKA_LINT_JOBS` when set, else every part. */
+const jobs = Effect.fnUntraced(function* (value: string | undefined, parts: number) {
+  if (value === undefined || value === "") {
+    return Math.max(parts, 1);
+  }
+
+  if (!/^\d+$/.test(value) || Number(value) === 0) {
+    return yield* BadJobs.make({ value });
+  }
+
+  return Number(value);
+});
+
+/** Starts the parts, at most `limit` at once, then prints each whole, in the order given, once it has ended. */
+const all = Effect.fnUntraced(function* (commands: ReadonlyArray<string>, limit: number) {
+  const slots = yield* Semaphore.make(limit);
+
   // Serial on purpose: a fork returns at once, and each part must be a child of this fiber. Forked
-  // from a fiber of their own, as `"unbounded"` makes them, they were interrupted as it ended.
-  const fibers = yield* Effect.forEach(commands, (command) => Effect.forkChild(run(command)), { concurrency: 1 });
+  // from a fiber of their own, as `"unbounded"` makes them, they were interrupted as it ended. The
+  // forks queue on the slots in the order given, so the parts start in that order.
+  const fibers = yield* Effect.forEach(
+    commands,
+    (command) => Effect.forkChild(Semaphore.withPermit(slots, run(command))),
+    { concurrency: 1 },
+  );
 
   // Serial on purpose too: joining in order is what keeps the output in the order given.
   return yield* Effect.forEach(fibers, (fiber) => Fiber.join(fiber).pipe(Effect.tap(print)), { concurrency: 1 });
 });
 
-/** Runs the parts at once and fails with the ones that did not exit 0. */
-const parallel = Effect.fnUntraced(function* (commands: ReadonlyArray<string>) {
-  const [took, ran] = yield* Effect.timed(all(commands));
+/** Runs the parts, at most `limit` at once, and fails with the ones that did not exit 0. */
+const parallel = Effect.fnUntraced(function* (commands: ReadonlyArray<string>, limit: number) {
+  const [took, ran] = yield* Effect.timed(all(commands, limit));
   const failed = Arr.filter(ran, (part) => !passed(part.end));
 
   if (failed.length === 0) {
@@ -188,7 +218,15 @@ const parallel = Effect.fnUntraced(function* (commands: ReadonlyArray<string>) {
 
 if (import.meta.main) {
   const main = Effect.gen(function* () {
-    yield* parallel(yield* (yield* Stdio.Stdio).args);
+    const commands = yield* (yield* Stdio.Stdio).args;
+
+    const limit = yield* jobs(process.env.FABRIKA_LINT_JOBS, commands.length).pipe(
+      Effect.tapError(({ value }) =>
+        Console.error(`parallel: FABRIKA_LINT_JOBS must be a whole number above 0, not '${value}'`),
+      ),
+    );
+
+    yield* parallel(commands, limit);
   });
 
   // The run prints its own failure above, so the runtime only sets the exit code.
