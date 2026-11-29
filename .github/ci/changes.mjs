@@ -44,8 +44,8 @@ const quiet = (path, shown) => kind(path) !== "code" || shown.includes(path);
 export const ignored = [".kalfa/quests/*.md"];
 
 /**
- * A file under .agents/skills/: no next/ test reads one. Today's only file there that is no script
- * and no prose, the lead's gc.plist, is read by the lead's tooling tests, which the schedule runs.
+ * A file under .agents/skills/: no next/ test reads one. A file there that is no script and no
+ * prose is read by the lead's tooling tests, which the schedule runs.
  * @param {string} path
  */
 const skill = (path) => path.startsWith(".agents/skills/");

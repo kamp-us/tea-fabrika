@@ -7,9 +7,8 @@ import { Alerts, AlertsError } from "./Alerts.ts";
 import type { Alert } from "./Level.ts";
 
 /**
- * The label both checks put on their issue: `LABEL` in `.github/ci/scheduled.mjs` and `LABEL_NAME`
- * in `lead/scripts/ci/Speed.ts`. Written here again so this script's typecheck does not take in
- * Speed.ts; the reader law in AlertsGh.test.ts holds the three equal.
+ * The label the full run's report puts on its issue: `LABEL` in `.github/ci/scheduled.mjs`. Written
+ * here again so this script's typecheck does not take in that file; the reader law in AlertsGh.test.ts holds the two equal.
  */
 export const LABEL = "ci-scheduled";
 

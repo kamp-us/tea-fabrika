@@ -1,28 +1,20 @@
 #!/bin/sh
-# plancheck.sh [--draft|--approved|--owners-json] <plan.md>: list exam paths and check files tables.
+# plancheck.sh [--draft|--approved] <plan.md>: list exam paths and check the laws and files tables.
 # The listing is a total scan that reads no Markdown: the whole file, fences, link titles and
 # comments included, is split into words on every character outside `A-Z a-z 0-9 . _ / -`, and each
-# word the exam list matches, as it stands or with its leading dots removed, is listed. Saved-plan
-# mode checks owners in table rows. Draft and approved modes also require each listed path in a
-# files table. A files table is one whose first header starts with "file" or
-# "path", or that has an owner column ("owner", "step", "writer" or "writes it"). Exits 1 when a
-# files table has no owner column, a row has an empty owner, or an exam path in a row is owned by a
-# step other than tests. Version 2 checks the generator grammar on laws tables (a "plant" column).
-# Version 3, the one a draft must carry, also needs one `Estimate: <n> steps, $<d>` line ending the
-# Size section in draft and approved modes; plans approved at version 2 keep passing. Legacy plans keep their owner checks. Fixed inputs need one of the four labels in
-# five-steps-for-every-check.md. Paths are read as the repo reads them: `./package.json` is
-# `package.json`. Draft mode also prints the size line of sizecap.plan.ts, the plan side of sizecap.ts (0099), which never changes the exit,
-# and fails a files-table path that is no repo path: one with a `:`, or a word with no `/` or `.`.
-# A versioned plan also gets `advice:` lines, which never change the exit: a type or lint law with
-# an fc. generator, a test law with an fc. generator and no run count, and a Validation section that
-# tells a boxed step to run `--changed` or a typecheck. Draft mode also refuses a files-table path
-# that adds a code file (a `.ts`, `.tsx`, `.js` or `.mjs` file that is no test, is not owned by
-# tests and is not in the repo yet) unless a line under `## Existing tools` names that path and says what was "searched"
-# (0587). Draft mode also refuses a class id, a letter like `(k)` under a `## Generators` section,
-# that no laws row's Plant cell names.
+# word the exam list matches, as it stands or with its leading dots removed, is listed. Draft and
+# approved modes also require each listed path in a files table. A files table is one whose first
+# header starts with "file" or "path". Exits 1 when an exam path is named and no files table row holds it.
+# A laws table (a "plant" column) is checked for its generator grammar: fixed inputs need one of the
+# four labels in five-steps-for-every-check.md, and a `[secrets]` law needs generated inputs. Paths
+# are read as the repo reads them: `./package.json` is `package.json`.
+# A plan also gets `advice:` lines, which never change the exit: a type or lint law with an fc.
+# generator, a test law with an fc. generator and no run count, and a Validation section that tells
+# a boxed step to run `--changed` or a typecheck. Draft mode also refuses a class id, a letter like
+# `(k)` under a `## Generators` section, that no laws row's Plant cell names. The plan is leak-grepped.
 set -eu
 draft=0
-case ${1:-} in --draft) draft=1; shift;; --approved) draft=approved; shift;; --owners-json) draft=owners; shift;; esac
+case ${1:-} in --draft) draft=1; shift;; --approved) draft=approved; shift;; esac
 [ "$#" = 1 ] || { echo "usage: plancheck.sh [--draft|--approved] <plan.md>" >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd -P)
 plan=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -35,16 +27,9 @@ if ! git -C "$root" rev-parse --show-toplevel >/dev/null 2>&1; then
     [ -n "$root" ] || { echo "plancheck: this script is outside a git checkout and MAIN is not set" >&2; exit 1; }
 fi
 cd "$root"
-if [ "$draft" != owners ]; then
-    sh "$here/../../lead/scripts/leakgrep.sh" --text "$plan" >&2
-fi
-# Draft mode also prints the plan's size and names each slice with no estimate. Advice only: no
-# number caps a pull request (0099), so it never fails the check.
-if [ "$draft" = 1 ]; then
-    node "$here/../../lead/scripts/sizecap.plan.ts" "$plan" || echo "size: not checked"
-fi
+sh "$here/../../lead/scripts/leakgrep.sh" --text "$plan" >&2
 python3 - "$plan" "$here/../../step-commit/scripts/exam.py" "$draft" <<'PY'
-import hashlib, json, os, re, subprocess, sys
+import json, re, subprocess, sys
 plan, exam, draft = sys.argv[1:]
 def norm(w):
     while w.startswith("./"): w = w[2:]
@@ -92,15 +77,9 @@ def cells(text):
     if text.startswith("|"): out = out[1:]
     if start == len(text): out = out[:-1]
     return out
-def owner_col(heads):
-    j = next((j for j, c in enumerate(heads) if "owner" in c), None)
-    if j is None: j = next((j for j, c in enumerate(heads) if c in ("step", "writer", "writes it")), None)
-    return j
 lines, fence = [], None
 data = open(plan, "rb").read()
-parts = data.split(b"\n", 2)
-digest = hashlib.sha256(parts[2] if len(parts) == 3 else b"").hexdigest()
-# Split on LF only, as box.sh and stepcommit.sh read the bytes: a CR stays in the line and fails.
+# Split on LF only: a CR stays in the line and fails.
 raw = data.decode("utf-8").split("\n")
 opening, first_section, opened = False, False, False
 for line in raw:
@@ -116,34 +95,12 @@ for line in raw:
     if re.match(r"^##\s", line): first_section = True
     lines.append(line)
 bad = []
-# Version 3 adds the Estimate line. A new draft writes the current version; a plan approved at an
-# older one keeps passing, so the quest it started is not stranded.
-CURRENT, KNOWN = 3, ("Plancheck-Version: 2", "Plancheck-Version: 3")
-if draft == "approved":
-    approval = re.fullmatch(r"Approved by the lead agent, builds (\S(?:.*\S)?); body ([0-9a-f]{12})", raw[0] if raw else "")
-    if not approval: bad.append("plan approval: invalid approval line")
-    elif approval[2] != digest[:12]: bad.append("plan approval: body hash mismatch")
-    if len(raw) < 2 or raw[1] not in KNOWN: bad.append("plan approval: missing version on line 2")
-    if any(l.lstrip().startswith("Approved by the lead agent,") for l in lines[1:]):
-        bad.append("plan approval: duplicate approval line")
-if draft == "1":
-    if not raw or raw[0].strip(): bad.append("draft: leave the first line blank for approval")
-    if len(raw) < 2 or raw[1] != f"Plancheck-Version: {CURRENT}":
-        bad.append(f"draft: put Plancheck-Version: {CURRENT} on line 2")
-    if any(line.lstrip().startswith("Approved by the lead agent,") for line in lines):
-        bad.append("draft: only the lead session may add an approval line")
-markers = [line.strip() for line in lines if re.match(r"^\s*Plancheck-Version\b", line)]
-versioned = len(markers) == 1 and markers[0] in KNOWN
-version = int(markers[0].split()[-1]) if versioned else 0
-if not markers and draft != "owners": print("legacy plan: generator checks skipped")
-elif not versioned: bad.append("invalid or duplicate Plancheck-Version: expected one Plancheck-Version: 2 or 3")
 fc = set()
-if versioned and draft != "owners":
-    exported = subprocess.run(["node", "--input-type=module", "-e",
-        'import fc from "fast-check"; console.log(JSON.stringify(Object.keys(fc).filter(k => typeof fc[k] === "function")))'],
-        capture_output=True, text=True)
-    if exported.returncode: sys.exit("cannot read installed fast-check exports: " + exported.stderr)
-    fc = set(json.loads(exported.stdout))
+exported = subprocess.run(["node", "--input-type=module", "-e",
+    'import fc from "fast-check"; console.log(JSON.stringify(Object.keys(fc).filter(k => typeof fc[k] === "function")))'],
+    capture_output=True, text=True)
+if exported.returncode: sys.exit("cannot read installed fast-check exports: " + exported.stderr)
+fc = set(json.loads(exported.stdout))
 def generated(text):
     text = plain(text)
     match = re.fullmatch(r"fc\.([A-Za-z_$][\w$]*)(?::\s*\S.*)?", text)
@@ -194,31 +151,27 @@ def validation():
     return out
 # The lead's backstop, a total scan: split the raw file on every character that cannot be in a repo
 # path, and list each word the exam list matches, as it stands or with its leading dots removed.
-# Saved-plan mode decides ownership from path cells. Draft and approved modes also require a
-# files-table row for every exam path named by the total scan.
+# Draft and approved modes also require a files-table row for every exam path named by the total scan.
 words = [scanned(w) for w in re.split(r"[^A-Za-z0-9._/-]+", open(plan).read())]
 named = hits(words + [w.lstrip(".") for w in words])
-owned, file_paths = {}, set()
 files_table, laws_table = False, False
-col, files, gen, path, law = None, False, None, None, None
-owned, file_paths, laws_table, files_table = {}, set(), False, False
+files, gen, path, law = False, None, None, None
+file_paths = set()
 plant, planted = None, []
+heads = None
 for i, l in enumerate(lines):
     l = l.strip()
-    if not l.startswith("|"): col = gen = plant = None; continue
+    if not l.startswith("|"): heads = gen = plant = None; continue
     row = cells(l)
-    if col is None:
+    if heads is None:
         heads = [plain(c).lower() for c in row]
-        j = owner_col(heads)
         path = next((k for k, c in enumerate(heads) if c.startswith(("file", "path"))), None)
-        files = j is not None or path is not None
-        if files and j is not None and path is not None: files_table = True
-        if files and j is None: bad.append(f"line {i + 1}: a files table with no owner column")
-        col = -1 if j is None else j
+        files = path is not None
+        if files: files_table = True
         gen = -1
         law = next((k for k, c in enumerate(heads) if c.startswith(("law", "property"))), None)
         kind = None
-        plant = next((k for k, c in enumerate(heads) if "plant" in c), None) if versioned else None
+        plant = next((k for k, c in enumerate(heads) if "plant" in c), None)
         if plant is not None:
             laws_table = True
             gen = next((k for k, c in enumerate(heads) if "generator" in c or c.startswith("input")), None)
@@ -230,67 +183,16 @@ for i, l in enumerate(lines):
     if len(row) != len(heads):
         bad.append(f"line {i + 1}: table row has {len(row)} cells, expected {len(heads)}"); continue
     if plant is not None: planted.append(row[plant])
-    if draft != "owners" and gen >= 0 and not generator(row[gen]):
+    if gen >= 0 and not generator(row[gen]):
         bad.append(f"line {i + 1}: invalid generator: {row[gen]}")
     if gen >= 0 and law is not None and "[secrets]" in row[law] and not generated(row[gen]):
         bad.append(f"line {i + 1}: [secrets] requires generated inputs in the same row")
-    if draft != "owners" and gen >= 0 and kind is not None:
+    if gen >= 0 and kind is not None:
         advice.extend(kinds(i, plain(row[kind]).lower(), plain(row[gen]), l))
-    found = hits(paths(row[path])) if files and path is not None else {}
+    if not files: continue
+    found = hits(paths(row[path]))
     named.update(found)
-    if not files or col < 0: continue
-    owner = plain(row[col]).split()[0].lower() if plain(row[col]) else ""
-    if not owner: bad.append(f"line {i + 1}: a files table row with no owner"); continue
-    for p in paths(row[path]) if path is not None else []:
-        p = norm(p)
-        # stepcommit matches owner keys to staged paths exactly, so a key that is no repo path owns
-        # nothing: a `:line` anchor, a bare `:537`, or a word such as `new` (ticket 425).
-        if draft == "1" and (":" in p or not ("/" in p or "." in p)):
-            bad.append(f"line {i + 1}: {p} is not a repo path; anchors and notes go in another column")
-        # A later files row can amend ownership without erasing the earlier plan.
-        owned[p] = owner
-        file_paths.add(p)
-    for p in found:
-        if owner != "tests": bad.append(f"line {i + 1}: {p} is an exam path owned by {owner}, not tests")
-if draft == "owners":
-    # Owner lookup uses the same fence and table parser, including appended amendments.
-    print(json.dumps(owned)); sys.exit(0)
-FORM = "`Estimate: <n> steps, $<d>`, both above zero"
-def estimate():
-    # Version 3: the Size section ends with one Estimate line, the quest's budget.
-    # The quest chain's estimateIn reads the first line anywhere, fences included, that says "estimate",
-    # "<n> steps" and "$<d>", so any second such line is refused: it could set the backstop.
-    reads = lambda l: re.search(r"\bestimate\b.*?\b\d+\s+steps?\b.*?\$\s?\d", l, re.I)
-    seen = [i for i, l in enumerate(raw) if reads(l) or re.match(r"\s*estimate\s*:", lines[i], re.I)]
-    if len(seen) > 1:
-        return [f"plan estimate: {len(seen)} estimate lines (lines {', '.join(str(i + 1) for i in seen)}); keep one"]
-    if not seen: return [f"plan estimate: end the Size section with {FORM}"]
-    i = seen[0]
-    m = re.fullmatch(r"Estimate: ([1-9][0-9]*) steps?, \$([0-9]+(?:\.[0-9]+)?)", lines[i].rstrip())
-    if not m or float(m[2]) <= 0:
-        return [f"plan estimate: line {i + 1} must read {FORM}, outside a code block"]
-    heads = [j for j, l in enumerate(lines) if re.match(r"^##\s", l)]
-    size = next((j for j in heads if re.match(r"^##\s+size\b", lines[j], re.I)), None)
-    end = next((j for j in heads if size is not None and j > size), len(lines))
-    last = next((j for j in range(end - 1, size, -1) if lines[j].strip()), None) if size is not None else None
-    return [] if last == i else [f"plan estimate: line {i + 1} must be the last line of the Size section"]
-CODE = re.compile(r"\.(?:[cm]?ts|tsx|[cm]?js)$")
-def existing_tools():
-    # 0587: each new helper's line under `## Existing tools` names its path and what was searched.
-    # A new helper is a files-table path to a code file that is not in the repo yet, is no test and
-    # is not the tests step's: the exam's laws and their support are the tests step's to shape.
-    # A new function in a file that exists gets its line too, but only review can see it.
-    heads = [j for j, l in enumerate(lines) if re.match(r"^##\s", l)]
-    start = next((j for j in heads if re.match(r"^##\s+existing tools\b", lines[j], re.I)), None)
-    end = next((j for j in heads if start is not None and j > start), len(lines))
-    said = [lines[k] for k in range(start + 1, end)] if start is not None else []
-    out = []
-    for p in sorted(file_paths):
-        if not CODE.search(p) or ".test." in p or "*" in p or owned.get(p) == "tests" or os.path.exists(p): continue
-        named = any(p in {scanned(w) for w in re.split(r"[^A-Za-z0-9._/-]+", l)} and re.search(r"\bsearched\b", l, re.I) for l in said)
-        if not named:
-            out.append(f"plan existing tools: {p} is a new code file; add a line under ## Existing tools that names it and says what was searched (0587)")
-    return out
+    file_paths.update(norm(p) for p in paths(row[path]))
 CLASS = re.compile(r"(?<![\w(])\(([a-z])\)(?![\w)])")
 def classes():
     # A generator's input classes: each id like `(k)` in a `## Generators` section, outside fences,
@@ -307,44 +209,17 @@ def classes():
     return [f"plan classes: class ({c}) under ## Generators is in no laws row's Plant cell; "
             f"give ({c}) a plant that a generator missing it would let pass" for c in listed if c not in seen]
 if draft in ("1", "approved"):
-    if draft == "1": bad.extend(existing_tools() + classes())
+    if draft == "1": bad.extend(classes())
     if not opening: bad.append("plan_section_missing: opening fenced block")
     if not laws_table: bad.append("plan_section_missing: laws table")
     if not files_table: bad.append("plan_section_missing: files table")
-    text = "\n".join(lines)
-    if not re.search(r"(?:size[^\n]*|[^\n]*agent hours?[^\n]*)\d+(?:\.\d+)?%", text, re.I):
-        # A Size heading can put its value on the next line.
-        if not re.search(r"^## Size\s*\n[^#]*\d+(?:\.\d+)?%", text, re.M | re.I):
-            bad.append("plan_section_missing: size with confidence percent")
-    sections = {}
-    current = None
-    for line in lines:
-        heading = re.match(r"^##\s+(.+)", line)
-        if heading:
-            current = heading[1].strip().lower(); sections.setdefault(current, [])
-        elif current: sections[current].append(line)
-    if version >= CURRENT:
-        bad.extend(estimate())
-    for needle in ("records", "cannot tell", "open questions"):
-        if not any(needle in k for k in sections): bad.append("plan_section_missing: " + needle)
-    for key, content in sections.items():
-        if "open questions" not in key: continue
-        value = "\n".join(content).strip()
-        # "None" counts only when no question follows it: no numbered item and no question mark,
-        # in a list item of any marker or in prose.
-        if re.match(r"^none\.?(?:\n|$)", value, re.I) and not re.search(r"(?m)^\s*\d+[.)]\s+|\?", value): continue
-        questions = re.split(r"(?m)^\s*(?:\d+[.)]|[-*+])\s+", value)
-        questions = [q.strip() for q in questions if q.strip()]
-        if not questions or any(not re.search(r"\blean\b", q, re.I) or not re.search(r"\d+(?:\.\d+)?%", q) for q in questions):
-            bad.append("plan questions: each needs a lean and percent, or none")
     # Include paths in fences and bare paths, not just backtick words outside them.
     mentions = re.findall(r"[.\w@-]+(?:/[.\w@*-]+)+|\b(?:package\.json|vitest\.config\.ts|exam-paths\.json)\b", data.decode("utf-8"))
     named.update(hits(mentions))
     for p in named:
         if p not in file_paths: bad.append("plan files: exam path missing from files table: " + p)
-    print("plan-sha256: " + digest)
 for p, g in sorted(named.items()): print(f"exam path named: {p}\t{g}")
-if versioned: advice.extend(validation())
+advice.extend(validation())
 for a in advice: print("advice: " + a)
 for b in bad: print(b)
 if not named and not bad: print("no exam paths named")

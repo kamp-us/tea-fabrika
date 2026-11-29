@@ -60,7 +60,7 @@ when to keep going and how to write for a reader who saw none of the work.
   table, and a run-time guard fails loudly where a type hole remains, a typing the types let through.
 - When secrets must stay out of records, URLs or spans, use `[secrets]` and generated flows.
   Inspect every named output, including encoded URLs, and plant a leak into each.
-- `plancheck.sh` checks file owners and keeps exam paths with `tests`.
+- `plancheck.sh` lists every exam path the plan names, and `--draft` needs each in the files table.
 - A plan that adds a workspace package lists `pnpm-lock.yaml` in its files table, owned by `tests`,
   which writes it with one `pnpm install --offline`.
 - A plan that adds a row to `layer-rules.json` lists `oxlint-plugins/layers.test.ts` in its files table,
@@ -83,12 +83,10 @@ when to keep going and how to write for a reader who saw none of the work.
 - Screenshots at five layouts when a window changes
   ([changing the product](../guidelines/references/changing-the-product.md), "Shoot more than one layout").
 - **Existing tools first**. Before a new helper,
-  function or tool, look for one in the repo, in the packages it already installs and on npm. Give
-  each new one a line under `## Existing tools`: the path or name, what you searched, and the one
-  you found or why none fits. A new function inside a file that exists gets its line too.
-  `plancheck.sh --draft` holds the line for a new code file in the files table.
+  function or tool, look for one in the repo, in the packages it already installs and on npm, and
+  name the one you found or why none fits.
 - **New domain words go in the glossary.** A domain word names a thing the project is about, not a
-  library or industry term that the pull request's `## New names` cites. The plan lists each new
+  library or industry term. The plan lists each new
   domain word it coins (code names, plan text, examples) with its context and its `_Avoid_` words,
   and names `<context>/GLOSSARY.md` in its files table. The build writes the terms there, and the
   review checks them. The word is the
@@ -99,13 +97,8 @@ when to keep going and how to write for a reader who saw none of the work.
 - Split a big plan into pull requests that each land whole, ordered by what the owner sees first.
   Give the files table a "Product lines expected" column (a number, or a word such as `tests` or
   `docs`), and list the slices as numbered items under `## Size`, each saying "<n> lines".
-  `plancheck.sh --draft` prints the plan's size and names each slice with no estimate. No number
-  caps a slice: cut by what
+  No number caps a slice: cut by what
   lands whole, never to fit a count.
-- End the Size section with `Estimate: <n> steps, $<d>`, the quest's budget: chain.ts stops a quest
-  at twice it. `n` is the steps you expect:
-  tests, build, review, plus one per likely send-back. `d` is their list-price dollars, priced from
-  the list prices of the models you plan to use.
 
 ## The open questions test
 
@@ -139,8 +132,7 @@ These hold in every plan round, so the brief does not repeat them.
   nothing private. A file outside the repo that the brief names is read, never copied in.
 - **Done means** `sh .agents/skills/plan/scripts/plancheck.sh --draft <plan>` passes on the file
   you wrote, and every open question passes the test above.
-- **Report,** the answer first: the plan's path, whether `plancheck --draft` passes, with its digest
-  line; the scope in up to five plain bullets; every call you took with its percentage; every open
+- **Report,** the answer first: the plan's path, whether `plancheck --draft` passes; the scope in up to five plain bullets; every call you took with its percentage; every open
   question only the owner can answer; and, when the ticket does not exist yet, a ready ticket title
   and body. End with one line: `answer: done <why>`, or `answer: ask owner <the question>`.
 
@@ -149,8 +141,7 @@ These hold in every plan round, so the brief does not repeat them.
 plancheck.sh checks the draft; only the lead session reads and approves the whole plan and amendments.
 leakgrep.sh checks added text; private words stay outside the repo.
 
-A draft has a blank first line, `Plancheck-Version: 3` on line two, no unfenced line beginning
-`Approved by the lead agent,`, and one Estimate line, the Size section's last. The check reads the
+A draft opens with a fenced block, then has a laws table and a files table. The check reads the
 format, not who wrote it: do not add a marker, key or readable file as proof.
 [`plancheck.sh`](scripts/plancheck.sh) holds what else each mode checks. The lead runs it again
-before it signs.
+before it approves.

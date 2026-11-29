@@ -197,7 +197,7 @@ const envOf = (event: string, decoy: string) => ({
   HEAD,
   BASE,
   MOST_INTEGRATION: "5",
-  MOST_TOOLING: "2",
+  MOST_TOOLING: "6",
   LIMIT_INTEGRATION: "17",
   LIMIT_TOOLING: "30",
 });
@@ -773,7 +773,7 @@ const selectorRun = (given: Selected) => {
       BASE: base,
       HEAD: head,
       MOST_INTEGRATION: "5",
-      MOST_TOOLING: "2",
+      MOST_TOOLING: "6",
       LIMIT_INTEGRATION: "17",
       LIMIT_TOOLING: "30",
       RECORD: record,
