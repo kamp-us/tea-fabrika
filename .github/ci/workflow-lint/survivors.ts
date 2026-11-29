@@ -3,7 +3,7 @@
 // by hand only, run main's copy of the tooling, use the arm64 runner, run the check with
 // `--answered` and a base that is the merge base of the branch, hold a token that can only read and
 // never keep it on disk, and never put a dispatch input into a shell line (inputs go through `env`).
-import { Predicate, Result } from "effect";
+import { Array as Arr, Predicate, Result } from "effect";
 import { parse } from "yaml";
 import { allSteps, compact, isMap, map, uses } from "./shared.ts";
 
@@ -75,9 +75,11 @@ const commands = (run: string) =>
 /** A call of survivors.ts by node, the only form of a call the lint reads. */
 const CALL = /^node(?:\s+-\S+)*\s+\S*survivors\.ts(?:\s|$)/;
 
-/** The words of a command that are `flag` or `flag=<value>`. */
+/** The words of a command, before a bare `--`, that are `flag` or `flag=<value>`. */
 const flags = (command: string, flag: string) =>
-  command.split(/\s+/).filter((word) => word === flag || word.startsWith(`${flag}=`));
+  Arr.takeWhile(command.split(/\s+/), (word) => word !== "--").filter(
+    (word) => word === flag || word.startsWith(`${flag}=`),
+  );
 
 /** Every string held in a value, at any depth. */
 const strings = (value: unknown): string[] =>
@@ -89,16 +91,28 @@ const strings = (value: unknown): string[] =>
         ? Object.values(value).flatMap(strings)
         : [];
 
-/** A step passes an input anywhere but its `env`, or holds an expression in a run line. */
-const inputsOutsideEnv = (step: Record<string, unknown>) =>
-  Object.entries(step).some(([key, value]) =>
-    key === "env"
-      ? false
-      : strings(value).some((text) => (key === "run" ? text.includes("${{") : /\$\{\{[\s\S]*\binputs\b/.test(text))),
-  );
+/**
+ * A string of the workflow holds an input expression, or a `run` string holds any expression. Only the `env` of the
+ * workflow, a job or a step, and the workflow's `on`, are left unread.
+ */
+const inputsOutsideEnv = (value: unknown, key: string, holders: ReadonlyArray<unknown>): boolean =>
+  Predicate.isString(value)
+    ? key === "run"
+      ? value.includes("${{")
+      : /\$\{\{[\s\S]*\binputs\b/.test(value)
+    : Array.isArray(value)
+      ? value.some((item) => inputsOutsideEnv(item, key, holders))
+      : isMap(value) &&
+        Object.entries(value).some(
+          ([name, inner]) =>
+            !(holders.includes(value) && (name === "env" || name === "on")) && inputsOutsideEnv(inner, name, holders),
+        );
 
 /** A token or a secret read into an environment. */
 const holdsToken = (env: unknown) => strings(env).some((text) => /\$\{\{[\s\S]*(?:secrets|token|toJSON)/i.test(text));
+
+/** A line that assigns `base` or `head`: `base=`, `base+=`, and the same after `export`, `declare -x`, `local` or `readonly`. */
+const ASSIGNS = /(?:^|[\s;&|(){])(?:base|head)\+?=/;
 
 /** A call passes `--base "$base"` once and no other `--base`. */
 const passesBase = (call: string) => {
@@ -146,7 +160,7 @@ export const lintSurvivors = (text: string): ReadonlyArray<string> => {
     errors.push("survivors.yaml: SV4 the job runs survivors.ts, and each call passes --answered");
   }
 
-  if (steps.some(inputsOutsideEnv)) {
+  if (inputsOutsideEnv(workflow, "", [workflow, ...jobs, ...steps])) {
     errors.push("survivors.yaml: SV5 an input reaches a step only through env, and no run line holds an expression");
   }
 
@@ -156,9 +170,9 @@ export const lintSurvivors = (text: string): ReadonlyArray<string> => {
 
     return (
       calls.length === 0 ||
-      (run.filter((line) => line.startsWith("base=")).length === 1 &&
-        run.includes(BASE) &&
+      (run.includes(BASE) &&
         run.indexOf(BASE) < first &&
+        !run.slice(run.indexOf(BASE) + 1).some((line) => ASSIGNS.test(line)) &&
         calls.every(passesBase))
     );
   });
