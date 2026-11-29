@@ -21,7 +21,7 @@ When a task plainly recurs, offer the user a recurring job for it, harness-permi
 Some procedures you delegate live in other skills, installed beside this one. To run one, read its `SKILL.md` at the path below, relative to this skill's directory, and follow it.
 
 - **Retro** (`../retro/SKILL.md`): run a retro on about one in five of your subagents' sessions, including those a pull request's pipeline dispatches. Pick first the ones where something went wrong. In place of retro's last step, decide yourself which candidates are worth pursuing, then pursue them.
-- **Each pull request** (`../lead/SKILL.md`): run the steps the lead skill gives it (fewer for a fix, a decision or lead tooling): plan, laws and build (one agent), one review, then a fix round and a recheck when the review sends it back. Each step is a step agent: one subagent with its own brief.
+- **Each pull request** (`../lead/SKILL.md`): a **lane**, one child cloud session, owns it from plan to merge. It runs the steps the lead skill gives it (fewer for a fix, a decision or lead tooling), each as a step agent with its own brief: plan, laws and build (one agent), one fresh review, and fix rounds by the same agent with rechecks until the review answers done. Then it keeps the branch current, waits for green CI on its head, and lands it. CI itself, and every sev, belong to the sev commander (`../sev-commander/SKILL.md`), the other top-level session.
 - **Large chunks of work** (`../to-tickets/SKILL.md`): split the work into tickets, on the tracker the repo configures, then run each ticket's pull request through the lead skill's steps.
 
 ### Step agents
