@@ -21,7 +21,7 @@
     "vitest": "catalog:"
   },
   "devDependencies": {
-    "tea-fabrika": "workspace:*",
+    "@kalfa/quality": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:"
