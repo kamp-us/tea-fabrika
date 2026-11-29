@@ -178,9 +178,29 @@ const plants: Plant[] = [
     "the ratchet ignores its failure",
     (w) => void Object.assign(step(w, "turbo", "lists only shrink"), { "continue-on-error": true }),
   ],
+  // TB8 (monorepo M4): the root's uncached check task, the whole-repo tests, runs on every run and fails the job.
+  ["no check step", (w) => void turbo(w).steps.splice(place(w, "turbo", "check"), 1)],
+  [
+    "the check step runs only what the change affects, so a kalfa change skips the whole-repo tests",
+    (w) => void (step(w, "turbo", "check")["run"] = "pnpm exec turbo run check --summarize --affected"),
+  ],
+  ["the check step skips when the affected run failed", (w) => void Reflect.deleteProperty(step(w, "turbo", "check"), "if")],
+  ["a red check step leaves the job green", (w) => void (step(w, "turbo", "check")["continue-on-error"] = true)],
+  [
+    "the check step runs the package tests in its place",
+    (w) => void (step(w, "turbo", "check")["run"] = "pnpm exec turbo run test --summarize"),
+  ],
 ];
 
 rejects(plants);
+
+const rootJson = (file: string) => JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8"));
+
+it("TB8 scenario: the root turbo.json's check task is the root's own, uncached, and the root check script runs the tooling project and the next project, which holds only the whole-repo exam readers", () => {
+  const task = rootJson("turbo.json").tasks["//#check"];
+  expect(task?.cache).toBe(false);
+  expect(rootJson("package.json").scripts?.check).toBe("vitest run --project tooling --project next");
+});
 
 afterAll(() => {
   expect(tb0.cases).toBe(capped(RUNS));

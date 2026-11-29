@@ -687,6 +687,9 @@ describe("each rule refuses what it is there to refuse", () => {
         // plant generated text at every place, in code through the real lint config and in text files through tracked-text.ts.
         "no-em-dash",
         "no-home-path",
+        // Monorepo M4's rule reads each package's own package.json and turbo.json from disk: declared-reads.test.ts
+        // plants reading packages with their manifests and turbo.json files, with the real lint config.
+        "declared-reads",
       ];
 
       const missing = Arr.filter(

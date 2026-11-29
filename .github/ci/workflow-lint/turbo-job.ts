@@ -27,6 +27,9 @@ export const TURBO_RUN = [
   `pnpm exec turbo run lint typecheck --affected --summarize ${FROZEN}`,
 ].join("\n");
 
+/** The root's uncached `check` task (monorepo M4): the whole-repo tests, on every run, whatever the affected run picked. */
+export const CHECK_RUN = "pnpm exec turbo run check --summarize";
+
 /** The whole repo once, on the `fast-times` label: each package's typecheck and tests, forced, and the root's next project. */
 const WHOLE_REPO = [
   `pnpm exec turbo run typecheck --force --summarize ${FROZEN}`,
@@ -114,14 +117,23 @@ export const turboJob: Rule = ({ jobs }, require) => {
   const install = at((step) => runs(step) === "pnpm install --frozen-lockfile");
   const run = at((step) => runs(step) === TURBO_RUN);
   const whole = at((step) => runs(step) === WHOLE_REPO);
+  const check = at((step) => runs(step) === CHECK_RUN);
   require(install >= 0 &&
     install < run &&
     !("if" in (list[run] ?? {})) &&
     !("continue-on-error" in (list[run] ?? {})) &&
     list.filter((step) => /\bturbo run\b/.test(runs(step))).length ===
-      (whole >= 0
-        ? 2
-        : 1), `TB4: turbo runs its affected run once, after the install, on every event, and no other turbo run but the label's`);
+      1 +
+        (whole >= 0 ? 1 : 0) +
+        (check >= 0
+          ? 1
+          : 0), `TB4: turbo runs its affected run once, after the install, on every event, and no other turbo run but the label's and the check task's`);
+
+  // TB8. The root's check task, the whole-repo tests, runs on any result but a cancel, and a red one fails the job.
+  require(check >= 0 &&
+    compact(list[check]?.["if"]) === "!cancelled()" &&
+    list[check]?.["continue-on-error"] ===
+      undefined, `TB8: turbo runs ${CHECK_RUN} on any result but a cancel, and a red check fails the job`);
 
   // TB5. The local cache: restored before the run under the commit's key, saved after it under the same key.
   const restore = at(
@@ -152,13 +164,13 @@ export const turboJob: Rule = ({ jobs }, require) => {
   require(tables > Math.max(run, whole) &&
     upload > tables, "TB7: turbo tables its runs with fast-times.ts after them, and uploads the tables after that");
 
-  // TB8. The root's own checks, which belong to no package, and the ratchet (L7): no check reads a list that lets broken
+  // TB9. The root's own checks, which belong to no package, and the ratchet (L7): no check reads a list that lets broken
   // code pass, since a list file only shrinks. Each on every event, and its failure blocks.
   const blocking = (step: Record<string, unknown> | undefined) =>
     step !== undefined && !("if" in step) && !("continue-on-error" in step);
 
   const lint = list.find((step) => runs(step) === "pnpm lint");
-  require(blocking(lint), "TB8: turbo runs the root's own checks, pnpm lint, on every event");
+  require(blocking(lint), "TB9: turbo runs the root's own checks, pnpm lint, on every event");
   const ratchets = list.filter((step) => runs(step).includes("next/apps/fabrika/src/exam/ratchet"));
   require(ratchets.length === 1 &&
     runs(ratchets[0] ?? {}) === RATCHET &&

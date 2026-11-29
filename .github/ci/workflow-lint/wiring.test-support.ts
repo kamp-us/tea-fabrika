@@ -157,6 +157,7 @@ const valid = (gap: string) => {
             },
             run: turboRun,
           },
+          { name: "check", if: `\${{ !cancelled() }}`, run: "pnpm exec turbo run check --summarize" },
           {
             name: "save the turbo cache",
             if: `\${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}`,

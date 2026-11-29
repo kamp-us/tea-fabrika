@@ -66,7 +66,9 @@ jobs:
   turbo:
     needs: [config]
     runs-on: ubuntu-latest
-    # Every number of this job is an output of the config job: a CI_CONFIG key, or its default in config.mjs.
+    # Every number of this job is an output of the config job: a CI_CONFIG key, or its default in config.mjs. The job's
+    # limit covers the affected run, the root's check task (monorepo M4, no step limit of its own) and the label's
+    # whole-repo measure.
     timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_timeout_minutes) }}
     env:
       TURBO_TELEMETRY_DISABLED: "1"
@@ -97,6 +99,11 @@ jobs:
         run: |-
           pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
           pnpm exec turbo run lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+      # The root's uncached check task (monorepo M4): the whole-repo tests, which read files no package owns, on every run.
+      # It has no step limit of its own, so the job's limit (turbo_timeout_minutes) covers it.
+      - name: check
+        if: ${{ !cancelled() }}
+        run: pnpm exec turbo run check --summarize
       # Turbo caches a task only once it passed, so a red run still saves the green ones.
       - name: save the turbo cache
         if: ${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}

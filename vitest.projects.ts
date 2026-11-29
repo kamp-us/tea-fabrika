@@ -85,7 +85,7 @@ const NEXT_SHARED = NEXT.map((glob) => {
 // The tests in a folder with its own config that read the whole repo (the lockfile, the root lint config,
 // layer-rules.json): repo checks, not package tests, which turbo's cache would replay when a file they read but do not
 // declare changes. They stay in the root `next` project, where they ran before their package got its config, and that
-// config leaves them out. Monorepo M4 moves them to an uncached `check` task, and this list goes then.
+// config leaves them out. The root `check` task (turbo's `//#check`, uncached) runs the `next` project, so they run there now.
 const REPO_READERS = [
   // pnpm-lock.yaml, pnpm-workspace.yaml and the file the workspace registers.
   "next/apps/fabrika/src/exam/alchemy-lifecycle.test.ts",
