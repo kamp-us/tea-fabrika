@@ -464,7 +464,21 @@ the client (`--cache=local:rw,remote:r`).
 The work is 10 to 16 agent hours, not counting the root restructure. The saving is unmeasured and probably small. There is
 a 75% risk of unsafe cache hits from a cross-package read left out of `inputs`.
 
-**Verdict:** not now. It replaces the parts of our tooling that are cheap to run, and none of the parts that cost CI
+**Against the owner's decision** ([decision-monorepo-turbo.md](../decision-monorepo-turbo.md), the same day). This audit
+does not reopen the choice. It says what the choice needs in order to pay off:
+
+1. **The root `package.json` drops its 12 internal dependencies first.** Without that, `--affected` and the cache select
+   everything, and turbo saves nothing (85% sure).
+2. **Every cross-package read is declared in `inputs` before the remote cache is trusted.** Until then, run with
+   `--cache=local:rw,remote:r`, or none.
+3. **The shard sequencer and the timing table stay inside the `next` packages' `test` task.** Turborepo replaces neither.
+   **So #2479, paused for this decision, is still needed after it.**
+
+What turbo does fix is the trigger that prompted the decision. With small per-package configs, an edit like PR 2487's to
+`vitest.config.ts` re-runs one package, not the whole suite. This holds only once the root config stops being a
+`globalDependencies` entry for every task.
+
+On today's layout, turbo replaces the parts of our tooling that are cheap to run, and none of the parts that cost CI
 minutes.
 
 ## Where the lanes disagree
