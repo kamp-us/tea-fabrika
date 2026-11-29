@@ -381,6 +381,12 @@ Every generator is an Effect `Arbitrary` in `kalfa/ci/src/CI.test-support.ts`, b
 shape of `kalfa/ledger/src/Ledger.test-support.ts`) and Ledger wrappers. Each law draws its whole class: every run
 makes one value of every class the law names. A class aimed at one check passes every check before it.
 
+2026-11-29, lead: the test support is split by owner (the owner's rule that each package or module owns its own code,
+and the review's finding that `@kalfa/ci/test` loaded all of CI's test support). The host scenes move to
+`kalfa/ci/src/BuildHost.test-support.ts`, the settings classes to `kalfa/ci/src/Settings.test-support.ts`, the Slots
+histories, endings and asks to `kalfa/ci/src/Slots.test-support.ts`, and `kalfa/ci/src/CI.test-support.ts` keeps CI's
+own (Files). It is a move only: no law, class, generator or plant changes, and the generators stay Effect `Arbitrary`s.
+
 - `settings`: (a) settings the schema takes: 1 to 5 classes, 1 to 4 slots, 1 to 5 jobs with any mix of counting
   and not, at least one counting; (b) settings it refuses: a repeated class, a repeated job, an empty list, no job that
   counts, a slot count or conflict bound of `0`, `-1` or `1.5`.
@@ -535,7 +541,10 @@ No law is host-only: every one runs on the memory ledger and the memory host, on
 | .oxlintrc.json | tests | 1 | tests | L2: `DocsOnly.ts` imports nothing |
 | package.json | tests | 1 | tests | no change: the root already depends on `@kalfa/ci` |
 | kalfa/ledger/src/Ledger.test-support.ts | tests | 1 | tests | no change: its tracer held in memory and `ChatRefused` are the models the CI test support copies |
-| kalfa/ci/src/CI.test-support.ts | tests | 1 and 2 | tests | the generators, the tracer, the Ledger wrappers |
+| kalfa/ci/src/CI.test-support.ts | tests | 1 and 2 | tests | the generators, the tracer, the Ledger wrappers; from 2026-11-29 only CI's own: `Watched`, the span and log recorder, plays, and classes (j) to (r), (x) to (z) |
+| kalfa/ci/src/BuildHost.test-support.ts | tests | 2 | tests | 2026-11-29: the host scenes (s) to (w), `changeFor`, `SEED`, `eventually`, and the commit, job and build-id helpers they use; it imports only `Build.ts`, `BuildHost.ts` and `effect` |
+| kalfa/ci/src/Settings.test-support.ts | tests | 1 | tests | 2026-11-29: settings classes (a) and (b), `toToml` and the started-values helpers |
+| kalfa/ci/src/Slots.test-support.ts | tests | 1 | tests | 2026-11-29: histories (c) to (e), endings (f) to (h), `missed`, `fold`, `observe`, and asks (i) |
 | kalfa/ci/src/Slots.test.ts | tests | 1 | tests | A1 to A5 |
 | kalfa/ci/src/Fact.test.ts | tests | 1 | tests | A6, E1 |
 | kalfa/ci/src/Settings.test.ts | tests | 1 | tests | A7 |
