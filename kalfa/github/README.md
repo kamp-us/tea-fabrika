@@ -86,6 +86,48 @@ that also has a 2xx with no body (a workflow dispatch answers 204 or 200).
   a service works, and its services show in the call's requirements.
 - **The answer.** Fields the caller did not declare are dropped. The body is read as JSON text.
 
+## Read a long list
+
+```ts
+import * as GitHub from "@kalfa/github";
+import { Schema, Stream } from "effect";
+
+export const ListBranches = GitHub.route("GET /repos/{owner}/{repo}/branches", {
+  query: { per_page: Schema.Int },
+  success: Schema.Array(Schema.Struct({ name: Schema.String })),
+});
+
+// Stream<ReadonlyArray<{ name: string }>, GitHubError | RateLimited, GitHub.GitHub>: one element per page.
+const pages = GitHub.pages(ListBranches, { params: { owner: "octocat", repo: "Hello-World" }, query: { per_page: 1 } });
+
+// Flatten it, or take only what you need: a page is asked for only when it is pulled.
+const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => b.name), Stream.take(10), Stream.runCollect);
+```
+
+`pages` takes the same input as `call` and gives a Stream with one element per page, each decoded by the route's `success`.
+
+- **The next page.** After each page the `link` header is read as RFC 8288 writes it. The next request is the same request with
+  the query of the `rel="next"` link in place of its own, sent on the route's own path: GitHub writes its links with
+  `/repositories/<id>/` in the path, and the token never goes to an address GitHub wrote. No header, or none with a next link,
+  ends the stream. The real GitHub serves the link's query on the route's own path (law I2 reads it).
+- **What fails the stream.** A page that fails, with the error `call` gives for that reply (`RateLimited` as the service gave it);
+  a `link` header that cannot be read, or one with two next links; and a next link to a query this stream already sent, which
+  would never end. Each header failure is an `Undecodable` answer that names no part of the header, and the page that came with the
+  header is given first. A stream never ends as if the list were done when it was not.
+- **Which routes.** Only a GET with a declared `success` and no 2xx without a body compiles, since a write sent once per page would
+  repeat it. The types cannot tell which GETs are lists, so any such GET is taken, and a single read is a stream of one page. A
+  route forced past the types dies when the stream runs, naming the route, and nothing is sent.
+- **The page size is yours.** Declare `per_page` on the route as the other query keys are, and give it. `pages` sets none, so a
+  route with no `per_page` sends none. GitHub lowers a size past its limit (100 for most routes) by itself.
+- **No cap.** There is no page or item limit and no setting for one: a caller bounds a read with `Stream.take`, and a cap in the
+  client would end a long list early and look like its end.
+- **The spans.** The stream runs in the span `github.pages`, with `http.request.method` and `kalfa.github.operation`. Each page sent
+  is a child span `github.call` with the attributes of a call and `kalfa.github.page`, its place in the list from 1. No link, path or
+  value is put in a span.
+
+Not read: how the compare endpoint pages (GitHub sends no link there, so `pages` reads one page), an empty repository's 409 (it
+fails the stream as a `ClientError`, as `call` does), and endpoints paged by `since`.
+
 ## Errors
 
 A call fails with `GitHubError`, which names the route text in `operation` and holds a `reason`, or with `RateLimited`, which
@@ -182,6 +224,17 @@ const layer = GitHubTest.layer([
 - **`layer(answers, options)`** answers each request with the first answer for its route text. A request no answer covers dies,
   naming the route, since a test that forgot to declare it has a bug. `poll` is the service's poll interval, 30 seconds by
   default.
+- **`pages(op, list)`** answers a list route with several pages: page k of `list` answers the request whose `page` query is k (none
+  is 1), and GitHub's `link` header is written between the pages (`next` and `last` on every page but the last, `prev` and `first`
+  on every page after the first). Each page is typed as `answer`'s value is, the list holds at least one page, a request past the
+  end dies naming the route and the page, and only a GET with a declared answer compiles. A plain `answer` on a list route sends no
+  `link` header, so `GitHub.pages` reads it as one page.
+
+  ```ts
+  const layer = GitHubTest.layer([
+    GitHubTest.pages(ListBranches, [[{ name: "master" }], [{ name: "octocat-patch-1" }], [{ name: "test" }]]),
+  ]);
+  ```
 
 ## What is checked at run time only
 

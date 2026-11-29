@@ -403,11 +403,6 @@
 		{
 			"file": ".agents/skills/lead/scripts/box.test.ts",
 			"rule": "eslint(id-denylist)",
-			"code": "exam.push({ glob: \"src/a.ts\", why: \"this fixture's signed tests change\" });"
-		},
-		{
-			"file": ".agents/skills/lead/scripts/box.test.ts",
-			"rule": "eslint(id-denylist)",
 			"code": "why: \"recorded fixture result\","
 		},
 		{

@@ -1,6 +1,6 @@
 // Push a worktree's branch as fabrikalfa[bot]. When the worktree has step notes, they go with the
 // branch in one atomic push, after the remote's notes are merged in. Without notes (every commit is
-// plain, the rule that today's tooling signs no commit with a step key and the rule that the bot pushes agent branches with no step signature) the branch alone is pushed and the remote's notes are not touched.
+// plain, since a `--commit-only` commit carries none) the branch alone is pushed and the remote's notes are not touched.
 // The app key is read from the keychain into memory only; the token is never printed or written.
 // A cloud session (CLAUDE_CODE_REMOTE=true, which the cloud sets) has no keychain. There, and only there,
 // a branch goes out with a plain non-force `git push origin <src>:refs/heads/<branch>` through the
@@ -273,7 +273,7 @@ if (draft) {
     refs.push(`${src}:refs/heads/${branch}`);
   }
 
-  // Take the remote's notes first and merge them in, as the signer's own push does, so the push is a
+  // Take the remote's notes first and merge them in, so the push is a
   // fast-forward. A conflict (two notes on one commit) stops here, before anything is pushed.
   const takeNotes = () => {
     if (hasNotes && git("ls-remote", url, "refs/notes/fabrika").trim()) {

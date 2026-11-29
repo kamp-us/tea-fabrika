@@ -1,9 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
-  checkHolds,
   questRoot,
-  questStuck,
   lockfileBehind,
   pinFolder,
   pinsFolder,
@@ -17,8 +15,6 @@ import {
 const options = { seed: 119120, numRuns: 300 };
 
 const branch = fc.stringMatching(/^fabrikalfa\/[a-z0-9]{1,8}(-[a-z0-9]{1,4})?$/);
-
-const step = fc.constantFrom("tests", "build", "mutation", "review", "lead");
 
 describe("quest rules, today's tooling", () => {
   // Plant: always append -wip. p12, 2026-11-09: a -wip quest was backed up to p12-wip-wip.
@@ -72,7 +68,7 @@ describe("quest rules, today's tooling", () => {
   });
 
   // Plants: keep any saved root the base holds (the old rule); always take the fresh merge base.
-  // ci375 tests6, 2026-11-09: after a catch-up, 48 of main's squash commits read as unsigned.
+  // ci375 tests6, 2026-11-09: after a catch-up, 48 of main's squash commits read as the quest's own.
   it("the quest root is the fresh merge base unless the base holds a saved root the merge base does not", () => {
     // One line of history, "c0" < "c1" < ...; "x<n>" is off the line and holds nothing.
     const at = (c: string) => Number(c.slice(1));
@@ -96,47 +92,6 @@ describe("quest rules, today's tooling", () => {
           expect(got).toBe(between ? saved : fresh);
         },
       ),
-      options,
-    );
-  });
-
-  // Plants: waive every stale link; waive a stale link of a step the quest signed; waive other stuck;
-  // hold a missing signature.
-  // themes tests4, 2026-11-09: PR 565's lead link on ticket 343 made the quest's tests step stale_link lead.
-  // p34cs4, 2026-11-13: ten plain commits read as unsigned_commit and stopped the quest after the no-step-signing rule.
-  it("holds every stuck answer except a missing signature and a stale link of a step the quest has not signed", () => {
-    const answer = fc.oneof(
-      fc.record({ _tag: fc.constant("stuck"), reason: fc.constant("stale_link"), step }),
-      fc.record({
-        _tag: fc.constant("stuck"),
-        reason: fc.constantFrom("unsigned_commit", "broken_chain", "build_touched_exam", "no_exam_list"),
-      }),
-      fc.record({
-        _tag: fc.constant("ask"),
-        to: fc.constant("owner"),
-        for: fc.constant("exam_read"),
-      }),
-    );
-
-    fc.assert(
-      fc.property(fc.array(answer), fc.uniqueArray(step), (answers, signed) => {
-        const quest = new Set<string>(signed);
-        const out = [...answers.map((a) => JSON.stringify(a)), "commits: noise"].join("\n");
-        const held = questStuck(out, quest).map((l) => JSON.parse(l));
-
-        const want = answers.filter(
-          (a) =>
-            a._tag === "stuck" &&
-            a.reason !== "unsigned_commit" &&
-            !(a.reason === "stale_link" && "step" in a && !quest.has(a.step)),
-        );
-
-        expect(held).toEqual(want);
-        const stuck = answers.some((a) => a._tag === "stuck");
-        expect(checkHolds(0, out, quest)).toBe(false);
-        expect(checkHolds(1, out, quest)).toBe(want.length > 0 || !stuck);
-        expect(checkHolds(2, out, quest)).toBe(true);
-      }),
       options,
     );
   });

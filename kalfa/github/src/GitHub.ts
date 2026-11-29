@@ -6,11 +6,11 @@
  *
  * A route is written as GitHub writes it, such as `"GET /repos/{owner}/{repo}/commits/{ref}/check-runs"`. The checks read
  * `@octokit/openapi-types`, so a typo in a route, a parameter, a query key, a payload key or an answer field does not
- * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer. The package never
- * logs and imports no Node module.
+ * compile. `call` sends a declared operation through the `GitHub` service and reads GitHub's answer, and `pages` reads a long
+ * list as a Stream of pages. The package never logs and imports no Node module.
  */
 import type { Duration, Redacted } from "effect";
-import { Context, Data, Effect, Option, Result, Schema } from "effect";
+import { Context, Data, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
 import type * as Check from "./internal/Check.ts";
 import * as wire from "./internal/wire.ts";
 
@@ -415,21 +415,21 @@ interface CallInput {
 // A key the Schema lacks is refused when encoding, and dropped when decoding: the caller reads only some fields of GitHub's.
 const ENCODING = { onExcessProperty: "error" } as const;
 
-const run = Effect.fn("github.call")(function* (
+const refuse = (op: AnyRoute, side: "input" | "answer", message: string, cause?: unknown) =>
+  new GitHubError({
+    operation: op.route,
+    reason: new Undecodable({ side, message, ...(cause === undefined ? {} : { cause }) }),
+  });
+
+const refusedBy = (op: AnyRoute, side: "input" | "answer") => (error: Schema.SchemaError) =>
+  refuse(op, side, error.message, error);
+
+// What `call` and `pages` do before they send: the checks of the input, and its encoding into the request.
+const prepare = Effect.fnUntraced(function* (
   op: AnyRoute,
   given: CallInput,
   options?: { readonly token?: Redacted.Redacted<string> },
 ) {
-  yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
-
-  const refuse = (side: "input" | "answer", message: string, cause?: unknown) =>
-    new GitHubError({
-      operation: op.route,
-      reason: new Undecodable({ side, message, ...(cause === undefined ? {} : { cause }) }),
-    });
-
-  const refused = (side: "input" | "answer") => (error: Schema.SchemaError) => refuse(side, error.message, error);
-
   // The one place every call passes through, the live layer's and the fake's alike: a token a none route would drop is a
   // mistake in the code that called, so it dies with the route and never the token, before anything is sent.
   if (op.auth === "none" && options?.token !== undefined) {
@@ -437,7 +437,7 @@ const run = Effect.fn("github.call")(function* (
   }
 
   const filled = yield* Effect.fromResult(wire.fill(op.path, given.params ?? {})).pipe(
-    Effect.mapError((message) => refuse("input", message)),
+    Effect.mapError((message) => refuse(op, "input", message)),
   );
 
   // Each encoding is an Effect, since a caller's Schema may be async or need a service. What it gives is read as a `Tree`,
@@ -453,9 +453,9 @@ const run = Effect.fn("github.call")(function* (
       ENCODING,
     )(value).pipe(
       Effect.flatMap((each) => Schema.decodeUnknownEffect(shape)(each)),
-      Effect.mapError(refused("input")),
+      Effect.mapError(refusedBy(op, "input")),
       Effect.flatMap((tree) =>
-        Effect.fromResult(send(tree)).pipe(Effect.mapError((message) => refuse("input", message))),
+        Effect.fromResult(send(tree)).pipe(Effect.mapError((message) => refuse(op, "input", message))),
       ),
     );
 
@@ -471,9 +471,7 @@ const run = Effect.fn("github.call")(function* (
       ? undefined
       : yield* encoded(op.payload, given.payload, wire.Tree, wire.prune);
 
-  const github = yield* GitHub;
-
-  const reply = yield* github.send({
+  return {
     route: op.route,
     method: op.method,
     path: filled.path,
@@ -487,25 +485,31 @@ const run = Effect.fn("github.call")(function* (
           ? Auth.Login()
           : Auth.Token({ token: options.token }),
     ...(op.accept === undefined ? {} : { accept: op.accept }),
-  });
+  } satisfies Request;
+});
+
+// What `call` and `pages` do after the input is encoded: send the request, and read the reply.
+const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
+  const github = yield* GitHub;
+  const reply = yield* github.send(request);
 
   yield* Effect.annotateCurrentSpan({ "http.response.status_code": reply.status });
 
   if (reply.status >= 200 && reply.status < 300) {
     if (op.success === undefined) {
-      return;
+      return { value: undefined, headers: reply.headers };
     }
 
     if (op.bodiless?.includes(reply.status) === true) {
-      return Option.none();
+      return { value: Option.none(), headers: reply.headers };
     }
 
     // A text answer is read as the text it is, with no JSON step: a text that is also JSON stays a text.
     const decoded = yield* Schema.decodeUnknownEffect(
       op.body === "text" ? op.success : Schema.fromJsonString(op.success),
-    )(reply.body).pipe(Effect.mapError(refused("answer")));
+    )(reply.body).pipe(Effect.mapError(refusedBy(op, "answer")));
 
-    return op.bodiless === undefined ? decoded : Option.some(decoded);
+    return { value: op.bodiless === undefined ? decoded : Option.some(decoded), headers: reply.headers };
   }
 
   if (reply.status >= 400 && reply.status < 500) {
@@ -529,7 +533,17 @@ const run = Effect.fn("github.call")(function* (
     });
   }
 
-  return yield* refuse("answer", `GitHub answered ${reply.status}, which this client does not read`);
+  return yield* refuse(op, "answer", `GitHub answered ${reply.status}, which this client does not read`);
+});
+
+const run = Effect.fn("github.call")(function* (
+  op: AnyRoute,
+  given: CallInput,
+  options?: { readonly token?: Redacted.Redacted<string> },
+) {
+  yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+
+  return (yield* read(op, yield* prepare(op, given, options))).value;
 });
 
 /**
@@ -557,6 +571,148 @@ export const call = run as <Op extends AnyRoute>(
   input: Input<Op>,
   options?: CallOptions<Op>,
 ) => Effect.Effect<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
+
+/**
+ * What `pages` takes beside the route: nothing for a GET with a declared answer and no 2xx without a body, and a readable
+ * refusal for any other route, so the argument does not compile.
+ *
+ * **Details**
+ *
+ * Each member of a union of routes is checked on its own and the results are put together by intersection: a plain union of
+ * the checks would be `unknown` as soon as one member passes, and a route that must be refused would get through.
+ *
+ * @category models
+ */
+export type Pageable<Op extends AnyRoute> = (
+  Op extends Route<
+    infer R,
+    infer S extends Schema.Constraint,
+    Schema.Constraint,
+    Schema.Constraint,
+    "json" | "text",
+    "login" | "none"
+  >
+    ? (each: Check.Pageable<R, S>) => void
+    : never
+) extends (all: infer I) => void
+  ? I
+  : never;
+
+// One page: its own `github.call` span, with its place in the list.
+const page = Effect.fn("github.call")(function* (op: AnyRoute, request: Request, number: number) {
+  yield* Effect.annotateCurrentSpan({
+    "http.request.method": op.method,
+    "kalfa.github.operation": op.route,
+    "kalfa.github.page": number,
+  });
+
+  return yield* read(op, request);
+});
+
+interface Step {
+  readonly request: Request;
+  readonly number: number;
+  /** The query of every request sent so far, written by `wire.queryKey`: a next link to one of them is a loop. */
+  readonly sent: ReadonlySet<string>;
+}
+
+// The next step, or none: the link's query replaces the request's query, and the path stays the route's own. A header that
+// cannot be read, and a next query this stream already sent, fail as an Undecodable answer that names no part of the header.
+const following = (
+  op: AnyRoute,
+  step: Step,
+  link: string | undefined,
+): Result.Result<Option.Option<Step>, GitHubError> =>
+  wire.nextQuery(link).pipe(
+    Result.mapError((message) => refuse(op, "answer", message)),
+    Result.flatMap((query) => {
+      if (Option.isNone(query)) {
+        return Result.succeed(Option.none());
+      }
+
+      const key = wire.queryKey(query.value);
+
+      return step.sent.has(key)
+        ? Result.fail(refuse(op, "answer", "GitHub's next link points back to a page this stream already read"))
+        : Result.succeed(
+            Option.some({
+              request: { ...step.request, query: query.value },
+              number: step.number + 1,
+              sent: new Set([...step.sent, key]),
+            }),
+          );
+    }),
+  );
+
+// The state of the stream is the next step, or the failure the page just given came with: it is raised on the next pull, so a
+// page whose header cannot be read is still given to the caller before the stream fails.
+const paged = (op: AnyRoute, given: CallInput) =>
+  (op.method !== "GET"
+    ? Stream.die(`${op.route} is not a GET, and pages would send it once per page`)
+    : Stream.unwrap(
+        Effect.map(prepare(op, given), (first) =>
+          Stream.paginate<Step | GitHubError, unknown, GitHubError | RateLimited, unknown>(
+            { request: first, number: 1, sent: new Set([wire.queryKey(first.query)]) },
+            (step) =>
+              Predicate.isTagged(step, "GitHubError")
+                ? Effect.fail(step)
+                : Effect.map(page(op, step.request, step.number), ({ value, headers }) => {
+                    const next = following(op, step, headers["link"]);
+
+                    return [[value], Result.isFailure(next) ? Option.some(next.failure) : next.success] as const;
+                  }),
+          ),
+        ),
+      )
+  ).pipe(
+    Stream.withSpan("github.pages", {
+      attributes: { "http.request.method": op.method, "kalfa.github.operation": op.route },
+    }),
+  );
+
+/**
+ * Reads a long list as a Stream, one element per page, following GitHub's next link until the last page.
+ *
+ * **When to use**
+ *
+ * Use to read every page of a list route, or the first few with `Stream.take`: a page is asked for only when the stream is
+ * pulled, and the client sets no cap of its own.
+ *
+ * **Details**
+ *
+ * Only a GET with a declared success and no 2xx without a body compiles; a route forced past the types dies when the stream runs,
+ * naming the route, before anything is sent. The first request is the one `call` would send. After each page the `link` header
+ * is read by RFC 8288, and the next request is the same request with the query of the `rel="next"` link in place of its own, on the
+ * route's own path (GitHub writes `/repositories/<id>/` in its links, and the token never goes to an address GitHub wrote). No
+ * header, or none with a next link, ends the stream. A page that fails fails the stream with the error `call` gives, and so does a
+ * header that cannot be read, two next links, and a next link back to a query already sent. The page size is the caller's own
+ * `per_page`. The stream runs in the span `github.pages`, and each page sent is a child span `github.call` with
+ * `kalfa.github.page`, its place in the list from 1.
+ *
+ * **Example** (Reading the branches of a repository, one per page)
+ *
+ * ```ts
+ * import * as GitHub from "@kalfa/github"
+ * import { Schema, Stream } from "effect"
+ *
+ * const ListBranches = GitHub.route("GET /repos/{owner}/{repo}/branches", {
+ *   query: { per_page: Schema.Int },
+ *   success: Schema.Array(Schema.Struct({ name: Schema.String }))
+ * })
+ *
+ * export const names = GitHub.pages(ListBranches, {
+ *   params: { owner: "octocat", repo: "Hello-World" },
+ *   query: { per_page: 1 }
+ * }).pipe(Stream.flatMap(Stream.fromIterable), Stream.map((branch) => branch.name), Stream.runCollect)
+ * ```
+ *
+ * @category calls
+ */
+// SAFETY: as for `call`: `paged` reads the loose types every route has, and `Pageable` held the route to a GET.
+export const pages = paged as <Op extends AnyRoute>(
+  op: Op & Pageable<Op>,
+  input: Input<Op>,
+) => Stream.Stream<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
 
 /**
  * What the live Layer logs in as: `Login.Token` holds a plain token.
