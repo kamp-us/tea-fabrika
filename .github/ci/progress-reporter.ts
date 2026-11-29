@@ -3,7 +3,6 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { Clock, Console, Effect, FileSystem, Layer, ManagedRuntime, Path, Result, Schema, Semaphore } from "effect";
 import type { Reporter } from "vitest/node";
 import * as Progress from "./progress.ts";
-import { legOf } from "./time-table.ts";
 
 export const recording = Effect.fnUntraced(function* (root: string, temp: string, identity: unknown) {
   const fs = yield* FileSystem.FileSystem;
@@ -95,7 +94,7 @@ export default class ProgressReporter implements Reporter {
   }
 
   async onTestRunStart() {
-    const identity = legOf({
+    const identity = Progress.legOf({
       GITHUB_RUN_ID: this.env.GITHUB_RUN_ID,
       GITHUB_RUN_ATTEMPT: this.env.GITHUB_RUN_ATTEMPT,
       GITHUB_WORKFLOW: this.env.GITHUB_WORKFLOW,

@@ -2,7 +2,6 @@ import { Predicate, Record as Rec } from "effect";
 // Today's CI, serving both versions. check.yaml's Q1: the record a ready pull request run leaves
 // for the merge queue, its one upload, and every job testing the tree the record names.
 import { allSteps, classifier, compact, FLAGS, map, type Rule, sameEntries, steps, uses } from "./shared.ts";
-import { isTimings, TIMED_LEGS } from "./time-tables.ts";
 import { isTurboUpload, TURBO } from "./turbo-job.ts";
 
 // Q1. The record a ready pull request run leaves for the merge queue: its pass of changes.mjs, on a
@@ -84,9 +83,7 @@ export const record: Rule = ({ jobs }, require) => {
   // told another `ref` or `repository` (say the branch's head) would test one tree while the record
   // names another, and a group of the named tree would skip tests nobody ran. `matched` trusts any
   // artifact of the record's name from a green run, so the record's upload is the one step in the
-  // workflow that uploads one, whatever action does it, beside the test legs' timings uploads: each
-  // in a job of TIMED_LEGS (next alone since the merge line runs no tooling tests, and the schedule runs them all), with exactly TT2's `with:`, so its name is
-  // `timings-...` and never a record's.
+  // workflow that uploads one, whatever action does it, beside the related job's exact reports.
 
   for (const [name, job] of Rec.toEntries(jobs)) {
     for (const step of allSteps(map(job)).filter((s) => uses(s, "actions/checkout"))) {
@@ -138,12 +135,11 @@ export const record: Rule = ({ jobs }, require) => {
     return found;
   });
 
-  const timingsUploads = TIMED_LEGS.flatMap(([name]) => allSteps(map(jobs[name])).filter(isTimings));
   // The turbo job's tables, under their own `fast-times-` name, never a record's (turbo-job.ts).
   const turboUploads = allSteps(map(jobs[TURBO])).filter(isTurboUpload);
   require(upload !== undefined &&
     uploaders.filter((s) => s === upload).length === 1 &&
     uploaders.every(
-      (s) => s === upload || timingsUploads.includes(s) || reportUploads.includes(s) || turboUploads.includes(s),
-    ), "Q1: the record's upload is the one step in check.yaml that uploads an artifact, beside the test legs' timings");
+      (s) => s === upload || reportUploads.includes(s) || turboUploads.includes(s),
+    ), "Q1: the record's upload is the one step in check.yaml that uploads an artifact, beside the related reports and the turbo job's tables");
 };
