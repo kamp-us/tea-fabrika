@@ -1182,6 +1182,9 @@ importers:
       rolldown:
         specifier: 'catalog:'
         version: 1.2.13
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
