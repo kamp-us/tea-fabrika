@@ -586,7 +586,7 @@ const endKinds = new Set<string>();
 
 const SKIP_RUNS = runsFor({ fast: 400, full: 400 });
 
-const MOVE_RUNS = runsFor({ fast: 400, full: 400 });
+const MOVE_RUNS = runsFor({ fast: 1500, full: 1500 });
 
 const HIDDEN_RUNS = runsFor({ fast: 300, full: 300 });
 
