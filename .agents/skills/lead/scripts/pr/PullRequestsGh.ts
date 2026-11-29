@@ -74,7 +74,7 @@ export const mergeArgs = (repo: string, number: number, oid: string): ReadonlyAr
   oid,
 ];
 
-/** The admin merge, pr/Merge.ts's alone (the lead admin-merges a docs-only pull request after checking it is not broken; a sev0 is the owner's call, and it freezes CI and lands ready pull requests one at a time): the same pinned squash, past the queue. */
+/** The admin merge (the lead admin-merges a docs-only pull request after checking it is not broken; a sev0 is the owner's call, and it freezes CI and lands ready pull requests one at a time): the same pinned squash, past the queue. */
 export const adminArgs = (repo: string, number: number, oid: string): ReadonlyArray<string> => [
   ...mergeArgs(repo, number, oid),
   "--admin",

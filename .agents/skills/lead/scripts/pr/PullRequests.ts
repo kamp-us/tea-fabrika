@@ -1,8 +1,8 @@
 // PullRequests: what the lead tooling asks GitHub about pull requests, and the few writes it makes
 // (the push-every-commit rule: a draft at a branch's first commit, marked ready when its steps passed;
 // the no-friction-before-merge rule: one pinned squash that adds it to GitHub's merge queue; the
-// merge-when-ready rule: merge when ready, which pr/Arm.ts turns on; the docs-only admin-merge rule and
-// the sev0 rule: an admin merge, which pr/Merge.ts alone asks). This file is the contract only (a
+// merge-when-ready rule: merge when ready; the docs-only admin-merge rule and
+// the sev0 rule: an admin merge). This file is the contract only (a
 // service file holds only its contract, and each layer is its own file): `PullRequestsGh.layer` asks
 // GitHub through `gh`, `PullRequestsTest.layer`
 // answers from a list in memory. Today's lead tooling, run on our own laptop; it is not product.
@@ -109,7 +109,7 @@ export class PullRequests extends Context.Service<
     readonly arm: (number: number, oid: string) => Effect.Effect<void, PullRequestsError>;
     /**
      * Squash-merges pull request `number` past the merge queue, pinned to the head `oid`: an admin
-     * merge, which only pr/Merge.ts asks, for a docs-only pull request (the lead admin-merges a docs-only pull request after checking it is not broken), a sev fix at either
+     * merge, for a docs-only pull request (the lead admin-merges a docs-only pull request after checking it is not broken), a sev fix at either
      * level (a sev fix is admin-merged one at a time on current main), or a ready pull request in a sev0 (no pull request is in a stack, and in a sev0 the lead admin-merges ready ones in order).
      */
     readonly admin: (number: number, oid: string) => Effect.Effect<void, PullRequestsError>;

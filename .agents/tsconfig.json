@@ -51,24 +51,10 @@
     // Fails on its own: the checks it breaks, with counts. Fix the file, then delete its line.
     // TS2379
     "skills/lead/scripts/botpush.test.ts",
-    // preferTypedSchemaDecoder
-    "skills/lead/scripts/land.test.ts",
-    // newSchemaClass x33, schemaClassMissingBrand x2, instanceOfSchema x2, catchToOrElseSucceed, preferTypedSchemaDecoder
-    "skills/lead/scripts/land.ts",
     // TS2345 x2, TS2769
     "skills/lead/scripts/leakgrep.patches.test.ts",
-    // preferTypedSchemaDecoder
-    "skills/lead/scripts/pr/ClosesFs.test.ts",
-    // newSchemaClass
-    "skills/lead/scripts/pr/ClosesTest.ts",
-    // newSchemaClass, TS2741
-    "skills/lead/scripts/pr/Merge.test.ts",
-    // schemaNumber x3, schemaClassMissingBrand, unnecessaryFailYieldableError, newSchemaClass
-    "skills/lead/scripts/pr/Merge.ts",
     // newSchemaClass x3
     "skills/lead/scripts/pr/Publish.test.ts",
-    // TS2322 x8, TS2339 x8, newSchemaClass x2, TS7006 x2, TS7053, TS2488
-    "skills/lead/scripts/pr/Queue.test.ts",
     // TS7006 x3, TS2307 x2
     "skills/mutation/scripts/depth.arbitrary.ts",
     // TS2322
@@ -99,8 +85,6 @@
     // Clean itself, but imports a file above. tsc checks an excluded file once a root file imports it, and reports its
     // errors at that file's own path, so the importer has to be left out too.
     // Delete its line once the file it names is fixed.
-    // imports Merge.ts
-    "skills/lead/scripts/pr/Gate.test.ts",
     // imports depth.ts
     "skills/mutation/scripts/depth.config.ts",
     // imports depth.ts

@@ -1108,7 +1108,6 @@ const fullSamples: {
     },
   },
   files: {
-    ".agents/skills/lead/scripts/land.test.ts": { B: ["tests-tooling-2", 45.2], C: ["tests-tooling-2", 43.7] },
     ".agents/skills/lead/scripts/leakgrep.patches.test.ts": {
       A: ["related-6", 166.1],
       B: ["tests-tooling-1", 190.4],

@@ -1,5 +1,5 @@
 // RunsGh.layer: the Runs service on GitHub's REST API, through `gh api`, the one way the lead
-// tooling reaches GitHub (ChecksGh.ts does the same). It reads; it never writes. Runs come from
+// tooling reaches GitHub. It reads; it never writes. Runs come from
 // "List workflow runs for a workflow", filtered by branch; jobs from "List jobs for a workflow run",
 // whose default filter is the latest attempt, with each job's steps.
 import { Effect, Layer, Schema } from "effect";
