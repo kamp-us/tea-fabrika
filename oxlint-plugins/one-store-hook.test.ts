@@ -2,11 +2,12 @@
 // These laws were the exam's (next/apps/fabrika/src/exam/one-store-hook.integration.test.ts) until the exam-to-lint rule
 // moved them here. Plant: drop the rule's `void` call branch, and each `void` line stops firing.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Array as Arr } from "effect";
 import { describe, expect, it } from "vitest";
+import { configText } from "./config.ts";
 import { plant } from "./plant.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -208,7 +209,7 @@ describe("one-store-hook", () => {
     const at = realpathSync(mkdtempSync(join(tmpdir(), "exam-")));
 
     try {
-      copyFileSync(join(ROOT, ".oxlintrc.json"), join(at, ".oxlintrc.json"));
+      writeFileSync(join(at, ".oxlintrc.json"), configText(ROOT));
       symlinkSync(join(ROOT, "oxlint-plugins"), join(at, "oxlint-plugins"));
       // The config loads the vendored anti-slop plugins from here (we use the anti-slop plugin as it ships, never our own copy of its rules).
       symlinkSync(join(ROOT, "vendor"), join(at, "vendor"));

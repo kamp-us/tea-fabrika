@@ -16,11 +16,12 @@
 // whose `files` leave out part of the scope, and on a block that sets a taken rule below error.
 // The typecheck port is today's lead tooling and joins as four exact globs.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, matchesGlob, relative, resolve } from "node:path";
-import { Array as Arr, Exit, pipe, Option, Predicate, Record as Rec, Schema } from "effect";
+import { dirname, join, matchesGlob, relative, resolve } from "node:path";
+import { Array as Arr, Exit, pipe, Option, Predicate, Record as Rec, Result, Schema } from "effect";
 import { parseSync } from "oxc-parser";
+import { CONFIG, packageFolders, ROOT_CONFIG, writtenText } from "./config.ts";
 import { verify } from "./vendored.ts";
 
 /**
@@ -39,6 +40,10 @@ export const TAKEN: ReadonlyArray<string> = [
   "anti-slop-effect/no-manual-tag-comparison",
   "anti-slop-effect/prefer-effect-match",
 ];
+
+/** The files beside the configs that a base's configs need to run: the shared modules and their package's manifest. */
+const SHARED = (path: string): boolean =>
+  path.startsWith("kalfa/quality/src/oxlint/config/") || path === "kalfa/quality/package.json";
 
 /** The fork's two plugins, as `.oxlintrc.json`'s `jsPlugins` names them, from the top of the repo. */
 const PLUGINS = [
@@ -187,7 +192,7 @@ const Written = Schema.fromJsonString(
 );
 
 /** The config's text with its comments cut out, as oxc-parser finds them, so it is JSON. */
-export const uncommented = (text: string): string => {
+const uncommented = (text: string): string => {
   const prefix = "export default ";
   const { comments } = parseSync("oxlintrc.ts", `${prefix}${text}`);
 
@@ -200,11 +205,54 @@ export const uncommented = (text: string): string => {
 };
 
 /**
+ * Whether a rule's blocks name `glob` of the scope in their `files`: the glob itself, or, with the config split
+ * per package (@kalfa/quality/oxlint/config/base), each package folder under it, each written as `<folder>/**`. `packages` are the
+ * folders that keep a config of their own. It reads the base's text alone, so it cannot see a folder outside the
+ * packages; the lock's own check of HEAD (`covered`) asks that of each folder of the scope.
+ */
+const named = (files: ReadonlyArray<ReadonlyArray<string>>, glob: string, packages: ReadonlyArray<string>): boolean => {
+  const under = Arr.filter(packages, (folder) => covers(glob, `${folder}/**`));
+
+  return (
+    Arr.some(files, (list) => list.includes(glob)) ||
+    (under.length > 0 && Arr.every(under, (folder) => Arr.some(files, (list) => list.includes(`${folder}/**`))))
+  );
+};
+
+/**
+ * Whether a rule's blocks name `glob` of the scope in their `files`: the glob itself, or each folder of the scope
+ * under it (`folders`), each reached by a glob a block names. A block that drops `kalfa/**` and keeps only one
+ * package's folder leaves the other kalfa folders out, and that is refused.
+ */
+export const covered = (
+  files: ReadonlyArray<ReadonlyArray<string>>,
+  glob: string,
+  scope: ReadonlyArray<string>,
+): boolean => {
+  const under = Arr.filter(scope, (folder) => covers(glob, folder));
+
+  return (
+    Arr.some(files, (list) => list.includes(glob)) ||
+    (under.length > 0 &&
+      Arr.every(under, (folder) => Arr.some(files, (list) => Arr.some(list, (each) => covers(each, folder)))))
+  );
+};
+
+/** The config at the merge base, as the lock reads it: its flat text (config.ts) and its package folders. */
+interface Base {
+  readonly text: string;
+  readonly packages: ReadonlyArray<string>;
+}
+
+/**
  * Each taken rule's exclude list in a config's text, as the base branch holds it. A rule whose
  * blocks there leave part of the scope out of `files` has no entry: that is the shape before this
  * lock. None when the text is no config.
  */
-export const baseLists = (text: string): Option.Option<ReadonlyMap<string, ReadonlyArray<string>>> => {
+export const baseLists = (
+  text: string,
+  packages: ReadonlyArray<string> = [],
+): Option.Option<ReadonlyMap<string, ReadonlyArray<string>>> => {
   const config = Schema.decodeUnknownExit(Written)(uncommented(text));
 
   if (Exit.isFailure(config)) {
@@ -212,17 +260,23 @@ export const baseLists = (text: string): Option.Option<ReadonlyMap<string, Reado
   }
 
   const lists = Arr.flatMap(TAKEN, (rule) => {
-    const named = Arr.filter(config.value.overrides, (block) => block.rules?.[rule] !== undefined);
-    const whole = Arr.every(SCOPE, (glob) => Arr.some(named, (block) => block.files.includes(glob)));
+    const naming = Arr.filter(config.value.overrides, (block) => block.rules?.[rule] !== undefined);
+    const files = Arr.map(naming, (block) => block.files);
+    const whole = Arr.every(SCOPE, (glob) => named(files, glob, packages));
 
-    return whole ? [[rule, Arr.flatMap(named, (block) => block.excludeFiles ?? [])] as const] : [];
+    return whole ? [[rule, Arr.flatMap(naming, (block) => block.excludeFiles ?? [])] as const] : [];
   });
 
   return Option.some(new Map(lists));
 };
 
-/** The config's text at the merge base with origin/main; `null` when git could not give it. */
-export const baseConfig = (root: string): string | null => {
+/**
+ * The configs at the merge base with origin/main, as the lock reads them; `null` when git could not give them. The
+ * base's configs (the root's, `.oxlintrc.json` or `oxlint.config.ts`, each package's with its manifest, and the
+ * shared modules they import) are written to a temp folder at their paths and read there as their blocks as written
+ * (config.ts, `writtenText`), since they import nothing else at run time.
+ */
+export const baseConfig = (root: string): Base | null => {
   const base = spawnSync("git", ["merge-base", "origin/main", "HEAD"], { cwd: root, encoding: "utf8" });
   const sha = base.stdout.trim();
 
@@ -230,13 +284,55 @@ export const baseConfig = (root: string): string | null => {
     return null;
   }
 
-  const shown = spawnSync("git", ["show", `${sha}:.oxlintrc.json`], {
+  const show = (path: string) =>
+    spawnSync("git", ["show", `${sha}:${path}`], { cwd: root, encoding: "utf8", maxBuffer: 2 ** 28 });
+
+  const tree = spawnSync("git", ["ls-tree", "-r", "--name-only", sha], {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 2 ** 28,
   });
 
-  return shown.status === 0 ? shown.stdout : null;
+  const listed = tree.status === 0 ? tree.stdout.split("\n") : [];
+  const tops: ReadonlyArray<string> = Arr.filter(listed, (path) => path === ROOT_CONFIG || path === CONFIG);
+  const configs = Arr.filter(listed, (path) => path.endsWith(`/${CONFIG}`));
+
+  // A folder is a package by its manifest, so each config's folder brings its `package.json`.
+  const manifests = Arr.map(configs, (path) => `${dirname(path)}/package.json`);
+
+  const paths = Arr.filter(
+    listed,
+    (path) => tops.includes(path) || configs.includes(path) || SHARED(path) || manifests.includes(path),
+  );
+
+  if (tops.length > 0) {
+    const home = mkdtempSync(join(tmpdir(), "anti-slop-base-"));
+
+    try {
+      for (const path of paths) {
+        const shown = show(path);
+
+        if (shown.status !== 0) {
+          return null;
+        }
+
+        mkdirSync(dirname(join(home, path)), { recursive: true });
+        writeFileSync(join(home, path), shown.stdout);
+      }
+
+      // A package's config imports the shared modules by their package's name.
+      if (paths.includes("kalfa/quality/package.json")) {
+        mkdirSync(join(home, "node_modules", "@kalfa"), { recursive: true });
+        symlinkSync(join(home, "kalfa", "quality"), join(home, "node_modules", "@kalfa", "quality"));
+      }
+
+      return Result.getOrNull(Result.try(() => ({ text: writtenText(home), packages: packageFolders(home) })));
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  return null;
 };
 
 /**
@@ -369,7 +465,7 @@ export const strays = (root: string, printed: string): ReadonlyArray<string> => 
  * merge base with origin/main (`baseConfig`). A config that loads neither of the
  * fork's plugins, as a test's small repo has, runs none of their code, so there is nothing to hold.
  */
-export const audit = (root: string, printed: string, base: string | null): ReadonlyArray<string> => {
+export const audit = (root: string, printed: string, base: Base | null): ReadonlyArray<string> => {
   const config = Schema.decodeUnknownExit(Printed)(printed);
 
   if (Exit.isFailure(config)) {
@@ -403,7 +499,7 @@ export const audit = (root: string, printed: string, base: string | null): Reado
     return [...pinned, "anti-slop.ts: the zero lock's oxlint run did not finish, so it read nothing"];
   }
 
-  const lists = base === null ? Option.none() : baseLists(base);
+  const lists = base === null ? Option.none() : baseLists(base.text, base.packages);
 
   if (Option.isNone(lists)) {
     return [
@@ -424,7 +520,15 @@ export const audit = (root: string, printed: string, base: string | null): Reado
       lists.value.get(rule) ?? null,
     );
 
-    const narrow = Arr.filter(SCOPE, (glob) => !Arr.some(on, (block) => block.files.includes(glob)));
+    const narrow = Arr.filter(
+      SCOPE,
+      (glob) =>
+        !covered(
+          Arr.map(on, (block) => block.files),
+          glob,
+          scope,
+        ),
+    );
 
     return [
       ...Arr.map(

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 // Ticket 911, B1.0. `fabrika/no-static-layer` refuses every static member of a class that extends
@@ -11,6 +10,7 @@ import * as fc from "fast-check";
 import { parseSync } from "oxc-parser";
 import { RuleTester } from "oxlint/plugins-dev";
 import { expect } from "vitest";
+import { configText } from "./config.ts";
 import { noStaticLayer } from "./no-static-layer.ts";
 import { plant } from "./plant.ts";
 
@@ -211,7 +211,7 @@ const toValue = (node: Tree): Schema.Json => {
 
 /** The `files` of every override that turns the rule on: today one block. */
 const configured = (): readonly string[] => {
-  const text = readFileSync(join(root, ".oxlintrc.json"), "utf8");
+  const text = configText(root);
   const tree: Tree = parseSync("oxlintrc.ts", `export default ${text}`).program;
 
   // SAFETY: `.oxlintrc.json` holds an `overrides` list whose blocks each carry `files` and `rules`.

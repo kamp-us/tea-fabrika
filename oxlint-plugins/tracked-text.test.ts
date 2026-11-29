@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Result } from "effect";
 import * as fc from "fast-check";
+import { CONFIG } from "./config.ts";
 import { trees } from "./tracked-text.test-support.ts";
 import { trackedText } from "./tracked-text.ts";
 
@@ -63,7 +64,7 @@ describe("T1: the pass reads each tracked text file oxlint does not lint, once, 
 
     const pass = Result.getOrThrow(trackedText(root));
 
-    expect([...pass.read].toSorted()).toEqual([".oxlintrc.json", ...Object.keys(READ)].toSorted());
+    expect([...pass.read].toSorted()).toEqual(Object.keys(READ).toSorted());
     expect(Arr.map(pass.hits, (h) => `${h.file}:${h.line} ${h.rule}`).toSorted()).toEqual(
       Arr.map(Object.keys(READ), (file) => `${file}:1 fabrika/no-em-dash`).toSorted(),
     );
@@ -124,7 +125,8 @@ const linting = (root: string) => {
   mkdirSync(join(root, "oxlint-plugins"), { recursive: true });
 
   for (const entry of readdirSync(join(ROOT, "oxlint-plugins"), { withFileTypes: true })) {
-    if (entry.isFile()) {
+    // The package's own lint config stays out: a planted tree holds one config, at its top.
+    if (entry.isFile() && entry.name !== CONFIG) {
       copyFileSync(join(ROOT, "oxlint-plugins", entry.name), join(root, "oxlint-plugins", entry.name));
     }
   }

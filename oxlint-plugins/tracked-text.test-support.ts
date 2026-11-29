@@ -2,12 +2,13 @@
 // files given, each staged unless it is listed as untracked, with the repo's own `.oxlintrc.json` unless a law gives
 // its own. Each tree sits in one temp folder per test file, removed after the file's laws.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Record as Rec } from "effect";
+import { CONFIG, configText } from "./config.ts";
 
-const REAL_CONFIG = readFileSync(join(import.meta.dirname, "..", ".oxlintrc.json"), "utf8");
+const REAL_CONFIG = configText(join(import.meta.dirname, ".."));
 
 /** What a tree holds: tracked files, untracked ones, tracked symlinks (path to target), and a config's text. */
 interface Tree {
@@ -45,7 +46,7 @@ export const trees = () => {
       writeFileSync(join(root, path), body);
     };
 
-    write(".oxlintrc.json", config);
+    write(CONFIG, `export default ${config};\n`);
 
     for (const [path, body] of Rec.toEntries(files)) {
       write(path, body);
@@ -56,7 +57,7 @@ export const trees = () => {
       symlinkSync(target, join(root, path));
     }
 
-    git(root, "add", "-A", "--", ".oxlintrc.json", ...Rec.keys(files), ...Rec.keys(links));
+    git(root, "add", "-A", "--", CONFIG, ...Rec.keys(files), ...Rec.keys(links));
 
     for (const [path, body] of Rec.toEntries(untracked)) {
       write(path, body);
