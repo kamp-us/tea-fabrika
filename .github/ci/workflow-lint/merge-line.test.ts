@@ -420,7 +420,6 @@ for (const [condition, dispatch] of [
     // A dispatch suite that runs tooling laws, as the removed box suite did; only its condition varies.
     workflow.jobs["laws"] = {
       ...(condition === undefined ? {} : { if: condition }),
-      "runs-on": "macos-15",
       steps: [
         { run: "pnpm exec vitest run --project tooling --maxWorkers=1 .agents/skills/lead/scripts/worktree.test.ts" },
       ],
