@@ -212,7 +212,7 @@ flowchart TD
    faults. Never ask the owner for this yes. Take it to the owner only when the fix needs a new
    design call, the fix loosens a law, or the same fault has come back a third time.
 5. **A fault is not named and located, or not inside the plan:** stop the quest. Land what works,
-   file the rest as a tracker ticket (`tracker_file`).
+   file the rest as a GitHub issue.
    Take it to the owner only if what is left breaks the slice's main job.
 
 The same test holds for any approval you would ask the owner for:
@@ -430,8 +430,8 @@ visible, and never weaken the rules to hide this message.
    pull requests, a child targets its parent's branch, and when the parent lands GitHub moves the
    child onto main. An open child stays current by merging its parent's head with
    `gh pr update-branch <child>`, never a rebase or a force push. Every PR squash-merges, a parent too.
-10. **After the merge:** close each tracker ticket the pull request finishes with `tracker_close`,
-    naming the PR and its merge commit. A GitHub issue closes itself from a `Closes #N` line.
+10. **After the merge:** each issue the pull request finishes closes itself from a `Closes #N` line;
+    close any other with a comment naming the PR and its merge commit.
     Then `git pull --ff-only origin main` and `pnpm install --frozen-lockfile` in the main checkout,
     plus any build the app needs to start. The owner runs the app from there and never pulls or
     installs first. If the pull refuses, because of local edits or another branch, leave them and
@@ -493,17 +493,17 @@ command: laws and build, then one review, no plan per slice.
 
 ## Tickets and tracker posts
 
-Every ticket for this repo goes in the app's own tracker, through its `tracker_file`,
-`tracker_comment` and `tracker_close` tools. Never open a GitHub issue on this repo, except the two
-kinds `.kalfa/issue-tracker.md` names. Otherwise GitHub issues are for other people's repos only.
+Every ticket for this repo is a GitHub issue on this repo, filed and read over `gh api` REST, as
+`.kalfa/issue-tracker.md` says. The app's own tracker is not used for this repo's tickets: cloud
+sessions cannot reach it.
 
 - Every quest gets a ticket before its agent starts. File one if it is missing.
-- A ticket mailed by a session without the tracker is filed the same turn by a lead session that has one.
+- Any session files its own ticket; it never mails one to another session to file.
 - Each brief names the ticket and a short writer name, such as `door-fix`.
 - The agent posts when a real step starts, on a finding that matters, when blocked, when a pull
   request opens or is pushed, and when done. Not after every command.
 - A post is 2 to 5 plain lines with full pull request URLs. No security holes, secrets or personal
-  names: the tracker will be shared.
+  names: this repo is public.
 
 ## Outside your task
 
