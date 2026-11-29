@@ -147,6 +147,8 @@ export const layout = (draw: SharedDraw) => {
       fileOnly: { name: `${t(5)}.${k(5)}`, kind: "port", files: BOTH, fileOnly: true },
       repoOnly: { name: `${t(6)}.${k(6)}`, kind: "port", files: ["repo"] },
       userOnly: { name: `${t(6)}.${k(7)}`, kind: "port", files: ["user"] },
+      /** The one text setting of A: a TOML date at its key is a fault (class (s)), where a number setting would refuse a date either way. */
+      text: { name: `${t(4)}.${k(17)}`, kind: "text", files: BOTH },
       /** Only the follower's laws give A this one. */
       live: { name: `${t(0)}.${k(8)}`, kind: "port", files: BOTH, live: true },
     },
@@ -517,6 +519,99 @@ export const typo = (draw: SharedDraw, edits: 1 | 2): { readonly key: string; re
   return { key, name: `${layout(draw).t0}.${key}` };
 };
 
+// ---------------------------------------------------------------------------------------------
+// The "Did you mean" of the command (SH3b)
+// ---------------------------------------------------------------------------------------------
+
+/** The classes of the hint law: the nearest name is another file's only, the other file's name is nearer than a bound, nothing own is near, and two own names are near. */
+export type Hinted = "leak" | "bound" | "far" | "order";
+
+export const HINTED: ReadonlyArray<Hinted> = ["leak", "bound", "far", "order"];
+
+/** One text with a key nobody owns, the groups the command joins, and the hint the key's message must end in. */
+interface HintScene {
+  readonly id: Hinted;
+  readonly label: string;
+  readonly groups: ReadonlyArray<AnyGroup>;
+  readonly text: string;
+  /** The line of the key, from 1. */
+  readonly line: number;
+  /** The key as the message names it: its table, a dot, and the key. */
+  readonly typed: string;
+  /** The one name the message may suggest, or none when no name the file may set is within two edits. */
+  readonly hint: string | undefined;
+}
+
+/**
+ * The scenes of the hint law for one file. Each draws a table `h` and a word `w`, and types a key made of `w` and some `z`s in `h`. A name made of `w` and fewer `z`s is as many edits from the key as it has letters fewer, so the nearest name is known from how the names are written, and the law never asks the code under test. A name scoped to the other file alone is nearer than every name the file may set (leak, bound, far); two names the file may set are declared in each order, in one group and in two (order).
+ */
+export const hintScenes = (draw: SharedDraw, file: File): ReadonlyArray<HintScene> => {
+  const table = word(draw, 20);
+  const stem = word(draw, 21);
+  const other: File = file === "repo" ? "user" : "repo";
+  const pad = pick(draw, 12) % 3;
+  const name = (key: string) => `${table}.${key}`;
+  const group = (specs: ReadonlyArray<Spec>) => makeGroup(draw.app, specs);
+  const spec = (key: string, files: Setting.Files): Spec => ({ name: name(key), kind: "port", files });
+
+  const scene = (
+    id: Hinted,
+    label: string,
+    groups: ReadonlyArray<AnyGroup>,
+    key: string,
+    hint: string | undefined,
+  ): HintScene => ({
+    id,
+    label,
+    groups,
+    text: `${"# note\n".repeat(pad)}[${table}]\n${key} = ${number(draw, 14)}\n`,
+    line: pad + 2,
+    typed: name(key),
+    hint,
+  });
+
+  const near = spec(`${stem}z`, [other]);
+
+  // The names the file may set: scoped to the file alone, and to both files.
+  const owns = (key: string): ReadonlyArray<readonly [string, Spec]> => [
+    [`${file} only`, spec(key, [file])],
+    ["both files", spec(key, BOTH)],
+  ];
+
+  // The other file's name and the file's own, in one group and in two.
+  const shapes = (mine: Spec, theirs: Spec): ReadonlyArray<readonly [string, ReadonlyArray<AnyGroup>]> => [
+    ["one group", [group([mine, theirs])]],
+    ["two groups", [group([mine]), group([theirs])]],
+    ["two groups, the other first", [group([theirs]), group([mine])]],
+  ];
+
+  return [
+    // The typed key is two edits from the file's own `w` and one from the other file's `wz`: the message names the farther, which the file may set.
+    ...owns(stem).flatMap(([scope, mine]) =>
+      shapes(mine, near).map(([shape, groups]) => scene("leak", `${scope}, ${shape}`, groups, `${stem}zz`, name(stem))),
+    ),
+    // Three edits from the file's own, two from the other file's: nothing the file may set is near, so no name is suggested.
+    ...owns(stem).flatMap(([scope, mine]) =>
+      shapes(mine, near).map(([shape, groups]) =>
+        scene("bound", `${scope}, ${shape}`, groups, `${stem}zzz`, undefined),
+      ),
+    ),
+    // The file's own name is far from the typed key `wzy`, the other file's `wz` is one edit away: no name is suggested.
+    ...owns(FAR).flatMap(([scope, mine]) =>
+      shapes(mine, near).map(([shape, groups]) => scene("far", `${scope}, ${shape}`, groups, `${stem}zy`, undefined)),
+    ),
+    // Two names the file may set, `w` two edits from the key and `wz` one: the nearer is named whichever is declared first.
+    ...(
+      [
+        ["short first, one group", [group([spec(stem, BOTH), spec(`${stem}z`, BOTH)])]],
+        ["long first, one group", [group([spec(`${stem}z`, BOTH), spec(stem, BOTH)])]],
+        ["short first, two groups", [group([spec(stem, BOTH)]), group([spec(`${stem}z`, BOTH)])]],
+        ["long first, two groups", [group([spec(`${stem}z`, BOTH)]), group([spec(stem, BOTH)])]],
+      ] as const
+    ).map(([shape, groups]) => scene("order", shape, groups, `${stem}zz`, name(`${stem}z`))),
+  ];
+};
+
 /** What each field of a group holds after a start on a text that wrote `wrote`, a variable giving `env`: written, else from the variable, else the default. */
 export const expectedValues = (
   specs: ReadonlyArray<Spec>,
@@ -843,9 +938,9 @@ export const updates = (running: Running) => running.spans.filter((span) => span
 // A's own faults, with B's keys around them (SH2)
 // ---------------------------------------------------------------------------------------------
 
-type FaultId = "f" | "g" | "h" | "i" | "j" | "k" | "l";
+type FaultId = "f" | "g" | "h" | "i" | "j" | "k" | "l" | "s";
 
-export const FAULTS: ReadonlyArray<FaultId> = ["f", "g", "h", "i", "j", "k", "l"];
+export const FAULTS: ReadonlyArray<FaultId> = ["f", "g", "h", "i", "j", "k", "l", "s"];
 
 /** A fault of A's, and what a start must say of it. */
 interface Faulty {
@@ -857,6 +952,8 @@ interface Faulty {
   /** Whether the environment sets A's required setting, and a variable names A's file-only setting. */
   readonly need: boolean;
   readonly named: boolean;
+  /** Variables the environment holds besides, as a stronger source that hides the fault from the read. */
+  readonly vars?: Readonly<Record<string, string>>;
 }
 
 const rowsFor = (rows: ReadonlyArray<readonly [string, string?]>): ReadonlyArray<Row> =>
@@ -864,26 +961,25 @@ const rowsFor = (rows: ReadonlyArray<readonly [string, string?]>): ReadonlyArray
 
 const two = (n: number): string => String(n).padStart(2, "0");
 
-/** The plain values (class (g)) a file may write where a table of settings belongs: a number, a string, a boolean, a float, an array, and each form of a TOML date (a local date, a local time, a local and an offset date and time), drawn from the numbers of the draw. */
-export const plains = (draw: SharedDraw): ReadonlyArray<string> => {
+/** Each form of a TOML date, drawn from the numbers of the draw: a local date, a local time, a local and an offset date and time. */
+export const dateForms = (draw: SharedDraw): ReadonlyArray<string> => {
   const day = `${1000 + pick(draw, 6)}-${two(1 + (pick(draw, 7) % 12))}-${two(1 + (pick(draw, 8) % 28))}`;
   const time = `${two(pick(draw, 9) % 24)}:${two(pick(draw, 10) % 60)}:${two(pick(draw, 11) % 60)}`;
 
-  return [
-    String(number(draw, 4)),
-    JSON.stringify(word(draw, 26)),
-    pick(draw, 4) % 2 === 0 ? "true" : "false",
-    `${pick(draw, 5)}.5`,
-    `[ ${number(draw, 5)} ]`,
-    day,
-    time,
-    `${day}T${time}`,
-    `${day}T${time}Z`,
-    `${day} ${time}+02:00`,
-  ];
+  return [day, time, `${day}T${time}`, `${day}T${time}Z`, `${day} ${time}+02:00`];
 };
 
-/** One fault of class (f) to (j), or A's required setting nothing sets (k), or a variable that names a file-only setting (l), in the file given, with B's keys of classes (a) to (d) around it. Class (g) writes `value` where A's table belongs: one of `plains`. */
+/** The plain values (class (g)) a file may write where a table of settings belongs: a number, a string, a boolean, a float, an array, and each form of a TOML date, drawn from the numbers of the draw. */
+export const plains = (draw: SharedDraw): ReadonlyArray<string> => [
+  String(number(draw, 4)),
+  JSON.stringify(word(draw, 26)),
+  pick(draw, 4) % 2 === 0 ? "true" : "false",
+  `${pick(draw, 5)}.5`,
+  `[ ${number(draw, 5)} ]`,
+  ...dateForms(draw),
+];
+
+/** One fault of class (f) to (j), or A's required setting nothing sets (k), or a variable that names a file-only setting (l), or a date at A's text setting's key (s), in the file given, with B's keys of classes (a) to (d) around it. Class (g) writes `value` where A's table belongs: one of `plains`. Class (s) writes `value` at the text setting's key: one of `dateForms`. */
 export const faulty = (draw: SharedDraw, id: FaultId, file: File, value = "1"): Faulty => {
   const { a } = layout(draw);
   const form = FORMS[pick(draw, 3) % FORMS.length] ?? "header";
@@ -964,6 +1060,24 @@ export const faulty = (draw: SharedDraw, id: FaultId, file: File, value = "1"): 
         at: { file: "user", key: "#j" },
         need: true,
         named: false,
+      };
+
+    case "s":
+      // A date at the key of A's text setting: the setting's schema is text, and a date is not. A variable sets the
+      // setting well and is read before either file, so the read never decodes the date: only the check of the file can
+      // refuse it, and a date written as text there would start.
+      return {
+        docs: {
+          [file]: shared(draw, {
+            ...around,
+            tail: rowsFor([[`[${table(a.text)}]`], [`${key(a.text)} = ${value}`, "#s"]]),
+          }),
+        },
+        reason: "invalid",
+        at: { file, key: "#s" },
+        need: true,
+        named: false,
+        vars: { [variable(draw.app, a.text.name)]: "from the environment" },
       };
 
     case "k":

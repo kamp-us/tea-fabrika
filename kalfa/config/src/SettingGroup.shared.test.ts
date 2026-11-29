@@ -21,6 +21,7 @@ import {
   bootRunning,
   CLASSES,
   type Class,
+  dateForms,
   DEFAULT,
   type Doc,
   edited,
@@ -148,7 +149,17 @@ it.effect.prop(
 const environmentFor = (draw: SharedDraw, one: ReturnType<typeof faulty>) => ({
   ...(one.need ? needed(draw) : environment()),
   ...(one.named ? { [variable(draw.app, layout(draw).a.fileOnly.name)]: "4242" } : {}),
+  ...one.vars,
 });
+
+/** The values a class writes: class (g) is every plain value the draw makes (a number, a string, a boolean, a float, an array, and each form of a TOML date), class (s) is each form of a date, at the key of a text setting, and every other class writes one fault. */
+const written = (draw: SharedDraw, id: (typeof FAULTS)[number]): ReadonlyArray<string | undefined> => {
+  if (id === "g") {
+    return plains(draw);
+  }
+
+  return id === "s" ? dateForms(draw) : [undefined];
+};
 
 /** The text of each file a fault has. */
 const textsFor = (one: ReturnType<typeof faulty>, take: (doc: Doc) => string): Partial<Record<File, string>> =>
@@ -159,9 +170,11 @@ const textsFor = (one: ReturnType<typeof faulty>, take: (doc: Doc) => string): P
 // uses A's default; (h) `keep` goes on into a setting's value and drops the members no path names: the extra member passes;
 // (i) build the paths from the settings of the file's scope only: the key is left out and A starts; (j) leave
 // `<app>-version` out of the paths: the user file's version is dropped and A starts; (g) again, with the date forms:
-// `keep` goes into a date as it goes into a table, and A starts on its defaults.
+// `keep` goes into a date as it goes into a table, and A starts on its defaults; (s) delete `&& path.length > 1` in
+// `datesAsText` (internal/document.ts): a date at the key of A's text setting is written as text, which the setting takes,
+// and A starts, since a variable sets the setting and the read never decodes the file's date.
 it.effect.prop(
-  "SH2 an own fault still stops the start: for a generated app, each fault of A's (a value its schema refuses that a stronger source hides, a plain value place its table belongs, a member its value does not name, a setting in a file its scope leaves out, `<app>-version` in the user file, a required setting nothing sets, a variable that names a file-only setting) with B's keys around it makes `SettingGroup.layer(A)` fail with exactly one `SettingsError` of the reason, place and message the same fault has on the text with B's lines blank",
+  "SH2 an own fault still stops the start: for a generated app, each fault of A's (a value its schema refuses that a stronger source hides, a plain value place its table belongs, a member its value does not name, a setting in a file its scope leaves out, `<app>-version` in the user file, a required setting nothing sets, a variable that names a file-only setting, each form of a TOML date at the key of a text setting that a variable also sets) with B's keys around it makes `SettingGroup.layer(A)` fail with exactly one `SettingsError` of the reason, place and message the same fault has on the text with B's lines blank",
   { draw: SharedDraw },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -176,8 +189,7 @@ it.effect.prop(
             continue;
           }
 
-          // Class (g) is every plain value the draw makes: a number, a string, a boolean, a float, an array, and each form of a TOML date.
-          for (const plain of id === "g" ? plains(draw) : [undefined]) {
+          for (const plain of written(draw, id)) {
             const label = `fault (${id}${plain === undefined ? "" : ` = ${plain}`}) in the ${file} file`;
             const one = faulty(draw, id, file, plain);
             const env = environmentFor(draw, one);
@@ -203,8 +215,14 @@ it.effect.prop(
               expect(got.message, `${label}: a table, not a value`).toContain("is a table of settings, not a value.");
             }
 
+            // A date at a text setting's key is that setting's fault, the setting named and its value never.
+            if (id === "s") {
+              expect(got.message, `${label}: the text setting is named`).toContain(layout(draw).a.text.name);
+              expect(got.message, `${label}: not a table of settings`).not.toContain("is a table of settings");
+            }
+
             // B reads none of these keys, so it starts on every text that only A's keys are wrong in.
-            if (["f", "g", "h", "i"].includes(id)) {
+            if (["f", "g", "h", "i", "s"].includes(id)) {
               const other = yield* startOn(b, { texts: textsFor(one, (doc) => doc.text.text) });
 
               expect(other.started, `${label}: B starts: ${other.message}`).toBe(true);

@@ -15,12 +15,16 @@ import { filePlace } from "./SettingGroup.edit.test-support.ts";
 import {
   editScenes,
   edited,
+  environment,
   faulty,
   FAR,
   FILES,
   type File,
   forms,
   groupsFor,
+  HINTED,
+  type Hinted,
+  hintScenes,
   layout,
   loud,
   NEEDED,
@@ -124,6 +128,56 @@ it.effect.prop(
 
           expect(ran.stdout, `${label}: nothing is printed`).toBe("");
           reach.mark(id);
+        }
+      }
+
+      reach.done();
+    }),
+  check,
+);
+
+// ---------------------------------------------------------------------------------------------
+// SH3b, the hint names only a setting the file may set
+// ---------------------------------------------------------------------------------------------
+
+// Plants, one at a time on the product (internal/check.ts, the `near` call in `explain`), each seen red: guess among
+// `settings.map` in place of `own.map`, every setting whatever file it may be set in (leak, bound, far); drop `near`'s
+// sort, so the first name within two edits is the guess (order); sort it the other way round, so the farthest is (order);
+// let the bound be three edits (bound); let it be one edit (leak).
+it.effect.prop(
+  "SH3b the hint names only a setting the file may set: for a generated app, a key nobody owns that is nearer to a setting of the other file alone than to any the file may set, `config(app, [A, B])` `list` fails `unknown` at the key's line and names the nearest setting the file may set when one is within two edits, and none when none is, never the other file's; of two such names within two edits it names the nearer, whichever is declared first, in one group or in two",
+  { draw: SharedDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const reach = new Reach<Hinted>(HINTED);
+      const names = places(draw.app);
+
+      for (const file of FILES) {
+        for (const scene of hintScenes(draw, file)) {
+          const label = `${scene.id} (${scene.label}) in the ${file} file`;
+
+          const ran = yield* run(
+            {
+              app: draw.app,
+              groups: scene.groups,
+              repo: ROOT,
+              env: environment(),
+              files: { [names[file].path]: scene.text },
+            },
+            ["list"],
+          );
+
+          const out = failure(ran);
+
+          expect(out.reason, `${label}: the reason`).toBe("unknown");
+          expect(out.place, `${label}: the place`).toEqual(filePlace(file, names[file].name, scene.line));
+
+          expect(out.message, `${label}: the message`).toBe(
+            `${names[file].name}, line ${scene.line}: there is no setting ${scene.typed}.${scene.hint === undefined ? "" : ` Did you mean ${scene.hint}?`}\n  ${draw.app} would not start with these settings.`,
+          );
+
+          expect(ran.stdout, `${label}: nothing is printed`).toBe("");
+          reach.mark(scene.id);
         }
       }
 
