@@ -1,7 +1,8 @@
 // Today's CI, serving both versions. The full run's gate (main's full run starts on a push to main and an hourly catch-up): the first job of scheduled.yaml,
 // which says whether this run starts the tests. A push to main or the hourly catch-up starts them
 // only when no full run on main started within the gap (`GAP_MINUTES`, a setting beside the cron
-// line), and only on a head that is not tested (see the table); a hand start always does.
+// line, CI_CONFIG's `scheduled_gap_minutes`), and only on a head that is not tested (see the table); a hand start
+// always does.
 //
 //   the run's event      main's head is tested        the last one started   the gate says
 //   workflow_dispatch    either                       any time               start, by_hand
@@ -20,9 +21,11 @@
 // No installed dependencies and no type stripping, like scheduled.mjs, so the job runs on the
 // runner's own Node with no setup. A pure core (`decide`), a thin reader with the job's own token
 // (`read`), and `main`, which writes `start=true` or `start=false` for the next jobs and one line
-// for the run's summary. When GitHub cannot be read after three tries, the read runs out of its
+// for the run's summary. When GitHub cannot be read after its tries, the read runs out of its
 // deadline, or the last full run gives no start time that parses, the step fails and writes no
-// `start`, so the tests do not run and the report judges the run red.
+// `start`, so the tests do not run and the report judges the run red. The gap, the tries, the wait
+// between them and both limits are its settings, keys of the CI_CONFIG repository variable that its
+// step sets as env (`settings`); one missing or bad fails the step the same way, naming it.
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isFull, jobsOf } from "./scheduled.mjs";
@@ -84,21 +87,38 @@ export const decide = ({ event, now, gap, last, tested }) => {
  * @typedef {{ send?: Fetch, sleep?: (ms: number) => Promise<void>, now?: () => number }} Io
  */
 
-/** How many times a call is tried, and the wait before each try after the first. */
-const TRIES = 3;
-
-const BACKOFF = 2000;
-
-/** A call's own limit. */
-const CALL = 10_000;
-
 /**
- * The whole read's limit, well inside the gate step's `timeout-minutes` in scheduled.yaml: a read
- * that runs out of time fails here, loudly, so the step ends `failure` with no `start` and the
- * report judges the run red. Never the job's own limit, which ends it `cancelled`, a run a person
- * stopped (the review of pull request 1404).
+ * The gate's settings, from its step's env, each a whole number from 1: the gap in minutes
+ * (`GAP_MINUTES`); how many times a call is tried (`GATE_TRIES`) and the wait before each try after
+ * the first, times the try's number (`GATE_BACKOFF_MS`); a call's own limit (`GATE_CALL_MS`); and the
+ * whole read's limit (`GATE_DEADLINE_MS`), well inside the gate step's `timeout-minutes` in
+ * scheduled.yaml: a read that runs out of time fails here, loudly, so the step ends `failure` with no
+ * `start` and the report judges the run red. Never the job's own limit, which ends it `cancelled`, a
+ * run a person stopped (the review of pull request 1404). Throws naming the first one missing or bad.
+ * @typedef {{ gap: number, tries: number, backoff: number, call: number, deadline: number }} Settings
+ * @param {Record<string, string | undefined>} env
+ * @returns {Settings}
  */
-const DEADLINE = 90_000;
+export const settings = (env) => {
+  /** @param {string} name */
+  const whole = (name) => {
+    const text = env[name];
+
+    if (text === undefined || !/^[1-9]\d*$/.test(text)) {
+      throw new Error(`gate: ${name} must be a whole number from 1, set from CI_CONFIG: ${text ?? "unset"}`);
+    }
+
+    return Number(text);
+  };
+
+  return {
+    gap: whole("GAP_MINUTES"),
+    tries: whole("GATE_TRIES"),
+    backoff: whole("GATE_BACKOFF_MS"),
+    call: whole("GATE_CALL_MS"),
+    deadline: whole("GATE_DEADLINE_MS"),
+  };
+};
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -106,13 +126,14 @@ const isMap = (value) => typeof value === "object" && value !== null && !Array.i
 /**
  * Reads what the gate needs from GitHub with the job's own token: the newest full run on main, and
  * on a push or the catch-up whether main's head is tested. Rejects when the run gave no token,
- * repository or workflow file, when a call failed three times, or when the newest full run gave no
+ * repository or workflow file, when a call failed its tries, or when the newest full run gave no
  * job start that parses.
  * @param {Record<string, string | undefined>} env
  * @param {Io} [io]
  * @returns {Promise<Read>}
  */
 export const read = async (env, io = {}) => {
+  const set = settings(env);
   const send = io.send ?? globalThis.fetch;
   const sleep = io.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const now = io.now ?? Date.now;
@@ -129,13 +150,13 @@ export const read = async (env, io = {}) => {
   }
 
   const api = env["GITHUB_API_URL"] || "https://api.github.com";
-  const end = now() + DEADLINE;
+  const end = now() + set.deadline;
 
   const left = () => {
     const ms = end - now();
 
     if (ms <= 0) {
-      throw new Error(`gate: the read ran out of its ${DEADLINE / 1000} s`);
+      throw new Error(`gate: the read ran out of its ${set.deadline / 1000} s`);
     }
 
     return ms;
@@ -144,7 +165,7 @@ export const read = async (env, io = {}) => {
   /** @param {string} path */
   const get = async (path) => {
     for (let attempt = 1; ; attempt++) {
-      const limit = Math.min(CALL, left());
+      const limit = Math.min(set.call, left());
 
       try {
         const response = await send(`${api}/repos/${repository}/${path}`, {
@@ -163,11 +184,11 @@ export const read = async (env, io = {}) => {
 
         return await response.json();
       } catch (error) {
-        if (attempt >= TRIES) {
+        if (attempt >= set.tries) {
           throw error;
         }
 
-        await sleep(Math.min(BACKOFF * attempt, left()));
+        await sleep(Math.min(set.backoff * attempt, left()));
       }
     }
   };
@@ -254,7 +275,7 @@ export const read = async (env, io = {}) => {
 
   left();
 
-  return { event, now: now(), gap: Number(env["GAP_MINUTES"]), last, tested, started };
+  return { event, now: now(), gap: set.gap, last, tested, started };
 };
 
 /**
@@ -266,6 +287,12 @@ export const read = async (env, io = {}) => {
  * @returns {Promise<{ code: 0 | 1, output: string, summary: string, line: string }>}
  */
 export const main = async (env, io = {}) => {
+  try {
+    settings(env);
+  } catch (error) {
+    return { code: 1, output: "", summary: "", line: error instanceof Error ? error.message : String(error) };
+  }
+
   /** @type {Read} */
   let seen;
 

@@ -77,6 +77,11 @@ const plants: Plant[] = [
   ],
   ["Q1: the upload takes a fixed name", (w) => (uploadWith(w)["name"] = "tested")],
   ["Q1: the upload keeps the record forever", (w) => Reflect.deleteProperty(uploadWith(w), "retention-days")],
+  ["Q1: the upload's retention written out", (w) => (uploadWith(w)["retention-days"] = 1)],
+  [
+    "Q1: the upload's retention read from the timings' key",
+    (w) => (uploadWith(w)["retention-days"] = `\${{ fromJSON(vars.CI_CONFIG).timings_retention_days }}`),
+  ],
   ["Q1: a rerun's upload fails on the name its first attempt left", (w) => (uploadWith(w)["overwrite"] = false)],
   [
     "Q1: a second upload of the record",

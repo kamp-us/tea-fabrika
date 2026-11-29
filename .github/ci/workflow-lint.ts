@@ -10,7 +10,7 @@ import { changesJob } from "./workflow-lint/changes.ts";
 import { checkJob } from "./workflow-lint/check-job.ts";
 import { ciRequired } from "./workflow-lint/ci-required.ts";
 import { classifyStep } from "./workflow-lint/classify.ts";
-import { configChecks } from "./workflow-lint/config.ts";
+import { lintConfig, SCHEMA_TEXT } from "./workflow-lint/config.ts";
 import { failFast } from "./workflow-lint/fail-fast.ts";
 import { lintHost } from "./workflow-lint/host.ts";
 import { lintIssues } from "./workflow-lint/issues.ts";
@@ -36,9 +36,6 @@ export const vitestLegs = (text: string): string[] => numbered(legs(nextJob(text
 /** The next job's full end-to-end legs in a workflow's text, for the law on how many there are. */
 export const e2eLegs = (text: string): string[] => ends(legs(nextJob(text)));
 
-/** The next job's `timeout-minutes` in a workflow's text, for the same law: a leg gets half of it. */
-export const nextMinutes = (text: string): number => Number(nextJob(text)["timeout-minutes"]);
-
 // check.yaml's families of laws, in the order their messages print.
 const CHECK_RULES: readonly Rule[] = [
   triggers,
@@ -54,7 +51,6 @@ const CHECK_RULES: readonly Rule[] = [
   mergeLine,
   nextLaws,
   relatedChecks,
-  configChecks,
   timeTables,
 ];
 
@@ -95,6 +91,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         .filter(([path]) => path !== ".github/workflows/check.yaml")
         .flatMap(([path, text]) => lintNoTooling(path, text)),
       ...lintIssues(files.workflows),
+      // R3 to R6: every tunable of every workflow is a key of CI_CONFIG, checked before it is read.
+      ...lintConfig(Rec.toEntries(files.workflows), SCHEMA_TEXT),
       ...lintCaches(files),
       ...lintHost(read(".github/workflows/host.yaml")),
       ...lintPlant(read(".github/workflows/plant.yaml")),

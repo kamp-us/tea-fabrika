@@ -194,7 +194,7 @@ const timeTable = (report: string): Timed => ({
   name: "time table",
   if: "always()",
   "continue-on-error": true,
-  "timeout-minutes": 1,
+  "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).time_table_timeout_minutes }}`,
   env: {
     GITHUB_TOKEN: token,
     JOB_ID: `\${{ job.check_run_id }}`,
@@ -218,13 +218,13 @@ export const timings = (): Timed => ({
   name: "timings",
   if: "always()",
   "continue-on-error": true,
-  "timeout-minutes": 1,
+  "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).timings_timeout_minutes }}`,
   uses: "actions/upload-artifact@v7",
   with: {
     name: `timings-\${{ github.job }}-\${{ matrix.shard }}-attempt-\${{ github.run_attempt }}`,
     path: `\${{ runner.temp }}/timings-\${{ github.job }}-\${{ matrix.shard }}.json`,
     "if-no-files-found": "warn",
-    "retention-days": 90,
+    "retention-days": `\${{ fromJSON(vars.CI_CONFIG).timings_retention_days }}`,
   },
 });
 
@@ -248,7 +248,7 @@ const valid = (label: string, extra: string) => ({
   jobs: {
     changes: {
       "runs-on": "ubuntu-latest",
-      "timeout-minutes": 5,
+      "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG || '{}').changes_timeout_minutes }}`,
       // SAFETY: every value below is a string, and the wider map type lets a plant add or remove an output.
       outputs: {
         ...Rec.fromEntries(["check", "typecheck", "build"].map((key) => [key, `\${{ steps.diff.outputs.${key} }}`])),
@@ -266,6 +266,7 @@ const valid = (label: string, extra: string) => ({
       // SAFETY: changes' steps are object literals, widened to plain maps so a plant can add, move or retype a field.
       steps: [
         { name: "checkout", uses: "actions/checkout@v7", with: { "fetch-depth": 0, "persist-credentials": false } },
+        { name: "check CI_CONFIG", env: { CI_CONFIG: `\${{ vars.CI_CONFIG }}` }, run: "node .github/ci/ci-config.mjs" },
         // The classifier's pinned Node and its link to @kalfa/ci, before the classify step.
         { name: "setup node for the classifier", uses: "actions/setup-node@v7", with: { "node-version": "26.13.0" } },
         {
@@ -321,7 +322,8 @@ const valid = (label: string, extra: string) => ({
             FILTER: `\${{ steps.same.outputs.filter || steps.diff.outputs.filter || 'next/ kalfa/' }}`,
             BASE: env.BASE,
             VISUAL: `\${{ ${visualLabel} }}`,
-            BUDGET: 240,
+            BUDGET: `\${{ fromJSON(vars.CI_CONFIG).next_leg_budget_seconds }}`,
+            NEXT_MINUTES: `\${{ fromJSON(vars.CI_CONFIG).next_timeout_minutes }}`,
           },
           run: "node .github/ci/legs.ts",
         },
@@ -352,7 +354,7 @@ const valid = (label: string, extra: string) => ({
           with: {
             name: `\${{ steps.record.outputs.name }}`,
             path: `\${{ runner.temp }}/tested.json`,
-            "retention-days": 1,
+            "retention-days": `\${{ fromJSON(vars.CI_CONFIG).record_retention_days }}`,
             overwrite: true,
             "if-no-files-found": "error",
           } as Record<string, unknown>,
@@ -363,7 +365,7 @@ const valid = (label: string, extra: string) => ({
       name: `\${{ github.event.pull_request.draft && 'lint' || 'check' }}`,
       needs: "changes",
       if: guard("check"),
-      "timeout-minutes": 10,
+      "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}`,
       // SAFETY: check's steps are object literals, widened to plain maps so plants can edit any field.
       steps: [
         { name: "checkout", uses: "actions/checkout@v7", with: { "fetch-depth": 0, "persist-credentials": false } },
@@ -383,7 +385,7 @@ const valid = (label: string, extra: string) => ({
     typecheck: {
       needs: "changes",
       if: guard("typecheck"),
-      "timeout-minutes": 10,
+      "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).typecheck_timeout_minutes }}`,
       steps: [
         { name: "install", run: "pnpm install --frozen-lockfile" },
         { name: "typecheck", run: "pnpm typecheck" },
@@ -395,7 +397,7 @@ const valid = (label: string, extra: string) => ({
       // SAFETY: widened from the one string so a plant can give next a list of needs, as GitHub allows.
       needs: "changes" as string | string[],
       if: guard("next"),
-      "timeout-minutes": 17,
+      "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).next_timeout_minutes }}`,
       strategy: { "fail-fast": false, matrix: { shard: sizedLegs(nextLegs(2)) } },
       steps: nextSteps([
         {
@@ -431,7 +433,7 @@ const valid = (label: string, extra: string) => ({
       name: `\${{ github.event.pull_request.draft && 'ci-required (draft)' || 'ci-required' }}`,
       needs: ["changes", "check", "typecheck", "next", "select", "related"],
       if: "always()",
-      "timeout-minutes": 5,
+      "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).ci_required_timeout_minutes }}`,
       // SAFETY: ci-required's grant is widened to unknown so a plant can set any shape there.
       permissions: { contents: "read" } as unknown,
       // SAFETY: ci-required's steps are literals, widened to plain maps so a plant can edit them.

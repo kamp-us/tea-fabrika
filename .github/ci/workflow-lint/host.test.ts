@@ -137,6 +137,70 @@ for (const [name, plant, rule] of [
     },
     "H2",
   ],
+  // CI_CONFIG: L13's port, workers and test limits are keys, each job's limit is read before its own check.
+  ...(
+    [
+      ["FABRIKA_P19_PORT", "47619"],
+      ["MAX_WORKERS", "1"],
+      ["TEST_TIMEOUT", `\${{ fromJSON(vars.CI_CONFIG).host_hook_timeout_ms }}`],
+      ["HOOK_TIMEOUT", "120000"],
+    ] as const
+  ).map(
+    ([name, value]) =>
+      [
+        `L13's ${name} is not its CI_CONFIG key`,
+        (w: Record<string, unknown>) => {
+          map(allSteps(job(w, "launchd")).find((step) => step["name"] === "L13")!["env"])[name] = value;
+        },
+        "H2",
+      ] as const,
+  ),
+  [
+    "L13 writes its worker count out",
+    (w) => {
+      const step = allSteps(job(w, "launchd")).find((step) => step["name"] === "L13")!;
+      step["run"] = String(step["run"]).replace('--maxWorkers="$MAX_WORKERS"', "--maxWorkers=1");
+    },
+    "H2",
+  ],
+  [
+    "R6 reads its limit after the check it runs itself",
+    (w) => {
+      job(w, "e88-r6")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).host_timeout_minutes }}`;
+    },
+    "H3",
+  ],
+  [
+    "R6 no longer checks CI_CONFIG",
+    (w) => {
+      job(w, "e88-r6")["steps"] = allSteps(job(w, "e88-r6")).filter((step) => step["name"] !== "check CI_CONFIG");
+    },
+    "H3",
+  ],
+  [
+    "R6's law step reads its worker count from another key",
+    (w) => {
+      map(run(w)["env"])["MAX_WORKERS"] = `\${{ fromJSON(vars.CI_CONFIG).host_timeout_minutes }}`;
+    },
+    "H4",
+  ],
+  [
+    "p8's check step takes a token",
+    (w) => {
+      map(allSteps(job(w, "p8")).find((step) => step["name"] === "check CI_CONFIG")!["env"])["GH_TOKEN"] =
+        `\${{ github.token }}`;
+    },
+    "H9",
+  ],
+  [
+    "config-watch no longer checks CI_CONFIG",
+    (w) => {
+      job(w, "config-watch")["steps"] = allSteps(job(w, "config-watch")).filter(
+        (step) => step["name"] !== "check CI_CONFIG",
+      );
+    },
+    "H10",
+  ],
   [
     "R6 runs on every event",
     (w) => {

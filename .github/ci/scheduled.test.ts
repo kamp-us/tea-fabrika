@@ -3,6 +3,7 @@ import { it } from "@effect/vitest";
 import { DateTime, Effect, Record as Rec, Schema } from "effect";
 import * as fc from "fast-check";
 import { expect } from "vitest";
+import { TODAY } from "./ci-config.test-support.ts";
 import * as scheduled from "./scheduled.mjs";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
@@ -720,6 +721,8 @@ const run = fc.record({
   run: fc.constant("https://github.example/owner/repo/actions/runs/7"),
   failed: fc.array(fc.stringMatching(/^[a-z]{1,8}\.test\.ts > [a-z]{1,8}$/), { maxLength: 70 }),
   causes: fc.constant([]),
+  // How many failing tests the body lists, CI_CONFIG's scheduled_report_shown: drawn, so the cap is the run's own.
+  shown: fc.integer({ min: 1, max: 80 }),
 });
 
 it("property: red opens an issue or comments on the open one, green closes the open one, and nothing else acts", () => {
@@ -754,7 +757,8 @@ it("property: red opens an issue or comments on the open one, green closes the o
 
 it("format: a red run's body names the commit range since the last green run, the run, and each failing test up to the cap", () => {
   // format: the issue is read by a person, and its links are GitHub's compare and run pages.
-  // Plants: compare from the run's own commit (red: no range); list every test (red: past the cap).
+  // Plants: compare from the run's own commit (red: no range); list every test (red: past the cap); the cap written
+  // back as 50 (red: a drawn cap other than 50).
   fc.assert(
     fc.property(run, (r) => {
       const text = scheduled.body(r);
@@ -767,17 +771,17 @@ it("format: a red run's body names the commit range since the last green run, th
         expect(text).not.toContain("/compare/");
       }
 
-      const shown = r.failed.slice(0, scheduled.SHOWN);
+      const shown = r.failed.slice(0, r.shown);
 
       for (const test of shown) {
         expect(text).toContain(`- \`${test}\``);
       }
 
-      for (const test of r.failed.slice(scheduled.SHOWN).filter((t) => !shown.includes(t))) {
+      for (const test of r.failed.slice(r.shown).filter((t) => !shown.includes(t))) {
         expect(text).not.toContain(`- \`${test}\``);
       }
 
-      expect(text.includes(`and ${r.failed.length - scheduled.SHOWN} more`)).toBe(r.failed.length > scheduled.SHOWN);
+      expect(text.includes(`and ${r.failed.length - r.shown} more`)).toBe(r.failed.length > r.shown);
     }),
     options,
   );
@@ -856,6 +860,8 @@ const env = {
   GITHUB_SHA: "c".repeat(40),
   GITHUB_RUN_ID: "7",
   GITHUB_WORKSPACE: "/work/repo",
+  // How many failing tests an issue lists, as the report step sets it from CI_CONFIG.
+  SHOWN: String(TODAY.scheduled_report_shown),
   // The report step's limits, as scheduled.yaml's aliases give them.
   LIMIT_NEXT: "17",
   LIMIT_TOOLING: "30",
@@ -934,7 +940,7 @@ it("property: the report reads the run's jobs first, then makes exactly the call
         ).toBe(result === "red");
 
         if (action._tag === "open" || action._tag === "comment") {
-          for (const test of failed.slice(0, scheduled.SHOWN)) {
+          for (const test of failed.slice(0, Number(env.SHOWN))) {
             expect(action.body).toContain(test);
           }
 
@@ -1093,6 +1099,37 @@ it.live(
       expect(unreadable).toEqual({ line: "scheduled: stopped, nothing to report", code: 1 });
       const { GITHUB_TOKEN: _token, ...bare } = env;
       expect((yield* promised(() => scheduled.main(bare, [], fake(answer([]), null, null).send))).code).toBe(1);
+    }),
+);
+
+it.live(
+  "property: the report reads how many failing tests it lists from its step's SHOWN, and one missing or not a whole number from 1 fails the job naming it before it asks GitHub anything",
+  () =>
+    Effect.gen(function* () {
+      // Plants, each run once on scheduled.mjs and restored: a default of 50 put back (red: a missing SHOWN reports);
+      // the check moved after the jobs are read (red: GitHub is asked); the name left out of the line (red).
+      const reached = new Set<string>();
+      yield* promised(() =>
+        fc.assert(
+          fc.asyncProperty(
+            fc.oneof(fc.constant(undefined), fc.constantFrom("", "0", "-1", "2.5", "many", " 5", "5x")),
+            async (bad) => {
+              reached.add(bad === undefined ? "missing" : "bad");
+
+              const { SHOWN: _shown, ...rest } = env;
+              const here = bad === undefined ? rest : { ...rest, SHOWN: bad };
+              const { calls, send } = fake(answer([]), null, null);
+              const result = await scheduled.main({ ...here, NEEDS: "{}" }, [], send);
+
+              expect(result.code).toBe(1);
+              expect(result.line).toContain("SHOWN");
+              expect(calls).toEqual([]);
+            },
+          ),
+          options,
+        ),
+      );
+      expect([...reached].toSorted()).toEqual(["bad", "missing"]);
     }),
 );
 

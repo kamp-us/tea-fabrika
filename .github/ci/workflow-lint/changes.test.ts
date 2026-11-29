@@ -162,6 +162,28 @@ const plants: Plant[] = [
         (w) => Object.assign(step(w, "changes", "size")["env"] as Record<string, unknown>, { BUDGET: "240" }),
       ],
       [
+        "the size step's budget read from another key",
+        (w) =>
+          Object.assign(step(w, "changes", "size")["env"] as Record<string, unknown>, {
+            BUDGET: `\${{ fromJSON(vars.CI_CONFIG).limit_tooling }}`,
+          }),
+      ],
+      [
+        "the size step is not told the next job's limit",
+        (w) => Reflect.deleteProperty(step(w, "changes", "size")["env"] as Record<string, unknown>, "NEXT_MINUTES"),
+      ],
+      [
+        "the size step's next limit is another job's",
+        (w) =>
+          Object.assign(step(w, "changes", "size")["env"] as Record<string, unknown>, {
+            NEXT_MINUTES: `\${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}`,
+          }),
+      ],
+      [
+        "the size step's next limit written out",
+        (w) => Object.assign(step(w, "changes", "size")["env"] as Record<string, unknown>, { NEXT_MINUTES: 17 }),
+      ],
+      [
         "the size step's budget is zero",
         // SAFETY: the size step's `env` map from `valid`, given a zero BUDGET by this plant.
         (w) => Object.assign(step(w, "changes", "size")["env"] as Record<string, unknown>, { BUDGET: 0 }),
@@ -229,7 +251,11 @@ const plants: Plant[] = [
         "a legs job comes back",
         (w) => {
           Object.assign(w.jobs, {
-            legs: { needs: "changes", "timeout-minutes": 5, steps: [{ run: "node .github/ci/legs.ts" }] },
+            legs: {
+              needs: "changes",
+              "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}`,
+              steps: [{ run: "node .github/ci/legs.ts" }],
+            },
           });
           w.jobs["ci-required"].needs.push("legs");
         },

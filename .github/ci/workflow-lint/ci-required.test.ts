@@ -15,7 +15,12 @@ const plants: Plant[] = [
   [
     "a new job ci-required does not need",
     (w) => {
-      Object.assign(w.jobs, { lint: { "timeout-minutes": 5, steps: [{ run: "pnpm lint" }] } });
+      Object.assign(w.jobs, {
+        lint: {
+          "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}`,
+          steps: [{ run: "pnpm lint" }],
+        },
+      });
     },
   ],
   ...["!cancelled()", "success()", ""].map((condition): [string, (w: Workflow) => void] => [

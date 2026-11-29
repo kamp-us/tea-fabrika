@@ -1,98 +1,395 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterAll, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
 import { parse } from "yaml";
-import { lintWorkflow } from "../workflow-lint.ts";
-import { literals, runCheck } from "./config.ts";
+import { lintConfig, literals, SCHEMA_TEXT } from "./config.ts";
 
-const text = readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8");
+// Today's CI, serving both versions. Covers config.ts's laws R3 to R6 over every file in .github/workflows/: every
+// tunable is a key of CI_CONFIG, read in the one exact form, of a key ci-config.json lists, after the check has run, and
+// never written out as a number. Each fault is laid on the real workflows and the real schema, so a law that passes
+// the real tree and refuses the fault is the one that holds it.
 
-type Edit = (workflow: any) => void;
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
-const stepOf = (workflow: any, job: string, name: string) => {
-  const found = workflow.jobs[job].steps.filter(
-    (step: Record<string, unknown>) => step["name"] === name || step["id"] === name,
+const PATHS = globSync(".github/workflows/*.yaml", { cwd: ROOT }).toSorted();
+
+type Files = Record<string, any>;
+
+/** The real workflows, parsed with every YAML alias copied out, so an edit to one step changes that step alone. */
+const files = (): Files =>
+  Object.fromEntries(
+    PATHS.map((path) => [path, JSON.parse(JSON.stringify(parse(readFileSync(`${ROOT}${path}`, "utf8"))))]),
   );
 
-  expect(found, `${job} needs exactly one step named "${name}"`).toHaveLength(1);
+const schema = (): any => JSON.parse(SCHEMA_TEXT);
 
-  return found[0];
+const lint = (w: Files, s: unknown = schema()) =>
+  lintConfig(
+    Object.entries(w).map(([path, value]) => [path, JSON.stringify(value)] as const),
+    JSON.stringify(s),
+  );
+
+/** Every error a fault draws, the real tree checked clean first. */
+const lintFault = (edit: (w: Files, s: any) => void): string[] => {
+  expect(lint(files()), "the real workflows and schema pass before the fault").toEqual([]);
+
+  const w = files();
+  const s = schema();
+  edit(w, s);
+
+  return lint(w, s);
 };
 
-const refused = (apply: Edit, guard: string) => {
-  expect(lintWorkflow(text), "the real workflow is accepted before the fault").toEqual([]);
+/** The errors one fault draws from one law, `law` as `R3`. */
+const refused = (edit: (w: Files, s: any) => void, law: string): string[] =>
+  lintFault(edit).filter((error) => error.includes(`: ${law}: `));
 
-  const workflow = parse(text);
+const name = (path: string) => path.split("/").at(-1)!;
 
-  apply(workflow);
+const key = (k: string) => `\${{ fromJSON(vars.CI_CONFIG).${k} }}`;
 
-  return lintWorkflow(JSON.stringify(workflow)).filter((error) => error.startsWith(`check.yaml: ${guard}:`));
+const keyOrNone = (k: string) => `\${{ fromJSON(vars.CI_CONFIG || '{}').${k} }}`;
+
+const isCheck = (step: any) => step?.name === "check CI_CONFIG" && step?.run === "node .github/ci/ci-config.mjs";
+
+/** Each job of the real tree: its workflow, its name, and where its check step sits (-1 for none). */
+const JOBS = Object.entries(files()).flatMap(([path, w]) =>
+  Object.entries(w.jobs as Record<string, any>).map(([job, body]) => ({
+    path,
+    job,
+    check: (body.steps as any[]).findIndex(isCheck),
+  })),
+);
+
+/** A job drawn by its file first, so a file of one job is drawn as often as a file of many. */
+const jobAt = (file: number, job: number) => {
+  const path = PATHS[file % PATHS.length]!;
+  const here = JOBS.filter((found) => found.path === path);
+
+  return here[job % here.length]!;
 };
+
+const CHECKING = JOBS.filter((found) => found.check >= 0);
+
+/** The checking jobs that need no other job, so no earlier job's check stands before their own. */
+const FIRST = CHECKING.filter(({ path, job }) => files()[path].jobs[job].needs === undefined);
+
+const BEHIND = JOBS.filter((found) => found.check < 0);
+
+const listed = Object.keys(schema().keys);
+
+const required = listed.filter((k) => schema().keys[k].optional !== true);
+
+const optional = listed.filter((k) => schema().keys[k].optional === true);
 
 /** The cases a property drew: the mutation box caps a property's count to `MUTATE_RUNS`, so a tally is read only after all of them. */
 const capped = (runs: number) => Math.min(runs, Number(process.env.MUTATE_RUNS) || runs);
 
-/** The keys the check step lists, which are the keys the two jobs read. */
-const KEYS = [
-  "most_integration",
-  "most_tooling",
-  "limit_integration",
-  "limit_tooling",
-  "max_parallel",
-  "select_timeout_minutes",
-  "select_set_timeout_minutes",
-  "related_integration_timeout_minutes",
-  "related_tooling_timeout_minutes",
-] as const;
+const unreached = (all: readonly string[], reached: ReadonlySet<string>) => all.filter((item) => !reached.has(item));
 
-// R4. Each fault writes a number out where the real workflow reads CI_CONFIG, and the law must refuse it, naming the place.
-// Plants, each run once on config.ts and restored, are in the commit bodies: `literal` always false, 0 and 1 not exempt,
-// strings read as digits only, expressions not read, steps not read.
-const R4_FAULTS: Record<string, [Edit, string]> = {
-  select_job: [(w) => (w.jobs.select["timeout-minutes"] = 10), "select.timeout-minutes"],
-  select_step_timeout: [
-    (w) => (stepOf(w, "select", "set")["timeout-minutes"] = 5),
-    "select.steps[set].timeout-minutes",
-  ],
-  select_env: [(w) => (stepOf(w, "select", "set").env.MOST_TOOLING = 6), "select.steps[set].env.MOST_TOOLING"],
-  select_env_text: [
-    (w) => (stepOf(w, "select", "set").env.LIMIT_TOOLING = "30"),
-    "select.steps[set].env.LIMIT_TOOLING",
-  ],
-  select_new_env: [(w) => (stepOf(w, "select", "set").env.EXTRA = 7), "select.steps[set].env.EXTRA"],
-  related_parallel: [(w) => (w.jobs.related.strategy["max-parallel"] = 11), "related.strategy.max-parallel"],
-  related_job: [(w) => (w.jobs.related["timeout-minutes"] = 33), "related.timeout-minutes"],
-  related_step: [
-    (w) => (stepOf(w, "related", "tooling")["timeout-minutes"] = 30),
-    "related.steps[tooling].timeout-minutes",
-  ],
-  related_env: [(w) => (stepOf(w, "related", "integration").env.WIDTH = 4), "related.steps[integration].env.WIDTH"],
+const Index = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_000 }));
+
+it("vector: the real workflows and ci-config.json pass R3 to R6, every workflow has a job that runs the check, and the schema lists optional keys no workflow reads yet", () => {
+  expect(lint(files())).toEqual([]);
+  expect(FIRST.length).toBeGreaterThan(0);
+  expect(
+    FIRST.every((found) => found.check > 0),
+    "each first checking job checks out before its check",
+  ).toBe(true);
+  expect(ASKED.length).toBeGreaterThan(0);
+  expect(new Set(CHECKING.map((found) => found.path))).toEqual(new Set(PATHS));
+  expect(optional.length).toBeGreaterThan(0);
+  expect(BEHIND.length).toBeGreaterThan(0);
+});
+
+// ---------------------------------------------------------------- R3, the form of a read and its key
+
+/** How a read of CI_CONFIG is written: the one exact form, or spaced, bracketed or in another letter case. */
+const ReadForm = Schema.Literals(["exact", "spaced", "bracket", "case"]);
+
+const Space = Schema.Literals(["", " ", "  ", "\t"]);
+
+const Wrap = Schema.Literals(["whole", "format", "text"]);
+
+/** How a read sits in its value: the whole expression, an argument of a call, or after text. */
+const WRAPS: Record<typeof Wrap.Type, (read: string) => string> = {
+  whole: (read) => `\${{ ${read} }}`,
+  format: (read) => `\${{ format('{0}', ${read}) }}`,
+  text: (read) => `x-\${{ ${read} }}`,
 };
 
-it.each(Object.entries(R4_FAULTS))("scenario: R4 refuses a number written out, %s", (_name, [apply, place]) => {
-  const errors = refused(apply, "R4");
+const swap = (letter: string) => (letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase());
 
-  expect(errors).toHaveLength(1);
-  expect(errors[0]).toContain(place);
-});
+/** `words` with the letters `flips` names swapped in case; when that changes nothing, the first letter is swapped. */
+const cased = (words: readonly string[], flips: readonly boolean[]): string[] => {
+  let at = 0;
 
-it("scenario: R4 allows 0 and 1, where they are a switch, and an expression with no number, anywhere", () => {
-  const edits: Edit[] = [
-    (w) => (stepOf(w, "select", "set").env.SWITCH = 1),
-    (w) => (stepOf(w, "select", "set").env.SWITCH = 0),
-    (w) => (stepOf(w, "select", "set").env.SWITCH = `\${{ 1 }}`),
-    (w) => (stepOf(w, "select", "set").env.SWITCH = "'0'"),
-    (w) => (stepOf(w, "related", "time table")["timeout-minutes"] = 1),
-    (w) => (stepOf(w, "select", "set").env.OTHER = `\${{ github.run_attempt }}`),
-    (w) => (stepOf(w, "select", "set").env.OTHER = `\${{ matrix.leg-2 || 'tooling' }}`),
-    (w) => (stepOf(w, "select", "set").env.OTHER = "tooling 2"),
-  ];
+  const out = words.map((word) =>
+    [...word].map((letter) => (flips[at++ % flips.length] ? swap(letter) : letter)).join(""),
+  );
 
-  for (const apply of edits) {
-    expect(refused(apply, "R4")).toEqual([]);
+  return out.join() === words.join() ? [swap(words[0]![0]!) + words[0]!.slice(1), ...words.slice(1)] : out;
+};
+
+const readOf = (form: typeof ReadForm.Type, k: string, spaces: readonly string[], flips: readonly boolean[]) => {
+  switch (form) {
+    case "exact":
+      return `fromJSON(vars.CI_CONFIG).${k}`;
+    case "bracket":
+      return `fromJSON(vars.CI_CONFIG)[${spaces[0]}'${k}'${spaces[1]}]`;
+    case "case": {
+      const [call, context, variable] = cased(["fromJSON", "vars", "CI_CONFIG"], flips);
+
+      return `${call}(${context}.${variable}).${k}`;
+    }
+
+    case "spaced": {
+      const gaps = spaces.every((space) => space === "") ? [" ", ...spaces.slice(1)] : spaces;
+
+      return `fromJSON${gaps[0]}(${gaps[1]}vars.CI_CONFIG${gaps[2]})${gaps[3]}.${k}`;
+    }
   }
-});
+};
+
+const R3_RUNS = runsFor({ fast: 100, full: 200 });
+
+const r3 = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on config.ts and restored: the odd-mention check dropped, so only the key list judges (red:
+// spaced, bracket and case reads of a listed key); mentions read with letter case kept (red: case reads); the unlisted
+// key's check dropped (red: an exact read of an unlisted key); workflows past the first not read (red: every place in
+// another file).
+it.prop(
+  "R3 refuses every read of CI_CONFIG in any workflow but the exact form of a listed key, and names its file and place",
+  {
+    at: Index,
+    form: ReadForm,
+    pick: Index,
+    listed: Schema.Boolean,
+    spaces: Schema.Tuple([Space, Space, Space, Space]),
+    flips: Schema.Tuple([Schema.Boolean, Schema.Boolean, Schema.Boolean, Schema.Boolean, Schema.Boolean]),
+    wrap: Wrap,
+  },
+  ({ at, form, pick, listed: isListed, spaces, flips, wrap }) => {
+    r3.cases++;
+
+    const { path, job } = jobAt(at, Math.floor(at / PATHS.length));
+    const k = isListed ? required[pick % required.length]! : `${required[pick % required.length]}_more`;
+
+    r3.reached.add(`${form} ${isListed ? "listed" : "unlisted"}`);
+    r3.reached.add(wrap);
+    r3.reached.add(name(path));
+
+    const errors = refused((w) => {
+      const step = w[path].jobs[job].steps.at(-1);
+      step.env = { ...step.env, EXTRA: WRAPS[wrap](readOf(form, k, spaces, flips)) };
+    }, "R3");
+
+    expect(errors.length === 0).toBe(form === "exact" && isListed);
+    expect(errors.every((error) => error.startsWith(`${name(path)}: R3: ${job}.steps[`))).toBe(true);
+  },
+  { arbitrary: { seed: 119120, runs: R3_RUNS, size: 100 } },
+);
+
+const KEYS_RUNS = runsFor({ fast: 60, full: 120 });
+
+const keys = { cases: 0, reached: new Set<string>() };
+
+const KeyFault = Schema.Literals([
+  "unlist a read key",
+  "add a required key",
+  "add an optional key",
+  "drop an optional key",
+]);
+
+const KeyType = Schema.Literals(["count", "switch", "text"]);
+
+// Plants, each run once on config.ts and restored: the unread-key check dropped (red: an added required key passes);
+// optional keys held to a read too (red: the real tree, whose turbo keys no workflow reads, and each added optional
+// key); the unlisted check dropped (red: unlisting a read key passes).
+it.prop(
+  "R3 holds the keys read across every workflow to exactly the required keys ci-config.json lists, and lets an optional key wait unread",
+  { fault: KeyFault, type: KeyType, pick: Index },
+  ({ fault, type, pick }) => {
+    keys.cases++;
+    keys.reached.add(fault === "add a required key" || fault === "add an optional key" ? `${fault} ${type}` : fault);
+
+    const read = required[pick % required.length]!;
+
+    const added = { count: { type: "count" }, switch: { type: "switch" }, text: { type: "text", format: "slug" } }[
+      type
+    ];
+
+    const errors = refused((_w, s) => {
+      if (fault === "unlist a read key") {
+        delete s.keys[read];
+        s.relations = s.relations.filter((relation: any) => ![...relation.parts, relation.bound].includes(read));
+      } else if (fault === "add a required key") {
+        s.keys["probe_unread"] = added;
+      } else if (fault === "add an optional key") {
+        s.keys["probe_unread"] = { ...added, optional: true };
+      } else {
+        delete s.keys[optional[pick % optional.length]!];
+      }
+    }, "R3");
+
+    // An unlisted key is named at each of its reads; an added required key unread, once; an optional one, never.
+    const named = (error: string) =>
+      Match.value(fault).pipe(
+        Match.when("unlist a read key", () => error.includes(`reads ${read}, a key ci-config.json does not list`)),
+        Match.when("add a required key", () => error.startsWith("ci-config.json: R3: no workflow reads probe_unread")),
+        Match.orElse(() => false),
+      );
+
+    const many = fault === "unlist a read key";
+    const one = fault === "add a required key";
+
+    expect(errors.every(named), JSON.stringify(errors)).toBe(true);
+    expect(many ? errors.length > 0 : errors.length === (one ? 1 : 0), JSON.stringify(errors)).toBe(true);
+  },
+  { arbitrary: { seed: 119120, runs: KEYS_RUNS, size: 100 } },
+);
+
+// ---------------------------------------------------------------- R3 and R5, where a read may sit
+
+/** Where a read is laid, and whether a required key may be read there plain or with `|| '{}'`. */
+const PLACES = {
+  // A checking job's own limit: only `|| '{}'` runs before its check.
+  "checking job limit": { plain: false, orNone: true },
+  // A step up to and including the check, by its limit: only `|| '{}'`.
+  "step limit before the check": { plain: false, orNone: true },
+  // A step before the check, by its env: neither, since only a limit may run unchecked.
+  "step env before the check": { plain: false, orNone: false },
+  // A step after the check: the plain form only.
+  "step after the check": { plain: true, orNone: false },
+  // A job that needs a checking job: the plain form only.
+  "job behind a check": { plain: true, orNone: false },
+  // The workflow's own env, read before any job: neither.
+  "workflow env": { plain: false, orNone: false },
+} as const;
+
+const Place = Schema.Literals(Object.keys(PLACES) as (keyof typeof PLACES)[]);
+
+const PLACE_RUNS = runsFor({ fast: 120, full: 240 });
+
+const places = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on config.ts and restored: R5's `needs` walk made to reach nothing (red: a job behind a check,
+// plain); every step of a checking job counted as after the check (red: a step before the check, read plain); the
+// `|| '{}'` limit allowed at any place (red: an `|| '{}'` read after the check); the workflow's own fields not read
+// (red: the workflow env); the optional key's `|| '{}'` refused (red: an optional key read so after the check).
+it.prop(
+  "R3 and R5 take a required key's read only where the check has run, plain, or as `|| '{}'` at a checking job's limit or a step's limit up to its check; an optional key takes `|| '{}'` anywhere",
+  { place: Place, orNone: Schema.Boolean, optionalKey: Schema.Boolean, at: Index, pick: Index },
+  ({ place, orNone, optionalKey, at, pick }) => {
+    places.cases++;
+    places.reached.add(`${place} ${orNone ? "orNone" : "plain"}`);
+
+    if (optionalKey && orNone) {
+      places.reached.add("optional orNone");
+    }
+
+    const k = optionalKey ? optional[pick % optional.length]! : required[pick % required.length]!;
+    const value = orNone ? keyOrNone(k) : key(k);
+    const pool = place === "job behind a check" ? BEHIND : FIRST;
+    const { path, job, check } = pool[at % pool.length]!;
+
+    const errors = lintFault((w) => {
+      const body = w[path].jobs[job];
+      const steps = body.steps as any[];
+      // A limit may sit on any step up to the check, the check's own included; an env on a step before it.
+      const before = steps[at % (check + 1)];
+      const earlier = steps[at % check];
+
+      switch (place) {
+        case "checking job limit":
+          body["timeout-minutes"] = value;
+          break;
+        case "step limit before the check":
+          before["timeout-minutes"] = value;
+          break;
+        case "step env before the check":
+          earlier.env = { ...earlier.env, EXTRA: value };
+          break;
+        case "step after the check":
+          steps.at(-1).env = { ...steps.at(-1).env, EXTRA: value };
+          break;
+        case "job behind a check":
+          body.env = { ...body.env, EXTRA: value };
+          break;
+        case "workflow env":
+          w[path].env = { ...w[path].env, EXTRA: value };
+          break;
+      }
+    });
+
+    const allowed = optionalKey && orNone ? true : PLACES[place][orNone ? "orNone" : "plain"];
+
+    // A laid limit can replace a key's one read, and R6 reads a job's step limits: only the workflow's own R3 and R5 are
+    // judged here, the reads where they sit.
+    const judged = errors.filter(
+      (error) => error.startsWith(`${name(path)}: R3: `) || error.startsWith(`${name(path)}: R5: `),
+    );
+
+    expect(judged.length === 0, `${place} ${value} at ${name(path)} ${job}: ${judged.join("; ")}`).toBe(allowed);
+  },
+  { arbitrary: { seed: 119120, runs: PLACE_RUNS, size: 100 } },
+);
+
+const Misshape = Schema.Literals(["gone", "if", "continue-on-error", "other variable", "other script", "renamed"]);
+
+const SHAPE_RUNS = runsFor({ fast: 60, full: 120 });
+
+const shapes = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on config.ts and restored: `isCheck` true for any step named "check CI_CONFIG" (red: if,
+// continue-on-error, other variable, other script). The R5 error dropped stays green here, since the job's own
+// `|| '{}'` limit then draws R3's error, and is red on the law of where a read may sit.
+it.prop(
+  "R5 refuses the reads a check step guarded once it is gone or not its one shape, and R3 names a step like it",
+  { shape: Misshape, at: Index },
+  ({ shape, at }) => {
+    shapes.cases++;
+    shapes.reached.add(shape);
+
+    const { path, job, check } = CHECKING[at % CHECKING.length]!;
+
+    const errors = lintFault((w) => {
+      const steps = w[path].jobs[job].steps as any[];
+      const step = steps[check];
+
+      switch (shape) {
+        case "gone":
+          steps.splice(check, 1);
+          break;
+        case "if":
+          step.if = "github.event_name == 'push'";
+          break;
+        case "continue-on-error":
+          step["continue-on-error"] = true;
+          break;
+        case "other variable":
+          step.env = { CI_CONFIG: `\${{ vars.OTHER }}` };
+          break;
+        case "other script":
+          step.run = "node .github/ci/ci-config.mjs || true";
+          break;
+        case "renamed":
+          step.name = "check the config";
+          break;
+      }
+    }).filter((error) => error.startsWith(`${name(path)}: `));
+
+    // Its job's `|| '{}'` limit is no longer a checking job's, and every read after it waits for no check.
+    expect(errors.some((error) => / R[35]: /.test(error) && error.includes(` ${job}`))).toBe(true);
+    expect(errors.some((error) => error.includes(`: R3: ${job}'s step`))).toBe(shape !== "gone");
+  },
+  { arbitrary: { seed: 119120, runs: SHAPE_RUNS, size: 100 } },
+);
+
+// ---------------------------------------------------------------- R4, no number written out
 
 /** How a number is written: as YAML, as a string `Number()` reads, or inside an expression. */
 const NumberForm = Schema.Literals([
@@ -136,430 +433,320 @@ const written = (form: typeof NumberForm.Type, number: number): unknown => {
   }
 };
 
-/** Where R4 reads a number: each place, the path the error names, and how a value goes there. */
-const NUMBER_PLACES: Record<string, [string, (w: any, value: unknown) => void]> = {
-  "select job": ["select.timeout-minutes", (w, value) => (w.jobs.select["timeout-minutes"] = value)],
-  "select step": [
-    "select.steps[set].timeout-minutes",
-    (w, value) => (stepOf(w, "select", "set")["timeout-minutes"] = value),
+type Lay = (body: any, value: unknown) => void;
+
+/** Where R4 reads a number in a job, the start of the place its error names, and how a value goes there. */
+const NUMBER_PLACES: Record<string, (job: string) => readonly [string, Lay]> = {
+  "job limit": (job) => [`${job}.timeout-minutes`, (body, value) => (body["timeout-minutes"] = value)],
+  "step limit": (job) => [
+    `${job}.steps[probe].timeout-minutes`,
+    (body, value) => body.steps.push({ name: "probe", run: "true", "timeout-minutes": value }),
   ],
-  "select env": [
-    "select.steps[set].env.MAX_PARALLEL",
-    (w, value) => (stepOf(w, "select", "set").env.MAX_PARALLEL = value),
+  "job env": (job) => [`${job}.env.EXTRA`, (body, value) => (body.env = { ...body.env, EXTRA: value })],
+  "step env": (job) => [
+    `${job}.steps[probe].env.EXTRA`,
+    (body, value) => body.steps.push({ name: "probe", run: "true", env: { EXTRA: value } }),
   ],
-  "related job": ["related.timeout-minutes", (w, value) => (w.jobs.related["timeout-minutes"] = value)],
-  "related step": [
-    "related.steps[integration].timeout-minutes",
-    (w, value) => (stepOf(w, "related", "integration")["timeout-minutes"] = value),
+  "max-parallel": (job) => [
+    `${job}.strategy.max-parallel`,
+    (body, value) => (body.strategy = { ...body.strategy, "max-parallel": value }),
   ],
-  "related env": [
-    "related.steps[tooling].env.EXTRA",
-    (w, value) => (stepOf(w, "related", "tooling").env.EXTRA = value),
-  ],
-  "related parallel": [
-    "related.strategy.max-parallel",
-    (w, value) => (w.jobs.related.strategy["max-parallel"] = value),
+  retention: (job) => [
+    `${job}.steps[probe].with.retention-days`,
+    (body, value) =>
+      body.steps.push({
+        name: "probe",
+        uses: "actions/upload-artifact@v7",
+        with: { name: "x", path: "x", "retention-days": value },
+      }),
   ],
 };
 
 const NumberPlace = Schema.Literals([
-  "select job",
-  "select step",
-  "select env",
-  "related job",
-  "related step",
-  "related env",
-  "related parallel",
+  "job limit",
+  "step limit",
+  "job env",
+  "step env",
+  "max-parallel",
+  "retention",
+  "workflow env",
+  "vitest flag",
 ]);
 
-const R4_RUNS = runsFor({ fast: 100, full: 200 });
+const Flag = Schema.Literals([
+  "maxWorkers",
+  "minWorkers",
+  "testTimeout",
+  "hookTimeout",
+  "teardownTimeout",
+  "maxConcurrency",
+]);
 
-const r4 = { cases: 0, forms: new Set<string>(), places: new Set<string>() };
+const R4_RUNS = runsFor({ fast: 150, full: 300 });
 
-// Plants: `literal` reads strings as digits only (red: signed, decimal, exponent, hex), expressions not read (red:
-// expression, negative, quoted, fallback), steps not read (red: select step, related step, related env).
+const r4 = { cases: 0, forms: new Set<string>(), places: new Set<string>(), files: new Set<string>() };
+
+// Plants, each run once on config.ts and restored: `literal` reads strings as digits only (red: signed, decimal,
+// exponent, hex); expressions not read (red: expression, negative, quoted, fallback); steps not read (red: step limit,
+// step env, retention); the workflow's own env not read (red: workflow env); the vitest flags not read (red: each
+// flag); retention not read (red: retention).
 it.prop(
-  "R4 refuses any number past 1, written as YAML, as a string Number() reads or inside an expression, in an env value, a timeout or a leg limit of the select and related jobs",
+  "R4 refuses any number past 1 in any workflow, written as YAML, as a string Number() reads or inside an expression, in an env value, a limit, a leg limit, a retention or a vitest limit flag, naming the place",
   {
-    number: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 500 })),
+    number: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50_000 })),
     form: NumberForm,
     place: NumberPlace,
+    flag: Flag,
+    at: Index,
+    pick: Index,
   },
-  ({ number, form, place }) => {
+  ({ number, form, place, flag, at, pick }) => {
     r4.cases++;
+
+    const { path, job } = jobAt(at, pick);
+    const shown = written(form, number);
+
     r4.forms.add(form);
     r4.places.add(place);
+    r4.files.add(name(path));
 
-    const [path, put] = NUMBER_PLACES[place]!;
+    const errors = refused((w) => {
+      const body = w[path].jobs[job];
 
-    const errors = refused((w) => put(w, written(form, number)), "R4");
+      if (place === "workflow env") {
+        w[path].env = { ...w[path].env, EXTRA: shown };
+      } else if (place === "vitest flag") {
+        body.steps.push({ name: "probe", run: `pnpm exec vitest run --${flag}=${String(shown).trim()} x.test.ts` });
+      } else {
+        NUMBER_PLACES[place]!(job)[1](body, shown);
+      }
+    }, "R4");
 
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain(path);
+    const expected = Match.value(place).pipe(
+      Match.when("workflow env", () => "env.env.EXTRA"),
+      Match.when("vitest flag", () => `${job}.steps[probe].run --${flag}`),
+      Match.orElse((at) => NUMBER_PLACES[at]!(job)[0]),
+    );
+
+    expect(errors, `${place} ${String(shown)} at ${name(path)} ${job}`).toEqual([
+      `${name(path)}: R4: ${expected} is a number written out; read it from CI_CONFIG (fromJSON(vars.CI_CONFIG).<key>)`,
+    ]);
   },
   { arbitrary: { seed: 119120, runs: R4_RUNS, size: 100 } },
 );
 
-// R3. The variable's one check step: first, reading `vars.CI_CONFIG`, failing with its name, listing exactly the keys
-// read, holding the relations between them, and nothing else on the step.
-const script = (w: any, find: string, put: string) => {
-  expect(w.jobs.select.steps[0].run, `the check step's script holds ${find}`).toContain(find);
+it("scenario: R4 allows 0 and 1, where they are a switch, an expression with no number, a key's read in a vitest flag, and structure: a shard count equal to the job's own matrix, and a job's own index", () => {
+  const edits: ((w: Files) => void)[] = [
+    (w) =>
+      (w[".github/workflows/plants.yaml"].jobs.plant.env = { SWITCH: 1, OFF: "0", ON: `\${{ 1 }}`, NAME: "tooling 2" }),
+    (w) =>
+      (w[".github/workflows/plants.yaml"].jobs.plant.env = {
+        OTHER: `\${{ github.run_attempt }}`,
+        LEG: `\${{ matrix.leg-2 || 'x' }}`,
+      }),
+    (w) =>
+      w[".github/workflows/host.yaml"].jobs.p8.steps.push({
+        name: "probe",
+        env: { MAX_WORKERS: key("host_max_workers") },
+        run: 'pnpm exec vitest run --maxWorkers="$MAX_WORKERS" x.test.ts',
+      }),
+  ];
 
-  w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replace(find, put);
-};
-
-const R3_FAULTS: Record<string, Edit> = {
-  check_missing: (w) => w.jobs.select.steps.shift(),
-  check_not_first: (w) => w.jobs.select.steps.splice(1, 0, w.jobs.select.steps.shift()),
-  check_other_variable: (w) => (w.jobs.select.steps[0].env = { CI_CONFIG: `\${{ vars.OTHER }}` }),
-  check_extra_key: (w) => (w.jobs.select.steps[0]["continue-on-error"] = true),
-  check_no_exit: (w) => (w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replaceAll("process.exit(1)", "")),
-  check_missing_open: (w) => script(w, "if (missing !== undefined) {", "if (false) {"),
-  check_no_name: (w) =>
-    (w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replace(
-      "repository variable is missing or lacks",
-      "is wrong",
-    )),
-  key_unlisted: (w) => (stepOf(w, "select", "set").env.MOST_TOOLING = `\${{ fromJSON(vars.CI_CONFIG).most_extra }}`),
-  key_listed_unread: (w) =>
-    (w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replace(
-      "max_parallel: 11,",
-      "max_parallel: 11,\n  idle: 3,",
-    )),
-  key_dropped_from_list: (w) =>
-    (w.jobs.select.steps[0].run = w.jobs.select.steps[0].run.replace("limit_tooling: 30,\n", "")),
-  relation_dropped: (w) => script(w, "config.limit_tooling < config.related_tooling_timeout_minutes", "true"),
-  relation_loosened: (w) =>
-    script(
-      w,
-      "config.select_set_timeout_minutes < config.select_timeout_minutes",
-      "config.select_set_timeout_minutes <= config.select_timeout_minutes",
-    ),
-  relation_sum_dropped: (w) =>
-    script(
-      w,
-      "config.most_integration + config.most_tooling <= config.max_parallel",
-      "config.most_tooling <= config.max_parallel",
-    ),
-  relation_unnamed: (w) => script(w, `"limit_integration < related_integration_timeout_minutes"`, `"a relation"`),
-  relation_fails_open: (w) => script(w, "if (broken !== undefined) {", "if (false) {"),
-  relation_names_all: (w) => script(w, `breaks \${broken[0]}`, `breaks \${JSON.stringify(keys)}`),
-  check_unset_passes: (w) => script(w, "config = undefined;", "config = keys;"),
-  check_fails_always: (w) => script(w, "if (broken !== undefined) {", "if (true) {"),
-};
-
-it.each(Object.entries(R3_FAULTS))("scenario: R3 refuses the check step fault %s", (_name, apply) => {
-  expect(refused(apply, "R3").length).toBeGreaterThan(0);
-});
-
-/** The check step's script as check.yaml has it. */
-const check = () => stepOf(parse(text), "select", "check CI_CONFIG").run;
-
-it("vector: the CI_CONFIG value set on the repository passes the check step", () => {
-  const set = {
-    most_integration: 5,
-    most_tooling: 6,
-    limit_integration: 17,
-    limit_tooling: 30,
-    max_parallel: 11,
-    select_timeout_minutes: 10,
-    select_set_timeout_minutes: 5,
-    related_integration_timeout_minutes: 20,
-    related_tooling_timeout_minutes: 33,
-  };
-
-  expect(runCheck(check(), JSON.stringify(set)).code).toBe(0);
-});
-
-it("scenario: the check step fails when the variable is unset, not JSON, or a key is missing or not a whole number from 1", () => {
-  const good = Object.fromEntries(KEYS.map((key) => [key, 50]));
-
-  for (const value of [
-    undefined,
-    "",
-    "not json",
-    "null",
-    "{}",
-    JSON.stringify({ ...good, max_parallel: 0 }),
-    JSON.stringify({ ...good, limit_tooling: 2.5 }),
-  ]) {
-    expect(runCheck(check(), value).code, String(value)).not.toBe(0);
+  for (const edit of edits) {
+    expect(refused(edit, "R4")).toEqual([]);
   }
-});
 
-/** The relations the old fixed numbers kept: each sum of `parts` is under `bound`, or at most it when not `strict`. */
-const RELATIONS = [
-  { parts: ["limit_integration"], bound: "related_integration_timeout_minutes", strict: true },
-  { parts: ["limit_tooling"], bound: "related_tooling_timeout_minutes", strict: true },
-  { parts: ["most_integration", "most_tooling"], bound: "max_parallel", strict: false },
-  { parts: ["select_set_timeout_minutes"], bound: "select_timeout_minutes", strict: true },
-] as const;
-
-const Part = Schema.Int.check(Schema.isBetween({ minimum: 4, maximum: 40 }));
-
-const Gap = Schema.Int.check(Schema.isBetween({ minimum: -3, maximum: 20 }));
-
-const RELATION_RUNS = runsFor({ fast: 100, full: 200 });
-
-const relations = { cases: 0, reached: new Set<string>() };
-
-// Plants: each relation's check dropped from the script (red: that relation broken, the step passes), `<` loosened to
-// `<=` (red: a gap of 0), the broken relation's name left out of the error (red: the names).
-it.prop(
-  "the check step passes a config exactly when its four relations hold, and its error names a broken relation and no held one",
-  {
-    most_integration: Part,
-    most_tooling: Part,
-    limit_integration: Part,
-    limit_tooling: Part,
-    select_set_timeout_minutes: Part,
-    gaps: Schema.Tuple([Gap, Gap, Gap, Gap]),
-  },
-  ({ gaps, ...parts }) => {
-    relations.cases++;
-
-    const config: Record<string, number> = { ...parts };
-
-    RELATIONS.forEach((relation, index) => {
-      config[relation.bound] = relation.parts.reduce((sum, part) => sum + config[part]!, 0) + gaps[index]!;
-    });
-
-    const holds = RELATIONS.map((relation, index) => (relation.strict ? gaps[index]! > 0 : gaps[index]! >= 0));
-
-    const result = runCheck(check(), JSON.stringify(config));
-    const said = result.errors.join("\n");
-
-    const broken = RELATIONS.filter((_, index) => !holds[index]);
-
-    for (const relation of broken) {
-      relations.reached.add(relation.bound);
-    }
-
-    if (broken.length === 0) {
-      relations.reached.add("none");
-      expect(result).toEqual({ code: 0, errors: [] });
-
-      return;
-    }
-
-    expect(result.code).not.toBe(0);
-    expect(broken.some((relation) => [...relation.parts, relation.bound].every((key) => said.includes(key)))).toBe(
-      true,
+  // The structure the real tree keeps, held by its own value: a count that is not the matrix's is a number again.
+  const sized = (w: Files) =>
+    (w[".github/workflows/check.yaml"].jobs.next.steps as any[]).find((step) =>
+      /vitest-legs/.test(step.env?.SHARD ?? ""),
     );
 
-    for (const relation of RELATIONS.filter((_, index) => holds[index])) {
-      for (const key of [...relation.parts, relation.bound]) {
-        expect(said).not.toContain(key);
-      }
-    }
-  },
-  { arbitrary: { seed: 119120, runs: RELATION_RUNS, size: 100 } },
-);
-
-/** How a read of CI_CONFIG is written: the one exact form, or spaced, bracketed or in another letter case. */
-const ReadForm = Schema.Literals(["exact", "spaced", "bracket", "case"]);
-
-const Space = Schema.Literals(["", " ", "  ", "\t"]);
-
-const ReadPlace = Schema.Literals(["select job env", "select step env", "related job env", "related step env"]);
-
-const READ_PLACES: Record<typeof ReadPlace.Type, [string, (w: any, value: string) => void]> = {
-  "select job env": ["select.env.EXTRA", (w, value) => (w.jobs.select.env = { EXTRA: value })],
-  "select step env": ["select.steps[set].env.EXTRA", (w, value) => (stepOf(w, "select", "set").env.EXTRA = value)],
-  "related job env": ["related.env.EXTRA", (w, value) => (w.jobs.related.env = { EXTRA: value })],
-  "related step env": [
-    "related.steps[integration].env.EXTRA",
-    (w, value) => (stepOf(w, "related", "integration").env.EXTRA = value),
-  ],
-};
-
-const Wrap = Schema.Literals(["whole", "format", "text"]);
-
-/** How a read sits in its value: the whole expression, an argument of a call, or after text. */
-const WRAPS: Record<typeof Wrap.Type, (read: string) => string> = {
-  whole: (read) => `\${{ ${read} }}`,
-  format: (read) => `\${{ format('{0}', ${read}) }}`,
-  text: (read) => `x-\${{ ${read} }}`,
-};
-
-const swap = (letter: string) => (letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase());
-
-/** `words` with the letters `flips` names swapped in case; when that changes nothing, the first letter is swapped. */
-const cased = (words: readonly string[], flips: readonly boolean[]): string[] => {
-  let at = 0;
-
-  const out = words.map((word) =>
-    [...word].map((letter) => (flips[at++ % flips.length] ? swap(letter) : letter)).join(""),
-  );
-
-  return out.join() === words.join() ? [swap(words[0]![0]!) + words[0]!.slice(1), ...words.slice(1)] : out;
-};
-
-const readOf = (
-  form: typeof ReadForm.Type,
-  key: string,
-  spaces: readonly string[],
-  flips: readonly boolean[],
-): string => {
-  switch (form) {
-    case "exact":
-      return `fromJSON(vars.CI_CONFIG).${key}`;
-    case "bracket":
-      return `fromJSON(vars.CI_CONFIG)[${spaces[0]}'${key}'${spaces[1]}]`;
-    case "case": {
-      const [call, context, name] = cased(["fromJSON", "vars", "CI_CONFIG"], flips);
-
-      return `${call}(${context}.${name}).${key}`;
-    }
-
-    case "spaced": {
-      const gaps = spaces.every((space) => space === "") ? [" ", ...spaces.slice(1)] : spaces;
-
-      return `fromJSON${gaps[0]}(${gaps[1]}vars.CI_CONFIG${gaps[2]})${gaps[3]}.${key}`;
-    }
-  }
-};
-
-const R3_RUNS = runsFor({ fast: 100, full: 200 });
-
-const r3 = { cases: 0, reached: new Set<string>() };
-
-// Plants: the exact-form check dropped, so only the key list judges (red: spaced, bracket and case reads of a listed key),
-// mentions read with letter case kept (red: case reads), spaces after `vars` not read as a mention (red: none, kept by
-// the spaced form's other gaps), the check step's own value not exempt (red: the real workflow).
-it.prop(
-  "R3 refuses every read of CI_CONFIG in the select and related jobs but the exact form of a listed key, and names its place",
-  {
-    form: ReadForm,
-    key: Schema.Literals(KEYS),
-    listed: Schema.Boolean,
-    spaces: Schema.Tuple([Space, Space, Space, Space]),
-    flips: Schema.Tuple([Schema.Boolean, Schema.Boolean, Schema.Boolean, Schema.Boolean, Schema.Boolean]),
-    wrap: Wrap,
-    place: ReadPlace,
-  },
-  ({ form, key, listed, spaces, flips, wrap, place }) => {
-    r3.cases++;
-    r3.reached.add(`${form} ${listed ? "listed" : "unlisted"}`);
-    r3.reached.add(wrap);
-    r3.reached.add(place);
-
-    const read = readOf(form, listed ? key : `${key}_more`, spaces, flips);
-
-    const value = WRAPS[wrap](read);
-
-    const [path, put] = READ_PLACES[place];
-
-    const errors = refused((w) => put(w, value), "R3");
-
-    // Only the exact form of a listed key is accepted; any other form is refused at its own place.
-    expect(errors.length === 0).toBe(form === "exact" && listed);
-    expect(form === "exact" || errors.some((error) => error.includes(path))).toBe(true);
-  },
-  { arbitrary: { seed: 119120, runs: R3_RUNS, size: 100 } },
-);
-
-/** The classes of `all` a property never drew: empty when it reached every one. */
-const unreached = (all: readonly string[], reached: ReadonlySet<string>) => all.filter((name) => !reached.has(name));
-
-afterAll(() => {
-  // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
-  expect(r4.cases).toBe(capped(R4_RUNS));
-  expect(r3.cases).toBe(capped(R3_RUNS));
-  expect(relations.cases).toBe(capped(RELATION_RUNS));
-
-  expect(r4.cases === R4_RUNS ? unreached(NumberForm.literals, r4.forms) : []).toEqual([]);
-  expect(r4.cases === R4_RUNS ? unreached(NumberPlace.literals, r4.places) : []).toEqual([]);
+  expect(sized(files()), "check.yaml's next job has its sized vitest shard").toBeDefined();
   expect(
-    r3.cases === R3_RUNS
-      ? unreached(
-          [
-            ...ReadForm.literals.flatMap((form) => [`${form} listed`, `${form} unlisted`]),
-            ...Wrap.literals,
-            ...ReadPlace.literals,
-          ],
-          r3.reached,
-        )
-      : [],
-  ).toEqual([]);
+    refused((w) => {
+      sized(w).env.SHARD = `\${{ matrix.shard }}/\${{ needs.changes.outputs.vitest-legs || 6 }}`;
+    }, "R4"),
+  ).toEqual([expect.stringContaining("check.yaml: R4: next.steps[")]);
   expect(
-    relations.cases === RELATION_RUNS
-      ? unreached(["none", ...RELATIONS.map((relation) => relation.bound)], relations.reached)
-      : [],
-  ).toEqual([]);
+    refused((w) => {
+      (w[".github/workflows/l11-exercise.yaml"].jobs["slot-3"].steps as any[]).find(
+        (step) => step.id === "l11",
+      ).env.L11_SLOT = "4";
+    }, "R4"),
+  ).toEqual([expect.stringContaining("l11-exercise.yaml: R4: slot-3.steps[l11].env.L11_SLOT")]);
 });
 
-// R1, the shape of each read: every slot reads its own key, so a swap of two keys is red where the old law's swap of two numbers was.
-const R1_SLOTS: Record<string, Edit> = {
-  select_job_key: (w) =>
-    (w.jobs.select["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).select_set_timeout_minutes }}`),
-  select_job_unguarded: (w) =>
-    (w.jobs.select["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).select_timeout_minutes }}`),
-  step_key: (w) =>
-    (stepOf(w, "select", "set")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).select_timeout_minutes }}`),
-  env_most_integration: (w) =>
-    (stepOf(w, "select", "set").env.MOST_INTEGRATION = `\${{ fromJSON(vars.CI_CONFIG).most_tooling }}`),
-  env_most_tooling: (w) =>
-    (stepOf(w, "select", "set").env.MOST_TOOLING = `\${{ fromJSON(vars.CI_CONFIG).most_integration }}`),
-  env_limit_integration: (w) =>
-    (stepOf(w, "select", "set").env.LIMIT_INTEGRATION = `\${{ fromJSON(vars.CI_CONFIG).limit_tooling }}`),
-  env_limit_tooling: (w) =>
-    (stepOf(w, "select", "set").env.LIMIT_TOOLING = `\${{ fromJSON(vars.CI_CONFIG).limit_integration }}`),
-  env_parallel_missing: (w) => delete stepOf(w, "select", "set").env.MAX_PARALLEL,
-  env_parallel_key: (w) =>
-    (stepOf(w, "select", "set").env.MAX_PARALLEL = `\${{ fromJSON(vars.CI_CONFIG).most_tooling }}`),
-  related_parallel_key: (w) =>
-    (w.jobs.related.strategy["max-parallel"] = `\${{ fromJSON(vars.CI_CONFIG).most_tooling }}`),
-  related_integration_step: (w) =>
-    (stepOf(w, "related", "integration")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).limit_tooling }}`),
-  related_tooling_step: (w) =>
-    (stepOf(w, "related", "tooling")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).limit_integration }}`),
-  related_fault_step: (w) =>
-    (stepOf(w, "related", "consumer fault")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).limit_integration }}`),
-  related_job_swapped: (w) =>
-    (w.jobs.related["timeout-minutes"] =
-      `\${{ fromJSON(needs.select.outputs.projects)[matrix.shard] == 'tooling' && fromJSON(vars.CI_CONFIG).related_integration_timeout_minutes || fromJSON(vars.CI_CONFIG).related_tooling_timeout_minutes }}`),
-};
-
-it.each(Object.entries(R1_SLOTS))(
-  "scenario: R1 or the job-limit law refuses a slot that reads another key, %s",
-  (_name, apply) => {
-    expect(lintWorkflow(text)).toEqual([]);
-
-    const workflow = parse(text);
-
-    apply(workflow);
-
-    expect(lintWorkflow(JSON.stringify(workflow)).length).toBeGreaterThan(0);
-  },
-);
-
-// What `literals` reads: the jobs it is given, their env values, `max-parallel` and `timeout-minutes`, steps included, and nothing else.
-it("scenario: literals reads only the named jobs, and reports the place of each number", () => {
+// What `literals` reads: every job, its env values, `max-parallel` and `timeout-minutes`, steps, retention and vitest flags included.
+it("scenario: literals reads every job and the workflow's own env, and reports the place of each number", () => {
   const workflow = {
+    env: { TOP: 3 },
     jobs: {
       held: {
         "timeout-minutes": 20,
         env: { A: 2, B: "x", C: 1, D: 0 },
         strategy: { "max-parallel": 3 },
         steps: [
-          { name: "go", env: { E: "4" }, "timeout-minutes": 5 },
-          { id: "stop", "timeout-minutes": 1 },
+          { name: "go", env: { E: "4" }, "timeout-minutes": 5, run: "vitest run --maxWorkers=2 --testTimeout 9" },
+          { id: "keep", with: { "retention-days": 7 } },
         ],
       },
       other: { "timeout-minutes": 20, env: { A: 2 } },
     },
   };
 
-  expect(literals(workflow, ["held"]).toSorted()).toEqual(
+  expect(literals(workflow).toSorted()).toEqual(
     [
+      "env.env.TOP",
       "held.timeout-minutes",
       "held.env.A",
       "held.strategy.max-parallel",
       "held.steps[go].env.E",
       "held.steps[go].timeout-minutes",
+      "held.steps[go].run --maxWorkers",
+      "held.steps[go].run --testTimeout",
+      "held.steps[keep].with.retention-days",
+      "other.env.A",
+      "other.timeout-minutes",
     ].toSorted(),
   );
-  expect(literals(workflow, ["other"]).toSorted()).toEqual(["other.env.A", "other.timeout-minutes"]);
-  expect(literals(workflow, [])).toEqual([]);
+  expect(literals({})).toEqual([]);
+});
+
+// ---------------------------------------------------------------- R6, the schema
+
+const SchemaFault = Schema.Literals([
+  "drop a kept relation",
+  "loosen a kept relation",
+  "drop a job's relation",
+  "relation of an unlisted key",
+  "relation of an optional key",
+  "range upside down",
+  "a key of no type the schema knows",
+  "not a schema",
+]);
+
+const R6_RUNS = runsFor({ fast: 80, full: 160 });
+
+const r6 = { cases: 0, reached: new Set<string>() };
+
+/** The relations PR 2362 set, by their place in the kept schema's list. */
+const KEPT = [0, 1, 2, 3];
+
+/** The relations R6 asks of a job whose own limit is one key read, its steps' limits under it: by their bound. */
+const JOB_BOUNDS = new Set(
+  Object.values(files()).flatMap((w) =>
+    Object.values(w.jobs as Record<string, any>).flatMap((body) => {
+      const bound = /fromJSON\(vars\.CI_CONFIG(?: \|\| '\{\}')?\)\.([a-z0-9_]+) \}\}$/.exec(
+        String(body["timeout-minutes"]),
+      )?.[1];
+
+      const timed = (body.steps as any[]).some((step) => step["timeout-minutes"] !== undefined);
+
+      return bound !== undefined && timed && /^\$\{\{ fromJSON/.test(String(body["timeout-minutes"])) ? [bound] : [];
+    }),
+  ),
+);
+
+/** The places of the relations R6 asks of a job, past PR 2362's four. */
+const ASKED = schema()
+  .relations.map((relation: any, index: number) => [relation, index] as const)
+  .filter(([relation, index]: readonly [any, number]) => index >= KEPT.length && JOB_BOUNDS.has(relation.bound))
+  .map(([, index]: readonly [any, number]) => index);
+
+// Plants, each run once on config.ts and restored: the kept relations' check dropped (red: drop and loosen a kept
+// relation); the per-job relation law dropped (red: a job's relation dropped); a relation's keys not checked (red: an
+// unlisted or optional key); the range check dropped (red: range upside down); the schema's keys read with no decode (red:
+// a key of no type the schema knows; a key map that is no map still breaks every relation's keys).
+it.prop(
+  "R6 refuses a schema that drops or loosens one of PR 2362's four relations, drops the relation a job's steps' limits need under its own, relates a key that is not a required count it lists, has a range upside down, or is no schema",
+  { fault: SchemaFault, at: Index },
+  ({ fault, at }) => {
+    r6.cases++;
+    r6.reached.add(fault);
+
+    const errors = refused((_w, s) => {
+      const kept = KEPT[at % KEPT.length]!;
+
+      switch (fault) {
+        case "drop a kept relation":
+          s.relations.splice(kept, 1);
+          break;
+        case "loosen a kept relation":
+          s.relations[kept].strict = !s.relations[kept].strict;
+          break;
+        case "drop a job's relation":
+          s.relations.splice(ASKED[at % ASKED.length], 1);
+          break;
+        case "relation of an unlisted key":
+          s.relations[at % s.relations.length].parts.push("probe_unlisted");
+          break;
+        case "relation of an optional key":
+          s.relations[at % s.relations.length].parts.push(optional[at % optional.length]);
+          break;
+        case "range upside down":
+          s.keys[required[at % required.length]!] = { type: "count", minimum: 9, maximum: 3 };
+          break;
+        case "a key of no type the schema knows":
+          // A key no relation names, so only the decode can refuse its type.
+          s.keys["host_l13_port"] = { type: "number" };
+          break;
+        case "not a schema":
+          s.keys = [1, 2];
+          break;
+      }
+    }, "R6");
+
+    expect(errors.length, fault).toBeGreaterThan(0);
+    expect(errors.every((error) => error.startsWith("ci-config.json: R6: "))).toBe(true);
+  },
+  { arbitrary: { seed: 119120, runs: R6_RUNS, size: 100 } },
+);
+
+afterAll(() => {
+  // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
+  expect(r3.cases).toBe(capped(R3_RUNS));
+  expect(keys.cases).toBe(capped(KEYS_RUNS));
+  expect(places.cases).toBe(capped(PLACE_RUNS));
+  expect(shapes.cases).toBe(capped(SHAPE_RUNS));
+  expect(r4.cases).toBe(capped(R4_RUNS));
+  expect(r6.cases).toBe(capped(R6_RUNS));
+
+  expect(
+    r3.cases === R3_RUNS
+      ? unreached(
+          [
+            ...ReadForm.literals.flatMap((form) => [`${form} listed`, `${form} unlisted`]),
+            ...Wrap.literals,
+            ...PATHS.map(name),
+          ],
+          r3.reached,
+        )
+      : [],
+  ).toEqual([]);
+  expect(
+    keys.cases === KEYS_RUNS
+      ? unreached(
+          [
+            "unlist a read key",
+            "drop an optional key",
+            ...KeyType.literals.flatMap((type) => [`add a required key ${type}`, `add an optional key ${type}`]),
+          ],
+          keys.reached,
+        )
+      : [],
+  ).toEqual([]);
+  expect(
+    places.cases === PLACE_RUNS
+      ? unreached(
+          [...Place.literals.flatMap((place) => [`${place} plain`, `${place} orNone`]), "optional orNone"],
+          places.reached,
+        )
+      : [],
+  ).toEqual([]);
+  expect(shapes.cases === SHAPE_RUNS ? unreached(Misshape.literals, shapes.reached) : []).toEqual([]);
+  expect(r4.cases === R4_RUNS ? unreached(NumberForm.literals, r4.forms) : []).toEqual([]);
+  expect(r4.cases === R4_RUNS ? unreached(NumberPlace.literals, r4.places) : []).toEqual([]);
+  expect(r4.cases === R4_RUNS ? unreached(PATHS.map(name), r4.files) : []).toEqual([]);
+  expect(r6.cases === R6_RUNS ? unreached(SchemaFault.literals, r6.reached) : []).toEqual([]);
 });

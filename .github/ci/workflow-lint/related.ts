@@ -1,6 +1,6 @@
 // Today's automatic related checks take no job group, so the merge line never waits on a scheduled
 // run's groups (the merge line leaves the scheduled job groups).
-import { readsKey, readsKeyOrNone } from "./config.ts";
+import { readsKey } from "./config.ts";
 import { compact, map, type Rule, steps, uses } from "./shared.ts";
 
 const FILES = "fromJSON(needs.select.outputs.files)[matrix.shard]";
@@ -94,7 +94,7 @@ export const relatedChecks: Rule = ({ workflow, jobs }, require) => {
   require(selector(
     workflow,
   ), "R1: related selection takes no job group (the merge line leaves the scheduled job groups), and uses the tested source and exact outputs");
-  require(readsKeyOrNone(
+  require(readsKey(
     select["timeout-minutes"],
     "select_timeout_minutes",
   ), "R1: related selection reads its job limit from CI_CONFIG (select_timeout_minutes)");

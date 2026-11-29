@@ -18,7 +18,9 @@
 //
 // So a broken image cannot burn a slot all day: after the streak, a push starts the work only when none started within
 // the fail gap, and a pass ends the streak. The heartbeat's check is paced (`--paced`): a push or the cron starts it
-// only when no check started within `MUTATION_GAP_MINUTES` (default 60), so it does not install on every push.
+// only when no check started within `MUTATION_GAP_MINUTES`, so it does not install on every push. Each setting is a
+// key of the CI_CONFIG repository variable that the workflow sets on the gate step; the gate holds no copy of the
+// numbers, and one missing or bad fails it, naming the variable.
 //
 // A head is tested when it is the commit the newest passing run of the job ended at (`--head` names the head; the
 // heartbeat gives none, so it is never tested). It writes `start=true|false`, `reason=` and `base=` (the commit the
@@ -33,15 +35,6 @@ import { fileURLToPath } from "node:url";
 import { passedRun, realGh, recent } from "./mutation-runs.mjs";
 
 const MINUTE = 60_000;
-
-/** The default gap of the paced heartbeat, in minutes: one check an hour. */
-export const GAP_MINUTES = 60;
-
-/** The default failed runs in a row before the mutation gate backs off. */
-export const FAIL_STREAK = 3;
-
-/** The default gap, in minutes, between two starts while it backs off. */
-export const FAIL_GAP_MINUTES = 60;
 
 /**
  * What the gate read: the run's event, the time, the paced gap in ms (0 when not paced), when the last run's job
@@ -84,7 +77,8 @@ export const decide = ({ event, now, gap, last, tested, streak, streakLimit, fai
 
 /**
  * Reads the runs and decides. `env` holds the run's own settings: `GITHUB_EVENT_NAME`, `GITHUB_RUN_ID`,
- * `MUTATION_GAP_MINUTES` (read only when `paced`), `MUTATION_FAIL_STREAK` and `MUTATION_FAIL_GAP_MINUTES`.
+ * `MUTATION_GAP_MINUTES` (read only when `paced`), `MUTATION_FAIL_STREAK`, `MUTATION_FAIL_GAP_MINUTES` and
+ * `MUTATION_SCAN`, the most runs one read looks at. Throws naming the first setting missing or bad.
  * @param {Record<string, string | undefined>} env
  * @param {Gh} gh
  * @param {number} now
@@ -95,23 +89,24 @@ export const decide = ({ event, now, gap, last, tested, streak, streakLimit, fai
  * @returns {Decision & { base: string, line: string }}
  */
 export const gate = (env, gh, now, workflow, job, head, paced) => {
-  /** @param {string} name @param {number} fallback */
-  const minutes = (name, fallback) => {
-    const value = Number(env[name] || fallback);
+  /** @param {string} name */
+  const whole = (name) => {
+    const text = env[name];
 
-    if (!Number.isInteger(value) || value < 1) {
-      throw new Error(`gate: ${name} must be a whole number, at least 1: ${env[name]}`);
+    if (text === undefined || !/^[1-9]\d*$/.test(text)) {
+      throw new Error(`gate: ${name} must be a whole number from 1, set from CI_CONFIG: ${text ?? "unset"}`);
     }
 
-    return value;
+    return Number(text);
   };
 
-  const gap = paced ? minutes("MUTATION_GAP_MINUTES", GAP_MINUTES) : 0;
-  const streakLimit = minutes("MUTATION_FAIL_STREAK", FAIL_STREAK);
-  const failGap = minutes("MUTATION_FAIL_GAP_MINUTES", FAIL_GAP_MINUTES);
+  const gap = paced ? whole("MUTATION_GAP_MINUTES") : 0;
+  const streakLimit = whole("MUTATION_FAIL_STREAK");
+  const failGap = whole("MUTATION_FAIL_GAP_MINUTES");
+  const scan = whole("MUTATION_SCAN");
   const run = Number(env["GITHUB_RUN_ID"]);
-  const passed = passedRun(gh, workflow, job);
-  const { last, streak } = recent(gh, workflow, job, Number.isInteger(run) && run > 0 ? run : null, streakLimit);
+  const passed = passedRun(gh, workflow, job, scan);
+  const { last, streak } = recent(gh, workflow, job, Number.isInteger(run) && run > 0 ? run : null, streakLimit, scan);
   const event = env["GITHUB_EVENT_NAME"] ?? "";
 
   const decision = decide({

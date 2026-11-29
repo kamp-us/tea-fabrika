@@ -1,4 +1,6 @@
-# Today's manual measurements. This workflow supplies no branch proof.
+# Today's manual measurements. This workflow supplies no branch proof. Each job checks the CI_CONFIG repository
+# variable right after its trusted checkout (ci-config.mjs), since no job's limits wait on another's: its own limit
+# reads the variable with `|| '{}'`, and the check fails naming the first missing or bad key.
 name: l11-exercise
 on:
   workflow_dispatch:
@@ -28,7 +30,7 @@ jobs:
   manifest:
     name: l11-manifest
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     steps:
       - &a1
@@ -45,6 +47,11 @@ jobs:
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/l11-exercise.yaml@refs/heads/main"
           test "$(git rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
+      - &a8
+        name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       - &a3
         uses: actions/checkout@v7
         with:
@@ -117,7 +124,7 @@ jobs:
         run: pnpm install --frozen-lockfile > "$RUNNER_TEMP/l11-trusted-install.log" 2>&1
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -132,7 +139,7 @@ jobs:
   compare:
     name: l11-compare-${{ matrix.variant }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-compare'
     strategy:
       max-parallel: 1
@@ -144,6 +151,7 @@ jobs:
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -151,7 +159,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -167,11 +175,12 @@ jobs:
   inputs:
     name: l11-inputs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-inputs'
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -179,7 +188,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -194,11 +203,12 @@ jobs:
   output:
     name: l11-output
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case != 'l11-compare' && inputs.case != 'l11-inputs' && inputs.case != 'l11-batch'
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -206,7 +216,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -221,13 +231,14 @@ jobs:
   slot-1:
     name: l11-slot-1
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - manifest
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -235,7 +246,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -251,13 +262,14 @@ jobs:
   slot-2:
     name: l11-slot-2
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-1
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -265,7 +277,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -281,13 +293,14 @@ jobs:
   slot-3:
     name: l11-slot-3
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-2
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -295,7 +308,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -311,13 +324,14 @@ jobs:
   slot-4:
     name: l11-slot-4
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-3
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -325,7 +339,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -341,13 +355,14 @@ jobs:
   slot-5:
     name: l11-slot-5
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-4
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -355,7 +370,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -371,13 +386,14 @@ jobs:
   slot-6:
     name: l11-slot-6
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-5
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -385,7 +401,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -401,13 +417,14 @@ jobs:
   slot-7:
     name: l11-slot-7
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-6
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -415,7 +432,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -431,13 +448,14 @@ jobs:
   slot-8:
     name: l11-slot-8
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-7
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -445,7 +463,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -461,13 +479,14 @@ jobs:
   slot-9:
     name: l11-slot-9
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-8
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -475,7 +494,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -491,13 +510,14 @@ jobs:
   slot-10:
     name: l11-slot-10
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: inputs.case == 'l11-batch'
     needs:
       - slot-9
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -505,7 +525,7 @@ jobs:
       - *a7
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}
@@ -521,7 +541,7 @@ jobs:
   collect:
     name: l11-collect
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}
     if: always()
     needs:
       - manifest
@@ -541,6 +561,7 @@ jobs:
     steps:
       - *a1
       - *a2
+      - *a8
       - *a3
       - *a4
       - *a5
@@ -552,7 +573,7 @@ jobs:
           path: ${{ runner.temp }}/l11-exercise/collected
       - id: l11
         run: nice -n 19 node .github/ci/l11-exercise.ts
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}
         env:
           L11_CASE: ${{ inputs.case }}
           L11_SHA: ${{ inputs.sha }}

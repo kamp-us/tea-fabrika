@@ -77,7 +77,7 @@ const workflow = () => ({
         {
           name: `l11-${name}${name === "compare" ? `-\${{ matrix.variant }}` : ""}`,
           "runs-on": "ubuntu-latest",
-          "timeout-minutes": 20,
+          "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG || '{}').l11_timeout_minutes }}`,
           if: when,
           ...(slot >= 0
             ? { needs: [slot === 0 ? "manifest" : slots[slot - 1]] }
@@ -90,6 +90,11 @@ const workflow = () => ({
           steps: [
             checkout,
             trust,
+            {
+              name: "check CI_CONFIG",
+              env: { CI_CONFIG: `\${{ vars.CI_CONFIG }}` },
+              run: "node .github/ci/ci-config.mjs",
+            },
             ...(
               [
                 [cached, "source-cached"],
@@ -107,7 +112,12 @@ const workflow = () => ({
                   },
                 ]
               : []),
-            { id: "l11", run: "nice -n 19 node .github/ci/l11-exercise.ts", "timeout-minutes": 17, env },
+            {
+              id: "l11",
+              run: "nice -n 19 node .github/ci/l11-exercise.ts",
+              "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).l11_step_timeout_minutes }}`,
+              env,
+            },
             {
               uses: "actions/upload-artifact@v7",
               if: "always()",
@@ -164,15 +174,37 @@ it.prop(
 it("pinned: workflow policy refuses caller controls, weak trust and raw uploads", () => {
   const mutations: Array<(value: ReturnType<typeof workflow>) => void> = [
     (value) => {
-      allSteps(job(value, "inputs"))[4]!["run"] = "true";
+      allSteps(job(value, "inputs"))[5]!["run"] = "true";
     },
     (value) => {
       const steps = allSteps(job(value, "output"));
-      [steps[4], steps[5]] = [steps[5]!, steps[4]!];
+      [steps[5], steps[6]] = [steps[6]!, steps[5]!];
       job(value, "output")["steps"] = steps;
     },
     (value) => {
-      map(allSteps(job(value, "output"))[2]!["with"])["path"] = "source-uncached";
+      map(allSteps(job(value, "output"))[3]!["with"])["path"] = "source-uncached";
+    },
+    // CI_CONFIG's check: gone, after the source checkouts, or reading another variable.
+    (value) => {
+      job(value, "inputs")["steps"] = allSteps(job(value, "inputs")).toSpliced(2, 1);
+    },
+    (value) => {
+      const steps = allSteps(job(value, "output"));
+      [steps[2], steps[3]] = [steps[3]!, steps[2]!];
+      job(value, "output")["steps"] = steps;
+    },
+    (value) => {
+      allSteps(job(value, "manifest"))[2]!["env"] = { CI_CONFIG: `\${{ vars.OTHER }}` };
+    },
+    // The limits: the job's read after the check would run unchecked, and a literal is no key.
+    (value) => {
+      job(value, "slot-3")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).l11_timeout_minutes }}`;
+    },
+    (value) => {
+      job(value, "compare")["timeout-minutes"] = 20;
+    },
+    (value) => {
+      execute(value, "collect")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).l11_timeout_minutes }}`;
     },
     (value) => {
       map(value.on)["pull_request"] = {};

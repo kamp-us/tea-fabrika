@@ -94,7 +94,11 @@ jobs:
   # group, and any error asking, runs as before.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The one job every other job needs, so its first step after the checkout checks CI_CONFIG (ci-config.mjs) for
+    # the whole workflow, and its own limit is the one read that runs while the variable may be unset: `|| '{}'`
+    # lets the job start, and that step then fails naming the variable's first missing or bad key. Every other
+    # read of CI_CONFIG here waits behind it (workflow-lint's config laws).
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').changes_timeout_minutes }}
     # The classify step's token reads this workflow's runs, their jobs and artifacts, and main's caches; no other step
     # but the stop steps and the test legs' time tables is given it. It is the workflow's token: a
     # job's own `permissions` would replace that whole map, and the stop step at the end needs its
@@ -128,6 +132,12 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      # Every tunable of every workflow is one key of the CI_CONFIG repository variable, a JSON object, checked
+      # against .github/ci/ci-config.json on the runner's own Node.
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       # changes.mjs imports @kalfa/ci/DocsOnly, a TypeScript module with no dependencies, which Node 26
       # runs by type stripping. The runner's own Node may be older, so this step sets the pinned one.
       - name: setup node for the classifier
@@ -218,8 +228,9 @@ jobs:
           # whose longest share fits it start (legs.ts). Lower starts more machines for a shorter
           # run. 240 gives the full next set all 5 legs, the most there are, since no count fits it,
           # and the reader tests alone 1 leg. legs.ts caps it at half the next job's limit less a
-          # leg's setup.
-          BUDGET: 240
+          # leg's setup, which is NEXT_MINUTES, the next job's own limit.
+          BUDGET: ${{ fromJSON(vars.CI_CONFIG).next_leg_budget_seconds }}
+          NEXT_MINUTES: ${{ fromJSON(vars.CI_CONFIG).next_timeout_minutes }}
         run: node .github/ci/legs.ts
       # A ready pull request run's record of what it tests, for the merge queue: the tree of
       # `github.sha`, the merge commit every job here checks out, and the tree of the base its tests
@@ -251,7 +262,7 @@ jobs:
         with:
           name: ${{ steps.record.outputs.name }}
           path: ${{ runner.temp }}/tested.json
-          retention-days: 1
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).record_retention_days }}
           overwrite: true
           if-no-files-found: error
       # Fail fast (ticket 990): the first red job cancels its own run, so the jobs still running free
@@ -282,7 +293,7 @@ jobs:
           (needs.changes.result != 'success' ||
            needs.changes.outputs.check != 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}
     steps:
       # Blobless, as in changes.
       - uses: actions/checkout@v7
@@ -304,7 +315,7 @@ jobs:
         if: ${{ needs.changes.outputs.check != 'false' }}
         continue-on-error: true
         # About 2 s on a laptop for the whole tree; the base's blobs come over the blobless clone.
-        timeout-minutes: 3
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).copies_timeout_minutes }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: node .github/ci/copies.ts --base "$BASE"
@@ -352,7 +363,7 @@ jobs:
           (needs.changes.result != 'success' ||
            needs.changes.outputs.typecheck != 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).typecheck_timeout_minutes }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -425,8 +436,8 @@ jobs:
            needs.changes.outputs.next != 'false') }}
     runs-on: ubuntu-latest
     # Largest of 30 completed next jobs: 486 s, run 43239450301 attempt 1, job 131255816934.
-    # Twice that whole-job time, rounded up to a minute: ceil(972 / 60) = 17.
-    timeout-minutes: 17
+    # Twice that whole-job time, rounded up to a minute: ceil(972 / 60) = 17, CI_CONFIG's next_timeout_minutes.
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).next_timeout_minutes }}
     strategy:
       fail-fast: false
       matrix:
@@ -504,7 +515,7 @@ jobs:
       - name: time table
         if: always()
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).time_table_timeout_minutes }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           JOB_ID: ${{ job.check_run_id }}
@@ -518,13 +529,13 @@ jobs:
       - name: timings
         if: always()
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).timings_timeout_minutes }}
         uses: actions/upload-artifact@v7
         with:
           name: timings-${{ github.job }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/timings-${{ github.job }}-${{ matrix.shard }}.json
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).timings_retention_days }}
       - *stop
 
   # Only the projects missing from next's existing matrix, on ready PRs and queue groups. There it
@@ -536,9 +547,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.related != 'false') }}
     runs-on: ubuntu-latest
-    # The one read here that runs while CI_CONFIG may be unset: `|| '{}'` lets the job start, and its first step then
-    # fails with the variable's name. Every other read of CI_CONFIG waits behind that step.
-    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').select_timeout_minutes }}
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).select_timeout_minutes }}
     outputs:
       run: ${{ steps.set.outputs.run }}
       legs: ${{ steps.set.outputs.legs }}
@@ -546,50 +555,6 @@ jobs:
       projects: ${{ steps.set.outputs.projects }}
       consumer: ${{ steps.set.outputs.consumer }}
     steps:
-      # Every tunable of the select and related jobs is one key of the CI_CONFIG repository variable, a JSON object, so changing
-      # a number needs no commit. This step runs first and fails with the variable's name and the JSON to set when
-      # the variable or one of its keys is missing, or when the keys break a relation the jobs need; it uses the runner's
-      # own Node, with no checkout. The keys below are exactly the keys the two jobs read, and their values pass the
-      # relations (workflow-lint's R3 holds both).
-      - name: check CI_CONFIG
-        env:
-          CI_CONFIG: ${{ vars.CI_CONFIG }}
-        run: |
-          node <<'JS'
-          const keys = {
-            most_integration: 5,
-            most_tooling: 6,
-            limit_integration: 17,
-            limit_tooling: 30,
-            max_parallel: 11,
-            select_timeout_minutes: 10,
-            select_set_timeout_minutes: 5,
-            related_integration_timeout_minutes: 20,
-            related_tooling_timeout_minutes: 33,
-          };
-          let config;
-          try {
-            config = JSON.parse(process.env.CI_CONFIG ?? "");
-          } catch {
-            config = undefined;
-          }
-          const ok = (key) => config !== null && typeof config === "object" && Number.isInteger(config[key]) && config[key] >= 1;
-          const missing = Object.keys(keys).find((key) => !ok(key));
-          if (missing !== undefined) {
-            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable is missing or lacks "${missing}"; set it to ${JSON.stringify(keys)}`);
-            process.exit(1);
-          }
-          const broken = [
-            ["limit_integration < related_integration_timeout_minutes", config.limit_integration < config.related_integration_timeout_minutes],
-            ["limit_tooling < related_tooling_timeout_minutes", config.limit_tooling < config.related_tooling_timeout_minutes],
-            ["most_integration + most_tooling <= max_parallel", config.most_integration + config.most_tooling <= config.max_parallel],
-            ["select_set_timeout_minutes < select_timeout_minutes", config.select_set_timeout_minutes < config.select_timeout_minutes],
-          ].find(([, holds]) => !holds);
-          if (broken !== undefined) {
-            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable breaks ${broken[0]}`);
-            process.exit(1);
-          }
-          JS
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -616,7 +581,7 @@ jobs:
           name: related-set
           path: ${{ runner.temp }}/related-set.json
           if-no-files-found: ignore
-          retention-days: 90
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).related_set_retention_days }}
       - *stop
 
   related:
@@ -664,11 +629,11 @@ jobs:
           name: results-related-${{ matrix.shard }}
           path: ${{ runner.temp }}/related.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).results_retention_days }}
       - name: time table
         if: always()
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).time_table_timeout_minutes }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           JOB_ID: ${{ job.check_run_id }}
@@ -679,13 +644,13 @@ jobs:
       - name: timings
         if: always()
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).timings_timeout_minutes }}
         uses: actions/upload-artifact@v7
         with:
           name: timings-${{ github.job }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/timings-${{ github.job }}-${{ matrix.shard }}.json
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).timings_retention_days }}
       - *stop
 
   # The one check from this workflow that GitHub's ruleset for main requires, so a merge made outside
@@ -706,7 +671,7 @@ jobs:
     needs: [changes, check, typecheck, next, select, related]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).ci_required_timeout_minutes }}
     permissions:
       contents: read
     steps:

@@ -1,8 +1,8 @@
-import { Predicate, Record as Rec } from "effect";
+import { Record as Rec } from "effect";
 // Today's CI, serving both versions. check.yaml's jobs: what each gated job waits on and when it
 // skips, which jobs may not come back (F3, ticket 985), and every job's time limit (ticket 496).
 import { gated, gates } from "../required.mjs";
-import { readsKeyOrNone } from "./config.ts";
+import { keyOf } from "./config.ts";
 import { compact, map, type Rule } from "./shared.ts";
 
 export const jobLaws: Rule = ({ jobs }, require) => {
@@ -25,11 +25,11 @@ export const jobLaws: Rule = ({ jobs }, require) => {
   // F3. legs is a step of changes now, and field rows are gone, so no job of either name comes back.
   require(!("legs" in jobs) && !("field" in jobs), "F3: no legs or field job: changes sizes next");
 
-  // A job with no limit runs for GitHub's 360 minute default when a step hangs (ticket 496).
+  // A job with no limit runs for GitHub's 360 minute default when a step hangs (ticket 496). Each limit is a key of
+  // CI_CONFIG (config.ts's R3 to R6 hold which key, and that it is read after the check).
   for (const [name, job] of Rec.toEntries(jobs)) {
     const limit = map(job)["timeout-minutes"];
-    require((Predicate.isNumber(limit) && limit > 0 && limit < 360) ||
-      (name === "select" && readsKeyOrNone(limit, "select_timeout_minutes")) ||
+    require(keyOf(limit) !== undefined ||
       (name === "related" &&
         compact(limit) ===
           "fromJSON(needs.select.outputs.projects)[matrix.shard]=='tooling'&&fromJSON(vars.CI_CONFIG).related_tooling_timeout_minutes||fromJSON(vars.CI_CONFIG).related_integration_timeout_minutes"), `${name} sets timeout-minutes`);

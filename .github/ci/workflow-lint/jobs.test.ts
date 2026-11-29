@@ -33,7 +33,20 @@ const plants: Plant[] = [
   [
     "a time limit past the default",
     (w) => {
-      w.jobs.next["timeout-minutes"] = 360;
+      w.jobs.next["timeout-minutes"] = "360";
+    },
+  ],
+  // Each limit is a CI_CONFIG key read whole: a number written out, or a read inside other text, is none.
+  ...(["changes", "check", "typecheck", "ci-required"] as const).map((job): [string, (w: Workflow) => void] => [
+    `${job}'s limit written out`,
+    (w) => {
+      Object.assign(w.jobs[job], { "timeout-minutes": 10 });
+    },
+  ]),
+  [
+    "next's limit a key read inside other text",
+    (w) => {
+      w.jobs.next["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).next_timeout_minutes + 1 }}`;
     },
   ],
 ];

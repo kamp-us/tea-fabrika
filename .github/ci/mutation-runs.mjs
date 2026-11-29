@@ -10,7 +10,8 @@
 // start time and did not end `skipped` (a skipped job carries a start time too).
 //
 // Reads go through `gh` (a `Gh`), so a law can hand in a fake that records the exact arguments. The scan
-// reads at most `SCAN` runs, newest first: past that, a pass is as good as none.
+// reads at most `scan` runs, newest first: past that, a pass is as good as none. The gate passes it in from its
+// step's `MUTATION_SCAN`, CI_CONFIG's `mutation_scan`.
 import { execFileSync } from "node:child_process";
 
 /**
@@ -21,9 +22,6 @@ import { execFileSync } from "node:child_process";
 /** @type {Gh} */
 export const realGh = (args) =>
   execFileSync("gh", [...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
-
-/** The most runs one read looks at. */
-export const SCAN = 30;
 
 const REPO = "repos/{owner}/{repo}";
 
@@ -48,9 +46,10 @@ const items = (text, key) => {
  * @param {Gh} gh
  * @param {string} workflow
  * @param {string} query
+ * @param {number} scan the most runs one read looks at
  */
-const listRuns = (gh, workflow, query) =>
-  items(gh(["api", `${REPO}/actions/workflows/${workflow}/runs?${query}&per_page=${SCAN}`]), "workflow_runs").flatMap(
+const listRuns = (gh, workflow, query, scan) =>
+  items(gh(["api", `${REPO}/actions/workflows/${workflow}/runs?${query}&per_page=${scan}`]), "workflow_runs").flatMap(
     (run) =>
       typeof run["id"] === "number" && typeof run["created_at"] === "string" && typeof run["head_sha"] === "string"
         ? [{ id: run["id"], createdAt: Date.parse(run["created_at"]), headSha: run["head_sha"] }]
@@ -81,10 +80,11 @@ const findJob = (gh, id, name) => {
  * @param {Gh} gh
  * @param {string} workflow
  * @param {string} job
+ * @param {number} scan the most runs one read looks at
  * @returns {Passed | null}
  */
-export const passedRun = (gh, workflow, job) => {
-  for (const run of listRuns(gh, workflow, "status=success&branch=main")) {
+export const passedRun = (gh, workflow, job, scan) => {
+  for (const run of listRuns(gh, workflow, "status=success&branch=main", scan)) {
     if (findJob(gh, run.id, job)?.conclusion === "success") {
       return { createdAt: run.createdAt, headSha: run.headSha };
     }
@@ -104,14 +104,15 @@ export const passedRun = (gh, workflow, job) => {
  * @param {string} job
  * @param {number | null} except
  * @param {number} stop
+ * @param {number} scan the most runs one read looks at
  * @returns {{ last: number | null, streak: number }}
  */
-export const recent = (gh, workflow, job, except, stop) => {
+export const recent = (gh, workflow, job, except, stop, scan) => {
   /** @type {number | null} */
   let last = null;
   let streak = 0;
 
-  for (const run of listRuns(gh, workflow, "branch=main")) {
+  for (const run of listRuns(gh, workflow, "branch=main", scan)) {
     const found = run.id === except ? null : findJob(gh, run.id, job);
 
     if (found === null || found.conclusion === "skipped" || found.startedAt === null) {

@@ -133,10 +133,10 @@ concurrency:
   cancel-in-progress: false
 
 # Ten job groups cap jobs across participating refs and runs (scheduled runs share ten job slots; the merge line leaves the scheduled job groups): `scheduled-main-1` to
-# `MAIN_SLOTS` for main's full run, `scheduled-proof-1` to `PROOF_SLOTS` for a branch's proof run, and
+# `scheduled-main-5` for main's full run, `scheduled-proof-1` to `scheduled-proof-4` for a branch's proof run, and
 # `scheduled-control` for the gate, select and report. The merge line, check.yaml, holds none of them, so a
 # pull request never waits on a full run. A group is a queue that admits one job: the legs pinned to
-# one group run one after the other, so each count is how many legs run at once.
+# one group run one after the other, so each count of groups is the most legs that run at once.
 
 # `actions: read` lets each leg's time table read its own job's steps, and no more: a token that
 # cannot write actions cannot cancel a run. `contents: read` is the checkout's. The report job alone
@@ -145,17 +145,15 @@ permissions:
   actions: read
   contents: read
 
-# The settings (a choice that makes sense as a setting is a setting, declared once). The gap: no full run on main starts within this many minutes of the last one,
-# except by hand; an hour at least, the full-run timing rule's binding constraint, and the gate reads it. The two group
-# counts: MAIN_SLOTS for main's full run and PROOF_SLOTS for a branch's proof run, which with the one
-# control group make the ten jobs of the shared-slots rule's budget. Change them here, keeping MAIN_SLOTS + PROOF_SLOTS
-# at 9, and then pin `tests` again to the new counts (its two maps and its `max-parallel`), since
-# GitHub allows no `env` in `strategy` or a job's `concurrency`. workflow-lint.ts holds all of it
-# (SC6, SC16, SC19, SC20).
-env:
-  GAP_MINUTES: 60
-  MAIN_SLOTS: 5
-  PROOF_SLOTS: &proof-slots 4
+# The settings are keys of the CI_CONFIG repository variable (a choice that makes sense as a setting is a setting,
+# declared once), checked against .github/ci/ci-config.json by the gate's first step after its checkout, so no
+# workflow-level env reads one before that check. The gap (`scheduled_gap_minutes`): no full run on main starts
+# within this many minutes of the last one, except by hand; an hour at least, the full-run timing rule's binding
+# constraint, which the schema holds, and the gate reads it. The two counts of legs at once
+# (`scheduled_main_slots` for main's full run and `scheduled_proof_slots` for a branch's proof run) may only go
+# down: the schema's maximum for each is its count of groups, the pins of `tests` and `changed` below, which with
+# the one control group make the ten jobs of the shared-slots rule's budget. To add a group, change the pins and the
+# schema's maximum together. workflow-lint.ts holds all of it (SC6, SC16, SC19, SC20).
 
 jobs:
   # The gate (main's full run starts on a push to main and an hourly catch-up): whether this run starts the tests. A hand start always does; a push or the
@@ -176,20 +174,35 @@ jobs:
       queue: max
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The gate is the first job, so it checks CI_CONFIG: its own limit and the two steps up to that check read it
+    # with `|| '{}'`, which lets them start while the variable is unset, and the check then fails naming the
+    # first missing or bad key. Every later read waits behind it (workflow-lint's config laws).
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').scheduled_gate_timeout_minutes }}
     outputs:
       start: ${{ steps.decide.outputs.start }}
     steps:
       - uses: actions/checkout@v7
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').scheduled_gate_setup_timeout_minutes }}
         with:
           sparse-checkout: .github/ci
           persist-credentials: false
+      - name: check CI_CONFIG
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').scheduled_gate_setup_timeout_minutes }}
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
+      # The gap, and how gate.mjs reads GitHub: how many tries, the wait before each one after the first, a
+      # call's own limit and the whole read's, all in milliseconds; the deadline is well inside this step's limit.
       - id: decide
         name: gate
-        timeout-minutes: 2
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).scheduled_gate_step_timeout_minutes }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GAP_MINUTES: ${{ fromJSON(vars.CI_CONFIG).scheduled_gap_minutes }}
+          GATE_TRIES: ${{ fromJSON(vars.CI_CONFIG).scheduled_gate_tries }}
+          GATE_BACKOFF_MS: ${{ fromJSON(vars.CI_CONFIG).scheduled_gate_backoff_ms }}
+          GATE_CALL_MS: ${{ fromJSON(vars.CI_CONFIG).scheduled_gate_call_ms }}
+          GATE_DEADLINE_MS: ${{ fromJSON(vars.CI_CONFIG).scheduled_gate_deadline_ms }}
         run: node .github/ci/gate.mjs
 
   # Every test leg, in one matrix, so one `fail-fast` reaches them all: the first red leg stops the
@@ -216,11 +229,11 @@ jobs:
   # every leg the run started. `!cancelled()` lets it run after a skipped `select`, which would skip
   # it otherwise; the gate's `start` and the select's own result still decide (SC15).
   #
-  # The groups (the merge line leaves the scheduled job groups). Main's full run takes `scheduled-main-1` to MAIN_SLOTS and a branch's full set
-  # `scheduled-proof-1` to PROOF_SLOTS, each leg pinned to one by its place in the matrix. A group is a
+  # The groups (the merge line leaves the scheduled job groups). Main's full run takes `scheduled-main-1` to `-5` and a branch's full set
+  # `scheduled-proof-1` to `-4`, each leg pinned to one by its place in the matrix. A group is a
   # first in, first out queue that admits one job, and the matrix makes its jobs in list order, so
-  # the matrix lists the legs in the order they should start: the longest first, the first MAIN_SLOTS
-  # legs on groups 1 to MAIN_SLOTS (and the first PROOF_SLOTS on a proof's groups 1 to PROOF_SLOTS), and each
+  # the matrix lists the legs in the order they should start: the longest first, the first five
+  # legs on groups 1 to 5 (and the first four on a proof's groups 1 to 4), and each
   # later leg behind the leg that frees its group first, as measured in run 44155250216. The pins are
   # measured data: refresh them with vitest.shards.full.json. SC19 and SC20 hold their shape.
   tests:
@@ -231,23 +244,24 @@ jobs:
     needs: [gate, select]
     if: ${{ !cancelled() && needs.gate.outputs.start == 'true' && (needs.select.result == 'skipped' || needs.select.outputs.scope == 'full') }}
     runs-on: ubuntu-latest
-    # A backstop: the leg's test step limit (`next-limit` or `tooling-limit` below) and 3 minutes
-    # more, so 20 for a next leg and 33 for a tooling leg (GitHub's docs, "Contexts reference": this
+    # A backstop past the leg's test step limit (`next-limit` or `tooling-limit` below), 3 minutes
+    # more today, 20 for a next leg and 33 for a tooling leg, which the schema holds above each
+    # suite's step limit and its time table's and timings' (GitHub's docs, "Contexts reference": this
     # key may read `matrix`). In green runs 43765797242, 43734956911 and 43734841211 the steps
     # before a test step took at most 56 s in all (chromium's included). A numbered vitest leg runs
     # five steps after `vitest`, with 4 minutes of step limits against these 3 (the plan's call): on
     # four green main full runs (44268160795, 44250937513, 44242548956, 44232082653) they took 35 to
     # 85 s, so a leg reaches this limit only if vitest passes late and a later step hangs. A job
     # that hits it ends `cancelled` and so does its run; the report still names it as a time-out.
-    timeout-minutes: ${{ startsWith(matrix.shard, 'tooling-') && 33 || 20 }}
+    timeout-minutes: ${{ startsWith(matrix.shard, 'tooling-') && fromJSON(vars.CI_CONFIG).scheduled_tooling_timeout_minutes || fromJSON(vars.CI_CONFIG).scheduled_next_timeout_minutes }}
     # Fail fast, GitHub's own (ticket 990): the first red leg stops every other leg, so they free
-    # their runners, and the run still ends `failure`. MAIN_SLOTS legs at once on main, PROOF_SLOTS
-    # on any other ref, which `max-parallel` reads from `github` (it may not read `env`, so SC6 holds
-    # the two numbers equal to the settings); the report job after them, and the gate before them,
+    # their runners, and the run still ends `failure`. `scheduled_main_slots` legs at once on main,
+    # `scheduled_proof_slots` on any other ref, read from CI_CONFIG since `max-parallel` may not read `env`; the
+    # report job after them, and the gate before them,
     # alone.
     strategy:
       fail-fast: true
-      max-parallel: ${{ github.ref == 'refs/heads/main' && 5 || 4 }}
+      max-parallel: ${{ github.ref == 'refs/heads/main' && fromJSON(vars.CI_CONFIG).scheduled_main_slots || fromJSON(vars.CI_CONFIG).scheduled_proof_slots }}
       matrix:
         shard: ["tooling-1", "3", "2", "5", "tooling-2", "e2e-2", "1", "4", "e2e-1"]
     steps:
@@ -263,7 +277,7 @@ jobs:
       # that ran into it as a time-out.
       - name: vitest
         if: ${{ !startsWith(matrix.shard, 'e2e-') && !startsWith(matrix.shard, 'tooling-') }}
-        timeout-minutes: &next-limit 17
+        timeout-minutes: &next-limit ${{ fromJSON(vars.CI_CONFIG).scheduled_next_step_timeout_minutes }}
         env:
           SHARD: ${{ matrix.shard }}/5
           FABRIKA_TEST_DEPTH: full
@@ -277,14 +291,14 @@ jobs:
       - name: package receipt
         id: receipt
         if: success() && github.ref == 'refs/heads/main' && !startsWith(matrix.shard, 'e2e-') && !startsWith(matrix.shard, 'tooling-')
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).scheduled_package_timeout_minutes }}
         run: node .github/ci/related.ts --receipt
       # Only the leg whose receipt said kept: exactly the two files the law's run wrote, so a missing
       # one fails the step. The artifact's own name carries the commit and the attempt. The runner's
       # runtime token uploads it, as the two uploads below, so `permissions` stay as they are.
       - name: package archive
         if: success() && github.ref == 'refs/heads/main' && steps.receipt.outputs.kept == 'true'
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).scheduled_package_timeout_minutes }}
         uses: actions/upload-artifact@v7
         with:
           name: kalfa-config-${{ github.sha }}-attempt-${{ github.run_attempt }}
@@ -292,7 +306,7 @@ jobs:
             ${{ runner.temp }}/kalfa-config-package/kalfa-config-0.0.0.tgz
             ${{ runner.temp }}/kalfa-config-package/receipt.json
           if-no-files-found: error
-          retention-days: 90
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).package_retention_days }}
       # `--with-deps` runs apt itself, with no limit. apt.sh refreshes the lists first, on a mirror
       # that answers, as in check.yaml.
       - name: chromium
@@ -312,7 +326,7 @@ jobs:
       # legs had before the no-tooling-tests-on-the-merge-line rule took them off the merge line, on the step itself, as next's.
       - name: tooling tests
         if: startsWith(matrix.shard, 'tooling-')
-        timeout-minutes: &tooling-limit 30
+        timeout-minutes: &tooling-limit ${{ fromJSON(vars.CI_CONFIG).scheduled_tooling_step_timeout_minutes }}
         env:
           SHARD: ${{ matrix.shard }}/2
           FABRIKA_TEST_DEPTH: full
@@ -329,14 +343,14 @@ jobs:
           name: results-${{ startsWith(matrix.shard, 'tooling-') && matrix.shard || format('next-{0}', matrix.shard) }}
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).results_retention_days }}
       # The leg's time table (time-table.ts), as in check.yaml: each step's seconds from GitHub's jobs
       # API, read with the workflow's token, and the ten slowest test files of the leg's report, in
       # the job summary. On every result, and it never fails the job. Last of the job's commands.
       - name: time table
         if: always()
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).time_table_timeout_minutes }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           JOB_ID: ${{ job.check_run_id }}
@@ -350,13 +364,13 @@ jobs:
       - name: timings
         if: always()
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).timings_timeout_minutes }}
         uses: actions/upload-artifact@v7
         with:
           name: timings-${{ github.job }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/timings-${{ github.job }}-${{ matrix.shard }}.json
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).timings_retention_days }}
 
   # What a branch's proof run tests (a branch's proof run runs only the tests its change reaches, proof.ts). Only on a hand start on a branch other than
   # main, so main's push, catch-up and hand start never narrow (SC17). The whole history, blobless as
@@ -365,8 +379,8 @@ jobs:
   # start's `scope` input is `full`, for a `law`, else `changed` with each leg's files, and keeps that record,
   # the commits it chose from, the inputs and when, as the run's `proof-set` artifact, after a failed
   # select too, so a broken choice can be read. `SCOPE` and `LAW` are the hand start's two inputs,
-  # and only this step reads them (SC21). `MOST`, the most legs at once, is PROOF_SLOTS, so the
-  # `changed` matrix's `max-parallel` is its alias too, and the legs rotate over the proof groups by
+  # and only this step reads them (SC21). `MOST`, the most legs at once, reads `scheduled_proof_slots`, as
+  # the `changed` matrix's `max-parallel` does, and the legs rotate over the proof groups by
   # the run number; `LIMIT` is the legs' test step limit, an alias of its one line.
   select:
     concurrency:
@@ -376,7 +390,7 @@ jobs:
     needs: [gate]
     if: needs.gate.outputs.start == 'true' && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).scheduled_select_timeout_minutes }}
     outputs:
       scope: ${{ steps.set.outputs.scope }}
       legs: ${{ steps.set.outputs.legs }}
@@ -394,9 +408,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - id: set
         name: set
-        timeout-minutes: 5
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).scheduled_select_set_timeout_minutes }}
         env:
-          MOST: *proof-slots
+          MOST: ${{ fromJSON(vars.CI_CONFIG).scheduled_proof_slots }}
           LIMIT: *next-limit
           RECORD: ${{ runner.temp }}/proof-set.json
           RUN_NUMBER: ${{ github.run_number }}
@@ -411,7 +425,7 @@ jobs:
           name: proof-set
           path: ${{ runner.temp }}/proof-set.json
           if-no-files-found: ignore
-          retention-days: 90
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).proof_set_retention_days }}
 
   # A changed set's legs (a branch's proof run runs only the tests its change reaches): leg `k` runs exactly its list from `select`, over every project
   # proof.ts lists, so a list may hold next/'s in-memory, real-resource and visual laws and tooling
@@ -429,10 +443,10 @@ jobs:
     needs: [gate, select]
     if: needs.gate.outputs.start == 'true' && needs.select.outputs.scope == 'changed' && needs.select.outputs.legs != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).scheduled_next_timeout_minutes }}
     strategy:
       fail-fast: true
-      max-parallel: *proof-slots
+      max-parallel: ${{ fromJSON(vars.CI_CONFIG).scheduled_proof_slots }}
       matrix:
         shard: ${{ fromJSON(needs.select.outputs.legs) }}
     steps:
@@ -463,11 +477,11 @@ jobs:
           name: results-changed-${{ matrix.shard }}
           path: ${{ runner.temp }}/results.json
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).results_retention_days }}
       - name: time table
         if: always()
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).time_table_timeout_minutes }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           JOB_ID: ${{ job.check_run_id }}
@@ -478,13 +492,13 @@ jobs:
       - name: timings
         if: always()
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).timings_timeout_minutes }}
         uses: actions/upload-artifact@v7
         with:
           name: timings-${{ github.job }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/timings-${{ github.job }}-${{ matrix.shard }}.json
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: ${{ fromJSON(vars.CI_CONFIG).timings_retention_days }}
 
   # The verdict. On main: red opens one `ci-scheduled` issue naming the commits since the last
   # green full run, the legs that made it red and the failing tests, or comments on the open
@@ -506,7 +520,7 @@ jobs:
     needs: [gate, select, tests, changed]
     if: always() && needs.gate.outputs.start != 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).scheduled_report_timeout_minutes }}
     permissions:
       actions: read
       contents: read
@@ -534,4 +548,5 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           LIMIT_NEXT: *next-limit
           LIMIT_TOOLING: *tooling-limit
+          SHOWN: ${{ fromJSON(vars.CI_CONFIG).scheduled_report_shown }}
         run: node .github/ci/scheduled.mjs

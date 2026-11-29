@@ -60,6 +60,24 @@ it.prop(
       (w: Record<string, unknown>) => {
         map(map(w["jobs"])["exercise"])["timeout-minutes"] = 30;
       },
+      // CI_CONFIG: the check gone, or after the source checkout; a limit read before its check, or from another key.
+      (w: Record<string, unknown>) => {
+        const job = map(map(w["jobs"])["exercise"]);
+        job["steps"] = allSteps(job).toSpliced(2, 1);
+      },
+      (w: Record<string, unknown>) => {
+        const job = map(map(w["jobs"])["exercise"]);
+        const steps = allSteps(job);
+        [steps[2], steps[3]] = [steps[3]!, steps[2]!];
+        job["steps"] = steps;
+      },
+      (w: Record<string, unknown>) => {
+        map(map(w["jobs"])["exercise"])["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).plant_timeout_minutes }}`;
+      },
+      (w: Record<string, unknown>) => {
+        const steps = allSteps(map(map(w["jobs"])["exercise"]));
+        steps[6]!["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).plant_timeout_minutes }}`;
+      },
       (w: Record<string, unknown>) => {
         const steps = allSteps(map(map(w["jobs"])["exercise"]));
         steps[0]!["run"] = "true";
@@ -74,19 +92,19 @@ it.prop(
       },
       (w: Record<string, unknown>) => {
         const steps = allSteps(map(map(w["jobs"])["exercise"]));
-        map(steps[2]!["with"])["ref"] = "main";
+        map(steps[3]!["with"])["ref"] = "main";
       },
       (w: Record<string, unknown>) => {
         const steps = allSteps(map(map(w["jobs"])["exercise"]));
-        steps[5]!["env"] = { TOKEN: `\${{ secrets.GITHUB_TOKEN }}` };
+        steps[6]!["env"] = { TOKEN: `\${{ secrets.GITHUB_TOKEN }}` };
       },
       (w: Record<string, unknown>) => {
         const steps = allSteps(map(map(w["jobs"])["exercise"]));
-        steps[5]!["run"] = `\${{ inputs.command }}`;
+        steps[6]!["run"] = `\${{ inputs.command }}`;
       },
       (w: Record<string, unknown>) => {
         const steps = allSteps(map(map(w["jobs"])["exercise"]));
-        map(steps[6]!["with"])["path"] = `\${{ runner.temp }}/**`;
+        map(steps[7]!["with"])["path"] = `\${{ runner.temp }}/**`;
       },
     ];
 

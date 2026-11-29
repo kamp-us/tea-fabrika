@@ -35,6 +35,7 @@ const plants: Plant[] = [
       [`TT1: ${job}'s time table skips a canceled leg`, (w) => (table(w).if = "!cancelled()")],
       [`TT1: ${job}'s time table can fail the job`, (w) => Reflect.deleteProperty(table(w), "continue-on-error")],
       [`TT1: ${job}'s time table has no time limit`, (w) => Reflect.deleteProperty(table(w), "timeout-minutes")],
+      [`TT1: ${job}'s time table limit written out`, (w) => (table(w)["timeout-minutes"] = 1)],
       [`TT1: ${job}'s time table has no job id`, (w) => Reflect.deleteProperty(table(w).env!, "JOB_ID")],
       [
         `TT1: ${job}'s time table reads the old tooling legs' report`,
@@ -56,6 +57,11 @@ const plants: Plant[] = [
       [`TT2: ${job}'s timings skip a red leg`, (w) => (upload(w).if = "success()")],
       [`TT2: ${job}'s timings can fail the job`, (w) => Reflect.deleteProperty(upload(w), "continue-on-error")],
       [`TT2: ${job}'s timings have no time limit`, (w) => Reflect.deleteProperty(upload(w), "timeout-minutes")],
+      [
+        `TT2: ${job}'s timings limit read from the time table's key`,
+        (w) => (upload(w)["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG).time_table_timeout_minutes }}`),
+      ],
+      [`TT2: ${job}'s timings kept for a number of days written out`, (w) => (upload(w).with!["retention-days"] = 90)],
       [
         `TT2: ${job}'s timings upload before the time table writes them`,
         (w) => {

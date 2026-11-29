@@ -3,6 +3,7 @@ import { Predicate, Record as Rec } from "effect";
 // in check.yaml and in every other workflow a pull request or the merge queue starts, and nothing of
 // today's app (T2) or today's promise checks (T6, today's version is frozen and takes no new work; CI runs none of today's version's tests).
 import { parse } from "yaml";
+import { keyOf } from "./config.ts";
 import { relatedWorkload } from "./related.ts";
 import { CHANGED_FROM_BASE, compact, denominator, map, type Rule, SHARD_OF, steps } from "./shared.ts";
 
@@ -20,8 +21,8 @@ const TODAYS_PROMISES = /\bpnpm\s+(?:-\S+\s+|run\s+)*promises\b|packages\/promis
 const VITEST_CALL =
   /\bvitest\b(?!\.)|\b(?:pnpm|npm|yarn|bun)\b(?:\s+-{1,2}[\w-]+(?:[=\s]+[^\s-]\S*)?)*\s+(?:run(?:-script)?\s+)?(?:t|tst|test)(?=[\s:]|$)/;
 
-// The variables a vitest call may read, each only as the step's own env sets it: next's leg shard and
-// changes' outputs. Any other value could carry a `--project` the lint cannot see.
+// The variables a vitest call may read, each only as the step's own env sets it: next's leg shard,
+// changes' outputs and the vitest limits. Any other value could carry a `--project` the lint cannot see.
 const VITEST_VARS: Record<string, (value: unknown) => boolean> = {
   SHARD: (value) =>
     Predicate.isString(value) &&
@@ -30,6 +31,10 @@ const VITEST_VARS: Record<string, (value: unknown) => boolean> = {
     ).test(value),
   FILTER: (value) => compact(value) === "needs.changes.outputs.files||needs.changes.outputs.filter||'next/ kalfa/'",
   CHANGED: (value) => compact(value) === compact(CHANGED_FROM_BASE),
+  // A vitest limit is a CI_CONFIG key read whole (config.ts's R4): a number, which carries no project.
+  MAX_WORKERS: (value) => keyOf(value) !== undefined,
+  TEST_TIMEOUT: (value) => keyOf(value) !== undefined,
+  HOOK_TIMEOUT: (value) => keyOf(value) !== undefined,
 };
 
 // A vitest flag that picks another config or root, which could hold projects of any name.

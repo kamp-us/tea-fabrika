@@ -19,7 +19,7 @@ const sentinel = "scheduled job slots conform\n";
 const run = (input: string, args = ["--job-slots"]) =>
   spawnSync(process.execPath, [script, ...args], { input, encoding: "utf8" });
 
-// The scheduled-groups rule's split of the nine test groups: MAIN_SLOTS for main's full run (1 to 8), PROOF_SLOTS for a
+// The scheduled-groups rule's split of the nine test groups: main's full run's (1 to 8), and the rest for a
 // branch's proof, the rest; each `tests` leg's pin is its group's number, the first legs of each map
 // taking groups 1 to N in order, as SC20 asks.
 const Workflow = Schema.Struct({
@@ -61,10 +61,7 @@ const workflow = ({ main, upper, group, mainTail, proofTail }: typeof Workflow.T
   const proof = 9 - main;
   const w = parse(source);
   w.concurrency.group = group;
-  w.env = { GAP_MINUTES: 60, MAIN_SLOTS: main, PROOF_SLOTS: proof };
-  w.jobs.select.steps.find((step: { id?: string }) => step.id === "set").env.MOST = proof;
-  w.jobs.changed.strategy["max-parallel"] = proof;
-  w.jobs.tests.strategy["max-parallel"] = `\${{ ${REF} && ${main} || ${proof} }}`;
+  // The counts of legs at once stay CI_CONFIG's keys: the slots are the pins' groups, which the split draws.
   const shards: string[] = w.jobs.tests.strategy.matrix.shard;
   w.jobs.tests.concurrency.group = testsGroup(pinned(shards, main, mainTail), pinned(shards, proof, proofTail), upper);
   w.jobs.changed.concurrency.group = changedGroup(proof, upper);
@@ -162,8 +159,14 @@ it.prop(
     expression.jobs.changed.strategy.matrix.shard = `\${{ fromJSON(vars.shards) }}`;
     const parallel = structuredClone(w);
     parallel.jobs.changed.strategy["max-parallel"] = proof + 1;
+    // One group past the budget: main's pins reach one more group, the proof's as many as before.
     const budget = structuredClone(w);
-    budget.env.MAIN_SLOTS = value.main + 1;
+    const shards: string[] = budget.jobs.tests.strategy.matrix.shard;
+    budget.jobs.tests.concurrency.group = testsGroup(
+      pinned(shards, value.main + 1, value.mainTail),
+      pinned(shards, proof, value.proofTail),
+      value.upper,
+    );
     const private_ = structuredClone(w);
     private_.jobs.tests.concurrency.group = private_.jobs.tests.concurrency.group.replace(
       /scheduled-main-/i,

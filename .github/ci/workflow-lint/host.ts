@@ -1,6 +1,16 @@
 // Today's CI: fixed host-law suites on disposable runners (macOS for next/'s launchd laws and kalfa/config's file watch, Linux for P8).
 import { parse } from "yaml";
+import { isCheck, readsKey, readsKeyOrNone } from "./config.ts";
 import { allSteps, compact, map, sameEntries } from "./shared.ts";
+
+const key = (name: string) => `\${{ fromJSON(vars.CI_CONFIG).${name} }}`;
+
+/** A fixed suite's one law step's env: its depth, and its worker count from CI_CONFIG. */
+const SUITE_ENV = { FABRIKA_TEST_DEPTH: "full", MAX_WORKERS: key("host_max_workers") };
+
+/** Every job runs CI_CONFIG's check after its checkout, and its own limit reads host_timeout_minutes before it. */
+const checked = (job: Record<string, unknown>) =>
+  readsKeyOrNone(job["timeout-minutes"], "host_timeout_minutes") && allSteps(job).filter(isCheck).length === 1;
 
 const PATHS = [
   "next/packages/libfabrika/src/node/launchd/**",
@@ -14,7 +24,7 @@ const PATHS = [
 
 const R6 = [
   'git rev-parse HEAD > "$RUNNER_TEMP/e88-r6-head.txt"',
-  'pnpm exec vitest run --project next-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json"',
+  'pnpm exec vitest run --project next-integration --maxWorkers="$MAX_WORKERS" --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json"',
   "next/apps/fabrika/src/brain-life.integration.test.ts",
   "next/apps/fabrika/src/instance-wire.integration.test.ts",
   "next/apps/fabrika/src/worker-supervision.integration.test.ts",
@@ -22,13 +32,13 @@ const R6 = [
 
 const P8 = [
   'git rev-parse HEAD > "$RUNNER_TEMP/p8-head.txt"',
-  'pnpm exec vitest run --project tooling-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json"',
+  'pnpm exec vitest run --project tooling-integration --maxWorkers="$MAX_WORKERS" --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json"',
   ".github/ci/progress-reporter.integration.test.ts",
 ].join(" ");
 
 const CONFIG_WATCH = [
   'git rev-parse HEAD > "$RUNNER_TEMP/config-watch-head.txt"',
-  'pnpm exec vitest run --project next-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json"',
+  'pnpm exec vitest run --project next-integration --maxWorkers="$MAX_WORKERS" --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json"',
   "kalfa/config/src/SettingGroup.live.integration.test.ts",
 ].join(" ");
 
@@ -79,11 +89,18 @@ export const lintHost = (text: string): string[] => {
     compact(launchd["if"]) === "github.event_name!='workflow_dispatch'||inputs.suite=='l13'" &&
     l13?.["working-directory"] === "next/apps/fabrika" &&
     String(l13?.["run"]).includes(
-      "pnpm exec vitest run --maxWorkers=1 --root e2e --fileParallelism=false --testTimeout=120000 --hookTimeout=120000 electron-launchd.visual.test.ts",
-    ), "H2: L13 retains its automatic paths and default command");
+      'pnpm exec vitest run --maxWorkers="$MAX_WORKERS" --root e2e --fileParallelism=false --testTimeout="$TEST_TIMEOUT" --hookTimeout="$HOOK_TIMEOUT" electron-launchd.visual.test.ts',
+    ) &&
+    readsKey(map(l13?.["env"])["FABRIKA_P19_PORT"], "host_l13_port") &&
+    readsKey(map(l13?.["env"])["MAX_WORKERS"], "host_max_workers") &&
+    readsKey(map(l13?.["env"])["TEST_TIMEOUT"], "host_test_timeout_ms") &&
+    readsKey(
+      map(l13?.["env"])["HOOK_TIMEOUT"],
+      "host_hook_timeout_ms",
+    ), "H2: L13 retains its automatic paths and default command, its port, workers and test limits from CI_CONFIG");
   require(JSON.stringify(Object.keys(jobs).toSorted()) ===
     JSON.stringify(["config-watch", "e88-r6", "launchd", "p8"]) &&
-    [launchd, e88].every((job) => job["runs-on"] === "macos-15" && job["timeout-minutes"] === 20) &&
+    [launchd, e88].every((job) => job["runs-on"] === "macos-15" && checked(job)) &&
     compact(e88["if"]) ===
       "github.event_name=='workflow_dispatch'&&inputs.suite=='e88-r6'", "H3: E88 R6 is dispatch-only on the existing macOS runner and time limit");
 
@@ -93,12 +110,14 @@ export const lintHost = (text: string): string[] => {
     .replace(/\\\n\s*/g, " ")
     .replace(/\s+/g, " ")
     .trim() === R6 &&
-    JSON.stringify(run?.["env"]) === JSON.stringify({ FABRIKA_TEST_DEPTH: "full" }) &&
+    JSON.stringify(run?.["env"]) === JSON.stringify(SUITE_ENV) &&
     Object.keys(map(workflow["env"])).length === 0 &&
     Object.keys(map(e88["env"])).length === 0 &&
     e88["continue-on-error"] === undefined &&
     list.every(
-      (step) => step["continue-on-error"] === undefined && (step === run || Object.keys(map(step["env"])).length === 0),
+      (step) =>
+        step["continue-on-error"] === undefined &&
+        (step === run || isCheck(step) || Object.keys(map(step["env"])).length === 0),
     ) &&
     run?.["if"] ===
       undefined, "H4: E88 R6 runs all three fixed files at full depth, with genuine CI and blocking failures");
@@ -118,19 +137,20 @@ export const lintHost = (text: string): string[] => {
   const p8Run = p8Steps.find((step) => step["name"] === "P8 law");
   const p8Proof = p8Steps.find((step) => step["name"] === "P8 proof");
   require(p8["runs-on"] === "ubuntu-latest" &&
-    p8["timeout-minutes"] === 20 &&
+    checked(p8) &&
     compact(p8["if"]) === "github.event_name=='workflow_dispatch'&&inputs.suite=='p8'" &&
     String(p8Run?.["run"])
       .replace(/\\\n\s*/g, " ")
       .replace(/\s+/g, " ")
       .trim() === P8 &&
-    JSON.stringify(p8Run?.["env"]) === JSON.stringify({ FABRIKA_TEST_DEPTH: "full" }) &&
+    JSON.stringify(p8Run?.["env"]) === JSON.stringify(SUITE_ENV) &&
     Object.keys(map(workflow["env"])).length === 0 &&
     Object.keys(map(p8["env"])).length === 0 &&
     p8["continue-on-error"] === undefined &&
     p8Steps.every(
       (step) =>
-        step["continue-on-error"] === undefined && (step === p8Run || Object.keys(map(step["env"])).length === 0),
+        step["continue-on-error"] === undefined &&
+        (step === p8Run || isCheck(step) || Object.keys(map(step["env"])).length === 0),
     ) &&
     p8Run?.["if"] === undefined &&
     compact(p8Proof?.["if"]) === "always()" &&
@@ -148,19 +168,20 @@ export const lintHost = (text: string): string[] => {
   const watchRun = watchSteps.find((step) => step["name"] === "R3 law");
   const watchProof = watchSteps.find((step) => step["name"] === "R3 proof");
   require(watch["runs-on"] === "macos-15" &&
-    watch["timeout-minutes"] === 20 &&
+    checked(watch) &&
     compact(watch["if"]) === "github.event_name=='workflow_dispatch'&&inputs.suite=='config-watch'" &&
     String(watchRun?.["run"])
       .replace(/\\\n\s*/g, " ")
       .replace(/\s+/g, " ")
       .trim() === CONFIG_WATCH &&
-    JSON.stringify(watchRun?.["env"]) === JSON.stringify({ FABRIKA_TEST_DEPTH: "full" }) &&
+    JSON.stringify(watchRun?.["env"]) === JSON.stringify(SUITE_ENV) &&
     Object.keys(map(workflow["env"])).length === 0 &&
     Object.keys(map(watch["env"])).length === 0 &&
     watch["continue-on-error"] === undefined &&
     watchSteps.every(
       (step) =>
-        step["continue-on-error"] === undefined && (step === watchRun || Object.keys(map(step["env"])).length === 0),
+        step["continue-on-error"] === undefined &&
+        (step === watchRun || isCheck(step) || Object.keys(map(step["env"])).length === 0),
     ) &&
     watchRun?.["if"] === undefined &&
     compact(watchProof?.["if"]) === "always()" &&

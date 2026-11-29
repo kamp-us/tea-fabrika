@@ -44,7 +44,12 @@ const goneFlags = ["today", "e2e", "test"] as const;
 // last (F1), so T2 alone names it.
 const todaysE2e = (run: Record<string, string>) => (w: Workflow) => {
   Object.assign(w.jobs, {
-    e2e: { needs: "changes", if: guard("e2e"), "timeout-minutes": 25, steps: [run, stop] },
+    e2e: {
+      needs: "changes",
+      if: guard("e2e"),
+      "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}`,
+      steps: [run, stop],
+    },
   });
   w.jobs["ci-required"].needs.push("e2e");
 };
@@ -94,7 +99,7 @@ const plants: Plant[] = [
         test: {
           needs: "changes",
           if: guard("next"),
-          "timeout-minutes": 30,
+          "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}`,
           strategy: { "fail-fast": false, matrix: { shard: [1, 2] } },
           steps: [
             { name: "install", run: "pnpm install --frozen-lockfile" },
@@ -165,6 +170,19 @@ const plants: Plant[] = [
         { SHARD: "--project tooling" },
       ],
       ["next's filter variable read where no step sets it", "pnpm exec vitest run --project next $FILTER"],
+      // A vitest limit read from the step's env passes only as a CI_CONFIG key's read, which can carry no project.
+      ...(["MAX_WORKERS", "TEST_TIMEOUT", "HOOK_TIMEOUT"] as const).flatMap((name) => [
+        [
+          `the ${name} limit set to the tooling project`,
+          `pnpm exec vitest run --project next --maxWorkers="$${name}"`,
+          { [name]: "1 --project tooling" },
+        ] as const,
+        [
+          `the ${name} limit read as a key inside other text`,
+          `pnpm exec vitest run --project next --maxWorkers="$${name}"`,
+          { [name]: `\${{ format('{0} --project tooling', fromJSON(vars.CI_CONFIG).host_max_workers) }}` },
+        ] as const,
+      ]),
     ] as const
   ).map((planted): [string, (w: Workflow) => void] => [
     `T1: ${planted[0]}`,
@@ -325,7 +343,11 @@ for (const [name, plant, error] of [
       // With the stop step last, as every job but ci-required ends (F1).
       const run = { run: "pnpm --filter @kampus/fabrika-app-old e2e" };
       Object.assign(w.jobs, {
-        e2e: { needs: "changes", "timeout-minutes": 25, steps: [run, w.jobs["check"]!.steps.at(-1)] },
+        e2e: {
+          needs: "changes",
+          "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}`,
+          steps: [run, w.jobs["check"]!.steps.at(-1)],
+        },
       });
       w.jobs["ci-required"]!.needs = [...[w.jobs["ci-required"]!.needs ?? []].flat(), "e2e"];
     },

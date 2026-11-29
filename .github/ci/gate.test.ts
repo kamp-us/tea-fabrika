@@ -4,6 +4,7 @@ import { DateTime, Effect, Match, Predicate, Record as Rec, Schema } from "effec
 import * as fc from "fast-check";
 import { expect } from "vitest";
 import { parse } from "yaml";
+import { TODAY } from "./ci-config.test-support.ts";
 import * as gate from "./gate.mjs";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
@@ -155,6 +156,16 @@ const github = (
   return { calls, asks, send };
 };
 
+/** How the gate reads GitHub, as the decide step sets it from CI_CONFIG, at today's values. */
+const SETTINGS = {
+  GATE_TRIES: String(TODAY.scheduled_gate_tries),
+  GATE_BACKOFF_MS: String(TODAY.scheduled_gate_backoff_ms),
+  GATE_CALL_MS: String(TODAY.scheduled_gate_call_ms),
+  GATE_DEADLINE_MS: String(TODAY.scheduled_gate_deadline_ms),
+};
+
+const TRIES = TODAY.scheduled_gate_tries;
+
 const envOf = (event: Event, sha: string, gap: number, token = TOKEN, ref = "refs/heads/main") => ({
   GITHUB_TOKEN: token,
   GITHUB_REPOSITORY: "owner/repo",
@@ -166,6 +177,7 @@ const envOf = (event: Event, sha: string, gap: number, token = TOKEN, ref = "ref
   GITHUB_EVENT_NAME: event,
   GITHUB_RUN_ID: "999999",
   GAP_MINUTES: String(gap),
+  ...SETTINGS,
 });
 
 /** No real wait between tries: each wait is recorded. */
@@ -718,7 +730,7 @@ it.live(
 // ---------------------------------------------------------------- G5, a GitHub that fails
 
 it.live(
-  "G5 property: a call that fails is tried 3 times, and after the third failure the step exits non-zero with no start line; after every call answered it writes exactly one start line",
+  "G5 property: a call that fails is tried GATE_TRIES times, and after the last failure the step exits non-zero with no start line; after every call answered it writes exactly one start line",
   () =>
     Effect.gen(function* () {
       // Plant, after build, on gate.mjs and restored: write `start=true` when the reader fails (red on
@@ -750,8 +762,8 @@ it.live(
 
               for (const [index, ask] of asks.entries()) {
                 const [fails] = planOf(index);
-                expect(ask.tries, ask.url).toBe(fails >= 3 ? 3 : fails + 1);
-                gaveUp ||= fails >= 3;
+                expect(ask.tries, ask.url).toBe(fails >= TRIES ? TRIES : fails + 1);
+                gaveUp ||= fails >= TRIES;
               }
 
               // A call that failed for good is the last one: the gate stops there.
@@ -906,13 +918,19 @@ it.live(
 
 // ---------------------------------------------------------------- G7, a walk that runs out of time
 
-/** The gate step's own time limit in scheduled.yaml, which ends the step `failure` when it is hit. */
+/**
+ * The gate step's own time limit, which ends the step `failure` when it is hit: the CI_CONFIG key scheduled.yaml's
+ * decide step reads, at today's value, or NaN when the step reads another.
+ */
 const stepLimit = (() => {
   const workflow = parse(readFileSync(new URL("../workflows/scheduled.yaml", import.meta.url), "utf8"));
   const steps: { id?: string; "timeout-minutes"?: unknown }[] = workflow?.jobs?.gate?.steps ?? [];
   const limit = steps.find((step) => step.id === "decide")?.["timeout-minutes"];
 
-  return Predicate.isNumber(limit) ? limit * MINUTE : Number.NaN;
+  return Predicate.isString(limit) &&
+    /^\$\{\{\s*fromJSON\(vars\.CI_CONFIG\)\.scheduled_gate_step_timeout_minutes\s*\}\}$/.test(limit)
+    ? TODAY.scheduled_gate_step_timeout_minutes * MINUTE
+    : Number.NaN;
 })();
 
 it.live(
@@ -922,7 +940,9 @@ it.live(
       // The review of pull request 1404: a gate that ran into its job's limit ended `cancelled`, read
       // as stopped by a person, so no sev1 opened. Plant, run once on gate.mjs and restored: no
       // deadline (red: a slow walk ends past the step's limit).
-      expect(Number.isFinite(stepLimit), "scheduled.yaml's decide step has a timeout-minutes").toBe(true);
+      expect(Number.isFinite(stepLimit), "scheduled.yaml's decide step reads scheduled_gate_step_timeout_minutes").toBe(
+        true,
+      );
       const reached = { answered: 0, outOfTime: 0 };
       yield* promised(() =>
         fc.assert(
@@ -1118,3 +1138,71 @@ it("G9d property: a canceled full run on main's head neither tests it nor counts
     options,
   );
 });
+
+// ---------------------------------------------------------------- G10, the settings come from CI_CONFIG
+
+/** A setting the gate reads, and how it may be wrong: missing, or not a whole number from 1. */
+const SETTING = fc.constantFrom("GAP_MINUTES", "GATE_TRIES", "GATE_BACKOFF_MS", "GATE_CALL_MS", "GATE_DEADLINE_MS");
+
+const BAD = fc.oneof(fc.constant(undefined), fc.constantFrom("", "0", "-2", "1.5", "soon", "3 ", "1e3"));
+
+it.live(
+  "G10 property: the gate reads its tries, its wait, its call limit and its deadline from its step's env, and a setting missing or bad fails the step naming it, with no start line",
+  () =>
+    Effect.gen(function* () {
+      // Plants, each run once on gate.mjs and restored: TRIES written back as 3 (red: a drawn count of tries), the
+      // backoff read as 2000 (red: the waits), the call limit read as 10 s (red: a call's signal past its limit), a
+      // default put back for GATE_DEADLINE_MS (red: a missing deadline answers), the name left out of the line (red).
+      const reached = new Set<string>();
+      yield* promised(() =>
+        fc.assert(
+          fc.asyncProperty(
+            fc.integer({ min: 1, max: 5 }),
+            fc.integer({ min: 1, max: 5000 }),
+            fc.integer({ min: 1, max: 20_000 }),
+            fc.option(fc.tuple(SETTING, BAD), { nil: undefined }),
+            async (tries, backoff, call, bad) => {
+              reached.add(bad === undefined ? "read" : `${bad[0]} ${bad[1] === undefined ? "missing" : "bad"}`);
+
+              const env: Record<string, string | undefined> = {
+                ...envOf("schedule", HEAD, 60),
+                GATE_TRIES: String(tries),
+                GATE_BACKOFF_MS: String(backoff),
+                GATE_CALL_MS: String(call),
+                GATE_DEADLINE_MS: String(10 * 60_000),
+              };
+
+              if (bad !== undefined) {
+                env[bad[0]] = bad[1];
+
+                if (bad[1] === undefined) {
+                  delete env[bad[0]];
+                }
+              }
+
+              // Every call fails, so the gate tries each one its count of times and gives up.
+              const { calls, send } = github([], () => 500);
+              const { asked, sleep } = waits();
+              const result = await gate.main(env, { send, sleep, now: () => BASE });
+
+              expect(result.code).toBe(1);
+              expect(result.output).toBe("");
+
+              if (bad !== undefined) {
+                expect(result.line).toContain(bad[0]);
+                expect(calls).toHaveLength(0);
+
+                return;
+              }
+
+              expect(calls).toHaveLength(tries);
+              expect(asked).toEqual(Array.from({ length: tries - 1 }, (_, index) => backoff * (index + 1)));
+            },
+          ),
+          options,
+        ),
+      );
+      // Every setting is drawn missing and bad, and a run with all of them set.
+      expect(reached.size).toBe(11);
+    }),
+);

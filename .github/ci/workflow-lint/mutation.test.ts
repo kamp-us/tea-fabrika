@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
+import { SCHEMA } from "./config.ts";
 import { lintMutation } from "./mutation.ts";
 import { allSteps, map } from "./shared.ts";
 
@@ -166,63 +167,146 @@ it("MU9: each workflow keeps its run-list read, its main-only guard and its gate
   }
 });
 
-it("MU10: a job's timeout raised past its cap is refused", () => {
-  const f = files();
-  job(f.run, "mutation")["timeout-minutes"] = 46;
-  expect(lint(f)).toEqual(only("MU10", "mutation.yaml"));
+const key = (name: string) => `\${{ fromJSON(vars.CI_CONFIG).${name} }}`;
 
-  const g = files();
-  job(g.run, "gate")["timeout-minutes"] = 6;
-  expect(lint(g)).toEqual(only("MU10", "mutation.yaml"));
+const stepOf = (workflow: Record<string, unknown>, name: string, id: string) =>
+  allSteps(job(workflow, name)).find((s) => s["id"] === id)!;
 
-  const h = files();
-  job(h.beat, "heartbeat")["timeout-minutes"] = 11;
-  expect(lint(h)).toEqual(only("MU10", "mutation-heartbeat.yaml"));
-});
+// Plants: `capped` true for any key (red: an uncapped key), the gate's `|| '{}'` form not asked for (red: the plain
+// read), the cap compared with the key's least in place of its most (red: every uncapped key).
+it("MU10: a job's limit is a CI_CONFIG key the schema caps at the job's cap, the gate's read before its check", () => {
+  const plants: [string, "mutation.yaml" | "mutation-heartbeat.yaml", (f: ReturnType<typeof files>) => void][] = [
+    [
+      "the work job reads a key with no cap",
+      "mutation.yaml",
+      (f) => (job(f.run, "mutation")["timeout-minutes"] = key("host_timeout_minutes")),
+    ],
+    ["the work job writes its limit out", "mutation.yaml", (f) => (job(f.run, "mutation")["timeout-minutes"] = 45)],
+    [
+      "the gate's limit waits for a check it runs itself",
+      "mutation.yaml",
+      (f) => (job(f.run, "gate")["timeout-minutes"] = key("mutation_gate_timeout_minutes")),
+    ],
+    [
+      "the gate reads the work job's cap",
+      "mutation.yaml",
+      (f) =>
+        (job(f.run, "gate")["timeout-minutes"] = `\${{ fromJSON(vars.CI_CONFIG || '{}').mutation_timeout_minutes }}`),
+    ],
+    [
+      "the check reads the work job's cap",
+      "mutation-heartbeat.yaml",
+      (f) => (job(f.beat, "heartbeat")["timeout-minutes"] = key("mutation_timeout_minutes")),
+    ],
+    [
+      "the heartbeat's gate writes its limit out",
+      "mutation-heartbeat.yaml",
+      (f) => (job(f.beat, "gate")["timeout-minutes"] = 5),
+    ],
+  ];
 
-it("MU11: a setting outside its range, or no number, is refused wherever it is set", () => {
-  for (const [name, bad] of [
-    ["MUTATION_LATE_MINUTES", "30"],
-    ["MUTATION_LATE_MINUTES", "99999"],
-    ["MUTATION_LATE_MINUTES", "soon"],
-    ["MUTATION_GAP_MINUTES", "1"],
-    ["MUTATION_GAP_MINUTES", "1000"],
-  ] as const) {
+  for (const [label, file, plant] of plants) {
     const f = files();
-    map(job(f.beat, "heartbeat")["env"])[name] = bad;
-    expect(lint(f), `${name}=${bad}`).toEqual(only("MU11", "mutation-heartbeat.yaml"));
-  }
-
-  const g = files();
-  map(g.run["env"])["MUTATION_MAX_RELATED"] = "500";
-  expect(lint(g)).toEqual(only("MU11", "mutation.yaml"));
-
-  for (const [name, bad] of [
-    ["MUTATION_FAIL_STREAK", "0"],
-    ["MUTATION_FAIL_STREAK", "11"],
-    ["MUTATION_FAIL_GAP_MINUTES", "1"],
-    ["MUTATION_FAIL_GAP_MINUTES", "1000"],
-  ] as const) {
-    const h = files();
-    map(h.run["env"])[name] = bad;
-    expect(lint(h), `${name}=${bad}`).toEqual(only("MU11", "mutation.yaml"));
+    plant(f);
+    expect(lint(f), label).toEqual(only("MU10", file));
   }
 });
 
-// pinned: heartbeat.test.ts holds the same two numbers for the range heartbeat.ts enforces. A test here may not
-// import a script from .agents/skills, or a change to that script would select this file too (related.test.ts).
-it("pinned: the lint's range for the limit is 105 to 1440 minutes, the one heartbeat.ts enforces", () => {
-  const f = files();
-  const LATE_RANGE = { least: 105, most: 1440 };
+// Plant, run once on mutation.ts and restored: the schema's cap not read (red: each looser schema passes).
+it("MU10 and MU11: a schema that lets a limit past its job's cap, or a setting out of its range, is refused, naming the workflow", () => {
+  const loose = (key: string, range: { minimum?: number; maximum?: number }) => ({
+    ...SCHEMA!,
+    keys: { ...SCHEMA!.keys, [key]: { type: "count" as const, ...range } },
+  });
 
-  for (const edge of [LATE_RANGE.least, LATE_RANGE.most]) {
-    map(job(f.beat, "heartbeat")["env"])["MUTATION_LATE_MINUTES"] = String(edge);
-    expect(lint(f), String(edge)).toEqual([]);
+  type File = "mutation.yaml" | "mutation-heartbeat.yaml";
+
+  // The two gates share their limit's key, so a loose gate cap names both workflows.
+  const cases: [string, string, readonly File[], Record<string, number>][] = [
+    ["MU10", "mutation_timeout_minutes", ["mutation.yaml"], { maximum: 46 }],
+    ["MU10", "mutation_timeout_minutes", ["mutation.yaml"], {}],
+    ["MU10", "mutation_gate_timeout_minutes", ["mutation.yaml", "mutation-heartbeat.yaml"], { maximum: 6 }],
+    ["MU10", "mutation_heartbeat_timeout_minutes", ["mutation-heartbeat.yaml"], { maximum: 11 }],
+    ["MU11", "mutation_max_related", ["mutation.yaml"], { maximum: 51 }],
+    ["MU11", "mutation_heartbeat_gap_minutes", ["mutation-heartbeat.yaml"], { minimum: 9, maximum: 240 }],
+  ];
+
+  for (const [law, key, named, range] of cases) {
+    const errors = lintMutation(read("mutation.yaml"), read("mutation-heartbeat.yaml"), loose(key, range));
+    expect(errors, `${key} ${JSON.stringify(range)}`).toEqual(named.flatMap((file) => only(law, file)));
   }
+});
 
-  for (const edge of [LATE_RANGE.least - 1, LATE_RANGE.most + 1]) {
-    map(job(f.beat, "heartbeat")["env"])["MUTATION_LATE_MINUTES"] = String(edge);
-    expect(lint(f), String(edge)).toEqual(only("MU11", "mutation-heartbeat.yaml"));
+// Plants: `within` true for any key (red: each key out of range), the gate's settings not asked for (red: a dropped
+// MUTATION_SCAN), the range step's MUTATION_MAX_RELATED not asked for (red: the dropped setting).
+it("MU11: a setting is a CI_CONFIG key the schema holds inside the setting's range, wherever it is set, and the steps that read one set it", () => {
+  const plants: [string, "mutation.yaml" | "mutation-heartbeat.yaml", (f: ReturnType<typeof files>) => void][] = [
+    [
+      "the heartbeat's gap reads a key with no top",
+      "mutation-heartbeat.yaml",
+      (f) => (map(stepOf(f.beat, "gate", "gate")["env"])["MUTATION_GAP_MINUTES"] = key("mutation_scan")),
+    ],
+    [
+      "the heartbeat's gap written out",
+      "mutation-heartbeat.yaml",
+      (f) => (map(stepOf(f.beat, "gate", "gate")["env"])["MUTATION_GAP_MINUTES"] = "60"),
+    ],
+    [
+      "the heartbeat's limit written out",
+      "mutation-heartbeat.yaml",
+      (f) => (map(job(f.beat, "heartbeat")["env"])["MUTATION_LATE_MINUTES"] = "210"),
+    ],
+    [
+      "the heartbeat's limit read from a key with a wider range",
+      "mutation-heartbeat.yaml",
+      (f) => (map(job(f.beat, "heartbeat")["env"])["MUTATION_LATE_MINUTES"] = key("mutation_scan")),
+    ],
+    [
+      "the heartbeat's gate drops its scan",
+      "mutation-heartbeat.yaml",
+      (f) => delete map(stepOf(f.beat, "gate", "gate")["env"])["MUTATION_SCAN"],
+    ],
+    [
+      "the heartbeat's gate drops its gap",
+      "mutation-heartbeat.yaml",
+      (f) => delete map(stepOf(f.beat, "gate", "gate")["env"])["MUTATION_GAP_MINUTES"],
+    ],
+    [
+      "the fail streak reads the fail gap's key",
+      "mutation.yaml",
+      (f) => (map(stepOf(f.run, "gate", "gate")["env"])["MUTATION_FAIL_STREAK"] = key("mutation_fail_gap_minutes")),
+    ],
+    [
+      "the fail gap reads a key with no top",
+      "mutation.yaml",
+      (f) => (map(stepOf(f.run, "gate", "gate")["env"])["MUTATION_FAIL_GAP_MINUTES"] = key("mutation_scan")),
+    ],
+    [
+      "the related cap reads a key with no top",
+      "mutation.yaml",
+      (f) => (map(stepOf(f.run, "mutation", "range")["env"])["MUTATION_MAX_RELATED"] = key("mutation_scan")),
+    ],
+    [
+      "the related cap set at the top level, written out",
+      "mutation.yaml",
+      (f) => (f.run["env"] = { MUTATION_MAX_RELATED: "12" }),
+    ],
+    [
+      "the range step drops the related cap",
+      "mutation.yaml",
+      (f) => delete map(stepOf(f.run, "mutation", "range")["env"])["MUTATION_MAX_RELATED"],
+    ],
+    [
+      "the gate drops its fail streak",
+      "mutation.yaml",
+      (f) => delete map(stepOf(f.run, "gate", "gate")["env"])["MUTATION_FAIL_STREAK"],
+    ],
+  ];
+
+  for (const [label, file, plant] of plants) {
+    const f = files();
+    plant(f);
+    expect(lint(f), label).toEqual(only("MU11", file));
   }
 });
 

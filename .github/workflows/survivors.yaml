@@ -37,12 +37,18 @@ jobs:
     # Fail a dispatch on another ref. A skipped green job would hide a bad request.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    # The one job, so it checks the CI_CONFIG repository variable after its checkout: its own limit reads the
+    # variable with `|| '{}'`, and the check fails naming the first missing or bad key.
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').survivors_timeout_minutes }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       - uses: ./.github/actions/pnpm
       - run: pnpm install --frozen-lockfile
       - name: survivors

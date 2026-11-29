@@ -20,7 +20,9 @@ permissions:
 jobs:
   exercise:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The one job, so it checks the CI_CONFIG repository variable after its trusted checkout: its own limit reads
+    # the variable with `|| '{}'`, and the check fails naming the first missing or bad key.
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').plant_timeout_minutes }}
     steps:
       # Fail a dispatch on another ref. A skipped green job would hide a bad request.
       - name: trusted main
@@ -31,6 +33,10 @@ jobs:
           persist-credentials: false
           submodules: false
           lfs: false
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.sha }}
@@ -47,7 +53,7 @@ jobs:
             exit 1
           fi
       - name: exercise
-        timeout-minutes: 17
+        timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).plant_step_timeout_minutes }}
         run: nice -n 19 node .github/ci/plant.ts
       - name: sanitized observations
         if: always()

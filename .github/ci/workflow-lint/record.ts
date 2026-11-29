@@ -1,12 +1,13 @@
 import { Predicate, Record as Rec } from "effect";
 // Today's CI, serving both versions. check.yaml's Q1: the record a ready pull request run leaves
 // for the merge queue, its one upload, and every job testing the tree the record names.
+import { readsKey } from "./config.ts";
 import { allSteps, classifier, compact, FLAGS, map, type Rule, sameEntries, steps, uses } from "./shared.ts";
 import { isTimings, TIMED_LEGS } from "./time-tables.ts";
 
 // Q1. The record a ready pull request run leaves for the merge queue: its pass of changes.mjs, on a
 // ready pull request alone, the merge commit the run checks out, and the upload of what it wrote
-// under the name it printed. `retention-days` is a setting (a choice that makes sense as a setting is a setting, declared once), so only its being there is held.
+// under the name it printed. `retention-days` is a setting (a choice that makes sense as a setting is a setting, declared once), so only its read of CI_CONFIG's record_retention_days is held.
 
 const RECORD = "node .github/ci/changes.mjs --record";
 
@@ -75,9 +76,10 @@ export const record: Rule = ({ jobs }, require) => {
       Rec.toEntries(map(upload["with"])).filter(([key]) => key !== "retention-days"),
       Rec.toEntries(RECORD_UPLOAD),
     ) &&
-    Predicate.isNumber(kept) &&
-    kept >=
-      1, "Q1: changes uploads the record once, after the record step, under the name it printed, and its failure fails nothing");
+    readsKey(
+      kept,
+      "record_retention_days",
+    ), "Q1: changes uploads the record once, after the record step, under the name it printed, and its failure fails nothing");
 
   // Q1. The record names the tree of `github.sha`, so every job must test that tree: a checkout
   // told another `ref` or `repository` (say the branch's head) would test one tree while the record
@@ -107,7 +109,7 @@ export const record: Rule = ({ jobs }, require) => {
         name: "related-set",
         path: `\${{ runner.temp }}/related-set.json`,
         "if-no-files-found": "ignore",
-        "retention-days": 90,
+        "retention-days": `\${{ fromJSON(vars.CI_CONFIG).related_set_retention_days }}`,
       },
     ],
     [
@@ -117,7 +119,7 @@ export const record: Rule = ({ jobs }, require) => {
         name: `results-related-\${{ matrix.shard }}`,
         path: `\${{ runner.temp }}/related.json`,
         "if-no-files-found": "error",
-        "retention-days": 7,
+        "retention-days": `\${{ fromJSON(vars.CI_CONFIG).results_retention_days }}`,
       },
     ],
   ] as const;

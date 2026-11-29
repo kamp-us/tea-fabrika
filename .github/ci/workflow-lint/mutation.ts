@@ -3,6 +3,7 @@
 // mutation-heartbeat.yaml's triggers, grants and settings (heartbeat.ts holds the alarm's own laws).
 import { Predicate, Result } from "effect";
 import { parse } from "yaml";
+import { type ConfigSchema, keyOf, rangeOf, readsKey, readsKeyOrNone, SCHEMA } from "./config.ts";
 import { allSteps, isMap, map } from "./shared.ts";
 
 const read = (text: string) => Result.try(() => map(parse(text)));
@@ -29,7 +30,28 @@ const startsLike = (on: Record<string, unknown>) =>
 /** The longest each job may run, in minutes: the work job's own limit, and a cheap gate or check's. */
 const CAPS = { mutation: 45, gate: 5, heartbeat: 10 } as const;
 
-/** The sane range of each setting a workflow may set, in minutes or files. heartbeat.ts holds `LATE_RANGE`. */
+/** Whether `key`'s range in `schema` stays inside `least` to `most`, so no value the check passes leaves it. */
+const within = (key: string | undefined, least: number, most: number, schema: ConfigSchema | undefined) => {
+  const range = key === undefined ? undefined : rangeOf(key, schema);
+
+  return range !== undefined && range.least >= least && range.most <= most;
+};
+
+/** A job's limit reads `key` (the gate's with `|| '{}'`, since it checks CI_CONFIG first), capped at `cap` by the schema. */
+const capped = (limit: unknown, key: string, cap: number, gate: boolean, schema: ConfigSchema | undefined) =>
+  (gate ? readsKeyOrNone(limit, key) : readsKey(limit, key)) && within(key, 1, cap, schema);
+
+/** The settings the gate step reads (mutation-gate.mjs throws on one missing), each set from CI_CONFIG. */
+const GATE_SETTINGS = ["MUTATION_FAIL_STREAK", "MUTATION_FAIL_GAP_MINUTES", "MUTATION_SCAN"] as const;
+
+/** Whether the gate step sets each of `names` from a CI_CONFIG key. */
+const setsAll = (job: Record<string, unknown>, names: readonly string[]) => {
+  const env = map(allSteps(job).find((step) => step["id"] === "gate")?.["env"]);
+
+  return names.every((name) => keyOf(env[name]) !== undefined);
+};
+
+/** The sane range of each setting a workflow may set, in minutes or files, which the key it reads keeps. heartbeat.ts holds `LATE_RANGE`. */
 const RANGES = {
   MUTATION_LATE_MINUTES: [105, 24 * 60],
   MUTATION_GAP_MINUTES: [10, 240],
@@ -38,15 +60,24 @@ const RANGES = {
   MUTATION_MAX_RELATED: [1, 50],
 } as const;
 
-/** The settings a workflow sets, in its top-level `env` or a job's: each a whole number in its range. */
-const settingsInRange = (workflow: Record<string, unknown>) => {
-  const places = [map(workflow["env"]), ...Object.values(map(workflow["jobs"])).map((job) => map(map(job)["env"]))];
+/**
+ * The settings a workflow sets, in its top-level `env`, a job's or a step's: each a read of a CI_CONFIG key whose range
+ * in the schema stays inside the setting's, so the check refuses a value out of it.
+ */
+const settingsInRange = (workflow: Record<string, unknown>, schema: ConfigSchema | undefined) => {
+  const jobs = Object.values(map(workflow["jobs"])).map(map);
+
+  const places = [
+    map(workflow["env"]),
+    ...jobs.map((job) => map(job["env"])),
+    ...jobs.flatMap((job) => allSteps(job).map((step) => map(step["env"]))),
+  ];
 
   return places.every((env) =>
     Object.entries(RANGES).every(([name, [least, most]]) => {
       const value = env[name];
 
-      return value === undefined || (/^\d+$/.test(String(value)) && Number(value) >= least && Number(value) <= most);
+      return value === undefined || within(keyOf(value), least, most, schema);
     }),
   );
 };
@@ -81,7 +112,11 @@ const touchesIssues = (grant: unknown) => grant === "write-all" || (isMap(grant)
  * The laws on the hourly mutation run and its heartbeat. Each message starts with its workflow's
  * file name and a law's number, MU1 to MU12.
  */
-export const lintMutation = (runText: string, heartbeatText: string): string[] => {
+export const lintMutation = (
+  runText: string,
+  heartbeatText: string,
+  schema: ConfigSchema | undefined = SCHEMA,
+): string[] => {
   const errors: string[] = [];
   const run = read(runText);
   const beat = read(heartbeatText);
@@ -129,13 +164,25 @@ export const lintMutation = (runText: string, heartbeatText: string): string[] =
         "gate",
       ]), "the run list is readable (`actions: read` on the workflow and the gate), both jobs run only on main, and the work job needs the gate and starts only when it says so");
 
-  require("mutation.yaml", "MU10", Number(workJob["timeout-minutes"]) <= CAPS.mutation &&
-    Number(gateJob["timeout-minutes"]) <=
-      CAPS.gate, `the work job runs at most ${CAPS.mutation} minutes and the gate ${CAPS.gate}`);
+  require("mutation.yaml", "MU10", capped(
+    workJob["timeout-minutes"],
+    "mutation_timeout_minutes",
+    CAPS.mutation,
+    false,
+    schema,
+  ) &&
+    capped(
+      gateJob["timeout-minutes"],
+      "mutation_gate_timeout_minutes",
+      CAPS.gate,
+      true,
+      schema,
+    ), `the work job runs at most ${CAPS.mutation} minutes and the gate ${CAPS.gate}, each limit a CI_CONFIG key the schema caps`);
 
-  require("mutation.yaml", "MU11", settingsInRange(
-    mutation,
-  ), "each setting is a whole number in its range (fail streak 1 to 10, fail gap 10 to 240 minutes, related files 1 to 50)");
+  require("mutation.yaml", "MU11", settingsInRange(mutation, schema) &&
+    setsAll(gateJob, GATE_SETTINGS) &&
+    keyOf(map(allSteps(workJob).find((step) => step["id"] === "range")?.["env"])["MUTATION_MAX_RELATED"]) !==
+      undefined, "each setting is a CI_CONFIG key the schema holds in its range (fail streak 1 to 10, fail gap 10 to 240 minutes, related files 1 to 50), and the gate and range steps set the ones they read");
 
   require("mutation.yaml", "MU12", /--workflow mutation\.yaml --job mutation\b/.test(runOf(gateJob, "gate")) &&
     !runOf(gateJob, "gate").includes("--paced") &&
@@ -179,13 +226,26 @@ export const lintMutation = (runText: string, heartbeatText: string): string[] =
         "gate",
       ]), "the run list is readable (`actions: read` on the gate and the check), both jobs run only on main, and the check needs the gate and starts only when it says so");
 
-  require("mutation-heartbeat.yaml", "MU10", Number(job["timeout-minutes"]) <= CAPS.heartbeat &&
-    Number(beatGate["timeout-minutes"]) <=
-      CAPS.gate, `the check runs at most ${CAPS.heartbeat} minutes and the gate ${CAPS.gate}`);
+  require("mutation-heartbeat.yaml", "MU10", capped(
+    job["timeout-minutes"],
+    "mutation_heartbeat_timeout_minutes",
+    CAPS.heartbeat,
+    false,
+    schema,
+  ) &&
+    capped(
+      beatGate["timeout-minutes"],
+      "mutation_gate_timeout_minutes",
+      CAPS.gate,
+      true,
+      schema,
+    ), `the check runs at most ${CAPS.heartbeat} minutes and the gate ${CAPS.gate}, each limit a CI_CONFIG key the schema caps`);
 
-  require("mutation-heartbeat.yaml", "MU11", settingsInRange(
-    watcher,
-  ), "each setting is a whole number in its range (limit 105 to 1440 minutes, gap 10 to 240)");
+  require("mutation-heartbeat.yaml", "MU11", settingsInRange(watcher, schema) &&
+    setsAll(beatGate, [
+      ...GATE_SETTINGS,
+      "MUTATION_GAP_MINUTES",
+    ]), "each setting is a CI_CONFIG key the schema holds in its range (limit 105 to 1440 minutes, gap 10 to 240), and the gate step sets the ones it reads");
 
   require("mutation-heartbeat.yaml", "MU12", /--workflow mutation-heartbeat\.yaml --job heartbeat\b/.test(
     runOf(beatGate, "gate"),

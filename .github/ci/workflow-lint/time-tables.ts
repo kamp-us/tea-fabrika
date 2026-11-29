@@ -1,7 +1,8 @@
-import { Predicate, Record as Rec } from "effect";
+import { Record as Rec } from "effect";
 // Today's CI, serving both versions. TT1 and TT2: each test leg's time table (time-table.ts) and
 // its timings upload, in check.yaml and scheduled.yaml.
 import { fileName, STEP } from "../time-table.ts";
+import { readsKey } from "./config.ts";
 import { compact, env, map, type Rule, sameEntries, steps, TOKEN, uses } from "./shared.ts";
 
 // Each test leg's time table (time-table.ts): its steps' seconds from GitHub's jobs API, read with
@@ -24,8 +25,8 @@ export const TIMED_LEGS = [
   ["related", "related.json"],
 ] as const;
 
-// A timings upload's `with:`, whole. `retention-days` is a setting (a choice that makes sense as a setting is a setting, declared once), so only its being there is
-// held, as for the record's upload. Its name starts `timings-`, so it can never be taken for a
+// A timings upload's `with:`, whole. `retention-days` is a setting (a choice that makes sense as a setting is a setting, declared once), so the
+// lint holds only that it reads its CI_CONFIG key, timings_retention_days, as the record's upload reads its own. Its name starts `timings-`, so it can never be taken for a
 // tested-tree record, which `matched` (changes.mjs) finds by its `tested-<tree>-<base>` name (Q1).
 const TIMINGS = {
   name: `timings-\${{ github.job }}-\${{ matrix.shard }}-attempt-\${{ github.run_attempt }}`,
@@ -44,8 +45,7 @@ export const isTimings = (step: Record<string, unknown>): boolean => {
       Rec.toEntries(given).filter(([key]) => key !== "retention-days"),
       Rec.toEntries(TIMINGS),
     ) &&
-    Predicate.isNumber(kept) &&
-    kept >= 1
+    readsKey(kept, "timings_retention_days")
   );
 };
 
@@ -70,7 +70,7 @@ export const timed = (name: string, job: Record<string, unknown>, report: string
       table?.["name"] === STEP &&
       compact(table["if"]) === "always()" &&
       table["continue-on-error"] === true &&
-      table["timeout-minutes"] === 1 &&
+      readsKey(table["timeout-minutes"], "time_table_timeout_minutes") &&
       JSON.stringify(table["env"]) === JSON.stringify(timeTableEnv(report)) &&
       list.filter((s) => "run" in s).at(-1) === table
     )
@@ -87,7 +87,7 @@ export const timed = (name: string, job: Record<string, unknown>, report: string
       isTimings(upload) &&
       compact(upload?.["if"]) === "always()" &&
       upload?.["continue-on-error"] === true &&
-      upload["timeout-minutes"] === 1 &&
+      readsKey(upload["timeout-minutes"], "timings_timeout_minutes") &&
       table !== undefined &&
       list.indexOf(upload ?? {}) > list.indexOf(table)
     )

@@ -1,5 +1,6 @@
 // Today's lead tooling. The manual exercise has no variable command or runner policy.
 import { parse } from "yaml";
+import { CHECK_RUN, CHECK_STEP } from "./config.ts";
 import { isMap, map } from "./shared.ts";
 
 const checkout = { "persist-credentials": false, submodules: false, lfs: false };
@@ -29,10 +30,12 @@ const expected = {
   jobs: {
     exercise: {
       "runs-on": "ubuntu-latest",
-      "timeout-minutes": 20,
+      // The one job, so it checks CI_CONFIG after the trusted checkout; its own limit reads it before that check.
+      "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG || '{}').plant_timeout_minutes }}`,
       steps: [
         { name: "trusted main", run: 'test "$GITHUB_REF" = refs/heads/main' },
         { uses: "actions/checkout@v7", with: { ref: `\${{ github.workflow_sha }}`, ...checkout } },
+        { name: CHECK_STEP, env: { CI_CONFIG: `\${{ vars.CI_CONFIG }}` }, run: CHECK_RUN },
         { uses: "actions/checkout@v7", with: { ref: `\${{ inputs.sha }}`, path: "source", ...checkout } },
         { uses: "./.github/actions/pnpm" },
         {
@@ -42,7 +45,7 @@ const expected = {
         },
         {
           name: "exercise",
-          "timeout-minutes": 17,
+          "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).plant_step_timeout_minutes }}`,
           run: "nice -n 19 node .github/ci/plant.ts",
         },
         {

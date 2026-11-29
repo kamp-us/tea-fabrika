@@ -341,12 +341,25 @@ export const failures = (reports, root) => {
   return [...new Set(found)];
 };
 
-/** The most failing tests one issue body lists; the rest are counted. */
-export const SHOWN = 50;
+/**
+ * The most failing tests one issue body lists, the rest counted: the report step's `SHOWN`, CI_CONFIG's
+ * `scheduled_report_shown`. Throws naming it when it is missing or not a whole number from 1.
+ * @param {Record<string, string | undefined>} env
+ * @returns {number}
+ */
+export const shownOf = (env) => {
+  const text = env["SHOWN"];
+
+  if (text === undefined || !/^[1-9]\d*$/.test(text)) {
+    throw new Error(`scheduled: SHOWN must be a whole number from 1, set from CI_CONFIG: ${text ?? "unset"}`);
+  }
+
+  return Number(text);
+};
 
 /**
  * What the run is: its commit, the last green scheduled run's commit (`null` when there is none),
- * where its page is, and what failed.
+ * where its page is, what failed, and how many failing tests its body lists (`shown`).
  * @typedef {{
  *   sha: string,
  *   last: string | null,
@@ -355,6 +368,7 @@ export const SHOWN = 50;
  *   run: string,
  *   failed: readonly string[],
  *   causes: readonly Cause[],
+ *   shown: number,
  * }} Run
  */
 
@@ -401,7 +415,7 @@ const range = (run) => {
  * @returns {string}
  */
 export const body = (run) => {
-  const listed = run.failed.slice(0, SHOWN).map((test) => `- \`${test}\``);
+  const listed = run.failed.slice(0, run.shown).map((test) => `- \`${test}\``);
   const more = run.failed.length - listed.length;
 
   const tests =
@@ -616,6 +630,7 @@ export const exitCode = (result) => (result === "green" ? 0 : 1);
  * @returns {Promise<{result: Verdict, action: Action}>}
  */
 export const report = async ({ needs, reports, env, api }) => {
+  const shown = shownOf(env);
   const root = env["GITHUB_WORKSPACE"] ?? "";
   const failed = failures(reports, root);
   const limit = limits(env);
@@ -643,6 +658,7 @@ export const report = async ({ needs, reports, env, api }) => {
     run: `${server}/${repository}/actions/runs/${env["GITHUB_RUN_ID"] ?? ""}`,
     failed,
     causes: causes(jobs, limit),
+    shown,
   };
 
   const action = decide(result, open, run);
@@ -696,6 +712,12 @@ export const main = async (env, reports, send) => {
 
   if (api === null) {
     return { line: "scheduled: no token, repository, workflow file or run id, so nothing can be reported", code: 1 };
+  }
+
+  try {
+    shownOf(env);
+  } catch (error) {
+    return { line: error instanceof Error ? error.message : String(error), code: 1 };
   }
 
   /** @type {unknown} */

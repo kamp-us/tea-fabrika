@@ -2,8 +2,10 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Gh, passedRun, recent, SCAN } from "./mutation-runs.mjs";
+import { TODAY } from "./ci-config.test-support.ts";
+import { type Gh, passedRun, recent } from "./mutation-runs.mjs";
 
 // Today's lead tooling. Covers mutation-runs.mjs: a run counts by its own job, never by the run's conclusion.
 const API = "repos/{owner}/{repo}";
@@ -38,11 +40,43 @@ const job = (name: string, conclusion: string | null, started: string | null) =>
   started_at: started,
 });
 
+// The scan the gate passes in, CI_CONFIG's mutation_scan; heartbeat.ts reads the same count of its own.
+const SCAN = TODAY.mutation_scan;
+
 const PASSED = `${WORKFLOW}?status=success&branch=main&per_page=${SCAN}`;
 
 const RECENT = `${WORKFLOW}?branch=main&per_page=${SCAN}`;
 
 describe("mutation-runs.mjs, today's tooling", () => {
+  // Plants, each run once and restored: the page size written back as 30 in listRuns (red: every other scan), the scan
+  // dropped from recent's reads (red: recent's call).
+  it("property: both reads ask GitHub for exactly the scan the gate passes in, never a count of their own", () => {
+    const reached = new Set<string>();
+
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 100 }), fc.boolean(), (scan, last) => {
+        reached.add(last ? "passed" : "recent");
+
+        const { gh, calls } = fake({
+          [`${WORKFLOW}?status=success&branch=main&per_page=${scan}`]: { workflow_runs: [] },
+          [`${WORKFLOW}?branch=main&per_page=${scan}`]: { workflow_runs: [] },
+        });
+
+        if (last) {
+          expect(passedRun(gh, "mutation.yaml", "mutation", scan)).toBeNull();
+        } else {
+          expect(recent(gh, "mutation.yaml", "mutation", null, 3, scan)).toEqual({ last: null, streak: 0 });
+        }
+
+        expect(calls.every((call) => String(call[1]).endsWith(`per_page=${scan}`))).toBe(true);
+        expect(calls).toHaveLength(1);
+      }),
+      { seed: 119120, numRuns: 100 },
+    );
+
+    expect([...reached].toSorted()).toEqual(["passed", "recent"]);
+  });
+
   it("scenario: the last pass is the newest run whose mutation job concluded success, and its calls are exact", () => {
     const { gh, calls } = fake({
       [PASSED]: {
@@ -59,7 +93,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
       [jobsOf(1)]: { jobs: [job("mutation", "success", "2026-11-26T10:00:05Z")] },
     });
 
-    expect(passedRun(gh, "mutation.yaml", "mutation")).toEqual({
+    expect(passedRun(gh, "mutation.yaml", "mutation", SCAN)).toEqual({
       createdAt: Date.parse("2026-11-26T10:00:00Z"),
       headSha: "c1",
     });
@@ -72,7 +106,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
       [jobsOf(3)]: { jobs: [job("mutation", "skipped", "2026-11-26T12:00:09Z")] },
     });
 
-    expect(passedRun(gh, "mutation.yaml", "mutation")).toBeNull();
+    expect(passedRun(gh, "mutation.yaml", "mutation", SCAN)).toBeNull();
   });
 
   it("scenario: the last start is the newest run whose job ran, red or green, never a skipped job or the run itself, and the failures before the first pass are counted", () => {
@@ -92,7 +126,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
       [jobsOf(1)]: { jobs: [job("mutation", "success", "2026-11-26T10:00:30Z")] },
     });
 
-    expect(recent(gh, "mutation.yaml", "mutation", 5, 9)).toEqual({
+    expect(recent(gh, "mutation.yaml", "mutation", 5, 9, SCAN)).toEqual({
       last: Date.parse("2026-11-26T13:00:30Z"),
       streak: 2,
     });
@@ -106,7 +140,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
       [jobsOf(2)]: { jobs: [job("mutation", "failure", "2026-11-26T11:00:30Z")] },
     });
 
-    expect(recent(gh, "mutation.yaml", "mutation", null, 9)).toEqual({
+    expect(recent(gh, "mutation.yaml", "mutation", null, 9, SCAN)).toEqual({
       last: Date.parse("2026-11-26T11:00:30Z"),
       streak: 1,
     });
@@ -126,7 +160,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
       [jobsOf(1)]: { jobs: [job("mutation", "success", "2026-11-26T10:00:30Z")] },
     });
 
-    expect(recent(gh, "mutation.yaml", "mutation", null, 9)).toEqual({
+    expect(recent(gh, "mutation.yaml", "mutation", null, 9, SCAN)).toEqual({
       last: Date.parse("2026-11-26T12:00:20Z"),
       streak: 1,
     });
@@ -139,7 +173,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
       [jobsOf(1)]: { jobs: [job("mutation", "failure", "2026-11-26T10:00:30Z")] },
     });
 
-    expect(recent(gh, "mutation.yaml", "mutation", null, 9)).toEqual({
+    expect(recent(gh, "mutation.yaml", "mutation", null, 9, SCAN)).toEqual({
       last: Date.parse("2026-11-26T11:00:30Z"),
       streak: 0,
     });
@@ -160,7 +194,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
       [jobsOf(2)]: { jobs: [job("mutation", "failure", "2026-11-26T11:00:30Z")] },
     });
 
-    expect(recent(gh, "mutation.yaml", "mutation", null, 2)).toEqual({
+    expect(recent(gh, "mutation.yaml", "mutation", null, 2, SCAN)).toEqual({
       last: Date.parse("2026-11-26T12:00:30Z"),
       streak: 2,
     });
@@ -204,7 +238,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
     };
 
     // The last pass is the run at 10:00 (c2), the older one: the newer run's job was skipped.
-    expect(passedRun(fake(table).gh, "mutation.yaml", "mutation")).toEqual({
+    expect(passedRun(fake(table).gh, "mutation.yaml", "mutation", SCAN)).toEqual({
       createdAt: Date.parse("2026-11-26T10:00:00Z"),
       headSha: "c2",
     });
@@ -213,7 +247,7 @@ describe("mutation-runs.mjs, today's tooling", () => {
     // No run whose job passed: none for both.
     const none = { ...table, [jobsOf(2)]: { jobs: [] } };
 
-    expect(passedRun(fake(none).gh, "mutation.yaml", "mutation")).toBeNull();
+    expect(passedRun(fake(none).gh, "mutation.yaml", "mutation", SCAN)).toBeNull();
     expect(heartbeatLine({ ...none, [`${API}/commits?sha=main&per_page=100`]: [] })).toContain("(none)");
   });
 });

@@ -1,4 +1,5 @@
 import { Predicate, Record as Rec } from "effect";
+import { readsKey } from "./config.ts";
 // Today's CI, serving both versions. check.yaml's changes job (S1): its flags and outputs, the
 // parser's pass, and the size step that sizes next's legs (legs.ts).
 import {
@@ -128,15 +129,19 @@ export const changesJob: Rule = ({ jobs }, require) => {
 
   require(JSON.stringify(Object.keys(map(sizing?.["env"])).toSorted()) ===
     JSON.stringify(
-      [...Object.keys(SIZE_ENV), "BUDGET"].toSorted(),
+      [...Object.keys(SIZE_ENV), "BUDGET", "NEXT_MINUTES"].toSorted(),
     ), "S1: the size step gets exactly its own env, no second narrowing");
 
-  // S1. BUDGET is the setting for a vitest leg's seconds (legs.ts): a positive number, declared here
-  // once. legs.ts refuses any other value, and its step then prints nothing.
-  const budget = map(sizing?.["env"])["BUDGET"];
-  require(Predicate.isNumber(budget) &&
-    Number.isFinite(budget) &&
-    budget > 0, "S1: the size step gets BUDGET, a vitest leg's seconds, as a positive number");
+  // S1. BUDGET is the setting for a vitest leg's seconds (legs.ts), CI_CONFIG's next_leg_budget_seconds, and
+  // NEXT_MINUTES the next job's limit, the same key its `timeout-minutes` reads. legs.ts refuses any other value,
+  // and its step then prints nothing.
+  const sizeEnv = map(sizing?.["env"]);
+  require(readsKey(sizeEnv["BUDGET"], "next_leg_budget_seconds") &&
+    readsKey(sizeEnv["NEXT_MINUTES"], "next_timeout_minutes") &&
+    readsKey(
+      map(jobs["next"])["timeout-minutes"],
+      "next_timeout_minutes",
+    ), "S1: the size step reads BUDGET, a vitest leg's seconds, and NEXT_MINUTES, the next job's own limit, from CI_CONFIG");
 
   // The parser's own install: sizing's full install comes after the parser's pass, so it cannot
   // stand in for it.

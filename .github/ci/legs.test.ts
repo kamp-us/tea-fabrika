@@ -10,8 +10,10 @@ import { vi } from "vitest";
 import { createVitest } from "vitest/node";
 import { Shards, rowsAt } from "../../vitest.shards.ts";
 import { readers } from "./changes.mjs";
+import { TODAY } from "./ci-config.test-support.ts";
 import {
   budgetOf,
+  minutesOf,
   fewest,
   isTrigger,
   type Legs,
@@ -26,7 +28,7 @@ import {
   withReaders,
 } from "./legs.ts";
 import { nextFiles, projectFiles, visualFiles } from "./shard-rows.ts";
-import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
+import { e2eLegs, vitestLegs } from "./workflow-lint.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
 class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
@@ -47,10 +49,13 @@ const workflow = readFileSync(join(ROOT, ".github/workflows/check.yaml"), "utf8"
 
 const full: Legs = { vitest: vitestLegs(workflow).length, e2e: e2eLegs(workflow).length };
 
-// The size step's BUDGET setting, as check.yaml declares it once and the step passes it.
-const budget = budgetOf(String(workflow.match(/^ {10}BUDGET: (.*)$/m)?.[1]));
+// The size step's BUDGET and NEXT_MINUTES, CI_CONFIG's next_leg_budget_seconds and next_timeout_minutes at today's
+// values, as the step passes them.
+const budget = budgetOf(String(TODAY.next_leg_budget_seconds));
 
-const limit = limits(nextMinutes(workflow), budget);
+const nextMinutes = minutesOf(String(TODAY.next_timeout_minutes));
+
+const limit = limits(nextMinutes, budget);
 
 const options = { seed: 119120, numRuns: 100 };
 
@@ -386,7 +391,7 @@ it("property: every selected file lands on exactly one leg, on any count up to t
 /** Any budget a person might set, and the vitest limit legs.ts makes of it. */
 const budgets = fc.double({ min: 1, max: 1200, noNaN: true }).map((seconds) => ({
   seconds,
-  limit: limits(nextMinutes(workflow), seconds).vitest,
+  limit: limits(nextMinutes, seconds).vitest,
 }));
 
 /** The longest of `count` legs' table seconds when `split` cuts `files`. */
@@ -509,7 +514,7 @@ it("property: sized legs never exceed the full matrix, and fit the budget whenev
   // limit (red: legs past the budget).
   fc.assert(
     fc.property(budgeted(), ([{ seconds, limit: most }, { selected, table }]) => {
-      const legs = size(pr, selected, full, limits(nextMinutes(workflow), seconds), table);
+      const legs = size(pr, selected, full, limits(nextMinutes, seconds), table);
       expect(legs.vitest).toBeLessThanOrEqual(Math.min(full.vitest, selected.vitest.length));
       expect(legs.e2e).toBeLessThanOrEqual(Math.min(full.e2e, selected.e2e.length));
 
@@ -542,7 +547,7 @@ it("property: a sized run's vitest legs pass the budget by at most its longest f
   fc.assert(
     fc.property(budgeted(), ([{ seconds, limit: most }, { selected, table }]) => {
       fc.pre(total(selected.vitest, table) <= full.vitest * most);
-      const legs = size(pr, selected, full, limits(nextMinutes(workflow), seconds), table);
+      const legs = size(pr, selected, full, limits(nextMinutes, seconds), table);
       const heaviest = Math.max(0, ...selected.vitest.map((path) => total([path], table)));
       expect(longestOf(selected.vitest, legs.vitest, table)).toBeLessThanOrEqual(most + heaviest + 1e-9);
     }),
@@ -560,7 +565,7 @@ it("property: a sized run starts no vitest leg its budget does not need", () => 
       budgets,
       fc.constantFrom(pr, plainPr),
       ({ selected, table }, { seconds, limit: most }, run) => {
-        const legs = size(run, selected, full, limits(nextMinutes(workflow), seconds), table);
+        const legs = size(run, selected, full, limits(nextMinutes, seconds), table);
         expect(legs.vitest === 0).toBe(selected.vitest.length === 0);
 
         if (legs.vitest > 1) {
@@ -610,6 +615,22 @@ it("property: the size step's BUDGET is a positive number of seconds, and anythi
   );
 });
 
+it("property: the size step's NEXT_MINUTES is a whole number of minutes from 1, and anything else throws, so the step prints nothing", () => {
+  // Plants, each run once on legs.ts and restored: `Number(value)` returned as it is (red: "", "0", "1.5" and "x" gave
+  // a limit); the throw's text without NEXT_MINUTES (red: the name).
+  fc.assert(
+    fc.property(
+      fc.integer({ min: 1, max: 360 }),
+      fc.constantFrom("", " ", "0", "-5", "1.5", "x", "17 ", "1e1", undefined),
+      (minutes, bad) => {
+        expect(minutesOf(String(minutes))).toBe(minutes);
+        expect(() => minutesOf(bad)).toThrow(/NEXT_MINUTES/);
+      },
+    ),
+    options,
+  );
+});
+
 // A test that needs a real resource runs only in main's full run: the merge queue never starts the visual legs; a push to main keeps them.
 it.each([
   ["the merge queue", "merge_group", 'shards=["1","2","3","4","5"]\nvitest=5\ne2e=0\nnext=true\n'],
@@ -629,6 +650,7 @@ it.each([
         EVENT: event,
         FILTER: "next/",
         BUDGET: String(budget),
+        NEXT_MINUTES: String(nextMinutes),
         GITHUB_OUTPUT: output,
       },
     });
@@ -934,6 +956,7 @@ const startStep = (given: {
       // An unreadable base, a valid commit name Git does not have, is the run of everything.
       BASE: given.readable ? git.base : "b".repeat(40),
       BUDGET: String(budget),
+      NEXT_MINUTES: String(nextMinutes),
       GITHUB_OUTPUT: output,
       STAND_IN_MODEL: model,
     },

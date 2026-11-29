@@ -6,9 +6,10 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { configDefaults } from "vitest/config";
 import { BaseSequencer, createVitest, type TestSpecification } from "vitest/node";
+import { TODAY } from "./.github/ci/ci-config.test-support.ts";
 import { E2E_SETUP, room, split } from "./.github/ci/legs.ts";
 import { nextFiles, visualFiles } from "./.github/ci/shard-rows.ts";
-import { e2eLegs, nextMinutes, vitestLegs } from "./.github/ci/workflow-lint.ts";
+import { e2eLegs, vitestLegs } from "./.github/ci/workflow-lint.ts";
 import { projects } from "./vitest.config.ts";
 import {
   assign,
@@ -2241,12 +2242,14 @@ describe("the end-to-end legs", () => {
     // row at 300 (red: the fewest is 3); resources.laws's merge-line row at 500, then its full row at
     // 500 (each red, naming that file and its table). Without the rows every file counts the median,
     // so 1 leg fits (red).
-    const limit = nextMinutes(workflow) * 60;
+    // The next job's limit is CI_CONFIG's next_timeout_minutes, at today's value.
+    const nextMinutes = TODAY.next_timeout_minutes;
+    const limit = nextMinutes * 60;
     expect(limit).toBeGreaterThan(0);
     const budget = limit / 2 - median(e2eSamples.overhead);
     // legs.ts sizes a pull request's end-to-end legs on this same budget; its vitest legs take the
     // size step's BUDGET setting, capped at their own, shorter setup's room (legs.test.ts).
-    expect(room(nextMinutes(workflow), E2E_SETUP)).toBe(budget);
+    expect(room(nextMinutes, E2E_SETUP)).toBe(budget);
 
     for (const [table, rows] of [
       ["merge-line rows", measured],

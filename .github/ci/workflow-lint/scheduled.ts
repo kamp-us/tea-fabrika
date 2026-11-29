@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Predicate, Record as Rec, Result, Schema } from "effect";
 import { parse } from "yaml";
+import { type ConfigSchema, holdsUnder, isCheck, keyOf, rangeOf, readsKey, readsKeyOrNone, SCHEMA } from "./config.ts";
 import {
   allSteps,
   cancels,
@@ -38,17 +39,30 @@ const PROOF_GROUP = "scheduled-proof-";
 // The shared-slots rule's names, which no group of this workflow holds any more.
 const OLD_GROUP = "scheduled-test-";
 
-// The two counts (a choice that makes sense as a setting is a setting, declared once): how many groups main's full run takes and how many a branch proof takes.
-// GitHub allows no `env` in `strategy` or a job's `concurrency`, so the copies are held equal here.
-const MAIN_SLOTS = "MAIN_SLOTS";
+// The two counts of groups, main's full run's and a branch proof's, are the pins' own: the groups their maps reach
+// (`slotsOf`). How many legs run at once is a setting (a choice that makes sense as a setting is a setting, declared
+// once), a key of CI_CONFIG each, which the schema caps at its count of groups, so it may only go down.
+const MAIN_SLOTS = "scheduled_main_slots";
 
-const PROOF_SLOTS = "PROOF_SLOTS";
+const PROOF_SLOTS = "scheduled_proof_slots";
+
+const key = (name: string) => `fromJSON(vars.CI_CONFIG).${name}`;
+
+/** How many groups a map of pins reaches, when they are exactly groups 1 to that count; else undefined. */
+const slotsOf = (pins: Pins | undefined): number | undefined => {
+  const groups = pins === undefined ? [] : [...new Set(Object.values(pins))];
+
+  return groups.length > 0 &&
+    JSON.stringify(upTo(groups.length)) === JSON.stringify(groups.toSorted((a, b) => Number(a) - Number(b)))
+    ? groups.length
+    : undefined;
+};
+
+/** `schema` caps `setting` at exactly `groups`, so a value the check passes never asks for a group that is not there. */
+const cappedAt = (setting: string, groups: number | undefined, schema: ConfigSchema | undefined) =>
+  groups !== undefined && rangeOf(setting, schema)?.most === groups;
 
 const ON_MAIN = "github.ref == 'refs/heads/main'";
-
-/** A count: a whole number of 1 or more, written as a number, never as text. */
-const count = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : undefined;
 
 const decodePins = Schema.decodeResult(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Finite]))),
@@ -231,6 +245,19 @@ const LEG_FILES = `fromJSON(needs.${SELECT_JOB}.outputs.files)[matrix.shard]`;
 // constraint is an hour at least.
 const GAP = "GAP_MINUTES";
 
+const GAP_KEY = "scheduled_gap_minutes";
+
+// How gate.mjs reads GitHub, each a CI_CONFIG key on the gate step: its tries, the wait between them, a call's limit
+// and the whole read's.
+const GATE_ENV = {
+  GITHUB_TOKEN: TOKEN,
+  [GAP]: `\${{ ${key(GAP_KEY)} }}`,
+  GATE_TRIES: `\${{ ${key("scheduled_gate_tries")} }}`,
+  GATE_BACKOFF_MS: `\${{ ${key("scheduled_gate_backoff_ms")} }}`,
+  GATE_CALL_MS: `\${{ ${key("scheduled_gate_call_ms")} }}`,
+  GATE_DEADLINE_MS: `\${{ ${key("scheduled_gate_deadline_ms")} }}`,
+};
+
 const LEAST_GAP = 60;
 
 // The hourly catch-up: a fixed minute of every hour, never minute 0, which GitHub's docs name as
@@ -281,13 +308,15 @@ const DEPTH = "full";
 // each limit as `LIMIT_<SUITE>` (SC5).
 const SUITES = { next: [WHOLE_NEXT, WHOLE_E2E], tooling: [WHOLE_TOOLING] } as const;
 
-// The test job's own limit is a leg's test step limit and this many minutes more. In green runs
-// 43765797242, 43734956911 and 43734841211 the steps before a test step took at most 56 s in all
-// (chromium's included). A numbered vitest leg runs five steps after `vitest`, with 4 minutes of step
-// limits against these 3 (the plan's call): on four green main full runs (44268160795, 44250937513,
-// 44242548956, 44232082653) they took 35 to 85 s, so a leg reaches this limit only if vitest passes
-// late and a later step hangs.
-const BACKSTOP = 3;
+// The test job's own limit is a backstop past a leg's test step limit, each a CI_CONFIG key: 3 minutes more today. In
+// green runs 43765797242, 43734956911 and 43734841211 the steps before a test step took at most 56 s in all (chromium's
+// included). A numbered vitest leg runs five steps after `vitest`, with 4 minutes of step limits against these 3 (the
+// plan's call): on four green main full runs (44268160795, 44250937513, 44242548956, 44232082653) they took 35 to 85
+// s, so a leg reaches this limit only if vitest passes late and a later step hangs. The schema holds each suite's step
+// limit, its time table's and its timings' under its job limit (SC13).
+const NEXT_JOB_KEY = "scheduled_next_timeout_minutes";
+
+const TOOLING_JOB_KEY = "scheduled_tooling_timeout_minutes";
 
 /**
  * A suite's time limit: the one `timeout-minutes` its test steps in the test job all set, or
@@ -303,9 +332,8 @@ const limitOf = (jobs: Record<string, unknown>, suite: keyof typeof SUITES): unk
   return found.length > 0 && limits.size === 1 ? [...limits][0] : undefined;
 };
 
-/** The test job's own limit, a backstop past each suite's: a tooling leg's, else a next leg's. */
-const backstop = (next: number, tooling: number) =>
-  `\${{ ${ON_TOOLING} && ${tooling + BACKSTOP} || ${next + BACKSTOP} }}`;
+/** The test job's own limit, a backstop past each suite's: a tooling leg's key, else a next leg's. */
+const BACKSTOPS = `\${{ ${ON_TOOLING} && ${key(TOOLING_JOB_KEY)} || ${key(NEXT_JOB_KEY)} }}`;
 
 /** A matrix job's legs, as the workflow lists them: a plain list, never an expression. */
 const listed = (job: Record<string, unknown>): unknown[] => {
@@ -331,24 +359,23 @@ const jobSlots = (workflow: Record<string, unknown>, require: Require): void => 
       Object.hasOwn(jobs, name),
     ), "SC19: every admitted job is one of the five jobs with shared slots");
 
-  // SC16, the counts. Two settings, whole numbers of 1 or more, that with the control group make the
-  // budget (the merge line leaves the scheduled job groups); the workflow's env holds them beside the gap.
-  const settings = map(workflow["env"]);
-  const main = count(settings[MAIN_SLOTS]);
-  const proof = count(settings[PROOF_SLOTS]);
+  const pins = pinsOf(map(map(jobs[TESTS_JOB])["concurrency"])["group"]);
+
+  // SC16, the counts. The pins' groups, 1 to a count each, that with the control group make the budget (the merge
+  // line leaves the scheduled job groups). The full lint holds the schema's caps on the two settings to them.
+  const main = slotsOf(pins?.main);
+  const proof = slotsOf(pins?.proof);
   require(main !== undefined &&
-    proof !==
-      undefined, `SC16: ${MAIN_SLOTS} and ${PROOF_SLOTS} are each a whole number of 1 or more, written as a number`);
+    proof !== undefined, "SC16: main's and a proof's pins reach groups 1 to a count each, so no group sits unused");
 
   // SC19. The two counts and the control group are the whole budget (scheduled runs share ten job slots; the merge line leaves the scheduled job groups).
   require(main !== undefined &&
     proof !== undefined &&
     main + proof + 1 ===
-      BUDGET, `SC19: ${MAIN_SLOTS} and ${PROOF_SLOTS} with the one control group add up to the budget of ${BUDGET} jobs`);
+      BUDGET, `SC19: main's groups and a proof's with the one control group add up to the budget of ${BUDGET} jobs`);
 
   // Fixed job groups reserve main's groups, the branch proofs' groups and one control group
   // across participating scheduled workflows, even when their refs have separate workflow queues.
-  const pins = pinsOf(map(map(jobs[TESTS_JOB])["concurrency"])["group"]);
   const fullShards = listed(map(jobs[TESTS_JOB]));
   const fullMatrix = map(map(map(jobs[TESTS_JOB])["strategy"])["matrix"]);
   const changedStrategy = map(map(jobs[CHANGED_JOB])["strategy"]);
@@ -381,8 +408,8 @@ const jobSlots = (workflow: Record<string, unknown>, require: Require): void => 
         ? fullGroup
         : name === CHANGED_JOB
           ? rotated &&
-            count(selectEnv["MOST"]) === proof &&
-            changedStrategy["max-parallel"] === selectEnv["MOST"] &&
+            readsKey(selectEnv["MOST"], PROOF_SLOTS) &&
+            readsKey(changedStrategy["max-parallel"], PROOF_SLOTS) &&
             Object.keys(changedMatrix).length === 1 &&
             changedMatrix["shard"] === CHANGED_LEGS
           : typeof group === "string" && group.toLowerCase() === CONTROL_GROUP;
@@ -426,7 +453,7 @@ const jobSlots = (workflow: Record<string, unknown>, require: Require): void => 
     firstOnes(
       pins?.proof,
       proof,
-    ), `SC20: the test job's first ${MAIN_SLOTS} legs take main's groups 1 to ${MAIN_SLOTS} in order, and its first ${PROOF_SLOTS} legs the proof groups 1 to ${PROOF_SLOTS}, each leg once, so no group waits empty`);
+    ), "SC20: the test job's first legs take main's groups 1 to its count in order, and its first legs the proof groups 1 to theirs, each leg once, so no group waits empty");
 };
 
 /**
@@ -503,7 +530,7 @@ const keptArchive = (jobs: Record<string, unknown>, require: Require): void => {
     receipt["name"] === "package receipt" &&
     receipt["id"] === "receipt" &&
     compact(receipt["if"]) === compact(RECEIPT_IF) &&
-    receipt["timeout-minutes"] === 1 &&
+    readsKey(receipt["timeout-minutes"], "scheduled_package_timeout_minutes") &&
     sameKeys(receipt, ["name", "id", "if", "timeout-minutes", "run"]) &&
     vitest >= 0 &&
     tests.indexOf(receipt) ===
@@ -527,15 +554,13 @@ const keptArchive = (jobs: Record<string, unknown>, require: Require): void => {
     archive["name"] === "package archive" &&
     uses(archive, "actions/upload-artifact") &&
     compact(archive["if"]) === compact(ARCHIVE_IF) &&
-    archive["timeout-minutes"] === 1 &&
+    readsKey(archive["timeout-minutes"], "scheduled_package_timeout_minutes") &&
     sameKeys(archive, ["name", "if", "timeout-minutes", "uses", "with"]) &&
     sameKeys(given, ["name", "path", "if-no-files-found", "retention-days"]) &&
     given["name"] === ARCHIVE_NAME &&
     JSON.stringify(paths) === JSON.stringify(ARCHIVE_PATHS) &&
     given["if-no-files-found"] === "error" &&
-    Predicate.isNumber(days) &&
-    Number.isInteger(days) &&
-    days >= 1 &&
+    readsKey(days, "package_retention_days") &&
     tests.indexOf(archive) ===
       tests.indexOf(receipt) +
         1, `SC22: ${TESTS_JOB} uploads the archive once, as the step named package archive right after the receipt, on main's ref and the receipt's kept, with the two exact paths and the archive's name, if-no-files-found: error, a retention of whole days and a minute's limit`);
@@ -568,9 +593,10 @@ const depth = (jobs: Record<string, unknown>, name: string, seen: readonly strin
 
 /**
  * scheduled.yaml's shape. `check` is check.yaml's text: the schedule runs next on its full matrix
- * of legs, so the measured split (vitest.shards.ts) and each leg's `/N` hold for both.
+ * of legs, so the measured split (vitest.shards.ts) and each leg's `/N` hold for both. `schema` is
+ * CI_CONFIG's, the kept one by default, whose ranges and relations hold the settings this file reads.
  */
-export const lintScheduled = (text: string, check: string): string[] => {
+export const lintScheduled = (text: string, check: string, schema: ConfigSchema | undefined = SCHEMA): string[] => {
   const parsed = Result.try((): unknown => parse(text));
 
   if (Result.isFailure(parsed)) {
@@ -601,16 +627,15 @@ export const lintScheduled = (text: string, check: string): string[] => {
     HOURLY.test(
       String(map(crons[0])["cron"]),
     ), "SC1: it runs on a push to main, on one hourly schedule at a minute from 1 to 59, and by hand, on no other event");
-  // SC16. The workflow's env is its three settings, nothing else: the gap, a whole number of
-  // minutes, an hour at least (the full-run timing rule's binding constraint), and the two group counts (the merge line leaves the scheduled job groups, checked in
-  // jobSlots). A person changes each in one line beside the cron line.
-  const gap = map(workflow["env"])[GAP];
-  require(JSON.stringify(Rec.keys(map(workflow["env"])).toSorted()) ===
-    JSON.stringify([GAP, MAIN_SLOTS, PROOF_SLOTS].toSorted()) &&
-    Predicate.isNumber(gap) &&
-    Number.isInteger(gap) &&
-    gap >=
-      LEAST_GAP, `SC16: the workflow's env is ${GAP}, ${MAIN_SLOTS} and ${PROOF_SLOTS}, nothing else, the gap a whole number of minutes, ${LEAST_GAP} or more`);
+  // SC16. The workflow has no env of its own: its settings are CI_CONFIG keys, which no workflow-level value may read
+  // before the gate checks them (config.ts's R5). The gap is the gate step's GAP_MINUTES, read from a key the schema
+  // holds at an hour at least (the full-run timing rule's binding constraint); the two counts of legs at once are
+  // checked in jobSlots. A person changes each in CI_CONFIG, with no commit.
+  const gap = map(steps(map(jobs[GATE_JOB])).find((s) => s["id"] === GATE_STEP)?.["env"])[GAP];
+  require(!("env" in workflow) &&
+    readsKey(gap, GAP_KEY) &&
+    (rangeOf(GAP_KEY, schema)?.least ?? 0) >=
+      LEAST_GAP, `SC16: the workflow sets no env, and the gate's ${GAP} reads ${GAP_KEY}, which the schema holds at ${LEAST_GAP} minutes or more`);
   // SC2. One run per ref at a time. Main's triggers share a queue; branch proofs have their own.
   const concurrency = map(workflow["concurrency"]);
   require(Predicate.isString(concurrency["group"]) &&
@@ -640,8 +665,8 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // job's limit is an expression by its leg's suite, and SC13 pins it exactly.
   for (const [name, job] of Rec.toEntries(jobs)) {
     const limit = map(job)["timeout-minutes"];
-    require((Predicate.isNumber(limit) && limit > 0 && limit < 360) ||
-      (name === TESTS_JOB && Predicate.isString(limit)), `SC4: ${name} sets timeout-minutes`);
+    require(keyOf(limit) !== undefined ||
+      (name === TESTS_JOB && Predicate.isString(limit)), `SC4: ${name} sets timeout-minutes, a CI_CONFIG key`);
 
     for (const step of steps(map(job)).filter((s) => uses(s, "actions/checkout"))) {
       require(map(step["with"])["persist-credentials"] ===
@@ -689,6 +714,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
         limitOf(jobs, suite),
       ]),
     ),
+    SHOWN: `\${{ ${key("scheduled_report_shown")} }}`,
   };
 
   require(Rec.values(jobs).every(
@@ -699,11 +725,11 @@ export const lintScheduled = (text: string, check: string): string[] => {
     JSON.stringify(judged[0]?.["env"]) === JSON.stringify(env) &&
     !("if" in (judged[0] ?? {})) &&
     judged[0]?.["continue-on-error"] ===
-      undefined, `SC5: the report runs ${REPORT} once, with the needs, the results, the token and each suite's time limit, and its failure shows`);
+      undefined, `SC5: the report runs ${REPORT} once, with the needs, the results, the token, each suite's time limit and how many failing tests it lists, and its failure shows`);
   // The legs' time tables read their own job's steps with it too (TT1 pins their env), and the
   // gate's step reads the run list (SC14 pins its env).
   const gateJob = map(jobs[GATE_JOB]);
-  const gateRuns = steps(gateJob).filter((s) => "run" in s);
+  const gateRuns = steps(gateJob).filter((s) => "run" in s && !isCheck(s));
   require(Rec.values(jobs).every((job) =>
     steps(map(job)).every(
       (s) =>
@@ -715,8 +741,8 @@ export const lintScheduled = (text: string, check: string): string[] => {
   ), "SC5: only the report step, the gate's step and the time tables get the token, and no step a secret");
 
   // SC14. The gate is the first job: it needs nothing and runs on every run, its one command is
-  // gate.mjs, with the token alone, in a step whose `start` is the job's one output, after a
-  // checkout of .github/ci alone, as the report's.
+  // gate.mjs, with the token and its settings, in a step whose `start` is the job's one output, after a
+  // checkout of .github/ci alone, as the report's, and CI_CONFIG's check between the two.
   const gateCheckouts = steps(gateJob).filter((s) => uses(s, "actions/checkout"));
   require(GATE_JOB in jobs &&
     !("needs" in gateJob) &&
@@ -724,11 +750,18 @@ export const lintScheduled = (text: string, check: string): string[] => {
     gateRuns.length === 1 &&
     gateRuns[0]?.["id"] === GATE_STEP &&
     gateRuns[0]?.["run"] === GATE &&
-    JSON.stringify(gateRuns[0]?.["env"]) === JSON.stringify({ GITHUB_TOKEN: TOKEN }) &&
+    JSON.stringify(gateRuns[0]?.["env"]) === JSON.stringify(GATE_ENV) &&
     JSON.stringify(gateJob["outputs"]) === JSON.stringify(GATE_OUTPUTS) &&
     gateCheckouts.length === 1 &&
-    map(gateCheckouts[0]?.["with"])["sparse-checkout"] ===
-      ".github/ci", `SC14: the ${GATE_JOB} job needs nothing, runs ${GATE} once with the token alone, and gives its start as its one output`);
+    map(gateCheckouts[0]?.["with"])["sparse-checkout"] === ".github/ci" &&
+    JSON.stringify(
+      steps(gateJob).map((s) => (uses(s, "actions/checkout") ? "checkout" : isCheck(s) ? "check" : s["id"])),
+    ) ===
+      JSON.stringify([
+        "checkout",
+        "check",
+        GATE_STEP,
+      ]), `SC14: the ${GATE_JOB} job needs nothing, checks CI_CONFIG after its checkout, runs ${GATE} once with the token and its settings, and gives its start as its one output`);
   // Every way the gate ends with no `start` ends its job `failure`, so the report judges the run
   // red: each of its steps has a whole time limit of its own, which ends that step `failure`, and
   // the job's own limit is a backstop past their sum, since a job that hits its own limit ends
@@ -736,13 +769,20 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // No `continue-on-error` on the job or a step, which would turn a failed read into a success with
   // an empty `start`, and no `if` on a step, since a skipped step ends the job `success` with no
   // `start` too (the recheck of pull request 1404).
-  const gateLimits = steps(gateJob).map((s) => s["timeout-minutes"]);
+  // Each limit is a CI_CONFIG key: the job's and the two steps' up to the check read it with `|| '{}'`, and the schema
+  // holds the steps' keys, added up, under the job's (config.ts's R6).
+  const gateLimits = steps(gateJob).map((s) => keyOf(s["timeout-minutes"]));
   const gateLimit = gateJob["timeout-minutes"];
+  const gateKey = keyOf(gateLimit);
   require(gateLimits.length > 0 &&
-    gateLimits.every((limit) => Predicate.isNumber(limit) && Number.isInteger(limit) && limit > 0) &&
-    Predicate.isNumber(gateLimit) &&
-    // SAFETY: the `every` two lines up proved each gate limit is a whole number above zero.
-    (gateLimits as number[]).reduce((sum, limit) => sum + limit, 0) < gateLimit &&
+    gateLimits.every((limit) => limit !== undefined) &&
+    gateKey !== undefined &&
+    readsKeyOrNone(gateLimit, gateKey) &&
+    holdsUnder(
+      gateLimits.flatMap((limit) => (limit === undefined ? [] : [limit])),
+      gateKey,
+      schema,
+    ) &&
     !("continue-on-error" in gateJob) &&
     steps(gateJob).every(
       (s) => !("if" in s) && !("continue-on-error" in s),
@@ -818,10 +858,10 @@ export const lintScheduled = (text: string, check: string): string[] => {
     JSON.stringify(map(changedRuns[0]?.["env"])) ===
       JSON.stringify({ FILES: `\${{ ${LEG_FILES} }}`, LEG: `\${{ matrix.shard }}`, FABRIKA_TEST_DEPTH: DEPTH }) &&
     !("if" in (changedRuns[0] ?? {})) &&
-    Predicate.isNumber(nextLimitHere) &&
+    keyOf(nextLimitHere) !== undefined &&
     changedRuns[0]?.["timeout-minutes"] === nextLimitHere &&
     selectEnv["LIMIT"] === nextLimitHere &&
-    changed["timeout-minutes"] === nextLimitHere + BACKSTOP &&
+    readsKey(changed["timeout-minutes"], NEXT_JOB_KEY) &&
     changedSteps.some(
       (s) => s["run"] === chromium && compact(s["if"]) === compact(`contains(${LEG_FILES}, '.visual.test.')`),
     ) &&
@@ -859,23 +899,23 @@ export const lintScheduled = (text: string, check: string): string[] => {
     ), `SC6: every test leg a run starts is in one matrix, the ${TESTS_JOB} job or the ${CHANGED_JOB} job, so its first red leg stops all the others`);
   const atOnce = new Map<number, number>();
   const matrixAt = new Map<number, number>();
-  const main = count(map(workflow["env"])[MAIN_SLOTS]);
-  const proof = count(map(workflow["env"])[PROOF_SLOTS]);
+  const testPins = pinsOf(map(map(jobs[TESTS_JOB])["concurrency"])["group"]);
+  const main = slotsOf(testPins?.main);
+  const proof = slotsOf(testPins?.proof);
 
-  // The test job runs MAIN_SLOTS legs at once on main and PROOF_SLOTS on any other ref. GitHub allows no
-  // `env` in `strategy`, so its `max-parallel` is that expression with the two numbers written in,
-  // and the lint holds them equal to the two settings.
-  const BY_REF = /^github\.ref=='refs\/heads\/main'&&(\d+)\|\|(\d+)$/.exec(
-    compact(map(map(jobs[TESTS_JOB])["strategy"])["max-parallel"]),
-  );
+  // SC16. The two settings of legs at once may only go down: the schema caps each at its ref's count of groups.
+  require(cappedAt(MAIN_SLOTS, main, schema) &&
+    cappedAt(
+      PROOF_SLOTS,
+      proof,
+      schema,
+    ), `SC16: the schema caps ${MAIN_SLOTS} and ${PROOF_SLOTS} at the count of main's and a proof's groups`);
 
-  const byRef = BY_REF === null ? undefined : { main: Number(BY_REF[1]), proof: Number(BY_REF[2]) };
-
-  require(main !== undefined &&
-    proof !== undefined &&
-    byRef?.main === main &&
-    byRef.proof ===
-      proof, `SC6: ${TESTS_JOB}'s max-parallel is \${{ ${ON_MAIN} && ${MAIN_SLOTS} || ${PROOF_SLOTS} }}, the count of its ref's groups, with the two settings' numbers written in`);
+  // The test job runs scheduled_main_slots legs at once on main and scheduled_proof_slots on any other ref, each a
+  // CI_CONFIG key the schema caps at its ref's groups (SC16): GitHub allows no `env` in `strategy`, so `max-parallel`
+  // reads the two keys by the ref. At most its ref's groups run at once whatever it says, so the budget counts those.
+  require(compact(map(map(jobs[TESTS_JOB])["strategy"])["max-parallel"]) ===
+    `${ON_MAIN.replaceAll(" ", "")}&&${key(MAIN_SLOTS)}||${key(PROOF_SLOTS)}`, `SC6: ${TESTS_JOB}'s max-parallel is \${{ ${ON_MAIN} && ${key(MAIN_SLOTS)} || ${key(PROOF_SLOTS)} }}, the legs at once of its ref`);
 
   for (const [name, job] of Rec.toEntries(jobs).map(([name, job]) => [name, map(job)] as const)) {
     const strategy = map(job["strategy"]);
@@ -889,24 +929,17 @@ export const lintScheduled = (text: string, check: string): string[] => {
         strategy["fail-fast"] ===
           true, `SC6: ${name} sets max-parallel to at most its legs, and its first red leg stops the others`);
     } else if ("strategy" in job) {
-      const cap = selectEnv["MOST"];
-      require(Predicate.isNumber(most) &&
-        Number.isInteger(most) &&
-        most >= 1 &&
-        Predicate.isNumber(cap) &&
-        most === cap &&
+      require(readsKey(most, PROOF_SLOTS) &&
+        readsKey(selectEnv["MOST"], PROOF_SLOTS) &&
         strategy["fail-fast"] ===
           true, `SC6: ${name} sets max-parallel to at most its legs, and its first red leg stops the others`);
     }
 
     const at = depth(jobs, name);
 
+    // A matrix's legs at once are its groups at most: the test job's larger ref's, and `changed`'s the proof groups.
     const machines =
-      name === TESTS_JOB
-        ? Math.max(byRef?.main ?? legsHere, byRef?.proof ?? legsHere)
-        : "strategy" in job && Predicate.isNumber(most)
-          ? most
-          : 1;
+      name === TESTS_JOB ? Math.max(main ?? legsHere, proof ?? legsHere) : "strategy" in job ? (proof ?? Infinity) : 1;
 
     if (MATRICES.includes(name)) {
       matrixAt.set(at, Math.max(matrixAt.get(at) ?? 0, machines));
@@ -1024,30 +1057,33 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // never replaced: GitHub's default queue keeps one waiting and cancels it when a newer run queues.
   require(map(workflow["concurrency"])["queue"] === "max", "SC12: a newer run never cancels a waiting one: queue: max");
 
-  // SC13. The time limit sits on each test step, and the job's own is a backstop BACKSTOP minutes
-  // past its leg's suite's. A step that runs into its limit ends `failure`, and so does the run; a
+  // SC13. The time limit sits on each test step, and the job's own is a backstop past its leg's
+  // suite's, each a CI_CONFIG key. A step that runs into its limit ends `failure`, and so does the run; a
   // job that runs into its own ends `cancelled`, and so does the run, even when the report fails
   // after it (probe runs 43778586135 and 43778355238 on a throwaway copy of this workflow). The
-  // job's limit may read `matrix` (GitHub's docs, "Contexts reference").
-  const whole = (limit: unknown): limit is number =>
-    Predicate.isNumber(limit) && Number.isInteger(limit) && limit > 0 && limit + BACKSTOP < 360;
-
-  const nextLimit = limitOf(jobs, "next"),
-    toolingLimit = limitOf(jobs, "tooling");
+  // job's limit may read `matrix` (GitHub's docs, "Contexts reference"). The schema holds each suite's
+  // step limit, with its leg's time table and timings, under its job limit, so the step ends first.
+  const nextLimit = keyOf(limitOf(jobs, "next")),
+    toolingLimit = keyOf(limitOf(jobs, "tooling"));
 
   for (const [suite, limit] of [
     ["next", nextLimit],
     ["tooling", toolingLimit],
   ] as const) {
-    require(whole(limit), `SC13: ${suite}'s test steps share one whole timeout-minutes`);
+    require(limit !== undefined, `SC13: ${suite}'s test steps share one timeout-minutes, a CI_CONFIG key`);
   }
 
-  require(whole(nextLimit) &&
-    whole(toolingLimit) &&
-    compact(tests["timeout-minutes"]) ===
-      compact(
-        backstop(nextLimit, toolingLimit),
-      ), `SC13: ${TESTS_JOB}'s own timeout-minutes is each leg's suite limit and ${BACKSTOP} minutes more`);
+  const after = ["time_table_timeout_minutes", "timings_timeout_minutes"];
+
+  require(nextLimit !== undefined &&
+    toolingLimit !== undefined &&
+    compact(tests["timeout-minutes"]) === compact(BACKSTOPS) &&
+    holdsUnder([nextLimit, ...after], NEXT_JOB_KEY, schema) &&
+    holdsUnder(
+      [toolingLimit, ...after],
+      TOOLING_JOB_KEY,
+      schema,
+    ), `SC13: ${TESTS_JOB}'s own timeout-minutes reads each suite's job limit, which the schema holds past its step limit, time table and timings`);
 
   return errors;
 };

@@ -65,13 +65,11 @@ concurrency:
   group: mutation
   cancel-in-progress: false
 
-# The settings, read by mutation-gate.mjs and range.ts: how many failed runs in a row start the backoff, the gap
-# between two starts while it lasts (in minutes), and the most related test files one run takes (mutbox's 900 s
-# container limit is what bounds it).
-env:
-  MUTATION_FAIL_STREAK: "3"
-  MUTATION_FAIL_GAP_MINUTES: "60"
-  MUTATION_MAX_RELATED: "12"
+# The settings are keys of the CI_CONFIG repository variable, checked against .github/ci/ci-config.json by the
+# gate's first step after its checkout, and set on the steps that read them: how many failed runs in a row start
+# the backoff (`mutation_fail_streak`), the gap between two starts while it lasts (`mutation_fail_gap_minutes`), how
+# many runs the gate reads back (`mutation_scan`), and the most related test files one run takes
+# (`mutation_max_related`; mutbox's 900 s container limit is what bounds it). The schema holds each in its range.
 
 jobs:
   # Whether this run does the work (mutation-gate.mjs). A run whose gate said `false` ends `success` in seconds with
@@ -81,7 +79,9 @@ jobs:
     # Main's copy of the workflow and of mutation-gate.mjs, never a branch's.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The first job, so it checks CI_CONFIG; its own limit reads it with `|| '{}'` so the job starts while the
+    # variable is unset, and the check then fails naming the first missing or bad key.
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').mutation_gate_timeout_minutes }}
     permissions:
       contents: read
       actions: read
@@ -93,6 +93,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       - uses: actions/setup-node@v7
         with:
           node-version: 26.13.0
@@ -102,6 +106,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           HEAD: ${{ inputs.head || github.sha }}
+          MUTATION_FAIL_STREAK: ${{ fromJSON(vars.CI_CONFIG).mutation_fail_streak }}
+          MUTATION_FAIL_GAP_MINUTES: ${{ fromJSON(vars.CI_CONFIG).mutation_fail_gap_minutes }}
+          MUTATION_SCAN: ${{ fromJSON(vars.CI_CONFIG).mutation_scan }}
         run: node .github/ci/mutation-gate.mjs --workflow mutation.yaml --job mutation --head "$HEAD"
 
   mutation:
@@ -113,7 +120,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     # The image build (pnpm fetch of the whole lockfile) and the install come first, then mutbox's
     # own 900 s limit on the container with a base. About twice that sum, unmeasured on a runner.
-    timeout-minutes: 45
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).mutation_timeout_minutes }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -142,6 +149,7 @@ jobs:
         env:
           BASE: ${{ inputs.base || needs.gate.outputs.base }}
           HEAD: ${{ inputs.head || github.sha }}
+          MUTATION_MAX_RELATED: ${{ fromJSON(vars.CI_CONFIG).mutation_max_related }}
         run: |
           head=$(git rev-parse --verify "$HEAD^{commit}")
           base=$(git rev-parse --verify "${BASE:-$head^}^{commit}")
@@ -175,6 +183,7 @@ jobs:
           LEFT: ${{ steps.range.outputs.left }}
           WANTED: ${{ steps.range.outputs.wanted }}
           JSON: ${{ runner.temp }}/mutbox/mutbox.json
+          MUTATION_MAX_RELATED: ${{ fromJSON(vars.CI_CONFIG).mutation_max_related }}
         run: |
           {
             echo "## mutation"

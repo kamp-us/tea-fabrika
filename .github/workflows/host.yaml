@@ -50,8 +50,10 @@ jobs:
     # images were retired on 2026-11-02 (actions/runner-images issue 15226): `macos-14` ends a job
     # before its first step with "The configuration 'macos-14-arm64-us-default' is not supported".
     runs-on: macos-15
-    # Unmeasured on a runner. The test alone took about 2 minutes on a laptop.
-    timeout-minutes: 20
+    # Unmeasured on a runner. The test alone took about 2 minutes on a laptop. Each job here checks CI_CONFIG
+    # itself, since no job needs another: its own limit reads the variable with `|| '{}'` so it starts while the
+    # variable is unset, and its check step then fails naming the first missing or bad key.
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').host_timeout_minutes }}
     steps:
       # Look only. Is there a logged-in desktop session, the `gui/<uid>` domain a launch agent loads
       # into? This step never fails the job, so its answer is always in the log.
@@ -65,6 +67,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
 
       # pnpm and Node, with no store cache (.github/actions/pnpm says why). This job saves nothing:
       # a copy per pull request filled the repository's cache.
@@ -95,7 +101,10 @@ jobs:
         env:
           CI: ""
           FABRIKA_P19_HOST: "1"
-          FABRIKA_P19_PORT: "47619"
+          FABRIKA_P19_PORT: ${{ fromJSON(vars.CI_CONFIG).host_l13_port }}
+          MAX_WORKERS: ${{ fromJSON(vars.CI_CONFIG).host_max_workers }}
+          TEST_TIMEOUT: ${{ fromJSON(vars.CI_CONFIG).host_test_timeout_ms }}
+          HOOK_TIMEOUT: ${{ fromJSON(vars.CI_CONFIG).host_hook_timeout_ms }}
         run: |
           uid=$(id -u)
           (
@@ -108,7 +117,7 @@ jobs:
           ) > "$RUNNER_TEMP/launchd-states.txt" 2>/dev/null &
           sampler=$!
           code=0
-          pnpm exec vitest run --maxWorkers=1 --root e2e --fileParallelism=false --testTimeout=120000 --hookTimeout=120000 electron-launchd.visual.test.ts || code=$?
+          pnpm exec vitest run --maxWorkers="$MAX_WORKERS" --root e2e --fileParallelism=false --testTimeout="$TEST_TIMEOUT" --hookTimeout="$HOOK_TIMEOUT" electron-launchd.visual.test.ts || code=$?
           kill "$sampler" || true
           exit "$code"
 
@@ -136,19 +145,24 @@ jobs:
   e88-r6:
     if: github.event_name == 'workflow_dispatch' && inputs.suite == 'e88-r6'
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').host_timeout_minutes }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       - uses: ./.github/actions/pnpm
       - run: pnpm install --frozen-lockfile
       - name: E88 R6
         env:
           FABRIKA_TEST_DEPTH: full
+          MAX_WORKERS: ${{ fromJSON(vars.CI_CONFIG).host_max_workers }}
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/e88-r6-head.txt"
-          pnpm exec vitest run --project next-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json" \
+          pnpm exec vitest run --project next-integration --maxWorkers="$MAX_WORKERS" --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json" \
             next/apps/fabrika/src/brain-life.integration.test.ts \
             next/apps/fabrika/src/instance-wire.integration.test.ts \
             next/apps/fabrika/src/worker-supervision.integration.test.ts
@@ -164,19 +178,24 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.suite == 'p8'
     # The runner kind where P8 failed in main's full run; macOS is not needed for a real SIGKILL.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').host_timeout_minutes }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       - uses: ./.github/actions/pnpm
       - run: pnpm install --frozen-lockfile
       - name: P8 law
         env:
           FABRIKA_TEST_DEPTH: full
+          MAX_WORKERS: ${{ fromJSON(vars.CI_CONFIG).host_max_workers }}
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/p8-head.txt"
-          pnpm exec vitest run --project tooling-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json" \
+          pnpm exec vitest run --project tooling-integration --maxWorkers="$MAX_WORKERS" --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json" \
             .github/ci/progress-reporter.integration.test.ts
       - name: P8 proof
         if: always()
@@ -191,19 +210,24 @@ jobs:
     # R3 of @kalfa/config on the file system Apple ships: its watch of a folder, of a rename over a file, of a folder that
     # is removed and made again. Linux runs the same law in a proof run (scheduled.yaml).
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').host_timeout_minutes }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       - uses: ./.github/actions/pnpm
       - run: pnpm install --frozen-lockfile
       - name: R3 law
         env:
           FABRIKA_TEST_DEPTH: full
+          MAX_WORKERS: ${{ fromJSON(vars.CI_CONFIG).host_max_workers }}
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/config-watch-head.txt"
-          pnpm exec vitest run --project next-integration --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json" \
+          pnpm exec vitest run --project next-integration --maxWorkers="$MAX_WORKERS" --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json" \
             kalfa/config/src/SettingGroup.live.integration.test.ts
       - name: R3 proof
         if: always()

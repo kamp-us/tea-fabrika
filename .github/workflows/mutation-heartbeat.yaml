@@ -12,7 +12,7 @@ name: mutation-heartbeat
 # 3 times a day on this repo (measured on scheduled.yaml: 34 starts in 11.7 days, up to 17 hours
 # apart), and by hand. A late merge is a push, so each push reads the state fresh. The `gate` job (mutation-gate.mjs,
 # as in mutation.yaml) lets a push or the cron start the check only when no check started within the gap
-# (`MUTATION_GAP_MINUTES`, default 60), so a busy day does not install and run on each push: at most 24
+# (`MUTATION_GAP_MINUTES`, CI_CONFIG's `mutation_heartbeat_gap_minutes`), so a busy day does not install and run on each push: at most 24
 # checks a day.
 #
 # The settings are the `env` of the job below, each read by heartbeat.ts:
@@ -37,9 +37,9 @@ concurrency:
   group: mutation-heartbeat
   cancel-in-progress: false
 
-# The gap between two checks, in minutes: a setting beside the cron line, read by mutation-gate.mjs.
-env:
-  MUTATION_GAP_MINUTES: "60"
+# The gap between two checks, in minutes, and the backoff's streak, gap and scan, are keys of the CI_CONFIG
+# repository variable, checked against .github/ci/ci-config.json by the gate's first step after its checkout and
+# set on the gate step, which mutation-gate.mjs reads them from.
 
 jobs:
   # Whether this run checks (mutation-gate.mjs). No install: Node alone runs mutation-gate.mjs.
@@ -47,7 +47,9 @@ jobs:
     # Main's copy of the workflow and of mutation-gate.mjs, never a branch's.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The first job, so it checks CI_CONFIG; its own limit reads it with `|| '{}'` so the job starts while the
+    # variable is unset, and the check then fails naming the first missing or bad key.
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG || '{}').mutation_gate_timeout_minutes }}
     permissions:
       contents: read
       actions: read
@@ -58,6 +60,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: check CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/ci-config.mjs
       - uses: actions/setup-node@v7
         with:
           node-version: 26.13.0
@@ -66,6 +72,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          MUTATION_GAP_MINUTES: ${{ fromJSON(vars.CI_CONFIG).mutation_heartbeat_gap_minutes }}
+          MUTATION_FAIL_STREAK: ${{ fromJSON(vars.CI_CONFIG).mutation_fail_streak }}
+          MUTATION_FAIL_GAP_MINUTES: ${{ fromJSON(vars.CI_CONFIG).mutation_fail_gap_minutes }}
+          MUTATION_SCAN: ${{ fromJSON(vars.CI_CONFIG).mutation_scan }}
         run: node .github/ci/mutation-gate.mjs --workflow mutation-heartbeat.yaml --job heartbeat --paced
 
   heartbeat:
@@ -73,7 +83,7 @@ jobs:
     # Main's copy of the workflow and of heartbeat.ts, never a branch's.
     if: github.ref == 'refs/heads/main' && needs.gate.outputs.start == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ fromJSON(vars.CI_CONFIG).mutation_heartbeat_timeout_minutes }}
     # Reads the run list and main's commits, and writes the one issue.
     permissions:
       contents: read

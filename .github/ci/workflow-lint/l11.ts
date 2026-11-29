@@ -1,6 +1,7 @@
 // Today's tooling. This manual exercise supplies no branch proof.
 import { parse } from "yaml";
 import { bootstrap, cached, cases, uncached } from "../l11-cases.ts";
+import { isCheck, readsKey, readsKeyOrNone } from "./config.ts";
 import { allSteps, compact, map, sameEntries } from "./shared.ts";
 
 const expression = (value: string) => `$` + `{{ ${value} }}`;
@@ -82,6 +83,7 @@ export const lintL11 = (text: string): string[] => {
     const steps = allSteps(job);
     const checkout = steps[0];
     const gate = steps[1];
+    const check = steps[2];
     const execution = steps.find((step) => step["id"] === "l11");
     const index = slots.indexOf(name);
     const mode = index >= 0 ? "batch" : name;
@@ -104,11 +106,11 @@ export const lintL11 = (text: string): string[] => {
       steps.every((step) => plain(step["name"])) &&
       keys(job, ["name", "runs-on", "timeout-minutes", "needs", "if", "strategy", "steps"]) &&
       job["runs-on"] === "ubuntu-latest" &&
-      job["timeout-minutes"] === 20 &&
+      readsKeyOrNone(job["timeout-minutes"], "l11_timeout_minutes") &&
       steps.length >= 4 &&
       execution !== undefined &&
       execution["run"] === command &&
-      execution["timeout-minutes"] === 17 &&
+      readsKey(execution["timeout-minutes"], "l11_step_timeout_minutes") &&
       keys(execution, ["id", "name", "run", "env", "timeout-minutes"]) &&
       sameEntries(
         Object.entries(map(execution["env"])),
@@ -128,8 +130,13 @@ export const lintL11 = (text: string): string[] => {
       ) &&
       gate?.["run"] === trust &&
       keys(gate, ["name", "run"]), `L5 ${name}: trusted workflow checkout fails a wrong ref before setup`);
+    // Each job checks CI_CONFIG right after the trusted checkout and its gate, before any source or setup: its own
+    // limit reads the variable before that check, and the execution's limit after it.
+    require(check !== undefined &&
+      isCheck(check) &&
+      !("timeout-minutes" in check), `L5 ${name}: CI_CONFIG is checked right after the trusted gate, before setup`);
 
-    for (const step of steps.slice(2)) {
+    for (const step of steps.slice(3)) {
       const uses = step["uses"];
 
       if (step === execution) {
@@ -170,7 +177,7 @@ export const lintL11 = (text: string): string[] => {
       }
     }
 
-    const setup = steps.slice(2, 7);
+    const setup = steps.slice(3, 8);
     require(setup.length === 5 &&
       setup[0]?.["uses"] === "actions/checkout@v7" &&
       setup[1]?.["uses"] === "actions/checkout@v7" &&
@@ -181,9 +188,9 @@ export const lintL11 = (text: string): string[] => {
       setup[2]?.["run"] === bootstrap &&
       setup[3]?.["uses"] === "./.github/actions/pnpm" &&
       setup[4]?.["run"] === install &&
-      steps.length === (name === "collect" ? 10 : 9) &&
-      steps[name === "collect" ? 8 : 7] === execution &&
-      (name !== "collect" || steps[7]?.["uses"] === "actions/download-artifact@v8") &&
+      steps.length === (name === "collect" ? 11 : 10) &&
+      steps[name === "collect" ? 9 : 8] === execution &&
+      (name !== "collect" || steps[8]?.["uses"] === "actions/download-artifact@v8") &&
       steps.at(-1)?.["uses"] ===
         "actions/upload-artifact@v7", `L7 ${name}: exact hashes precede installation and only sanitized reports survive execution`);
 

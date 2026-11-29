@@ -20,9 +20,10 @@
 // imports, misses them. A sized run adds them to the vitest files, each once, and prints that list
 // as `files`; every vitest leg runs exactly it, so a reader `--changed` already picked runs once.
 //
-// A vitest leg's files may take the size step's BUDGET seconds, a setting check.yaml declares once,
-// and never more than half the next job's limit less the leg's setup, so a leg cannot run into the
-// timeout. An end-to-end leg's files may take that half less its own, longer setup:
+// A vitest leg's files may take the size step's BUDGET seconds, a setting (CI_CONFIG's
+// `next_leg_budget_seconds`), and never more than half the next job's limit less the leg's setup, so a leg
+// cannot run into the timeout. The size step gives that limit as NEXT_MINUTES, the same key the next job's
+// `timeout-minutes` reads (`next_timeout_minutes`). An end-to-end leg's files may take that half less its own, longer setup:
 // vitest.shards.test.ts's E4 budget, the one the count of e2e legs is pinned with. Seconds come from
 // the full-depth rows (vitest.shards.full.json over vitest.shards.json), the rows every leg splits by
 // since every leg runs at full depth, a file with no row at those rows' median, and `assign` splits
@@ -38,7 +39,7 @@ import { testConfig } from "../../vitest.config.ts";
 import { assign, median, rowsAt } from "../../vitest.shards.ts";
 import { readers, readPaths, validSha } from "./changes.mjs";
 import { readEnv, stepFiles } from "./step-env.ts";
-import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
+import { e2eLegs, vitestLegs } from "./workflow-lint.ts";
 
 /** How many legs of each kind run. Zero of a kind starts none of its machines. */
 export type Legs = { readonly vitest: number; readonly e2e: number };
@@ -94,6 +95,17 @@ export const budgetOf = (value: string | undefined): number => {
   }
 
   return seconds;
+};
+
+/** The size step's NEXT_MINUTES, the next job's limit: a whole number of minutes from 1, or a throw, so the step prints nothing. */
+export const minutesOf = (value: string | undefined): number => {
+  if (value === undefined || !/^[1-9]\d*$/.test(value)) {
+    throw new Error(
+      `legs: NEXT_MINUTES must be a whole number of minutes from 1, set from CI_CONFIG, not ${JSON.stringify(value)}`,
+    );
+  }
+
+  return Number(value);
 };
 
 /** The rows the next job's legs split by: every leg runs at FABRIKA_TEST_DEPTH full. */
@@ -321,6 +333,7 @@ if (import.meta.main) {
       base: Config.String("BASE").pipe(Config.withDefault(undefined)),
       visual: Config.String("VISUAL").pipe(Config.withDefault(undefined)),
       budget: Config.String("BUDGET").pipe(Config.withDefault(undefined)),
+      minutes: Config.String("NEXT_MINUTES").pipe(Config.withDefault(undefined)),
       ...stepFiles,
     }),
   );
@@ -337,7 +350,7 @@ if (import.meta.main) {
     visual: env.visual === "true",
   };
 
-  const limit = limits(nextMinutes(workflow), budgetOf(env.budget));
+  const limit = limits(minutesOf(env.minutes), budgetOf(env.budget));
   const head = spawnSync("git", ["rev-parse", "--verify", "HEAD^{commit}"], { cwd: root, encoding: "utf8" });
   const paths = head.status === 0 ? readPaths(run.base, head.stdout.trim(), run.event) : null;
   // Unreadable history lists everything. A readable change always passes `--changed`, a lockfile, a

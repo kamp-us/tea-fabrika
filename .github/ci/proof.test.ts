@@ -6,6 +6,7 @@ import * as fc from "fast-check";
 import { parse } from "yaml";
 import { rowsAt } from "../../vitest.shards.ts";
 import { readers } from "./changes.mjs";
+import { TODAY } from "./ci-config.test-support.ts";
 import { E2E_SETUP, room } from "./legs.ts";
 import {
   choose,
@@ -50,16 +51,15 @@ const seen = (changed: readonly string[], inputs: Inputs = changedInputs): Seen 
 });
 
 const workflow = parse(readFileSync(new URL("../workflows/scheduled.yaml", import.meta.url), "utf8")) as {
-  env: Record<string, number>;
   jobs: Record<string, { steps: Record<string, unknown>[]; strategy?: Record<string, unknown> }>;
 };
 
-const setStep = workflow.jobs["select"]!.steps.find((s) => s["id"] === "set")! as { env: Record<string, number> };
+const setStep = workflow.jobs["select"]!.steps.find((s) => s["id"] === "set")! as { env: Record<string, string> };
 
-// The real sizing, as the select step's env gives it: MOST and the legs' test step limit.
+// The real sizing, as the select step's env gives it from CI_CONFIG at today's values: MOST and the legs' test step limit.
 const real: Sizing = {
-  most: setStep.env["MOST"]!,
-  limit: room(setStep.env["LIMIT"]!, E2E_SETUP),
+  most: TODAY.scheduled_proof_slots,
+  limit: room(TODAY.scheduled_next_step_timeout_minutes, E2E_SETUP),
   table: rowsAt("full"),
 };
 
@@ -188,11 +188,16 @@ const propertyOptions = { arbitrary: { seed: 119120, runs: runsFor({ fast: 100, 
 // At run 8 the real four proof groups (the merge line leaves the scheduled job groups) turn by 8 mod 4, which is none: the identity.
 const identitySlots = `slots=${JSON.stringify(Object.fromEntries(upTo(real.most).map((slot) => [slot, slot])))}`;
 
-// P5, pinned: the real select's MOST is the scheduled-groups rule's four proof groups, whatever else the workflow sets.
-it("pinned: the real select's MOST is PROOF_SLOTS, four proof groups, and so is the changed matrix's max-parallel", () => {
-  // Plant, run once on scheduled.yaml and restored: `MOST: &most 9` back (red: 9 is not 4).
-  expect(setStep.env["MOST"]).toBe(4);
-  expect(workflow.env["PROOF_SLOTS"]).toBe(4);
+// P5, pinned: the real select's MOST is the scheduled-groups rule's four proof groups, whatever else the workflow sets:
+// CI_CONFIG's scheduled_proof_slots, which the changed matrix's max-parallel reads too, at today's 4, and its LIMIT the
+// legs' test step limit.
+it("pinned: the real select's MOST reads scheduled_proof_slots, four proof groups today, and so does the changed matrix's max-parallel", () => {
+  // Plant, run once on scheduled.yaml and restored: `MOST: 9` back (red: not the key's read).
+  const read = (key: string) => `\${{ fromJSON(vars.CI_CONFIG).${key} }}`;
+
+  expect(setStep.env["MOST"]).toBe(read("scheduled_proof_slots"));
+  expect(workflow.jobs["changed"]!.strategy!["max-parallel"]).toBe(read("scheduled_proof_slots"));
+  expect(setStep.env["LIMIT"]).toBe(read("scheduled_next_step_timeout_minutes"));
   expect(real.most).toBe(4);
 });
 
@@ -386,7 +391,7 @@ it("pinned: the changed legs run every project proof.ts lists, and no other, and
   const command = String(workflow.jobs["changed"]!.steps.find((s) => s["name"] === "vitest")!["run"]);
   const projects = [...command.matchAll(/--project (\S+)/g)].map((found) => found[1]);
   expect(projects).toEqual([...PROJECTS]);
-  expect(workflow.jobs["changed"]!.strategy!["max-parallel"]).toBe(real.most);
+  expect(workflow.jobs["changed"]!.strategy!["max-parallel"]).toBe(setStep.env["MOST"]);
 
   const proof: Proof = choose(seen(["next/a/b.ts"]), [], ["next/a/b.test.ts"], real);
   expect(Object.keys(proof).toSorted()).toEqual(

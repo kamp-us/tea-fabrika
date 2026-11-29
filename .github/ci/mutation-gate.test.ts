@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { decide, FAIL_GAP_MINUTES, FAIL_STREAK, GAP_MINUTES, gate } from "./mutation-gate.mjs";
+import { TODAY } from "./ci-config.test-support.ts";
+import { decide, gate } from "./mutation-gate.mjs";
 import type { Gh } from "./mutation-runs.mjs";
 
 // Today's lead tooling. Covers mutation-gate.mjs: a push starts the work only when none started within the gap.
@@ -12,7 +13,15 @@ const options = { seed: 119120, numRuns: 300 };
 
 const MINUTE = 60_000;
 
-const GAP = GAP_MINUTES * MINUTE;
+// The settings the workflows set on the gate step from CI_CONFIG, at today's values; the gate holds no copy of its own.
+const SETTINGS = {
+  MUTATION_GAP_MINUTES: String(TODAY.mutation_heartbeat_gap_minutes),
+  MUTATION_FAIL_STREAK: String(TODAY.mutation_fail_streak),
+  MUTATION_FAIL_GAP_MINUTES: String(TODAY.mutation_fail_gap_minutes),
+  MUTATION_SCAN: String(TODAY.mutation_scan),
+};
+
+const GAP = TODAY.mutation_heartbeat_gap_minutes * MINUTE;
 
 const API = "repos/{owner}/{repo}";
 
@@ -85,10 +94,6 @@ describe("the gate, today's tooling", () => {
     expect(decide({ ...seen, last: t - GAP + 1 }).start).toBe(false);
   });
 
-  it("vector: the defaults are a 60-minute heartbeat gap, a streak of 3 and a 60-minute fail gap", () => {
-    expect([GAP_MINUTES, FAIL_STREAK, FAIL_GAP_MINUTES]).toEqual([60, 3, 60]);
-  });
-
   interface Seen {
     readonly id: number;
     readonly sha: string;
@@ -101,10 +106,12 @@ describe("the gate, today's tooling", () => {
     const runs = seen.map((r) => ({ id: r.id, created_at: r.started, head_sha: r.sha, conclusion: r.conclusion }));
 
     const answers: Record<string, unknown> = {
-      [`${API}/actions/workflows/${workflow}/runs?status=success&branch=main&per_page=30`]: {
+      [`${API}/actions/workflows/${workflow}/runs?status=success&branch=main&per_page=${TODAY.mutation_scan}`]: {
         workflow_runs: runs.filter((r) => r.conclusion === "success"),
       },
-      [`${API}/actions/workflows/${workflow}/runs?branch=main&per_page=30`]: { workflow_runs: runs },
+      [`${API}/actions/workflows/${workflow}/runs?branch=main&per_page=${TODAY.mutation_scan}`]: {
+        workflow_runs: runs,
+      },
     };
 
     for (const r of seen) {
@@ -128,7 +135,7 @@ describe("the gate, today's tooling", () => {
 
   const at = (iso: string) => Date.parse(iso);
 
-  const push = { GITHUB_EVENT_NAME: "push", GITHUB_RUN_ID: "99" };
+  const push = { GITHUB_EVENT_NAME: "push", GITHUB_RUN_ID: "99", ...SETTINGS };
 
   const passed = { id: 5, sha: "passed5", conclusion: "success", started: "2026-11-26T10:00:05Z" };
 
@@ -211,7 +218,7 @@ describe("the gate, today's tooling", () => {
     ).toMatchObject({ start: true });
     expect(
       gate(
-        { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_RUN_ID: "99" },
+        { ...SETTINGS, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_RUN_ID: "99" },
         table(three),
         soon,
         "mutation.yaml",
@@ -252,15 +259,35 @@ describe("the gate, today's tooling", () => {
     ).not.toThrow();
   });
 
-  it("scenario: a bad setting fails the gate", () => {
-    for (const name of ["MUTATION_GAP_MINUTES", "MUTATION_FAIL_STREAK", "MUTATION_FAIL_GAP_MINUTES"]) {
-      for (const bad of ["0", "-1", "1.5", "soon"]) {
-        expect(
-          () => gate({ ...push, [name]: bad }, table([passed]), 0, "mutation.yaml", "mutation", "h", true),
-          `${name}=${bad}`,
-        ).toThrow(name);
-      }
-    }
+  // Plants, each run once and restored: a default put back for MUTATION_FAIL_STREAK (red: a missing streak passes);
+  // MUTATION_SCAN not read, the scan written as 30 (red: a missing scan passes); the name left out of the throw (red).
+  it("property: a setting the gate reads, missing or not a whole number from 1, fails the gate naming it", () => {
+    const reached = new Set<string>();
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom("MUTATION_GAP_MINUTES", "MUTATION_FAIL_STREAK", "MUTATION_FAIL_GAP_MINUTES", "MUTATION_SCAN"),
+        fc.oneof(
+          fc.constant(undefined),
+          fc.constantFrom("", "0", "-1", "1.5", "soon", " 3", "3m"),
+          fc.integer({ min: -100, max: 0 }).map(String),
+        ),
+        (name, bad) => {
+          reached.add(`${name} ${bad === undefined ? "missing" : "bad"}`);
+
+          const env: Record<string, string | undefined> = { ...push, [name]: bad };
+
+          if (bad === undefined) {
+            delete env[name];
+          }
+
+          expect(() => gate(env, table([passed]), 0, "mutation.yaml", "mutation", "h", true)).toThrow(name);
+        },
+      ),
+      options,
+    );
+
+    expect(reached.size).toBe(8);
   });
 
   it("scenario: a gate that cannot read GitHub throws, never answers skip", () => {
@@ -268,9 +295,7 @@ describe("the gate, today's tooling", () => {
       throw new Error("HTTP 502");
     };
 
-    expect(() => gate({ GITHUB_EVENT_NAME: "push" }, gh, 0, "mutation.yaml", "mutation", "h", false)).toThrow(
-      "HTTP 502",
-    );
+    expect(() => gate(push, gh, 0, "mutation.yaml", "mutation", "h", false)).toThrow("HTTP 502");
   });
 });
 
@@ -301,7 +326,13 @@ describe("the gate's command line, today's tooling", () => {
       [".github/ci/mutation-gate.mjs", "--workflow", "mutation-heartbeat.yaml", "--job", "heartbeat", ...flags],
       {
         encoding: "utf8",
-        env: { ...process.env, PATH: `${dir}:${process.env["PATH"]}`, GITHUB_EVENT_NAME: "push", GITHUB_OUTPUT: out },
+        env: {
+          ...process.env,
+          ...SETTINGS,
+          PATH: `${dir}:${process.env["PATH"]}`,
+          GITHUB_EVENT_NAME: "push",
+          GITHUB_OUTPUT: out,
+        },
       },
     );
 

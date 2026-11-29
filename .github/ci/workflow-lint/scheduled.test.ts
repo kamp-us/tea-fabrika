@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { it as effectIt } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Array as Arr, Predicate, Record as Rec, Schema, String as Str } from "effect";
+import { Array as Arr, Predicate, Record as Rec, Result, Schema, String as Str } from "effect";
 import * as fc from "fast-check";
 import { afterAll, expect, it } from "vitest";
 import { parse } from "yaml";
+import { type ConfigSchema, SCHEMA } from "./config.ts";
 import { lintScheduled } from "./scheduled.ts";
 
 // Today's CI, serving both versions. Covers scheduled.ts's laws on scheduled.yaml, the full run of
@@ -116,7 +117,40 @@ const REF = "github.ref == 'refs/heads/main'";
 /** The names 1 to `count`, as text. */
 const upTo = (count: number) => Array.from({ length: count }, (_, index) => String(index + 1));
 
-const counts = (w: Workflow) => ({ main: Number(w.env!["MAIN_SLOTS"]), proof: Number(w.env!["PROOF_SLOTS"]) });
+const decodeMap = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
+
+/** How many groups each map of the `tests` pins reaches: main's and a proof's count of groups, 5 and 4 when unread. */
+const counts = (w: Workflow) => {
+  const found = [...String(w.jobs["tests"]?.concurrency?.["group"] ?? "").matchAll(/'(\{[^']*\})'/g)];
+
+  const reach = (text: string | undefined, fallback: number) =>
+    Result.getOrElse(
+      Result.map(decodeMap(text ?? ""), (pins) => new Set(Object.values(pins).map(String)).size),
+      () => fallback,
+    );
+
+  return { main: reach(found[0]?.[1], 5), proof: reach(found[1]?.[1], 4) };
+};
+
+const key = (name: string) => `\${{ fromJSON(vars.CI_CONFIG).${name} }}`;
+
+/**
+ * The kept CI_CONFIG schema, its two counts of legs at once capped at the workflow's own groups, as the schema of a
+ * split of nine is, and its gap's floor at `gap` minutes.
+ */
+const schemaFor = (w: Workflow, gap = 60): ConfigSchema => {
+  const { main, proof } = counts(w);
+
+  return {
+    ...SCHEMA!,
+    keys: {
+      ...SCHEMA!.keys,
+      scheduled_main_slots: { type: "count", maximum: main },
+      scheduled_proof_slots: { type: "count", maximum: proof },
+      scheduled_gap_minutes: { type: "count", minimum: gap },
+    },
+  };
+};
 
 /** Each leg's pin: the first `count` legs take groups 1 to `count` in order, the others `tail`'s group. */
 const pinned = (shards: readonly string[], count: number, tail: readonly number[]) =>
@@ -140,9 +174,8 @@ const rotationSlots = (count: number): Record<string, string> =>
 const rotationGroup = (slots: unknown, gap = " ", upper = false) =>
   `${upper ? "SCHEDULED-PROOF-" : "scheduled-proof-"}\${{${gap}fromJSON('${JSON.stringify(slots)}')[fromJSON(needs.select.outputs.slots)[matrix.shard]]${gap}||${gap}'1'${gap}}}`;
 
-/** One draw of what may change: the minute, the gap, the split, the spacing, the tails, the two flags, the two texts. */
+/** One draw of what may change: the minute, the split, the spacing, the tails, the two flags, the two texts. */
 type Variation = readonly [
-  number,
   number,
   number,
   string,
@@ -157,7 +190,6 @@ type Variation = readonly [
 // The same draw as a Schema, for the laws that run as `it.prop` (a property law is it.prop with Schemas, and test hooks are not exported).
 const Varied = Schema.Tuple([
   Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 59 })),
-  Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 1440 })),
   Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 })),
   Schema.Literals(["", " ", "  "]),
   Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 }))).check(
@@ -175,7 +207,7 @@ const Varied = Schema.Tuple([
   Schema.String.check(Schema.isMinLength(1)),
 ]);
 
-const vary = ([minute, minutes, main, gap, mainTail, proofTail, numeric, upper, scopeText, lawText]: Variation) => {
+const vary = ([minute, main, gap, mainTail, proofTail, numeric, upper, scopeText, lawText]: Variation) => {
   const proof = 9 - main;
   const w = real();
   // SAFETY: the branch is taken only when `schedule` is a list, and each GitHub schedule entry is a map.
@@ -187,13 +219,13 @@ const vary = ([minute, minutes, main, gap, mainTail, proofTail, numeric, upper, 
     }
   }
 
-  w.env = { GAP_MINUTES: minutes, MAIN_SLOTS: main, PROOF_SLOTS: proof };
-
   w.concurrency["group"] = `${upper ? "SCHEDULED" : "scheduled"}-\${{${gap}github.ref${gap}}}`;
-  // The count of groups is a setting, and `max-parallel` of the test job and MOST are its copies (the merge line leaves the scheduled job groups).
-  w.jobs["tests"]!.strategy!["max-parallel"] = spaced(`\${{ ${REF} && ${main} || ${proof} }}`, gap);
-  w.jobs["changed"]!.strategy!["max-parallel"] = proof;
-  step(w, "select", "set").env!["MOST"] = proof;
+  // The counts of groups are the pins' own; `max-parallel` of the test job reads CI_CONFIG's two counts of legs at
+  // once, spaced any way (the merge line leaves the scheduled job groups).
+  w.jobs["tests"]!.strategy!["max-parallel"] = spaced(
+    `\${{ ${REF} && fromJSON(vars.CI_CONFIG).scheduled_main_slots || fromJSON(vars.CI_CONFIG).scheduled_proof_slots }}`,
+    gap,
+  );
   // S11: the set step reads the two inputs with the spacing of the rest of the file.
   step(w, "select", "set").env!["SCOPE"] = `\${{${gap}inputs.scope${gap}}}`;
   step(w, "select", "set").env!["LAW"] = `\${{${gap}inputs.law${gap}}}`;
@@ -242,7 +274,6 @@ const vary = ([minute, minutes, main, gap, mainTail, proofTail, numeric, upper, 
 const scheduled = fc
   .tuple(
     fc.integer({ min: 1, max: 59 }),
-    fc.integer({ min: 60, max: 1440 }),
     fc.integer({ min: 1, max: 8 }),
     fc.constantFrom("", " ", "  "),
     fc.array(fc.integer({ min: 0, max: 1000 }), { minLength: 9, maxLength: 9 }),
@@ -255,7 +286,7 @@ const scheduled = fc
   )
   .map(vary);
 
-const lint = (w: Workflow) => lintScheduled(JSON.stringify(w), check);
+const lint = (w: Workflow, gap = 60) => lintScheduled(JSON.stringify(w), check, schemaFor(w, gap));
 
 const changedRotation = (w: Workflow, slots: unknown = rotationSlots(counts(w).proof)) => {
   step(w, "select", "set").env!["RUN_NUMBER"] = `\${{ github.run_number }}`;
@@ -265,10 +296,10 @@ const changedRotation = (w: Workflow, slots: unknown = rotationSlots(counts(w).p
   return w;
 };
 
-// S1. Plant: keep the nine-slot `TEST_SLOTS` in SC19 (red: every split fails). A split is any
-// MAIN_SLOTS from 1 to 8 with the rest PROOF_SLOTS, so the count of groups of each ref is a setting, not
-// nine fixed slots, and the pins start every group at once.
-it("property: SC19 accepts any split of nine test groups into MAIN_SLOTS and PROOF_SLOTS, with pins that start every group at once and the proof rotation through a closed lookup", () => {
+// S1. Plant: keep the nine-slot `TEST_SLOTS` in SC19 (red: every split fails). A split is any count of
+// main's groups from 1 to 8 with the rest the proof's, each held by the schema's cap on its count of legs at once,
+// not nine fixed slots, and the pins start every group at once.
+it("property: SC19 accepts any split of nine test groups into main's and a proof's, with pins that start every group at once and the proof rotation through a closed lookup", () => {
   const splits = new Set<number>();
   fc.assert(
     fc.property(scheduled, (w) => {
@@ -331,7 +362,8 @@ it("vector: the real scheduled.yaml's start order, both pin maps and both counts
   // the five longest legs first, one to a group, then each leg behind the group that frees first. The
   // proof's four groups are the same order by longest processing time first (Graham, 1969).
   const w = real();
-  expect(w.env).toEqual({ GAP_MINUTES: 60, MAIN_SLOTS: 5, PROOF_SLOTS: 4 });
+  expect("env" in w).toBe(false);
+  expect(counts(w)).toEqual({ main: 5, proof: 4 });
   expect(w.jobs["tests"]!.strategy!.matrix.shard).toEqual([
     "tooling-1",
     "3",
@@ -367,9 +399,44 @@ it("vector: the real scheduled.yaml's start order, both pin maps and both counts
       "e2e-1": "1",
     },
   ]);
-  expect(w.jobs["tests"]!.strategy!["max-parallel"]).toBe(`\${{ ${REF} && 5 || 4 }}`);
-  expect(w.jobs["changed"]!.strategy!["max-parallel"]).toBe(4);
-  expect(step(w, "select", "set").env!["MOST"]).toBe(4);
+  expect(w.jobs["tests"]!.strategy!["max-parallel"]).toBe(
+    `\${{ ${REF} && fromJSON(vars.CI_CONFIG).scheduled_main_slots || fromJSON(vars.CI_CONFIG).scheduled_proof_slots }}`,
+  );
+  expect(w.jobs["changed"]!.strategy!["max-parallel"]).toBe(key("scheduled_proof_slots"));
+  expect(step(w, "select", "set").env!["MOST"]).toBe(key("scheduled_proof_slots"));
+});
+
+// SC16: the two counts of legs at once may only go down, so the schema caps each at its ref's count of groups. Plant,
+// run once on scheduled.ts and restored: the cap check dropped (red on each schema below).
+it("SC16 scenario: on the real scheduled.yaml, a schema that lets a count of legs at once past its groups, or below them as its cap, or with no cap, is named by SC16", () => {
+  const SC16 =
+    "scheduled.yaml: SC16: the schema caps scheduled_main_slots and scheduled_proof_slots at the count of main's and a proof's groups";
+
+  const capped = (main: unknown, proof: unknown) => {
+    const schema = schemaFor(real());
+
+    return lintScheduled(read("scheduled.yaml"), check, {
+      ...schema,
+      keys: { ...schema.keys, scheduled_main_slots: main as never, scheduled_proof_slots: proof as never },
+    });
+  };
+
+  expect(capped({ type: "count", maximum: 5 }, { type: "count", maximum: 4 })).toEqual([]);
+
+  for (const [main, proof] of [
+    [
+      { type: "count", maximum: 6 },
+      { type: "count", maximum: 4 },
+    ],
+    [
+      { type: "count", maximum: 5 },
+      { type: "count", maximum: 3 },
+    ],
+    [{ type: "count" }, { type: "count", maximum: 4 }],
+    [{ type: "count", maximum: 5 }, { type: "switch" }],
+  ] as const) {
+    expect(capped(main, proof), JSON.stringify([main, proof])).toEqual([SC16]);
+  }
 });
 
 // S4. Plant: drop the "first legs in order" check in SC20 (red: a swap of tooling-1 and e2e-2 passes).
@@ -539,25 +606,23 @@ const plants: [string, (w: Workflow) => void][] = [
   ["SC1: a push to any branch starts it", (w) => (w.on["push"] = {})],
   ["SC1: a push to main skips some paths", (w) => (w.on["push"] = { branches: ["main"], "paths-ignore": ["docs/**"] })],
   ["SC1: no hand start", (w) => Reflect.deleteProperty(w.on, "workflow_dispatch")],
-  // SC16: the gap, a setting of an hour at least (the full-run timing rule's binding constraint), and the two counts of
-  // groups (the merge line leaves the scheduled job groups): the env is these three, nothing else.
-  ["SC16: a gap of half an hour", (w) => (w.env = { ...w.env, GAP_MINUTES: 30 })],
-  ["SC16: a gap a minute short of an hour", (w) => (w.env = { ...w.env, GAP_MINUTES: 59 })],
-  ["SC16: a gap in words", (w) => (w.env = { ...w.env, GAP_MINUTES: "1h" })],
-  ["SC16: a gap as text", (w) => (w.env = { ...w.env, GAP_MINUTES: "60" })],
-  ["SC16: a count is text", (w) => (w.env = { ...w.env, PROOF_SLOTS: `${counts(w).proof}` })],
-  ["SC16: a count of 0", (w) => (w.env = { ...w.env, MAIN_SLOTS: 0 })],
-  ["SC16: a count is missing", (w) => Reflect.deleteProperty(w.env!, "PROOF_SLOTS")],
-  ["SC16: a count is fractional", (w) => (w.env = { ...w.env, MAIN_SLOTS: counts(w).main + 0.5 })],
+  // SC16: the gap, a CI_CONFIG key of an hour at least (the full-run timing rule's binding constraint), read by the
+  // gate's step, and no workflow env, which would read a key before the check; the pins' groups 1 to a count each.
+  ["SC16: the gap written out", (w) => (gate(w).steps.find((s) => s["id"] === "decide")!.env!["GAP_MINUTES"] = 60)],
   [
-    "SC16: the gap moved to the gate's step",
-    (w) => {
-      Reflect.deleteProperty(w.env!, "GAP_MINUTES");
-      const decide = gate(w).steps.find((s) => s["id"] === "decide")!;
-      decide.env = { ...decide.env, GAP_MINUTES: 60 };
-    },
+    "SC16: the gap read from a key with no floor",
+    (w) => (gate(w).steps.find((s) => s["id"] === "decide")!.env!["GAP_MINUTES"] = key("mutation_scan")),
   ],
-  ["SC16: a second workflow env value", (w) => (w.env = { ...w.env, FABRIKA_TEST_DEPTH: "full" })],
+  [
+    "SC16: the gate reads no gap",
+    (w) => Reflect.deleteProperty(gate(w).steps.find((s) => s["id"] === "decide")!.env!, "GAP_MINUTES"),
+  ],
+  ["SC16: the gap back in the workflow's env", (w) => (w.env = { GAP_MINUTES: key("scheduled_gap_minutes") })],
+  ["SC16: a workflow env value", (w) => (w.env = { FABRIKA_TEST_DEPTH: "full" })],
+  [
+    "SC16: main's pins skip a group",
+    (w) => remap(w, (main) => (main[legAt(w, counts(w).main - 1)] = String(counts(w).main + 1))),
+  ],
   // SC14: the gate, first, with its one output.
   ["SC14: the gate waits on the tests", (w) => (gate(w).needs = ["tests"])],
   ["SC14: the gate runs only on a push", (w) => (gate(w)["if"] = "github.event_name == 'push'")],
@@ -611,7 +676,25 @@ const plants: [string, (w: Workflow) => void][] = [
         "timeout-minutes",
       ),
   ],
-  ["SC14: the gate job's limit is no backstop past its steps'", (w) => (gate(w)["timeout-minutes"] = 1)],
+  ["SC14: the gate job's limit is written out", (w) => (gate(w)["timeout-minutes"] = 5)],
+  [
+    "SC14: the gate's step reads the job's limit, which the schema holds under no sum of its steps",
+    (w) =>
+      (gate(w).steps.find((s) => s["id"] === "decide")!["timeout-minutes"] = key("scheduled_gate_timeout_minutes")),
+  ],
+  [
+    "SC14: the gate's own limit waits for the check it runs",
+    (w) => (gate(w)["timeout-minutes"] = key("scheduled_gate_timeout_minutes")),
+  ],
+  ["SC14: the gate checks no CI_CONFIG", (w) => void gate(w).steps.splice(1, 1)],
+  [
+    "SC14: the gate reads GitHub before it checks CI_CONFIG",
+    (w) => void gate(w).steps.push(...gate(w).steps.splice(1, 1)),
+  ],
+  [
+    "SC14: the gate's step drops its deadline",
+    (w) => Reflect.deleteProperty(gate(w).steps.find((s) => s["id"] === "decide")!.env!, "GATE_DEADLINE_MS"),
+  ],
   [
     "SC14: the gate's step continues on error",
     (w) => (gate(w).steps.find((s) => s["id"] === "decide")!["continue-on-error"] = true),
@@ -775,15 +858,15 @@ const plants: [string, (w: Workflow) => void][] = [
   ["SC19: the workflow holds a proof job's group", (w) => (w.concurrency["group"] = "SCHEDULED-PROOF-1")],
   [
     "SC19: the group counts add up to more than the ten jobs",
-    (w) => (w.env = { ...w.env, MAIN_SLOTS: counts(w).main + 1 }),
+    (w) => remap(w, (main) => (main[legAt(w, counts(w).main)] = String(counts(w).main + 1))),
   ],
   [
-    "SC19: select's MOST differs from PROOF_SLOTS",
-    (w) => (step(w, "select", "set").env!["MOST"] = counts(w).proof === 1 ? 2 : counts(w).proof - 1),
+    "SC19: select's MOST reads main's count of legs at once",
+    (w) => (step(w, "select", "set").env!["MOST"] = key("scheduled_main_slots")),
   ],
   [
-    "SC19: changed's parallel count differs from PROOF_SLOTS",
-    (w) => (w.jobs["changed"]!.strategy!["max-parallel"] = counts(w).proof === 1 ? 2 : counts(w).proof - 1),
+    "SC19: changed's parallel count reads main's count of legs at once",
+    (w) => (w.jobs["changed"]!.strategy!["max-parallel"] = key("scheduled_main_slots")),
   ],
   [
     "SC19: the full matrix gains another dimension",
@@ -893,41 +976,64 @@ const plants: [string, (w: Workflow) => void][] = [
     (w) => Reflect.deleteProperty(step(w, "report", "report").env!, "LIMIT_NEXT"),
   ],
   [
-    "SC5: next's test steps' limit is raised, and the report's is not",
+    "SC5: next's test steps read another key, and the report's limit does not",
     (w) => {
-      step(w, "tests", "vitest")["timeout-minutes"] = 19;
-      step(w, "tests", "end to end")["timeout-minutes"] = 19;
-      w.jobs["tests"]!["timeout-minutes"] = `\${{ startsWith(matrix.shard, 'tooling-') && 33 || 22 }}`;
+      step(w, "tests", "vitest")["timeout-minutes"] = key("limit_integration");
+      step(w, "tests", "end to end")["timeout-minutes"] = key("limit_integration");
     },
   ],
+  [
+    "SC5: the report is not told how many failing tests to list",
+    (w) => Reflect.deleteProperty(step(w, "report", "report").env!, "SHOWN"),
+  ],
+  ["SC5: the report's count of failing tests written out", (w) => (step(w, "report", "report").env!["SHOWN"] = 50)],
   // SC13: the limit on the test steps, the job's own a backstop past it.
   [
     "SC13: next's vitest step has no limit",
     (w) => Reflect.deleteProperty(step(w, "tests", "vitest"), "timeout-minutes"),
   ],
-  ["SC13: next's two test steps differ", (w) => (step(w, "tests", "end to end")["timeout-minutes"] = 16)],
+  [
+    "SC13: next's two test steps differ",
+    (w) => (step(w, "tests", "end to end")["timeout-minutes"] = key("limit_integration")),
+  ],
   [
     "SC13: tooling's tests step has no limit",
     (w) => Reflect.deleteProperty(step(w, "tests", "tooling tests"), "timeout-minutes"),
   ],
   [
-    "SC13: the job's limit equals a next step's, so a hung next test ends the run cancelled",
-    (w) => (w.jobs["tests"]!["timeout-minutes"] = `\${{ startsWith(matrix.shard, 'tooling-') && 33 || 17 }}`),
+    "SC13: the job's limit reads the next step's key, so a hung next test ends the run cancelled",
+    (w) =>
+      (w.jobs["tests"]!["timeout-minutes"] =
+        `\${{ startsWith(matrix.shard, 'tooling-') && fromJSON(vars.CI_CONFIG).scheduled_tooling_timeout_minutes || fromJSON(vars.CI_CONFIG).scheduled_next_step_timeout_minutes }}`),
   ],
   [
-    "SC13: tooling's backstop is not 3 minutes",
-    (w) => (w.jobs["tests"]!["timeout-minutes"] = `\${{ startsWith(matrix.shard, 'tooling-') && 40 || 20 }}`),
+    "SC13: tooling's backstop is written out",
+    (w) =>
+      (w.jobs["tests"]!["timeout-minutes"] =
+        `\${{ startsWith(matrix.shard, 'tooling-') && 33 || fromJSON(vars.CI_CONFIG).scheduled_next_timeout_minutes }}`),
   ],
-  ["SC13: one backstop for both suites", (w) => (w.jobs["tests"]!["timeout-minutes"] = 33)],
+  [
+    "SC13: one backstop for both suites",
+    (w) => (w.jobs["tests"]!["timeout-minutes"] = key("scheduled_tooling_timeout_minutes")),
+  ],
   [
     "SC13: the backstop asks the other suite first",
-    (w) => (w.jobs["tests"]!["timeout-minutes"] = `\${{ !startsWith(matrix.shard, 'tooling-') && 20 || 33 }}`),
+    (w) =>
+      (w.jobs["tests"]!["timeout-minutes"] =
+        `\${{ !startsWith(matrix.shard, 'tooling-') && fromJSON(vars.CI_CONFIG).scheduled_tooling_timeout_minutes || fromJSON(vars.CI_CONFIG).scheduled_next_timeout_minutes }}`),
   ],
   [
-    "SC13: a test step's limit is not a whole number",
+    "SC13: a test step's limit is written out",
     (w) => {
-      step(w, "tests", "tooling tests")["timeout-minutes"] = "30";
-      step(w, "report", "report").env!["LIMIT_TOOLING"] = "30";
+      step(w, "tests", "tooling tests")["timeout-minutes"] = 30;
+      step(w, "report", "report").env!["LIMIT_TOOLING"] = 30;
+    },
+  ],
+  [
+    "SC13: tooling's step limit is a key the schema holds under no job limit",
+    (w) => {
+      step(w, "tests", "tooling tests")["timeout-minutes"] = key("limit_tooling");
+      step(w, "report", "report").env!["LIMIT_TOOLING"] = key("limit_tooling");
     },
   ],
   [
@@ -945,7 +1051,9 @@ const plants: [string, (w: Workflow) => void][] = [
   ],
   [
     "SC6: the test job's two counts are swapped",
-    (w) => (w.jobs["tests"]!.strategy!["max-parallel"] = `\${{ ${REF} && ${counts(w).proof} || ${counts(w).main} }}`),
+    (w) =>
+      (w.jobs["tests"]!.strategy!["max-parallel"] =
+        `\${{ ${REF} && fromJSON(vars.CI_CONFIG).scheduled_proof_slots || fromJSON(vars.CI_CONFIG).scheduled_main_slots }}`),
   ],
   [
     "SC6: the tests no longer wait on the gate, so they run beside it: 11 machines",
@@ -1499,9 +1607,18 @@ const plants: [string, (w: Workflow) => void][] = [
     "SC18: a changed leg runs at fast depth",
     (w) => Reflect.deleteProperty(step(w, "changed", "vitest").env!, "FABRIKA_TEST_DEPTH"),
   ],
-  ["SC18: a changed leg's own step limit", (w) => (step(w, "changed", "vitest")["timeout-minutes"] = 30)],
-  ["SC18: the changed legs' job limit is no backstop", (w) => (w.jobs["changed"]!["timeout-minutes"] = 17)],
-  ["SC18: select sizes the legs for another limit", (w) => (step(w, "select", "set").env!["LIMIT"] = 30)],
+  [
+    "SC18: a changed leg's own step limit",
+    (w) => (step(w, "changed", "vitest")["timeout-minutes"] = key("limit_tooling")),
+  ],
+  [
+    "SC18: the changed legs' job limit is the step's",
+    (w) => (w.jobs["changed"]!["timeout-minutes"] = key("scheduled_next_step_timeout_minutes")),
+  ],
+  [
+    "SC18: select sizes the legs for another limit",
+    (w) => (step(w, "select", "set").env!["LIMIT"] = key("limit_tooling")),
+  ],
   ["SC18: chromium on every changed leg", (w) => Reflect.deleteProperty(step(w, "changed", "chromium"), "if")],
   ["SC18: the changed legs are a fixed list", (w) => (w.jobs["changed"]!.strategy!.matrix.shard = ["1"])],
   ["SC18: the changed legs wait on the gate alone", (w) => (w.jobs["changed"]!.needs = ["gate"])],
@@ -1512,7 +1629,7 @@ const plants: [string, (w: Workflow) => void][] = [
   ],
   [
     "SC6: the changed matrix runs another count at once than proof.ts makes",
-    (w) => (w.jobs["changed"]!.strategy!["max-parallel"] = (Number(step(w, "select", "set").env!["MOST"]) % 9) + 1),
+    (w) => (w.jobs["changed"]!.strategy!["max-parallel"] = counts(w).proof),
   ],
   [
     "SC10: a changed leg keeps no report",
@@ -1576,7 +1693,11 @@ it("SC6 scenario: on the real scheduled.yaml, the tooling legs or the next legs 
 
   // One more job beside the test job, even with no matrix, is not the one-matrix shape either.
   const beside = real();
-  beside.jobs["extra"] = { "runs-on": "ubuntu-latest", "timeout-minutes": 5, steps: [{ run: "true" }] };
+  beside.jobs["extra"] = {
+    "runs-on": "ubuntu-latest",
+    "timeout-minutes": key("scheduled_report_timeout_minutes"),
+    steps: [{ run: "true" }],
+  };
   // SAFETY: `beside` is `real()`, whose report job waits on a list of job names.
   (beside.jobs["report"]!.needs as string[]).push("extra");
   expect(lint(beside)).toEqual([
@@ -1615,45 +1736,50 @@ it("SC13 scenario: on the real scheduled.yaml, a test step with no limit of its 
   // A job that runs into its own limit ends `cancelled`, and its run with it, even when the report
   // fails after it (probe run 43778355238); a test step that runs into its own ends `failure` (probe
   // run 43778586135). Plant, run once on scheduled.ts and restored: SC13 dropped (red on each case).
-  const STEPS = (suite: string) => `scheduled.yaml: SC13: ${suite}'s test steps share one whole timeout-minutes`;
-  const JOB = "scheduled.yaml: SC13: tests's own timeout-minutes is each leg's suite limit and 3 minutes more";
+  const STEPS = (suite: string) =>
+    `scheduled.yaml: SC13: ${suite}'s test steps share one timeout-minutes, a CI_CONFIG key`;
+
+  const JOB =
+    "scheduled.yaml: SC13: tests's own timeout-minutes reads each suite's job limit, which the schema holds past its step limit, time table and timings";
 
   const LIMIT_TEXT =
-    "scheduled.yaml: SC5: the report runs node .github/ci/scheduled.mjs once, with the needs, the results, the token and each suite's time limit, and its failure shows";
+    "scheduled.yaml: SC5: the report runs node .github/ci/scheduled.mjs once, with the needs, the results, the token, each suite's time limit and how many failing tests it lists, and its failure shows";
 
   // The changed legs run at next's limit (SC18), so a next limit that is no longer one names them too.
   const CHANGED = `scheduled.yaml: ${CHANGED_RULE}`;
 
-  const backstop = (tooling: number, next: number) =>
-    `\${{ startsWith(matrix.shard, 'tooling-') && ${tooling} || ${next} }}`;
+  const backstop = (tooling: string, next: string) =>
+    `\${{ startsWith(matrix.shard, 'tooling-') && fromJSON(vars.CI_CONFIG).${tooling} || fromJSON(vars.CI_CONFIG).${next} }}`;
 
   // The shape before 2026-11-15: the limit on the job alone, which a hung leg ran into.
   const onJob = real();
   Reflect.deleteProperty(step(onJob, "tests", "vitest"), "timeout-minutes");
   Reflect.deleteProperty(step(onJob, "tests", "end to end"), "timeout-minutes");
-  onJob.jobs["tests"]!["timeout-minutes"] = 17;
+  onJob.jobs["tests"]!["timeout-minutes"] = key("scheduled_next_step_timeout_minutes");
   expect(lint(onJob)).toEqual([LIMIT_TEXT, CHANGED, STEPS("next"), JOB]);
 
+  // Each suite's job limit is its own key: any other the schema does not hold past its steps.
   for (const [tooling, next] of [
-    [30, 20],
-    [32, 20],
-    [34, 20],
-    [33, 17],
-    [33, 19],
-    [33, 21],
+    ["scheduled_tooling_step_timeout_minutes", "scheduled_next_timeout_minutes"],
+    ["related_tooling_timeout_minutes", "scheduled_next_timeout_minutes"],
+    ["scheduled_next_timeout_minutes", "scheduled_next_timeout_minutes"],
+    ["scheduled_tooling_timeout_minutes", "scheduled_next_step_timeout_minutes"],
+    ["scheduled_tooling_timeout_minutes", "related_integration_timeout_minutes"],
+    ["scheduled_tooling_timeout_minutes", "scheduled_tooling_timeout_minutes"],
   ] as const) {
     const near = real();
     near.jobs["tests"]!["timeout-minutes"] = backstop(tooling, next);
-    expect(lint(near)).toEqual([JOB]);
+    expect(lint(near), `${tooling} ${next}`).toEqual([JOB]);
   }
 
   // The backstop keeps its meaning however it is spaced.
   const spaced = real();
-  spaced.jobs["tests"]!["timeout-minutes"] = `\${{startsWith(matrix.shard, 'tooling-')&&33||20}}`;
+  spaced.jobs["tests"]!["timeout-minutes"] =
+    `\${{startsWith(matrix.shard, 'tooling-')&&fromJSON(vars.CI_CONFIG).scheduled_tooling_timeout_minutes||fromJSON(vars.CI_CONFIG).scheduled_next_timeout_minutes}}`;
   expect(lint(spaced)).toEqual([]);
 
   const apart = real();
-  step(apart, "tests", "end to end")["timeout-minutes"] = 16;
+  step(apart, "tests", "end to end")["timeout-minutes"] = key("limit_integration");
   expect(lint(apart)).toEqual([LIMIT_TEXT, CHANGED, STEPS("next"), JOB]);
 });
 
@@ -1676,18 +1802,24 @@ it.each(plants)("rejects the schedule's plant: %s", (plant, mutate) => {
   );
 });
 
-// SC22's retention is a setting (a choice that makes sense as a setting is a setting, declared once): any whole number of days from 1 is held, and nothing else.
-// Plant, run once on scheduled.ts and restored: SC22's whole-number check dropped (red: 0, a part of
-// a day and text pass).
-it("SC22 property: the archive's retention is any whole number of days from 1, and no zero, part of a day or text", () => {
+// SC22's retention is a setting (a choice that makes sense as a setting is a setting, declared once): CI_CONFIG's
+// package_retention_days, whose type the schema holds, and nothing written out or read from another key.
+// Plant, run once on scheduled.ts and restored: SC22's key check dropped (red: every number, text and other key).
+it("SC22 property: the archive's retention reads package_retention_days, and no number, text or other key", () => {
   fc.assert(
     fc.property(
       scheduled,
       fc.oneof(
-        fc.record({ days: fc.integer({ min: 1, max: 365 }), held: fc.constant(true) }),
-        fc.record({ days: fc.integer({ min: -365, max: 0 }), held: fc.constant(false) }),
+        fc.record({ days: fc.constant(key("package_retention_days")), held: fc.constant(true) }),
+        fc.record({ days: fc.integer({ min: -365, max: 365 }), held: fc.constant(false) }),
         fc.record({ days: fc.double({ min: 0.01, max: 365, noInteger: true }), held: fc.constant(false) }),
         fc.record({ days: fc.integer({ min: 1, max: 365 }).map(String), held: fc.constant(false) }),
+        fc.record({
+          days: fc
+            .constantFrom("timings_retention_days", "results_retention_days", "proof_set_retention_days")
+            .map(key),
+          held: fc.constant(false),
+        }),
       ),
       (w, { days, held }) => {
         archive(w).with!["retention-days"] = days;
@@ -1858,9 +1990,9 @@ it("S12 scenario: on the real scheduled.yaml the only reads of the inputs are se
   ).toBe(true);
 });
 
-it("SC1 and SC16 property: a cron at any minute from 1 to 59 every hour, and any whole gap of an hour or more, pass; minute 0 and a gap under an hour do not", () => {
+it("SC1 and SC16 property: a cron at any minute from 1 to 59 every hour, and a schema that floors the gap at an hour or more, pass; minute 0 and a floor under an hour do not", () => {
   // Plants, each run once on scheduled.ts and restored: SC1's hourly check dropped (red: the 3-hour
-  // and minute-0 crons pass); SC16's floor dropped (red: a 59-minute gap passes).
+  // and minute-0 crons pass); SC16's floor dropped (red: a schema floor of 59 minutes passes).
   const reached = { minuteZero: 0, notHourly: 0, short: 0, clean: 0 };
   fc.assert(
     fc.property(
@@ -1871,8 +2003,7 @@ it("SC1 and SC16 property: a cron at any minute from 1 to 59 every hour, and any
       (clean, minute, hours, gap) => {
         const w = structuredClone(clean);
         w.on["schedule"] = [{ cron: `${minute} ${hours} * * *` }];
-        w.env = { ...w.env, GAP_MINUTES: gap };
-        const errors = lint(w);
+        const errors = lint(w, gap);
         const hourly = minute >= 1 && hours === "*";
         reached.minuteZero += minute === 0 ? 1 : 0;
         reached.notHourly += hours === "*" ? 0 : 1;

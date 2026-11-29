@@ -89,7 +89,11 @@ const plants: Plant[] = [
     "F2: a new job runs on always(), so a canceled run waits for it",
     (w) => {
       Object.assign(w.jobs, {
-        extra: { if: "always()", "timeout-minutes": 5, steps: [{ run: "echo extra" }, structuredClone(stop)] },
+        extra: {
+          if: "always()",
+          "timeout-minutes": `\${{ fromJSON(vars.CI_CONFIG).check_timeout_minutes }}`,
+          steps: [{ run: "echo extra" }, structuredClone(stop)],
+        },
       });
       w.jobs["ci-required"].needs.push("extra");
     },
