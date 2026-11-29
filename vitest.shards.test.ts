@@ -1963,8 +1963,8 @@ it.each(["vitest.shards.json", "vitest.shards.full.json"])(
         ]),
       );
 
-      // Files that import nothing of it.
-      for (const path of ["vitest.changed.test.ts", "scripts/testhome.test.ts", "oxlint-plugins/no-of.test.ts"]) {
+      // Files that import nothing of it. (vitest.changed.test.ts is no example: its scenario reads the config's triggers, so it imports vitest.config.ts.)
+      for (const path of ["vitest.hostrun.test.ts", "scripts/testhome.test.ts", "oxlint-plugins/no-of.test.ts"]) {
         expect(picked).not.toContain(path);
       }
 

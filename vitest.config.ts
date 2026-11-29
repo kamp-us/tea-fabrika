@@ -71,6 +71,9 @@ const shared = {
   // A changed trigger selects every test in CI. Tests read these files without importing them.
   // `--changed` swaps a lockfile, `tsconfig*.json` or `package.json` it can tie to packages for
   // those packages' tests, and leaves the rest to select all (vitest.changed.ts).
+  // The lint config, the plugin folder and `layer-rules.json` are no trigger: vitest.changed.ts swaps a
+  // changed one for the code files that name it, so a lint change runs the tests that read the lint config
+  // and not all of them. The laptop still refuses a broad run after one (`WIDE`).
   // `.github/` is not one (the merge line runs only the tests a change reaches): no next/ test reads it, so a CI change no longer runs all of
   // next/, and the tooling tests that read it reach it through `githubReads` below.
   forceRerunTriggers: [
@@ -78,10 +81,7 @@ const shared = {
     "**/pnpm-lock.yaml",
     "**/pnpm-workspace.yaml",
     "**/tsconfig*.json",
-    "**/.oxlintrc.json",
     "**/.oxfmtrc.json",
-    "**/oxlint-plugins/**",
-    "**/layer-rules.json",
     "**/fixtures/**",
     "**/.gitattributes",
   ],
@@ -116,6 +116,11 @@ const workers = Number(process.env.FABRIKA_MAX_WORKERS ?? 3);
 if (!Number.isInteger(workers) || workers < 1) {
   throw new Error("FABRIKA_MAX_WORKERS must be a positive integer");
 }
+
+// What the laptop still refuses a broad `--changed` run for, besides `forceRerunTriggers`: a change to one of these
+// would start over a hundred heavy tooling tests that spawn oxlint, so the local refusal keeps the old list while
+// CI's selection narrows (vitest.changed.ts). `vitest.hostrun.ts`'s message names them.
+const WIDE = ["**/.oxlintrc.json", "**/oxlint-blocks.json", "**/oxlint-plugins/**", "**/layer-rules.json"];
 
 // A person's or an agent's `vitest` command. Stryker and other programs that load this config go
 // their own way.
@@ -168,7 +173,7 @@ const localLimits = () => {
     const refusal = broadRefusal(
       { filters: cli.filter, changed: changed === undefined ? undefined : files },
       process.cwd(),
-      (path) => match.isMatch(path, testConfig.test.forceRerunTriggers, { dot: true }),
+      (path) => match.isMatch(path, [...testConfig.test.forceRerunTriggers, ...WIDE], { dot: true }),
     );
 
     if (refusal !== undefined) {

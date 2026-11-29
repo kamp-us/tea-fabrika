@@ -63,18 +63,19 @@ const real: Sizing = {
   table: rowsAt("full"),
 };
 
-// The files the proof-run rule names, and others under each trigger glob: a config, the lint config, a tsconfig,
-// the lockfile and any package.json, at the top or in a package.
+// The files the proof-run rule names, and others under each trigger glob: a config, the format config, a tsconfig,
+// the lockfile and any package.json, at the top or in a package. The lint config, a package's lint blocks, the
+// plugin folder and `layer-rules.json` are no trigger: vitest.changed.ts swaps one for the code files that name it.
 const TRIGGERS = [
   "vitest.config.ts",
-  ".oxlintrc.json",
+  ".oxfmtrc.json",
+  ".gitattributes",
   "tsconfig.base.json",
   "next/packages/libfabrika/tsconfig.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "package.json",
   "next/packages/libfabrika/package.json",
-  "oxlint-plugins/script-reads.mjs",
   ".agents/skills/lead/scripts/fixtures/repo/a.txt",
 ];
 
@@ -87,11 +88,23 @@ const PLAIN = [
   "vitest.shards.ts",
   "docs/guide/README.md",
   ".kalfa/decisions/0590-a-branch-proof-run-runs-only-what-its-change-reaches.md",
+  // The lint paths: the config, the root and a package's blocks files, the plugin folder, vendor and the layer table.
+  ".oxlintrc.json",
+  "oxlint-blocks.json",
+  "kalfa/git/oxlint-blocks.json",
+  "next/packages/tuval/oxlint-blocks.json",
+  "oxlint-plugins/script-reads.mjs",
+  "oxlint-plugins/index.ts",
+  "vendor/oxlint/index.mjs",
+  "layer-rules.json",
 ];
 
 it("pinned: a change to any rerun trigger the proof-run rule names runs the full set, whatever Vitest would list", () => {
   // Plants, each run once on proof.ts and restored: `choose` ignores its triggers (red: every case
-  // splits a list); `isTrigger` drops `dot: true` (red: .oxlintrc.json reads as plain).
+  // splits a list); `isTrigger` drops `dot: true` (red: the fixtures path under `.agents/` reads as plain). The lint paths are
+  // plain (the lint-per-package plan's law L6), so a plant on vitest.config.ts: put the plugin folder's glob
+  // back in `forceRerunTriggers` (red: oxlint-plugins/index.ts is a trigger); the lint config's (red:
+  // .oxlintrc.json is a trigger); `**/layer-rules.json`'s (red); and drop `**/.oxfmtrc.json` (red: it is plain).
   for (const path of TRIGGERS) {
     expect(isTrigger(path), path).toBe(true);
 

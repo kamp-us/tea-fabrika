@@ -8,6 +8,7 @@ import { expect, it } from "vitest";
 import { createVitest } from "vitest/node";
 import { parseAllDocuments, stringify } from "yaml";
 import { changedFiles, narrow, type Repository } from "./vitest.changed.ts";
+import { testConfig } from "./vitest.config.ts";
 
 // Today's CI and the laptop, both versions. Covers vitest.changed.ts, which hands Vitest's
 // `--changed` git's changed files with each lockfile, tsconfig and package.json it can tie to
@@ -669,6 +670,75 @@ it("scenario: L10 real Vitest's --changed, given this provider, selects the lock
   }
 });
 
+it("scenario: L15 real Vitest's --changed, given this provider and the config's own triggers, picks the test that imports a module naming .oxlintrc.json after a change to it alone, and not the test beside it", async () => {
+  // Plan law L5. A temp repository of three tests, a lint config, a module the config loads, and a Vitest config
+  // with a module it imports, through `createVitest` with `changed` and `vitest.config.ts`'s real
+  // `forceRerunTriggers`, as CI's legs run it. `a.test.ts` imports `reader.ts`, whose text names `.oxlintrc.json`;
+  // `b.test.ts` names no lint file; `c.test.ts` imports the loaded module. The Vitest config and the module it
+  // imports name `.oxlintrc.json` too, as this repo's own `vitest.config.ts` and `vitest.changed.ts` do, and Vitest
+  // selects every test when either changes, so neither may come back as a reader (measured on this repo: a
+  // reader match that took them back picked all 776 CI tests for a change to `.oxlintrc.json`). First
+  // `.oxlintrc.json` changes alone, then the loaded module alone: the second change is the one a rerun trigger on
+  // the plugin folder would turn into every test, since a lint config path leaves the list the provider hands over,
+  // trigger or not. Plants, each run once: `narrow` hands back the changed list for a lint file (red: no test is
+  // picked after the first change); keep `**/oxlint-plugins/**` in vitest.config.ts's triggers (red: every test is
+  // picked after the second); let a Vitest config or its module come back as a reader (red: every test is picked
+  // after the first).
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "vitest-changed-lint-")));
+
+  try {
+    spawnSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+    const lock = `---\n${stringify({ lockfileVersion: "9.0", importers: { ".": {} }, packages: {}, snapshots: {} })}`;
+    const base = commit(
+      dir,
+      {
+        "package.json": JSON.stringify({ name: "t", private: true, type: "module" }),
+        "pnpm-lock.yaml": lock,
+        ".oxlintrc.json": "{}\n",
+        "oxlint-plugins/loaded.ts": "export const loaded = 1;\n",
+        "vitest.config.ts":
+          '// The lint config, **/.oxlintrc.json, is no rerun trigger.\nimport { value } from "./vitest.helper.ts";\nexport default { test: { env: { VALUE: value } } };\n',
+        "vitest.helper.ts": '// Names .oxlintrc.json in a comment.\nexport const value = "1";\n',
+        "tools/reader.ts": 'export const name = ".oxlintrc.json";\n',
+        "tools/a.test.ts": 'import { name } from "./reader.ts";\nvoid name;\n',
+        "tools/other.ts": "export const other = 1;\n",
+        "tools/b.test.ts": 'import { other } from "./other.ts";\nvoid other;\n',
+        "tools/c.test.ts": 'import { loaded } from "../oxlint-plugins/loaded.ts";\nvoid loaded;\n',
+      },
+      "base",
+    );
+    const lint = commit(dir, { ".oxlintrc.json": '{ "rules": {} }\n' }, "lint config");
+
+    const picked = async (changed: string) => {
+      const vitest = await createVitest("test", {
+        root: dir,
+        config: join(dir, "vitest.config.ts"),
+        watch: false,
+        changed,
+        include: ["tools/*.test.ts"],
+        forceRerunTriggers: testConfig.test.forceRerunTriggers,
+        experimental: { vcsProvider: changedFiles },
+      });
+
+      try {
+        return (await vitest.specifications.getRelevantTestSpecifications())
+          .map((spec) => relative(dir, spec.moduleId))
+          .toSorted();
+      } finally {
+        await vitest.close();
+      }
+    };
+
+    // The lint config alone: the reader's test, and not the test beside it.
+    expect(await picked(base)).toEqual(["tools/a.test.ts"]);
+    // The loaded module alone: its importer's test and the reader's, and not the test beside them.
+    commit(dir, { "oxlint-plugins/loaded.ts": "export const loaded = 2;\n" }, "loaded module");
+    expect(await picked(lint)).toEqual(["tools/a.test.ts", "tools/c.test.ts"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Plant, run once: remove "resolver" from `known` in vitest.changed.ts (red: this call throws).
 it("L9 the --changed provider takes Vitest's `resolver` key and lists and narrows as it does without it", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "vitest-changed-resolver-")));
@@ -685,4 +755,323 @@ it("L9 the --changed provider takes Vitest's `resolver` key and lists and narrow
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// A lint change reaches the code files that name it (vitest.changed.ts, the lint config, the plugin folder and
+// `layer-rules.json` are no rerun trigger: vitest.config.ts). Each law below is a property over generated
+// tracked files, whose texts name a lint file, name one only in a comment, or name none; the model of what
+// comes back is drawn with each file (its kind and what its text says), never worked out from the text.
+
+/** A lint config file that changed (class a): the root's, the root blocks file, or a package's. */
+const LINT_PATHS = [
+  ".oxlintrc.json",
+  "oxlint-blocks.json",
+  "kalfa/git/oxlint-blocks.json",
+  "next/packages/tuval/oxlint-blocks.json",
+] as const;
+
+/** Where a generated file lives: tooling, kalfa, next/ and the lead's scripts. */
+const PLACES = [
+  "oxlint-plugins",
+  "scripts",
+  "kalfa/git/src",
+  "next/packages/tuval/src",
+  "next/apps/fabrika/src/exam",
+  ".agents/skills/lead/scripts",
+  ".github/ci",
+  "packages/fabrika/src",
+];
+
+const MODULE_SUFFIXES = [".ts", ".mts", ".tsx", ".mjs", ".js", ".cjs", ".test-support.ts"];
+const TEST_SUFFIXES = [".test.ts", ".test.tsx", ".test.mts", ".test.mjs", ".test.js"];
+const DOC_SUFFIXES = [".md", ".yaml", ".sh", ".txt"];
+// Folders vitest.config.ts leaves out: a toy repo's files, a dependency, a build.
+const IGNORED_FOLDERS = ["fixtures/repo", "node_modules/pkg", "dist"];
+
+/** Text that names a lint config file, as code names one. */
+const NAMING = [
+  `const config = readFileSync(join(root, ".oxlintrc.json"), "utf8");`,
+  `const blocks = join(dir, "oxlint-blocks.json");`,
+  `const all = [".oxlintrc.json", "oxlint-blocks.json"];`,
+  `const one = "./.oxlintrc.json";`,
+  `const package = 'next/packages/tuval/oxlint-blocks.json';`,
+];
+
+/** Text that names one only in a comment. */
+const COMMENTED = [
+  `// the rules live in .oxlintrc.json`,
+  `/* oxlint-blocks.json holds the blocks */`,
+  `/**\n * Reads .oxlintrc.json.\n */`,
+];
+
+/** Text that names no lint config file, though it is about the lint tooling. */
+const UNNAMING = [
+  `import { rule } from "../oxlint-plugins/plant.ts";`,
+  `// the oxlint run`,
+  `const lint = "pnpm lint";`,
+  `export const layers = 1;`,
+];
+
+const WORDS = ["import", "export", "const", "vitest", "effect", "return", ";", "{", "}", "=>", "plugin", "oxlint"];
+const filler = fc.array(fc.constantFrom(...WORDS), { maxLength: 6 }).map((words) => words.join(" "));
+const stem = fc.stringMatching(/^[a-z]{1,8}$/);
+
+type Kind = "test" | "module" | "doc" | "ignored";
+type Says = "none" | "names" | "comment";
+
+/** A tracked file: its path and text, and whether a lint change must bring it back (the draw's own model). */
+type Tracked = { readonly path: string; readonly text: string; readonly kind: Kind; readonly says: Says };
+
+const picked = (file: Tracked) => (file.kind === "test" || file.kind === "module") && file.says !== "none";
+
+const trackedFile = fc
+  .record({
+    stem,
+    place: fc.constantFrom(...PLACES),
+    kind: fc.constantFrom<Kind>("test", "module", "doc", "ignored"),
+    says: fc.constantFrom<Says>("none", "names", "comment"),
+    suffix: fc.nat(),
+    form: fc.nat(),
+    pad: filler,
+  })
+  .map(({ stem, place, kind, says, suffix, form, pad }): Tracked => {
+    const path =
+      kind === "test"
+        ? `${place}/${stem}${TEST_SUFFIXES[suffix % TEST_SUFFIXES.length]}`
+        : kind === "module"
+          ? `${place}/${stem}${MODULE_SUFFIXES[suffix % MODULE_SUFFIXES.length]}`
+          : kind === "doc"
+            ? `${place}/${stem}${DOC_SUFFIXES[suffix % DOC_SUFFIXES.length]}`
+            : `${place}/${IGNORED_FOLDERS[suffix % IGNORED_FOLDERS.length]}/${stem}${suffix % 2 === 0 ? ".ts" : ".test.ts"}`;
+    const line =
+      says === "names"
+        ? NAMING[form % NAMING.length]
+        : says === "comment"
+          ? COMMENTED[form % COMMENTED.length]
+          : UNNAMING[form % UNNAMING.length];
+    return { path, text: `${pad}\n${line}\n`, kind, says };
+  });
+
+const trackedFiles = fc.uniqueArray(trackedFile, { selector: (file) => file.path, maxLength: 24 });
+
+// Changed files that are no lint file and are no test, so they stay as they are.
+const OTHERS = ["docs/guide/README.md", "apps/fabrika/src/x.ts", ".github/workflows/check.yaml"];
+
+/** A real lockfile, since a repository has one; no lint change reads it. */
+const LOCK = textOf(lockOf({ links: [[]], direct: [[]], nested: [], root: [] }));
+
+const lintRepo = (texts: Readonly<Record<string, string>>, files: readonly string[]) =>
+  repoOf({ "pnpm-lock.yaml": LOCK }, texts, [...files, "pnpm-lock.yaml"]);
+
+/** The cases a property drew: the mutation box caps a property's count to `MUTATE_RUNS`, so a tally is read only after all of them. */
+const RUNS = options.numRuns;
+
+const complete = (tally: ReadonlyMap<string, number>, classes: readonly string[], law: string) => {
+  const drawn = tally.get("case") ?? 0;
+  const cap = Number(process.env["MUTATE_RUNS"]) || RUNS;
+
+  expect(drawn, `${law} drew its cases`).toBe(Math.min(RUNS, cap));
+
+  if (cap >= RUNS) {
+    expect(
+      classes.filter((name) => (tally.get(name) ?? 0) === 0),
+      `${law} reached each class of the draw`,
+    ).toEqual([]);
+  }
+};
+
+const count = (tally: Map<string, number>, name: string) => tally.set(name, (tally.get(name) ?? 0) + 1);
+
+it("L11 a change to a lint config file alone brings back the code files that name a lint config, and never selects every test", () => {
+  // Plan law L1 of the lint-per-package plan. Plants, each run once on vitest.changed.ts and restored: `narrow`
+  // hands back the changed list for a lint file (red: the lint path is in the list and no reader is); the match
+  // drops the fixtures, node_modules and dist exclusion (red on an ignored file); the match takes a doc too (red).
+  const tally = new Map<string, number>();
+  fc.assert(
+    fc.property(
+      fc.record({ lint: fc.constantFrom(...LINT_PATHS), files: trackedFiles, others: fc.subarray(OTHERS) }),
+      ({ lint, files, others }) => {
+        const texts = Object.fromEntries(files.map((file) => [file.path, file.text]));
+        const repo = lintRepo(texts, [lint, ...others, ...files.map((file) => file.path)]);
+        const out = narrow([lint, ...others], repo);
+
+        count(tally, "case");
+        count(tally, lint);
+
+        for (const file of files) {
+          count(tally, `${file.kind} ${file.says}`);
+        }
+
+        expect(out.toSorted()).toEqual(
+          [...new Set([...others, ...files.filter(picked).map((file) => file.path)])].toSorted(),
+        );
+      },
+    ),
+    { ...options, numRuns: RUNS },
+  );
+  complete(
+    tally,
+    [
+      ...LINT_PATHS,
+      "test names",
+      "test comment",
+      "test none",
+      "module names",
+      "module comment",
+      "module none",
+      "doc names",
+      "ignored names",
+    ],
+    "L11",
+  );
+});
+
+it("L12 a module that names a lint config comes back, a test that names none does not, and a name in a comment counts", () => {
+  // Plan law L2. Plants, each run once on vitest.changed.ts and restored: take only test files from the match
+  // (red: a module is missing); match every test (red: a test that names none comes back); strip comments before
+  // matching (red: a commented name is missing).
+  const named = (tag: string, texts: readonly string[], suffixes: readonly string[]) =>
+    fc.uniqueArray(
+      fc
+        .record({ stem, place: fc.constantFrom(...PLACES), suffix: fc.nat(), form: fc.nat(), pad: filler })
+        .map(({ stem, place, suffix, form, pad }) => ({
+          path: `${place}/${stem}-${tag}${suffixes[suffix % suffixes.length]}`,
+          text: `${pad}\n${texts[form % texts.length]}\n`,
+        })),
+      { selector: (file) => file.path, minLength: 1, maxLength: 4 },
+    );
+  fc.assert(
+    fc.property(
+      fc.record({
+        lint: fc.constantFrom(...LINT_PATHS),
+        // (d) a module, no test, whose code names the file; it must come back so Vitest walks its importers.
+        modules: named("d", NAMING, MODULE_SUFFIXES),
+        // (e) a test that names no lint file.
+        plain: named("e", UNNAMING, TEST_SUFFIXES),
+        // (f) a test that names a lint file only in a comment.
+        commented: named("f", COMMENTED, TEST_SUFFIXES),
+      }),
+      ({ lint, modules, plain, commented }) => {
+        const every = [...modules, ...plain, ...commented];
+        const out = narrow(
+          [lint],
+          lintRepo(Object.fromEntries(every.map((file) => [file.path, file.text])), [
+            lint,
+            ...every.map((file) => file.path),
+          ]),
+        );
+
+        for (const file of modules) {
+          expect(out, `module ${file.path}`).toContain(file.path);
+        }
+
+        for (const file of commented) {
+          expect(out, `commented ${file.path}`).toContain(file.path);
+        }
+
+        for (const file of plain) {
+          expect(out, `plain ${file.path}`).not.toContain(file.path);
+        }
+      },
+    ),
+    options,
+  );
+});
+
+/** A module the lint config loads (class b): under the plugin folder or `vendor/`, at any depth, and no test. */
+const loadedModule = fc
+  .record({
+    place: fc.constantFrom("oxlint-plugins", "oxlint-plugins/rules", "vendor", "vendor/pkg/lib"),
+    stem,
+    suffix: fc.constantFrom(".ts", ".mjs", ".js", ".cjs", ".mts"),
+    test: fc.boolean(),
+  })
+  .map(({ place, stem, suffix, test }) => ({
+    path: `${place}/${stem}${test ? ".test.ts" : suffix}`,
+    test,
+  }));
+
+it("L13 a changed module the lint config loads stays in the list and adds the code files that name a lint config, and a changed test beside it adds none", () => {
+  // Plan law L3. Plants, each run once on vitest.changed.ts and restored: return only the readers, the path
+  // dropped (red: the module is missing); return only the path (red: the readers are missing); take a test in
+  // the folder as a loaded module too (red: a changed test brings the readers).
+  const tally = new Map<string, number>();
+  fc.assert(
+    fc.property(
+      fc.record({ loaded: loadedModule, files: trackedFiles, names: fc.boolean() }),
+      ({ loaded, files, names }) => {
+        // The changed module itself may name a lint file: it is in the list once.
+        const own =
+          names && !files.some((file) => file.path === loaded.path) ? [{ path: loaded.path, text: NAMING[0]! }] : [];
+        const texts = Object.fromEntries([...files, ...own].map((file) => [file.path, file.text]));
+        const repo = lintRepo(texts, [loaded.path, ...files.map((file) => file.path)]);
+        const out = narrow([loaded.path], repo);
+
+        count(tally, "case");
+        count(tally, loaded.test ? "a test" : "a module");
+
+        expect(out.toSorted()).toEqual(
+          [...new Set([loaded.path, ...(loaded.test ? [] : files.filter(picked).map((file) => file.path))])].toSorted(),
+        );
+      },
+    ),
+    { ...options, numRuns: RUNS },
+  );
+  complete(tally, ["a test", "a module"], "L13");
+});
+
+/** Text that names `layer-rules.json`, as code names it. */
+const LAYER_NAMING = [
+  `const rules = JSON.parse(readFileSync(join(root, "layer-rules.json"), "utf8"));`,
+  `import rules from "../layer-rules.json" with { type: "json" };`,
+];
+
+it("L14 a changed layer-rules.json brings back the code files that name it, and no lint config reader that does not", () => {
+  // Plan law L4. Plant, run once on vitest.changed.ts and restored: match `layer-rules.json` with the lint
+  // config's pattern (red: a file that names only layer-rules.json is missing, and a lint reader comes back).
+  const tally = new Map<string, number>();
+  const who = fc.constantFrom("none", "lint", "layer", "both", "layer in a comment");
+  fc.assert(
+    fc.property(
+      fc.uniqueArray(
+        fc.record({ stem, place: fc.constantFrom(...PLACES), test: fc.boolean(), who, form: fc.nat(), pad: filler }),
+        { selector: (file) => `${file.place}/${file.stem}`, maxLength: 20 },
+      ),
+      (drawn) => {
+        const files = drawn.map(({ stem, place, test, who, form, pad }) => ({
+          path: `${place}/${stem}${test ? ".test.ts" : ".ts"}`,
+          who,
+          text: `${pad}\n${
+            {
+              none: UNNAMING[form % UNNAMING.length],
+              lint: NAMING[form % NAMING.length],
+              layer: LAYER_NAMING[form % LAYER_NAMING.length],
+              both: `${NAMING[form % NAMING.length]}\n${LAYER_NAMING[form % LAYER_NAMING.length]}`,
+              "layer in a comment": `// the table in layer-rules.json`,
+            }[who]
+          }\n`,
+        }));
+        const repo = lintRepo(Object.fromEntries(files.map((file) => [file.path, file.text])), [
+          "layer-rules.json",
+          ...files.map((file) => file.path),
+        ]);
+        const out = narrow(["layer-rules.json"], repo);
+
+        count(tally, "case");
+
+        for (const file of files) {
+          count(tally, file.who);
+        }
+
+        expect(out.toSorted()).toEqual(
+          files
+            .filter((file) => file.who === "layer" || file.who === "both" || file.who === "layer in a comment")
+            .map((file) => file.path)
+            .toSorted(),
+        );
+      },
+    ),
+    { ...options, numRuns: RUNS },
+  );
+  complete(tally, ["none", "lint", "layer", "both", "layer in a comment"], "L14");
 });

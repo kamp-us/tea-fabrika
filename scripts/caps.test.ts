@@ -636,7 +636,10 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
   }, 180_000);
 
   // Plant: allow a force trigger to turn local --changed into a full run. This loads the real
-  // config only. It never starts a broad Vitest process, even if the guard is broken.
+  // config only. It never starts a broad Vitest process, even if the guard is broken. The lint config, a lint
+  // blocks file, the plugin folder and `layer-rules.json` are no CI trigger (vitest.changed.ts narrows them), and
+  // the laptop still refuses them with the same message (the lint-per-package plan's law L7): the pinned
+  // examples below. Plant: drop `WIDE` from the local predicate in vitest.config.ts (red: the lint cases run).
   it("refuses local broad runs after force triggers, names its reason and a narrow command, and leaves CI alone", async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -707,7 +710,15 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
           }
         },
       ),
-      options,
+      {
+        ...options,
+        examples: [
+          [{ trigger: ".oxlintrc.json", form: "--changed" }],
+          [{ trigger: "oxlint-plugins/index.ts", form: "--changed=origin/main" }],
+          [{ trigger: "layer-rules.json", form: "--changed" }],
+          [{ trigger: "kalfa/git/oxlint-blocks.json", form: "--changed=origin/main" }],
+        ],
+      },
     );
   });
 
@@ -725,7 +736,7 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
           }),
           args: fc.constantFrom([], ["run"], ["run", "stryker.config.json"]),
           ci: fc.constantFrom(undefined, "1"),
-          trigger: fc.constantFrom("pnpm-lock.yaml", "fixtures/toy/input.txt", ".oxlintrc.json"),
+          trigger: fc.constantFrom("pnpm-lock.yaml", "fixtures/toy/input.txt", ".oxfmtrc.json"),
         }),
         ({ paths, args, ci, trigger }) => {
           const dir = mkdtempSync(join(tmpdir(), "caps-config-"));
@@ -769,12 +780,18 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
               expect(got.sharedTimeouts).toEqual([60_000, 60_000]);
 
               // T375: Stryker keeps the remaining triggers and skill non-triggers. 0534: CI's own
-              // files are no trigger; the tests that read them reach them as watched files.
+              // files are no trigger; the tests that read them reach them as watched files. The same for the
+              // lint config, a lint blocks file, the plugin folder and `layer-rules.json`: vitest.changed.ts swaps
+              // one for the code files that name it. Plant: put one of those globs back (red: it is a trigger).
               for (const [path, forced] of [
                 [trigger, true],
                 [".agents/skills/tests/SKILL.md", false],
                 [".claude/skills/tests/SKILL.md", false],
                 [".github/workflows/check.yaml", false],
+                [".oxlintrc.json", false],
+                ["kalfa/git/oxlint-blocks.json", false],
+                ["oxlint-plugins/index.ts", false],
+                ["layer-rules.json", false],
               ] as const) {
                 expect(
                   got.forceRerunTriggers.some((glob: string) => matchesGlob(path, glob)),
