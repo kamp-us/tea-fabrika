@@ -704,7 +704,10 @@ export const render = (draw: Draw, file: "repo" | "user", layout: Layout): strin
   ].join("\n")}\n`;
 };
 
-/** The layouts after one change, and the text the file is written with: a refused change writes a key no setting names. */
+/** A text with the value of its first key replaced by one a number's schema refuses. */
+const refusing = (text: string): string => text.replace(/^([a-z][a-z0-9-]* = )\d+$/mu, '$1"refused"');
+
+/** The layouts after one change, and the text the file is written with: a refused change writes a value a setting's schema refuses. */
 export const apply = (
   draw: Draw,
   layouts: Layouts,
@@ -740,7 +743,7 @@ export const apply = (
   return {
     layouts: step.change === "h" ? layouts : { ...layouts, [file]: next },
     file,
-    text: step.change === "h" ? `${text}[zzzzz]\nkeykey = 1\n` : text,
+    text: step.change === "h" ? refusing(text) : text,
   };
 };
 

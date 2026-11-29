@@ -2,9 +2,10 @@
 // is the store `memory` in the place `memory`, it counts versions for each item from 1, its seed is what a person had already put, and its
 // recorder keeps every fact it is given, in order. All of it runs in memory on every pull request.
 import { describe, expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Effect, Option, Schema } from "effect";
+import { Arbitrary, Array as Arr, Effect, Layer, Option, Schema } from "effect";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
+import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
 import {
   acceptedNames,
@@ -21,6 +22,10 @@ import {
   valueClasses,
   valueTexture,
 } from "./Secrets.test-support.ts";
+import * as Signature from "./Signature.ts";
+import { standIn } from "./Signer.test-support.ts";
+import * as Signer from "./Signer.ts";
+import * as Store from "./Store.ts";
 import * as StoreTest from "./StoreTest.ts";
 
 const memorySubject: StoreTest.Subject<string, MemoryStore.Contents> = {
@@ -32,6 +37,40 @@ const memorySubject: StoreTest.Subject<string, MemoryStore.Contents> = {
 };
 
 StoreTest.suite("memory", memorySubject, { runs: 200, timeout: 60_000 });
+
+// M2, the store laws of `signs`, on the memory store (its keys are put already read) and on `signingFromHeld` over it (its keys are held as text).
+const memoryStand = standIn();
+
+StoreTest.signsSuite(
+  "memory",
+  {
+    store: MemoryStore.store,
+    empty: MemoryStore.layer(),
+    putKey: (item, algorithm, seed) =>
+      MemoryStore.Contents.use((contents) => contents.putKey(item, memoryStand.key(algorithm, seed))),
+    putText: (item, text) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
+    verify: (key, signature, bytes) =>
+      Signer.Signer.use((signer) => signer.verify(key, signature, bytes)).pipe(Effect.provide(memoryStand.layer)),
+    items: memorySubject.items,
+  },
+  { runs: 200, timeout: 60_000 },
+);
+
+const heldStand = standIn();
+
+StoreTest.signsSuite(
+  "signingFromHeld over memory",
+  {
+    store: Store.signingFromHeld(MemoryStore.store),
+    empty: Layer.merge(MemoryStore.layer(), heldStand.layer),
+    putKey: (item, algorithm, seed) =>
+      MemoryStore.Contents.use((contents) => contents.put(item, heldStand.text(algorithm, seed, "pkcs8"))),
+    putText: (item, text) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
+    verify: (key, signature, bytes) => Signer.Signer.use((signer) => signer.verify(key, signature, bytes)),
+    items: memorySubject.items,
+  },
+  { runs: 200, timeout: 60_000 },
+);
 
 /** The name the reads below ask for. */
 const NAME = Schema.decodeUnknownSync(Name.SecretName)("transport/turn-key");
@@ -202,6 +241,96 @@ describe("the memory store", () => {
         expect(first.before, "none at first").toEqual([]);
         expect(first.after, "every fact, in order, the first one twice").toEqual([...given, ...given.slice(0, 1)]);
         expect(second, "another build has none").toEqual([]);
+      }),
+    { arbitrary: { runs: 200, seed: SEED } },
+  );
+
+  const keeps = Arbitrary.all({
+    texture: nameTexture,
+    calls: Arbitrary.array(
+      Arbitrary.all({
+        name: between(0, 3),
+        version: between(1, 4),
+        algorithm: between(0, 1),
+        spki: Arbitrary.array(between(0, 255), { minLength: 1, maxLength: 6 }),
+      }),
+      { minLength: 1, maxLength: 16 },
+    ),
+  });
+
+  // M8. Plant: keep a public key whatever was kept (a kept version is listed twice); replace a kept version's key with the new one; keep one list for all names;
+  // give the new key the first place.
+  it.effect.prop(
+    "M8 public keys slot: a version's public key is kept the first time and keeping it again changes nothing, whatever key comes with it, each name has a list of its own, in the order kept, and two builds share nothing",
+    { drawn: keeps },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        const names = acceptedNames(drawn.texture).map((each) => Schema.decodeUnknownSync(Name.SecretName)(each.text));
+
+        const key = (version: number, algorithm: number, spki: ReadonlyArray<number>) => ({
+          version: Name.Version.make(`${version}`),
+          algorithm: (Signature.all[algorithm] ?? Signature.rsaPkcs1v15Sha256).name,
+          spki: new Uint8Array(spki),
+        });
+
+        expect(names.length, "the generator reaches each class of name").toBe(4);
+
+        const first = yield* Effect.gen(function* () {
+          const slot = yield* PublicKeys.PublicKeys;
+          const model = new Map<string, Array<typeof PublicKeys.PublicKey.Type>>();
+          let again = 0;
+
+          for (const call of drawn.calls) {
+            const name = Arr.getUnsafe(names, call.name);
+            const given = key(call.version, call.algorithm, call.spki);
+            const known = model.get(name) ?? [];
+            const before = yield* slot.read(name);
+
+            yield* slot.keep(name, given);
+
+            const after = yield* slot.read(name);
+
+            if (known.some((each) => each.version === given.version)) {
+              again += 1;
+              expect(after, `${name} ${given.version}: kept again, the list is the same`).toEqual(before);
+            }
+
+            model.set(name, known.some((each) => each.version === given.version) ? known : [...known, given]);
+            expect(after, `${name}: the versions kept, each once, in the order they were first kept`).toEqual(
+              model.get(name),
+            );
+          }
+
+          // Every kept version once more, with another key under it: the first key stays, whatever the second says.
+          for (const [name, kept] of model) {
+            for (const each of kept) {
+              again += 1;
+              yield* slot.keep(
+                Schema.decodeUnknownSync(Name.SecretName)(name),
+                key(Number(each.version), 1 - Signature.all.findIndex((one) => one.name === each.algorithm), [
+                  ...each.spki,
+                  1,
+                ]),
+              );
+            }
+
+            expect(
+              yield* slot.read(Schema.decodeUnknownSync(Name.SecretName)(name)),
+              `${name}: the first keys stay`,
+            ).toEqual(kept);
+          }
+
+          expect(again, "keeping again is reached in every run").toBeGreaterThan(0);
+
+          return [...model].map(([name, kept]) => ({ name, kept }));
+        }).pipe(Effect.provide(MemoryStore.publicKeys));
+
+        const second = yield* PublicKeys.PublicKeys.use((slot) =>
+          Effect.forEach(names, (name) => slot.read(name), { concurrency: 1 }),
+        ).pipe(Effect.provide(MemoryStore.publicKeys));
+
+        expect(first.length, "something was kept").toBeGreaterThan(0);
+        expect(second, "another build has kept nothing").toEqual(names.map(() => []));
       }),
     { arbitrary: { runs: 200, seed: SEED } },
   );

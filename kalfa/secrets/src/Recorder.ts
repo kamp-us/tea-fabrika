@@ -22,11 +22,33 @@ export class Fetched extends Schema.TaggedClass<Fetched, { readonly brand: uniqu
 }) {}
 
 /**
+ * A signing key signed. It holds the version that signed, never the bytes it signed or the signature.
+ *
+ * @category facts
+ */
+export class Signed extends Schema.TaggedClass<Signed, { readonly brand: unique symbol }>()("Signed", {
+  name: Name.SecretName,
+  store: Name.StoreId,
+  version: Name.Version,
+}) {}
+
+/**
+ * A signing key's name met a version newer than the ones kept: it was replaced.
+ *
+ * @category facts
+ */
+export class Rotated extends Schema.TaggedClass<Rotated, { readonly brand: unique symbol }>()("Rotated", {
+  name: Name.SecretName,
+  store: Name.StoreId,
+  version: Name.Version,
+}) {}
+
+/**
  * Every kind of fact a use can leave.
  *
  * @category facts
  */
-export type Fact = Fetched;
+export type Fact = Fetched | Signed | Rotated;
 
 /**
  * The slot that takes a fact. An app fills it with a ledger; the memory store fills it with a list, for tests.

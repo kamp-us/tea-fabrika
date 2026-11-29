@@ -8,7 +8,7 @@
 // - `jsonSchema(group, file)` is the editor's JSON Schema of one file as committed text, built from the one tree the
 //   start's whole-file check reads: each leaf holds its description and, when it has one, its encoded default. The repo
 //   file also holds `<app>-version` as a version pattern. Read back by Effect's own JSON Schema reader it accepts a
-//   document exactly when a start of the group accepts that file (X1, X2).
+//   document exactly when the strict check of the group accepts that file, the one the `config` command reads with (X1, X2).
 // - `reference(group)` is Markdown, one section per setting by name, the window included, one final `\n` (X3).
 // The version pattern cannot say Effect's last rule, a number no larger than the largest safe integer: X1b pins that
 // one gap.
@@ -91,7 +91,7 @@ it.effect.prop(
 );
 
 // ---------------------------------------------------------------------------------------------
-// X1, the editor schema agrees with the start
+// X1, the editor schema agrees with the strict check
 // ---------------------------------------------------------------------------------------------
 
 type Reached = DocClass | "none-scope";
@@ -99,9 +99,10 @@ type Reached = DocClass | "none-scope";
 // Plants: (a) write each leaf as `Schema.Unknown`: a refused value passes the schema, red; (b) drop `onExcessProperty:
 // "error"` from `JsonSchema.make`: an unknown key passes, red; (h) leave `<app>-version` out of the repo schema: a valid
 // version is refused, red; (d) build the schema from `group.settings`, not `watched`: the window's key is refused, red;
-// (e) take every setting whatever its scope: a key outside its scope passes, red.
+// (e) take every setting whatever its scope: a key outside its scope passes, red; (s, ticket 2057) build `startAccepts`'s reader with
+// `others: "ignore"`: the `unknown` documents are accepted by the check and refused by the editor, red.
 it.effect.prop(
-  "X1 the editor schema agrees with the start: for a generated group, file and document, the document read back from `jsonSchema(group, file)` by Effect's JSON Schema reader is accepted exactly when the start's whole-file check of that file accepts it",
+  "X1 the editor schema agrees with the strict check: for a generated group, file and document, the document read back from `jsonSchema(group, file)` by Effect's JSON Schema reader is accepted exactly when the strict whole-file check of that file (the one the `config` command reads with, which refuses a key no setting of the group names) accepts it",
   { draw: TextDraw },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -184,7 +185,7 @@ const versionWith = (place: Place, n: string) =>
 // fifteen digits: the largest safe integer, with sixteen, is refused, red; write each number as `\d+`: one past the limit
 // is accepted, red; leave a numeric pre-release identifier as `\d+`: one past the limit is accepted, red.
 it.effect.prop(
-  "X1b the version pattern holds the largest safe integer: the editor and the start read alike a version whose number is up to, at and past 9007199254740991, in each of the three parts, in a numeric pre-release identifier, and in a build identifier, which has no limit",
+  "X1b the version pattern holds the largest safe integer: the editor and the strict check read alike a version whose number is up to, at and past 9007199254740991, in each of the three parts, in a numeric pre-release identifier, and in a build identifier, which has no limit",
   { draw: TextDraw },
   ({ draw }) =>
     Effect.gen(function* () {

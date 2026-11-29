@@ -1,6 +1,6 @@
-// P1, E1 and P2: what the package's own files say. It stands alone (decision on small libraries usable alone): it names no other package of
-// this repository, it has no dependencies, and it has two errors of its own, `FormatError` and `NoSharedVersion`, with no `Unreachable` and no
-// `TransportUnavailable` (a socket that cannot be reached is the socket Layer's `SocketError`, never Transport's word). The hello says `features`,
+// P1, P1b, E1, P2 and P3: what the package's own files say. It stands alone (decision on small libraries usable alone): it names no other package of
+// this repository but `@kalfa/diagnostics`, for `NoteError`'s hidden cause, and it has three errors of its own, `FormatError`, `NoSharedVersion` and
+// `NoteError`, with no `Unreachable` and no `TransportUnavailable` (a socket that cannot be reached is the socket Layer's `SocketError`, never Transport's word). The hello says `features`,
 // and today's word `has` appears nowhere. The two Cloudflare entry points are loaded by `import()` inside the test, so a Cloudflare file that
 // is not there fails its own laws and no other.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -29,25 +29,11 @@ const EXPORTS = [".", "./memory", "./cloudflare", "./cloudflare/memory", "./pack
 /** The two peers that only the Cloudflare entry points need: a project that never imports them installs neither. */
 const OPTIONAL_PEERS = ["@alchemy.run/cloudflare", "alchemy"];
 
-// Plant: add a package of the repository (`@kalfa/config`) to the dependencies; add a tea package (`@demlik/tea`) to the dev
-// dependencies; make `@alchemy.run/cloudflare` a required peer; add it to the dependencies; drop `./cloudflare/memory` from the exports;
-// point `./memory` at a file that is not there.
-it("P1 scenario: the manifest names no workspace package, has no dependencies, effect as the one required peer and the two Alchemy peers optional, exports exactly the plan's list, and each export is a file", () => {
+// Plant: add a tea package (`@demlik/tea`) to the dev dependencies (the P1b law is red); make `@alchemy.run/cloudflare` a required peer; drop
+// `./cloudflare/memory` from the exports; point `./memory` at a file that is not there.
+it("P1 scenario: the manifest names effect as the one required peer and the two Alchemy peers optional, exports exactly the plan's list, and each export is a file", () => {
   const parsed = Schema.decodeUnknownSync(Manifest)(manifest);
 
-  const names = [
-    ...Object.keys(parsed.devDependencies),
-    ...Object.keys(parsed.peerDependencies),
-    ...Object.keys(parsed.dependencies ?? {}),
-    ...Object.keys(parsed.optionalDependencies ?? {}),
-    ...Object.keys(parsed.peerDependenciesMeta ?? {}),
-  ];
-
-  expect(
-    names.filter((name) => OTHERS.some((other) => name.startsWith(other))),
-    "no package of this repository and no tea package",
-  ).toEqual([]);
-  expect(parsed.dependencies ?? {}, "no dependencies").toEqual({});
   expect(parsed.optionalDependencies ?? {}, "no optional dependencies").toEqual({});
   expect(Object.keys(parsed.peerDependencies).sort(), "the peers are effect and the two Alchemy packages").toEqual(
     ["effect", ...OPTIONAL_PEERS].sort(),
@@ -67,6 +53,32 @@ it("P1 scenario: the manifest names no workspace package, has no dependencies, e
       `${name} is the file ${target}`,
     ).toBe(true);
   }
+});
+
+/** The one package of this repository the package may name, and how: for `NoteError`'s hidden cause, a workspace link. */
+const DIAGNOSTICS = "@kalfa/diagnostics";
+
+// Plant: move `@kalfa/diagnostics` to the dev dependencies: the dependencies are not exactly it, red; write it as a range (`^0.0.0`): red; add
+// `@kalfa/config` to the dependencies: red; add a tea package (`@demlik/tea`) to the peers: red.
+it("P1b scenario: the dependencies are exactly @kalfa/diagnostics as a workspace link, and no other package of this repository and no tea package is named anywhere in the manifest", () => {
+  const parsed = Schema.decodeUnknownSync(Manifest)(manifest);
+
+  const names = [
+    ...Object.keys(parsed.devDependencies),
+    ...Object.keys(parsed.peerDependencies),
+    ...Object.keys(parsed.dependencies ?? {}),
+    ...Object.keys(parsed.optionalDependencies ?? {}),
+    ...Object.keys(parsed.peerDependenciesMeta ?? {}),
+  ];
+
+  expect(parsed.dependencies ?? {}, "the one dependency is Diagnostics, linked in the workspace").toEqual({
+    [DIAGNOSTICS]: "workspace:*",
+  });
+  expect(
+    names.filter((name) => name !== DIAGNOSTICS && OTHERS.some((other) => name.startsWith(other))),
+    "no other package of this repository and no tea package",
+  ).toEqual([]);
+  expect(Object.keys(parsed.peerDependencies).includes(DIAGNOSTICS), "and it is no peer").toBe(false);
 });
 
 const FORBIDDEN = ["Unreachable", "TransportUnavailable"];
@@ -98,19 +110,19 @@ const cloudflare = Effect.all(
   { concurrency: "unbounded" },
 );
 
-// Plant: export a `challenge` helper from `Gateway.ts` and re-export it from the index; export a second name (`Held`) from
-// `MemoryGateway.ts`; export a `route` helper from the index.
+// Plant: export a `challenge` helper from `Gateway.ts` and re-export it from the index; export the internal `Held` schema from the index; export a
+// second name from `MemoryGateway.ts`; export a `route` helper from the index.
 it.effect(
-  "P3 scenario: the Cloudflare entry points give exactly the slice's exports, and no name of a route, a sign-in or a challenge",
+  "P3 scenario: the Cloudflare entry points give exactly the slices' exports, and no name of a route, a sign-in or a challenge",
   () =>
     Effect.gen(function* () {
       const [index, memory] = yield* cloudflare;
 
-      // The type `HeldSocket` has no value, so it is not here: `Gateway.types.test.ts` (D4) holds it.
-      expect(Object.keys(index).sort(), "/cloudflare gives Gateway and Hibernation").toEqual([
-        "Gateway",
-        "Hibernation",
-      ]);
+      // The types `HeldSocket` and `Connection` have no value, so they are not here: `Gateway.types.test.ts` holds them.
+      expect(
+        Object.keys(index).sort(),
+        "/cloudflare gives Gateway, Hibernation, serve, ConnectionId, CloseCode, CloseReason and NoteError",
+      ).toEqual(["CloseCode", "CloseReason", "ConnectionId", "Gateway", "Hibernation", "NoteError", "serve"]);
       expect(Object.keys(memory).sort(), "/cloudflare/memory gives make").toEqual(["make"]);
 
       for (const name of [...namesIn(index), ...namesIn(memory)]) {
@@ -119,10 +131,10 @@ it.effect(
     }),
 );
 
-// Plant: rename `FormatError` to `TransportUnavailable`; export an `Unreachable` class from `Format.ts`; export a `ConnectError` class from `Hello.ts`;
-// add a `RefusedError` class to `Gateway.ts` and export it from the index.
+// Plant: rename `FormatError` to `TransportUnavailable`; rename `NoteError` to `TransportUnavailable`; export an `Unreachable` class from `Format.ts`; export a
+// `ConnectError` class from `Hello.ts`; add a `RefusedError` class to `Gateway.ts` and export it from the index.
 it.effect(
-  "E1 scenario: no export or member of any of the four entry points is named Unreachable or TransportUnavailable, and FormatError and NoSharedVersion are the error classes",
+  "E1 scenario: no export or member of any of the four entry points is named Unreachable or TransportUnavailable, and FormatError, NoSharedVersion and NoteError are the error classes",
   () =>
     Effect.gen(function* () {
       const [index, memory] = yield* cloudflare;
@@ -135,6 +147,7 @@ it.effect(
       expect(entries.flatMap(errorClasses), "the error classes of the package").toEqual([
         "FormatError",
         "NoSharedVersion",
+        "NoteError",
       ]);
       expect(new Root.FormatError({ reason: "text" })._tag, "its tag").toBe("FormatError");
     }),

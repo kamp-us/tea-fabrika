@@ -1,0 +1,167 @@
+// P1, P2 and P3: what the package's own files say. P1 reads the manifest at head, P2 the source and the root entry point, P3 the workspace file. They
+// run in memory on every pull request. The core stands alone in this slice (decision 0047): it names no other package of this repository, and its one
+// dependency is the engine under it, held at the catalog's version. The words P2 looks for are written in pieces, so this file does not hold them whole.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it } from "@effect/vitest";
+import { Schema } from "effect";
+import * as Program from "./index.ts";
+
+const root = join(import.meta.dirname, "..");
+
+const Manifest = Schema.Struct({
+  name: Schema.String,
+  private: Schema.Boolean,
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  devDependencies: Schema.Record(Schema.String, Schema.String),
+  peerDependencies: Schema.Record(Schema.String, Schema.String),
+  peerDependenciesMeta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean }))),
+  optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  exports: Schema.Record(Schema.String, Schema.String),
+});
+
+const manifest = () =>
+  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
+
+const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
+
+// P1. Plant: pin `@demlik/tea` to `0.31.0`; add `@kalfa/ledger` to the dependencies; add a `./memory` export; make the package public; make `vitest` a
+// peer; make `effect` optional.
+it("P1 scenario: the manifest is a private package with the engine as its one dependency and effect its one peer, every version from the catalog, no package of this repository in any list, and the root and manifest exports, each to a file that exists", () => {
+  // scenario: the package's own manifest at head; no generated input says what a manifest holds.
+  const found = manifest();
+
+  const lists = [
+    found.dependencies ?? {},
+    found.devDependencies,
+    found.peerDependencies,
+    found.optionalDependencies ?? {},
+  ];
+
+  expect(found.name).toBe(part("@kal", "fa/program"));
+  expect(found.private, "private").toBe(true);
+  expect(Object.keys(found.dependencies ?? {}), "the engine is the one dependency").toEqual([part("@dem", "lik/tea")]);
+  expect(Object.keys(found.peerDependencies), "effect is the one peer").toEqual(["effect"]);
+  expect(found.peerDependenciesMeta, "and it is not optional").toBeUndefined();
+
+  for (const list of lists) {
+    for (const [name, version] of Object.entries(list)) {
+      expect(version, `${name} takes its version from the catalog`).toBe("catalog:");
+    }
+  }
+
+  expect(
+    lists.flatMap((list) =>
+      Object.keys(list).filter((name) =>
+        [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope)),
+      ),
+    ),
+    "no other package of this repository, in any list",
+  ).toEqual([]);
+  expect(found.exports, "the entry points, each to its source file").toEqual({
+    ".": "./src/index.ts",
+    "./package.json": "./package.json",
+  });
+
+  for (const target of Object.values(found.exports)) {
+    expect(existsSync(join(root, target)), `${target} is a file`).toBe(true);
+  }
+});
+
+/** The package's source files that are public: beside the root, not tests, not test support, not the files under `internal/`. */
+const publicSources = (): ReadonlyArray<string> =>
+  readdirSync(join(root, "src"), { encoding: "utf8", withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+    .map((entry) => entry.name)
+    .filter((file) => !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"));
+
+const ENGINE_WORDS = [
+  part("Mach", "ine"),
+  part("C", "md"),
+  part("M", "sg"),
+  part("dis", "patch"),
+  part("t", "ea"),
+  part("run", "ner"),
+];
+
+// P2. Plant: export the machine factory from the root; name `Cmd` in a doc comment of `Program.ts`; export a name beside the three from the root;
+// leave `Journal` out of the root; add a `reset` to `State`'s exports.
+it("P2 scenario: the package shows none of the engine under it: the root exports exactly Program, State and Journal, each with exactly its names, and the public source files hold none of the engine's words", () => {
+  // scenario: the package's source at head; no generated input says what a file says.
+  const files = publicSources();
+  const words = new RegExp(`\\b(${ENGINE_WORDS.join("|")})s?\\b`, "i");
+
+  expect(files, "the public files the plan names").toEqual(
+    expect.arrayContaining(["index.ts", "Program.ts", "State.ts", "Journal.ts"]),
+  );
+
+  for (const file of files) {
+    const text = readFileSync(join(root, "src", file), "utf8");
+
+    expect(text.match(words)?.[0], `${file} names none of the engine's words`).toBeUndefined();
+  }
+
+  expect(Object.keys(Program).toSorted(), "the root exports its three names and no other").toEqual([
+    "Journal",
+    "Program",
+    "State",
+  ]);
+  expect(Object.keys(Program.Program).toSorted(), "Program has make, inputs and outputs").toEqual([
+    "inputs",
+    "make",
+    "outputs",
+  ]);
+  expect(Object.keys(Program.State).toSorted(), "State has make").toEqual(["make"]);
+  expect(Object.keys(Program.Journal), "Journal has its memory layer and the service's own members").toContain(
+    "layerMemory",
+  );
+});
+
+/** The keys under one top-level key of the workspace file, and the one value the default catalog gives a package. */
+const workspace = () => {
+  const lines = readFileSync(join(root, "..", "..", "pnpm-workspace.yaml"), "utf8").split("\n");
+  const sections = new Map<string, Array<string>>();
+  let current = "";
+
+  for (const line of lines) {
+    const top = /^([A-Za-z][\w-]*):\s*$/.exec(line);
+
+    if (top?.[1] !== undefined) {
+      current = top[1];
+      sections.set(current, []);
+    } else if (/^\S/.test(line)) {
+      current = "";
+    } else {
+      sections.get(current)?.push(line);
+    }
+  }
+
+  return sections;
+};
+
+// P3. Plant: add a `@demlik/tea@0.31.0` patch entry to the workspace file's patched dependencies.
+it("P3 scenario: the engine runs unpatched: the workspace file's patched dependencies have no entry for it at the version the default catalog names", () => {
+  // scenario: the workspace file at head; no generated input says what a file says.
+  const sections = workspace();
+  const tea = part("@dem", "lik/tea");
+
+  const named = (sections.get("catalog") ?? []).map(
+    (line) => new RegExp(`^\\s+'?${tea}'?:\\s*(\\S+)\\s*$`).exec(line)?.[1],
+  );
+
+  const version = named.find((found) => found !== undefined);
+
+  expect(version, "the default catalog names a version").toBeDefined();
+
+  const patched = (sections.get("patchedDependencies") ?? []).flatMap((line) => {
+    const key = /^\s+'?([^':\s]+)'?:/.exec(line)?.[1];
+
+    return key === undefined ? [] : [key];
+  });
+
+  expect(patched.length, "the patched dependencies are read").toBeGreaterThan(0);
+  expect(
+    patched.filter((key) => key === `${tea}@${version}`),
+    "no patch for the engine at the catalog's version",
+  ).toEqual([]);
+});

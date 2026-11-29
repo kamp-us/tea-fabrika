@@ -721,7 +721,8 @@ describe("the real rule file on planted trees", () => {
       "kalfa-ci": 2, // T2156's approved plan: it imports kalfa-git (0), kalfa-config (1) and kalfa-ledger (1), so it ranks one above the higher of them, beside codehost
       "kalfa-ledger": 1, // T2082's approved plan (the lead's call at signing of the hidden-cause plan): the Ledger imports kalfa-diagnostics (0) for `Hidden.Cause`, so it ranks one above it
       "kalfa-permissions": 0, // T2092's approved plan, slice 1: it imports no other package, so it ranks with the lowest (slice 2 makes it 1, above the Ledger's error classes)
-      "kalfa-transport": 0, // T2066's approved plan: transport imports no package of ours, so it ranks with the lowest
+      "kalfa-transport": 1, // T2067's approved plan, slice 2: transport imports kalfa-diagnostics (0) for `NoteError`'s `Hidden.Cause`, so it ranks one above it, beside the Ledger
+      "kalfa-program": 0, // T2126's approved plan: it imports no kalfa package in this slice, so it ranks with the lowest
     });
   });
 
@@ -1003,6 +1004,35 @@ describe("the layer rows and the boundary rows move in step", () => {
     const rows: Rules["layers"] = [{ name: "kalfa-a", layer: 1, paths: ["kalfa/a/src"], imports: [] }];
     expect(withoutLayerRow(libraries, rows)).toEqual(["kalfa/b"]);
     expect(withoutLayerRow(libraries, [])).toEqual(["kalfa/a", "kalfa/b"]);
+  });
+});
+
+// L3, T2067 slice 2 (Transport imports `kalfa-diagnostics` and ranks above it, as the Ledger does). Both rule files give the package's row the one import
+// `kalfa-diagnostics`, its folder is a root in both, and the layer row ranks it above the row it imports.
+// Plant: write layer 0 for `kalfa-transport` in `layer-rules.json` (the pin above is red); drop `kalfa-diagnostics` from the row's imports in `boundary-rules.json`
+// alone; drop it from `layer-rules.json` alone; remove `kalfa/transport/src` from the layer file's roots; point the folder at another name.
+describe("Transport's rows in the two rule files", () => {
+  it("pinned: both files give kalfa-transport the one import kalfa-diagnostics, the folder as a root, and a layer above it", () => {
+    const layer = REAL.layers.find((row) => row.name === "kalfa-transport");
+    const diagnostics = REAL.layers.find((row) => row.name === "kalfa-diagnostics");
+
+    expect(layer?.paths, "the layer file's row covers the package's source").toEqual(["kalfa/transport/src"]);
+    expect(layer?.imports, "the layer file's row imports kalfa-diagnostics and nothing else").toEqual([
+      "kalfa-diagnostics",
+    ]);
+    expect(REAL.roots, "the source folder is a root of the layer file").toContain("kalfa/transport/src");
+    expect(layer?.layer ?? 0, "Transport ranks above the package it imports").toBeGreaterThan(
+      diagnostics?.layer ?? Infinity,
+    );
+
+    expect(BOUNDARIES.libraries["kalfa/transport"], "the boundary file names the folder kalfa-transport").toBe(
+      "kalfa-transport",
+    );
+    expect(
+      BOUNDARIES.libraryTypes["kalfa-transport"]?.imports,
+      "the boundary file's row imports kalfa-diagnostics and nothing else",
+    ).toEqual(["kalfa-diagnostics"]);
+    expect(BOUNDARIES.libraryRoots, "the folder's parent is a root of the boundary file").toContain("kalfa");
   });
 });
 
