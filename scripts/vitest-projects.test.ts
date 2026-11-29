@@ -32,8 +32,10 @@ const OWN = globSync(["kalfa/*/vitest.config.ts", "next/{packages,programs,apps}
   .map((path) => path.slice(0, -"/vitest.config.ts".length))
   .toSorted();
 
-// pinned: monorepo M1's done-when, ledger's tests no longer run in the root `next` project.
-const OWN_DRAWN = [...new Set(["kalfa/ledger", ...OWN])];
+// pinned: monorepo M1's done-when, ledger's tests no longer run in the root `next` project; and M3's, every kalfa
+// package runs its own tests, so each kalfa folder is drawn whether it has a config or not. Plant: delete one kalfa
+// package's vitest.config.ts.
+const OWN_DRAWN = [...new Set([...PACKAGES.filter((folder) => folder.startsWith("kalfa/")), ...OWN])];
 
 const SHARED = PACKAGES.filter((folder) => !OWN_DRAWN.includes(folder));
 
@@ -91,7 +93,7 @@ it.prop(
   },
   ({ folder, segment, file, kind }) => {
     vp2.cases++;
-    // Plant: leave out every kalfa/ folder, not only those with a config.
+    // Plant: leave out every next/ folder, not only those with a config.
     const path = `${folder}/src/${segment}${file}${kind}`;
     expect(picks(named("next") ?? {}, path), `${path} is in the next project`).toBe(true);
   },
