@@ -98,9 +98,120 @@ it.prop(
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );
 
+// Monorepo M7: the tooling folders run their own tests. `.github/ci`, `oxlint-plugins`, `scripts` and each skill's
+// `scripts/` are packages with their own vitest.config.ts, and the root `tooling` project keeps only the tests that are
+// no package's (D3 of the plan): a test that reads the whole repo (`git ls-files`, `.github/workflows/*`, all of
+// `.agents/` or `.kalfa/`) or tests a root file, until M4 moves them to an uncached `check` task.
+
+/** The tooling package folders M7 makes. diagnosing-bugs's `scripts/` holds one template and no test, so it is none. */
+const TOOLING_PACKAGES = [
+  ".agents/skills/lead/scripts",
+  ".agents/skills/mutation/scripts",
+  ".agents/skills/plan/scripts",
+  ".agents/skills/sev/scripts",
+  ".agents/skills/step-commit/scripts",
+  ".github/ci",
+  "oxlint-plugins",
+  "scripts",
+];
+
+// The plain tooling tests on disk, found by this test's own globs (the ones the root `tooling` project read before
+// M7), never by reading the config under test.
+const TOOLING_FILES = globSync(
+  [
+    "oxlint-plugins/*.test.ts",
+    ".github/ci/*.test.ts",
+    ".github/ci/workflow-lint/*.test.ts",
+    "scripts/*.test.ts",
+    ".agents/skills/*/scripts/**/*.test.ts",
+  ],
+  { cwd: root },
+)
+  .filter((path) => !path.endsWith(".integration.test.ts") && !path.includes("/fixtures/"))
+  .toSorted();
+
+/** The package folder that holds `path`. */
+const packageOf = (path: string) => TOOLING_PACKAGES.find((folder) => path.startsWith(`${folder}/`));
+
+type Picker = Parameters<typeof picks>[0];
+
+// Each package's own test settings, read from its own config, or undefined while it has none.
+const ownTests = new Map<string, Picker | undefined>(
+  await Promise.all(
+    TOOLING_PACKAGES.map(async (folder) => {
+      const loaded: { readonly default?: { readonly test?: Picker } } = await import(
+        join(root, folder, "vitest.config.ts")
+      ).catch(() => ({}));
+      return [folder, loaded.default?.test] as const;
+    }),
+  ),
+);
+
+// pinned: the whole-repo tests the ticket names, one of each kind: `git ls-files` over the repo, a read of a real
+// workflow, and a test of a root file (the root config).
+const WHOLE_REPO = [
+  "oxlint-plugins/config-blocks.test.ts",
+  ".github/ci/workflow-lint/config.test.ts",
+  ".github/ci/shard-rows.test.ts",
+  ".agents/skills/mutation/scripts/scope.test.ts",
+  "scripts/vitest-projects.test.ts",
+];
+
+/** The tooling tests in `folder`'s package. */
+const filesIn = (folder: string) => TOOLING_FILES.filter((path) => packageOf(path) === folder);
+
+/** A draw of one test file: a package, then one of its files, so a package of one file is drawn as often as a big one. */
+const drawOf = (path: string) => {
+  const folder = packageOf(path) ?? "";
+
+  return { folder, pick: filesIn(folder).indexOf(path) };
+};
+
+const vp3 = { cases: 0, root: 0, own: new Set<string>() };
+
+it.prop(
+  "VP3: a tooling test file is run by exactly one of its package's own config and the root tooling project, a whole-repo test by the root, and the root lists each package config",
+  {
+    folder: Schema.Literals(TOOLING_PACKAGES),
+    pick: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })),
+  },
+  ({ folder, pick }) => {
+    vp3.cases++;
+    const files = filesIn(folder);
+    expect(files.length, `${folder} has tooling tests`).toBeGreaterThan(0);
+    const path = files[pick % files.length] ?? "";
+    const own = ownTests.get(folder);
+    expect(own, `${folder}/vitest.config.ts exists`).toBeDefined();
+    expect(listed, `${folder}/vitest.config.ts is a root project`).toContain(resolve(root, folder, "vitest.config.ts"));
+    const byRoot = picks(named("tooling") ?? {}, path);
+    const byOwn = picks(own ?? {}, path.slice(folder.length + 1));
+    expect(byRoot !== byOwn, `${path} is run once: by the root ${byRoot}, by its package ${byOwn}`).toBe(true);
+
+    if (WHOLE_REPO.includes(path)) {
+      expect(byRoot, `${path} reads the whole repo, so the root tooling project runs it`).toBe(true);
+    }
+
+    if (byRoot) {
+      vp3.root++;
+    } else {
+      vp3.own.add(folder);
+    }
+
+    expect(picks(testConfig.test, path), `${path} is out of testConfig, which Stryker reads`).toBe(true);
+  },
+  { arbitrary: { seed: 119121, runs: RUNS, size: 30, examples: WHOLE_REPO.map((path) => [drawOf(path)]) } },
+);
+
 afterAll(() => {
   expect(vp1.cases).toBe(capped(RUNS));
   expect(vp2.cases).toBe(capped(RUNS));
   // Every folder with its own config was drawn, on a full count.
   expect(vp1.cases === RUNS ? [...vp1.own].toSorted() : OWN_DRAWN.toSorted()).toEqual(OWN_DRAWN.toSorted());
+  expect(vp3.cases).toBe(capped(RUNS));
+
+  // On a full count, every package ran some of its own tests, and the root kept some whole-repo ones.
+  if (vp3.cases === RUNS) {
+    expect([...vp3.own].toSorted()).toEqual(TOOLING_PACKAGES.toSorted());
+    expect(vp3.root).toBeGreaterThan(0);
+  }
 });
