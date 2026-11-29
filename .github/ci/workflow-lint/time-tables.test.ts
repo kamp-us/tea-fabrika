@@ -41,10 +41,10 @@ const plants: Plant[] = [
         (w) => (table(w).env!["REPORT"] = `\${{ runner.temp }}/tooling.json`),
       ],
       [
-        `TT1: ${job}'s time table comes before shard times, so it misses that step`,
+        `TT1: ${job}'s time table comes before the edges step, so it misses that step`,
         (w) => {
           const [moved] = steps(w).splice(place(w, job, "time table"), 1);
-          steps(w).splice(place(w, job, "shard times"), 0, moved!);
+          steps(w).splice(place(w, job, "edges"), 0, moved!);
         },
       ],
       [`TT1: ${job} runs its time table twice`, (w) => void steps(w).splice(-1, 0, structuredClone(table(w)))],

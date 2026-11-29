@@ -23,8 +23,10 @@
 // and never more than half the next job's limit less the leg's setup, so a leg cannot run into the
 // timeout. An end-to-end leg's files may take that half less its own, longer setup:
 // vitest.shards.test.ts's E4 budget, the one the count of e2e legs is pinned with. Seconds come from
-// vitest.shards.json's table, a file with no row at the table's median, and `assign` splits them, so
-// this split is the one `Shards` makes on each leg.
+// the table CI keeps in the Actions cache (shard-cache.mjs), else from the seed in git
+// (vitest.shards.json and vitest.shards.full.json), a file with no row at the table's mean, and
+// `assign` splits them, so this split is the one `Shards` makes on each leg. The size step prints
+// which of the two it read.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -33,7 +35,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Record as Rec, Config } from "effect";
 import { testConfig } from "../../vitest.config.ts";
-import { assign, measured, median } from "../../vitest.shards.ts";
+import { assign, median, rowsAt, sourceAt, unmeasured } from "../../vitest.shards.ts";
 import { readers, readPaths, validSha } from "./changes.mjs";
 import { readEnv, stepFiles } from "./step-env.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
@@ -99,33 +101,33 @@ const rowOf = (table: Readonly<Record<string, number>>, path: string) =>
   Rec.has(table, path) ? table[path] : undefined;
 
 /** Each leg's files when `assign` splits `files` over `count` legs, as `Shards` keeps them. */
-export const split = (files: readonly string[], count: number, table = measured): string[][] => {
+export const split = (files: readonly string[], count: number, rows = rowsAt("full")): string[][] => {
   const placed = assign(
-    files.map((path) => ({ path, seconds: rowOf(table, path) })),
+    files.map((path) => ({ path, seconds: rowOf(rows, path) })),
     count,
     [],
-    median(Rec.values(table)),
+    unmeasured(rows),
   );
 
   return Array.from({ length: count }, (_, leg) => files.filter((_, i) => placed[i] === leg));
 };
 
-/** The seconds of a leg's files, a file with no row at the table's median. */
-export const seconds = (files: readonly string[], table: Readonly<Record<string, number>>) => {
-  const unmeasured = median(Rec.values(table));
+/** The seconds of a leg's files, a file with no row at the table's mean. */
+export const seconds = (files: readonly string[], rows: Readonly<Record<string, number>> = rowsAt("full")) => {
+  const guess = unmeasured(rows);
 
-  return files.reduce((sum, path) => sum + (rowOf(table, path) ?? unmeasured), 0);
+  return files.reduce((sum, path) => sum + (rowOf(rows, path) ?? guess), 0);
 };
 
 /**
  * The fewest legs, up to `most`, whose longest share fits `limit` seconds. When no count fits (one
  * file alone is over), the fewest that make the longest share as short as it gets. No file, no leg.
  */
-export const fewest = (files: readonly string[], most: number, limit: number, table = measured): number => {
+export const fewest = (files: readonly string[], most: number, limit: number, rows = rowsAt("full")): number => {
   const tried = Array.from({ length: Math.min(most, files.length) }, (_, i) => {
     const count = i + 1;
 
-    return { count, longest: Math.max(...split(files, count, table).map((leg) => seconds(leg, table))) };
+    return { count, longest: Math.max(...split(files, count, rows).map((leg) => seconds(leg, rows))) };
   });
 
   const shortest = tried.reduce<(typeof tried)[number] | undefined>(
@@ -164,13 +166,13 @@ const visual = (run: Run) => run.event === "push" || (run.event === "pull_reques
  * The legs a run starts: sized on a merge line run, each kind to its own limit, else `full`, each
  * with no end-to-end leg where the visual tests may not start.
  */
-export const size = (run: Run, selected: Selected, full: Legs, limit: Limits, table = measured): Legs => {
+export const size = (run: Run, selected: Selected, full: Legs, limit: Limits, rows = rowsAt("full")): Legs => {
   const e2e = visual(run) ? full.e2e : 0;
 
   return sizes(run)
     ? {
-        vitest: fewest(selected.vitest, full.vitest, limit.vitest, table),
-        e2e: fewest(selected.e2e, e2e, limit.e2e, table),
+        vitest: fewest(selected.vitest, full.vitest, limit.vitest, rows),
+        e2e: fewest(selected.e2e, e2e, limit.e2e, rows),
       }
     : { vitest: full.vitest, e2e };
 };
@@ -291,20 +293,33 @@ if (import.meta.main) {
       }
     : { vitest: [], e2e: [] };
 
-  const legs = size(run, selected, full, limit);
+  // One table for the sizing and the note: the cached one when CI restored it, else the seed.
+  const rows = rowsAt("full");
+  const legs = size(run, selected, full, limit, rows);
   const lines = outputs(run, legs, selected, force);
   const missed = selected.vitest.length - picked.length;
 
   const vitestNote =
     run.scope === "all"
-      ? `${selected.vitest.length} vitest files (${seconds(selected.vitest, measured).toFixed(1)} s, ${missed} of them reader tests \`--changed\` missed)`
-      : `${selected.vitest.length} reader test files (${seconds(selected.vitest, measured).toFixed(1)} s)`;
+      ? `${selected.vitest.length} vitest files (${seconds(selected.vitest, rows).toFixed(1)} s, ${missed} of them reader tests \`--changed\` missed)`
+      : `${selected.vitest.length} reader test files (${seconds(selected.vitest, rows).toFixed(1)} s)`;
 
   const note = sized
-    ? `legs: ${vitestNote} on ${legs.vitest} legs of at most ${limit.vitest} s, ${selected.e2e.length} end-to-end files (${seconds(selected.e2e, measured).toFixed(1)} s) on ${legs.e2e} legs`
+    ? `legs: ${vitestNote} on ${legs.vitest} legs of at most ${limit.vitest} s, ${selected.e2e.length} end-to-end files (${seconds(selected.e2e, rows).toFixed(1)} s) on ${legs.e2e} legs`
     : `legs: the full matrix, on ${run.event || "an unknown event"} with all of next/${validSha(run.base) ? "" : " and no base commit"}`;
 
+  const source = sourceAt("full");
+
+  // Where the rows came from, one line: the log and the summary say whether CI's own timings or the seed in git sized this run.
+  const origin =
+    source._tag === "cache"
+      ? `legs: rows from the cached table, ${source.rows} rows`
+      : source.reason === "no cache"
+        ? "legs: rows from the seed (no cache)"
+        : "legs: rows from the seed (the cached table is not a table)";
+
   console.log(note);
+  console.log(origin);
   console.log(lines.join("\n"));
   const output = env.output;
 
@@ -315,6 +330,6 @@ if (import.meta.main) {
   const summary = env.summary;
 
   if (summary !== undefined && summary !== "") {
-    appendFileSync(summary, `${note}\n`);
+    appendFileSync(summary, `${note}\n${origin}\n`);
   }
 }

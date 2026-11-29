@@ -261,6 +261,8 @@ const valid = (label: string, extra: string) => ({
         "vitest-legs": `\${{ steps.size.outputs.vitest }}`,
         "e2e-legs": `\${{ steps.size.outputs.e2e }}`,
         base: `\${{ steps.size.outputs.base }}`,
+        // The key of the shard times table changes restored, which every next leg restores too (C5c, C5d).
+        "shard-times": `\${{ steps.times.outputs.cache-matched-key }}`,
         related: automatic.jobs.changes.outputs.related,
       } as Record<string, string>,
       // SAFETY: changes' steps are object literals, widened to plain maps so a plant can add, move or retype a field.
@@ -310,6 +312,19 @@ const valid = (label: string, extra: string) => ({
           run: "pnpm install --frozen-lockfile --ignore-scripts",
           if: sized,
           "continue-on-error": true,
+        },
+        // C5c: the table of seconds per file CI keeps in the Actions cache, restored before the size step.
+        {
+          name: "restore the shard times",
+          id: "times",
+          if: sized,
+          "continue-on-error": true,
+          uses: "actions/cache/restore@v6",
+          with: {
+            path: `\${{ runner.temp }}/shard-times/table.json`,
+            key: `shard-times-\${{ github.run_id }}-\${{ github.run_attempt }}`,
+            "restore-keys": "shard-times-",
+          },
         },
         {
           name: "size",
@@ -424,7 +439,6 @@ const valid = (label: string, extra: string) => ({
           run: 'node next/apps/fabrika/src/exam/edges.ts --base "$BASE"',
         },
         { name: "install", run: "pnpm install --frozen-lockfile" },
-        { name: "shard times", if: "!cancelled()", run: 'node .github/ci/shard-times.ts "$RUNNER_TEMP/next.json"' },
       ]),
     },
     "ci-required": {
@@ -475,9 +489,20 @@ export const wiring = fc
       for (const guarded of ["vitest", "chromium", "end to end", "edges"].map((n) => step(clean, "next", n))) {
         guarded.if = `\${{${gap}${guarded.if?.replace(/ *(==|!=|&&) */g, `${gap}$1${gap}`)}${gap}}}`;
       }
-
-      step(clean, "next", "shard times").if = `\${{${gap}!cancelled()${gap}}}`;
     }
+
+    // C5d: every next leg restores exactly changes' shard times key, before both test steps. An action
+    // step has no `run`, so it joins the list through the plain-map view, as the time table does.
+    stepsOf(clean, "next").unshift({
+      name: "restore the shard times",
+      if: "needs.changes.outputs.shard-times != ''",
+      uses: "actions/cache/restore@v6",
+      with: {
+        path: `\${{ runner.temp }}/shard-times/table.json`,
+        key: `\${{ needs.changes.outputs.shard-times }}`,
+        "fail-on-cache-miss": true,
+      },
+    });
 
     // TT1 and TT2: each test job ends its commands with its time table, then uploads its timings.
     stepsOf(clean, "next").push(timeTable("next.json"), timings());

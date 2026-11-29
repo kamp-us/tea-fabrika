@@ -83,7 +83,9 @@ name: scheduled
 # matrix, and workflow-lint.ts keeps the two the same, though not in one order: the `tests` matrix lists
 # its legs in the order they should start (SC20). Their split is not check.yaml's: at full
 # depth a file takes longer, so `Shards` splits and orders these legs by the seconds measured here,
-# vitest.shards.full.json (vitest.shards.ts). Refresh its rows from a leg's `results-next-N` report.
+# vitest.shards.full.json (vitest.shards.ts), the seed in git. These legs restore no cached table:
+# their slot pins (SC20) are measured from that split. The report job saves the table check.yaml reads
+# instead (shard-cache.mjs), so no rule asks anyone to edit the rows by hand.
 on:
   # Every push to main asks; the gate starts the run only when none started within the gap (main's full run starts on a push to main and an hourly catch-up).
   # Every path: the gate, not a path filter, decides.
@@ -535,3 +537,35 @@ jobs:
           LIMIT_NEXT: *next-limit
           LIMIT_TOOLING: *tooling-limit
         run: node .github/ci/scheduled.mjs
+      # The shard times table, which check.yaml's size step and next legs read first (shard-cache.mjs).
+      # The report step above fails unless the run is green, so these three run only on a green full run
+      # of main's own code, and only on main: a branch's proof run saves nothing, and a pull request or
+      # a merge queue group could only write a cache of its own ref. Each only warns on failure, so a
+      # cache problem never turns the verdict red. The merge gets no token. The restore finds the newest
+      # table, the merge lays this run's reports over it (and exits 1 with nothing to save), and the save
+      # keeps it under a key of this run, which a later restore matches by its prefix.
+      - name: restore the shard times
+        if: github.ref == 'refs/heads/main' && success()
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/shard-times/table.json
+          key: shard-times-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: shard-times-
+      - name: merge the shard times
+        id: merge
+        if: github.ref == 'refs/heads/main' && success()
+        timeout-minutes: 1
+        continue-on-error: true
+        env:
+          RESULTS: ${{ runner.temp }}/results
+        run: node .github/ci/shard-cache.mjs
+      - name: save the shard times
+        if: github.ref == 'refs/heads/main' && steps.merge.outcome == 'success'
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/shard-times/table.json
+          key: shard-times-${{ github.run_id }}-${{ github.run_attempt }}

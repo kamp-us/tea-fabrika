@@ -45,7 +45,10 @@ const plants: Plant[] = [
   // is red alone in every generated workflow. The size step without its event check would size the
   // merge queue and main. Source plants, each run once on workflow-lint.ts and restored: drop the
   // rule that the size step follows the parser's pass (red: sizing, install and all, before it);
-  // each gated job on its own flag alone (red: every generated workflow).
+  // each gated job on its own flag alone (red: every generated workflow). Issue 2479: changes may
+  // expose `shard-times`, the key of the shard times table it restored, and every generated workflow
+  // carries it. Source plant, run once on workflow-lint.ts and restored: the name left out of the
+  // outputs changes may expose (red: every generated workflow).
   // SAFETY: each row below is a plant's name and the function that applies it, as `Plant` holds them.
   ...(
     [
@@ -199,7 +202,8 @@ const plants: Plant[] = [
       [
         "sizing, install and all, before the parser's pass",
         (w) => {
-          const moved = w.jobs.changes.steps.splice(place(w, "changes", "install for sizing"), 2);
+          // The install, the shard times restore and the size step, in the order the job runs them.
+          const moved = w.jobs.changes.steps.splice(place(w, "changes", "install for sizing"), 3);
           w.jobs.changes.steps.splice(place(w, "changes", "parser pass"), 0, ...moved);
         },
       ],

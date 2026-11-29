@@ -5,12 +5,11 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { it, expect } from "@effect/vitest";
 // Today's CI, about next/. The unusual keys and line breaks exercise the check's edges.
-import { Effect, Schema, Record as Rec } from "effect";
+import { Effect, Schema } from "effect";
 import * as fc from "fast-check";
 import { createVitest } from "vitest/node";
 import { projects } from "../../vitest.config.ts";
-import { full, measured } from "../../vitest.shards.ts";
-import { main, nextFiles, stale, visualFiles } from "./shard-rows.ts";
+import { nextFiles, visualFiles } from "./shard-rows.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
 class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
@@ -60,56 +59,6 @@ const selectedBy = async (folder: string, names: readonly string[]) => {
 
   return files.toSorted();
 };
-
-// fast-check supplies dependent subarrays and unique strings; no domain schema describes paths here.
-const rows = fc
-  .uniqueArray(
-    fc.oneof(
-      fc.string(),
-      fc.string().map((name) => `next/${name}`),
-      fc.string().map((name) => `kalfa/${name}`),
-    ),
-    { maxLength: 50 },
-  )
-  .chain((paths) =>
-    fc
-      .tuple(fc.subarray(paths), fc.subarray(paths))
-      .map(([keys, files]) => ({ table: Rec.fromEntries(keys.map((path) => [path, 0])), files })),
-  );
-
-// L2. Plants, each run once on shard-rows.ts and restored: return [] always (red); list the
-// selected files with no row, as the old check did (red); drop the next/ prefix test, so a row of
-// today's version counts as stale (red).
-it("L2: stale rows are exactly next/ or Kalfa rows whose file Vitest does not select, sorted in either input order", () => {
-  fc.assert(
-    fc.property(rows, ({ table, files }) => {
-      const expected = Rec.keys(table)
-        .filter((path) => (path.startsWith("next/") || path.startsWith("kalfa/")) && !files.includes(path))
-        .toSorted();
-
-      expect(stale(table, files)).toEqual(expected);
-      expect(stale(table, files.toReversed())).toEqual(expected);
-    }),
-    {
-      ...options,
-      examples: [
-        // A selected next/ file with no row is not stale: assign places it by its fallback.
-        [{ table: { "next/a.test.ts": 1 }, files: ["next/a.test.ts", "next/new.test.ts"] }],
-        // A row for a file gone from the selection is stale; a row outside next/ is not this check's.
-        [{ table: { "next/gone.test.ts": 4, "next/a.test.ts": 0.0, "apps/x.test.ts": 2 }, files: ["next/a.test.ts"] }],
-        // T1076: moved rows stay guarded; missing new rows keep the existing fallback.
-        [
-          {
-            table: { "kalfa/config/src/gone.test.ts": 0, "kalfa/config/src/App.test.ts": 0.2, "kalfaish/x.test.ts": 2 },
-            files: ["kalfa/config/src/App.test.ts", "kalfa/config/src/new.test.ts"],
-          },
-        ],
-        // An own key that is also an Object prototype name is still a row.
-        [{ table: { "next/constructor": 0, constructor: 0 }, files: [] }],
-      ],
-    },
-  );
-});
 
 // L3. Plants, each run once on shard-rows.ts and restored: narrow the next/ globs to `*.test.ts`,
 // so the scratch folder's view.test.tsx is lost (red); add `next/apps/*/e2e/**/*.test.ts`, so the
@@ -268,65 +217,6 @@ it("L3: next files equal Vitest's own selection on generated trees, new excludes
     }),
     options,
   ));
-
-// L4. Plants, each run once on shard-rows.ts and restored: exit 0 always (red); print only the
-// first path (red).
-it("format: L4 one diagnostic naming each stale row, exit 1 for stale rows and 0 otherwise", () => {
-  // The CLI's line format is consumed by lint. Keep generated paths on one line.
-  fc.assert(
-    fc.property(
-      fc.uniqueArray(
-        fc.string().filter((path) => !/[\r\n\u2028\u2029]/u.test(path)),
-        { maxLength: 20 },
-      ),
-      (rows) => {
-        const lines: string[] = [];
-        expect(main(rows, (line) => lines.push(line))).toBe(rows.length === 0 ? 0 : 1);
-        expect(lines).toEqual(
-          rows.map(
-            (path) =>
-              `stale shard row: ${path} is not a next/ or Kalfa test file Vitest selects; delete its row in vitest.shards.json`,
-          ),
-        );
-        // The full-depth table's rows are named with their own file.
-        const other: string[] = [];
-        expect(main(rows, (line) => other.push(line), "vitest.shards.full.json")).toBe(rows.length === 0 ? 0 : 1);
-        expect(other).toEqual(lines.map((line) => line.replace(/vitest\.shards\.json$/, "vitest.shards.full.json")));
-        const silent: string[] = [];
-        expect(main([], (line) => silent.push(line))).toBe(0);
-        expect(silent).toEqual([]);
-      },
-    ),
-    options,
-  );
-});
-
-it.live("scenario: L4 the Node entry passes the real table and file set to the reporter", () =>
-  Effect.gen(function* () {
-    // Spawn the real CLI so import.meta.main and its exit status are covered too. T967 (E9): the
-    // entry judges the vitest and end-to-end selections together, since one table holds both rows.
-    // Plant, run once on shard-rows.ts with the 8 end-to-end rows in the table, and restored: leave
-    // e2eFiles out of the entry (red: the entry printed 8 stale rows). The full-depth table,
-    // vitest.shards.full.json, is judged after it, against the same files.
-    const files = [...(yield* promised(() => nextFiles(root))), ...(yield* promised(() => visualFiles(root)))];
-    const rows = stale(measured, files);
-    const fullRows = stale(full, files);
-    const result = spawnSync(process.execPath, [".github/ci/shard-rows.ts"], { cwd: root, encoding: "utf8" });
-    expect(result.error).toBeUndefined();
-    expect(result.status).toBe(rows.length + fullRows.length === 0 ? 0 : 1);
-    expect(result.stdout).toBe("");
-
-    const lines = (stale: readonly string[], table: string) =>
-      stale.map(
-        (path) =>
-          `stale shard row: ${path} is not a next/ or Kalfa test file Vitest selects; delete its row in ${table}\n`,
-      );
-
-    expect(result.stderr).toBe(
-      [...lines(rows, "vitest.shards.json"), ...lines(fullRows, "vitest.shards.full.json")].join(""),
-    );
-  }),
-);
 
 // A test that needs a real resource runs only in main's full run: a next/ test file runs on exactly one layer. Plants, each run once on vitest.config.ts and
 // restored: drop the integration glob from the `next` project's exclude (red: every integration file

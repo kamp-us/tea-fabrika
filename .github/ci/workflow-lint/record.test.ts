@@ -117,7 +117,7 @@ const plants: Plant[] = [
     "Q1: next uploads an artifact too",
     (w) => {
       const upload = { name: "results", uses: "actions/upload-artifact@v7", with: { name: "next", path: "next.json" } };
-      stepsOf(w, "next").splice(place(w, "next", "shard times"), 0, upload);
+      stepsOf(w, "next").splice(place(w, "next", "edges"), 0, upload);
     },
   ],
   [

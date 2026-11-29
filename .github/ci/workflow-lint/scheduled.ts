@@ -153,6 +153,12 @@ const REPORT_IF = "always() && needs.gate.outputs.start != 'false'";
 
 const REPORT = "node .github/ci/scheduled.mjs";
 
+// After a green verdict the report job also merges the run's reports into the shard times table
+// (shard-cache.mjs, issue 2479). It reads the reports and writes one file, so it takes no token.
+const MERGE = "node .github/ci/shard-cache.mjs";
+
+const MERGE_ENV = { RESULTS: `\${{ runner.temp }}/results` };
+
 // The gate (main's full run starts on a push to main and an hourly catch-up): the first job, which says whether this run starts the tests. A push to main or
 // the hourly catch-up starts them only when no full run on main started within the gap, and the
 // catch-up only on a head that is not tested; a hand start always does.
@@ -664,7 +670,9 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // SC5. The report judges every other job, after any result, on every branch, with scheduled.mjs,
   // and its failure shows: it is the job that fails for a red run. It skips only a run whose gate
   // said `false`, so a skipped run neither judges nor closes the issue, and a gate that failed is
-  // judged red. It, the gate's step and the time tables are the steps that get the token.
+  // judged red. It, the gate's step and the time tables are the steps that get the token. Its one
+  // other command is the merge of the shard times table, after the report and with no token
+  // (caches.ts's C5b holds the restore, the merge and the save around it).
   const report = map(jobs[VERDICT]),
     others = Rec.keys(jobs).filter((name) => name !== VERDICT);
 
@@ -694,12 +702,17 @@ export const lintScheduled = (text: string, check: string): string[] => {
   require(Rec.values(jobs).every(
     (job) => !("name" in map(job)),
   ), "SC5: no job sets a name, so a leg's name is its job's id and its shard");
-  require(judged.length === 1 &&
+  require(judged.length === 2 &&
     judged[0]?.["run"] === REPORT &&
     JSON.stringify(judged[0]?.["env"]) === JSON.stringify(env) &&
     !("if" in (judged[0] ?? {})) &&
     judged[0]?.["continue-on-error"] ===
       undefined, `SC5: the report runs ${REPORT} once, with the needs, the results, the token and each suite's time limit, and its failure shows`);
+  require(judged[1]?.["run"] === MERGE &&
+    JSON.stringify(judged[1]?.["env"]) ===
+      JSON.stringify(
+        MERGE_ENV,
+      ), `SC5: the report job's one other command is ${MERGE}, after the report, with the results folder and no token`);
   // The legs' time tables read their own job's steps with it too (TT1 pins their env), and the
   // gate's step reads the run list (SC14 pins its env).
   const gateJob = map(jobs[GATE_JOB]);

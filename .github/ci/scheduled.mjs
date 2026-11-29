@@ -44,7 +44,7 @@ export const LABEL = "ci-scheduled";
  */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * One step of a job, as GitHub's jobs API lists it: `conclusion` is `null` while it runs, `start`
@@ -666,7 +666,7 @@ export const report = async ({ needs, reports, env, api }) => {
  * @param {string} folder
  * @returns {unknown[]}
  */
-const readReports = (folder) => {
+export const readReports = (folder) => {
   try {
     return readdirSync(folder, { recursive: true, encoding: "utf8" })
       .filter((path) => path.endsWith(".json"))

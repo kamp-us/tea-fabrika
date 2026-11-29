@@ -71,7 +71,7 @@ const plants: Plant[] = [
   [
     "T6: the next job runs today's promise checks",
     (w) => {
-      w.jobs.next.steps.splice(place(w, "next", "shard times"), 0, { name: "promises", run: "pnpm promises" });
+      w.jobs.next.steps.splice(place(w, "next", "edges"), 0, { name: "promises", run: "pnpm promises" });
     },
   ],
   // No event runs the tests of today's version or its app end to end, and the no-tooling-tests-on-the-merge-line rule: none runs a
@@ -299,14 +299,14 @@ for (const [name, plant, error] of [
     (w: Parsed) => {
       w.jobs["changes"]!.outputs = { ...w.jobs["changes"]!.outputs, today: `\${{ steps.diff.outputs.today }}` };
     },
-    "check.yaml: S1: changes exposes its flags, filter and the size step's outputs, and nothing else",
+    "check.yaml: S1: changes exposes its flags, filter, the shard times key and the size step's outputs, and nothing else",
   ],
   [
     "T1: the test flag back on changes",
     (w: Parsed) => {
       w.jobs["changes"]!.outputs = { ...w.jobs["changes"]!.outputs, test: `\${{ steps.diff.outputs.test }}` };
     },
-    "check.yaml: S1: changes exposes its flags, filter and the size step's outputs, and nothing else",
+    "check.yaml: S1: changes exposes its flags, filter, the shard times key and the size step's outputs, and nothing else",
   ],
   [
     "T1: the tooling tests back in the typecheck job, before its stop step",

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { depth } from "@kampus/vitest";
@@ -1049,15 +1049,6 @@ describe("assign, for a file with no row", () => {
   });
 });
 
-describe("measured", () => {
-  it("names only files that are in the repo, so a renamed file cannot quietly keep a row", () => {
-    const keys = Object.keys(measured);
-    expect(keys.length).toBeGreaterThan(0);
-    const isFile = (path: string) => statSync(join(ROOT, path), { throwIfNoEntry: false })?.isFile() === true;
-    expect(keys.filter((path) => !isFile(path))).toEqual([]);
-  });
-});
-
 // Today's CI, every test leg at full depth (`FABRIKA_TEST_DEPTH: full` in check.yaml and scheduled.yaml),
 // so the rows of `full` come from these three runs, attempt 1 of each:
 //   A: run 44201566907, a pull request check run: related legs 1 to 6 and the next e2e legs 1 and 2.
@@ -1438,13 +1429,6 @@ const fullSamples: {
 describe("full, the rows at full depth", () => {
   const WATCH = "next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts";
   const GIT = "next/packages/libfabrika/src/node/repositories/RepositoriesGit.integration.test.ts";
-
-  it("names only files that are in the repo, so a renamed file cannot quietly keep a row", () => {
-    const keys = Object.keys(full);
-    expect(keys.length).toBeGreaterThan(0);
-    const isFile = (path: string) => statSync(join(ROOT, path), { throwIfNoEntry: false })?.isFile() === true;
-    expect(keys.filter((path) => !isFile(path))).toEqual([]);
-  });
 
   it("vector: F1 a run at full depth reads a file's full row first, then its merge-line row, and a fast run only the merge-line rows", () => {
     // Three files of scheduled runs 43723335863 and 43771306886, and of the refresh from fullSamples:
@@ -1952,13 +1936,13 @@ it.each(["vitest.shards.json", "vitest.shards.full.json"])(
         relative(ROOT, s.moduleId),
       );
       const all = (await vitest.globTestSpecifications()).map((s) => relative(ROOT, s.moduleId));
-      // Files that import vitest.shards.ts, directly or through legs.ts, shard-rows.ts or shard-times.ts.
+      // Files that import vitest.shards.ts, directly or through legs.ts, shard-rows.ts (by way of vitest.config.ts) or shard-cache.test.ts.
       expect(picked).toEqual(
         expect.arrayContaining([
           "vitest.shards.test.ts",
           ".github/ci/legs.test.ts",
           ".github/ci/shard-rows.test.ts",
-          ".github/ci/shard-times.test.ts",
+          ".github/ci/shard-cache.test.ts",
           ".github/ci/related.test.ts",
         ]),
       );

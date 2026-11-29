@@ -882,6 +882,41 @@ const plants: [string, (w: Workflow) => void][] = [
   ["SC5: the report runs another script", (w) => (step(w, "report", "report")["run"] = "node .github/ci/required.mjs")],
   ["SC5: the report is not told the needs", (w) => Reflect.deleteProperty(step(w, "report", "report").env!, "NEEDS")],
   ["SC5: the report takes a secret", (w) => (step(w, "report", "report").env!["GITHUB_TOKEN"] = `\${{ secrets.BOT }}`)],
+  // Issue 2479: after the report the report job also merges the run's reports into the shard times
+  // table (shard-cache.mjs), and nothing else. Plants, each run once on scheduled.ts with SC5's merge
+  // check dropped (a scratch copy) and undone: each turned red.
+  [
+    "SC5: the report job runs a second extra command",
+    (w) => void w.jobs["report"]!.steps.push({ name: "extra", run: "echo hi" }),
+  ],
+  [
+    "SC5: the report job's merge is gone",
+    (w) =>
+      void w.jobs["report"]!.steps.splice(
+        w.jobs["report"]!.steps.indexOf(step(w, "report", "merge the shard times")),
+        1,
+      ),
+  ],
+  [
+    "SC5: the merge takes the token",
+    (w) => (step(w, "report", "merge the shard times").env!["GITHUB_TOKEN"] = `\${{ github.token }}`),
+  ],
+  [
+    "SC5: the merge runs another script",
+    (w) => (step(w, "report", "merge the shard times")["run"] = "node .github/ci/required.mjs"),
+  ],
+  [
+    "SC5: the merge is not told the results folder",
+    (w) => Reflect.deleteProperty(step(w, "report", "merge the shard times").env!, "RESULTS"),
+  ],
+  [
+    "SC5: the merge runs before the report",
+    (w) => {
+      const list = w.jobs["report"]!.steps;
+      const [merge] = list.splice(list.indexOf(step(w, "report", "merge the shard times")), 1);
+      list.splice(list.indexOf(step(w, "report", "report")), 0, merge!);
+    },
+  ],
   [
     "SC5: a test step gets the token",
     (w) => (step(w, "tests", "vitest").env!["GITHUB_TOKEN"] = `\${{ github.token }}`),

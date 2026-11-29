@@ -1,9 +1,11 @@
-// Today's CI, serving both versions. The caches (C1 to C4): saved on main only, the shared setup
-// never saves, full-history checkouts are blobless, and the typecheck's buildinfo cache.
+// Today's CI, serving both versions. The caches (C1 to C5): saved on main only, the shared setup
+// never saves, full-history checkouts are blobless, the typecheck's buildinfo cache, and the shard
+// times table (C5).
 import { globSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Predicate, Record as Rec, Result } from "effect";
 import { parse } from "yaml";
+import { PATH, PREFIX } from "../shard-cache.mjs";
 import { compact, map, steps, uses } from "./shared.ts";
 
 const lines = (value: unknown) =>
@@ -41,6 +43,26 @@ const TSC_HASH = "git ls-files -s pnpm-lock.yaml '*tsconfig*.json' | git hash-ob
 const TSC_PREFIX = `tsc-\${{ runner.os }}-\${{ steps.tsc-key.outputs.hash }}-`;
 
 const TSC_SAVED = `\${{ steps.tsc.outputs.cache-primary-key }}`;
+
+// C5. The shard times table CI keeps in the Actions cache (shard-cache.mjs). Every step names it by
+// the same key, the prefix a restore matches and the path under RUNNER_TEMP, so the lint holds the
+// three together: a change to one would split the save from its readers.
+const SHARD_KEY = `${PREFIX}\${{ github.run_id }}-\${{ github.run_attempt }}`;
+
+const SHARD_PATH = `\${{ runner.temp }}/${PATH}`;
+
+const REPORT_COMMAND = "node .github/ci/scheduled.mjs";
+
+const MERGE_COMMAND = "node .github/ci/shard-cache.mjs";
+
+/** Whether a step saves a cache: `actions/cache` restores and saves both. */
+const saves = (step: Record<string, unknown>) => uses(step, "actions/cache") || uses(step, "actions/cache/save");
+
+const restores = (step: Record<string, unknown>) => uses(step, "actions/cache/restore");
+
+/** A cache step of the shard times table: any cache step whose inputs name it. */
+const shardStep = (step: Record<string, unknown>) =>
+  (saves(step) || restores(step)) && JSON.stringify(map(step["with"])).includes("shard-times");
 
 export const lintCaches = (files: CacheFiles): string[] => {
   const errors: string[] = [];
@@ -181,6 +203,122 @@ export const lintCaches = (files: CacheFiles): string[] => {
     at(keyStep) < at(restore) &&
     at(restore) < at(run) &&
     at(run) < at(save), "check.yaml: the typecheck job installs, restores the tsc cache, typechecks, then saves");
+
+  // C5. The shard times table. A save is one step, in scheduled.yaml's report job, after a green
+  // verdict and on main, so a table only ever holds timings of main's own code run in full; every
+  // reader restores it and never saves (a pull request's or a group's save would land in a ref no
+  // one else reads, and a fork's has no business here at all). check.yaml's changes job restores the
+  // newest table by its prefix and exposes the key it found; each next leg restores exactly that key
+  // and fails on a miss, so the size step and every leg split by one table. Why a table is never
+  // edited by hand or kept in git: shard-cache.mjs.
+  const found = workflows.flatMap(([file, workflow]) =>
+    Rec.toEntries(map(workflow["jobs"])).flatMap(([job, body]) =>
+      steps(map(body))
+        .filter(shardStep)
+        .map((step) => ({ file, job, step })),
+    ),
+  );
+
+  for (const { file, step } of found) {
+    require(map(step["with"])["path"] === SHARD_PATH, `${file}: C5e: a shard times cache step's path is ${SHARD_PATH}`);
+    require(!saves(step) ||
+      file.endsWith("scheduled.yaml"), `${file}: C5a: only scheduled.yaml's report job saves the shard times table`);
+  }
+
+  const scheduled = workflows.find(([file]) => file.endsWith("scheduled.yaml"));
+  const reportJob = map(map(map(scheduled?.[1])["jobs"])["report"]);
+  const reportSteps = steps(reportJob);
+  const verdict = reportSteps.find((s) => s["run"] === REPORT_COMMAND);
+  const merge = reportSteps.find((s) => s["run"] === MERGE_COMMAND);
+  const restoreTimes = reportSteps.find((s) => restores(s) && shardStep(s));
+  const saveTimes = reportSteps.find((s) => saves(s) && shardStep(s));
+  const savedInScheduled = found.filter(({ file, step }) => file.endsWith("scheduled.yaml") && saves(step));
+
+  require(savedInScheduled.length === 1 &&
+    savedInScheduled[0]?.job === "report" &&
+    verdict !== undefined &&
+    merge !== undefined &&
+    restoreTimes !== undefined &&
+    saveTimes !==
+      undefined, "C5b: scheduled.yaml saves the shard times once, in its report job, beside a restore and a merge of shard-cache.mjs");
+
+  if (verdict !== undefined && merge !== undefined && restoreTimes !== undefined && saveTimes !== undefined) {
+    const at = (step: Record<string, unknown>) => reportSteps.indexOf(step);
+    require(at(verdict) < at(restoreTimes) &&
+      at(restoreTimes) < at(merge) &&
+      at(merge) <
+        at(
+          saveTimes,
+        ), "C5b: the report job restores, merges and saves the shard times after its report step, in that order");
+
+    for (const [name, step] of [
+      ["restore", restoreTimes],
+      ["merge", merge],
+    ] as const) {
+      require(compact(step["if"]).startsWith(`${ON_MAIN}&&`) &&
+        (name === "restore" ||
+          compact(step["if"]).includes(
+            "success()",
+          )), `C5b: the ${name} of the shard times runs on main alone${name === "merge" ? ", after a green run (success())" : ""}`);
+    }
+
+    require(compact(saveTimes["if"]) ===
+      `${ON_MAIN}&&steps.merge.outcome=='success'`, "C5b: the save of the shard times runs on main alone, when the merge step succeeded");
+    require([restoreTimes, merge, saveTimes].every((s) => s["continue-on-error"] === true) &&
+      merge["id"] ===
+        "merge", "C5b: the restore, the merge and the save of the shard times continue on error, and the merge is steps.merge");
+    require(map(saveTimes["with"])["key"] === SHARD_KEY &&
+      map(restoreTimes["with"])["key"] === SHARD_KEY &&
+      map(restoreTimes["with"])["restore-keys"] ===
+        PREFIX, `C5b: the report job saves under ${SHARD_KEY} and restores by the prefix ${PREFIX}`);
+  }
+
+  const changesJob = map(jobs["changes"]);
+  const changeSteps = steps(changesJob);
+  const times = changeSteps.find((s) => s["id"] === "times");
+  const sizing = changeSteps.find((s) => s["id"] === "size");
+
+  require(times !== undefined &&
+    sizing !== undefined &&
+    restores(
+      times,
+    ), "C5c: check.yaml's changes job restores the shard times table in a step with id times, beside its size step");
+
+  if (times !== undefined && sizing !== undefined) {
+    require(changeSteps.indexOf(times) <
+      changeSteps.indexOf(sizing), "C5c: changes restores the shard times before its size step reads them");
+    require(map(times["with"])["key"] === SHARD_KEY &&
+      map(times["with"])["restore-keys"] === PREFIX &&
+      compact(times["if"]) === compact(sizing["if"]) &&
+      times["continue-on-error"] ===
+        true, "C5c: changes restores the shard times by the prefix alone, on the size step's guard, and a miss fails nothing");
+    require(compact(map(changesJob["outputs"])["shard-times"]) ===
+      "steps.times.outputs.cache-matched-key", "C5c: changes exposes shard-times as the restore step's cache-matched-key");
+  }
+
+  const nextSteps = steps(map(jobs["next"]));
+  const nextRestores = nextSteps.filter((s) => restores(s) && shardStep(s));
+
+  require(nextRestores.length === 1, "C5d: check.yaml's next job restores the shard times table once");
+
+  const nextRestore = nextRestores[0];
+
+  if (nextRestore !== undefined) {
+    const input = map(nextRestore["with"]);
+    const tests = nextSteps.filter((s) => Predicate.isString(s["run"]) && s["run"].startsWith("pnpm exec vitest run"));
+    require(compact(input["key"]) === "needs.changes.outputs.shard-times" &&
+      !(
+        "restore-keys" in input
+      ), "C5d: each next leg restores exactly changes' shard-times key, with no restore-keys, so every leg reads the table the size step read");
+    require(input["fail-on-cache-miss"] ===
+      true, "C5d: a next leg that cannot restore changes' shard-times key fails, since a leg that split by another table drops or doubles a file");
+    require(compact(nextRestore["if"]) ===
+      "needs.changes.outputs.shard-times!=''", "C5d: next restores the shard times only when changes found a table");
+    require(tests.length > 0 &&
+      tests.every(
+        (test) => nextSteps.indexOf(nextRestore) < nextSteps.indexOf(test),
+      ), "C5d: next restores the shard times before both test steps");
+  }
 
   return errors;
 };

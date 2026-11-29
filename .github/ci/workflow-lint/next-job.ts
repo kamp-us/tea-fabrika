@@ -39,9 +39,10 @@ export const nextLaws: Rule = ({ jobs }, require) => {
   // `shards`, the same shape cut shorter (legs.test.ts).
   // Plants (T967), each run once on check.yaml and restored, each exit 1: drop e2e-2 and keep `/2`
   // (E2's count error); `e2e-2, e2e-1` (E1); a leg named plain `e2e` (E1 and E2); `/3` with two legs
-  // (E2); the end-to-end step's guard dropped (E2); `--shard` dropped (E2's command); shard times back
-  // before the end-to-end step (E3); chromium on every leg (E3); the vitest step on the old
-  // `matrix.shard != 'e2e'` (E3).
+  // (E2); the end-to-end step's guard dropped (E2); `--shard` dropped (E2's command); chromium on
+  // every leg (E3); the vitest step on the old `matrix.shard != 'e2e'` (E3). The shard times advice
+  // step that came after both test steps is gone (issue 2479): CI keeps the timings itself, and no
+  // step asks anyone to paste a row.
   const allLegs = legs(nextJob),
     e2eCount = ends(allLegs).length;
 
@@ -82,13 +83,11 @@ export const nextLaws: Rule = ({ jobs }, require) => {
   // `next-visual` project. It takes no filter, so under the reader filter the e2e legs still run every
   // visual file the change reaches.
   const e2eCommand = `pnpm exec vitest run --project next-visual $CHANGED --shard "\${SHARD#e2e-}" --reporter=verbose --reporter=json --reporter=github-actions --reporter=./.github/ci/slow-test-reporter.ts --outputFile.json="$RUNNER_TEMP/next.json"`;
-  const adviceCommand = 'node .github/ci/shard-times.ts "$RUNNER_TEMP/next.json"';
 
   // Only these whole scripts are allowed; shell aliases and alternate paths cannot add work.
   const allowed = [
     "pnpm install --frozen-lockfile",
     nextCommand,
-    adviceCommand,
     chromium,
     e2eCommand,
     'node next/apps/fabrika/src/exam/edges.ts --base "$BASE"',
@@ -99,7 +98,7 @@ export const nextLaws: Rule = ({ jobs }, require) => {
   require(nextRuns.length === allowed.length &&
     allowed.every(
       (command) => nextRuns.filter((run) => run === command).length === 1,
-    ), "next runs exactly its install and six approved commands once each");
+    ), "next runs exactly its install and five approved commands once each");
   const testStep = nextSteps.find((s) => s["run"] === nextCommand);
   require(testStep !==
     undefined, "E11: next's vitest step runs the next project alone, with --shard and no exclusions");
@@ -138,16 +137,6 @@ export const nextLaws: Rule = ({ jobs }, require) => {
   // runs every end-to-end file, so a failed sizing never narrows. The schedule runs them all.
   require(map(e2eStep?.["env"])["CHANGED"] ===
     CHANGED_FROM_BASE, "next's end-to-end step narrows with --changed from changes' base alone");
-
-  // E3. Both kinds of leg write next.json, so the advice comes after both test steps.
-  const advice = nextSteps.find((s) => s["run"] === adviceCommand);
-  require(testStep !== undefined &&
-    e2eStep !== undefined &&
-    advice !== undefined &&
-    nextSteps.indexOf(testStep) < nextSteps.indexOf(advice) &&
-    nextSteps.indexOf(e2eStep) < nextSteps.indexOf(advice) &&
-    compact(advice["if"]) ===
-      "!cancelled()", "next timing advice follows both test steps even after failure, unless cancelled");
 
   // E2 and E3. Chromium and the end-to-end runner only on the e2e legs, edges only on leg 1.
   for (const [command, leg, condition] of [

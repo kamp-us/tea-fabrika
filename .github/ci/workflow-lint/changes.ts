@@ -70,9 +70,22 @@ export const changesJob: Rule = ({ jobs }, require) => {
 
   require(compact(outputs["related"]) ===
     compact(RELATED), "R1: ready PR and queue checks select their missing projects");
-  const exposed = [...FLAGS, "next", "filter", "related", ...LEGS_OUTPUTS.map(([name]) => name)].toSorted();
+
+  // The shard times key (caches.ts, C5c, holds where it comes from): the table the size step read, which
+  // every next leg restores, so the legs and the size step split by the same rows.
+  const exposed = [
+    ...FLAGS,
+    "next",
+    "filter",
+    "related",
+    "shard-times",
+    ...LEGS_OUTPUTS.map(([name]) => name),
+  ].toSorted();
+
   require(JSON.stringify(Rec.keys(outputs).toSorted()) ===
-    JSON.stringify(exposed), "S1: changes exposes its flags, filter and the size step's outputs, and nothing else");
+    JSON.stringify(
+      exposed,
+    ), "S1: changes exposes its flags, filter, the shard times key and the size step's outputs, and nothing else");
 
   const changeSteps = steps(changes);
   const same = changeSteps.find((s) => s["id"] === "same");

@@ -104,6 +104,10 @@ jobs:
       files: ${{ steps.size.outputs.files }}
       vitest-legs: ${{ steps.size.outputs.vitest }}
       e2e-legs: ${{ steps.size.outputs.e2e }}
+      # The key of the shard times table the changes job restored from the Actions cache, or empty
+      # when there was none: every next leg restores exactly this key, so the size step and each leg
+      # split by one table (shard-cache.mjs).
+      shard-times: ${{ steps.times.outputs.cache-matched-key }}
       # The commit a sized run's end-to-end legs narrow from, `--changed`; empty on any other run.
       base: ${{ steps.size.outputs.base }}
       build: ${{ steps.diff.outputs.build }}
@@ -197,6 +201,20 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
         if: (steps.same.outputs.next || steps.diff.outputs.next) != 'false'
         continue-on-error: true
+      # The table of seconds per test file that CI keeps in the Actions cache, never in git (issue
+      # 2479): scheduled.yaml's report job saves it after a green full run on main, and this restores the
+      # newest one by its prefix, as a pull request, a merge queue group or a push may restore main's
+      # cache. A miss, or a failed restore, prints no key: the size step and every leg then read the
+      # seed in vitest.shards.json and vitest.shards.full.json. No step of this workflow saves it.
+      - name: restore the shard times
+        id: times
+        if: (steps.same.outputs.next || steps.diff.outputs.next) != 'false'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/shard-times/table.json
+          key: shard-times-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: shard-times-
       - name: size
         id: size
         if: (steps.same.outputs.next || steps.diff.outputs.next) != 'false'
@@ -206,8 +224,8 @@ jobs:
           FILTER: ${{ steps.same.outputs.filter || steps.diff.outputs.filter || 'next/ kalfa/' }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           VISUAL: ${{ contains(github.event.pull_request.labels.*.name, 'visual') }}
-          # The setting for how long a vitest leg's files may take, in seconds of vitest.shards.json's
-          # table: the fewest legs whose longest share fits it start (legs.ts). Lower starts more
+          # The setting for how long a vitest leg's files may take, in seconds of the shard times table
+          # (the cached one, else vitest.shards.json's seed): the fewest legs whose longest share fits it start (legs.ts). Lower starts more
           # machines for a shorter run. 240 gives the full next set 3 legs and about 105 s for the
           # slowest leg's job, and the reader tests alone 1 leg, by the model fitted to the 10 legs of
           # runs 43653934535 to 43657535864. legs.ts caps it at half the next job's limit less a
@@ -435,6 +453,16 @@ jobs:
       - uses: ./.github/actions/pnpm
 
       - run: pnpm install --frozen-lockfile
+      # The very table the size step read, by the key changes printed: exactly that key, and a miss
+      # fails the leg, since a leg that split by another table would drop a file or run it twice.
+      # Nothing to restore when changes found none: the size step and every leg read the seed.
+      - name: restore the shard times
+        if: needs.changes.outputs.shard-times != ''
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/shard-times/table.json
+          key: ${{ needs.changes.outputs.shard-times }}
+          fail-on-cache-miss: true
       # FILTER is the paths. On a sized run (a pull request, a merge queue group or a push to main),
       # changes' `files`. For a run of all of next/: the tests whose imports reach a changed file
       # (Vitest's `--changed`, which picks everything when a file in vitest.config.ts's
@@ -475,10 +503,6 @@ jobs:
           SHARD: ${{ matrix.shard }}/${{ needs.changes.outputs.e2e-legs || 2 }}
           CHANGED: ${{ needs.changes.outputs.base && format('--changed={0} --passWithNoTests', needs.changes.outputs.base) || '' }}
           FABRIKA_TEST_DEPTH: full
-      # After both test steps, so a vitest leg and an e2e leg each feed it their own next.json.
-      - name: shard times
-        if: ${{ !cancelled() }}
-        run: node .github/ci/shard-times.ts "$RUNNER_TEMP/next.json"
       # Tier 1, P35: each edge comment this pull request adds, one line with its reason, for the owner.
       # In the step summary and as a note on that line of the diff.
       # It never blocks on an edge: it exits 0, or 2 only when it could not read a file.

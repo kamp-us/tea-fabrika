@@ -35,7 +35,10 @@ const plants: Plant[] = [
   // M1: the time table's exact step, in a test job, is the one test step that gets the token. The
   // same command elsewhere, or with one more variable, does not. The typecheck plant passed the M1
   // that let any step whose command is the time table's have the token.
-  ["M1: shard times gets the token too", (w) => (step(w, "next", "shard times").env = { GITHUB_TOKEN: token })],
+  [
+    "M1: the shard times restore gets the token too",
+    (w) => (step(w, "next", "restore the shard times").env = { GITHUB_TOKEN: token }),
+  ],
   [
     "M1: typecheck runs the time table's command with the token and a loader beside it",
     (w) => stepsOf(w, "typecheck").splice(-1, 0, tableElsewhere()),

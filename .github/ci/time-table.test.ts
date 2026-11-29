@@ -291,7 +291,7 @@ const broken = fc.oneof(
 );
 
 it("TT4: any input that is not a job or not a report gives an unavailable section, and the other section still prints", () => {
-  // Plant: let readFiles skip a broken entry and call the rest read, as shard-times.ts does.
+  // Plant: let readFiles skip a broken entry and call the rest read; shard-cache.mjs's merge refuses the whole report, as readFiles does.
   fc.assert(
     fc.property(broken, broken, (steps, files) => {
       // SAFETY: `broken` may be anything; the optional `steps` key is only probed, and read through `Array.isArray`.

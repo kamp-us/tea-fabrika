@@ -98,10 +98,10 @@ const picked = () =>
       return { selected: { vitest: some, e2e: ends }, table };
     });
 
-/** A file's seconds as legs.ts counts them: its row, else the table's median. */
+/** A file's seconds as legs.ts counts them: its row, else the table's mean (1 for a table with no row). */
 const total = (files: readonly string[], table: Readonly<Record<string, number>>) => {
-  const rows = Rec.values(table).toSorted((a, b) => a - b);
-  const unmeasured = rows[Math.floor((rows.length - 1) / 2)] ?? 1;
+  const rows = Rec.values(table);
+  const unmeasured = rows.length === 0 ? 1 : rows.reduce((sum, seconds) => sum + seconds, 0) / rows.length;
 
   return files.reduce((sum, path) => sum + (Rec.has(table, path) ? table[path]! : unmeasured), 0);
 };
@@ -807,4 +807,72 @@ it.each([
 ])("scenario: the size step on a readable and an unreadable change, with %s", (_name, filter) => {
   expectOrdinary(pinned, [true], filter, true);
   expectOrdinary(pinned, [true], filter, false);
+});
+
+// L-note. The size step says where its rows came from, one line after its note, in the log and in the
+// job summary: the cached table CI restored with its row count, or the seed in git and why. The text
+// is what a person reads in a run's log, so it is held exactly. The step runs as CI runs it, over
+// the same stand-in for `vitest list` as above, with RUNNER_TEMP naming a folder that holds the
+// table, or none, or a table that is none. Plant, run once on legs.ts in a scratch copy and undone: the
+// line is not printed (red: the three lines are missing).
+const NOTE = (table: string | undefined) => {
+  const dir = mkdtempSync(join(tmpdir(), "legs-note-"));
+  const temp = join(dir, "temp");
+  const universe = ["kalfa/config/src/a.test.ts", "next/apps/fabrika/src/exam/b.test.ts"];
+
+  mkdirSync(join(temp, "shard-times"), { recursive: true });
+
+  if (table !== undefined) {
+    writeFileSync(join(temp, "shard-times", "table.json"), table);
+  }
+
+  writeFileSync(
+    join(dir, "model.json"),
+    JSON.stringify({ root: ROOT.replace(/\/$/, ""), universe: { next: universe }, reach: universe }),
+  );
+
+  const done = spawnSync(process.execPath, [fileURLToPath(new URL("./legs.ts", import.meta.url))], {
+    encoding: "utf8",
+    env: {
+      PATH: `${bin}:${process.env["PATH"]}`,
+      HOME: git.home,
+      GIT_DIR: git.gitDir,
+      GIT_CONFIG_NOSYSTEM: "1",
+      EVENT: "merge_group",
+      FILTER: FULL,
+      BASE: git.base,
+      BUDGET: String(budget),
+      RUNNER_TEMP: temp,
+      GITHUB_OUTPUT: join(dir, "out"),
+      GITHUB_STEP_SUMMARY: join(dir, "summary"),
+      STAND_IN_MODEL: join(dir, "model.json"),
+    },
+  });
+
+  expect(done.status, done.stderr).toBe(0);
+
+  return {
+    log: done.stdout.split("\n").filter((each) => each.startsWith("legs: rows from")),
+    summary: readFileSync(join(dir, "summary"), "utf8")
+      .split("\n")
+      .filter((each) => each.startsWith("legs: rows from")),
+  };
+};
+
+it.each([
+  ["a cached table of one row", JSON.stringify({ "a.test.ts": 3 }), "legs: rows from the cached table, 1 rows"],
+  [
+    "a cached table of three rows",
+    JSON.stringify({ "a.test.ts": 3, "b.test.ts": 0, "c.test.ts": 12.5 }),
+    "legs: rows from the cached table, 3 rows",
+  ],
+  ["no table file", undefined, "legs: rows from the seed (no cache)"],
+  ["a table cut off mid-row", '{"a.test.ts": 3, "b.te', "legs: rows from the seed (the cached table is not a table)"],
+  ["an empty table", "{}", "legs: rows from the seed (the cached table is not a table)"],
+  ["a table with a bad row", '{"a.test.ts": -1}', "legs: rows from the seed (the cached table is not a table)"],
+])("format: L-note the size step's one source line, from %s", (_name, table, line) => {
+  const said = NOTE(table);
+
+  expect(said.log).toEqual([line]);
+  expect(said.summary).toEqual([line]);
 });
