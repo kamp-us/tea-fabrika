@@ -44,8 +44,7 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    - "No rough first versions": no stub, dead button or "(not yet)".
    - Existing tools first: each helper, function
      or tool the diff adds duplicates none already in the repo, in a package it installs or on npm.
-     Search for each one yourself. A copy of an existing one is sent back. `copies (advice)` in the
-     check job names each clone the diff adds; say for each whether it is a real copy.
+     Search for each one yourself. A copy of an existing one is sent back.
    - Each new name (type, service, function, file, setting, record field) is the industry's word, with a
      source that says it; the description's `## New names` section lists each exported one (no tool checks
      it: the review does). Check each name

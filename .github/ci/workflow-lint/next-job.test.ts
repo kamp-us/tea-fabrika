@@ -286,8 +286,7 @@ const plants: Plant[] = [
   // list's count of `e2e-k` legs, so only the legs' shape is wrong: a vitest leg gone or added, no
   // e2e leg, e2e legs out of order, after the numbered ones, from 0, or a plain `e2e`, and numbers
   // for strings. Source plants, each run once on workflow-lint.ts and restored: accept any end-to-end
-  // `/N` (red: the e2e leg added or dropped, the denominators 1, -1 and 0, and LE2's one-more case);
-  // drop the advice-after-the-end-to-end-step check (red: both advice-before cases).
+  // `/N` (red: the e2e leg added or dropped, the denominators 1, -1 and 0, and LE2's one-more case).
   ...(
     [
       ["drops leg 5", ["e2e-1", "e2e-2", "1", "2", "3", "4"]],
@@ -400,14 +399,6 @@ const plants: Plant[] = [
       },
     ],
   ),
-  // E3: shard times after both test steps, so an e2e leg's next.json is read too.
-  [
-    "next timing advice before the end-to-end step",
-    (w) => {
-      const [advice] = w.jobs.next.steps.splice(place(w, "next", "shard times"), 1);
-      w.jobs.next.steps.splice(place(w, "next", "end to end"), 0, advice!);
-    },
-  ],
   [
     "next chromium on every leg",
     (w) => {
@@ -524,37 +515,6 @@ const plants: Plant[] = [
     (w) => {
       const vitest = step(w, "next", "vitest");
       vitest.run = vitest.run.replace(flag, "");
-    },
-  ]),
-  ...["missing", "duplicate", "before tests", "wrong report"].map((fault): [string, (w: Workflow) => void] => [
-    `next timing advice ${fault}`,
-    (w) => {
-      const advice = step(w, "next", "shard times");
-
-      if (fault === "missing") {
-        w.jobs.next.steps.splice(place(w, "next", "shard times"), 1);
-      } else if (fault === "duplicate") {
-        w.jobs.next.steps.push({ ...advice });
-      } else if (fault === "before tests") {
-        w.jobs.next.steps.splice(place(w, "next", "shard times"), 1);
-        w.jobs.next.steps.unshift(advice);
-      } else {
-        advice.run = 'node .github/ci/shard-times.ts "$RUNNER_TEMP/other.json"';
-      }
-    },
-  ]),
-  ...[
-    "",
-    "success()",
-    "always()",
-    "false",
-    "matrix.shard == '1' && !cancelled()",
-    "matrix.shard != 'e2e'",
-    `!${onE2e}`,
-  ].map((condition): [string, (w: Workflow) => void] => [
-    `next timing advice condition ${condition || "absent"}`,
-    (w) => {
-      step(w, "next", "shard times").if = condition;
     },
   ]),
   ...[" --changed main", " --passWithNoTests", " file.test.ts"].map((suffix): [string, (w: Workflow) => void] => [
@@ -859,8 +819,8 @@ const faults: [string, (workflow: Workflow) => void, string][] = [
     },
     "next's vitest step runs only on the numbered legs, and has no other guard",
   ],
-  // T967. E1's `e2e-2, e2e-1` order, E2's `/N` one more than the e2e legs, and E3's advice before
-  // the end-to-end step, each planted alone; each names itself and nothing else.
+  // T967. E1's `e2e-2, e2e-1` order and E2's `/N` one more than the e2e legs, each planted alone;
+  // each names itself and nothing else. E3's timing advice went with ticket 2496.
   [
     "the e2e legs written out of order",
     (w) => {
@@ -888,14 +848,6 @@ const faults: [string, (workflow: Workflow) => void, string][] = [
       );
     },
     "next's end-to-end step passes --shard <leg>/<the count of e2e legs>",
-  ],
-  [
-    "the timing advice before the end-to-end step",
-    (w) => {
-      const [advice] = w.jobs.next.steps.splice(place(w, "next", "shard times"), 1);
-      w.jobs.next.steps.splice(place(w, "next", "end to end"), 0, advice!);
-    },
-    "next timing advice follows both test steps even after failure, unless cancelled",
   ],
 ];
 
