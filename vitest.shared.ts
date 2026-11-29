@@ -20,5 +20,10 @@ export default defineConfig({
     // set-up for its tests, so it gets their limit. Measured on 2026-10-24 with three whole
     // suites side by side: no file's hooks took more than 1.5 s in all.
     hookTimeout: 60_000,
+    // A package's own run (its `test` script, turbo's `test` task) also writes a JSON report beside it, which the
+    // turbo job's fast-times step tables on every run and turbo caches with the task (turbo.json's `outputs`). The root
+    // config takes only the setup file and the time limits, so a root run reports as before.
+    reporters: ["default", "json"],
+    outputFile: { json: ".turbo/test-report.json" },
   },
 });
