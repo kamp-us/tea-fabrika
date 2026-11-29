@@ -184,9 +184,9 @@ it("scenario: every next/ file selected, with the full-depth rows, gives exactly
 // and check.yaml's BUDGET and limit go through legs.ts as the size step runs it, and each leg is
 // compared with what a real Vitest's `Shards` keeps for it at full depth. Since monorepo M6 every next/ package runs
 // its own plain tests (turbo's `test` task), so the `next` project holds only the 3 whole-repo exam readers; the files
-// the legs could carry are `nextFiles`, the `next` and `next-integration` projects (157 files on 2026-11-29). No CI event
-// sends that set to the vitest legs now: a pull request's legs and main's full run take `--project next` only, the 3
-// readers. This scenario keeps the legs' balancing checked on a large real file set until the legs are reshaped.
+// the legs could carry are `nextFiles`, the `next` and `next-integration` projects (157 files on 2026-11-29). A pull
+// request's legs take `--project next` only, the 3 readers; main's full run (scheduled.yaml) splits this whole set over
+// its five legs. This scenario keeps the legs' balancing checked on that large real file set.
 // Plant, run once and restored (the reach is in the commit body): legs.ts's default table back to
 // `measured` (red: three legs, and leg 1 holds QuotaRunner.test.ts alone).
 it.effect(
