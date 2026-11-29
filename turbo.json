@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
   "futureFlags": { "affectedUsingTaskInputs": true },
-  "globalDependencies": ["tsconfig.base.json", "vitest.shared.ts", "vitest.repo.ts", ".oxfmtrc.json"],
+  "globalDependencies": ["tsconfig.base.json", "vitest.shared.ts", ".oxfmtrc.json"],
   "globalEnv": ["FABRIKA_TEST_DEPTH", "CI"],
   "tasks": {
     "transit": { "dependsOn": ["^transit"] },

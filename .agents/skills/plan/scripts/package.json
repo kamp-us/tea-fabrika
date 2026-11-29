@@ -3,13 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The plan skill's scripts and their tests. A package of its own so a change to them runs only its tests and its dependents' (monorepo M7). Its imports resolve from the root's dependencies; `.agents/` type-checks it.",
+  "description": "The plan skill's scripts and their tests. A package of its own so a change to them runs only its tests and its dependents' (monorepo M7). It names each package its scripts and tests import; `.agents/` type-checks it.",
   "scripts": {
     "test": "vitest run",
     "lint": "node ../../../../oxlint-plugins/lint.ts ."
   },
   "devDependencies": {
-    "tea-fabrika": "workspace:*",
+    "effect": "catalog:",
+    "fast-check": "catalog:",
     "vitest": "catalog:"
   },
   "volta": {
