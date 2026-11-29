@@ -3,11 +3,25 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Recorder, runsFor } from "@kampus/vitest";
-import { Array as Arr, String as Str, pipe, DateTime, Duration, Effect, Fiber, FileSystem, Schema } from "effect";
+import {
+  Array as Arr,
+  String as Str,
+  pipe,
+  DateTime,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Schema,
+} from "effect";
 import type { Scope } from "effect";
 import { TestClock } from "effect/testing";
 import * as Freeze from "./Freeze.ts";
 import * as Level from "./Level.ts";
+import { Log } from "./Log.ts";
+import * as LogIssue from "./LogIssue.ts";
+import * as RestTest from "./RestTest.ts";
 import { Run, WorkflowRuns, WorkflowRunsError } from "./WorkflowRuns.ts";
 import * as WorkflowRunsTest from "./WorkflowRunsTest.ts";
 
@@ -190,6 +204,14 @@ describe("verdict", () => {
     { run: checkMain, allow: [], is: "keep main" },
     { run: otherPr, allow: [FIX], is: "cancel" },
     { run: dispatched, allow: [FIX], is: "cancel" },
+    // pinned: 2026-11-28, the freeze canceled the mutation guard check, which runs only on main.
+    {
+      run: made(11, { event: "workflow_dispatch", branch: "main", workflow: "survivors" }),
+      allow: [],
+      is: "keep survivors",
+    },
+    { run: made(12, { event: "push", branch: "main", workflow: "survivors" }), allow: [], is: "cancel" },
+    { run: made(13, { event: "workflow_dispatch", branch: FIX, workflow: "survivors" }), allow: [], is: "cancel" },
     { run: made(8, { branch: `${FIX}-2` }), allow: [FIX], is: "cancel" },
     { run: made(9, { branch: "fabrikalfa/ci" }), allow: [FIX], is: "cancel" },
     { run: fixPr, allow: [], is: "cancel" },
@@ -593,5 +615,190 @@ describe("delay", () => {
         Duration.toSeconds(Freeze.delay(Duration.seconds(20), DateTime.makeUnsafe("2026-11-18T10:08:55Z"), now)),
       ).toBe(433);
     },
+  );
+});
+
+describe("a loop started again", () => {
+  it.effect(
+    "scenario: the newest loop takes over: the one before ends on its next read, and only the newest cancels from then on",
+    () => {
+      const github = WorkflowRunsTest.world([]);
+
+      return law(
+        Effect.gen(function* () {
+          const dir = yield* home;
+          // The loop of a container that went away but is still running.
+          const old = yield* started(dir);
+          yield* pass(5);
+          // A session elsewhere starts the loop again.
+          const taken = yield* Effect.forkChild(Freeze.loop(dir, Duration.seconds(20), 8));
+          yield* finished(old);
+
+          const lines = yield* Level.log(dir);
+          expect(Arr.map(lines, (e) => e._tag)).toEqual(["opened", "looping", "looping", "ended"]);
+          expect(Freeze.running(lines)).toBe(1);
+
+          github.runs.push(otherPr);
+          yield* until(Effect.map(cancels, (ids) => ids.length === 1));
+          yield* pass(60);
+          expect(yield* cancels).toEqual([4]);
+          expect(Arr.filter(yield* tags(dir), (t) => t === "canceled")).toHaveLength(1);
+
+          expect(yield* ending(dir)).toBe("answered");
+          yield* finished(taken);
+        }),
+        github,
+      );
+    },
+  );
+
+  it("vector: a loop is superseded only by a newer looping line than its own", () => {
+    const me = { at: "2026-11-29T02:00:01.000Z", pid: 41 };
+    const looping = (at: string, pid: number) => Level.Entry.cases.looping.make({ at, pid });
+    expect(Freeze.supersedes([looping(me.at, me.pid)], me)).toBe(false);
+    expect(Freeze.supersedes([looping(me.at, me.pid), looping("2026-11-29T02:05:00.000Z", 9)], me)).toBe(true);
+    // Another container's process can hold the same pid.
+    expect(Freeze.supersedes([looping(me.at, me.pid), looping("2026-11-29T02:05:00.000Z", 41)], me)).toBe(true);
+  });
+
+  it.effect("scenario: each beat leaves a heartbeat in the log's store, which a reader sees move", () =>
+    law(
+      Effect.gen(function* () {
+        const dir = yield* home;
+        const log = yield* Log;
+        expect(yield* log.lastBeat(dir)).toEqual(Option.none());
+
+        const loop = yield* started(dir);
+        yield* until(Effect.map(log.lastBeat(dir), Option.isSome));
+        const first = yield* log.lastBeat(dir);
+        yield* pass(25);
+        const second = yield* log.lastBeat(dir);
+        expect(Option.getOrThrow(second) > Option.getOrThrow(first)).toBe(true);
+
+        yield* ending(dir);
+        yield* finished(loop);
+      }),
+    ),
+  );
+});
+
+describe("a loop over the issue store", () => {
+  /** The sev log on GitHub in memory, as sev.ts provides it, with the loop's runs in memory too. */
+  const onIssue = <A, E>(
+    body: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope | WorkflowRuns | Recorder.Recorded<WorkflowRuns>>,
+    issue: RestTest.World,
+    github: WorkflowRunsTest.World = WorkflowRunsTest.world(),
+  ) =>
+    law(
+      body.pipe(
+        Effect.provideServiceEffect(Log, LogIssue.make("kamp-us/tea-fabrika", Option.none(), Duration.seconds(10))),
+        Effect.provide(RestTest.layer(issue)),
+      ),
+      github,
+    );
+
+  const sevLog: RestTest.Issue = {
+    number: 7,
+    title: "sev log",
+    labels: ["sev-log"],
+    state: "open",
+    created_at: "2026-11-29T00:00:00Z",
+  };
+
+  it.effect(
+    "scenario: a failed read of the log does not end the loop: it says so once and goes on with the last log it read",
+    () => {
+      const issue = RestTest.world([sevLog]);
+      const github = WorkflowRunsTest.world([]);
+
+      return onIssue(
+        Effect.gen(function* () {
+          const loop = yield* started("", [FIX]);
+          yield* pass(25);
+
+          // GitHub fails every read of the log for two minutes.
+          issue.failing.add("GET");
+          yield* pass(120);
+          expect(loop.pollUnsafe()).toBeUndefined();
+          github.runs.push(otherPr, fixPr);
+          yield* until(Effect.map(cancels, (ids) => ids.length === 1));
+          expect(yield* cancels).toEqual([4]);
+
+          issue.failing.delete("GET");
+          yield* pass(25);
+          const failed = Arr.filter(yield* Level.log(""), (e) => e._tag === "failed" && e.call === "log");
+          expect(failed).toHaveLength(1);
+
+          yield* ending("");
+          yield* finished(loop);
+        }),
+        issue,
+        github,
+      );
+    },
+  );
+
+  it.effect(
+    "scenario: a loop started while the log cannot be read asks again each beat, then starts once GitHub answers",
+    () => {
+      const issue = RestTest.world([sevLog]);
+
+      return onIssue(
+        Effect.gen(function* () {
+          yield* opened("", []);
+          issue.failing.add("GET");
+          // Past the time the open's own read is kept, so the loop's first read asks GitHub.
+          yield* TestClock.adjust(Duration.seconds(11));
+          const loop = yield* Effect.forkChild(Freeze.loop("", Duration.seconds(20), 7));
+          yield* pass(50);
+          expect(loop.pollUnsafe()).toBeUndefined();
+          expect(Arr.filter(issue.comments, (c) => c.body.startsWith(LogIssue.LOOP_MARK))).toHaveLength(0);
+
+          issue.failing.delete("GET");
+          yield* until(Effect.sync(() => Arr.some(issue.comments, (c) => c.body.startsWith(LogIssue.LOOP_MARK))));
+          yield* ending("");
+          yield* finished(loop);
+        }),
+        issue,
+      );
+    },
+  );
+
+  it.effect("scenario: a loop waiting out a rate limit still beats, so status does not read it as dead", () => {
+    const github = WorkflowRunsTest.world([otherPr]);
+
+    return law(
+      Effect.gen(function* () {
+        const dir = yield* home;
+        const log = yield* Log;
+        const reset = DateTime.add(yield* DateTime.now, { minutes: 10 });
+        const loop = yield* started(dir);
+        yield* until(Effect.map(tags(dir), (t) => t.includes("limited")));
+        const first = yield* log.lastBeat(dir);
+        yield* pass(65);
+        expect(DateTime.isLessThan(yield* DateTime.now, reset)).toBe(true);
+        expect(Option.getOrElse(yield* log.lastBeat(dir), () => "") > Option.getOrElse(first, () => "")).toBe(true);
+
+        yield* ending(dir);
+        yield* finished(loop);
+      }),
+      github,
+      { limit: { left: 0, reset: DateTime.makeUnsafe("2026-12-31T00:00:00Z") } },
+    );
+  });
+
+  it.effect("vector: a loop's start line names its beat, so a reader judges its heartbeat by the loop's own beat", () =>
+    law(
+      Effect.gen(function* () {
+        const dir = yield* home;
+        const loop = yield* started(dir, [], Duration.seconds(45));
+        expect(Arr.findLast(yield* Level.log(dir), Level.Entry.guards.looping)).toMatchObject({
+          _tag: "Some",
+          value: { every: 45 },
+        });
+        yield* ending(dir);
+        yield* finished(loop);
+      }),
+    ),
   );
 });
