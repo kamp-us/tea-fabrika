@@ -1,4 +1,4 @@
-Approved by the lead agent, builds ticket 2164; body dd8ad0281fd7
+Approved by the lead agent, builds ticket 2164; body 9614a4197d62
 Plancheck-Version: 3
 
 # Plan: @kalfa/ci/github, start a build by a pushed branch and read how it ended (ticket 2164)
@@ -397,6 +397,7 @@ which CI does not hold (decision 0077).
 | kalfa/ci/src/github/GitHubBuildHost.test.ts | tests | 1 | tests | R3, G1 to G8, S1 |
 | kalfa/ci/src/github/GitHubBuildHost.types.test.ts | tests | 1 | tests | T1 |
 | kalfa/ci/src/Package.test.ts | tests | 1 | tests | P1 |
+| kalfa/ci/src/BuildHostTest.ts | tests | 1 | tests | G7: an optional `Subject.cancels` (default true). With `false`, the host scene draws no cancel and H3 drops class (w); a runner that passes nothing, the memory host included, keeps the whole law. Amendment, 2026-11-28 7:20 PM PST |
 
 ## Existing tools
 
@@ -433,6 +434,7 @@ which CI does not hold (decision 0077).
   run does not say which were asked. After a restart the core calls `start` again for each running build (2159), which
   fills it. Before 2159, a build whose ending arrives with no jobs on record reports every job GitHub listed whose name is a
   valid `JobName`, so a counting job is still read.
+- Amendment, 2026-11-28 7:20 PM PST: G7's cancel skip lives in 2156's suite file, `BuildHostTest.ts`, as one optional `Subject` field this ticket adds (85%). The 2156 lane declined to add it in its own pull request, since its plan names no such option. The default keeps H3 whole, so only a runner that says `cancels: false` loses class (w), and 2165 deletes the field when real cancel lands. The other route, a minimal cancel pulled forward from 2165, was not taken: it would build 2165's scope in this ticket.
 - The seven doubts at the top: 80%, 75%, 70%, 70%, 75%, 75%, 80%.
 
 ## Validation
