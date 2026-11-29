@@ -92,8 +92,7 @@ no local `pnpm typecheck`, and on no local run of more than about five minutes t
 `--since-last-run` keeps its record per worktree, so the first run in a new worktree runs every file you list. It misses
 files a test reads with `fs` and tsconfig edits. The end check stays `--changed origin/main`.
 
-`pnpm lint` runs its parts at once, or at most `FABRIKA_LINT_JOBS` of them when that is set, as the cloud box's
-environment sets it for the box's memory. `--maxWorkers` defaults to 3, the most the laptop allows. The refusal names the rule that fired and what to run
+`--maxWorkers` defaults to 3, the most the laptop allows. The refusal names the rule that fired and what to run
 instead ([`vitest.hostrun.ts`](./vitest.hostrun.ts) holds the rules).
 
 A lint finding is fixed in the code, never by switching its rule off:
