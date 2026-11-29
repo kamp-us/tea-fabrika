@@ -25,6 +25,6 @@ import { banNames } from "./match.ts";
 export const noRedactedValue: CreateRule = {
   create: banNames({
     "Redacted.value":
-      "`Redacted.value` turns a secret back into a plain string that prints, logs and saves as itself. Keep the `Redacted` until the line that sends it, in one of the edge files `.oxlintrc.json` lists for fabrika/no-redacted-value, with its reason.",
+      "`Redacted.value` turns a secret back into a plain string that prints, logs and saves as itself. Keep the `Redacted` until the line that sends it, in one of the edge files `oxlint.config.ts` lists for fabrika/no-redacted-value, with its reason.",
   }),
 };

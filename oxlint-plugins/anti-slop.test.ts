@@ -690,22 +690,55 @@ effectIt.effect.prop(
 );
 
 // T2498: the base branch's lists come from its `oxlint.config.ts`, run from a temp folder, or from a base before the port
-// that still holds `.oxlintrc.json`. Plant: `baseConfig` read only `.oxlintrc.json`: red, a base with the code config read
-// as no config. Plant: `baseConfig` read the code config's own text in place of running it: red, its lists did not decode.
+// that still holds `.oxlintrc.json`, and never from HEAD or the working tree. Plant: `baseConfig` read only
+// `.oxlintrc.json`: red, a base with the code config read as no config. Plant: `baseConfig` read the code config's own
+// text in place of running it: red, its lists did not decode. Plant: `baseConfig` read the working tree's config: red,
+// the lists were the uncommitted edit's.
+const git = (at: string, ...args: ReadonlyArray<string>) => {
+  const ran = spawnSync(
+    "git",
+    ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", "-c", "commit.gpgsign=false", ...args],
+    { cwd: at, encoding: "utf8" },
+  );
+
+  expect(ran.status, ran.stderr).toBe(0);
+};
+
+/** A config with one block per taken rule over the whole scope, each excluding its drawn folders. */
+const listsConfig = (excludes: ReadonlyArray<ReadonlyArray<string>>) => ({
+  overrides: Arr.map(TAKEN, (rule, i) => ({
+    files: [...SCOPE],
+    excludeFiles: [...(excludes[i] ?? [])],
+    rules: { [rule]: "error" },
+  })),
+});
+
+/** Moves one folder in or out of the first rule's list, so the result is a different config. */
+const toggled = (excludes: ReadonlyArray<ReadonlyArray<string>>, glob: string) =>
+  Arr.map(excludes, (list, i) =>
+    i === 0 ? (list.includes(glob) ? Arr.filter(list, (g) => g !== glob) : [...list, glob]) : list,
+  );
+
+/** A repo whose merge base with origin/main holds `base` as its config file, then a commit and an uncommitted edit. */
+const baseRepo = (at: string, name: string, base: string, head: string, edit: string) => {
+  git(join(at, ".."), "init", "-q", at);
+  writeFileSync(join(at, name), base);
+  git(at, "add", "-A");
+  git(at, "commit", "-q", "-m", "base");
+  git(at, "update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(join(at, name), head);
+  git(at, "commit", "-q", "-am", "head");
+  writeFileSync(join(at, name), edit);
+};
+
+const asCode = (config: unknown) =>
+  `import type { OxlintConfig } from "oxlint";\nexport default ${JSON.stringify(config)} as OxlintConfig;\n`;
+
 it("L10: the lists read at the merge base are the base config's own, written as code or as the old JSON", () => {
   const home = mkdtempSync(join(tmpdir(), "anti-slop-base-law-"));
   const RUNS = 6;
   const kinds = new Set<string>();
   let drawn = 0;
-
-  const git = (at: string, ...args: ReadonlyArray<string>) => {
-    const ran = spawnSync("git", ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", ...args], {
-      cwd: at,
-      encoding: "utf8",
-    });
-
-    expect(ran.status, ran.stderr).toBe(0);
-  };
 
   try {
     fc.assert(
@@ -717,30 +750,21 @@ it("L10: the lists read at the merge base are the base config's own, written as 
           kinds.add(code ? "code" : "json");
           const at = join(home, String(drawn));
 
-          const config = {
-            overrides: Arr.map(TAKEN, (rule, i) => ({
-              files: [...SCOPE],
-              excludeFiles: excludes[i] ?? [],
-              rules: { [rule]: "error" },
-            })),
-          };
+          const write = code
+            ? asCode
+            : (config: unknown) => `// The old config, with a comment.\n${JSON.stringify(config, null, 2)}\n`;
 
-          git(home, "init", "-q", at);
-          writeFileSync(
-            join(at, code ? CONFIG : ".oxlintrc.json"),
-            code
-              ? `import type { OxlintConfig } from "oxlint";\nexport default ${JSON.stringify(config)} as OxlintConfig;\n`
-              : `// The old config, with a comment.\n${JSON.stringify(config, null, 2)}\n`,
-          );
-          git(at, "add", "-A");
-          git(at, "commit", "-q", "-m", "base");
-          git(at, "update-ref", "refs/remotes/origin/main", "HEAD");
-          git(at, "commit", "-q", "--allow-empty", "-m", "head");
+          const base = listsConfig(excludes);
+          const head = listsConfig(toggled(excludes, SCOPE[0] ?? ""));
+          const edit = listsConfig(toggled(excludes, SCOPE[1] ?? ""));
+          baseRepo(at, code ? CONFIG : ".oxlintrc.json", write(base), write(head), write(edit));
 
-          const base = baseConfig(at);
-          expect(base).not.toBeNull();
-          expect(baseLists(base ?? "")).toEqual(baseLists(JSON.stringify(config)));
-          expect(Option.getOrThrow(baseLists(base ?? "")).size).toBe(TAKEN.length);
+          const read = baseConfig(at);
+          expect(read).not.toBeNull();
+          expect(baseLists(read ?? "")).toEqual(baseLists(JSON.stringify(base)));
+          expect(baseLists(read ?? "")).not.toEqual(baseLists(JSON.stringify(head)));
+          expect(baseLists(read ?? "")).not.toEqual(baseLists(JSON.stringify(edit)));
+          expect(Option.getOrThrow(baseLists(read ?? "")).size).toBe(TAKEN.length);
         },
       ),
       { seed: 119120, numRuns: RUNS },
@@ -751,4 +775,31 @@ it("L10: the lists read at the merge base are the base config's own, written as 
 
   expect(drawn).toBe(RUNS);
   expect([...kinds].toSorted()).toEqual(["code", "json"]);
+});
+
+// T2498: a base `oxlint.config.ts` that Node cannot run reads as no base config (null), so the lock says it could not read
+// the base, and never throws out of the lint run. Plant: `baseConfig` called `configTextAt` with no `Result.try`: red, it
+// threw.
+it("L11: a base config that fails to run reads as no base config", () => {
+  const home = mkdtempSync(join(tmpdir(), "anti-slop-base-fail-law-"));
+  const RUNS = 4;
+  let drawn = 0;
+
+  try {
+    fc.assert(
+      fc.property(fc.string(), (message) => {
+        drawn += 1;
+        const at = join(home, String(drawn));
+        const broken = `throw new Error(${JSON.stringify(message)});\n`;
+        baseRepo(at, CONFIG, broken, asCode(listsConfig([])), asCode(listsConfig([])));
+
+        expect(baseConfig(at)).toBeNull();
+      }),
+      { seed: 119120, numRuns: RUNS },
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+
+  expect(drawn).toBe(RUNS);
 });

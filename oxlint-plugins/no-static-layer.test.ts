@@ -189,7 +189,7 @@ const LISTED = [
   "next/packages/libfabrika/src/transport/**",
 ];
 
-// oxc-parser's tree, read loosely: `oxlint.config.ts` is JSON with comments, so only literals, arrays
+// oxc-parser's tree of the config's JSON text (configText), read loosely: only literals, arrays
 // and objects are walked.
 type Tree = any;
 

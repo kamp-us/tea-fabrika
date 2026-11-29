@@ -225,7 +225,7 @@ export const baseLists = (text: string): Option.Option<ReadonlyMap<string, Reado
 /**
  * The config at the merge base with origin/main, as JSON text; `null` when git could not give it. The base's
  * `oxlint.config.ts` is written to a temp folder and run there, since it imports nothing at run time. A base from
- * before the port holds `oxlint.config.ts` instead, and its text is read as it is.
+ * before the port holds `.oxlintrc.json` instead, and its text is read as it is.
  */
 export const baseConfig = (root: string): string | null => {
   const base = spawnSync("git", ["merge-base", "origin/main", "HEAD"], { cwd: root, encoding: "utf8" });
