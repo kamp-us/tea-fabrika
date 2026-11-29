@@ -34,7 +34,6 @@ if (process.env.TEST_NODE_VERSION) {
 process.argv = ['node', process.env.TEST_PROGRAMMATIC === '1' ? 'example.mjs' : 'vitest', ...JSON.parse(process.env.TEST_ARGS)];
 const {default: config} = await import(process.env.TEST_CONFIG ?? ${JSON.stringify(configUrl)});
 const {testConfig: shared} = await import(${JSON.stringify(configUrl)});
-const {Shards} = await import(${JSON.stringify(pathToFileURL(join(root, "vitest.shards.ts")).href)});
 const base = typeof config === 'function' ? await config({command: 'serve', mode: 'test'}) : config;
 const {resolveConfig} = await import(${JSON.stringify(pathToFileURL(createRequire(import.meta.resolve("vitest/package.json")).resolve("vite")).href)});
 if (process.env.TEST_NODE_MISSING === '1') Object.defineProperty(process.versions, 'node', {value: undefined});
@@ -48,7 +47,7 @@ console.log(JSON.stringify({workers: value.test.maxWorkers, home: process.env.FA
   testTimeout: value.test.testTimeout, hookTimeout: value.test.hookTimeout,
   shared,
   sharedTimeouts: [shared?.test?.testTimeout, shared?.test?.hookTimeout],
-  setupFiles: value.test.setupFiles, sequencer: value.test.sequence?.sequencer === Shards,
+  setupFiles: value.test.setupFiles,
   forceRerunTriggers: value.test.forceRerunTriggers, include: value.test.include}));
 `;
 
@@ -222,11 +221,10 @@ describe("T325 K9 machine caps, today's tooling", () => {
     // Each run starts real child Vitest processes: 15.2 to 18.5 s of CI's 60 s limit at this count.
   }, 180_000);
 
-  // Plant: apply the Node pin, the refusal of a broad run or the worker cap in a box, or read a marker that is not `true`.
-  it("a cloud box keeps the Node pin, the refusal of a broad run and the worker cap off, and a stray marker keeps them", () => {
+  // Plant: apply the Node pin or the worker cap in a box, or read a marker that is not `true`.
+  it("a cloud box keeps the Node pin and the worker cap off, and a stray marker keeps them", () => {
     const limited: ReadonlyArray<readonly [string[], Record<string, string | undefined>]> = [
       [["run", "--maxWorkers=1", "scripts/caps.test.ts"], { TEST_NODE_VERSION: "20.0.0" }],
-      [["run", "--maxWorkers=1", "scripts"], {}],
       [["run", "--maxWorkers=64", "scripts/caps.test.ts"], {}],
     ];
 
@@ -489,79 +487,6 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
     // Each run starts real child Vitest processes: 15.2 to 18.5 s of CI's 60 s limit at this count.
   }, 180_000);
 
-  // R4 finding 6. Plants: trust any positional filter, omit untracked or staged files,
-  // compare two endpoints, or use a matcher which skips hidden path segments.
-  it("R4 covers broad filters and Vitest's changed-file classes", () => {
-    fc.assert(
-      fc.property(fc.stringMatching(/^[a-z]{2,8}$/), (suffix) => {
-        const dir = mkdtempSync(join(tmpdir(), "caps-git-"));
-
-        try {
-          const git = (...args: string[]) => {
-            const ran = spawnSync("git", ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", ...args], {
-              cwd: dir,
-              encoding: "utf8",
-            });
-            expect(ran.status, ran.stderr).toBe(0);
-          };
-          const put = (file: string, text: string) => {
-            mkdirSync(dirname(join(dir, file)), { recursive: true });
-            writeFileSync(join(dir, file), text);
-          };
-          git("init", "-q");
-          put("pnpm-lock.yaml", "base");
-          git("add", ".");
-          git("commit", "-qm", "base");
-          git("update-ref", "refs/remotes/origin/main", "HEAD");
-
-          for (const filter of [".", "test", "./", dir]) {
-            const ran = probe(dir, ["run", filter]);
-            expect(ran.status, `broad filter ${filter}`).toBe(1);
-            expect(ran.stderr).toContain(`'${filter}' is not one test file`);
-            expect(ran.stderr).toContain("pnpm exec vitest run --maxWorkers=1 <test file>");
-          }
-
-          // T375: skill paths follow imports instead of forcing every test to rerun.
-          for (const [path, refused] of [
-            [`fixtures/.${suffix}/input.ts`, true],
-            [`.agents/skills/${suffix}/SKILL.md`, false],
-            [`.claude/skills/${suffix}/SKILL.md`, false],
-          ] as const) {
-            put(path, "untracked");
-            expect(probe(dir, ["run", "--changed"]).status, `untracked ${path}`).toBe(refused ? 1 : 0);
-            rmSync(join(dir, path));
-          }
-
-          put("pnpm-lock.yaml", "staged");
-          git("add", "pnpm-lock.yaml");
-          put("pnpm-lock.yaml", "base");
-          expect(probe(dir, ["run", "--changed"]).status, "staged change canceled by working copy").toBe(1);
-          git("restore", "--staged", "pnpm-lock.yaml");
-          // Both branches independently write equal bytes. Three-dot still sees our commit.
-          git("checkout", "-qb", "other");
-          put("pnpm-lock.yaml", suffix);
-          git("add", ".");
-          git("commit", "-qm", "other");
-          git("update-ref", "refs/remotes/origin/main", "HEAD");
-          git("checkout", "--detach", "HEAD^");
-          put("pnpm-lock.yaml", suffix);
-          git("add", ".");
-          git("commit", "-qm", "ours");
-          expect(probe(dir, ["run", "--changed=origin/main"]).status, "equal divergent changes").toBe(1);
-          // Main alone changed a trigger. Our branch only changes ordinary source.
-          git("checkout", "--detach", "HEAD^");
-          put("plain.ts", suffix);
-          git("add", ".");
-          git("commit", "-qm", "source");
-          expect(probe(dir, ["run", "--changed=origin/main"]).status, "main-only trigger must not refuse").toBe(0);
-        } finally {
-          rmSync(dir, { recursive: true, force: true });
-        }
-      }),
-      { ...options, numRuns: 2 },
-    );
-  });
-
   // Plant: let a path after `--since-last-run` pass as the flag's value, which leaves no filter.
   it("R4 refuses a path put after --since-last-run, and takes the flag after the paths", () => {
     const after = probe(root, ["run", "--since-last-run", "scripts/caps.test.ts"]);
@@ -616,7 +541,6 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
           const got = JSON.parse(ran.stdout);
           expect(got.testTimeout).toBe(60_000);
           expect(got.setupFiles).toContain(join(root, "scripts/vitest.setup.ts"));
-          expect(got.sequencer).toBe(true);
         } finally {
           rmSync(dir, { recursive: true, force: true });
         }
@@ -657,82 +581,6 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
     );
     // Each run starts real child Vitest processes: 15.2 to 18.5 s of CI's 60 s limit at this count.
   }, 180_000);
-
-  // Plant: allow a force trigger to turn local --changed into a full run. This loads the real
-  // config only. It never starts a broad Vitest process, even if the guard is broken.
-  it("refuses local broad runs after force triggers, names its reason and a narrow command, and leaves CI alone", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.record({
-          trigger: fc.constantFrom("pnpm-lock.yaml", "tsconfig.base.json", "fixtures/toy/input.txt"),
-          form: fc.constantFrom("--changed=origin/main", "--changed", "--changed", "--changed=origin/main"),
-        }),
-        async ({ trigger, form }) => {
-          const dir = mkdtempSync(join(tmpdir(), "caps-"));
-
-          try {
-            const git = (...args: string[]) => {
-              const ran = spawnSync(
-                "git",
-                ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", ...args],
-                { cwd: dir, encoding: "utf8" },
-              );
-              expect(ran.status, ran.stderr).toBe(0);
-            };
-            git("init", "-q");
-            writeFileSync(join(dir, "base"), "base");
-            git("add", "base");
-            git("commit", "-qm", "base");
-            git("update-ref", "refs/remotes/origin/main", "HEAD");
-            mkdirSync(dirname(join(dir, trigger)), { recursive: true });
-            writeFileSync(join(dir, trigger), "changed");
-            git("add", trigger);
-
-            // The probes of one staged state run side by side: each loads the whole config in a process of its own.
-            const forms = [["run"], ["run", form], ["run", "--changed", "origin/main"]];
-
-            const answers = await probeAll(dir, [
-              ...forms.flatMap((args) => [{ args }, { args, env: { CI: "1" } }]),
-              { args: ["run", "scripts/caps.test.ts"] },
-            ]);
-
-            for (const [index, args] of forms.entries()) {
-              const ran = answers[index * 2]!;
-              expect(ran.status).not.toBe(0);
-              expect(ran.stderr).toContain("pnpm exec vitest run --maxWorkers=1 <test file>");
-              expect(ran.stderr).toContain(
-                args.length === 1 ? "no test file was given" : `would select every test, because ${trigger}`,
-              );
-              expect(answers[index * 2 + 1]!.status).toBe(0);
-            }
-
-            expect(answers[forms.length * 2]!.status).toBe(0);
-            git("restore", "--staged", "--", trigger);
-            rmSync(join(dir, trigger));
-
-            // T375: source and skill changes alone must not force a broad run. Each path is staged, and
-            // any one of them forcing a broad run would fail the two probes that see all three.
-            const paths = ["plain.ts", ".agents/skills/lead/SKILL.md", ".claude/skills/lead/SKILL.md"];
-
-            for (const path of paths) {
-              mkdirSync(dirname(join(dir, path)), { recursive: true });
-              writeFileSync(join(dir, path), "changed");
-              git("add", path);
-            }
-
-            const quiet = await probeAll(dir, [{ args: ["run", form] }, { args: ["run", "--changed", "origin/main"] }]);
-
-            for (const ran of quiet) {
-              expect(ran.status, `${paths.join(", ")}: ${ran.stderr}`).toBe(0);
-            }
-          } finally {
-            rmSync(dir, { recursive: true, force: true });
-          }
-        },
-      ),
-      options,
-    );
-  });
 
   // Plants: export a function as testConfig; drop setupFiles; run the local guard on import.
   // fast-check supplies raw CLI and RELATED edge cases; there is no domain Schema for either.
@@ -788,7 +636,6 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
               expect(got.hookTimeout).toBe(mutation ? 10_000 : 60_000);
               expect(got.home).toBe(join(dir, "marked-home"));
               expect(got.setupFiles).toContain(join(root, "scripts/vitest.setup.ts"));
-              expect(got.sequencer).toBe(true);
               expect(got.sharedTimeouts).toEqual([60_000, 60_000]);
 
               // T375: Stryker keeps the remaining triggers and skill non-triggers. 0534: CI's own

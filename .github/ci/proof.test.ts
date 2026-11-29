@@ -4,9 +4,6 @@ import { runsFor } from "@kampus/vitest";
 import { Result, Schema } from "effect";
 import * as fc from "fast-check";
 import { parse } from "yaml";
-import { rowsAt } from "../../vitest.shards.ts";
-import { readers } from "./changes.mjs";
-import { E2E_SETUP, room } from "./legs.ts";
 import {
   choose,
   FULL_PROJECTS,
@@ -21,6 +18,7 @@ import {
   outputs,
   PROJECTS,
   type Proof,
+  readers,
   type Seen,
   type Sizing,
   summary,
@@ -32,7 +30,7 @@ import {
 // (a branch's proof run runs only the tests its change reaches): the full set when the change touches a rerun trigger or the hand start took `scope: full`
 // for a named law (ticket 1161), else the tests Vitest's `--changed` lists, split into as many legs as
 // they need. The triggers and their match are vitest.config.ts's
-// own; seconds come from scratch tables, so a law holds for any table, not only today's. Each plant
+// own. Each plant
 // was run once on proof.ts and restored; each turned its law red.
 const options = { seed: 119120, numRuns: 100 };
 
@@ -56,12 +54,8 @@ const workflow = parse(readFileSync(new URL("../workflows/scheduled.yaml", impor
 
 const setStep = workflow.jobs["select"]!.steps.find((s) => s["id"] === "set")! as { env: Record<string, number> };
 
-// The real sizing, as the select step's env gives it: MOST and the legs' test step limit.
-const real: Sizing = {
-  most: setStep.env["MOST"]!,
-  limit: room(setStep.env["LIMIT"]!, E2E_SETUP),
-  table: rowsAt("full"),
-};
+// The real sizing, as the select step's env gives it: MOST.
+const real: Sizing = { most: setStep.env["MOST"]! };
 
 // The files the proof-run rule names, and others under each trigger glob: a config, a tsconfig, the lockfile
 // and any package.json, at the top or in a package.
@@ -86,8 +80,8 @@ const PLAIN = [
   "next/packages/libfabrika/src/node/Watchers.ts",
   ".github/ci/gate.mjs",
   ".github/workflows/scheduled.yaml",
-  "vitest.shards.json",
-  "vitest.shards.ts",
+  "vitest.hostrun.ts",
+  ".github/ci/receipt.ts",
   "docs/guide/README.md",
   ".kalfa/decisions/0590-a-branch-proof-run-runs-only-what-its-change-reaches.md",
 ];
@@ -140,35 +134,18 @@ it("property: the full set's triggers are exactly the changed files that match, 
 it("pinned: a changed set of zero files is a green run with no leg, and its record and summary say so", () => {
   // Plant, run once on proof.ts and restored: `outputs` gives one empty leg (red: `legs=["1"]`).
   const proof = choose(seen(["docs/guide/README.md"]), [], [], real);
-  expect(proof).toEqual({ ...seen(["docs/guide/README.md"]), _tag: "changed", legs: {}, seconds: {} });
+  expect(proof).toEqual({ ...seen(["docs/guide/README.md"]), _tag: "changed", legs: {} });
   expect(outputs(proof, 8, real.most)).toEqual(["scope=changed", "legs=[]", "files={}", identitySlots]);
   expect(summary(proof)).toContain("no leg starts and the run is green");
 });
 
-// Test files, distinct, some with a row in a scratch table and some with none.
+// Test files, distinct, and the most legs at once.
 const set = fc
-  .uniqueArray(fc.stringMatching(/^next\/[a-z]{1,8}\/[a-z]{1,8}\.test\.ts$/), { maxLength: 40 })
-  .chain((files) =>
-    fc
-      .tuple(
-        fc.array(fc.option(fc.integer({ min: 0, max: 600 }), { nil: undefined }), {
-          minLength: files.length,
-          maxLength: files.length,
-        }),
-        fc.integer({ min: 1, max: 9 }),
-        fc.integer({ min: 60, max: 900 }),
-      )
-      .map(([rows, most, limit]) => ({
-        files,
-        sizing: {
-          most,
-          limit,
-          table: Object.fromEntries(
-            files.flatMap((path, i) => (rows[i] === undefined ? [] : [[path, rows[i]]])),
-          ) as Record<string, number>,
-        },
-      })),
-  );
+  .tuple(
+    fc.uniqueArray(fc.stringMatching(/^next\/[a-z]{1,8}\/[a-z]{1,8}\.test\.ts$/), { maxLength: 40 }),
+    fc.integer({ min: 1, max: 9 }),
+  )
+  .map(([files, most]) => ({ files, sizing: { most } }));
 
 // The group names 1 to `count`, as text.
 const upTo = (count: number) => Array.from({ length: count }, (_, index) => String(index + 1));
@@ -283,11 +260,7 @@ it.prop(
       for (let most = 1; most <= count; most++) {
         const selected = files.slice(0, most);
 
-        const proof = choose(seen(["next/a.ts"]), [], selected, {
-          most,
-          limit: 1,
-          table: Object.fromEntries(files.map((file) => [file, 1])),
-        });
+        const proof = choose(seen(["next/a.ts"]), [], selected, { most });
 
         const before = structuredClone(proof);
         const emitted = outputs(proof, run + offset, count);
@@ -329,9 +302,9 @@ it.prop(
   propertyOptions,
 );
 
-it("property: the legs hold every file of the set once, numbered from 1, at most MOST, and one leg when it fits one", () => {
-  // Plants, each run once on proof.ts and restored: `legsOf` takes `most` legs always (red: a small
-  // set gets several legs); it drops the last leg (red: a file is missing).
+it("property: the legs hold every file of the set once, in path order dealt one a leg, numbered from 1, as many as MOST or the files allow", () => {
+  // Plants, each run once on proof.ts and restored: `legsOf` takes `most` legs always (red: a set smaller than MOST
+  // gets an empty leg); it drops the last leg (red: a file is missing).
   fc.assert(
     fc.property(set, ({ files, sizing }) => {
       const legs = legsOf(files, sizing);
@@ -339,13 +312,11 @@ it("property: the legs hold every file of the set once, numbered from 1, at most
       expect(names).toEqual(names.map((_, i) => `${i + 1}`));
       expect(names.length).toBeLessThanOrEqual(sizing.most);
       expect(Object.values(legs).flat().toSorted()).toEqual([...files].toSorted());
-      expect(names.length === 0).toBe(files.length === 0);
-      const values = Object.values(sizing.table);
-      const unmeasured = values.toSorted((a, b) => a - b)[Math.floor((values.length - 1) / 2)] ?? 1;
-      const total = files.reduce((sum, path) => sum + (sizing.table[path] ?? unmeasured), 0);
+      expect(names.length).toBe(Math.min(sizing.most, files.length));
+      expect(Object.values(legs).every((leg) => leg.length > 0)).toBe(true);
 
-      if (files.length > 0 && total <= sizing.limit) {
-        expect(names).toEqual(["1"]);
+      for (const [index, file] of files.entries()) {
+        expect(legs[`${(index % names.length) + 1}`], file).toContain(file);
       }
     }),
     options,
@@ -362,7 +333,7 @@ it("property: the outputs give the changed job its legs and each leg its files a
       const words: Record<string, string> = JSON.parse(lists!.slice("files=".length));
       expect(parsed).toEqual(Object.keys(words));
       expect(parsed.flatMap((leg) => words[leg]!.split(" ")).toSorted()).toEqual([...files].toSorted());
-      expect(proof._tag === "changed" && Object.keys(proof.seconds)).toEqual(parsed);
+      expect(proof._tag === "changed" && Object.keys(proof.legs)).toEqual(parsed);
     }),
     options,
   );
@@ -372,7 +343,7 @@ it("pinned: a test file whose path holds a space throws, so the step prints noth
   expect(() => choose(seen(["a.ts"]), [], ["next/a b.test.ts"], real)).toThrow(/space/);
 });
 
-it("pinned: MOST and LIMIT must be positive whole numbers", () => {
+it("pinned: MOST must be a positive whole number", () => {
   expect(whole("MOST", "9")).toBe(9);
 
   for (const value of [undefined, "", " ", "0", "-1", "1.5", "nine"]) {
@@ -390,7 +361,7 @@ it("pinned: the changed legs run every project proof.ts lists, and no other, and
 
   const proof: Proof = choose(seen(["next/a/b.ts"]), [], ["next/a/b.test.ts"], real);
   expect(Object.keys(proof).toSorted()).toEqual(
-    ["_tag", "inputs", "at", "base", "changed", "head", "legs", "seconds", "vitest"].toSorted(),
+    ["_tag", "inputs", "at", "base", "changed", "head", "legs", "vitest"].toSorted(),
   );
 
   // Plant, run once on proof.ts and restored: the full record drops `inputs` (red: its keys differ).
@@ -418,34 +389,16 @@ const Changes = Schema.Struct({
   plain: Schema.Array(Schema.Literals(PLAIN)).check(Schema.isUnique()),
 });
 
-// Test files, distinct, some with a row in a scratch table and some with none: `rows` gives file `i`
-// its seconds, and a file past its end, or with `undefined`, has none.
+// Test files, distinct, and the most legs at once.
 const Sets = Schema.Struct({
   files: Schema.Array(Schema.String.check(Schema.isPattern(/^next\/[a-z]{1,8}\/[a-z]{1,8}\.test\.ts$/))).check(
     Schema.isMaxLength(40),
     Schema.isUnique(),
   ),
-  rows: Schema.Array(Schema.UndefinedOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 600 })))).check(
-    Schema.isMaxLength(40),
-  ),
   most: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 9 })),
-  limit: Schema.Int.check(Schema.isBetween({ minimum: 60, maximum: 900 })),
 });
 
-const sizedBy = ({ files, rows, most, limit }: typeof Sets.Type) => ({
-  files,
-  sizing: {
-    most,
-    limit,
-    table: Object.fromEntries(
-      files.flatMap((path, i): [string, number][] => {
-        const row = rows[i];
-
-        return row === undefined ? [] : [[path, row]];
-      }),
-    ),
-  } satisfies Sizing,
-});
+const sizedBy = ({ files, most }: typeof Sets.Type) => ({ files, sizing: { most } satisfies Sizing });
 
 const reachedP6 = new Set<string>();
 
@@ -671,7 +624,6 @@ it("type: a changed record cannot carry the full inputs", () => {
     inputs: { _tag: "full", law: LAWS[0]! },
     changed: [],
     legs: {},
-    seconds: {},
   };
 
   expect(refused._tag).toBe("changed");

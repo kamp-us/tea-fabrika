@@ -9,11 +9,7 @@ import {
   cancels,
   chromium,
   compact,
-  ends,
-  legs,
   map,
-  nextJob,
-  numbered,
   ON_E2E,
   type Require,
   steps,
@@ -127,7 +123,7 @@ const ON_TOOLING = `startsWith(matrix.shard, '${TOOLING_LEG}')`;
 // Main's full run keeps the tested @kalfa/config archive (the integration-laws rule's amendment, SC22). Every numbered
 // vitest leg checks its own report with the receipt; the one whose report holds the package law
 // (the receipt says `kept`) uploads exactly the two files that law's run wrote.
-const RECEIPT = "node .github/ci/related.ts --receipt";
+const RECEIPT = "node .github/ci/receipt.ts";
 
 const ON_NUMBERED = `!${ON_E2E} && !${ON_TOOLING}`;
 
@@ -550,7 +546,8 @@ const keptArchive = (jobs: Record<string, unknown>, require: Require): void => {
       (s) =>
         s === receipt ||
         s === archive ||
-        (!(Predicate.isString(s["run"]) && s["run"].includes("--receipt")) && !JSON.stringify(s).includes(KEPT)),
+        (!(Predicate.isString(s["run"]) && s["run"].includes(".github/ci/receipt.ts")) &&
+          !JSON.stringify(s).includes(KEPT)),
     ),
   ), `SC22: no other step of any job runs the receipt, names the delivery folder or uploads a name starting ${KEPT}`);
 };
@@ -572,10 +569,9 @@ const depth = (jobs: Record<string, unknown>, name: string, seen: readonly strin
 };
 
 /**
- * scheduled.yaml's shape. `check` is check.yaml's text: the schedule runs next on its full matrix
- * of legs, so the measured split (vitest.shards.ts) and each leg's `/N` hold for both.
+ * scheduled.yaml's shape.
  */
-export const lintScheduled = (text: string, check: string): string[] => {
+export const lintScheduled = (text: string): string[] => {
   const parsed = Result.try((): unknown => parse(text));
 
   if (Result.isFailure(parsed)) {
@@ -766,7 +762,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
   // `true` (a branch's proof run runs only the tests its change reaches): a push to main, the catch-up and a hand start on main skip it, so SC15's `tests`
   // runs every test there. It runs proof.ts once, in a step whose outputs are the job's,
   // with the most legs at once (`MOST`, the `changed` matrix's `max-parallel` and PROOF_SLOTS, SC6, SC19), the legs' test
-  // step limit (`LIMIT`, next's, SC18), where its record goes and the hand start's two inputs (`SCOPE`
+  // where its record goes and the hand start's two inputs (`SCOPE`
   // and `LAW`, read as `inputs.scope` and `inputs.law`, SC21), and no token. It checks out the
   // whole history, to diff the branch with origin/main from their merge base, and keeps the record
   // as `proof-set` after a red step too.
@@ -778,7 +774,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
   const selectRuns = selectSteps.filter((s) => "run" in s && s["run"] !== "pnpm install --frozen-lockfile");
   const selectEnv = map(selectRuns[0]?.["env"]);
   const selectOutputs = { ...SELECT_OUTPUTS, slots: SLOT_OUTPUT };
-  const selectKeys = ["MOST", "LIMIT", "RECORD", "RUN_NUMBER", "SCOPE", "LAW", "INTEGRATION"];
+  const selectKeys = ["MOST", "RECORD", "RUN_NUMBER", "SCOPE", "LAW", "INTEGRATION"];
   const selectCheckouts = selectSteps.filter((s) => uses(s, "actions/checkout"));
   const records = selectSteps.filter((s) => uses(s, "actions/upload-artifact") && map(s["with"])["path"] === RECORD);
   require(SELECT_JOB in jobs &&
@@ -824,7 +820,6 @@ export const lintScheduled = (text: string, check: string): string[] => {
     !("if" in (changedRuns[0] ?? {})) &&
     Predicate.isNumber(nextLimitHere) &&
     changedRuns[0]?.["timeout-minutes"] === nextLimitHere &&
-    selectEnv["LIMIT"] === nextLimitHere &&
     changed["timeout-minutes"] === nextLimitHere + BACKSTOP &&
     changedSteps.some(
       (s) => s["run"] === chromium && compact(s["if"]) === compact(`contains(${LEG_FILES}, '.visual.test.')`),
@@ -832,7 +827,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
     JSON.stringify(commandsOf(changed).toSorted()) ===
       JSON.stringify(
         ["pnpm install --frozen-lockfile", chromium, CHANGED_RUN].toSorted(),
-      ), `SC18: ${CHANGED_JOB} runs only when ${SELECT_JOB} said changed with a leg, each leg its own list over proof.ts's projects, both integration projects among them, at next's limit and backstop, select's LIMIT that limit, chromium first for a visual file, and nothing else`);
+      ), `SC18: ${CHANGED_JOB} runs only when ${SELECT_JOB} said changed with a leg, each leg its own list over proof.ts's projects, both integration projects among them, at next's limit and backstop, chromium first for a visual file, and nothing else`);
 
   const changedKept = changedSteps.filter(
     (s) => uses(s, "actions/upload-artifact") && map(s["with"])["path"] === `\${{ runner.temp }}/results.json`,
@@ -929,24 +924,27 @@ export const lintScheduled = (text: string, check: string): string[] => {
   jobSlots(workflow, require);
   dispatchInputs(workflow, require);
 
-  // SC7. All of next/ on check.yaml's full matrix, each leg's `/N` its kind's count, nothing
-  // narrowed. A `--changed`, a `$FILTER` or a list would make it the merge line's selection again.
-  // The test job lists check.yaml's legs, each once, among the tooling legs (SC8); their order is
-  // SC20's, the start order, and no longer check.yaml's.
+  // SC7. All of next/ on the test job's numbered and e2e legs, each leg's `/N` its kind's count, nothing narrowed. A
+  // `--changed`, a `$FILTER` or a list would make it a selection again. The test job lists them among the tooling legs
+  // (SC8); their order is SC20's, the start order.
   const tests = map(jobs[TESTS_JOB]),
     testSteps = steps(tests),
     shards = listed(tests),
     toolingLegs = shards.filter((shard) => Predicate.isString(shard) && shard.startsWith(TOOLING_LEG)),
     nextLegs = shards.filter((shard) => !toolingLegs.includes(shard)),
-    legsOfCheck = legs(nextJob(check)),
-    e2eCount = ends(legsOfCheck).length,
-    vitestCount = numbered(legsOfCheck).length;
+    e2eCount = nextLegs.filter((shard) => Predicate.isString(shard) && shard.startsWith("e2e-")).length,
+    vitestCount = nextLegs.length - e2eCount,
+    expectedNext = [
+      ...Array.from({ length: e2eCount }, (_, i) => `e2e-${i + 1}`),
+      ...Array.from({ length: vitestCount }, (_, i) => `${i + 1}`),
+    ];
 
-  require(legsOfCheck.length > 0 &&
+  require(vitestCount > 0 &&
+    e2eCount > 0 &&
     JSON.stringify(nextLegs.toSorted()) ===
       JSON.stringify(
-        legsOfCheck.toSorted(),
-      ), "SC7: the test job's next legs are check.yaml's full matrix of next legs, each once");
+        expectedNext.toSorted(),
+      ), "SC7: the test job's next legs are 1 to N and e2e-1 to e2e-M, each once");
   const vitest = testSteps.filter((s) => s["run"] === WHOLE_NEXT);
   const e2e = testSteps.filter((s) => s["run"] === WHOLE_E2E);
   require(vitest.length === 1 &&

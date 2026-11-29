@@ -15,7 +15,8 @@ import config, { projects, testConfig } from "../vitest.config.ts";
 // the root still lists that config as a project, so a root `--changed` runs them; and `testConfig`, the one flat config
 // Stryker reads, still reaches them, so mutation keeps testing the package. Plants are in the commit body.
 
-const RUNS = runsFor({ fast: 100, full: 200 });
+// 300 at fast: VP1 draws from every package folder (about 30 once M3 and M6 are in), and must reach each on a full count.
+const RUNS = runsFor({ fast: 300, full: 400 });
 
 /** The cases a property drew: the mutation box caps a property's count to `MUTATE_RUNS`, so a tally is read only after all of them. */
 const capped = (runs: number) => Math.min(runs, Number(process.env.MUTATE_RUNS) || runs);
@@ -78,7 +79,11 @@ for (const folder of OWN) {
   owned.set(folder, loaded.default.test ?? {});
 }
 
-const SHARED = PACKAGES.filter((folder) => !OWN_DRAWN.includes(folder));
+// Every package folder on disk has its own config once M3 and M6 are both in, so the folders with none are made up: a
+// new package, under each group the `next` project reaches, before its config is written.
+const SHARED = ["kalfa", "next/packages", "next/programs", "next/apps"]
+  .flatMap((group) => ["draft", "newcomer", "zeta-tool"].map((name) => `${group}/${name}`))
+  .filter((folder) => !PACKAGES.includes(folder));
 
 /** The root's own project of `name`'s test settings, the one with that name. */
 const named = (name: string) => projects.flatMap((project) => (project.test.name === name ? [project.test] : []))[0];
@@ -130,7 +135,7 @@ it.prop(
 const vp2 = { cases: 0 };
 
 it.prop(
-  "VP2: a test file in a package with no config of its own stays in the root next project",
+  "VP2: a test file in a package with no config of its own (a new one) stays in the root next project",
   {
     folder: Schema.Literals(SHARED),
     segment: Segment,
@@ -215,8 +220,8 @@ const ownTests = new Map<string, Picker | undefined>(
 // workflow, and a test of a root file (the root config).
 const WHOLE_REPO = [
   "oxlint-plugins/config-blocks.test.ts",
-  ".github/ci/workflow-lint/config.test.ts",
-  ".github/ci/shard-rows.test.ts",
+  ".github/ci/workflow-lint/turbo-job.test.ts",
+  ".github/ci/selection-gone.test.ts",
   ".agents/skills/mutation/scripts/scope.test.ts",
   "scripts/vitest-projects.test.ts",
 ];

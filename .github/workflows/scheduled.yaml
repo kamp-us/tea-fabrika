@@ -79,11 +79,9 @@ name: scheduled
 #
 # 10 machines at most, half of the organization's 20 runners, so pull requests keep theirs. Across
 # runs the job groups below hold the cap; within one run `max-parallel` on the matrix does, which
-# workflow-lint.ts adds up per step of the `needs` chain. The next legs are check.yaml's full
-# matrix, and workflow-lint.ts keeps the two the same, though not in one order: the `tests` matrix lists
-# its legs in the order they should start (SC20). Their split is not check.yaml's: at full
-# depth a file takes longer, so `Shards` splits and orders these legs by the seconds measured here,
-# vitest.shards.full.json (vitest.shards.ts). Refresh its rows from a leg's `results-next-N` report.
+# workflow-lint.ts adds up per step of the `needs` chain. The `tests` matrix lists its legs in the order they
+# should start (SC20). Vitest's own `--shard` splits the files between the legs: monorepo M8 deleted the measured
+# shard tables with the merge line's custom selection.
 on:
   # Every push to main asks; the gate starts the run only when none started within the gap (main's full run starts on a push to main and an hourly catch-up).
   # Every path: the gate, not a path filter, decides.
@@ -222,7 +220,7 @@ jobs:
   # the matrix lists the legs in the order they should start: the longest first, the first MAIN_SLOTS
   # legs on groups 1 to MAIN_SLOTS (and the first PROOF_SLOTS on a proof's groups 1 to PROOF_SLOTS), and each
   # later leg behind the leg that frees its group first, as measured in run 44155250216. The pins are
-  # measured data: refresh them with vitest.shards.full.json. SC19 and SC20 hold their shape.
+  # measured data. SC19 and SC20 hold their shape.
   tests:
     concurrency:
       group: ${{ github.ref == 'refs/heads/main' && 'scheduled-main-' || 'scheduled-proof-' }}${{ fromJSON(github.ref == 'refs/heads/main' && '{"tooling-1":"1","3":"2","2":"3","5":"4","tooling-2":"5","e2e-2":"4","1":"3","4":"2","e2e-1":"1"}' || '{"tooling-1":"1","3":"2","2":"3","5":"4","tooling-2":"4","e2e-2":"3","1":"2","4":"1","e2e-1":"1"}')[matrix.shard] }}
@@ -278,7 +276,7 @@ jobs:
         id: receipt
         if: success() && github.ref == 'refs/heads/main' && !startsWith(matrix.shard, 'e2e-') && !startsWith(matrix.shard, 'tooling-')
         timeout-minutes: 1
-        run: node .github/ci/related.ts --receipt
+        run: node .github/ci/receipt.ts
       # Only the leg whose receipt said kept: exactly the two files the law's run wrote, so a missing
       # one fails the step. The artifact's own name carries the commit and the attempt. The runner's
       # runtime token uploads it, as the two uploads below, so `permissions` stay as they are.
@@ -330,8 +328,7 @@ jobs:
         run: pnpm exec vitest run $PROJECTS --shard "${SHARD#tooling-}" --passWithNoTests --reporter=default --reporter=json --reporter=github-actions --reporter=./.github/ci/progress-reporter.ts --outputFile.json="$RUNNER_TEMP/results.json"
       # The leg's Vitest report, for the report job to name each failing test. After a red step too,
       # so the leg that failed is the one whose report is kept. Named `results-next-<leg>` and
-      # `results-tooling-<k>`, as before the two jobs became one: vitest.shards.ts's rows are
-      # refreshed from them.
+      # `results-tooling-<k>`, as before the two jobs became one.
       - name: results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -350,7 +347,7 @@ jobs:
   # select too, so a broken choice can be read. `SCOPE` and `LAW` are the hand start's two inputs,
   # and only this step reads them (SC21). `MOST`, the most legs at once, is PROOF_SLOTS, so the
   # `changed` matrix's `max-parallel` is its alias too, and the legs rotate over the proof groups by
-  # the run number; `LIMIT` is the legs' test step limit, an alias of its one line.
+  # the run number.
   select:
     concurrency:
       group: scheduled-control
@@ -380,7 +377,6 @@ jobs:
         timeout-minutes: 5
         env:
           MOST: *proof-slots
-          LIMIT: *next-limit
           RECORD: ${{ runner.temp }}/proof-set.json
           RUN_NUMBER: ${{ github.run_number }}
           SCOPE: ${{ inputs.scope }}

@@ -11,39 +11,27 @@ import shared from "../../vitest.shared.ts";
  * them from this list (monorepo plan, D3) until M4 moves them to an uncached `check` task. Paths are from this folder.
  */
 export const REPO_WIDE: ReadonlyArray<string> = [
-  // `git ls-files` over the repo, and all of `.agents/skills`.
-  "changes.test.ts",
-  // A real check.yaml, and the root's vitest.shards.ts.
-  "legs.test.ts",
+  // A real scheduled.yaml, and the root Vitest config's rerun triggers.
+  "proof.test.ts",
+  // P2's own source under kalfa/config.
+  "receipt.test.ts",
   // Real host-only laws and their targets under `.agents/` and kalfa/, found by path from the root.
   "plants.test.ts",
-  // A real scheduled.yaml, and the root's vitest.shards.ts.
-  "proof.test.ts",
-  // Every file under `.agents/skills`, and a real check.yaml.
-  "related.test.ts",
-  // The root Vitest config's projects.
-  "related-selection.test.ts",
-  // `git ls-files` over next/ and kalfa/, and the root Vitest config's projects.
-  "shard-rows.test.ts",
+  // Every code, workflow and config file in the repo.
+  "selection-gone.test.ts",
   // Each of these reads one or more real workflows under `.github/workflows/`.
   "workflow-lint.test.ts",
   "workflow-lint/caches.test.ts",
-  "workflow-lint/changes.test.ts",
-  "workflow-lint/check-job.test.ts",
-  "workflow-lint/config.test.ts",
-  "workflow-lint/fail-fast.test.ts",
+  "workflow-lint/turbo-job.test.ts",
   "workflow-lint/host.test.ts",
   "workflow-lint/issues.test.ts",
   "workflow-lint/l11.test.ts",
   "workflow-lint/merge-line.test.ts",
   "workflow-lint/mutation.test.ts",
-  "workflow-lint/next-job.test.ts",
   "workflow-lint/plant.test.ts",
-  "workflow-lint/related.test.ts",
   "workflow-lint/scheduled.test.ts",
   "workflow-lint/survivors.test.ts",
   "workflow-lint/time-tables.test.ts",
-  // `git ls-files` over the repo, and `.kalfa/quests/`.
   "workflow-lint/triggers.test.ts",
 ];
 
