@@ -1002,21 +1002,31 @@ it.live("scenario: with no parser to import, --same prints what the first pass p
   }),
 );
 
-// A push to main whose tree a merge queue run already tested green (changes.mjs's `tested`). The
-// queue moves main to the commit it tested, or a squash merge of it with the same tree, so the push
-// would repeat that run on the same files, and runs no job but changes and ci-required. Every other
-// case runs what `jobs` says.
+// A push to main whose tree a merge queue run already tested green, from the commit main held
+// before the push (changes.mjs's `tested`). The queue moves main to the commit it tested, or a
+// squash merge of it with the same tree, so the push would repeat that run on the same files, and
+// runs no job but changes and ci-required. Every other case runs what `jobs` says.
 const tree = { base: "1".repeat(40), head: "2".repeat(40), other: "3".repeat(40) };
 
 const queue = { head: "d".repeat(40), base: "e".repeat(40) };
 
-/** The fake git above, plus the trees of the push's base and head. */
+/**
+ * The fake git above, plus the trees of the push's base and head. `queue.base` is another commit
+ * with the push's base tree, as when the queue built its group on a commit with main's files. A
+ * `blind` git cannot read the push's base tree.
+ */
 const pushGit =
-  (paths: readonly string[]): Runner =>
+  (paths: readonly string[], blind = false): Runner =>
   (args) => {
     if (args[0] === "rev-parse") {
       const target = args.at(-1);
-      const found = target === `${sha.base}^{tree}` ? tree.base : target === `${sha.head}^{tree}` ? tree.head : null;
+
+      const found =
+        (target === `${sha.base}^{tree}` && !blind) || target === `${queue.base}^{tree}`
+          ? tree.base
+          : target === `${sha.head}^{tree}`
+            ? tree.head
+            : null;
 
       return found === null ? { status: 128, stdout: "" } : { status: 0, stdout: `${found}\n` };
     }
@@ -1030,8 +1040,12 @@ type QueueRun = {
   conclusion: string | null;
   head_sha: string;
   head_commit: { tree_id: string } | null;
+  head_branch: string | null;
   html_url: string;
 };
+
+/** The branch a merge queue run tests: the queue names it for the pull request and the base it built on. */
+const queueBranch = (pr: number, base: string) => `gh-readonly-queue/main/pr-${pr}-${base}`;
 
 const passed: QueueRun = {
   id: 7,
@@ -1039,6 +1053,7 @@ const passed: QueueRun = {
   conclusion: "success",
   head_sha: queue.head,
   head_commit: { tree_id: tree.head },
+  head_branch: queueBranch(2416, sha.base),
   html_url: "https://github.com/owner/repo/actions/runs/7",
 };
 
@@ -1093,12 +1108,12 @@ const changedPaths = fc
   .filter((list) => list.every((p) => !p.includes("\0")));
 
 /** What a push prints, through `outputs`, with the fake git and a fake GitHub, and the lines it notes. */
-const pushed = (paths: readonly string[], fake: Fake, env: Record<string, string> = pushEnv) => {
+const pushed = (paths: readonly string[], fake: Fake, env: Record<string, string> = pushEnv, blind = false) => {
   const { api, calls } = fakeApi(fake);
   const notes: string[] = [];
 
   return ci
-    .outputs({ same: false, env, run: pushGit(paths), api, note: (line) => notes.push(line) })
+    .outputs({ same: false, env, run: pushGit(paths, blind), api, note: (line) => notes.push(line) })
     .then((printed) => ({ printed, calls, notes }));
 };
 
@@ -1117,7 +1132,8 @@ const trusts = `merge queue run ${passed.html_url} passed tree ${tree.head}, so 
 
 // Plants in changes.mjs, each run once and each caught by a law below: any conclusion counts, a run
 // not ended counts, any head tree counts, an API error counts as tested, every event asks, a tested
-// push keeps check on, the base tree is asked again, a run with no link counts, the reader ignores a
+// push keeps check on, the base tree is asked again, a run with no link counts, any queue base counts,
+// a branch that only ends in the base counts, only the exact base sha counts, the reader ignores a
 // refused answer, the reader asks with no token, and a tree git cannot read is ignored.
 it("property: a push whose tree a passed queue run tested runs no job but changes, asks only for the runs, and names that run", () =>
   fc.assert(
@@ -1155,16 +1171,72 @@ it.live(
     }),
 );
 
-it("property: a passed queue run of the same tree built on another base tree still runs no job but changes", () =>
-  // A squash merge from the queue: main gets a new commit with the tree the queue tested, whatever
-  // tree the queue built its group on. Tree equality alone is the match.
+it("property: a passed queue run of the same tree built on before, or on a commit of before's tree, runs no job but changes", () =>
   fc.assert(
-    fc.asyncProperty(changedPaths, fc.constantFrom(tree.other, tree.head, ""), async (paths, baseTree) => {
-      const { printed, notes } = await pushed(paths, { baseTree });
-      prints(printed, nothing);
-      expect(printed["tested"]).toBe("7");
-      expect(notes).toContain(trusts);
-    }),
+    fc.asyncProperty(
+      changedPaths,
+      fc.nat(),
+      // Built on before itself counts even when git cannot read before's tree; a commit other than
+      // before counts only by a tree git read.
+      fc.constantFrom<[string, boolean]>([sha.base, false], [sha.base, true], [queue.base, false]),
+      async (paths, pr, [base, blind]) => {
+        const { printed, notes } = await pushed(
+          paths,
+          { runs: [{ ...passed, head_branch: queueBranch(pr, base) }] },
+          pushEnv,
+          blind,
+        );
+
+        prints(printed, nothing);
+        expect(printed["tested"]).toBe("7");
+        expect(notes).toContain(trusts);
+      },
+    ),
+    options,
+  ));
+
+/** A base sha other than the push's before, and other than a commit with before's tree. */
+const otherBase = fc.oneof(
+  fc.stringMatching(/^[a-f0-9]{40}$/).filter((base) => base !== sha.base && base !== queue.base),
+  fc.constant(sha.head),
+);
+
+/** A branch a queue run's base cannot be read from, though it holds the push's before. */
+const unreadBranch = fc
+  .nat()
+  .chain((pr) =>
+    fc.constantFrom<string | null>(
+      null,
+      "",
+      sha.base,
+      `pr-${pr}-${sha.base}`,
+      `feature/pr-${pr}-${sha.base}`,
+      `refs/heads/${queueBranch(pr, sha.base)}`,
+      `gh-readonly-queue/main/pr--${sha.base}`,
+      `gh-readonly-queue/main/pr-${pr}-0${sha.base}`,
+      `gh-readonly-queue/main/pr-${pr}-${sha.base}\n`,
+    ),
+  );
+
+it("property: a passed queue run of the same tree built on another base tests nothing", () =>
+  // A push of two queue entries at once, under HEADGREEN grouping: entry B's run was built on entry
+  // A's head, so its `--changed` tests missed what A brought, and A's own run may have failed.
+  fc.assert(
+    fc.asyncProperty(
+      changedPaths,
+      fc.oneof(
+        fc.tuple(fc.nat(), otherBase, fc.boolean()).map(([pr, base, blind]) => [queueBranch(pr, base), blind] as const),
+        fc.tuple(unreadBranch, fc.boolean()),
+        // git cannot read before's tree, so a commit other than before cannot be shown to hold it.
+        fc.nat().map((pr) => [queueBranch(pr, queue.base), true] as const),
+      ),
+      async (paths, [head_branch, blind]) => {
+        const { printed, notes } = await pushed(paths, { runs: [{ ...passed, head_branch }] }, pushEnv, blind);
+        prints(printed, ci.jobs(paths, "push", false));
+        expect(printed["tested"]).toBe("");
+        expect(notes.filter((line) => line.startsWith("merge queue run"))).toEqual([]);
+      },
+    ),
     options,
   ));
 
