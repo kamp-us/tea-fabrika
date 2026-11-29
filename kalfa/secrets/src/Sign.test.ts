@@ -331,6 +331,64 @@ it.effect.prop(
   { arbitrary: { runs: 300, seed: SEED } },
 );
 
+// K2b. Plant: replace the check that a version is already kept (`before.some`) in `sign` with `if (true)` (a restart signs a version the slot already
+// holds and records `Rotated` for it, when older keys are kept); keep the version again whatever the slot holds (a second keep of a version that is kept).
+it.effect.prop(
+  "K2b restart: a fresh Secrets build over a slot that already holds versions records Rotated only for a version the slot did not hold, and never for a kept one",
+  { texture: signTexture },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const secret = name(texture);
+      const key = declareKey(secret);
+      const stand = standIn();
+
+      const [one, two] = [
+        stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, 0)),
+        stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, 1)),
+      ];
+
+      const bytes = bytesClasses(texture.bytes)[3]?.bytes ?? new Uint8Array(0);
+
+      // What outlives a restart: the store's contents, the recorded facts and the kept public keys. Each build of Secrets below is its own process.
+      const lasting = yield* Layer.build(signDeps({ keys: { [ITEM]: one } }));
+
+      const build = Layer.build(
+        signEnvironment([MemoryStore.store], [key], [memoryRoute(secret)], Layer.succeedContext(lasting)),
+      );
+
+      // The first process signs version one, which keeps it and has no older key to rotate from.
+      const first = yield* build;
+      yield* signAs(key, objectFor(secret), bytes).pipe(Effect.provide(first));
+
+      // A restart: a fresh build signs version one again, which the slot holds, and then the store gets a new key and the build signs version two.
+      const second = yield* build;
+      yield* signAs(key, objectFor(secret), bytes).pipe(Effect.provide(second));
+      yield* MemoryStore.Contents.use((contents) => contents.putKey(ITEM, two)).pipe(Effect.provide(lasting));
+      yield* signAs(key, objectFor(secret), bytes).pipe(Effect.provide(second));
+
+      const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(Effect.provide(lasting));
+
+      const kept = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret))).pipe(
+        Effect.provide(lasting),
+      );
+
+      expect(
+        tags(facts),
+        "a kept version is signed again with no Rotated, and the new version is rotated to once",
+      ).toEqual([
+        { tag: "Signed", version: "1" },
+        { tag: "Signed", version: "1" },
+        { tag: "Rotated", version: "2" },
+        { tag: "Signed", version: "2" },
+      ]);
+      expect(
+        kept.map((each) => each.version),
+        "each version is kept once",
+      ).toEqual(["1", "2"]);
+    }),
+  { arbitrary: { runs: 300, seed: SEED } },
+);
+
 // K3. Plant: keep the store's current key in place of the one the sign answered with (after the sign, the person's new key is kept under the old
 // version, and the first signature no longer checks); keep the public key of the first sign for every later one.
 it.effect.prop(
