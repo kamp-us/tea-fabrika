@@ -7,6 +7,9 @@ import { Context, Effect, Match, type Redacted, Schema } from "effect";
 import type * as Errors from "./Errors.ts";
 import type * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
+import type * as PublicKeys from "./PublicKeys.ts";
+import type * as Signature from "./Signature.ts";
+import type * as Signer from "./Signer.ts";
 import * as Store from "./Store.ts";
 
 class Dep extends Context.Service<Dep, { readonly count: number }>()("@kalfa/secrets/test/Dep") {}
@@ -15,8 +18,14 @@ class Other extends Context.Service<Other, { readonly label: string }>()("@kalfa
 
 // D6. Plant: take only the item in a read's parameters, and the parameters line fails; type `Store.Needs` as `never`, and the union line fails; type `Missing`'s reason as `string`, and the refused-reason line compiles;
 // type `Found`'s value as a plain text, and the plain-text line compiles; let `Store.make` keep only `string` as an id, and the literal lines fail;
-// widen `Place` by a word, and the place lines fail; type the read's error as `unknown`, and the read line fails.
-const storeTypes = (absent: Store.Missing) => {
+// widen `Place` by a word, and the place lines fail; type the read's error as `unknown`, and the read line fails; drop `RSigns` from `Store.make`'s result,
+// and the signs-needs lines fail; give `signingFromHeld` no `Signer` in its needs, and its line fails; give the memory store's `signs` a `yield* Signer`, and
+// the `Contents` line fails.
+const storeTypes = (
+  absent: Store.Missing,
+  answered: Store.Found<Store.Signing> | Store.Missing,
+  current: Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing,
+) => {
   const needsDep = Store.make({
     id: "env",
     item: Schema.String,
@@ -75,6 +84,46 @@ const storeTypes = (absent: Store.Missing) => {
     place: "store",
     holds: { read: (_item: string) => Effect.succeed(absent) },
   });
+
+  // A store that signs has its port's needs in its needs, whether it holds too or not, and the needs of both ports are joined.
+  const signsDep = Store.make({
+    id: "kms",
+    item: Schema.String,
+    place: "store",
+    signs: { sign: (_item: string) => Effect.as(Dep, answered), current: (_item: string) => Effect.as(Dep, current) },
+  });
+
+  const bothPorts = Store.make({
+    id: "both",
+    item: Schema.String,
+    place: "runtime",
+    holds: { read: (_item: string) => Effect.as(Other, absent) },
+    signs: { sign: (_item: string) => Effect.as(Dep, answered), current: (_item: string) => Effect.as(Dep, current) },
+  });
+
+  expectTypeOf(signsDep).toEqualTypeOf<Store.Store<"kms", string, Dep>>();
+  expectTypeOf(bothPorts).toEqualTypeOf<Store.Store<"both", string, Dep | Other>>();
+  expectTypeOf<Store.Needs<typeof signsDep | typeof needsOther>>().toEqualTypeOf<Dep | Other>();
+
+  // A store that only holds signs through `signingFromHeld`: it adds the `Signer` to what the store needs, and keeps its id and its items.
+  const signing = Store.signingFromHeld({ ...needsDep, holds: { read: (_item: string) => Effect.as(Dep, absent) } });
+
+  expectTypeOf(signing).toEqualTypeOf<Store.Store<"env", string, Dep | Signer.Signer>>();
+  expectTypeOf(signing.id).toEqualTypeOf<"env">();
+  expectTypeOf<Store.Needs<typeof signing>>().toEqualTypeOf<Dep | Signer.Signer>();
+
+  // A sign takes the item, the name, the algorithm and the bytes, answers a Signing or a Missing, fails with StoreFailed, and needs what the store needs.
+  expectTypeOf<Parameters<Store.Signs<string, Dep>["sign"]>>().toEqualTypeOf<
+    [item: string, name: typeof Name.SecretName.Type, algorithm: Signature.Algorithm, bytes: Uint8Array]
+  >();
+  expectTypeOf<ReturnType<Store.Signs<string, Dep>["sign"]>>().toEqualTypeOf<
+    Effect.Effect<Store.Found<Store.Signing> | Store.Missing, Errors.StoreFailed, Dep>
+  >();
+  expectTypeOf<Store.Signing>().toEqualTypeOf<{
+    readonly signature: Uint8Array;
+    readonly version: typeof Name.Version.Type;
+    readonly publicKey: typeof PublicKeys.PublicKey.Type;
+  }>();
 
   // A list of stores needs what each of them needs.
   expectTypeOf<Store.Needs<typeof needsDep | typeof needsOther>>().toEqualTypeOf<Dep | Other>();
@@ -135,7 +184,7 @@ const storeTypes = (absent: Store.Missing) => {
   expectTypeOf([strayReason, hiddenOnly, strayPlace, bareAnswer, textRead]).toBeArray();
 };
 
-it("D6 type: Store.make takes its id and needs from what it is given, a list of stores needs what each needs, and a read answers Found with a hidden value or Missing for one of three reasons", () => {
+it("D6 type: Store.make takes its id and needs from what it is given, holds and signs ports alike, signingFromHeld adds the Signer to the needs and keeps the id, a list of stores needs what each needs, and a read answers Found with a hidden value or Missing for one of three reasons", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(storeTypes).toBeFunction();
 });

@@ -236,6 +236,8 @@ export const flags = <App extends string, R extends ReadonlyArray<Setting.Any>>(
  *
  * **Details**
  *
+ * The start reads only the group's own keys in each configuration file: a key no setting of the group names is left out, since another package of the app may own it, and every fault on an own key still stops the start. The `config` command, which joins every group of the app, reports a key no group names.
+ *
  * It runs in a span named `config.layer` with the attribute `kalfa.config.app`, and no value goes in the span. A group with a live setting also gets the restart setting `config.watch.debounce`, the quiet window, 100 milliseconds by default. In order: it reads the repo configuration at `<repo>/.<app>/<app>.toml`, checks the minimum version `<app>-version` against `version`, checks the repo configuration whole, then finds, reads and checks the user configuration whole, and only then resolves each setting by precedence: command-line flag, environment variable, repo configuration, user configuration, default. Fails with one `SettingsError`, the repo configuration's first, which holds the fault's `place` and, with a place, a `diagnostic` (`config/...` code, message, place, hint). A running `version` that is not a version is the program's own fault and stops the program, never a `SettingsError`. `repo` is the folder that holds `.<app>/`, the current folder by default. `flags` is what the command's handler got for `flags(group)`: a flag's text is read as the variable's text is, and with no `flags`, no flag was given. A file-only setting is read from its files and its default only, and a flag or a variable that names it stops the start with `scope`. A refusal says why: an `invalid` one names the rule the value broke, from its schema's declared title, description or rule, and a `read` one names the reason the read failed. Neither holds a value, a secret or an absolute path, and the error's `cause` is hidden in a `Redacted`.
  *
  * A group with a live setting then watches the folder of each configuration file for as long as the layer lives. A file that has been quiet for the window is read again and checked whole as the start does, every setting is resolved again, and each live value that differs is published to its `changes`. A refused file is logged as a warning with its file and line, the last good values hold, and nothing fails. A restart setting whose value changed is logged once and applies at the next start. A file that cannot be watched is logged once and followed only at a restart. The watch ends with the layer.
@@ -248,7 +250,7 @@ export const layer = <App extends string, R extends ReadonlyArray<Setting.Any>>(
 ): Layer.Layer<Identifier<App, R>, SettingsError, FileSystem.FileSystem | Path.Path> =>
   Layer.effect(
     key(group.app, group.settings),
-    start({ app: group.app, settings: watched(group.settings) }, toml, options).pipe(
+    start({ app: group.app, settings: watched(group.settings), others: "ignore" }, toml, options).pipe(
       Effect.map((started) => typed<R>(group.app, started)),
       Effect.withSpan("config.layer", { attributes: { "kalfa.config.app": group.app } }),
     ),
@@ -368,9 +370,11 @@ export interface Edit<R extends ReadonlyArray<Setting.Any>> {
  *
  * **Details**
  *
+ * Reads only the group's own keys: a key no setting of the group names is left out, since another package of the app may own it, and it stays in the text byte for byte. The `config` command, which joins every group of the app, reports a key no group names.
+ *
  * `file` says which file the text is, `"repo"` or `"user"`, and the errors name it as a person reads it: `.<app>/<app>.toml` or `~/.<app>/<app>.toml`. Only the changed value's text is replaced, so every comment and line break and every other key stays as it was. A record written over several lines (under its own header, under the headers of its items, or by dotted keys) is compared key by key: a key that is the same keeps its lines, a changed key has only its value replaced, a new item is written beside its siblings, and an item that leaves takes its lines, with the comments inside it and the comment lines right above its header. An array is replaced whole, in the form it had. A set of the value the file already holds, or a remove of a key the file lacks, answers the same text.
  *
- * Before the text is changed, the setting must be one of the group's, the file must be one its file scope allows, a value must pass its schema and be one the file can write, and the whole text must pass the start's check with this setting's own old value left out, so an edit can fix a bad value. After it, the new text is read again: it must hold only that one change and pass the whole check. The first fault is the one error, and no text comes back. A message ends `<file> was not changed.` and never holds a value. Each call runs in the span `config.edit`, with the attributes `kalfa.config.app`, `kalfa.config.setting` and `kalfa.config.file`, and no value.
+ * Before the text is changed, the setting must be one of the group's, the file must be one its file scope allows, a value must pass its schema and be one the file can write, and the whole text must pass the start's check of the group's own keys with this setting's own old value left out, so an edit can fix a bad value. After it, the new text is read again: it must hold only that one change and pass the whole check. The first fault is the one error, and no text comes back. A message ends `<file> was not changed.` and never holds a value. Each call runs in the span `config.edit`, with the attributes `kalfa.config.app`, `kalfa.config.setting` and `kalfa.config.file`, and no value.
  *
  * **Gotchas**
  *
@@ -384,7 +388,7 @@ export const edit = <App extends string, R extends ReadonlyArray<Setting.Any>>(
   file: Setting.File,
 ): Edit<R> => {
   const place = { file, names: shown(group.app, toml) };
-  const read = { app: group.app, settings: watched(group.settings) };
+  const read = { app: group.app, settings: watched(group.settings), others: "ignore" } as const;
 
   const traced = Effect.fn("config.edit")(function* (setting: Setting.Any, made: Effect.Effect<string, SettingsError>) {
     yield* Effect.annotateCurrentSpan({
@@ -407,6 +411,8 @@ export const edit = <App extends string, R extends ReadonlyArray<Setting.Any>>(
  *
  * **Details**
  *
+ * Reads only the group's own keys: a key no setting of the group names is left out, since another package of the app may own it, and the file keeps it as it is. The `config` command, which joins every group of the app, reports a key no group names.
+ *
  * `file` says which file, `"repo"` or `"user"`. The repo configuration is `<repo>/.<app>/<app>.toml`, and `repo` is the folder that holds `.<app>/`, the current folder by default. The user configuration is found as the start finds it: `$<APP>_HOME/<app>.toml`, else `$HOME/.<app>/<app>.toml`. Errors name a file as the start does, as `.demo/demo.toml`, `~/.demo/demo.toml` or `$DEMO_HOME/demo.toml`, never by an absolute path.
  *
  * The new text goes into `<file>.lock`, which is made only if none is there, and one rename puts it over the file: a reader never sees half a file, and a second writer fails at once with `write`, as `git config` does. A link is followed to its target, so a file kept in a dotfiles repo stays a link. A value the file already holds changes nothing: no lock is left and nothing is renamed. The call ends one span, `config.set`, with the attributes `kalfa.config.app`, `kalfa.config.setting`, `kalfa.config.file` and `kalfa.config.changed`, and no value.
@@ -428,7 +434,7 @@ export const set = Effect.fn("config.set")(function* <
   file: Setting.File,
   options?: { readonly repo?: string },
 ): Effect.fn.Return<void, SettingsError, FileSystem.FileSystem | Path.Path> {
-  const read = { app: group.app, settings: watched(group.settings) };
+  const read = { app: group.app, settings: watched(group.settings), others: "ignore" } as const;
   const found = yield* disk.locate(group.app, toml, file, options?.repo ?? ".");
 
   yield* disk.set(read, toml, setting, value, file, found);
@@ -438,6 +444,8 @@ export const set = Effect.fn("config.set")(function* <
  * Takes one setting out of a configuration file on disk, the same way `set` writes: the same file, lock and rename.
  *
  * **Details**
+ *
+ * Reads only the group's own keys, as `set` does.
  *
  * A remove of a key the file lacks, or of a file or folder that is not there, succeeds and writes nothing. With no home there is no user configuration, and a remove of its setting succeeds with nothing to take out. The call ends one span, `config.remove`.
  *
@@ -449,7 +457,7 @@ export const remove = Effect.fn("config.remove")(function* <App extends string, 
   file: Setting.File,
   options?: { readonly repo?: string },
 ): Effect.fn.Return<void, SettingsError, FileSystem.FileSystem | Path.Path> {
-  const read = { app: group.app, settings: watched(group.settings) };
+  const read = { app: group.app, settings: watched(group.settings), others: "ignore" } as const;
   const found = yield* disk.locate(group.app, toml, file, options?.repo ?? ".");
 
   yield* disk.remove(read, toml, setting, file, found);

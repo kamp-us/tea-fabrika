@@ -1,29 +1,84 @@
 /**
- * What `Secrets` does with a declared secret: the checks that come before any store is asked, and the fetch.
+ * What `Secrets` does with a declaration: the checks that come before any store is asked, the fetch, the sign and the two reads of a
+ * public key.
  */
 import { type Context, Effect, Redacted } from "effect";
 import * as Errors from "../Errors.ts";
 import * as Name from "../Name.ts";
+import type * as PublicKeys from "../PublicKeys.ts";
 import * as Recorder from "../Recorder.ts";
 import type * as Secret from "../Secret.ts";
+import type * as Signature from "../Signature.ts";
+import type * as SigningKey from "../SigningKey.ts";
 import * as Store from "../Store.ts";
-import type { Routed } from "./start.ts";
+import { type Declaration, Routed } from "./start.ts";
 
-/** What a use reads: where each declared secret is held, the recorder, and what the stores' ports need. */
+/** What a use reads: where each declaration is held, the recorder, the slot of kept public keys, and what the stores' ports need. */
 interface World {
-  readonly routed: ReadonlyMap<Secret.Any, Routed>;
+  readonly routed: ReadonlyMap<Declaration, Routed>;
   readonly recorder: Context.Service.Shape<typeof Recorder.Recorder>;
+  readonly publicKeys: Context.Service.Shape<typeof PublicKeys.PublicKeys>;
   readonly context: Context.Context<any>;
+  /** The versions of each name this process has kept the public key of, so a sign reads the slot once for each. */
+  readonly seen: Map<string, Set<string>>;
 }
 
-/** Reads an item of a store with what the store's port needs, which the layer took from its own context. A port that throws when called is a defect of the read. */
-const read = <Item, R>(
-  holds: Store.Holds<Item, R>,
-  item: Item,
-  name: typeof Name.SecretName.Type,
+/**
+ * Asks a store's port with what the port needs, which the layer took from its own context. A port that throws when called, or inside its
+ * Effect, is a defect of the call, and it is re-raised as a `StoreFailed` that holds the thrown error as a hidden cause.
+ */
+const ask = <A, R>(
+  port: () => Effect.Effect<A, Errors.StoreFailed, R>,
   context: Context.Context<R>,
-): Effect.Effect<Store.Held, Errors.StoreFailed> =>
-  Effect.suspend(() => holds.read(item, name)).pipe(Effect.provideContext(context));
+  unavailable: (reason: Errors.StoreFailed) => Errors.SecretsUnavailable,
+): Effect.Effect<A, Errors.SecretsUnavailable> =>
+  Effect.suspend(port).pipe(
+    Effect.provideContext(context),
+    Effect.mapError(unavailable),
+    Effect.catchDefect((defect) => Effect.die(new Errors.StoreFailed({ cause: Redacted.make(defect) }))),
+  );
+
+/** The route of a declared secret. A secret that was not listed is a fault in the code, so it dies before any store is asked. */
+const secretRoute = (world: World, declaration: Declaration) => {
+  const routed = world.routed.get(declaration);
+
+  return routed !== undefined && Routed.$is("Secret")(routed)
+    ? Effect.succeed(routed)
+    : Effect.die(`${declaration.name} is not declared`);
+};
+
+/** The route of a declared signing key, as `secretRoute` has it. */
+const keyRoute = (world: World, declaration: Declaration) => {
+  const routed = world.routed.get(declaration);
+
+  return routed !== undefined && Routed.$is("Key")(routed)
+    ? Effect.succeed(routed)
+    : Effect.die(`${declaration.name} is not declared`);
+};
+
+/** A proof made for another object is a fault in the code, so it dies before any store is asked. */
+const prove = (declaration: Declaration, proof: Name.Proof) =>
+  proof.object === declaration.object
+    ? Effect.void
+    : Effect.die(`the proof is for ${proof.object}, not for ${declaration.object}`);
+
+/** What a use of a declaration says about it before a store is asked: its name, its store, and the failure it gives when it cannot go on. */
+const about = (
+  declaration: Declaration,
+  routed: { readonly store: typeof Name.StoreId.Type; readonly text: string },
+) => {
+  const name = Name.SecretName.make(declaration.name);
+  const store = routed.store;
+
+  return {
+    name,
+    store,
+    unavailable: (reason: Errors.StoreFailed | Errors.RecordFailed) =>
+      new Errors.SecretsUnavailable({ secret: name, store, reason }),
+    missing: (reason: Store.Missing["reason"]) =>
+      new Errors.SecretMissing({ secret: name, store, item: routed.text, reason }),
+  };
+};
 
 /**
  * Fetches a declared secret for a proof. A secret that was not declared, and a proof made for another object, are faults in the
@@ -31,31 +86,18 @@ const read = <Item, R>(
  */
 export const fetch = (world: World) =>
   Effect.fn("secrets.fetch")(function* (secret: Secret.Any, proof: Name.Proof) {
-    const routed = world.routed.get(secret);
+    const routed = yield* secretRoute(world, secret);
 
-    if (routed === undefined) {
-      return yield* Effect.die(`${secret.name} is not declared`);
-    }
+    yield* prove(secret, proof);
 
-    if (proof.object !== secret.object) {
-      return yield* Effect.die(`the proof is for ${proof.object}, not for ${secret.object}`);
-    }
-
-    const name = Name.SecretName.make(secret.name);
-    const store = routed.store;
-
-    const unavailable = (reason: Errors.StoreFailed | Errors.RecordFailed) =>
-      new Errors.SecretsUnavailable({ secret: name, store, reason });
+    const { name, store, unavailable, missing } = about(secret, routed);
 
     yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
 
-    const held = yield* read(routed.holds, routed.item, name, world.context).pipe(
-      Effect.mapError(unavailable),
-      Effect.catchDefect((defect) => Effect.die(new Errors.StoreFailed({ cause: Redacted.make(defect) }))),
-    );
+    const held = yield* ask(() => routed.holds.read(routed.item, name), world.context, unavailable);
 
     if (held instanceof Store.Missing) {
-      return yield* new Errors.SecretMissing({ secret: name, store, item: routed.text, reason: held.reason });
+      return yield* missing(held.reason);
     }
 
     const { value, version } = held.value;
@@ -64,4 +106,117 @@ export const fetch = (world: World) =>
     yield* world.recorder.record(new Recorder.Fetched({ name, store, version })).pipe(Effect.mapError(unavailable));
 
     return value;
+  });
+
+/**
+ * Signs bytes with a declared signing key for a proof. The checks are a fetch's. The first sign of a version in this process reads the
+ * kept public keys: a version that is not kept is kept now, and `Rotated` is recorded first when older ones are. `Signed` is recorded
+ * before the signature comes back, and a failure to keep or to record gives no signature.
+ */
+export const sign = (world: World) =>
+  Effect.fn("secrets.sign")(function* <A extends Signature.Algorithm>(
+    key: SigningKey.Any<A, any, any>,
+    proof: Name.Proof,
+    bytes: Uint8Array,
+  ) {
+    const routed = yield* keyRoute(world, key);
+
+    yield* prove(key, proof);
+
+    const { name, store, unavailable, missing } = about(key, routed);
+
+    yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
+
+    const answer = yield* ask(
+      () => routed.signs.sign(routed.item, name, key.algorithm, bytes),
+      world.context,
+      unavailable,
+    );
+
+    if (answer instanceof Store.Missing) {
+      return yield* missing(answer.reason);
+    }
+
+    const { signature, version, publicKey } = answer.value;
+
+    yield* Effect.annotateCurrentSpan("kalfa.secrets.version", version);
+
+    const kept = world.seen.get(name) ?? new Set<string>();
+
+    if (!kept.has(version)) {
+      const before = yield* world.publicKeys.read(name).pipe(Effect.mapError(unavailable));
+
+      if (!before.some((each) => each.version === version)) {
+        if (before.length > 0) {
+          yield* world.recorder
+            .record(new Recorder.Rotated({ name, store, version }))
+            .pipe(Effect.mapError(unavailable));
+        }
+
+        yield* world.publicKeys.keep(name, publicKey).pipe(Effect.mapError(unavailable));
+      }
+
+      world.seen.set(name, kept.add(version));
+    }
+
+    yield* world.recorder.record(new Recorder.Signed({ name, store, version })).pipe(Effect.mapError(unavailable));
+
+    return { signature, version, algorithm: key.algorithm };
+  });
+
+/** The public key a declared signing key's store holds now. It needs no proof, and it records nothing: a public key is public. */
+export const publicKey = (world: World) =>
+  Effect.fn("secrets.public-key")(function* (key: SigningKey.Any<Signature.Algorithm, any, any>) {
+    const routed = yield* keyRoute(world, key);
+    const { name, store, unavailable, missing } = about(key, routed);
+
+    yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
+
+    const current = yield* ask(
+      () => routed.signs.current(routed.item, name, key.algorithm),
+      world.context,
+      unavailable,
+    );
+
+    if (current instanceof Store.Missing) {
+      return yield* missing(current.reason);
+    }
+
+    yield* Effect.annotateCurrentSpan("kalfa.secrets.version", current.value.version);
+
+    return current.value;
+  });
+
+/** Every public key kept for a declared signing key, newest first, the store's current one at the front when it was never kept. */
+export const publicKeys = (world: World) =>
+  Effect.fn("secrets.public-keys")(function* (key: SigningKey.Any<Signature.Algorithm, any, any>) {
+    const routed = yield* keyRoute(world, key);
+    const { name, store, unavailable } = about(key, routed);
+
+    yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
+
+    const current = yield* ask(
+      () => routed.signs.current(routed.item, name, key.algorithm),
+      world.context,
+      unavailable,
+    );
+
+    const kept = yield* world.publicKeys.read(name).pipe(Effect.mapError(unavailable));
+
+    const newest = kept.toReversed();
+
+    const first =
+      current instanceof Store.Missing || newest.some((each) => each.version === current.value.version)
+        ? []
+        : [current.value];
+
+    const all = [...first, ...newest];
+
+    const [head] = all;
+
+    if (head !== undefined) {
+      yield* Effect.annotateCurrentSpan("kalfa.secrets.version", head.version);
+    }
+
+    return all;
   });

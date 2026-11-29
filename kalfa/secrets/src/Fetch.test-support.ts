@@ -5,6 +5,7 @@ import { Arbitrary, Context, Effect, Layer, Predicate, Redacted, Schema, type Sc
 import type * as Errors from "./Errors.ts";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
+import type * as PublicKeys from "./PublicKeys.ts";
 import type * as Recorder from "./Recorder.ts";
 import * as Secret from "./Secret.ts";
 import { between, failingRecorder, failingStore, marker, nameTexture } from "./Secrets.test-support.ts";
@@ -41,14 +42,14 @@ export const nameAt = (texture: Texture, index: number): string => `${texture.se
 // ---- routes and the settings that hold them
 
 /** A route as the settings file writes it. */
-interface Route {
+export interface Route {
   readonly name: string;
   readonly store: string;
   readonly item: string;
 }
 
 /** The values the app's own settings group gave for `secrets.routes`, decoded as the group decodes them. */
-const settings = (routes: ReadonlyArray<Route>): SecretsSettings.Values => ({
+export const settings = (routes: ReadonlyArray<Route>): SecretsSettings.Values => ({
   routes: Schema.decodeUnknownSync(SecretsSettings.routes.schema)(routes),
 });
 
@@ -142,12 +143,12 @@ export const countingMemory = () => {
 
 // ---- starting
 
-/** Everything a layer reads and a use writes, in memory, and the recorder's own facts. */
+/** Everything a layer reads and a use writes, in memory: the contents, the recorder's own facts and the kept public keys. */
 export const memoryDeps = (values: Readonly<Record<string, string>> = {}) =>
-  Layer.mergeAll(MemoryStore.layer({ values }), MemoryStore.recorder);
+  Layer.mergeAll(MemoryStore.layer({ values }), MemoryStore.recorder, MemoryStore.publicKeys);
 
 /** `Secrets.layer` over the given stores, declarations and routes, with its needs given by `deps`. */
-export const environment = <ROut extends Recorder.Recorder | MemoryStore.Contents>(
+export const environment = <ROut extends Recorder.Recorder | PublicKeys.PublicKeys | MemoryStore.Contents>(
   stores: ReadonlyArray<Store.Any>,
   declared: ReadonlyArray<Declared>,
   routes: ReadonlyArray<Route>,
@@ -394,7 +395,7 @@ export const built = (id: FlowId, text: string): Effect.Effect<Built, never, Sco
             [MemoryStore.store],
             [secret],
             [memoryRoute(FLOW_NAME)],
-            Layer.merge(MemoryStore.layer({ values }), failingRecorder(text)),
+            Layer.mergeAll(MemoryStore.layer({ values }), MemoryStore.publicKeys, failingRecorder(text)),
           );
         default:
           return environment([MemoryStore.store], [secret], [memoryRoute(FLOW_NAME)], memoryDeps(values));
