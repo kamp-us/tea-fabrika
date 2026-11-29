@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str, DateTime, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import { Array as Arr, DateTime, Effect, Option, Result, Schema } from "effect";
 // Level: the level CI is in, as data (decision 0532 for sev0, 0542 for the two levels and sev1).
 // Today's lead tooling, run on our own laptop; it is not product.
 //
@@ -8,9 +8,10 @@ import { Array as Arr, String as Str, DateTime, Effect, FileSystem, Option, Path
 //          the log holds only one fact: which branch is the fix now landing (0611)
 //   none   neither
 //
-// The log is `runs/sev/log.jsonl` in the checkout (git ignores `runs/`): one line per fact, never
-// rewritten. The sev0 is folded from it, so two sev0s open at once cannot be written: `open` is
+// The log is one line per fact, never rewritten, kept where Log.ts says: a GitHub issue when sev.ts
+// runs, so any session reads the same log, and a file in a folder for the laws. The sev0 is folded from it, so two sev0s open at once cannot be written: `open` is
 // refused while one is open, and a log that holds two fails to fold.
+import { Log } from "./Log.ts";
 import { Run } from "./WorkflowRuns.ts";
 
 /** A command was refused: the level does not stand the way it needs. The reason says how it does. */
@@ -216,24 +217,17 @@ const EntryJson = Schema.fromJsonString(Entry);
 /** Now, as the log writes it. */
 export const now = Effect.map(DateTime.now, DateTime.formatIso);
 
-const file = (home: string) => Effect.map(Path.Path, (path) => path.join(home, "log.jsonl"));
-
-/** Every line of the log in folder `home`, oldest first; none before the first sev0 there. */
+/** Every line of the log of `home`, oldest first; none before the first sev0. */
 export const log = Effect.fn("Level.log")(function* (home: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const at = yield* file(home);
-
-  if (!(yield* fs.exists(at))) {
-    return [];
-  }
-
-  const lines = Arr.filter(Str.split(yield* fs.readFileString(at), "\n"), (line) => line !== "");
+  const lines = yield* (yield* Log).lines(home);
 
   return yield* Effect.forEach(
     lines,
     (line, index) =>
       Schema.decodeEffect(EntryJson)(line).pipe(
-        Effect.mapError(() => Refused.make({ reason: `line ${index + 1} of ${at} is not one this script wrote` })),
+        Effect.mapError(() =>
+          Refused.make({ reason: `line ${index + 1} of the sev log is not one this script wrote` }),
+        ),
       ),
     { concurrency: "unbounded" },
   );
@@ -253,10 +247,9 @@ export const read = Effect.fn("Level.read")(function* (home: string) {
 
 /**
  * Adds one line to the log once it follows the log as it stands, so no command writes a second
- * sev0 or a close with none open. One small append is one write: a reader never sees half a line.
+ * sev0 or a close with none open.
  */
 export const write = Effect.fn("Level.write")(function* (home: string, entry: Entry) {
-  const fs = yield* FileSystem.FileSystem;
   const { entries, sev0 } = yield* read(home);
   const next = step(sev0, entry, entries.length);
 
@@ -264,8 +257,7 @@ export const write = Effect.fn("Level.write")(function* (home: string, entry: En
     return yield* Refused.make({ reason: next.failure });
   }
 
-  yield* fs.makeDirectory(home, { recursive: true });
-  yield* fs.writeFileString(yield* file(home), `${Schema.encodeSync(EntryJson)(entry)}\n`, { flag: "a" });
+  yield* (yield* Log).append(home, Schema.encodeSync(EntryJson)(entry), entry._tag);
 
   return next.success;
 });

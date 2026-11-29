@@ -7,7 +7,13 @@
 //   ended  after a close, wait until the loop has said it ended, so no cancel comes after
 //
 // The loop reads the log again before each cancel, so a close, a `next` or an `allow` counts at
-// once, never a beat late. It never asks for a rerun: the service has none.
+// once (on the GitHub issue store, within the time a read is kept). It never asks for a rerun: the
+// service has none.
+//
+// The newest loop wins. A loop started again, from any session, writes its own `looping` line, and
+// a loop that reads a newer one than its own ends at once, so the container a loop died in may
+// still be alive and the two never cancel side by side. Each beat ends with a heartbeat in the log's
+// store, which `status` prints, so a session can tell a live loop from a dead one.
 //
 // Every agent on the login shares GitHub's rate limit, so the loop spends it with care. A cancel
 // GitHub answers with a 4xx that is not its rate limit is asked once a sev0: on 2026-11-18 twelve
@@ -18,6 +24,7 @@
 // loop started again keeps them too, and the next sev0 starts with neither.
 import { Console, DateTime, Duration, Effect, Schema, Array as Arr, Option } from "effect";
 import * as Level from "./Level.ts";
+import { Log } from "./Log.ts";
 import type { RateLimited, Run, WorkflowRunsError } from "./WorkflowRuns.ts";
 import { WorkflowRuns } from "./WorkflowRuns.ts";
 
@@ -82,8 +89,18 @@ export const delay = (every: Duration.Duration, until: DateTime.Utc | null, now:
 
 // ---------------------------------------------------------------- the loop
 
-/** The open sev0 as the loop reads it before each call; `null` once it closed. */
-const open = Effect.fnUntraced(function* (home: string) {
+/** A loop's own `looping` line, by which it knows whether a newer loop took over. */
+type Me = { readonly at: string; readonly pid: number };
+
+/** The newest `looping` line of a sev0's lines is not `me`: a loop started after it took over. */
+export const supersedes = (lines: ReadonlyArray<Level.Entry>, me: Me): boolean =>
+  Option.exists(Arr.findLast(lines, Level.Entry.guards.looping), (e) => e.at !== me.at || e.pid !== me.pid);
+
+/**
+ * The open sev0 as the loop reads it before each call; `null` once it closed, or once a newer loop
+ * took over from `me`.
+ */
+const open = Effect.fnUntraced(function* (home: string, me: Me | null = null) {
   const { entries, sev0 } = yield* Level.read(home);
 
   if (sev0._tag === "closed") {
@@ -91,6 +108,10 @@ const open = Effect.fnUntraced(function* (home: string) {
   }
 
   const lines = entries.slice(sev0.index);
+
+  if (me !== null && supersedes(lines, me)) {
+    return null;
+  }
 
   return { allow: sev0.allow, refused: refused(lines), retryAt: retryAt(lines) };
 });
@@ -133,7 +154,7 @@ const failed = Effect.fnUntraced(function* (home: string, run: Run | null, error
  * One beat: list what has not finished, then cancel each run the verdict cancels and GitHub has not
  * refused. A rate limit ends the beat at once.
  */
-const beat = Effect.fn("Freeze.beat")(function* (home: string) {
+const beat = Effect.fn("Freeze.beat")(function* (home: string, me: Me) {
   const github = yield* WorkflowRuns;
   const listed = yield* Effect.result(github.unfinished);
 
@@ -142,7 +163,7 @@ const beat = Effect.fn("Freeze.beat")(function* (home: string) {
   }
 
   for (const run of listed.success) {
-    const sev0 = yield* open(home);
+    const sev0 = yield* open(home, me);
 
     if (sev0 === null) {
       return;
@@ -172,8 +193,8 @@ const beat = Effect.fn("Freeze.beat")(function* (home: string) {
  * Waits one beat, or until GitHub takes calls again when that is later, a second at a time, and
  * ends early once the sev0 closed.
  */
-const rest = Effect.fn("Freeze.rest")(function* (home: string, every: Duration.Duration) {
-  const sev0 = yield* open(home);
+const rest = Effect.fn("Freeze.rest")(function* (home: string, every: Duration.Duration, me: Me) {
+  const sev0 = yield* open(home, me);
 
   if (sev0 === null) {
     return;
@@ -184,29 +205,38 @@ const rest = Effect.fn("Freeze.rest")(function* (home: string, every: Duration.D
   for (let left = Duration.toSeconds(wait); left > 0; left -= 1) {
     yield* Effect.sleep(Duration.seconds(1));
 
-    if ((yield* open(home)) === null) {
+    if ((yield* open(home, me)) === null) {
       return;
     }
   }
 });
 
-/** Cancels every run the verdict cancels, a beat at a time, until the sev0 closes. */
+/**
+ * Cancels every run the verdict cancels, a beat at a time, until the sev0 closes or a newer loop
+ * takes over. Each beat ends with a heartbeat.
+ */
 export const loop = Effect.fn("Freeze.loop")(function* (home: string, every: Duration.Duration, pid: number) {
   if ((yield* open(home)) === null) {
     return yield* Level.Refused.make({ reason: "no sev0 is open" });
   }
 
-  yield* note(home, Level.Entry.cases.looping.make({ at: yield* Level.now, pid }));
+  const me: Me = { at: yield* Level.now, pid };
+  yield* note(home, Level.Entry.cases.looping.make(me));
+  yield* Console.log("sev: the cancel loop started; a loop started after it takes over");
   // A loop started again inside a rate limit waits it out before its first call.
-  yield* rest(home, Duration.zero);
+  yield* rest(home, Duration.zero, me);
 
-  while ((yield* open(home)) !== null) {
-    yield* beat(home);
-    yield* rest(home, every);
+  while ((yield* open(home, me)) !== null) {
+    yield* beat(home, me);
+    yield* (yield* Log).beat(home, yield* Level.now);
+    yield* rest(home, every, me);
   }
 
   yield* note(home, Level.Entry.cases.ended.make({ at: yield* Level.now, by: "loop" }));
-  yield* Console.log("sev: the cancel loop ended");
+  const { sev0 } = yield* Level.read(home);
+  yield* Console.log(
+    sev0._tag === "open" ? "sev: the cancel loop ended: a newer loop took over" : "sev: the cancel loop ended",
+  );
 });
 
 /** How the wait after a close ended: every loop said it ended, or one did not in time. */
