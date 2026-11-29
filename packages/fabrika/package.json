@@ -113,7 +113,6 @@
     "build": "rslib build",
     "prepack": "node pnpm-only.ts && rslib build",
     "prepublishOnly": "node pnpm-only.ts",
-    "typecheck": "tsc --noEmit -p .",
     "check:browser": "node browser-check.ts"
   },
   "dependencies": {

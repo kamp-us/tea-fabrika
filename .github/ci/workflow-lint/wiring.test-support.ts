@@ -45,14 +45,6 @@ type NextStep = {
   "working-directory"?: string;
 };
 
-// A test leg's time table and its timings upload, with the keys a plain step leaves out. The wiring
-// below adds both to each test job, last before the stop step.
-export type Timed = Record<string, unknown> & {
-  if?: string;
-  env?: Record<string, string>;
-  with?: Record<string, unknown>;
-};
-
 const nextSteps = (list: NextStep[]) => list;
 
 type StepOf<T> = T extends { steps: readonly (infer S)[] } ? S : never;
@@ -117,7 +109,18 @@ const vitestCommand =
 export const visualLabel = "contains(github.event.pull_request.labels.*.name, 'visual')";
 
 // A test that needs a real resource runs only in main's full run: where next's full fallback starts the visual legs, a push to main and a labeled pull request.
-export const visualRoute = `(github.event_name == 'push' || ${visualLabel})`;
+// CI_CONFIG's `next_enabled`: next/'s own tests run only while it is true. `|| '{}'` reads an unset
+// variable as an empty object, so a missing key or variable is off and no job fails on it.
+export const nextOn = "fromJSON(vars.CI_CONFIG || '{}').next_enabled";
+
+// While next/ is paused the full fallback starts the visual legs on no route.
+export const visualRoute = `(${nextOn} && (github.event_name == 'push' || ${visualLabel}))`;
+
+// The route before the pause, which starts the visual legs whatever CI_CONFIG says.
+export const unpausedRoute = `(github.event_name == 'push' || ${visualLabel})`;
+
+// The end-to-end legs' guard: every visual file is a next/ file, so a paused leg runs none.
+export const onPausedE2e = `${onE2e} && ${nextOn}`;
 
 const automatic = parse(readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8"));
 
@@ -133,7 +136,14 @@ export const changedOnPullRequests = `\${{ github.event_name == 'pull_request' &
 
 // The vitest step's paths: changes' size step's list on a sized run, reader tests included, else changes'
 // filter (the plan for CI paths, slice 2), else both roots of the `next` project, next/ and kalfa/ (O4).
-const vitestFilter = `\${{ needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/' }}`;
+// Paused (next_enabled not true), the vitest legs run Kalfa's laws alone: kalfa/, narrowed with
+// `--changed` from the run's base to the ones the change reaches, and a leg with none passes.
+export const pausedFilter = `!${nextOn} && format('kalfa/ --changed={0} --passWithNoTests', github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before)`;
+
+// The filter before the pause, which next_enabled true keeps.
+export const unpausedFilter = "needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/'";
+
+const vitestFilter = `\${{ ${pausedFilter} || ${unpausedFilter} }}`;
 
 export const nextLegs = (count: number) => [
   ...Array.from({ length: count }, (_, i) => `e2e-${i + 1}`),
@@ -187,45 +197,10 @@ export const stop = {
 // Every job that carries the stop step: all of them but ci-required.
 export const stopping = ["changes", "check", "typecheck", "next"] as const;
 
-// TT1 and TT2: each test leg's time table, the job's last command, reading its own report and its
-// own job's steps with the token; then its timings file's upload. Both on every result, and neither
-// fails the job.
-const timeTable = (report: string): Timed => ({
-  name: "time table",
-  if: "always()",
-  "continue-on-error": true,
-  "timeout-minutes": 1,
-  env: {
-    GITHUB_TOKEN: token,
-    JOB_ID: `\${{ job.check_run_id }}`,
-    HEAD: env.HEAD,
-    LEG: `\${{ matrix.shard }}`,
-    REPORT: `\${{ runner.temp }}/${report}`,
-  },
-  run: "node .github/ci/time-table.ts",
-});
-
-// M1: a step outside the test jobs with the time table's command, the token and a loader that runs
-// any file first. Only the test jobs' exact table step may have the token.
-export const loader = "--import ./x.mjs";
-
-export const tableElsewhere = (): Timed => ({
-  run: "node .github/ci/time-table.ts",
-  env: { GITHUB_TOKEN: token, NODE_OPTIONS: loader },
-});
-
-export const timings = (): Timed => ({
-  name: "timings",
-  if: "always()",
-  "continue-on-error": true,
-  "timeout-minutes": 1,
-  uses: "actions/upload-artifact@v7",
-  with: {
-    name: `timings-\${{ github.job }}-\${{ matrix.shard }}-attempt-\${{ github.run_attempt }}`,
-    path: `\${{ runner.temp }}/timings-\${{ github.job }}-\${{ matrix.shard }}.json`,
-    "if-no-files-found": "warn",
-    "retention-days": 90,
-  },
+// M1: a step outside changes' classify step with the token. Only classify may have it.
+export const tokenElsewhere = (): Record<string, unknown> => ({
+  run: "node .github/ci/required.mjs",
+  env: { GITHUB_TOKEN: token },
 });
 
 const valid = (label: string, extra: string) => ({
@@ -368,13 +343,6 @@ const valid = (label: string, extra: string) => ({
       steps: [
         { name: "checkout", uses: "actions/checkout@v7", with: { "fetch-depth": 0, "persist-credentials": false } },
         { name: "install", if: checkFlag, run: "pnpm install --frozen-lockfile" },
-        {
-          name: "copies (advice)",
-          if: checkFlag,
-          "continue-on-error": true,
-          env: { BASE: `\${{ github.event.pull_request.base.sha }}` },
-          run: 'node .github/ci/copies.ts --base "$BASE"',
-        },
         { name: "lint", if: checkFlag, run: "pnpm lint" },
         { name: "build", run: "pnpm build", if: build },
         { name: "lists only shrink", if: checkFlag, env: testEnv, run: ratchet },
@@ -406,7 +374,7 @@ const valid = (label: string, extra: string) => ({
         },
         {
           name: "chromium",
-          if: `${onE2e} && ${visualFiles}`,
+          if: `${onPausedE2e} && ${visualFiles}`,
           run:
             "sudo sh .github/ci/apt.sh update\n" +
             "pnpm --filter @kampus/fabrika exec playwright install --with-deps chromium\n",
@@ -414,7 +382,7 @@ const valid = (label: string, extra: string) => ({
         {
           name: "end to end",
           run: e2eCommand,
-          if: onE2e,
+          if: onPausedE2e,
           env: { SHARD: e2eShard(2), CHANGED: changedFromBase, FABRIKA_TEST_DEPTH: "full" },
         },
         {
@@ -424,7 +392,6 @@ const valid = (label: string, extra: string) => ({
           run: 'node next/apps/fabrika/src/exam/edges.ts --base "$BASE"',
         },
         { name: "install", run: "pnpm install --frozen-lockfile" },
-        { name: "shard times", if: "!cancelled()", run: 'node .github/ci/shard-times.ts "$RUNNER_TEMP/next.json"' },
       ]),
     },
     "ci-required": {
@@ -475,12 +442,7 @@ export const wiring = fc
       for (const guarded of ["vitest", "chromium", "end to end", "edges"].map((n) => step(clean, "next", n))) {
         guarded.if = `\${{${gap}${guarded.if?.replace(/ *(==|!=|&&) */g, `${gap}$1${gap}`)}${gap}}}`;
       }
-
-      step(clean, "next", "shard times").if = `\${{${gap}!cancelled()${gap}}}`;
     }
-
-    // TT1 and TT2: each test job ends its commands with its time table, then uploads its timings.
-    stepsOf(clean, "next").push(timeTable("next.json"), timings());
 
     // F1: the stop step comes last in every job but ci-required, after every step added above, its
     // `if` spaced as the rest.

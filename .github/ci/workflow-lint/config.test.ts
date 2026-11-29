@@ -83,7 +83,7 @@ it("scenario: R4 allows 0 and 1, where they are a switch, and an expression with
     (w) => (stepOf(w, "select", "set").env.SWITCH = 0),
     (w) => (stepOf(w, "select", "set").env.SWITCH = `\${{ 1 }}`),
     (w) => (stepOf(w, "select", "set").env.SWITCH = "'0'"),
-    (w) => (stepOf(w, "related", "time table")["timeout-minutes"] = 1),
+    (w) => (stepOf(w, "related", "results")["timeout-minutes"] = 1),
     (w) => (stepOf(w, "select", "set").env.OTHER = `\${{ github.run_attempt }}`),
     (w) => (stepOf(w, "select", "set").env.OTHER = `\${{ matrix.leg-2 || 'tooling' }}`),
     (w) => (stepOf(w, "select", "set").env.OTHER = "tooling 2"),

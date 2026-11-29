@@ -1,17 +1,17 @@
 These lint rules are the `fabrika` plugin for oxlint, written in TypeScript. `index.ts` lists them, `match.ts` holds what they share, and `.oxlintrc.json` at the top of the repo turns each one on, with the reason for every path it leaves out.
 
 ```sh
-pnpm lint                                   # parallel.ts runs lint.ts, format.ts --check, the code-graph checks and the rest at once
+pnpm lint                                   # every lint: script of the root package.json, all at once
 node oxlint-plugins/lint.ts packages/x      # the same oxlint step on one folder
 ```
 
-`parallel.ts` is not an oxlint rule: `pnpm lint` gives it each of its parts as one shell command, and it runs them all at once, prints each part's output whole in the order given, and exits 1 naming each failed part with its last line. Two parts that write the same file go in one argument joined by `&&`; its top comment says which parts write.
+`pnpm lint` is `pnpm run --no-bail "/^lint:/"`: it runs every `lint:` script of the root `package.json` at once, runs each to its end even after another fails, prefixes each line with its script's name, and exits 1 naming each failed script. A new part is one more `lint:` script. `FABRIKA_LINT_JOBS` caps how many parts run at once. Unset, its default, every part runs at once, as on the laptop and in CI (`--workspace-concurrency=64`, past the 22 parts). Set to a whole number above 0, as the cloud environment sets it to 3, every part but `lint:dead` runs with at most that many at once, then `lint:dead` runs alone, since its peak (about 9.3 GiB) and `lint:kind`'s (about 4 GiB) together pass a 13 GiB cloud box. Every part still runs, and the run exits 1 when any part failed. Any other value is refused before a part starts. No two parts write the same file: `lint.ts` writes its two ledgers, `lint:dead` writes `unreachable-ledger.json` and `lint:boundaries` writes `boundary-ledger.json` (when that file exists), each only when it prunes, and the format check leaves those ledgers out by name (`.oxfmtrc.json`). Two parts that must not run at once go in one script, joined by `&&`.
 
 `exact-versions.ts` is not an oxlint rule: `pnpm lint` runs it to refuse any ranged npm version in a tracked `package.json` or `pnpm-workspace.yaml`.
 
 `workspace-reach.ts` is not an oxlint rule either: `pnpm lint` runs it to refuse a workspace package of today's version that no app, tutorial, tool or the root `package.json` reaches through its dependencies, so a part nothing uses cannot stay. A kalfa package is a start, since it is built ahead of its users, so nothing has to name it. `next/` is left out while Tier 1 builds pieces before their app names them.
 
-Run oxlint and oxfmt through `lint.ts` and `format.ts`, not on their own. These two pin the one config at the top of the repo and turn off nested configs and outside ignore files, so a plain file cannot take a folder out of the checks. `lint.ts` also fails when a `.gitignore` hides a tracked file.
+Run oxlint through `lint.ts`, and oxfmt through `pnpm format` or `pnpm lint:format`, not on their own. Both pin the one config at the top of the repo, so a nested config or an outside ignore file cannot take a folder out of the checks: oxfmt's `-c .oxfmtrc.json` alone leaves nested `.oxfmtrc.json` files unread, and `--ignore-path .gitignore` leaves `.prettierignore` unread. `lint.ts` also fails when a `.gitignore` hides a tracked file.
 
 They began as GritQL rules in the `biome-plugins/` folder of [kamp-us/phoenix](https://github.com/kamp-us/phoenix), the pipeline this repo rebuilds, copied here unchanged. On 2026-10-31 they became TypeScript rules here, so this folder is where they change now. Each one fired on the same lines as its GritQL rule, on the whole tree and on a set of odd spellings; the note above has the numbers. The counts below are from when the GritQL rules were added and are kept as history. A name like `no-secret-env.grit` in them means the rule that is now `no-secret-env.ts`, and a mention of `biome-ignore` means what is now `oxlint-disable-next-line`.
 
