@@ -16,6 +16,21 @@
 // file cannot be read, parsed or tied to a package, it stays in the list, and its trigger selects
 // every test as before. This is how Nx's `projectsAffectedByDependencyUpdates: "auto"` and
 // Turborepo's lockfile diff read a lockfile change.
+//
+// The lint config is no rerun trigger either (vitest.config.ts). Its files, the modules it loads and
+// `layer-rules.json` are swapped for the code files that name them, outside Vitest's own config:
+//
+//   .oxlintrc.json, oxlint-blocks.json   every code file whose text names one of the two
+//   oxlint-plugins/, vendor/ module      itself, and those same code files
+//   layer-rules.json                     every code file whose text names it
+//
+// Vitest then walks those files' importers, as it does for a tsconfig. A code file that names a lint
+// file may be the config Vitest runs under, or a module that config or a setup file imports
+// (vitest.config.ts names `.oxlintrc.json`): Vitest selects every test when one of those changes, so
+// handing one back would make a lint change select all again. They are found by following relative
+// imports from each `vitest.config` and `vitest.setup` file (`configChain`), never by a list of names,
+// so a module added to the config later is left out too. A chain file's own importers are not
+// picked by it: main's full run is the net. A chain this cannot follow is a file handed back: all.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
@@ -40,9 +55,11 @@ type Reach =
 const ALL: Reach = { _tag: "all" };
 const NONE: Reach = { _tag: "some", packages: [], readers: [] };
 
+/** Folders vitest.config.ts excludes: toy repos, dependencies, builds. */
+const OUTSIDE = /(?:^|\/)(?:fixtures|node_modules|dist)\//;
+
 /** A test file, by Vitest's default name, outside the folders vitest.config.ts excludes (toy repos, builds). */
-const test = (path: string) =>
-  /\.test\.[cm]?[jt]sx?$/.test(path) && !/(?:^|\/)(?:fixtures|node_modules|dist)\//.test(path);
+const test = (path: string) => /\.test\.[cm]?[jt]sx?$/.test(path) && !OUTSIDE.test(path);
 
 const LOCKFILE = "pnpm-lock.yaml";
 const TSCONFIG = /^tsconfig.*\.json$/;
@@ -450,11 +467,11 @@ const spread = (packages: readonly string[], workspace: Workspace): Set<string> 
 };
 
 /**
- * The changed files for Vitest's graph walk: `changed`, with each lockfile, `tsconfig*.json` and
- * `package.json` swapped for the test files it reaches. When any one of them reaches all, or
- * anything goes wrong reading them, `changed` comes back as it is, and its triggers select all.
+ * `changed`, with each lockfile, `tsconfig*.json` and `package.json` swapped for the test files it
+ * reaches. When any one of them reaches all, or anything goes wrong reading them, `changed` comes
+ * back as it is, and its triggers select all.
  */
-export const narrow = (changed: readonly string[], repo: Repository): string[] => {
+const tables = (changed: readonly string[], repo: Repository): string[] => {
   const kept = changed.filter((path) => !narrowed(path));
 
   if (kept.length === changed.length) {
@@ -500,6 +517,89 @@ export const narrow = (changed: readonly string[], repo: Repository): string[] =
     return [...changed];
   }
 };
+
+/** A lint config file outside the toy repos and dependencies, whose own triggers still hold. */
+const LINT = /(?:^|\/)(?:\.oxlintrc\.json|oxlint-blocks\.json)$/;
+const lint = (path: string) => LINT.test(path) && !OUTSIDE.test(path);
+const NAMES_LINT = /\.oxlintrc\.json|oxlint-blocks\.json/;
+
+/** The modules the lint config's `jsPlugins` load: a change to one changes what every lint run reports. */
+const LOADED = /^(?:oxlint-plugins|vendor)\/(?!.*\.test\.)/;
+
+const LAYERS = "layer-rules.json";
+const NAMES_LAYERS = /layer-rules\.json/;
+
+/** A code file: a test, or a module a test imports. */
+const code = (path: string) => /\.[cm]?[jt]sx?$/.test(path) && !OUTSIDE.test(path);
+
+/** The vitest config and setup files, whose changes select every test, and each module they import. */
+const RUNNER = /(?:^|\/)vitest\.(?:config|setup)\.[cm]?[jt]s$/;
+
+/** A relative import in a text, as `import`, `export … from`, `import "…"` or `import("…")` write one. */
+const IMPORT =
+  /^[ \t]*(?:(?:import|export)\b[^\n]*|\})\s*from\s*["'](\.[^"']*)["']|^[ \t]*import\s*["'](\.[^"']*)["']|\bimport\(\s*["'](\.[^"']*)["']/gm;
+
+const configChain = (repo: Repository): Set<string> => {
+  const known = new Set(repo.files);
+  const chain = new Set<string>();
+  const todo = repo.files.filter((file) => code(file) && RUNNER.test(file));
+
+  for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
+    if (!chain.has(next)) {
+      chain.add(next);
+
+      for (const found of (repo.now(next) ?? "").matchAll(IMPORT)) {
+        const base = posix.join(posix.dirname(next), found[1] ?? found[2] ?? found[3] ?? "");
+        const file = ["", ".ts", ".mts", ".tsx", ".js", ".mjs", ".cjs", "/index.ts", "/index.js"]
+          .map((end) => `${base}${end}`)
+          .find((path) => known.has(path));
+
+        if (file !== undefined) {
+          todo.push(file);
+        }
+      }
+    }
+  }
+
+  return chain;
+};
+
+/**
+ * The code files a lint change reaches, outside the config chain: those that name a lint file after
+ * a change to a lint config file or to a module the config loads, and those that name `layer-rules.json`
+ * after a change to it. A loaded module stays in the list too, so Vitest walks its importers.
+ */
+const lintSources = (changed: readonly string[], repo: Repository): string[] => {
+  const names = [
+    ...(changed.some((path) => lint(path) || LOADED.test(path)) ? [NAMES_LINT] : []),
+    ...(changed.includes(LAYERS) ? [NAMES_LAYERS] : []),
+  ];
+
+  if (names.length === 0) {
+    return [];
+  }
+
+  const chain = configChain(repo);
+  return repo.files.filter(
+    (file) => code(file) && !chain.has(file) && names.some((name) => name.test(repo.now(file) ?? "")),
+  );
+};
+
+/**
+ * The changed files for Vitest's graph walk: `changed`, with each lockfile, `tsconfig*.json`, `package.json`,
+ * lint config file and `layer-rules.json` swapped for the test files and code files it reaches (`tables`,
+ * `lintSources`). When a table file reaches all, or anything goes wrong reading one, it stays in the list,
+ * and its trigger selects all. A lint change reads no lockfile, so it never depends on one.
+ */
+export const narrow = (changed: readonly string[], repo: Repository): string[] => [
+  ...new Set([
+    ...tables(
+      changed.filter((path) => !lint(path) && path !== LAYERS),
+      repo,
+    ),
+    ...lintSources(changed, repo),
+  ]),
+];
 
 /** git's answer, or `undefined` when it fails. */
 const git = (top: string, args: readonly string[]): string | undefined => {
