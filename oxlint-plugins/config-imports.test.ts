@@ -1,7 +1,8 @@
 // The patched code-graph's `configFiles` and `configImports` keys (kamp-us/demlik#1045): a file named in `configFiles`,
-// directly in a library's package root, may import a library whose type `configImports` lists, with no B12 or B19
-// finding. Every other import, and every file anywhere else, `src/` included, is judged as before, and an unknown type
-// name in `configImports` refuses the rules file. These laws run the real tool on planted trees, as layers.test.ts does,
+// directly in a library's package root, may import a library whose type `configImports` lists by package name, with no
+// B12 finding. A relative import from it stays a B19 finding, no other file of its library may import it (or a config
+// file would open a path for any file), every other import and every file anywhere else, `src/` included, is judged as
+// before, and an unknown type name in `configImports` or a path in `configFiles` refuses the rules file. These laws run the real tool on planted trees, as layers.test.ts does,
 // so the allowance is seen to hold and to stay narrow before `boundary-rules.json` trusts it. Plants are in the commit
 // body.
 import { spawnSync } from "node:child_process";
@@ -53,8 +54,11 @@ const Report = Schema.Struct({
 
 const readReport = Schema.decodeUnknownSync(Schema.fromJsonString(Report));
 
-/** Plants a three-library workspace with `file` in library `a`, and runs `--boundaries --json` on it with `rules`. */
-const run = (file: { readonly path: string; readonly text: string }, rules: object) => {
+/** One planted file: its path from the tree's top, and its text. */
+type Planted = { readonly path: string; readonly text: string };
+
+/** Plants a three-library workspace with `files` added, and runs `--boundaries --json` on it with `rules`. */
+const run = (files: Planted | ReadonlyArray<Planted>, rules: object) => {
   const root = mkdtempSync(join(tmpdir(), "config-imports-"));
 
   try {
@@ -81,7 +85,10 @@ const run = (file: { readonly path: string; readonly text: string }, rules: obje
       write(`libs/${name}/src/index.ts`, `export const ${name} = 1;\n`);
     }
 
-    write(file.path, file.text);
+    for (const file of [files].flat()) {
+      write(file.path, file.text);
+    }
+
     write("rules.json", JSON.stringify(rules));
 
     return spawnSync(bin, [".", "--boundaries", "--json", "--boundary-rules", "rules.json"], {
@@ -116,13 +123,58 @@ it.prop(
       scope.violations.filter((v) => v.from === path),
     );
 
-    const free = place === "root" && (CONFIG_FILES as ReadonlyArray<string>).includes(name) && target === "quality";
+    // Only by package name: a relative import into another workspace stays B19, from a config file too.
+    const free =
+      place === "root" &&
+      (CONFIG_FILES as ReadonlyArray<string>).includes(name) &&
+      target === "quality" &&
+      specifier === "package";
+
     cg1.kinds.add(`${free ? "free" : "judged"}-${specifier}`);
     expect(findings, `${path} importing ${from}`).toEqual(
       free
         ? []
         : [{ from: path, kind: specifier === "package" ? "library-imports-up" : "relative-import-crosses-workspace" }],
     );
+  },
+  { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
+);
+
+const cg2 = { cases: 0, places: new Set<string>() };
+
+it.prop(
+  "CG2: a config file in a library's package root is imported by no other file of its library, so it opens no path to the configImports types",
+  { place: Place, name: Name, config: Schema.Literals(CONFIG_FILES) },
+  ({ place, name, config }) => {
+    cg2.cases++;
+    const path = place === "root" ? `libs/a/${name}` : `libs/a/src/${name}`;
+
+    // A file never imports itself: that draw holds nothing.
+    if (path === `libs/a/${config}`) {
+      return;
+    }
+
+    cg2.places.add(place);
+    const hop = place === "root" ? `./${config}` : `../${config}`;
+
+    const result = run(
+      [
+        { path: `libs/a/${config}`, text: 'export { quality } from "@x/quality";\n' },
+        { path, text: `import { quality } from "${hop}";\nexport const probe = quality;\n` },
+      ],
+      RULES,
+    );
+
+    expect(result.status, result.stderr).toBe(0);
+    const scopes = readReport(result.stdout).scopes;
+    expect(
+      scopes.flatMap((scope) => scope.violations.filter((v) => v.from === path).map((v) => v.kind)),
+      `${path} importing ${hop}`,
+    ).toEqual(["library-imports-up"]);
+    expect(
+      scopes.flatMap((scope) => scope.violations.filter((v) => v.from === `libs/a/${config}`)),
+      `libs/a/${config} itself`,
+    ).toEqual([]);
   },
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );
@@ -140,6 +192,30 @@ it("pinned: src/ and nested config files are judged, a root config may take only
   expect(findingsOf("libs/a/vitest.config.ts", "@x/quality"), "the shared settings").toEqual([]);
 });
 
+it("pinned: a relative import from a root config into the shared settings' sources is still B19", () => {
+  const path = "libs/a/vitest.config.ts";
+
+  const result = run(
+    { path, text: 'import { quality } from "../quality/src/index.ts";\nexport const probe = quality;\n' },
+    RULES,
+  );
+
+  expect(
+    readReport(result.stdout).scopes.flatMap((scope) =>
+      scope.violations.filter((v) => v.from === path).map((v) => v.kind),
+    ),
+  ).toEqual(["relative-import-crosses-workspace"]);
+});
+
+it("pinned: a configFiles entry with a path in it refuses the rules file with exit 2", () => {
+  const result = run(
+    { path: "libs/a/vitest.config.ts", text: 'import { quality } from "@x/quality";\nexport const probe = quality;\n' },
+    { ...RULES, configFiles: ["vitest.config.ts", "src/vitest.config.ts"] },
+  );
+
+  expect(result.status).toBe(2);
+});
+
 it("pinned: an unknown type name in configImports refuses the rules file with exit 2", () => {
   const result = run(
     { path: "libs/a/vitest.config.ts", text: 'import { quality } from "@x/quality";\nexport const probe = quality;\n' },
@@ -153,6 +229,12 @@ afterAll(() => {
   expect(cg1.cases).toBe(capped(RUNS));
 
   if (cg1.cases === RUNS) {
-    expect([...cg1.kinds].toSorted()).toEqual(["free-package", "free-relative", "judged-package", "judged-relative"]);
+    expect([...cg1.kinds].toSorted()).toEqual(["free-package", "judged-package", "judged-relative"]);
+  }
+
+  expect(cg2.cases).toBe(capped(RUNS));
+
+  if (cg2.cases === RUNS) {
+    expect([...cg2.places].toSorted()).toEqual(["root", "src"]);
   }
 });

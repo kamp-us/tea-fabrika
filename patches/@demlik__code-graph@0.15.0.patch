@@ -16,7 +16,7 @@ index 727df930b766f22b8d6ddc05221fc07dd7773ba3..9324dcd998d98f340b9fd2108b28fdb7
  function declaresLibraries(rules) {
    return Object.keys(rules.libraryTypes).length > 0 || Object.keys(rules.libraries).length > 0 || rules.libraryRoots.length > 0 || rules.worldLibraries.length > 0 || Object.keys(rules.allowImportNames).length > 0;
 diff --git a/dist/index.js b/dist/index.js
-index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce311689bbf2 100755
+index b81bf353943b40291ef6810324da31fb49234092..a17d65163298fa29185a5a8e21a6604bbe9b7bfb 100755
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -728,6 +728,35 @@ function inRepoFile(realRoot, resolved) {
@@ -85,20 +85,23 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
  };
  var NO_LIBRARIES = {
    declared: false,
-@@ -799,7 +840,11 @@ function readLibraries(rules, repoRoot, facts) {
+@@ -799,7 +840,14 @@ function readLibraries(rules, repoRoot, facts) {
    const known = new Set(packageDirs);
    const [message] = [
      ...rules.libraryRoots.flatMap((root) => rootIssues(root, repoRoot)),
 -    ...Object.keys(rules.libraries).flatMap((dir) => libraryIssues(dir, known))
 +    ...Object.keys(rules.libraries).flatMap((dir) => libraryIssues(dir, known)),
-+    // Patched (kamp-us/demlik#1045): a configImports name must be a library type.
++    // Patched (kamp-us/demlik#1045): a configImports name must be a library type, and a configFiles entry a bare name.
++    ...rules.configFiles.filter((name) => name.includes("/")).map(
++      (name) => `configFiles entry "${name}" names a path: write a bare file name, matched in a library's package root.`
++    ),
 +    ...rules.configImports.filter((name) => rules.libraryTypes[name] === void 0).map(
 +      (name) => `configImports entry "${name}" is no library type: name one of libraryTypes.`
 +    )
    ];
    if (message !== void 0) return { kind: "refused", message };
    return {
-@@ -2124,7 +2169,10 @@ var LayerSchema = z9.object({
+@@ -2124,7 +2172,10 @@ var LayerSchema = z9.object({
    name: z9.string().min(1),
    paths: z9.array(z9.string().min(1)).min(1),
    // Absent: anything below may be imported. Present: only these, so `[]` leaves only the layer itself.
@@ -110,7 +113,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
  }).strict();
  function importsIssue(layers) {
    const ranks = new Map(layers.map((layer, rank) => [layer.name, rank]));
-@@ -2151,7 +2199,16 @@ var LayerRulesSchema = z9.object({
+@@ -2151,7 +2202,16 @@ var LayerRulesSchema = z9.object({
    // A layer stack is repo-specific, so none ships: an absent `layers` parses to `[]`, which
    // `resolveLayerRules` refuses, while an explicit stack still needs at least two layers.
    layers: z9.array(LayerSchema).min(2).default([]),
@@ -128,7 +131,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
  }).strict();
  
  // src/schema/clusters.ts
-@@ -2808,6 +2865,12 @@ function resolveLayerRules(file, report) {
+@@ -2808,6 +2868,12 @@ function resolveLayerRules(file, report) {
      report(issue);
      return null;
    }
@@ -141,33 +144,25 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
    return rules;
  }
  function resolveCommentCeilings(file, report) {
-@@ -3138,6 +3201,7 @@ function readDeployables(rules, facts, catalog) {
-     kind: "read",
-     deployables: {
-       kinds,
-+      rules,
-       catalog,
-       graph: workerGraph(catalog),
-       workspaces,
-@@ -4138,7 +4202,9 @@ function importsInSourceOrder(syntax, edges) {
- var FILE_JUDGES = {
-   "binding-outside-driven-adapter": (_, file) => bindingViolations(file),
-   "worker-call-cycle": null,
--  "relative-import-crosses-workspace": (deployables, file) => crossWorkspaceImports(deployables.workspaces, file.scope, file.from, file.importEdges),
-+  "relative-import-crosses-workspace": (deployables, file) => crossWorkspaceImports(deployables.workspaces, file.scope, file.from, file.importEdges).filter(
-+    (found) => !isConfigImport(deployables.rules, path9.posix.dirname(found.from), found.from, deployables.rules.libraries[found.to])
-+  ),
-   "package-import-crosses-deployable": (deployables, file) => crossDeployablePackageImports(
-     deployables.workspaces,
-     deployables.packages,
-@@ -4380,8 +4446,14 @@ function reaches(ctx) {
+@@ -4380,8 +4446,25 @@ function reaches(ctx) {
    }
    return { found: [...byDir.values()], undeclared };
  }
 +// Patched (kamp-us/demlik#1045): a configFiles file directly in a library's package root, importing a configImports
-+// library. Any other file, src/ and nested ones included, is judged as before.
++// library by package name. Any other file, src/ and nested ones included, is judged as before.
++function isConfigFile(rules, root, file) {
++  return root !== null && rules.configFiles.some((name) => file === `${root}/${name}`);
++}
 +function isConfigImport(rules, root, file, type) {
-+  return root !== null && rules.libraries[root] !== void 0 && rules.configImports.includes(type) && rules.configFiles.some((name) => file === `${root}/${name}`);
++  return rules.configImports.includes(type) && isConfigFile(rules, root, file);
++}
++// A config file is imported by no other file of its library, so it opens no path to a configImports library.
++function configHops(ctx) {
++  if (ctx.importer === null) return [];
++  const hops = ctx.file.importEdges.filter(
++    (edge) => edge.target !== null && edge.target !== ctx.file.file && [edge.target, `${ctx.importer}/${edge.target}`].some((target) => isConfigFile(ctx.libraries.rules, ctx.importer, target))
++  );
++  return hops.map((edge) => ({ kind: "library-imports-up", from: ctx.file.file, to: ctx.importer, specifier: edge.specifier, typeOnly: edge.typeOnly }));
 +}
  function isBarred(ctx, reach) {
    if (ctx.importer === null) return false;
@@ -175,7 +170,16 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
    const importerType = libraryTypeOf(ctx.libraries, ctx.importer);
    if (importerType === null || importerType.imports.includes(reach.type)) return false;
    return !isLicensed(ctx.libraries, ctx.importer, reach.dir, reach.specifiers, ctx.file);
-@@ -6501,7 +6573,15 @@ function discoverInFile2(unit) {
+@@ -4427,7 +4510,7 @@ function judgeLibraries(libraries, scope, file, zone) {
+   const { found, undeclared } = reaches(ctx);
+   const imports = found.flatMap((reach) => reachViolation(ctx, reach) ?? []);
+   return {
+-    violations: [...imports, ...impureViolations(ctx)],
++    violations: [...imports, ...configHops(ctx), ...impureViolations(ctx)],
+     unjudged: importer === null ? 0 : undeclared.size
+   };
+ }
+@@ -6501,7 +6584,15 @@ function discoverInFile2(unit) {
    const { syntax, file } = unit;
    const found = syntax.program.body.flatMap((statement) => declaredIn(syntax, statement));
    if (found.length === 0) return [];
@@ -192,7 +196,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
    const locals = localExportNames(syntax);
    const isTest = isTestFile(file);
    return withOrdinals(file, found).map(({ found: f, id, joinKey: joinKey2 }) => ({
-@@ -8448,7 +8528,10 @@ function withholdCalledByWithheld(verdict, calledByWithheld) {
+@@ -8448,7 +8539,10 @@ function withholdCalledByWithheld(verdict, calledByWithheld) {
    return { withheld: { id, reason: "called-by-withheld" } };
  }
  function judge(fn, refs, surface, isTestLike, usesUnknownFiles) {
@@ -204,7 +208,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
      return { withheld: { id: fn.id, reason: "test-support-surface" } };
    }
    if (surface.has(fn.file)) {
-@@ -8551,7 +8634,9 @@ function usedElsewhere(symbol, evidence) {
+@@ -8551,7 +8645,9 @@ function usedElsewhere(symbol, evidence) {
    return (evidence.wholeModuleUsers.get(symbol.file)?.size ?? 0) > 0;
  }
  function isCandidate(symbol, scope) {
@@ -215,7 +219,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
  }
  function findUnusedExports(symbols, evidence, scope) {
    const out = [];
-@@ -11035,7 +11120,24 @@ function compile(layer, pattern) {
+@@ -11035,7 +11131,24 @@ function compile(layer, pattern) {
  }
  function compileMatchers(layers) {
    const matchers = [];
@@ -241,7 +245,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
      const imports = layer.imports === void 0 ? null : new Set(layer.imports);
      for (const pattern of layer.paths) {
        matchers.push(compile({ name: layer.name, rank, imports }, pattern));
-@@ -11052,7 +11154,7 @@ function layerOf(repoRelPath, matchers) {
+@@ -11052,7 +11165,7 @@ function layerOf(repoRelPath, matchers) {
    if (winner === void 0) return null;
    for (const rival of matchers.slice(at + 1)) {
      if (compareSpecificity(winner.specificity, rival.specificity) !== 0) break;
@@ -250,7 +254,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
        throw new LayerTieError(repoRelPath, [winner.pattern, rival.pattern]);
      }
    }
-@@ -11065,6 +11167,7 @@ function directionOf(from, to) {
+@@ -11065,6 +11178,7 @@ function directionOf(from, to) {
  }
  function ruleBroken(from, to) {
    if (from.rank > to.rank) return "upward";
@@ -258,7 +262,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
    if (from.rank === to.rank || from.imports === null || from.imports.has(to.name)) return null;
    return "outside-imports";
  }
-@@ -11106,9 +11209,17 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11106,9 +11220,17 @@ function analyzeLayers(loaded, repoRoot, rules) {
    const census = emptyCensus();
    const violations = [];
    const unresolved = [];
@@ -276,7 +280,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
      for (const spec of specifiersOf(unit)) {
        const target = resolveTarget2(from, spec.value);
        if (target.kind === "external") {
-@@ -11127,7 +11238,7 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11127,7 +11249,7 @@ function analyzeLayers(loaded, repoRoot, rules) {
        census[direction]++;
        if (fromLayer === null || toLayer === null) continue;
        const rule = ruleBroken(fromLayer, toLayer);
@@ -285,7 +289,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
        violations.push({
          from,
          fromLine: spec.line,
-@@ -11143,11 +11254,12 @@ function analyzeLayers(loaded, repoRoot, rules) {
+@@ -11143,11 +11265,12 @@ function analyzeLayers(loaded, repoRoot, rules) {
    }
    return {
      layers: rules.layers.map((l) => l.name),
@@ -300,7 +304,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
    };
  }
  
-@@ -11260,9 +11372,20 @@ function verdictLines(result, importsDeclared) {
+@@ -11260,9 +11383,20 @@ function verdictLines(result, importsDeclared) {
    }
    return lines;
  }
@@ -322,7 +326,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
    if (json) {
      const wire = (edges) => report.importsDeclared ? edges : edges.map(({ rule: _rule, ...edge }) => edge);
      return {
-@@ -11276,7 +11399,8 @@ function renderLayers(report, allowed, json, pretty) {
+@@ -11276,7 +11410,8 @@ function renderLayers(report, allowed, json, pretty) {
            passed: result.passed,
            undeclared: wire(result.undeclared),
            stale: result.stale,
@@ -332,7 +336,7 @@ index b81bf353943b40291ef6810324da31fb49234092..f5e2b4e7b62d0de3c410dfe395fcce31
          },
          pretty
        ),
-@@ -11286,7 +11410,8 @@ function renderLayers(report, allowed, json, pretty) {
+@@ -11286,7 +11421,8 @@ function renderLayers(report, allowed, json, pretty) {
    const lines = [
      ...headerLines(report),
      ...report.violations.map((edge) => edgeLine(edge, report.importsDeclared)),
