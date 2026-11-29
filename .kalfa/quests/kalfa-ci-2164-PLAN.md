@@ -1,4 +1,4 @@
-Approved by the lead agent, builds ticket 2164; body 9614a4197d62
+Approved by the lead agent, builds ticket 2164; body 
 Plancheck-Version: 3
 
 # Plan: @kalfa/ci/github, start a build by a pushed branch and read how it ended (ticket 2164)
@@ -387,7 +387,10 @@ which CI does not hold (decision 0077).
 | layer-rules.json | tests | 1 | tests | L1: the `kalfa-ci-github` row |
 | boundary-rules.json | tests | 1 | tests | L2: the row's imports |
 | oxlint-plugins/layers.test.ts | tests | 1 | tests | L1 |
-| kalfa/ci/src/github/GitHubBuildHost.test-support.ts | tests | 1 | tests | the generators and the stand-in GitHub |
+| kalfa/ci/src/github/GitHubBuildHost.test-support.ts | tests | 1 | tests | the host laws' generators and the stand-in GitHub, and `SEED` with the shared helpers the other support files import |
+| kalfa/ci/src/github/Branch.test-support.ts | tests | 1 | tests | the branch name's generators. Amendment, 2026-11-28 10:10 PM PST: split by owner |
+| kalfa/ci/src/github/Settings.test-support.ts | tests | 1 | tests | the settings' generators. Amendment, 2026-11-28 10:10 PM PST: split by owner |
+| kalfa/ci/src/github/Translate.test-support.ts | tests | 1 | tests | runs, jobs, the cancel cases and the vectors' readers. Amendment, 2026-11-28 10:10 PM PST: split by owner |
 | kalfa/ci/src/github/vectors/run-freeze-cancel.json | tests | 1 | tests | `vector:` run 46215864934 and its jobs |
 | kalfa/ci/src/github/vectors/run-stop-the-run.json | tests | 1 | tests | `vector:` a run its own `stop the run` canceled, found by the tests step |
 | kalfa/ci/src/github/vectors/run-time-limit.json | tests | 1 | tests | `vector:` a job past its `timeout-minutes`, with its annotation |
@@ -435,6 +438,7 @@ which CI does not hold (decision 0077).
   fills it. Before 2159, a build whose ending arrives with no jobs on record reports every job GitHub listed whose name is a
   valid `JobName`, so a counting job is still read.
 - Amendment, 2026-11-28 7:20 PM PST: G7's cancel skip lives in 2156's suite file, `BuildHostTest.ts`, as one optional `Subject` field this ticket adds (85%). The 2156 lane declined to add it in its own pull request, since its plan names no such option. The default keeps H3 whole, so only a runner that says `cancels: false` loses class (w), and 2165 deletes the field when real cancel lands. The other route, a minimal cancel pulled forward from 2165, was not taken: it would build 2165's scope in this ticket.
+- Amendment, 2026-11-28 10:10 PM PST: the test support is split by owner (85%). The owner ruled tonight against "mega file" designs: each module owns its own code. One 1,274-line support file served four modules, so each module's generators move to its own `*.test-support.ts`, and the stand-in GitHub stays with the host's. No law, plant or behavior changes. The shared rule rows (`layer-rules.json`, `boundary-rules.json`) stay, because they are the per-package mechanism every package uses today. Moving them to the packages is a ticket of its own.
 - The seven doubts at the top: 80%, 75%, 70%, 70%, 75%, 75%, 80%.
 
 ## Validation
