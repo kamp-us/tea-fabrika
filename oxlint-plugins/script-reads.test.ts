@@ -435,6 +435,16 @@ layer(NodeServices.layer)("load", (it) => {
           [`${scripts}/flow/deep.sh`]: "echo deep",
           [`${scripts}/tool.sh`]: "echo tool",
           [`${scripts}/lost.sh`]: "echo lost",
+          // The package's own files, beside its scripts: a manifest, a turbo config, a tsconfig, its Vitest config
+          // and its whole-repo list. They are no scripts, so no test has to reach them. Plant: count turbo.json as a
+          // script, and it is unreached.
+          [`${scripts}/package.json`]: "{}",
+          [`${scripts}/turbo.json`]: "{}",
+          [`${scripts}/tsconfig.json`]: "{}",
+          [`${scripts}/vitest.config.ts`]: "export default {};",
+          [`${scripts}/repo-wide.ts`]: "export const REPO_WIDE = [];",
+          // And turbo's own output, which a package's test task writes: never a file of the tree. Plant: walk .turbo/.
+          [`${scripts}/.turbo/test-report.json`]: "{}",
           ".agents/skills/a/SKILL.md": "| `tool.sh` | a tool a person runs |",
           ".agents/skills/a/notes/scripts.txt": "not under scripts/",
           "data/rows.json": "[]",
@@ -458,7 +468,12 @@ layer(NodeServices.layer)("load", (it) => {
         const { tree, exists, prose } = load(root);
         // Only files under a scripts/ folder, at any depth, each with its text.
         expect(Rec.fromEntries(tree)).toEqual(
-          Rec.fromEntries(Arr.filter(Rec.toEntries(written), ([file]) => file.startsWith(`${scripts}/`))),
+          Rec.fromEntries(
+            Arr.filter(
+              Rec.toEntries(written),
+              ([file]) => file.startsWith(`${scripts}/`) && !file.includes("/.turbo/"),
+            ),
+          ),
         );
         // A file exists; a folder and a missing path do not.
         expect(Arr.map(["data/rows.json", "data", "data/none.json", scripts], exists)).toEqual([

@@ -31,6 +31,11 @@ import { parseSync } from "oxc-parser";
 
 const SCRIPTS = /^\.agents\/skills\/([^/]+)\/scripts\//;
 
+// A skill's scripts/ is a workspace package (monorepo M7): its own manifest, turbo config, tsconfig, Vitest config and
+// whole-repo list sit beside its scripts, and are none.
+const PACKAGE_FILE =
+  /^\.agents\/skills\/[^/]+\/scripts\/(?:package\.json|turbo\.json|tsconfig\.json|vitest\.config\.ts|repo-wide\.ts)$/;
+
 const RELATIVE = /\.\.?\/[\w@+./-]+/g;
 
 // A path from the top with an extension. Most such words (`Effect.gen`) are no file and drop out.
@@ -152,19 +157,26 @@ export const scriptReads = (tree, exists, prose) => {
 
   return {
     raw: Arr.flatMap(tests, (test) => Arr.map(bare(test, tree.get(test) ?? ""), (path) => ({ test, path }))),
-    unreached: Arr.filter([...tree.keys()], (path) => !isTest(path) && !reach.has(path) && !tool(path)),
+    unreached: Arr.filter(
+      [...tree.keys()],
+      (path) => !isTest(path) && !reach.has(path) && !tool(path) && !PACKAGE_FILE.test(path),
+    ),
   };
 };
 
 /**
- * Every file under `dir`, never in a `node_modules` folder and never through a link: a skill's `scripts/` is a workspace
+ * Every file under `dir`, never in a `node_modules` or `.turbo` (turbo's task output) folder and never through a link: a skill's `scripts/` is a workspace
  * package, and its `node_modules` links back up the tree.
  * @param {string} dir
  * @returns {import("node:fs").Dirent[]}
  */
 const files = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-    entry.isDirectory() && entry.name !== "node_modules" ? files(join(dir, entry.name)) : entry.isFile() ? [entry] : [],
+    entry.isDirectory() && entry.name !== "node_modules" && entry.name !== ".turbo"
+      ? files(join(dir, entry.name))
+      : entry.isFile()
+        ? [entry]
+        : [],
   );
 
 /**
