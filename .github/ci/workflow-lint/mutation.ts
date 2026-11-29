@@ -3,7 +3,7 @@
 // mutation-heartbeat.yaml's triggers, grants and settings (heartbeat.ts holds the alarm's own laws).
 import { Predicate, Result } from "effect";
 import { parse } from "yaml";
-import { allSteps, isMap, map } from "./shared.ts";
+import { allSteps, compact, isMap, map, NEXT_ENABLED } from "./shared.ts";
 
 const read = (text: string) => Result.try(() => map(parse(text)));
 
@@ -142,6 +142,15 @@ export const lintMutation = (runText: string, heartbeatText: string): string[] =
     /scripts\/range\.ts --base "\$base" --head "\$head"/.test(
       runOf(workJob, "range"),
     ), "the gate reads this workflow's job `mutation`, with no gap (concurrency paces it), and the `range` step runs range.ts");
+
+  // MU13: next/'s pause reaches the range step. It hands range.ts CI_CONFIG's `next_enabled`, read so a missing key or
+  // variable is off, and then no next/ test is related.
+  require("mutation.yaml", "MU13", compact(
+    map(map(allSteps(workJob).find((step) => step["id"] === "range"))["env"])["NEXT_ENABLED"],
+  ) ===
+    compact(
+      NEXT_ENABLED,
+    ), "the range step hands range.ts CI_CONFIG's next_enabled, so a paused next/ is mutated against no next/ test");
 
   const watcher = beat.success;
   const job = map(map(watcher["jobs"])["heartbeat"]);

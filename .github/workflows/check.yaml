@@ -145,6 +145,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          # CI_CONFIG's `next_enabled`: only true runs next/'s tests. Missing, or no CI_CONFIG at all, is next/'s pause.
+          NEXT_ENABLED: ${{ fromJSON(vars.CI_CONFIG || '{}').next_enabled }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/ci/changes.mjs
       - run: sh .agents/skills/lead/scripts/skillscheck.sh
@@ -180,6 +182,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          # CI_CONFIG's `next_enabled`: only true runs next/'s tests. Missing, or no CI_CONFIG at all, is next/'s pause.
+          NEXT_ENABLED: ${{ fromJSON(vars.CI_CONFIG || '{}').next_enabled }}
         run: node .github/ci/changes.mjs --same
       # How many of next's machines this run starts (legs.ts), once the parser's pass has said what
       # next runs. On a run that tests all of next/, a pull request, a merge queue group or a push to
@@ -213,6 +217,7 @@ jobs:
           FILTER: ${{ steps.same.outputs.filter || steps.diff.outputs.filter || 'next/ kalfa/' }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           VISUAL: ${{ contains(github.event.pull_request.labels.*.name, 'visual') }}
+          NEXT_ENABLED: ${{ fromJSON(vars.CI_CONFIG || '{}').next_enabled }}
           # The setting for how long a vitest leg's files may take, in seconds of the full-depth rows
           # each leg splits by (vitest.shards.full.json over vitest.shards.json): the fewest legs
           # whose longest share fits it start (legs.ts). Lower starts more machines for a shorter
@@ -237,6 +242,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          # CI_CONFIG's `next_enabled`: only true runs next/'s tests. Missing, or no CI_CONFIG at all, is next/'s pause.
+          NEXT_ENABLED: ${{ fromJSON(vars.CI_CONFIG || '{}').next_enabled }}
           TESTED: ${{ github.sha }}
           CHECK: ${{ steps.diff.outputs.check }}
           TYPECHECK: ${{ steps.diff.outputs.typecheck }}
@@ -430,7 +437,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.shards || ((github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'visual')) && '["e2e-1","e2e-2","1","2","3","4","5"]' || '["1","2","3","4","5"]')) }}
+        # While CI_CONFIG's `next_enabled` is not true (next/ paused), the fallback starts no visual leg.
+        shard: ${{ fromJSON(needs.changes.outputs.shards || ((fromJSON(vars.CI_CONFIG || '{}').next_enabled && (github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'visual'))) && '["e2e-1","e2e-2","1","2","3","4","5"]' || '["1","2","3","4","5"]')) }}
     steps:
       - uses: actions/checkout@v7
         with:

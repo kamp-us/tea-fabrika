@@ -918,11 +918,14 @@ const git =
     return args[0] === "diff" ? { status: 0, stdout: diff } : { status: 128, stdout: "" };
   };
 
+// NEXT_ENABLED is CI_CONFIG's `next_enabled` as check.yaml hands it over: "true" runs next/'s tests as
+// before the pause, so every law of a run below but N1 runs with next/ on.
 const envOf = (event: string, draft: boolean) => ({
   BASE: sha.base,
   HEAD: sha.head,
   EVENT: event,
   DRAFT: String(draft),
+  NEXT_ENABLED: "true",
 });
 
 /** The full filter: both roots of the configured `next` project, as Vitest takes them (O3). */
@@ -966,6 +969,75 @@ it("property: probe changes no flag: the first pass prints the same flags for an
     ),
     options,
   ));
+
+// N1. next/ is paused while CI_CONFIG's `next_enabled` is not exactly true: false, missing, no
+// CI_CONFIG at all (check.yaml then hands over an empty NEXT_ENABLED), or any other text. Paused, a
+// run prints what the same run prints with next/ on, but for three keys. `filter` is kalfa/ alone, so
+// the next legs run Kalfa's laws and no next/ file. `next` stays on only where next/ on runs all of
+// the `next` project: the reader tests are all next/ files, so a run of them alone starts no next
+// leg. `probe` is off, so no parser pass can widen it again. The parser's pass, when it runs, prints
+// the pause too. With next/ on (every other law here), a run prints what it printed before the pause.
+// Plants, each run once on changes.mjs in a scratch copy and restored, in the tests commit's body.
+const pausedValue = fc.oneof(
+  fc.constant(undefined),
+  fc.constantFrom("false", "", "True", "TRUE", "1", "yes", "null", " true"),
+  fc.string({ maxLength: 8 }).filter((text) => text !== "true"),
+);
+
+const pausedOf = (on: Record<string, string>): Record<string, string> => ({
+  ...on,
+  ...("next" in on ? { next: String(on["next"] === "true" && on["filter"] === FULL) } : {}),
+  filter: "kalfa/",
+  ...("probe" in on ? { probe: "false" } : {}),
+});
+
+it("property: N1 while CI_CONFIG's next_enabled is not exactly true, a run's next legs run kalfa/ alone, and a run that needs only next/'s reader tests starts none", async () => {
+  // How often each kind of run was drawn: all of the `next` project, the reader tests alone, none of it.
+  const tally = new Map<string, number>();
+  let drawn = 0;
+
+  await fc.assert(
+    fc.asyncProperty(
+      fc
+        .array(fc.oneof(known, next, lintFile), { minLength: 1, maxLength: 6 })
+        .filter((list) => list.every((p) => !p.includes("\0"))),
+      fc.constantFrom("+// a note", "+const a = 1;"),
+      scopedEvent,
+      fc.boolean(),
+      pausedValue,
+      async (paths, diff, event, draft, value) => {
+        drawn += 1;
+        const run = git(paths, diff);
+        const onEnv = envOf(event, draft);
+        const { NEXT_ENABLED: _on, ...rest } = onEnv;
+        const offEnv: Record<string, string> = value === undefined ? rest : { ...rest, NEXT_ENABLED: value };
+        const on = await ci.outputs({ same: false, env: onEnv, run });
+        const off = await ci.outputs({ same: false, env: offEnv, run });
+        const kind = on["next"] !== "true" ? "none" : on["filter"] === FULL ? "all" : "readers";
+        tally.set(kind, (tally.get(kind) ?? 0) + 1);
+
+        expect(off).toEqual(pausedOf(on));
+
+        // The parser's pass, proving every path, prints the pause as well.
+        const load = () =>
+          Promise.resolve({ samePaths: (_base: string, _head: string, list: readonly string[]) => [...list] });
+
+        const sameOn = await ci.outputs({ same: true, env: onEnv, run, load });
+        const sameOff = await ci.outputs({ same: true, env: offEnv, run, load });
+        expect(sameOff).toEqual(pausedOf(sameOn));
+      },
+    ),
+    options,
+  );
+
+  expect(drawn).toBeGreaterThan(0);
+  expect(drawn).toBeLessThanOrEqual(options.numRuns);
+
+  // Only a run that drew its full count checks the tally (a capped run is too short to reach every kind).
+  if (drawn === options.numRuns) {
+    expect([...tally.keys()].toSorted()).toEqual(["all", "none", "readers"]);
+  }
+});
 
 it.live("scenario: with no parser to import, --same prints what the first pass printed", () =>
   Effect.gen(function* () {

@@ -81,8 +81,16 @@ export const env = {
   EVENT: `\${{ github.event_name }}`,
 };
 
-// The classifier also reads whether the pull request is a draft (the push-every-commit rule's amendment of 2026-11-11).
-export const classifier = { ...env, DRAFT: `\${{ github.event.pull_request.draft }}` };
+// CI_CONFIG's `next_enabled` (the owner's call of 2026-11-28, next/ paused): next/'s own tests run only while it is
+// true. `|| '{}'` reads an unset variable as an empty object, so a missing key or variable is off, and no job fails on it.
+export const NEXT_ON = "fromJSON(vars.CI_CONFIG || '{}').next_enabled";
+
+// The switch as a step's env value, NEXT_ENABLED: "true" alone is on (changes.mjs, legs.ts, range.ts).
+export const NEXT_ENABLED = `\${{ ${NEXT_ON} }}`;
+
+// The classifier also reads whether the pull request is a draft (the push-every-commit rule's amendment of 2026-11-11),
+// and whether next/ is paused.
+export const classifier = { ...env, DRAFT: `\${{ github.event.pull_request.draft }}`, NEXT_ENABLED };
 
 // A pull request that asked for its visual tests (a test that needs a real resource runs only in main's full run). Only a pull request has labels, so this is
 // false in the merge queue and on main.
@@ -90,7 +98,8 @@ export const VISUAL_LABEL = "contains(github.event.pull_request.labels.*.name, '
 
 // Where next's full fallback starts the visual legs: a push to main, and a pull request that asked
 // for them. A pull request without the label and a merge queue group never start them (a test that needs a real resource runs only in main's full run).
-export const VISUAL_ROUTE = `(github.event_name == 'push' || ${VISUAL_LABEL})`;
+// While next/ is paused it starts them on no route.
+export const VISUAL_ROUTE = `(${NEXT_ON} && (github.event_name == 'push' || ${VISUAL_LABEL}))`;
 
 export const RELATED =
   "(github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && steps.diff.outputs.check != 'false'";

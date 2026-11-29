@@ -2,6 +2,7 @@ import { Array as Arr } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Git, MAX_RELATED, narrow, PLAIN, plan, usable } from "./range.ts";
+import { related as scopePick } from "./scope.ts";
 
 // Today's lead tooling. Covers range.ts: the range is cut to what the container can finish.
 const options = { seed: 119120, numRuns: 300 };
@@ -86,7 +87,7 @@ describe("the mutation range, today's tooling: the related tests", () => {
   it("scenario: only a plain test path that exists at the head is used", () => {
     const tracked = ["a/x.ts", "a/x.test.ts", "a/y.ts", "a/z.ts", "a/z.test.ts", "a/z.laws.test.ts", "b/w.ts"];
 
-    expect(usable(["a/x.ts", "a/y.ts", "a/z.ts", "b/w.ts"], tracked)).toEqual([
+    expect(usable(["a/x.ts", "a/y.ts", "a/z.ts", "b/w.ts"], tracked, true)).toEqual([
       "a/x.test.ts",
       "a/z.laws.test.ts",
       "a/z.test.ts",
@@ -103,13 +104,13 @@ describe("the mutation range, today's tooling: the related tests", () => {
 describe("the mutation range, today's tooling: the pick it hands to mutbox", () => {
   // Plant: take `PLAIN.test(t)` out of `usable`.
   it("scenario: a test path mutbox would refuse is left out even when it exists at the head", () => {
-    expect(usable(["-a/x.ts"], ["-a/x.ts", "-a/x.test.ts"])).toEqual([]);
-    expect(usable(["a/x.ts"], ["a/x.ts", "a/x.test.ts"])).toEqual(["a/x.test.ts"]);
+    expect(usable(["-a/x.ts"], ["-a/x.ts", "-a/x.test.ts"], true)).toEqual([]);
+    expect(usable(["a/x.ts"], ["a/x.ts", "a/x.test.ts"], true)).toEqual(["a/x.test.ts"]);
   });
 
   // Plant: take the `/../` filter out of `usable`.
   it("scenario: a path that climbs out of its folder is left out", () => {
-    expect(usable(["a/../b/x.ts"], ["a/../b/x.ts", "a/../b/x.test.ts"])).toEqual([]);
+    expect(usable(["a/../b/x.ts"], ["a/../b/x.ts", "a/../b/x.test.ts"], true)).toEqual([]);
   });
 
   /** A history c0 (the base) to c5 (the head), each commit changing `f<i>.ts` with its test at the head. */
@@ -152,7 +153,7 @@ describe("the mutation range, today's tooling: the pick it hands to mutbox", () 
   it("scenario: the plan names the new base, its related tests, the files wanted and the commits left out, counted from the base to the new base", () => {
     const calls: string[][] = [];
 
-    expect(plan("c0", "c5", 2, history(calls))).toEqual({
+    expect(plan("c0", "c5", 2, history(calls), true)).toEqual({
       base: "c3",
       related: "f4.test.ts,f5.test.ts",
       wanted: 5,
@@ -162,11 +163,61 @@ describe("the mutation range, today's tooling: the pick it hands to mutbox", () 
   });
 
   it("scenario: a range within the cap is whole, with nothing left out", () => {
-    expect(plan("c0", "c5", 9, history([]))).toEqual({
+    expect(plan("c0", "c5", 9, history([]), true)).toEqual({
       base: "c0",
       related: "f1.test.ts,f2.test.ts,f3.test.ts,f4.test.ts,f5.test.ts",
       wanted: 5,
       left: 0,
     });
+  });
+});
+
+// N6. While CI_CONFIG's `next_enabled` is not true (range.ts reads NEXT_ENABLED, "true" alone is on),
+// the hourly run mutates against no next/ test: the pick is the one next/ on gives, less every
+// next/ path, so Kalfa's and the tooling's laws keep their mutation run. With it on, the pick is
+// scope's, plain and present at the head, as before the pause. Plants, each run once on range.ts in
+// a scratch copy and restored, in the tests commit's body.
+describe("the mutation range, today's tooling: next/ paused", () => {
+  const tree = fc.constantFrom("next/packages/libfabrika/src", "next/apps/fabrika/src", "kalfa/git/src", ".github/ci");
+  const file = fc.tuple(tree, fc.stringMatching(/^[a-z]{1,6}$/)).map(([dir, name]) => `${dir}/${name}`);
+
+  it("property: N6 paused, the pick drops every next/ test and keeps every other; on, it is scope's plain present pick", () => {
+    const kinds = new Set<string>();
+    let drawn = 0;
+
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(file, { minLength: 1, maxLength: 8 }),
+        fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }),
+        (stems, kept) => {
+          drawn += 1;
+          const changed = stems.map((stem) => `${stem}.ts`);
+          const tracked = [
+            ...changed,
+            ...stems.filter((_, i) => kept[i % kept.length]).map((stem) => `${stem}.test.ts`),
+          ];
+          const on = usable(changed, tracked, true);
+          const off = usable(changed, tracked, false);
+
+          expect(on).toEqual(
+            scopePick(changed, tracked).filter((t) => PLAIN.test(t) && !t.includes("/../") && tracked.includes(t)),
+          );
+          expect(off).toEqual(on.filter((t) => !t.startsWith("next/")));
+
+          for (const t of on) {
+            kinds.add(t.startsWith("next/") ? "next" : "other");
+          }
+        },
+      ),
+      options,
+    );
+
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThanOrEqual(options.numRuns);
+
+    // Only a full draw checks the kinds (a capped run is too short to reach every kind).
+    if (drawn === options.numRuns) {
+      expect([...kinds].toSorted()).toEqual(["next", "other"]);
+    }
   });
 });

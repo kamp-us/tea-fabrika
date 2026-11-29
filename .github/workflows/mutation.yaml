@@ -142,6 +142,8 @@ jobs:
         env:
           BASE: ${{ inputs.base || needs.gate.outputs.base }}
           HEAD: ${{ inputs.head || github.sha }}
+          # CI_CONFIG's `next_enabled`: while it is not true (missing included), next/ is paused and no next/ test is related.
+          NEXT_ENABLED: ${{ fromJSON(vars.CI_CONFIG || '{}').next_enabled }}
         run: |
           head=$(git rev-parse --verify "$HEAD^{commit}")
           base=$(git rev-parse --verify "${BASE:-$head^}^{commit}")

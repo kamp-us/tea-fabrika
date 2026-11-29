@@ -629,6 +629,8 @@ it.each([
         EVENT: event,
         FILTER: "next/",
         BUDGET: String(budget),
+        // next/ on, as before the pause (N2 holds the pause).
+        NEXT_ENABLED: "true",
         GITHUB_OUTPUT: output,
       },
     });
@@ -909,6 +911,11 @@ const startStep = (given: {
   readonly trigger: string | null;
   readonly universe: Readonly<Record<string, readonly string[]>>;
   readonly reach: readonly string[];
+  // VISUAL, the `visual` label: none unless given.
+  readonly visual?: boolean;
+  // NEXT_ENABLED, CI_CONFIG's `next_enabled` as check.yaml hands it over: "true" (next/ on) unless
+  // given, and `null` leaves it out, as a CI_CONFIG with no such key does.
+  readonly enabled?: string | null;
 }) => {
   // A generated trigger really is one, so a law over it is never about a path Vitest ignores.
   if (given.trigger !== null) {
@@ -934,6 +941,8 @@ const startStep = (given: {
       // An unreadable base, a valid commit name Git does not have, is the run of everything.
       BASE: given.readable ? git.base : "b".repeat(40),
       BUDGET: String(budget),
+      ...(given.visual === true ? { VISUAL: "true" } : {}),
+      ...(given.enabled === null ? {} : { NEXT_ENABLED: given.enabled ?? "true" }),
       GITHUB_OUTPUT: output,
       STAND_IN_MODEL: model,
     },
@@ -1069,3 +1078,140 @@ it("scenario: LG2 a push to main whose readable change touches the lockfile prin
 
   expect(unreadable.lines.filter((line) => line.startsWith("base="))).toEqual([]);
 });
+
+// N2. next/ paused: CI_CONFIG's `next_enabled` is not exactly true, missing included. The size step
+// then lists the `next` project's kalfa/ files alone, of the change's reach (or of everything, on
+// history it cannot read), adds no reader test (each is a next/ file) and sizes no end-to-end leg,
+// even on a push to main or a pull request with the `visual` label. A change that reaches no kalfa/
+// file prints `next=false` and no shards, so the next job skips and ci-required reads it as changes
+// said. With next/ on, the laws above hold as before. Plants, each run once on legs.ts in a scratch
+// copy and restored, in the tests commit's body.
+const Paused = Schema.Union([Schema.Null, Schema.Literals(["false", "", "TRUE", "1"])]);
+
+const PAUSED_RUNS = 6;
+
+// The kinds a paused run must reach in a full draw: a change that reaches a kalfa/ file, and one that reaches none.
+const pausedTally = new Map<string, number>();
+
+let pausedDrawn = 0;
+
+it.prop(
+  "property: N2 while next/ is paused, the size step lists the next project's kalfa/ files alone, sizes no end-to-end leg, and starts no next leg for a change that reaches no kalfa/ file",
+  {
+    files: OrdinaryFiles,
+    mask: Schema.Array(Schema.Boolean).check(Schema.isMinLength(16), Schema.isMaxLength(16)),
+    readable: Schema.Boolean,
+    event: Schema.Literals(["pull_request", "merge_group", "push"]),
+    enabled: Paused,
+  },
+  ({ files, mask, readable, event, enabled }) => {
+    pausedDrawn += 1;
+
+    const universe = [
+      ...files.kalfa.map((w) => `kalfa/config/src/${w}.test.ts`),
+      ...files.other.map((w) => `next/packages/libfabrika/src/${w}.test.ts`),
+      ...files.readers.map((w) => `next/apps/fabrika/src/exam/${w}.test.ts`),
+    ];
+
+    const visuals = ["next/apps/a/src/a.visual.test.ts"];
+    // The first draw of the mask decides whether a kalfa/ file is reached at all.
+    const reach = [...universe.filter((_, i) => mask[i % mask.length]), ...visuals];
+
+    const { lines } = startStep({
+      event,
+      filter: FULL,
+      readable,
+      trigger: null,
+      universe: { next: universe, "next-visual": visuals },
+      reach,
+      visual: true,
+      enabled,
+    });
+
+    const picked = (readable ? reach : universe).filter((path) => path.startsWith("kalfa/")).toSorted();
+
+    const listed = (lines.find((line) => line.startsWith("files="))?.slice("files=".length) ?? "")
+      .split(" ")
+      .filter(Boolean);
+
+    pausedTally.set(
+      picked.length > 0 ? "some" : "none",
+      (pausedTally.get(picked.length > 0 ? "some" : "none") ?? 0) + 1,
+    );
+
+    expect(listed.toSorted()).toEqual(picked);
+    expect(lines).toContain("e2e=0");
+    expect(lines.filter((line) => line.startsWith("base="))).toEqual([]);
+    expect(lines).toContain(`next=${picked.length > 0}`);
+
+    if (picked.length === 0) {
+      expect(lines.filter((line) => line.startsWith("shards="))).toEqual([]);
+    }
+  },
+  { arbitrary: { seed: 119130, runs: PAUSED_RUNS, size: 100 } },
+);
+
+// N2's tally, checked only after a full draw of PAUSED_RUNS (a capped run is too short to reach every kind).
+it("scenario: N2's draw reached a change with a kalfa/ file and one without", () => {
+  expect(pausedDrawn).toBeGreaterThan(0);
+  expect(pausedDrawn).toBeLessThanOrEqual(PAUSED_RUNS);
+
+  if (pausedDrawn === PAUSED_RUNS) {
+    expect([...pausedTally.keys()].toSorted()).toEqual(["none", "some"]);
+  }
+});
+
+// N2 with next/ on: the same push to main with the `visual` label lists its reach, next/ and the reader
+// tests included, and sizes its end-to-end leg, as before the pause.
+it("scenario: N2 with next_enabled true, a push to main lists next/ files and the reader tests and sizes its end-to-end leg", () => {
+  const universe = [
+    "kalfa/config/src/a.test.ts",
+    "next/packages/libfabrika/src/b.test.ts",
+    "next/apps/fabrika/src/exam/c.test.ts",
+  ];
+
+  const visuals = ["next/apps/a/src/a.visual.test.ts"];
+  const reach = ["next/packages/libfabrika/src/b.test.ts", ...visuals];
+
+  const { lines } = startStep({
+    event: "push",
+    filter: FULL,
+    readable: true,
+    trigger: null,
+    universe: { next: universe, "next-visual": visuals },
+    reach,
+    visual: true,
+    enabled: "true",
+  });
+
+  const listed = (lines.find((line) => line.startsWith("files="))?.slice("files=".length) ?? "").split(" ");
+  expect(listed).toEqual(["next/apps/fabrika/src/exam/c.test.ts", "next/packages/libfabrika/src/b.test.ts"]);
+  expect(lines).toContain("e2e=1");
+});
+
+// N2 with no base commit, a run legs.ts does not size: paused, it prints the full vitest matrix and no
+// end-to-end leg, on a push to main and on a labeled pull request alike, so the fallback never starts a
+// visual leg while next/ is paused. The next legs then run changes' kalfa/ filter.
+it.each(["push", "pull_request"])(
+  "scenario: N2 a paused %s with no base commit prints the vitest legs alone",
+  (event) => {
+    const output = join(mkdtempSync(join(tmpdir(), "legs-test-")), "out");
+
+    const done = spawnSync(process.execPath, [fileURLToPath(new URL("./legs.ts", import.meta.url))], {
+      encoding: "utf8",
+      env: {
+        PATH: Effect.runSync(Config.String("PATH")),
+        EVENT: event,
+        FILTER: "kalfa/",
+        BUDGET: String(budget),
+        VISUAL: "true",
+        GITHUB_OUTPUT: output,
+      },
+    });
+
+    expect(done.status).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe(
+      `shards=${JSON.stringify(shards({ vitest: full.vitest, e2e: 0 }))}\nvitest=${full.vitest}\ne2e=0\nnext=true\n`,
+    );
+  },
+);

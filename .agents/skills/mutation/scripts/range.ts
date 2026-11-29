@@ -12,6 +12,8 @@
  *   wanted=<the related files of the whole range, before the cut>
  *   left=<the commits the cut left unmutated>
  *
+ * While CI_CONFIG's `next_enabled` is not true (NEXT_ENABLED), no next/ test is related: next/ is paused.
+ *
  * The related files are exactly the workflow's pick: `scope.ts`'s tests for the changed files, kept
  * when they are plain paths that exist at the head. The search is a binary search over the chain
  * (about 10 `git diff` calls for 667 commits); related files only fall as the base moves forward,
@@ -28,11 +30,20 @@ export const MAX_RELATED = 12;
 /** A path the run may pass to mutbox's `--related`: a plain test path (the workflow's old `grep`). */
 export const PLAIN = /^[A-Za-z0-9_@.][A-Za-z0-9_@.+/ -]*\.test\.tsx?$/;
 
-/** The usable related tests of a diff: scope's pick, plain, with no `/../`, and present at the head. Pure. */
-export const usable = (changed: ReadonlyArray<string>, tracked: ReadonlyArray<string>): ReadonlyArray<string> => {
+/**
+ * The usable related tests of a diff: scope's pick, plain, with no `/../`, and present at the head. While next/ is
+ * paused (`enabled` false: CI_CONFIG's `next_enabled` is not true), no next/ test either. Pure.
+ */
+export const usable = (
+  changed: ReadonlyArray<string>,
+  tracked: ReadonlyArray<string>,
+  enabled: boolean,
+): ReadonlyArray<string> => {
   const present = new Set(tracked);
 
-  return related(changed, tracked).filter((t) => PLAIN.test(t) && !t.includes("/../") && present.has(t));
+  return related(changed, tracked).filter(
+    (t) => PLAIN.test(t) && !t.includes("/../") && present.has(t) && (enabled || !t.startsWith("next/")),
+  );
 };
 
 /**
@@ -74,9 +85,10 @@ export interface Plan {
 }
 
 /** The range from `base` to `head` cut to at most `max` related test files, reading the history through `git`. */
-export const plan = (base: string, head: string, max: number, git: Git): Plan => {
+export const plan = (base: string, head: string, max: number, git: Git, enabled: boolean): Plan => {
   const tracked = lines(git(["ls-tree", "-r", "--name-only", head]));
-  const tests = (from: string) => usable(lines(git(["diff", "--name-only", "--diff-filter=d", from, head])), tracked);
+  const tests = (from: string) =>
+    usable(lines(git(["diff", "--name-only", "--diff-filter=d", from, head])), tracked, enabled);
 
   // The chain: the base, then each first-parent commit up to the head.
   const chain = [base, ...lines(git(["rev-list", "--first-parent", "--reverse", `${base}..${head}`]))];
@@ -106,7 +118,8 @@ if (import.meta.main) {
     throw new Error("range: --base and --head are required, and MUTATION_MAX_RELATED is a whole number, at least 1");
   }
 
-  const answer = plan(base, head, max, realGit);
+  // mutation.yaml hands over CI_CONFIG's `next_enabled`; only the exact "true" mutates against next/'s tests.
+  const answer = plan(base, head, max, realGit, process.env["NEXT_ENABLED"] === "true");
 
   console.log(`base=${answer.base}`);
   console.log(`related=${answer.related}`);

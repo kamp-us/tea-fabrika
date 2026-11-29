@@ -762,6 +762,33 @@ const none = { check: false, typecheck: false, next: false, build: false };
 /** What the next job runs: its path arguments, the reader tests or both roots of the `next` project. @param {Scope} need */
 const filterOf = (need) => (need === "readers" ? readers.join(" ") : "next/ kalfa/");
 
+/** Kalfa's root of the `next` project: all a next leg runs while next/ is paused. */
+export const KALFA = "kalfa/";
+
+/**
+ * next/'s pause (the owner's call of 2026-11-28): check.yaml hands over CI_CONFIG's `next_enabled` as
+ * NEXT_ENABLED, and only the exact "true" runs next/'s tests. False, a missing key or no CI_CONFIG at
+ * all is the pause. Paused, a pass prints what it prints with next/ on but for three keys: `filter`
+ * is kalfa/ alone, so the next legs run Kalfa's laws and no next/ file; `next` stays on only where
+ * next/ on runs all of the `next` project, since the reader tests are all next/ files; and `probe` is
+ * off, so no parser pass runs. The size step (legs.ts) then starts no leg when no kalfa/ test is
+ * reached, and ci-required reads the skip as changes said.
+ * @param {Record<string, string>} printed
+ * @param {Record<string, string | undefined>} env
+ * @returns {Record<string, string>}
+ */
+const paused = (printed, env) =>
+  env["NEXT_ENABLED"] === "true"
+    ? printed
+    : {
+        ...printed,
+        ...("next" in printed
+          ? { next: String(printed["next"] === "true" && printed["filter"] === filterOf("all")) }
+          : {}),
+        filter: KALFA,
+        ...("probe" in printed ? { probe: "false" } : {}),
+      };
+
 /**
  * The paths a proof could lower: next/ paths that need all of next/ only because nobody proved
  * them. Proving any other path changes nothing.
@@ -894,15 +921,18 @@ export const outputs = async ({
 
     const worth = paths !== null && from !== null && probe(paths, event, flags, from, head, run, shown);
 
-    return {
-      ...Object.fromEntries(Object.entries(flags).map(([job, on]) => [job, String(on)])),
-      filter: filterOf(first),
-      probe: String(worth),
-      tested: String(pulled?.id ?? queued?.id ?? ""),
-    };
+    return paused(
+      {
+        ...Object.fromEntries(Object.entries(flags).map(([job, on]) => [job, String(on)])),
+        filter: filterOf(first),
+        probe: String(worth),
+        tested: String(pulled?.id ?? queued?.id ?? ""),
+      },
+      env,
+    );
   }
 
-  const stand = { next: String(changed.next), filter: filterOf(first) };
+  const stand = paused({ next: String(changed.next), filter: filterOf(first) }, env);
 
   if (paths === null || from === null) {
     return stand;
@@ -923,10 +953,13 @@ export const outputs = async ({
   note(`oxc-parser ${parserVersion()}`);
   const proven = program.samePaths(from, head, candidates(paths), run, (path, verdict) => note(`${path}: ${verdict}`));
 
-  return {
-    next: String(jobs(paths, event, env["DRAFT"] === "true", proven, shown).next),
-    filter: filterOf(scope(paths, event, proven, shown)),
-  };
+  return paused(
+    {
+      next: String(jobs(paths, event, env["DRAFT"] === "true", proven, shown).next),
+      filter: filterOf(scope(paths, event, proven, shown)),
+    },
+    env,
+  );
 };
 
 /**

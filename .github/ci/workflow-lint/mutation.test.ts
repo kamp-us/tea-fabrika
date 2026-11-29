@@ -297,3 +297,22 @@ it("MU9 and MU12: the work jobs start only on their gate, and each gate and step
     expect(lint(x), label).toEqual(only("MU12", "mutation-heartbeat.yaml"));
   }
 });
+
+// N6. The range step hands range.ts CI_CONFIG's `next_enabled`, read so a missing key or variable is
+// off: then the hourly run mutates against no next/ test.
+it("MU13: the range step reads next_enabled from CI_CONFIG, off when it is missing", () => {
+  const plants: [string, (range: Record<string, unknown>) => void][] = [
+    ["NEXT_ENABLED dropped", (range) => delete map(range["env"])["NEXT_ENABLED"]],
+    [
+      "read with no `|| '{}'`",
+      (range) => (map(range["env"])["NEXT_ENABLED"] = "${{ fromJSON(vars.CI_CONFIG).next_enabled }}"),
+    ],
+    ["read as true", (range) => (map(range["env"])["NEXT_ENABLED"] = "true")],
+  ];
+
+  for (const [label, plant] of plants) {
+    const f = files();
+    plant(allSteps(job(f.run, "mutation")).find((s) => s["id"] === "range")!);
+    expect(lint(f), label).toEqual(only("MU13", "mutation.yaml"));
+  }
+});

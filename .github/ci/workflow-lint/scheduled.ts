@@ -14,6 +14,7 @@ import {
   map,
   nextJob,
   numbered,
+  NEXT_ON,
   ON_E2E,
   type Require,
   steps,
@@ -252,7 +253,13 @@ const REPORTERS = `--reporter=default --reporter=json --reporter=github-actions 
 // `next-visual` on legs with no Chromium, and a project ignores `--exclude`. The vitest legs read
 // their projects from the ref (NEXT_PROJECTS): main's full run never drops a real-resource law, and
 // a branch's full set, a proof run, starts none (integration laws run only in main's full run).
-const WHOLE_NEXT = `pnpm exec vitest run $PROJECTS --shard "$SHARD" ${REPORTERS}`;
+const WHOLE_NEXT = `pnpm exec vitest run $PROJECTS $ROOTS --shard "$SHARD" ${REPORTERS}`;
+
+// next/ paused (CI_CONFIG's `next_enabled` not true, missing included): the vitest legs take kalfa/ as their one path,
+// so they run Kalfa's laws alone, and the end-to-end legs, whose files are all next/'s, run nothing.
+const NEXT_ROOTS = `\${{ !${NEXT_ON} && 'kalfa/' || '' }}`;
+
+const E2E_ON = `${ON_E2E} && ${NEXT_ON}`;
 
 const NEXT_PROJECTS = `\${{ ${ON_MAIN} && '--project next --project next-integration' || '--project next' }}`;
 
@@ -954,13 +961,15 @@ export const lintScheduled = (text: string, check: string): string[] => {
     compact(
       NEXT_PROJECTS,
     ), "SC7: next's vitest legs run the next and next-integration projects on main, and next alone on a branch's full set, which runs no real-resource law");
+  require(compact(map(vitest[0]?.["env"])["ROOTS"]) ===
+    compact(NEXT_ROOTS), "N5: next's vitest legs run kalfa/ alone while CI_CONFIG's next_enabled is not true");
   require(e2e.length === 1 &&
-    compact(e2e[0]?.["if"]) === ON_E2E &&
+    compact(e2e[0]?.["if"]) === compact(E2E_ON) &&
     map(e2e[0]?.["env"])["SHARD"] ===
       `\${{ matrix.shard }}/${e2eCount}`, "SC7: next runs every visual file once, on the e2e legs, each its share of them");
   require(testSteps.some(
-    (s) => s["run"] === chromium && compact(s["if"]) === compact(`${ON_E2E} && ${VISUAL_FILES}`),
-  ), "SC7: next fetches chromium on the e2e legs, once a visual file exists");
+    (s) => s["run"] === chromium && compact(s["if"]) === compact(`${E2E_ON} && ${VISUAL_FILES}`),
+  ), "SC7: next fetches chromium on the e2e legs, once a visual file exists, while next/ is not paused");
 
   // SC8. Every tooling test on the tooling legs, `tooling-1` to `tooling-N`, nothing narrowed.
   const toolingRuns = testSteps.filter((s) => s["run"] === WHOLE_TOOLING);

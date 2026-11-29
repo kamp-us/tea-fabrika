@@ -36,7 +36,7 @@ import { fileURLToPath } from "node:url";
 import { Record as Rec, Config } from "effect";
 import { testConfig } from "../../vitest.config.ts";
 import { assign, median, rowsAt } from "../../vitest.shards.ts";
-import { readers, readPaths, validSha } from "./changes.mjs";
+import { KALFA, readers, readPaths, validSha } from "./changes.mjs";
 import { readEnv, stepFiles } from "./step-env.ts";
 import { e2eLegs, nextMinutes, vitestLegs } from "./workflow-lint.ts";
 
@@ -320,14 +320,18 @@ if (import.meta.main) {
       filter: Config.String("FILTER").pipe(Config.withDefault(undefined)),
       base: Config.String("BASE").pipe(Config.withDefault(undefined)),
       visual: Config.String("VISUAL").pipe(Config.withDefault(undefined)),
+      enabled: Config.String("NEXT_ENABLED").pipe(Config.withDefault(undefined)),
       budget: Config.String("BUDGET").pipe(Config.withDefault(undefined)),
       ...stepFiles,
     }),
   );
 
+  // Only the exact "true" runs next/'s tests; paused, the `next` project's kalfa/ files alone are listed.
+  const enabled = env.enabled === "true";
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const workflow = readFileSync(join(root, ".github/workflows/check.yaml"), "utf8");
-  const full = { vitest: vitestLegs(workflow).length, e2e: e2eLegs(workflow).length };
+  // Paused, no end-to-end leg on any event: every visual file is a next/ file.
+  const full = { vitest: vitestLegs(workflow).length, e2e: enabled ? e2eLegs(workflow).length : 0 };
 
   const run: Run = {
     event: env.event ?? "",
@@ -351,13 +355,15 @@ if (import.meta.main) {
   // The reader tests are listed whole, with no `--changed`: Vitest's own match of changes' paths.
   // The existing matrix keeps next and visual files separate; related.ts adds other projects.
   // `--project next` holds next/'s ordinary tests and Kalfa's, so no path argument narrows the list.
-  const picked = sized && (run.scope === "all" || force) ? list(root, ["--project", "next", ...changed]) : [];
-  const readerFiles = sized ? list(root, ["--project", "next", ...readers]) : [];
+  // Paused, kalfa/ as the one path narrows the list to Kalfa's laws, and no reader test (each a next/ file) joins it.
+  const roots = enabled ? [] : [KALFA];
+  const picked = sized && (run.scope === "all" || force) ? list(root, ["--project", "next", ...changed, ...roots]) : [];
+  const readerFiles = sized && enabled ? list(root, ["--project", "next", ...readers]) : [];
 
   const selected: Selected = sized
     ? {
         vitest: withReaders(picked, readerFiles),
-        e2e: visual(run) ? list(root, ["--project", "next-visual", ...changed]) : [],
+        e2e: enabled && visual(run) ? list(root, ["--project", "next-visual", ...changed]) : [],
       }
     : { vitest: [], e2e: [] };
 

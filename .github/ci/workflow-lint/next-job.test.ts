@@ -19,6 +19,7 @@ import {
   setLegs,
   sizedLegs,
   step,
+  unpausedRoute,
   visualLabel,
   visualRoute,
   vitestShard,
@@ -178,6 +179,22 @@ const plants: Plant[] = [
       w.jobs.next.strategy.matrix.shard = w.jobs.next.strategy.matrix.shard.replace(visualRoute, when);
     },
   ]),
+  // N3. While CI_CONFIG's `next_enabled` is not true, the full fallback starts no visual leg on any route.
+  [
+    "N3: the pause dropped from the full fallback, so a paused push to main starts the visual legs",
+    (w) => {
+      w.jobs.next.strategy.matrix.shard = w.jobs.next.strategy.matrix.shard.replace(visualRoute, unpausedRoute);
+    },
+  ],
+  [
+    "N3: the switch read with no `|| '{}'`, so an unset CI_CONFIG fails the expression",
+    (w) => {
+      w.jobs.next.strategy.matrix.shard = w.jobs.next.strategy.matrix.shard.replace(
+        "fromJSON(vars.CI_CONFIG || '{}')",
+        "fromJSON(vars.CI_CONFIG)",
+      );
+    },
+  ],
   [
     "E10: the plain fallback holds a visual leg",
     (w) => {

@@ -7,6 +7,7 @@ import {
   env,
   FLAGS,
   map,
+  NEXT_ENABLED,
   RELATED,
   ROW_INSTALL,
   type Rule,
@@ -42,6 +43,7 @@ const SIZE_ENV = {
   FILTER: `\${{ steps.same.outputs.filter || steps.diff.outputs.filter || 'next/ kalfa/' }}`,
   BASE: env.BASE,
   VISUAL: `\${{ ${VISUAL_LABEL} }}`,
+  NEXT_ENABLED,
 };
 
 export const changesJob: Rule = ({ jobs }, require) => {

@@ -1073,6 +1073,36 @@ const plants: [string, (w: Workflow) => void][] = [
     "SC7: next's vitest legs lose their projects, so an empty $PROJECTS runs every project",
     (w) => Reflect.deleteProperty(step(w, "tests", "vitest").env!, "PROJECTS"),
   ],
+  // N5. While CI_CONFIG's `next_enabled` is not true, the schedule runs no next/ file: the vitest legs
+  // run kalfa/ alone (ROOTS), and the end-to-end legs, whose files are all next/'s, run nothing and
+  // fetch no Chromium. With it true, ROOTS is empty and every leg runs as before the pause.
+  [
+    "SC7: the end-to-end legs run while next/ is paused (N5)",
+    (w) => (step(w, "tests", "end to end")["if"] = "startsWith(matrix.shard, 'e2e-')"),
+  ],
+  [
+    "SC7: Chromium is fetched while next/ is paused (N5)",
+    (w) =>
+      (step(w, "tests", "chromium")["if"] =
+        "startsWith(matrix.shard, 'e2e-') && hashFiles('next/**/*.visual.test.ts', 'next/**/*.visual.test.tsx') != ''"),
+  ],
+  [
+    "N5: the vitest legs lose ROOTS, so a paused schedule runs all of next/",
+    (w) => {
+      const s = step(w, "tests", "vitest");
+      Reflect.deleteProperty(s.env!, "ROOTS");
+      s["run"] = String(s["run"]).replace("$ROOTS ", "");
+    },
+  ],
+  [
+    "N5: ROOTS is kalfa/ whatever CI_CONFIG says, so next_enabled true runs no next/ file",
+    (w) => (step(w, "tests", "vitest").env!["ROOTS"] = "kalfa/"),
+  ],
+  [
+    "N5: ROOTS reads next_enabled with no `|| '{}'`",
+    (w) =>
+      (step(w, "tests", "vitest").env!["ROOTS"] = "${{ !fromJSON(vars.CI_CONFIG).next_enabled && 'kalfa/' || '' }}"),
+  ],
   [
     "SC7: next's vitest legs name both projects in the command again, so a branch's full set runs next-integration",
     (w) => {

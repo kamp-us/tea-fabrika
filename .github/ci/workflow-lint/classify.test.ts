@@ -1,4 +1,10 @@
-import { place, type Plant, rejects, step } from "./wiring.test-support.ts";
+import { place, type Plant, rejects, step, type Workflow } from "./wiring.test-support.ts";
+
+/** Takes NEXT_ENABLED off one step of changes. */
+const unswitched = (w: Workflow, name: string) => {
+  // SAFETY: every step of changes that runs a classifier or the size step carries an `env` map of strings in `valid`.
+  Reflect.deleteProperty(step(w, "changes", name)["env"] as Record<string, string>, "NEXT_ENABLED");
+};
 
 // Today's CI, serving both versions. Covers classify.ts: changes' small scans, its checkout and its
 // classify step. Each plant is given to every generated valid workflow alone
@@ -73,6 +79,27 @@ const plants: Plant[] = [
     (w) => {
       const [link] = w.jobs.changes.steps.splice(place(w, "changes", "link @kalfa/ci"), 1);
       w.jobs.changes.steps.splice(place(w, "changes", "classify") + 1, 0, link!);
+    },
+  ],
+  // N4. CI_CONFIG's `next_enabled` reaches each step that decides what of next/ runs, read in the one
+  // form that is off when the key or the variable is missing.
+  ["N4: the classify step loses NEXT_ENABLED", (w) => unswitched(w, "classify")],
+  ["N4: the parser's pass loses NEXT_ENABLED", (w) => unswitched(w, "parser pass")],
+  ["N4: the size step loses NEXT_ENABLED", (w) => unswitched(w, "size")],
+  [
+    "N4: the classify step reads next_enabled with no `|| '{}'`",
+    (w) => {
+      // SAFETY: as in `unswitched`.
+      (step(w, "changes", "classify")["env"] as Record<string, string>)["NEXT_ENABLED"] =
+        "${{ fromJSON(vars.CI_CONFIG).next_enabled }}";
+    },
+  ],
+  [
+    "N4: the size step reads another key",
+    (w) => {
+      // SAFETY: as in `unswitched`.
+      (step(w, "changes", "size")["env"] as Record<string, string>)["NEXT_ENABLED"] =
+        "${{ fromJSON(vars.CI_CONFIG || '{}').next_on }}";
     },
   ],
 ];

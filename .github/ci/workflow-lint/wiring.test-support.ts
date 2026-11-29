@@ -22,10 +22,16 @@ export const env = {
   EVENT: `\${{ github.event_name }}`,
 };
 
+// CI_CONFIG's `next_enabled`: next/'s own tests run only while it is true. `|| '{}'` reads an unset
+// variable as an empty object, so a missing key or variable is off and no job fails on it.
+export const nextOn = "fromJSON(vars.CI_CONFIG || '{}').next_enabled";
+
+export const nextEnabled = `\${{ ${nextOn} }}`;
+
 const diff = {
   name: "classify",
   id: "diff",
-  env: { ...env, DRAFT: `\${{ github.event.pull_request.draft }}` },
+  env: { ...env, DRAFT: `\${{ github.event.pull_request.draft }}`, NEXT_ENABLED: nextEnabled },
   run: "node .github/ci/changes.mjs",
 };
 
@@ -117,7 +123,11 @@ const vitestCommand =
 export const visualLabel = "contains(github.event.pull_request.labels.*.name, 'visual')";
 
 // A test that needs a real resource runs only in main's full run: where next's full fallback starts the visual legs, a push to main and a labeled pull request.
-export const visualRoute = `(github.event_name == 'push' || ${visualLabel})`;
+// While next/ is paused (CI_CONFIG's `next_enabled` not true) it starts them on no route.
+export const visualRoute = `(${nextOn} && (github.event_name == 'push' || ${visualLabel}))`;
+
+// The route before the pause, which starts the visual legs whatever CI_CONFIG says.
+export const unpausedRoute = `(github.event_name == 'push' || ${visualLabel})`;
 
 const automatic = parse(readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8"));
 
@@ -321,6 +331,7 @@ const valid = (label: string, extra: string) => ({
             FILTER: `\${{ steps.same.outputs.filter || steps.diff.outputs.filter || 'next/ kalfa/' }}`,
             BASE: env.BASE,
             VISUAL: `\${{ ${visualLabel} }}`,
+            NEXT_ENABLED: nextEnabled,
             BUDGET: 240,
           },
           run: "node .github/ci/legs.ts",
