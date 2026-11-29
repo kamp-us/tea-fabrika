@@ -2,22 +2,14 @@
 // process through oxlint's RuleTester, and one oxlint run per law then lints every plant the law
 // made, through the repo's own config, and must find the same.
 import { spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { CreateRule } from "@oxlint/plugins";
 import { Array as Arr, pipe, Predicate, Record as Rec, Result } from "effect";
 import * as fc from "fast-check";
 import { RuleTester } from "oxlint/plugins-dev";
 import { afterEach, describe, expect, it } from "vitest";
+import { configText, rootConfig } from "./config.ts";
 import { programPackageLayout } from "./program-package-layout.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -153,7 +145,7 @@ const cli = (plants: readonly Plant[]): Finding[][] => {
   const scratch = realpathSync(mkdtempSync("/tmp/p16-lint-"));
 
   try {
-    copyFileSync(join(ROOT, ".oxlintrc.json"), join(scratch, ".oxlintrc.json"));
+    writeFileSync(join(scratch, ".oxlintrc.json"), configText(ROOT));
     symlinkSync(join(ROOT, "oxlint-plugins"), join(scratch, "oxlint-plugins"));
     // The config loads the vendored anti-slop plugins from here (we use the anti-slop plugin as it ships, never our own copy of its rules).
     symlinkSync(join(ROOT, "vendor"), join(scratch, "vendor"));
@@ -1439,14 +1431,7 @@ describe("fabrika/program-package-layout", () => {
   it("measures the real tree: findings are inspected, with zero false alarms required to block", () => {
     const result = spawnSync(
       join(ROOT, "node_modules/.bin/oxlint"),
-      [
-        "--config",
-        join(ROOT, ".oxlintrc.json"),
-        "--disable-nested-config",
-        "--no-ignore",
-        "--format=json",
-        "next/programs",
-      ],
+      ["--config", rootConfig(ROOT), "--disable-nested-config", "--no-ignore", "--format=json", "next/programs"],
       { cwd: ROOT, encoding: "utf8" },
     );
 

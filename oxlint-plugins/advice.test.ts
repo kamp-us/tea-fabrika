@@ -20,6 +20,7 @@ import { Array as Arr, pipe, Match, Predicate, Record as Rec } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { advises, type Fire, stale, type WarnLine, warnLines } from "./advice.ts";
+import { CONFIG, configText } from "./config.ts";
 import { oneRuleConfig } from "./one-rule.test-support.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -196,7 +197,8 @@ const repo = (config: object | string, files: Readonly<Record<string, string>>) 
   mkdirSync(join(at, "oxlint-plugins"));
 
   for (const entry of readdirSync(join(ROOT, "oxlint-plugins"), { withFileTypes: true })) {
-    if (entry.isFile()) {
+    // The package's own lint config stays out: a planted tree holds one config, at its top.
+    if (entry.isFile() && entry.name !== CONFIG) {
       copyFileSync(join(ROOT, "oxlint-plugins", entry.name), join(at, "oxlint-plugins", entry.name));
     }
   }
@@ -206,7 +208,9 @@ const repo = (config: object | string, files: Readonly<Record<string, string>>) 
   // The real config loads the vendored anti-slop plugins from here (we use the anti-slop plugin as it ships, never our own copy of its rules).
   symlinkSync(join(ROOT, "vendor"), join(at, "vendor"));
   mkdirSync(join(at, ".agents/skills"), { recursive: true });
-  writeFileSync(join(at, ".oxlintrc.json"), Predicate.isString(config) ? config : JSON.stringify(config));
+  const text = Predicate.isString(config) ? config : JSON.stringify(config);
+  // The config as code, as the repo's own: oxlint takes one config file in a folder.
+  writeFileSync(join(at, CONFIG), `export default ${text};\n`);
   // The linked `node_modules` is the repo's own, thousands of folders: with no `.gitignore` a whole run (no path) walks all of them, which took 6 of
   // the 7 s of each such run. The real repo has the line too.
   writeFileSync(join(at, ".gitignore"), "node_modules\n");
@@ -458,7 +462,7 @@ describe("T930 L2 through lint.ts and oxlint, one of the five blocks in a clean 
   // still advises until the freeze quest takes it out of lint, and fabrika-design stays live (fabrika's design lives in one package both versions import).
   it("scenario: under the real config an Effect.promise blocks in a new folder and in fabrika-design, and advises under apps/", () => {
     const { text } = PLANTS["fabrika(no-effect-promise)"];
-    const config = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+    const config = configText(ROOT);
 
     const { lint, done } = repo(config, {
       "newfolder/unit.ts": text,
@@ -490,7 +494,7 @@ describe("T930 L2 through lint.ts and oxlint, one of the five blocks in a clean 
   it("scenario: under the real config a missing doc block blocks in a new folder, advises in each warn folder, and is off for a test file in any of them", () => {
     // No block at all: the rule fires twice, once for the export and once for the module block.
     const text = "export const planted = 1;\n";
-    const config = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+    const config = configText(ROOT);
     const folders = jsdocsWarnFolders(repo(config, {}));
     // A new package: no config line names it, and libfabrika's module rule does not reach it.
     const clean = "next/packages/planted/src";
@@ -546,9 +550,11 @@ describe("T930 L2 through lint.ts and oxlint, one of the five blocks in a clean 
  */
 const jsdocsWarnFolders = ({ at, done }: { readonly at: string; readonly done: () => void }): string[] => {
   try {
-    const printed = spawnSync(OXLINT, [`--config=${join(at, ".oxlintrc.json")}`, "--print-config"], {
+    const printed = spawnSync(OXLINT, [`--config=${join(at, CONFIG)}`, "--print-config"], {
       cwd: at,
       encoding: "utf8",
+      // The flat config prints to over 1 MB, the default buffer.
+      maxBuffer: 2 ** 28,
       timeout: 60_000,
     });
 
@@ -598,9 +604,11 @@ describe("T930 L4 the warn lines are read from oxlint's own --print-config", () 
     const { at, done } = repo(config, {});
 
     try {
-      const printed = spawnSync(OXLINT, [`--config=${join(at, ".oxlintrc.json")}`, "--print-config"], {
+      const printed = spawnSync(OXLINT, [`--config=${join(at, CONFIG)}`, "--print-config"], {
         cwd: at,
         encoding: "utf8",
+        // The flat config prints to over 1 MB, the default buffer.
+        maxBuffer: 2 ** 28,
         timeout: 60_000,
       });
 
@@ -652,7 +660,7 @@ describe("T930 L10 the five stop saying they only advise", () => {
     const at = realpathSync(mkdtempSync(join(tmpdir(), "advice-words-")));
 
     try {
-      copyFileSync(join(ROOT, ".oxlintrc.json"), join(at, ".oxlintrc.json"));
+      writeFileSync(join(at, ".oxlintrc.json"), configText(ROOT));
       symlinkSync(join(ROOT, "oxlint-plugins"), join(at, "oxlint-plugins"));
       symlinkSync(join(ROOT, "vendor"), join(at, "vendor"));
       const files = planted("next/packages/zero/src/clean");
@@ -904,10 +912,10 @@ describe("Reflect ban L4 each tracked code file of next/ ends with the setting t
     expect(Arr.some(tracked, (file) => file.endsWith(".d.ts"))).toBe(true);
     expect(Arr.some(tracked, (file) => file.startsWith("next/packages/libfabrika/src/client/"))).toBe(true);
 
-    const { at, done } = repo(readFileSync(join(ROOT, ".oxlintrc.json"), "utf8"), {});
+    const { at, done } = repo(configText(ROOT), {});
 
     try {
-      const printed = spawnSync(OXLINT, [`--config=${join(at, ".oxlintrc.json")}`, "--print-config"], {
+      const printed = spawnSync(OXLINT, [`--config=${join(at, CONFIG)}`, "--print-config"], {
         cwd: at,
         encoding: "utf8",
         maxBuffer: 2 ** 28,

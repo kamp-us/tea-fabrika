@@ -1,7 +1,8 @@
 // A lint message that tells an agent to use `Schema.<name>` must name something the installed
 // Effect exports. Seventeen messages said `Schema.TaggedErrorClass` while Effect 4.1.3, the
 // lockfile's version, has `Schema.TaggedError` only, so an agent that followed the message wrote
-// code that did not compile. The law reads every string in `.oxlintrc.json` and in each rule's own
+// code that did not compile. The law reads every string in `.oxlintrc.json`, in each package's own
+// `oxlint.config.ts` and the shared rule sets they take (`kalfa/quality/src/oxlint/config/`), and in each rule's own
 // file (comments are not strings, so they are left out) and checks each `Schema.<name>` in them
 // against what `effect` exports now, so a later Effect bump that renames one is red here.
 // Plant: put `Schema.TaggedErrorClass` back in one message of `.oxlintrc.json` or one rule, red.
@@ -51,8 +52,12 @@ const stringsOf = (path: string): readonly string[] => {
   return strings(parsed.program);
 };
 
+// A package's own config is read too; today's (kalfa/ledger) names no Schema in a message, so only the shared modules
+// are asked to give one below.
 const FILES = [
   ".oxlintrc.json",
+  ...globSync("*/*/oxlint.config.ts", { cwd: ROOT }),
+  ...globSync("kalfa/quality/src/oxlint/config/*.ts", { cwd: ROOT }),
   ...globSync("oxlint-plugins/*.ts", { cwd: ROOT }).filter((file) => !file.endsWith(".test.ts")),
 ].sort();
 
@@ -72,4 +77,5 @@ it("scenario: every Schema.<name> a lint message names is an export of the insta
 it("scenario: the read finds the names it checks, so the law above is not empty", () => {
   expect(named.some(({ file }) => file === ".oxlintrc.json")).toBe(true);
   expect(named.some(({ file }) => file.startsWith("oxlint-plugins/"))).toBe(true);
+  expect(named.some(({ file }) => file.startsWith("kalfa/quality/src/oxlint/config/"))).toBe(true);
 });

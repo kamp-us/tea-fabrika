@@ -42,6 +42,7 @@ import {
   VI_METHODS,
   VI_PROPERTIES,
 } from "./builtin-plants.ts";
+import { CONFIG, configText } from "./config.ts";
 import fabrika from "./index.ts";
 import { plant as lintCopies } from "./plant.ts";
 
@@ -558,7 +559,7 @@ describe("each rule refuses what it is there to refuse", () => {
   );
 
   it("A3b: raw console calls in the grant entry are refused by its exact override", () => {
-    const config = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+    const config = configText(ROOT);
     const control = withoutGrantNoConsole(config);
     const neighbor = "next/apps/fabrika/grant-neighbor.ts";
 
@@ -894,12 +895,13 @@ const inConfigCopy = (
   const at = realpathSync(mkdtempSync(join(tmpdir(), "restricted-properties-")));
 
   try {
-    copyFileSync(join(ROOT, ".oxlintrc.json"), join(at, ".oxlintrc.json"));
+    writeFileSync(join(at, ".oxlintrc.json"), configText(ROOT));
     // The rules are copied, not linked, so a plant under `oxlint-plugins/` stays in the temp repo.
     mkdirSync(join(at, "oxlint-plugins"));
 
     for (const entry of readdirSync(join(ROOT, "oxlint-plugins"), { withFileTypes: true })) {
-      if (entry.isFile()) {
+      // The package's own lint config stays out: a planted tree holds one config, at its top.
+      if (entry.isFile() && entry.name !== CONFIG) {
         copyFileSync(join(ROOT, "oxlint-plugins", entry.name), join(at, "oxlint-plugins", entry.name));
       }
     }
@@ -1207,7 +1209,7 @@ describe("M12 and M13 (libfabrika writes output only through Effect's Console, s
   // Plant: drop the libfabrika glob from the `no-console` block of `.oxlintrc.json`, and a product
   // path takes `console.log(secret)`: the control below, which does it, takes them all.
   it("scenario: M12 raw console calls are refused in libfabrika's product and test-support files, and taken in its test files and outside it", () => {
-    const config = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+    const config = configText(ROOT);
     const control = withoutRuleOn(config, `${LIBFABRIKA_SRC}/**`, "eslint/no-console");
     const { text, want } = textOf(LIBFABRIKA_NO_CONSOLE);
 
@@ -1847,12 +1849,13 @@ it.live("pinned: L6 a second machine is planted and lint.ts exits 1", () =>
     mkdirSync(join(at, "oxlint-plugins"));
 
     for (const entry of readdirSync(join(ROOT, "oxlint-plugins"), { withFileTypes: true })) {
-      if (entry.isFile()) {
+      // The package's own lint config stays out: a planted tree holds one config, at its top.
+      if (entry.isFile() && entry.name !== CONFIG) {
         copyFileSync(join(ROOT, "oxlint-plugins", entry.name), join(at, "oxlint-plugins", entry.name));
       }
     }
 
-    copyFileSync(join(ROOT, ".oxlintrc.json"), join(at, ".oxlintrc.json"));
+    writeFileSync(join(at, CONFIG), `export default ${configText(ROOT)};\n`);
     symlinkSync(join(ROOT, "node_modules"), join(at, "node_modules"));
     // The config loads the vendored anti-slop plugins from here (we use the anti-slop plugin as it ships, never our own copy of its rules).
     symlinkSync(join(ROOT, "vendor"), join(at, "vendor"));

@@ -16,14 +16,29 @@
 // - L7: load `anti-slop` from `./oxlint-plugins/fixtures/edited-copy/index.ts` in `.oxlintrc.json`.
 //   The scenario then reads a line naming that path.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { it as effectIt } from "@effect/vitest";
 import { Array as Arr, Effect, pipe, Option, Order, Predicate, Record as Rec, Schema } from "effect";
 import fc from "fast-check";
 import { parseSync } from "oxc-parser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { baseLists, countFile, folders, lock, lowered, SCOPE, strays, TAKEN, WHOLE } from "./anti-slop.ts";
+import {
+  baseConfig,
+  baseLists,
+  countFile,
+  folders,
+  lock,
+  lowered,
+  covered,
+  SCOPE,
+  strays,
+  TAKEN,
+  WHOLE,
+} from "./anti-slop.ts";
+import { CONFIG, configText, packageFolders, writtenText } from "./config.ts";
+import { OXLINT as LINT, printFlat } from "./configs.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -52,7 +67,7 @@ const Printed = Schema.fromJsonString(
  * no-static-layer.test.ts reads it: `--print-config` leaves every JS plugin's rule out of the root.
  */
 const rootRules = (): ReadonlyArray<string> => {
-  const text = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+  const text = configText(ROOT);
   const [statement] = parseSync("oxlintrc.ts", `(${text})`).program.body;
   const top = statement?.type === "ExpressionStatement" ? statement.expression : undefined;
   const config = top?.type === "ParenthesizedExpression" ? top.expression : top;
@@ -84,12 +99,8 @@ const Report = Schema.fromJsonString(
   }),
 );
 
-/** The text of `oxlint --print-config` for the repository's own config. */
-const printout = spawnSync(OXLINT, [`--config=${join(ROOT, ".oxlintrc.json")}`, "--print-config"], {
-  cwd: ROOT,
-  encoding: "utf8",
-  maxBuffer: 2 ** 28,
-}).stdout;
+/** The text of `oxlint --print-config` for the repository's configs' blocks as each writes them (config.ts). */
+const printout = printFlat(ROOT, false).stdout;
 
 const printed = Schema.decodeUnknownSync(Printed)(printout);
 
@@ -250,8 +261,8 @@ beforeAll(() => {
   const sites = [...ON, ...OFF];
   const files = Arr.map(sites, plant);
 
-  // One oxlint run for every plant, through the repository's own config.
-  const ran = spawnSync(OXLINT, ["--disable-nested-config", "--format=json", ...files], {
+  // One oxlint run for every plant, through the repository's own configs, as `pnpm lint` runs it.
+  const ran = spawnSync(OXLINT, [...LINT, ...files], {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 2 ** 28,
@@ -287,10 +298,31 @@ describe("L3 a taken rule holds everywhere but the folders its block excludes", 
   it("scenario: every taken rule's block names the whole scope in its files", () => {
     for (const rule of TAKEN) {
       expect(
-        Arr.filter(SCOPE, (glob) => !Arr.some(blocksOf(rule), (block) => block.files.includes(glob))),
+        Arr.filter(
+          SCOPE,
+          (glob) =>
+            !covered(
+              Arr.map(blocksOf(rule), (block) => block.files),
+              glob,
+              folders(ROOT),
+            ),
+        ),
         rule,
       ).toEqual([]);
     }
+  });
+
+  // pinned: the review of PR 2568. A block that drops `kalfa/**` and keeps only the one package that keeps its own
+  // config leaves every other kalfa folder out, so the glob is not named; each folder named, it is.
+  // Plant: `covered` took a package's own folder for the whole glob, as `named` does: red, the dropped scope passed.
+  it("pinned: a scope glob is named only when every folder of the scope under it is reached", () => {
+    const scope = folders(ROOT);
+    const kalfa = Arr.filter(scope, (folder) => folder.startsWith("kalfa/"));
+
+    expect(kalfa.length).toBeGreaterThan(1);
+    expect(covered([["kalfa/ledger/**"]], "kalfa/**", scope)).toBe(false);
+    expect(covered([["kalfa/**"]], "kalfa/**", scope)).toBe(true);
+    expect(covered([kalfa], "kalfa/**", scope)).toBe(true);
   });
 
   it.each(OFF)(
@@ -424,7 +456,7 @@ describe("L4 the zero lock names the excluded folders with no hit and the folder
     expect(reached).toEqual({ added: true, none: true, dirty: true, noBase: true });
 
     // The repository's own lists, read as the base branch's text is read, grow past nothing.
-    const base = Option.getOrThrow(baseLists(readFileSync(join(ROOT, ".oxlintrc.json"), "utf8")));
+    const base = Option.getOrThrow(baseLists(writtenText(ROOT), packageFolders(ROOT)));
 
     for (const rule of TAKEN) {
       const list = base.get(rule);
@@ -686,3 +718,195 @@ effectIt.effect.prop(
     }),
   { arbitrary: { seed: 119120, runs: 100, size: 100 } },
 );
+
+// T2498: the base branch's lists come from its `oxlint.config.ts`, run from a temp folder, or from a base before the port
+// that still holds `.oxlintrc.json`, and never from HEAD or the working tree. Plant: `baseConfig` read only
+// `.oxlintrc.json`: red, a base with the code config read as no config. Plant: `baseConfig` read the code config's own
+// text in place of running it: red, its lists did not decode. Plant: `baseConfig` read the working tree's config: red,
+// the lists were the uncommitted edit's.
+const git = (at: string, ...args: ReadonlyArray<string>) => {
+  const ran = spawnSync(
+    "git",
+    ["-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", "-c", "commit.gpgsign=false", ...args],
+    { cwd: at, encoding: "utf8" },
+  );
+
+  expect(ran.status, ran.stderr).toBe(0);
+};
+
+/** A config with one block per taken rule over the whole scope, each excluding its drawn folders. */
+const listsConfig = (excludes: ReadonlyArray<ReadonlyArray<string>>) => ({
+  overrides: Arr.map(TAKEN, (rule, i) => ({
+    files: [...SCOPE],
+    excludeFiles: [...(excludes[i] ?? [])],
+    rules: { [rule]: "error" },
+  })),
+});
+
+/** Moves one folder in or out of the first rule's list, so the result is a different config. */
+const toggled = (excludes: ReadonlyArray<ReadonlyArray<string>>, glob: string) =>
+  Arr.map(excludes, (list, i) =>
+    i === 0 ? (list.includes(glob) ? Arr.filter(list, (g) => g !== glob) : [...list, glob]) : list,
+  );
+
+/** A repo whose merge base with origin/main holds `base` as its config file, then a commit and an uncommitted edit. */
+const baseRepo = (at: string, name: string, base: string, head: string, edit: string) => {
+  git(join(at, ".."), "init", "-q", at);
+  writeFileSync(join(at, name), base);
+  git(at, "add", "-A");
+  git(at, "commit", "-q", "-m", "base");
+  git(at, "update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(join(at, name), head);
+  git(at, "commit", "-q", "-am", "head");
+  writeFileSync(join(at, name), edit);
+};
+
+const asCode = (config: unknown) =>
+  `import type { OxlintConfig } from "oxlint";\nexport default ${JSON.stringify(config)} as OxlintConfig;\n`;
+
+it("L10: the lists read at the merge base are the base config's own, written as code or as the old JSON", () => {
+  const home = mkdtempSync(join(tmpdir(), "anti-slop-base-law-"));
+  const RUNS = 6;
+  const kinds = new Set<string>();
+  let drawn = 0;
+
+  try {
+    fc.assert(
+      fc.property(
+        fc.array(fc.subarray([...SCOPE]), { minLength: TAKEN.length, maxLength: TAKEN.length }),
+        fc.boolean(),
+        (excludes, code) => {
+          drawn += 1;
+          kinds.add(code ? "code" : "json");
+          const at = join(home, String(drawn));
+
+          const write = code
+            ? asCode
+            : (config: unknown) => `// The old config, with a comment.\n${JSON.stringify(config, null, 2)}\n`;
+
+          const base = listsConfig(excludes);
+          const head = listsConfig(toggled(excludes, SCOPE[0] ?? ""));
+          const edit = listsConfig(toggled(excludes, SCOPE[1] ?? ""));
+          baseRepo(at, code ? CONFIG : ".oxlintrc.json", write(base), write(head), write(edit));
+
+          const read = baseConfig(at)?.text ?? "";
+          expect(read).not.toBe("");
+          expect(baseLists(read)).toEqual(baseLists(JSON.stringify(base)));
+          expect(baseLists(read)).not.toEqual(baseLists(JSON.stringify(head)));
+          expect(baseLists(read)).not.toEqual(baseLists(JSON.stringify(edit)));
+          expect(Option.getOrThrow(baseLists(read)).size).toBe(TAKEN.length);
+        },
+      ),
+      { seed: 119120, numRuns: RUNS },
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+
+  expect(drawn).toBe(RUNS);
+  expect([...kinds].toSorted()).toEqual(["code", "json"]);
+});
+
+// T2498: a base `oxlint.config.ts` that Node cannot run reads as no base config (null), so the lock says it could not read
+// the base, and never throws out of the lint run. Plant: `baseConfig` called `configTextAt` with no `Result.try`: red, it
+// threw.
+it("L11: a base config that fails to run reads as no base config", () => {
+  const home = mkdtempSync(join(tmpdir(), "anti-slop-base-fail-law-"));
+  const RUNS = 4;
+  let drawn = 0;
+
+  try {
+    fc.assert(
+      fc.property(fc.string(), (message) => {
+        drawn += 1;
+        const at = join(home, String(drawn));
+        const broken = `throw new Error(${JSON.stringify(message)});\n`;
+        baseRepo(at, CONFIG, broken, asCode(listsConfig([])), asCode(listsConfig([])));
+
+        expect(baseConfig(at)).toBeNull();
+      }),
+      { seed: 119120, numRuns: RUNS },
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+
+  expect(drawn).toBe(RUNS);
+});
+
+// T2544: a base whose lint config is split per package (@kalfa/quality/oxlint/config/base) reads as the lists its packages write. Each
+// taken rule has a block in each package, its excludeFiles written in the package, so a rule's list is the union of
+// the packages' lists, written from the top, and the whole scope is named by the packages that cover it.
+// Plant: baseConfig wrote only the root's config to its temp folder: red, the lists read as none.
+// Plant: `named` took only a glob written whole: red, the split base named no scope and read as no lists.
+it("L12: a base split per package reads as the lists its packages write", () => {
+  const home = mkdtempSync(join(tmpdir(), "anti-slop-split-law-"));
+  const PACKAGES = ["next/packages/a", "kalfa/b", ".agents", "oxlint-plugins", ".github/ci"];
+  const EXCLUDABLE = ["next/packages/a/**", "kalfa/b/**", "kalfa/b/src/**", ".agents/**", ".github/ci/**"];
+  const RUNS = 5;
+  let drawn = 0;
+
+  try {
+    fc.assert(
+      fc.property(
+        fc.array(fc.subarray(EXCLUDABLE), { minLength: TAKEN.length, maxLength: TAKEN.length }),
+        (excludes) => {
+          drawn += 1;
+          const at = join(home, String(drawn));
+          git(home, "init", "-q", at);
+
+          const root = {
+            overrides: Arr.map(TAKEN, (rule) => ({
+              files: Arr.filter(SCOPE, (glob) => !WHOLE.includes(glob)),
+              rules: { [rule]: "error" },
+            })),
+          };
+
+          writeFileSync(join(at, CONFIG), asCode(root));
+
+          for (const folder of PACKAGES) {
+            mkdirSync(join(at, folder), { recursive: true });
+
+            const own = {
+              overrides: Arr.map(TAKEN, (rule, i) => ({
+                files: ["**"],
+                excludeFiles: pipe(
+                  excludes[i] ?? [],
+                  Arr.filter((glob) => glob.startsWith(`${folder}/`)),
+                  Arr.map((glob) => glob.slice(folder.length + 1)),
+                ),
+                rules: { [rule]: "error" },
+              })),
+            };
+
+            writeFileSync(join(at, folder, CONFIG), asCode(own));
+            // A folder is a package by its manifest.
+            writeFileSync(join(at, folder, "package.json"), "{}\n");
+          }
+
+          git(at, "add", "-A");
+          git(at, "commit", "-q", "-m", "base");
+          git(at, "update-ref", "refs/remotes/origin/main", "HEAD");
+
+          const read = baseConfig(at);
+          expect(read?.packages.toSorted()).toEqual(PACKAGES.toSorted());
+
+          const lists = Option.getOrThrow(baseLists(read?.text ?? "", read?.packages ?? []));
+          expect(lists.size).toBe(TAKEN.length);
+
+          for (const [i, rule] of TAKEN.entries()) {
+            expect([...(lists.get(rule) ?? [])].toSorted(), rule).toEqual([...(excludes[i] ?? [])].toSorted());
+          }
+
+          // Read without its packages, the split base names none of the scope, so it holds no list.
+          expect(Option.getOrThrow(baseLists(read?.text ?? "")).size).toBe(0);
+        },
+      ),
+      { seed: 119120, numRuns: RUNS },
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+
+  expect(drawn).toBe(RUNS);
+});

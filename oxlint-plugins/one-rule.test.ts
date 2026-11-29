@@ -3,11 +3,12 @@
 // green. Plants (each run once, restored): drop each block's `excludeFiles` from the written config (red: a planted `process.stdout` in a client test file
 // fires in the one-rule config and not in the real one); reverse the order of the blocks (red: the later block no longer decides).
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
 import { expect, it } from "vitest";
+import { CONFIG, configText } from "./config.ts";
 import { oneRuleConfig } from "./one-rule.test-support.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -76,7 +77,7 @@ const fires = (at: string, config: string, code: string, samples: ReadonlyArray<
 const folderWith = (samples: ReadonlyArray<Sample>) => {
   // The real path: on a Mac the temp folder is behind a link, and oxlint matches globs on the real one.
   const at = realpathSync(mkdtempSync(join(tmpdir(), "one-rule-law-")));
-  copyFileSync(join(ROOT, ".oxlintrc.json"), join(at, ".oxlintrc.json"));
+  writeFileSync(join(at, CONFIG), `export default ${configText(ROOT)};\n`);
   symlinkSync(join(ROOT, "oxlint-plugins"), join(at, "oxlint-plugins"));
   symlinkSync(join(ROOT, "vendor"), join(at, "vendor"));
 
@@ -94,11 +95,11 @@ const same = (rule: string, js: boolean, code: string, all: ReadonlyArray<Sample
 
   try {
     // An empty answer from both would pass: the planted files together fire under the whole config.
-    expect(fires(at, join(at, ".oxlintrc.json"), code, all).length).toBeGreaterThan(0);
+    expect(fires(at, join(at, CONFIG), code, all).length).toBeGreaterThan(0);
 
     fc.assert(
       fc.property(fc.subarray(all as Sample[], { minLength: 1 }), (samples) => {
-        const whole = fires(at, join(at, ".oxlintrc.json"), code, samples);
+        const whole = fires(at, join(at, CONFIG), code, samples);
         expect(fires(at, one, code, samples)).toEqual(whole);
       }),
       // The first example is every path at once, so each run of the law may not be the one that draws the excluded path.

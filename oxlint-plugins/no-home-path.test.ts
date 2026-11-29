@@ -5,12 +5,13 @@
 //
 // This file is the one entry on the rule's own allow list, since its laws spell the shapes: /home/a/, /Users/a/.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Record as Rec, Result, Schema } from "effect";
 import * as fc from "fast-check";
+import { configText } from "./config.ts";
 import { homePaths } from "./no-home-path.ts";
 import { plant } from "./plant.ts";
 import { type Place, PLACES, placed, trees } from "./tracked-text.test-support.ts";
@@ -235,7 +236,7 @@ const Report = Schema.fromJsonString(
 const lintInPlugins = (files: Readonly<Record<string, string>>) => {
   const at = mkdtempSync(join(tmpdir(), "home-path-"));
 
-  const config = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8")
+  const config = configText(ROOT)
     .replace('"./oxlint-plugins/', JSON.stringify(`${ROOT}/oxlint-plugins/`).slice(0, -1))
     .replaceAll('"./vendor/', JSON.stringify(`${ROOT}/vendor/`).slice(0, -1));
 
