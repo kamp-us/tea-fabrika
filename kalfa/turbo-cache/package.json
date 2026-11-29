@@ -1,0 +1,46 @@
+{
+  "name": "@kalfa/turbo-cache",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Turborepo's remote cache as a small Cloudflare Worker: the v8 artifact routes turbo calls, behind one bearer token, with each artifact kept in an R2 bucket under its team and hash. Deployed through Alchemy.",
+  "scripts": {
+    "deploy": "alchemy deploy alchemy.run.ts --stage prod --adopt --yes",
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./memory": "./src/MemoryArtifacts.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@kalfa/diagnostics": "workspace:*"
+  },
+  "peerDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@alchemy.run/cloudflare": {
+      "optional": true
+    },
+    "alchemy": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@cloudflare/workers-types": "5.20261027.1",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}
