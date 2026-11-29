@@ -17,6 +17,9 @@ const expr = (inner: string) => `\${{ ${inner} }}`;
 
 const GUARD = "github.ref == 'refs/heads/main'";
 
+// One concurrency group per head: GitHub keeps one pending run per group, so a shared group drops waiting runs.
+const GROUP = `survivors-${expr("inputs.head")}`;
+
 const BASE = 'base=$(git merge-base origin/main "$head")';
 
 // The line that fails the run when the head is already on main, where the merge base is the head and nothing is checked.
@@ -71,6 +74,7 @@ const goodWorkflow = (second: string): Record<string, unknown> => ({
     },
   },
   permissions: { contents: "read" },
+  concurrency: { group: GROUP, "cancel-in-progress": false },
   jobs: { survivors: goodJob(), [second]: goodJob() },
 });
 
@@ -203,7 +207,17 @@ const forms = fc.oneof(
   }),
   fc.record({
     rule: fc.constantFrom("SV5"),
-    place: fc.constantFrom("run", "with", "nested", "shell", "name", "dir", "workflow-shell", "job-shell"),
+    place: fc.constantFrom(
+      "run",
+      "with",
+      "nested",
+      "shell",
+      "name",
+      "dir",
+      "workflow-shell",
+      "job-shell",
+      "concurrency",
+    ),
     input,
     step: fc.nat(4),
     key: fc.constantFrom("a", "token", "path"),
@@ -238,6 +252,11 @@ const forms = fc.oneof(
   fc.record({
     rule: fc.constantFrom("SV8"),
     value: fc.constantFrom<unknown>(true, "true", 1, "delete", "no-with", "extra"),
+    where,
+  }),
+  fc.record({
+    rule: fc.constantFrom("SV12"),
+    shape: fc.constantFrom("shared", "files", "bare", "ref", "cancel", "no-cancel", "none", "job"),
     where,
   }),
   fc.record({
@@ -393,6 +412,9 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
         case "job-shell":
           job["defaults"] = { run: { shell: `bash ${form.input}` } };
           break;
+        case "concurrency":
+          w["concurrency"] = { ...map(w["concurrency"]), [form.key]: form.input };
+          break;
       }
 
       break;
@@ -519,6 +541,39 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
       break;
     }
 
+    case "SV12": {
+      const concurrency = map(w["concurrency"]);
+
+      switch (form.shape) {
+        case "shared":
+          concurrency["group"] = "survivors";
+          break;
+        case "files":
+          concurrency["group"] = `survivors-${expr("inputs.files")}`;
+          break;
+        case "bare":
+          concurrency["group"] = expr("inputs.head");
+          break;
+        case "ref":
+          concurrency["group"] = `survivors-${expr("github.ref")}`;
+          break;
+        case "cancel":
+          concurrency["cancel-in-progress"] = true;
+          break;
+        case "no-cancel":
+          delete concurrency["cancel-in-progress"];
+          break;
+        case "none":
+          delete w["concurrency"];
+          break;
+        case "job":
+          target(form.where)["concurrency"] = { group: "survivors", "cancel-in-progress": false };
+          break;
+      }
+
+      break;
+    }
+
     case "SV11":
       editRun(target(form.where), (run) => {
         const without = run.replace(`${ON_MAIN}\n`, "");
@@ -562,7 +617,7 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
   }
 };
 
-const RULES = ["SV1", "SV10", "SV11", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
+const RULES = ["SV1", "SV10", "SV11", "SV12", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
 
 // A shell or working directory set with an input breaks both SV5 and SV10; every other form breaks one rule.
 const SHELL_PLACES = ["shell", "dir", "workflow-shell", "job-shell"];
@@ -648,8 +703,9 @@ it("pinned: the good workflow these laws break passes, in any key order", () => 
 // `--base` anywhere in a run or after a bare `--`, read only steps for inputs, count only `base=` lines after the
 // merge-base line, drop the permissions, persist-credentials, env or --base check, read env keys only on the step,
 // read no defaults, accept any shell that starts with bash, drop the working-directory or GITHUB_ENV check, drop the
-// on-main line's check, its depth, its separator or its place between the merge-base line and the call): its form
-// passes.
+// on-main line's check, its depth, its separator or its place between the merge-base line and the call, read the
+// group by substring or drop the cancel-in-progress or job check, or leave every concurrency key unread for inputs):
+// its form passes.
 it("each broken form, in the job named survivors or a second one and in any key order, is named by its rules", () => {
   fc.assert(
     fc.property(forms, second, fc.boolean(), (form, name, reverse) => {
