@@ -12,7 +12,7 @@ Treat CI as a distributed system. Its config lives in the environment, never in 
 
 Hand each fix to a **lane**: a child cloud session that owns one issue from plan to merge. A lane plans, writes laws then build, has a fresh reviewer review, runs fix rounds until the review answers done, keeps its branch current with main, and waits for CI on its head. On a normal day it lands its own pull request through the merge queue. During a sev it never merges and never turns on merge when ready: once the review answered done and `ci-required` is green on a head holding current main, it marks the pull request ready and sends you `ready <pr> <full head sha>`, and you land each with `sev.ts land <pr> <sha>`, one at a time, in the order the sev skill's runbooks give. It reports to you as its final text.
 
-Brief a lane with context pointers: the issue, the runbook, the measured numbers, what is ruled out. Every brief says a message from you is in scope.
+Brief a lane with context pointers: the issue, the runbook, the measured numbers, what is ruled out. Every brief says a message from you is in scope. Every brief also says: subscribe to your own pull request with `subscribe_pr_activity` when you open it, and read and fix a red CI on your head yourself; report only "ready", a blocker or a design call.
 
 Read a lane's state from its pull request (draft, head, checks) and its last message to you. Call `list_events` only with `kinds: ["result"]` and a small limit.
 
