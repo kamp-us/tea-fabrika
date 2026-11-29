@@ -11,6 +11,8 @@
     ".": "./src/index.ts",
     "./DocsOnly": "./src/DocsOnly.ts",
     "./DocsOnly.test-support": "./src/DocsOnly.test-support.ts",
+    "./memory": "./src/MemoryBuildHost.ts",
+    "./test": "./src/BuildHostTest.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
