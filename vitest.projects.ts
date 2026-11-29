@@ -3,7 +3,7 @@
 // kalfa/quality's sources, and a package whose program reached them would type-check another package's files under
 // its own rules. This file imports nothing from kalfa/quality, and holds a law (scripts/vitest-projects.test.ts).
 import { globSync, readFileSync } from "node:fs";
-import { basename, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { configDefaults, type Plugin } from "vitest/config";
 import { parseCLI } from "vitest/node";
 import { hostFiles } from "./vitest.hostrun.ts";
@@ -67,12 +67,16 @@ export const EXCLUDE = [
 // `--changed` still runs its tests, and `--project next` does not. Found by a glob over the same package folders as
 // NEXT's, so a new package's config needs no edit here. `testConfig` below keeps its files, since Stryker reads that one
 // flat config and must keep reaching them; their settings are the shared base's in both.
-export const OWN_CONFIGS = globSync(
+const OWN_RELATIVE = globSync(
   [...new Set(NEXT.map((glob) => `${glob.slice(0, glob.indexOf("/src/"))}/vitest.config.ts`))],
   { cwd: import.meta.dirname },
 ).toSorted();
 
-const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
+const OWN_FOLDERS = OWN_RELATIVE.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
+
+// Each own config by its path from this folder, not from a run's root, so a run with another `--root` (a stand-in
+// tree) still finds it (monorepo M1). The root config lists them as projects, and shard-rows.ts reads their files.
+export const OWN_CONFIGS = OWN_RELATIVE.map((path) => join(import.meta.dirname, path));
 
 // A person's or an agent's `vitest` command. Stryker and other programs that load this config go
 // their own way.

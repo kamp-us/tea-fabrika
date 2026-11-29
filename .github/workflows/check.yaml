@@ -511,7 +511,8 @@ jobs:
       # a number needs no commit. This step runs first and fails with the variable's name and the JSON to set when
       # the variable or one of its keys is missing, or when the keys break a relation the jobs need; it uses the runner's
       # own Node, with no checkout. The keys below are exactly the keys the two jobs read, and their values pass the
-      # relations (workflow-lint's R3 holds both).
+      # relations (workflow-lint's R3 holds both). The optional keys are read by no job yet: turbo_api, an https URL, and
+      # turbo_team, a slug, for a later turbo step (PR 2525). A missing one passes; a present one in no format fails, by name.
       - name: check CI_CONFIG
         env:
           CI_CONFIG: ${{ vars.CI_CONFIG }}
@@ -528,6 +529,10 @@ jobs:
             related_integration_timeout_minutes: 20,
             related_tooling_timeout_minutes: 33,
           };
+          const optional = {
+            turbo_api: "url",
+            turbo_team: "slug",
+          };
           let config;
           try {
             config = JSON.parse(process.env.CI_CONFIG ?? "");
@@ -538,6 +543,20 @@ jobs:
           const missing = Object.keys(keys).find((key) => !ok(key));
           if (missing !== undefined) {
             console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable is missing or lacks "${missing}"; set it to ${JSON.stringify(keys)}`);
+            process.exit(1);
+          }
+          // One exact pattern on the raw string each: an https URL with a lowercase host of at least one dot and an optional
+          // plain path, and no port, user, password, query or whitespace; a slug of a-z, 0-9 and -.
+          const formats = {
+            url: /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(\/[A-Za-z0-9._~\/-]*)?$/,
+            slug: /^[a-z0-9-]+$/,
+          };
+          const fits = (format, value) => typeof value === "string" && formats[format]?.test(value) === true;
+          const bad = Object.keys(optional).find((key) => config[key] !== undefined && !fits(optional[key], config[key]));
+          if (bad !== undefined) {
+            // The refused value is never printed: a URL can carry a user and a password, and the run log is public.
+            const kind = optional[bad] === "url" ? "an https URL of a lowercase host and a plain path alone" : "a slug of a-z, 0-9 and -";
+            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable holds "${bad}" that is not ${kind}`);
             process.exit(1);
           }
           const broken = [

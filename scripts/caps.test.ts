@@ -756,6 +756,9 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
           try {
             mkdirSync(join(dir, "scripts"));
             writeFileSync(join(dir, "scripts/vitest.setup.ts"), "process.env.FABRIKA_HOME = process.env.TEST_HOME;\n");
+            // The test base's own setup runs first (@kalfa/quality/vitest); the stand-in only has to exist.
+            mkdirSync(join(dir, "kalfa/quality/src/vitest"), { recursive: true });
+            writeFileSync(join(dir, "kalfa/quality/src/vitest/Setup.ts"), "export {};\n");
             const source = readFileSync(join(root, ".agents/skills/mutation/scripts/run.sh"), "utf8")
               .split("<<'TS'\n")[1]
               ?.split("\nTS\n")[0];
@@ -788,6 +791,7 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
               expect(got.hookTimeout).toBe(mutation ? 10_000 : 60_000);
               expect(got.home).toBe(join(dir, "marked-home"));
               expect(got.setupFiles).toContain(join(root, "scripts/vitest.setup.ts"));
+              expect(got.setupFiles).toContain(join(root, "kalfa/quality/src/vitest/Setup.ts"));
               expect(got.sequencer).toBe(true);
               expect(got.sharedTimeouts).toEqual([60_000, 60_000]);
 
