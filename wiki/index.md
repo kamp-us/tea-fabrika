@@ -2,6 +2,9 @@
 
 A dated record of the kalfa package build, kept by the two chiefs of staff. Public repo: PRs, decisions and lessons only. Every claim is dated; a changed claim gets a new dated line and the old one is marked superseded.
 
+## Lanes
+- [lanes.md](lanes.md): the board of every running lane and its next action.
+
 ## Roles and process
 - [roles.md](roles.md): who starts work, who talks with the owner, how messages travel.
 - [process.md](process.md): the steps a PR takes, models, lane cap, landing.
