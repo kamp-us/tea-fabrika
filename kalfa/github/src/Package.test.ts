@@ -9,6 +9,14 @@ import { Option, Schema } from "effect";
 import * as GitHub from "./GitHub.ts";
 import { RUN_TIME_ONLY } from "./Octokit.test-support.ts";
 
+// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+const QUALITY = ["@kal", "fa/quality"].join("");
+
+/** The dev dependencies but the shared test settings. */
+const devOnly = (deps: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+
 const root = join(import.meta.dirname, "..");
 
 const workspaceFile = join(root, "..", "..", "pnpm-workspace.yaml");
@@ -42,7 +50,7 @@ it("P1 scenario: the manifest has one dependency, the settings engine, and one p
 
   const named = [
     ...Object.keys(found.dependencies ?? {}),
-    ...Object.keys(found.devDependencies),
+    ...Object.keys(devOnly(found.devDependencies)),
     ...Object.keys(found.peerDependencies),
     ...Object.keys(found.optionalDependencies ?? {}),
   ];
@@ -59,13 +67,15 @@ it("P1 scenario: the manifest has one dependency, the settings engine, and one p
     [part("@kal", "fa/config")]: "workspace:*",
   });
   expect(
-    [found.devDependencies, found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
+    [devOnly(found.devDependencies), found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
       Object.keys(each).filter((name) => name === part("@kal", "fa/config")),
     ),
     "and only a dependency",
   ).toEqual([]);
   expect(Object.keys(found.peerDependencies), "effect is the one peer").toEqual(["effect"]);
-  expect(found.devDependencies["@octokit/openapi-types"], "the types come through the catalog").toBe("catalog:");
+  expect(devOnly(found.devDependencies)["@octokit/openapi-types"], "the types come through the catalog").toBe(
+    "catalog:",
+  );
   expect(Object.keys(found.exports).toSorted()).toEqual([".", "./Settings", "./live", "./package.json", "./test"]);
   expect(found.exports["./test"], "the test module is its own export").toBe("./src/TestGitHub.ts");
   expect(found.exports["./Settings"], "the settings are their own export").toBe("./src/Settings.ts");

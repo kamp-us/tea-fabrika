@@ -12,8 +12,20 @@ export const TURBO = "turbo";
 /** The frozen folders of today's version, which no turbo run in CI picks. A negative filter only takes away. */
 const FROZEN = "--filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'";
 
-/** The job's one affected run: every task of each package its change reaches, and a run summary for the tables. */
-export const TURBO_RUN = `pnpm exec turbo run test lint typecheck --affected --summarize ${FROZEN}`;
+/**
+ * Each package's test run writes its JSON report where the fast-times step reads it and turbo caches it with the task
+ * (turbo.json's test outputs). The flags go to vitest from here, once, not from each package's config or script.
+ */
+export const REPORT = "-- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json";
+
+/**
+ * The job's one affected run: every task of each package its change reaches, and a run summary for the tables. The tests
+ * run on their own, since turbo hands the flags after `--` to every task it runs.
+ */
+export const TURBO_RUN = [
+  `pnpm exec turbo run test --affected --summarize ${FROZEN} ${REPORT}`,
+  `pnpm exec turbo run lint typecheck --affected --summarize ${FROZEN}`,
+].join("\n");
 
 /** The root's uncached `check` task (monorepo M4): the whole-repo tests, on every run, whatever the affected run picked. */
 export const CHECK_RUN = "pnpm exec turbo run check --summarize";
@@ -21,7 +33,7 @@ export const CHECK_RUN = "pnpm exec turbo run check --summarize";
 /** The whole repo once, on the `fast-times` label: each package's typecheck and tests, forced, and the root's next project. */
 const WHOLE_REPO = [
   `pnpm exec turbo run typecheck --force --summarize ${FROZEN}`,
-  `pnpm exec turbo run test --force --summarize ${FROZEN}`,
+  `pnpm exec turbo run test --force --summarize ${FROZEN} ${REPORT}`,
   'pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"',
 ].join("\n");
 

@@ -265,35 +265,49 @@ const testOutputs = (): string[] =>
 
 const ft4 = { cases: 0, folders: new Set<string>() };
 
-// Each folder's own config, as Vitest loads it from that folder.
-const configs = new Map(
-  await Promise.all(
-    OWN_DRAWN.map(async (folder) => [folder, (await import(join(repo, folder, "vitest.config.ts"))).default] as const),
-  ),
-);
+/** The turbo job's commands that run the package tests: its affected run and the label's whole-repo run. */
+const testRuns = (): string[] => {
+  const workflow = parse(readFileSync(join(repo, ".github/workflows/check.yaml"), "utf8"));
+  const steps: { run?: string }[] = workflow?.jobs?.turbo?.steps ?? [];
+
+  return steps.flatMap((step) => (step.run ?? "").split("\n")).filter((line) => /\bturbo run test\b/.test(line));
+};
+
+/** The flags a command hands vitest after turbo's `--`. */
+const passed = (command: string): string[] => {
+  const at = command.indexOf(" -- ");
+
+  return at < 0
+    ? []
+    : command
+        .slice(at + 4)
+        .split(/\s+/)
+        .filter((flag) => flag !== "");
+};
 
 it.prop(
-  "FT4: each package with its own vitest.config.ts writes a JSON report on every run, where the fast-times step reads it and turbo caches it with the test task",
+  "FT4: each turbo run of the package tests tells vitest to write a JSON report, where the fast-times step reads it for every package with its own config and turbo caches it with the test task",
   { folder: Schema.Literals(OWN_DRAWN) },
   ({ folder }) => {
     ft4.cases++;
     ft4.folders.add(folder);
-    // Plant: drop the json reporter from vitest.shared.ts, move its report out of the glob's reach, or leave it out of
-    // the test task's outputs.
-    const test = configs.get(folder)?.test ?? {};
-    const reporters: unknown[] = [test.reporters ?? []].flat();
-    const json = typeof test.outputFile === "object" ? test.outputFile?.json : undefined;
-    expect(
-      reporters.some((reporter) => reporter === "json" || (Array.isArray(reporter) && reporter[0] === "json")),
-      `${folder}'s config writes a JSON report`,
-    ).toBe(true);
-    expect(typeof json, `${folder}'s config names the report's file`).toBe("string");
-    const path = `${folder}/${String(json)}`;
-    expect(
-      filesGlobs().some((glob) => match.isMatch(path, glob, { dot: true })),
-      `${path} is under a --files glob of the fast-times step`,
-    ).toBe(true);
-    expect(testOutputs(), "turbo caches the report with the test task").toContain(String(json));
+    // Plant: drop the reporter flags from the job's affected test run, move its report out of the glob's reach, or
+    // leave it out of the test task's outputs.
+    const runs = testRuns();
+    expect(runs.length, "the turbo job runs the package tests").toBeGreaterThan(0);
+
+    for (const command of runs) {
+      const flags = passed(command);
+      expect(flags, `${command} writes a JSON report`).toContain("--reporter=json");
+      const json = flags.find((flag) => flag.startsWith("--outputFile.json="))?.slice("--outputFile.json=".length);
+      expect(typeof json, `${command} names the report's file`).toBe("string");
+      const path = `${folder}/${String(json)}`;
+      expect(
+        filesGlobs().some((glob) => match.isMatch(path, glob, { dot: true })),
+        `${path} is under a --files glob of the fast-times step`,
+      ).toBe(true);
+      expect(testOutputs(), "turbo caches the report with the test task").toContain(String(json));
+    }
   },
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );

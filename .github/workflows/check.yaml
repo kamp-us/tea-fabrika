@@ -667,7 +667,9 @@ jobs:
           restore-keys: turbo-${{ runner.os }}-
       - name: turbo
         timeout-minutes: 30
-        run: pnpm exec turbo run test lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+        run: |-
+          pnpm exec turbo run test --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
+          pnpm exec turbo run lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
       # The root's uncached check task (monorepo M4): the whole-repo tests, which read files no package owns, on every run.
       - name: check
         if: ${{ !cancelled() }}
@@ -704,7 +706,7 @@ jobs:
         timeout-minutes: 60
         run: |-
           pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-          pnpm exec turbo run test --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec turbo run test --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
           pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
       - name: fast times
         if: ${{ !cancelled() }}

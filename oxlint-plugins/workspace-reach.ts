@@ -19,6 +19,11 @@ import { parse } from "yaml";
 // kalfa packages are built ahead of their users, as next/ is.
 const STARTS = ["apps/*", "oxlint-plugins", ".github/ci", ".agents", "scripts", "kalfa/*"];
 
+/** The workspace packages the root may still name, each with why. Only these, by name. */
+const ROOT_MAY_NAME: Readonly<Record<string, string>> = {
+  "@kampus/vitest": "vitest.shards.ts needs it until M8 (#2504)",
+};
+
 /** next/ is left out while it grows: Tier 1 builds a piece before its app names it. */
 const LEFT_OUT = /^next\//;
 
@@ -86,12 +91,24 @@ const run = (): {
 
   const starts = Arr.map(STARTS, matcher);
 
-  const folders = pipe(
+  // Every member of the workspace, next/ included: the root may name none of them.
+  const all = pipe(
     tracked.stdout.split("\0"),
     Arr.filter((file) => file !== "" && file !== "package.json"),
     Arr.map((file) => dirname(file)),
-    Arr.filter((folder) => !LEFT_OUT.test(folder) && Arr.some(members, (m) => m.test(folder))),
+    Arr.filter((folder) => Arr.some(members, (m) => m.test(folder))),
   );
+
+  const memberNames = new Set(
+    Arr.flatMap(all, (folder) => {
+      const name = read(join(folder, "package.json")).name;
+
+      return name === null ? [] : [name];
+    }),
+  );
+
+  // The members the reach check judges: next/ is left out while it grows.
+  const folders = Arr.filter(all, (folder) => !LEFT_OUT.test(folder));
 
   const byName = new Map<string, { readonly folder: string; readonly manifest: Manifest }>();
 
@@ -105,7 +122,10 @@ const run = (): {
 
   const reached = new Set<string>();
 
-  const named = Arr.filter(read("package.json").deps, (name) => byName.has(name)).toSorted();
+  const named = Arr.filter(
+    read("package.json").deps,
+    (name) => memberNames.has(name) && !Object.hasOwn(ROOT_MAY_NAME, name),
+  ).toSorted();
 
   const queue = [
     ...pipe(
