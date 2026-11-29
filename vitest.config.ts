@@ -362,9 +362,8 @@ export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
-    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above). By its path
-    // from this folder, not from the run's root, so a run with another `--root` (a stand-in tree) still finds it.
-    projects: [...projects, ...OWN_CONFIGS.map((path) => join(import.meta.dirname, path))],
+    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above).
+    projects: [...projects, ...OWN_CONFIGS],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },

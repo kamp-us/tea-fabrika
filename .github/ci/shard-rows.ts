@@ -1,9 +1,9 @@
 // Today's CI, about next/ and Kalfa test files.
-import { dirname, relative, resolve } from "node:path";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect, Record as Rec, Schema } from "effect";
 import { createVitest } from "vitest/node";
-import config, { projects } from "../../vitest.config.ts";
+import { projects } from "../../vitest.config.ts";
 import { full, measured } from "../../vitest.shards.ts";
 
 /** A file of today's frozen version: CI runs none of its tests, so no row may time one (ticket 2496). */
@@ -74,30 +74,6 @@ export const nextFiles = (root: string) =>
  */
 export const projectFiles = (root: string, name: string) => Effect.runPromise(selected(root, name));
 
-/**
- * The test files of each package with its own vitest.config.ts, the root config lists as a project by its path (monorepo
- * M1): its `test` script runs them, not a vitest leg, so a shard row of one is no stale row. Each config selects from its
- * own folder, as Vitest itself does; the paths are from `root`, in path order. A Promise, as `nextFiles` is.
- */
-export const ownFiles = (root: string) =>
-  Effect.runPromise(
-    Effect.forEach(
-      (config.test?.projects ?? []).flatMap((project) => (typeof project === "string" ? [project] : [])),
-      (path) =>
-        Effect.acquireUseRelease(
-          vitestCall(() =>
-            createVitest("test", { root: resolve(root, dirname(path)), config: resolve(root, path), watch: false }),
-          ),
-          (vitest) =>
-            vitestCall(() => vitest.globTestSpecifications()).pipe(
-              Effect.map((specs) => specs.map((spec) => relative(root, spec.moduleId))),
-            ),
-          (vitest) => vitestCall(() => vitest.close()).pipe(Effect.orDie),
-        ),
-      { concurrency: 1 },
-    ).pipe(Effect.map((files) => files.flat().toSorted())),
-  );
-
 /** next/'s visual files, the `next-visual` project: the end-to-end legs run them. */
 export const visualFiles = (root: string) => Effect.runPromise(selected(root, "next-visual"));
 
@@ -121,7 +97,7 @@ export const main = (rows: readonly string[], write: (line: string) => void, tab
 // stale line, exit 1). Restored, it printed nothing and exited 0.
 if (import.meta.main) {
   const root = fileURLToPath(new URL("../../", import.meta.url));
-  const files = [...(await nextFiles(root)), ...(await visualFiles(root)), ...(await ownFiles(root))];
+  const files = [...(await nextFiles(root)), ...(await visualFiles(root))];
   const write = (line: string) => console.error(line);
   // The full-depth table is judged the same way: a renamed file must not keep a row in either.
   process.exitCode = Math.max(
