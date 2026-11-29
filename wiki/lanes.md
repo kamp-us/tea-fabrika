@@ -2,11 +2,11 @@
 
 The orchestrator's record (software-factory term): one row per run. Rewritten on every lane check; history lives in git. A row whose lane says done gets its next action at once: land (auto-merge), recheck, or archive.
 
-## 2026-11-29 00:48 UTC
+## 2026-11-29 00:50 UTC
 
 | PR | Work | Step | Next |
 |---|---|---|---|
-| https://github.com/kamp-us/tea-fabrika/pull/2477 | cloud push fallback | reviewed, green | auto-merge on; lands via queue |
+| https://github.com/kamp-us/tea-fabrika/pull/2477 | cloud push fallback | MERGED 00:49 via auto-merge from the cloud | done |
 | https://github.com/kamp-us/tea-fabrika/pull/2403 | Program 2126 | merge-ready | guard check (Mac), then auto-merge |
 | https://github.com/kamp-us/tea-fabrika/pull/2406 | Secrets 2053 | fix round + recheck | child session |
 | https://github.com/kamp-us/tea-fabrika/pull/2399 | Config 2057 | tests round + recheck | child session |
@@ -14,7 +14,7 @@ The orchestrator's record (software-factory term): one row per run. Rewritten on
 | https://github.com/kamp-us/tea-fabrika/pull/2391 | Git fetch 1938 | merge main, CI, recheck, proof | child session |
 | https://github.com/kamp-us/tea-fabrika/pull/2405 | Permissions 2092 | fix round | subagent in lead box |
 | https://github.com/kamp-us/tea-fabrika/pull/2408 | Identity 2110 | tests round (verify.ts law) | subagent in lead box |
-| https://github.com/kamp-us/tea-fabrika/pull/2471 | Ledger 2083 | tests | subagent in lead box |
+| https://github.com/kamp-us/tea-fabrika/pull/2471 | Ledger 2083 | laws pushed (7a9f37a05); build + review | child session |
 | https://github.com/kamp-us/tea-fabrika/pull/2472 | Ledger 2086 | tests | subagent in lead box |
 | https://github.com/kamp-us/tea-fabrika/pull/2473 | CI 2156 | tests (slice 1) | subagent in lead box |
 | https://github.com/kamp-us/tea-fabrika/pull/2415 | guard check in Actions | last fix round | child session |
