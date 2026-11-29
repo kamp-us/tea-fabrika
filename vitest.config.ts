@@ -82,7 +82,7 @@ const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
-  // The shared base's setup file and time limits, which each package's own config takes too (vitest.shared.ts), and
+  // The shared base's setup file and time limits (@kalfa/quality/vitest, by path), which each package's own config takes too, and
   // the root's own setup after it: the fabrika app's home, which the tests this config runs read.
   ...base.test,
   setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(import.meta.dirname, "scripts/vitest.setup.ts")],

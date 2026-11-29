@@ -40,8 +40,9 @@ const {resolveConfig} = await import(${JSON.stringify(pathToFileURL(createRequir
 if (process.env.TEST_NODE_MISSING === '1') Object.defineProperty(process.versions, 'node', {value: undefined});
 const value = process.env.TEST_IMPORT_ONLY === '1' ? base : await resolveConfig({...base, configFile: false}, 'serve', 'test');
 if (process.env.TEST_SETUP === '1') {
-  // A setup path under the root (vitest.shared.ts gives an absolute one) is read from the stand-in root when one is given.
-  for (const file of [value.test.setupFiles ?? []].flat()) await import(new URL(file.startsWith(${JSON.stringify(`${root}/`)}) ? file.slice(${JSON.stringify(`${root}/`)}.length) : file, process.env.TEST_SETUP_ROOT ?? ${JSON.stringify(pathToFileURL(`${root}/`).href)}));
+  // The root's own setup (scripts/) is read from the stand-in root when one is given; the shared base's setup, which the
+  // root config reads by path from kalfa/quality, is read where it is.
+  for (const file of [value.test.setupFiles ?? []].flat()) await import(file.startsWith(${JSON.stringify(`${root}/scripts/`)}) ? new URL(file.slice(${JSON.stringify(`${root}/`)}.length), process.env.TEST_SETUP_ROOT ?? ${JSON.stringify(pathToFileURL(`${root}/`).href)}).href : new URL(file, "file:///").href);
 }
 console.log(JSON.stringify({workers: value.test.maxWorkers, home: process.env.FABRIKA_HOME ?? null,
   personHome: process.env.HOME ?? null,

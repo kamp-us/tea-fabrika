@@ -667,7 +667,9 @@ jobs:
           restore-keys: turbo-${{ runner.os }}-
       - name: turbo
         timeout-minutes: 30
-        run: pnpm exec turbo run test lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+        run: |-
+          pnpm exec turbo run test --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
+          pnpm exec turbo run lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
       # Turbo caches a task only once it passed, so a red run still saves the green ones.
       - name: save the turbo cache
         if: ${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}
@@ -699,7 +701,7 @@ jobs:
         timeout-minutes: 60
         run: |-
           pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-          pnpm exec turbo run test --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec turbo run test --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
           pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
       - name: fast times
         if: ${{ !cancelled() }}
