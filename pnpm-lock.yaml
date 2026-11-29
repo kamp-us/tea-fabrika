@@ -1156,6 +1156,9 @@ importers:
       rolldown:
         specifier: 'catalog:'
         version: 1.2.13
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1223,6 +1226,9 @@ importers:
       react:
         specifier: 'catalog:'
         version: 19.3.1
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1284,6 +1290,9 @@ importers:
       rolldown:
         specifier: 'catalog:'
         version: 1.2.13
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1312,6 +1321,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1340,6 +1352,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1386,6 +1401,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1429,6 +1447,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1457,6 +1478,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1497,6 +1521,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1525,6 +1552,9 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2
+      tea-fabrika:
+        specifier: workspace:*
+        version: link:../../..
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

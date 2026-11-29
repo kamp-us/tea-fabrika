@@ -67,7 +67,7 @@ const EXCLUDE = [
 ];
 
 // A package of next/'s globs that has its own vitest.config.ts runs its own tests (its `test` script, turbo's `test`
-// task), so the `next` project leaves its folder out and the root lists its config as a project of its own: a root
+// task), so the `next` project leaves its folder out (NEXT_SHARED) and the root lists its config as a project of its own: a root
 // `--changed` still runs its tests, and `--project next` does not. Found by a glob over the same package folders as
 // NEXT's, so a new package's config needs no edit here. `testConfig` below keeps its files, since Stryker reads that one
 // flat config and must keep reaching them; their settings are vitest.shared.ts's in both.
@@ -76,7 +76,30 @@ const OWN_CONFIGS = globSync(
   { cwd: import.meta.dirname },
 ).toSorted();
 
-const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
+const OWN_FOLDERS = OWN_CONFIGS.map((path) => path.slice(0, -"/vitest.config.ts".length));
+
+// NEXT's globs without the folders that have their own config: each glob's package segment (`kalfa/*`) names them as
+// not picked (`kalfa/!(ledger)`), so the `next` project leaves them out by its include, not its exclude, and REPO_READERS
+// below can still be picked from one of them.
+const NEXT_SHARED = NEXT.map((glob) => {
+  const group = glob.slice(0, glob.indexOf("/*/"));
+  const names = OWN_FOLDERS.filter((folder) => folder.startsWith(`${group}/`)).map((folder) => basename(folder));
+
+  return names.length === 0 ? glob : glob.replace("/*/", `/!(${names.join("|")})/`);
+});
+
+// The tests in a folder with its own config that read the whole repo (all of next/, layer-rules.json, the lockfile, the
+// root lint config): repo checks, not package tests, which turbo's cache would replay when a file they read but do not
+// declare changes. They stay in the root `next` project, where they ran before their package got its config, and that
+// config leaves them out. Monorepo M4 moves them to an uncached `check` task.
+const REPO_READERS = [
+  // pnpm-lock.yaml, pnpm-workspace.yaml and the file the workspace registers.
+  "next/apps/fabrika/src/exam/alchemy-lifecycle.test.ts",
+  // The root .oxlintrc.json.
+  "next/apps/fabrika/src/exam/edge-config.test.ts",
+  // The root layer-rules.json.
+  "next/apps/fabrika/src/exam/rows.test.ts",
+];
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
@@ -285,8 +308,8 @@ export const projects = [
     extends: true,
     test: {
       name: "next",
-      include: [...NEXT],
-      exclude: [...EXCLUDE, ...INTEGRATION, ...VISUAL, ...KALFA_VISUAL, ...OWN_FOLDERS],
+      include: [...NEXT_SHARED, ...REPO_READERS],
+      exclude: [...EXCLUDE, ...INTEGRATION, ...VISUAL, ...KALFA_VISUAL],
     },
   },
   { extends: true, test: { name: "next-integration", include: [...INTEGRATION], exclude: [...EXCLUDE] } },
@@ -358,8 +381,9 @@ export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
-    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above).
-    projects: [...projects, ...OWN_CONFIGS],
+    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above). By its path
+    // from this folder, not from the run's root, so a run with another `--root` (a stand-in tree) still finds it.
+    projects: [...projects, ...OWN_CONFIGS.map((path) => join(import.meta.dirname, path))],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },
