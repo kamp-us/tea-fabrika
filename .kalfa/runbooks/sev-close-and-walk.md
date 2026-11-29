@@ -4,11 +4,6 @@ summary: Every fix has merged, the owner called it off, or the issue closed; clo
 
 # Close a sev and walk
 
-Written from the sev0s and sev1s of 2026-11-15 and 2026-11-18
-(`field/notes/2026-11-14-ci-sev0-froze-ci-and-ended-as-a-sev1.json`,
-`field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json` and
-`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). On 2026-11-14 a sev0 stayed
-open in name for about two and a half hours after its fixes merged, and a rerun tested a main 40 minutes old.
 `sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout.
 
 ## Trigger
@@ -18,28 +13,17 @@ open in name for about two and a half hours after its fixes merged, and a rerun 
 
 ## Roles
 
-- Incident commander: the lead session or the sev commander, in any session, laptop or cloud. It closes the sev0 and walks the list.
+- Incident commander: the lead session or the sev commander. It closes the sev0 and walks the list.
 - The owner: calls it off, if it did not end by itself.
 
 ## Steps
 
-- [ ] A sev0: `sev.ts close --by lead`, or `--by owner` when he called it off. It stops the cancel loop, starts
-  main's full run on main itself, once, and reruns nothing. It prints the walk, the summary for the
-  write-up and the level now.
-- [ ] A run the freeze canceled and a red run that stopped itself both end `cancelled`, and a rerun tests old code,
-  so nothing is rerun. Walk the list `close` prints, in its order, on the merge line: merge main into each
-  branch and push, so a fresh run tests today's main. A branch that already holds main's head gets its fresh run
-  with its next push.
-- [ ] After a big rename on main, GitHub may mark pull requests as conflicting that a local merge resolves. Merge
-  main locally and push.
-- [ ] Tell every agent that stopped for the sev0 that it may go on.
-- [ ] The level now: a sev1 if a `ci-scheduled` issue is open, else none. In that sev1 the runbook is
-  `sev-main-is-red.md`; a speed issue has no runbook yet (the sev skill says so). Main's full run starts on a push and hourly, and `close` has started one now.
-- [ ] A sev1 needs no close command: its issue closes itself, and `sev.ts status` reads none. A fix still named after
-  its pull request merged is replaced by the next `sev.ts fix`.
-- [ ] Write one note under `field/notes/` the same day: what broke; each level and when it started and ended;
-  each fix with its pull request; what it cost (runner minutes, hours of stopped work, agent dollars); and what we
-  learned, including any doubt about the level. For a sev0, paste the summary `close` printed.
+- [ ] A sev0: `sev.ts close --by lead`, or `--by owner`. It stops the loop, starts main's full run, and prints the
+  walk, the summary and the level now. A sev1 needs no close command.
+- [ ] Walk the list `close` prints: rerun nothing, since a rerun tests old code. Each pull request's owner merges
+  main in and pushes, so a fresh run tests today's main.
+- [ ] Tell every agent that stopped that it may go on.
+- [ ] Write the note the sev skill's "The write-up" describes, the same day.
 
 ## Exit
 
