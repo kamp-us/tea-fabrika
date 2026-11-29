@@ -9,7 +9,9 @@
     "./window": "./src/window.tsx"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p ."
+    "test": "vitest run",
+    "lint": "node ../../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@demlik/tea": "catalog:",
@@ -20,6 +22,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "tea-fabrika": "workspace:*",
     "@effect/vitest": "catalog:",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",

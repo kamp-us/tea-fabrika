@@ -10,7 +10,9 @@
     "./RunnerTest": "./src/RunnerTest.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p ."
+    "test": "vitest run",
+    "lint": "node ../../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@demlik/tea": "catalog:",
@@ -18,6 +20,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "tea-fabrika": "workspace:*",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "fast-check": "catalog:",
