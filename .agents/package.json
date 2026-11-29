@@ -12,8 +12,7 @@
     "@tea-fabrika/skill-lead": "workspace:*",
     "@tea-fabrika/skill-mutation": "workspace:*",
     "@tea-fabrika/skill-plan": "workspace:*",
-    "@tea-fabrika/skill-sev": "workspace:*",
-    "@tea-fabrika/skill-step-commit": "workspace:*"
+    "@tea-fabrika/skill-sev": "workspace:*"
   },
   "volta": {
     "extends": "../package.json"

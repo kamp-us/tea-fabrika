@@ -203,16 +203,13 @@ These hold in every laws round, so the brief does not repeat them.
   changed under vitest by path (tsc checks its types and only vitest runs its bodies, and CI runs
   both), and the list ratchet CI runs that local lint does not:
   `node next/apps/fabrika/src/exam/ratchet.ts --base "$(git merge-base origin/main HEAD)"` exits 0.
-- **Commit and push:** commit your own paths by name with the step-commit skill's
-  `stepcommit.sh --body-file <file> tests <ticket> "<subject>" <path>...`, a plain-word subject,
-  no trailer naming a chat tool and no session link. The body file is your plant record: one line
-  per new law, `Plant: <law title>: <what you broke>: <the failure's first line>`, and the reach
-  table of step 2 under them. The reviewer reads it from
-  `git log`, not from your answer, and `stepcommit.sh` refuses a tests commit with no `Plant:`
-  line. A fix round commits the same way, `stepcommit.sh --body-file <file> fix ...`, with the plants it ran: a `fix` commit that names a test file (`*.test.ts`, `*.test-support.ts`) is refused without a `Plant:` line.
-  `stepcommit.sh` pushes. No force push. A refused push is reported with its
-  exact command, never worked around.
-  A laws commit may also carry `Survivor:` answers on their own: `stepcommit.sh --empty --body-file <file> tests <ticket> "<subject>"`, as [the build skill](../build/SKILL.md#steps) shows.
+- **Commit and push:** `git add` your own paths by name, `git commit -F <file>`,
+  `git push -u origin <branch>`, a plain-word subject, no trailer naming a chat tool and no session
+  link. The commit message carries one `Plant: <law title>: <what you broke>: <the failure's first line>`
+  line per new law, with the reach table of step 2 under them; the reviewer reads it from `git log`,
+  and a fix round that touches a test file commits its plants the same way. No force push. A
+  refused push is reported with its exact command, never worked around.
+  A laws commit may also carry `Survivor:` answers on their own: `git commit --allow-empty -F <file>`, as [the build skill](../build/SKILL.md#steps) shows.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in
   committed text.
 - **Report** (one report with the build's) for a reader who saw none of the work, the answer first: every planned law written,

@@ -25,7 +25,7 @@ const handle = (code: number, out = "https://github.com/owner/repo/pull/71\n") =
 /** GitHub's REST answer to a new draft: its number and the head it holds. */
 const madeDraft = (sha: string) => JSON.stringify({ number: 71, head: { sha } });
 
-/** gh answers REST calls with `rest`, and every other command (the bot) with the draft's URL. */
+/** gh answers REST calls with `rest`, and every other command with a pull request URL. */
 const layers = (code: number, cloud = false, rest: string = madeDraft("a".repeat(40))) => {
   const spawner = Recorder.layer(ChildProcessSpawner.ChildProcessSpawner, {
     spawn: (command) =>
@@ -39,9 +39,9 @@ const layers = (code: number, cloud = false, rest: string = madeDraft("a".repeat
 
 const commandArgs = (command: ChildProcess.StandardCommand) => command.args.map(String);
 
-describe("PullRequestsGh draft actor selection", () => {
+describe("PullRequestsGh draft", () => {
   it.effect.prop(
-    "property: on a laptop agent branches use the bot route; other branches, and every branch in a cloud session, get a REST draft as the session's login with the exact text",
+    "property: every branch, on a laptop or in a cloud session, gets a REST draft as the session's login with the exact text",
     { branch: Schema.Literals(["fabrikalfa/task", "person/task", "fabrikalfa-wrong/task"]), cloud: Schema.Boolean },
     ({ branch, cloud }) =>
       Effect.gen(function* () {
@@ -55,41 +55,23 @@ describe("PullRequestsGh draft actor selection", () => {
           return yield* Effect.die("expected one command");
         }
 
-        if (branch.startsWith("fabrikalfa/") && !cloud) {
-          expect(command.command).toBe("node");
-          expect(commandArgs(command)).toEqual([
-            expect.stringMatching(/\/botpush\.mjs$/),
-            "--draft",
-            "owner/repo",
-            branch,
-            "a".repeat(40),
-          ]);
-          const input = command.options.stdin;
-
-          if (!Stream.isStream(input)) {
-            return yield* Effect.die("bot text must travel on stdin");
-          }
-
-          expect(yield* Stream.mkString(Stream.decodeText(input))).toBe(JSON.stringify(text));
-        } else {
-          expect(command.command).toBe("gh");
-          expect(commandArgs(command)).toEqual([
-            "api",
-            "-X",
-            "POST",
-            "repos/owner/repo/pulls",
-            "-f",
-            `title=${text.title}`,
-            "-f",
-            `head=${branch}`,
-            "-f",
-            "base=main",
-            "-f",
-            `body=${text.body}`,
-            "-F",
-            "draft=true",
-          ]);
-        }
+        expect(command.command).toBe("gh");
+        expect(commandArgs(command)).toEqual([
+          "api",
+          "-X",
+          "POST",
+          "repos/owner/repo/pulls",
+          "-f",
+          `title=${text.title}`,
+          "-f",
+          `head=${branch}`,
+          "-f",
+          "base=main",
+          "-f",
+          `body=${text.body}`,
+          "-F",
+          "draft=true",
+        ]);
       }).pipe(Effect.provide(layers(0, cloud))),
   );
 
@@ -98,18 +80,6 @@ describe("PullRequestsGh draft actor selection", () => {
       const error = yield* Effect.flip((yield* PullRequests).draft("person/task", text, "a".repeat(40)));
       expect(error.reason).toBe(`draft 71 holds ${"b".repeat(40)}, not the pushed head ${"a".repeat(40)}`);
     }).pipe(Effect.provide(layers(0, false, madeDraft("b".repeat(40))))),
-  );
-
-  // scenario: auth/HTTP refusal stays one failed bot call; no personal-actor recovery follows.
-  it.effect("scenario: a refused bot draft fails without a CLI fallback", () =>
-    Effect.gen(function* () {
-      const prs = yield* PullRequests;
-      const error = yield* Effect.flip(prs.draft("fabrikalfa/task", text, "a".repeat(40)));
-      expect(error.reason).toContain("bot draft exited 1");
-      const calls = yield* Recorder.calls(ChildProcessSpawner.ChildProcessSpawner, "spawn");
-      expect(calls).toHaveLength(1);
-      expect(calls[0]?.[0]).toMatchObject({ command: "node" });
-    }).pipe(Effect.provide(layers(1))),
   );
 });
 

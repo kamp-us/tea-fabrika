@@ -22,8 +22,8 @@ input that shows it and what done looks like. A bare "continue" makes the agent 
 
 - **Three steps, each its own fresh agent, on Opus at medium effort:** `.claude/agents/step-plan.md`, `step-build.md`
   and `step-review.md`.
-- **One agent writes the laws and the build** (decision 0096), laws first, each with its plant seen red. `stepcommit.sh` refuses a
-  build commit that holds an exam path.
+- **One agent writes the laws and the build** (decision 0096), laws first, each with its plant seen red. A build commit holds no
+  exam path.
 - **A fix round resumes the same laws-and-build agent, and the recheck resumes the same reviewer.** The reviewer wrote
   none of the code.
 - **One agent at a time in a worktree.** Only tickets with disjoint files build side by side.
@@ -238,9 +238,6 @@ Each script's header says its arguments and exit codes; read it before you run o
 | Script | What it is for |
 |---|---|
 | `worktree.ts <name> <branch>` | make `../tf-<name>` on a new branch from `origin/main`, installed |
-| `publish.ts <branch> [--title <t>] [--body-file <f>]` | push and open a draft PR, or set an open PR's title and body |
-| `stepcommit.sh [--body-file <f>] <step> <ticket> "<subject>" <paths>` | the one way to commit; it runs `publish.ts` |
-| `botpush.mjs` | push a branch as the bot |
 | `mutbox.ts` | the mutation run's Stryker sample in a container |
 | `loosening.sh <base> <head> <mapping.md>` | list laws a diff loosened or removed |
 
@@ -250,6 +247,5 @@ other refusal to the owner with the exact command.
 ## Never
 
 - Write a step's work, or reset a branch to take it over.
-- Commit by hand: every lead commit goes through `stepcommit.sh lead`.
 - Hand over unchecked work: a handoff commits only work that passed format, lint and its tests.
 - Read, print or copy a key. Leave a claim or a half-open pull request behind without saying so.

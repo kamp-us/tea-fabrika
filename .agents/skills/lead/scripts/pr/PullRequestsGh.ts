@@ -6,8 +6,8 @@
 // `ready`, `arm`, `admin`) go through `gh api` REST. Two have no REST route on GitHub itself: marking
 // ready and merge when ready. On a laptop they stay `gh pr ready` and the GraphQL mutation; in a
 // cloud session (`cloud`) they take the proxy's own routes, `pulls/<n>/ccr/ready_for_review` and
-// `pulls/<n>/ccr/auto_merge`. A cloud draft on a bot branch is the session's own REST draft, since
-// the bot's key is on the laptop only. `merged`, `enqueue` and `queue` still ask GraphQL (`gh pr`
+// `pulls/<n>/ccr/auto_merge`. Every draft is a REST
+// draft as the session's own login. `merged`, `enqueue` and `queue` still ask GraphQL (`gh pr`
 // and the merge queue, which has no REST route): no script calls them since land.ts went, and in a
 // cloud session they fail with the proxy's refusal.
 import { Effect, Layer, Option, Schema } from "effect";
@@ -271,71 +271,38 @@ export const make = (
       );
     });
 
-    const draft = Effect.fn("PullRequestsGh.draft")(
-      function* (branch: string, text: Text, head: string) {
-        let out;
+    const draft = Effect.fn("PullRequestsGh.draft")(function* (branch: string, text: Text, head: string) {
+      const made = yield* gh([
+        "api",
+        "-X",
+        "POST",
+        `repos/${repo}/pulls`,
+        "-f",
+        `title=${text.title}`,
+        "-f",
+        `head=${branch}`,
+        "-f",
+        "base=main",
+        "-f",
+        `body=${text.body}`,
+        "-F",
+        "draft=true",
+      ]);
 
-        if (branch.startsWith("fabrikalfa/") && !cloud) {
-          const ran = yield* run(
-            "node",
-            [`${import.meta.dirname}/../botpush.mjs`, "--draft", repo, branch, head],
-            cwd,
-            {
-              stdin: JSON.stringify(text),
-            },
-          );
+      const read = yield* Schema.decodeEffect(Made)(made).pipe(
+        Effect.mapError(() =>
+          PullRequestsError.make({ reason: "GitHub answered the draft in a shape we do not read" }),
+        ),
+      );
 
-          if (ran.code !== 0) {
-            return yield* PullRequestsError.make({ reason: `bot draft exited ${ran.code}: ${lastLine(ran)}` });
-          }
+      if (read.head.sha !== head) {
+        return yield* PullRequestsError.make({
+          reason: `draft ${read.number} holds ${read.head.sha}, not the pushed head ${head}`,
+        });
+      }
 
-          out = ran.out;
-        } else {
-          const made = yield* gh([
-            "api",
-            "-X",
-            "POST",
-            `repos/${repo}/pulls`,
-            "-f",
-            `title=${text.title}`,
-            "-f",
-            `head=${branch}`,
-            "-f",
-            "base=main",
-            "-f",
-            `body=${text.body}`,
-            "-F",
-            "draft=true",
-          ]);
-
-          const read = yield* Schema.decodeEffect(Made)(made).pipe(
-            Effect.mapError(() =>
-              PullRequestsError.make({ reason: "GitHub answered the draft in a shape we do not read" }),
-            ),
-          );
-
-          if (read.head.sha !== head) {
-            return yield* PullRequestsError.make({
-              reason: `draft ${read.number} holds ${read.head.sha}, not the pushed head ${head}`,
-            });
-          }
-
-          return read.number;
-        }
-
-        const number = Number(/\/pull\/(\d+)/.exec(out)?.[1]);
-
-        if (!Number.isInteger(number)) {
-          return yield* PullRequestsError.make({ reason: "draft publication named no pull request" });
-        }
-
-        return number;
-      },
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.catchTag("PlatformError", () =>
-        Effect.fail(PullRequestsError.make({ reason: "bot draft could not start" })),
-      ),
-    );
+      return read.number;
+    });
 
     const edit = (number: number, text: Text) =>
       Effect.asVoid(

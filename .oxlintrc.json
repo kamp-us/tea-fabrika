@@ -3821,7 +3821,6 @@
       "files": [
         ".agents/skills/lead/scripts/*.test.ts",
         ".agents/skills/mutation/scripts/*.test.ts",
-        ".agents/skills/step-commit/scripts/*.test.ts",
         "next/apps/fabrika/src/*{.test.ts,.test.tsx,Test.ts}",
         "next/apps/fabrika/src/exam/**/*{.test.ts,.test.tsx,Test.ts}",
         "next/packages/libfabrika/src/*{.test.ts,.test.tsx,Test.ts}",
