@@ -17,6 +17,10 @@ _Avoid_: pipe, port
 One client's socket, held open at the gateway. A signal names the connection it is for.
 _Avoid_: link, session, line, peer
 
+**Note**:
+The small value the app keeps with one connection at the gateway; it lives through the gateway sleeping between frames, and ends with the connection. `save` is its verb.
+_Avoid_: attachment, session, state, assigns
+
 **Gateway**:
 The front door every client connects to; it admits or refuses each one.
 _Avoid_: door, server, proxy, broker
@@ -56,6 +60,10 @@ _Avoid_: revision, protocol id, level
 **Refusal close code**:
 The close code 4000, with which `connect` closes a connection when Transport itself refuses it, a frame that does not fit or no shared version; the reason is the error's name. It sits in the range of 3000 to 4999 that a client may send, since a browser's `WebSocket.close` refuses any other code but 1000.
 _Avoid_: 1002, protocol error code
+
+**Close origin**:
+Who started the end of a connection: the app's handler (`close`), a handler that failed or died, the client's own close, or the platform's error event. The `closed` span writes it as `kalfa.transport.close.origin` (`app`, `failure`, `client` or `error`), beside the close code the connection ended with as `kalfa.transport.close.code`. `CloseOrigin` is its type in the gateway.
+_Avoid_: close reason, close cause, close source
 
 **Feature**:
 One optional thing a client says in its hello that it can do.

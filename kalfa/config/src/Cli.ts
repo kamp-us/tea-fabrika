@@ -54,6 +54,8 @@ const named = Effect.fnUntraced(function* (group: Group, typed: string, closing:
  *
  * **Details**
  *
+ * The command is where a key no installed package owns is caught: it reads every group of the app joined and keeps the strict check, so such a key fails `unknown` with the nearest name, where one package's start leaves it out. `set` and `remove` keep the same check, so a file that holds such a key is not edited until it is fixed.
+ *
  * `repo` is the folder that holds the repo configuration, `<repo>/.<app>/<app>.toml`, and is handed in: the command reads no other folder, the current one included. `version` is the running app's, checked against the repo's minimum. `get <name>` prints the value as one line of JSON. `list` prints every setting: its value as JSON, where it came from, `live` or `restart` (with `file-only`), and its description. `set <name> <value>` reads the text as an environment variable's text is read and edits the file named by `--file`, else the first file the setting may be set in; `remove <name>` takes the key out. Both print nothing. `schema` prints the editor's JSON Schema of the file named by `--file` (the repo's when left out), and `reference` the Markdown reference. Each prints a text whole, and a failed run prints nothing. A read fails with the start's faults, ending `<app> would not start with these settings.`, and a typed name that is no setting fails `unknown`. Each run is a span `config.<subcommand>` with `kalfa.config.app`, and `kalfa.config.setting` once a typed name is found, and no value; `set` and `remove` keep the disk call's span, `config.set` and `config.remove`.
  *
  * **Gotchas**
@@ -74,9 +76,10 @@ export const config = <const App extends string>(
   FileSystem.FileSystem | Path.Path
 > => {
   const group = join(app, groups);
+  const strict = { ...group, others: "refuse" } as const;
   const annotate = Effect.annotateCurrentSpan("kalfa.config.app", app);
   // Nothing is starting, so a fault in the files or the environment says what a start would have done.
-  const read = load(group, toml, options, `${app} would not start with these settings.`);
+  const read = load(strict, toml, options, `${app} would not start with these settings.`);
 
   const get = Command.make(
     "get",
@@ -148,7 +151,7 @@ export const config = <const App extends string>(
           ),
         );
 
-      yield* disk.set(group, toml, setting, given, chosen, found);
+      yield* disk.set(strict, toml, setting, given, chosen, found);
     }),
   ).pipe(Command.withDescription("Set one setting in a configuration file"));
 
@@ -166,7 +169,7 @@ export const config = <const App extends string>(
 
       const chosen = Option.getOrElse(file, () => setting.files[0]);
 
-      yield* disk.remove(group, toml, setting, chosen, yield* disk.locate(app, toml, chosen, options.repo));
+      yield* disk.remove(strict, toml, setting, chosen, yield* disk.locate(app, toml, chosen, options.repo));
     }),
   ).pipe(Command.withDescription("Take one setting out of a configuration file"));
 

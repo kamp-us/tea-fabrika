@@ -37,7 +37,7 @@ One signing key that a secret name has held. A rotation makes a new version, and
 _Avoid_: generation, key id
 
 **Public key**:
-The part of a signing key that anyone may read, used to check its signatures. Every version's public key stays readable, so signatures made before a rotation still check.
+The part of a signing key that anyone may read, used to check its signatures. Every version's public key stays readable, so signatures made before a rotation still check. It is kept as a version, an algorithm and the SPKI bytes, and a version is the fingerprint of that public key.
 _Avoid_: public half, verify key
 
 **Private key's place**:

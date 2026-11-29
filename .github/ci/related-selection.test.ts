@@ -9,6 +9,7 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { projects } from "../../vitest.config.ts";
 import { classify } from "./changes.mjs";
+import { isTrigger } from "./legs.ts";
 import {
   checkDelivery,
   checkFault,
@@ -574,23 +575,50 @@ it.prop(
   options,
 );
 
+// The paths a run's change may touch that Vitest's `forceRerunTriggers` names. Vitest decides what each
+// selects once vitest.changed.ts has narrowed it, so the selector must treat them as any changed file.
+const TRIGGERS = [
+  "pnpm-lock.yaml",
+  "package.json",
+  "kalfa/git/package.json",
+  "next/apps/a/package.json",
+  "tsconfig.base.json",
+  "next/apps/a/tsconfig.json",
+] as const;
+
 // Plants, each run once on related.ts and restored: add P2 by path again on any event (red, its list is
-// asked for and it lands on a leg); stop adding P1 on the route (red, no consumer on a route change).
+// asked for and it lands on a leg); stop adding P1 on the route (red, no consumer on a route change); put
+// `triggers.length > 0` back into `full` (red: a lockfile, package.json or tsconfig change asks for no
+// `--changed` list); `need` is true for a trigger (red: P1 asked for on a trigger change); `full` is
+// always false (red: the record of an unreadable history says it was read); `narrowed` is empty (red: no
+// list carries `--changed`).
 it.prop(
-  "D1 the select step never asks for or adds P2 by path, on any event, whatever changed, and keeps P1 exactly when the package or the fault's route changed or the run is full",
-  { event: Event, changes: Schema.Array(Change).check(Schema.isMaxLength(6)), extra: Change },
-  ({ event, changes, extra }) => {
+  "D1 the select step never asks for or adds P2 by path, on any event, whatever changed, keeps P1 exactly when the package or the fault's route changed or history is unreadable, and passes --changed on every readable change, a rerun trigger among it",
+  {
+    event: Event,
+    changes: Schema.Array(Change).check(Schema.isMaxLength(6)),
+    extra: Change,
+    trigger: Schema.NullOr(Schema.Literals(TRIGGERS)),
+    readable: Schema.Boolean,
+  },
+  ({ event, changes, extra, trigger, readable }) => {
     // At least one package change in half the runs by construction, so both answers are reached.
     const drawn = [...changes, ...(extra.at % 2 === 0 ? [{ ...extra, kind: "package" as const }] : [])];
 
-    const paths = [...new Set(drawn.map(pathOf))];
+    const paths = [...new Set([...drawn.map(pathOf), ...(trigger === null ? [] : [trigger])])];
+
+    // A generated trigger really is one, so the law is never about a path Vitest ignores.
+    if (trigger !== null) {
+      expect(isTrigger(trigger), trigger).toBe(true);
+    }
 
     const asked: string[][] = [];
 
     const integration = "next/packages/a/src/b.integration.test.ts";
 
     const { record } = run({
-      env: envOf(event, "push"),
+      // No base commit is history git cannot read.
+      env: { ...envOf(event, "push"), ...(readable ? {} : { BASE: "" }) },
       git: gitOf(paths),
       list: (args) => {
         asked.push([...args]);
@@ -608,7 +636,8 @@ it.prop(
       },
     });
 
-    const wanted = drawn.some(keeps);
+    // Unreadable history lists everything and keeps P1; a trigger is a changed file like any other.
+    const wanted = !readable || drawn.some(keeps);
 
     expect(asked.filter((args) => args.includes(PACKAGE))).toEqual([]);
     expect(Object.values(record.legs).flat()).not.toContain(PACKAGE);
@@ -617,6 +646,16 @@ it.prop(
     expect(Object.values(record.legs).flat().includes(CONSUMER)).toBe(wanted);
     expect(record.consumer === "").toBe(!wanted);
     expect(record.consumer === "" ? "" : record.projects[record.consumer]).toBe(wanted ? "tooling" : "");
+
+    // Every project's list carries `--changed` from the base on a readable change, and none on an unreadable one.
+    expect(asked.filter((args) => args.includes(`--changed=${BASE}`))).toHaveLength(
+      readable ? (event === "push" ? 2 : 1) : 0,
+    );
+
+    // The record keeps git's whole list and says only whether history was unreadable.
+    expect(record.changed).toEqual(readable ? paths : null);
+    expect(record.full).toBe(!readable);
+    expect("triggers" in record).toBe(false);
   },
   options,
 );
@@ -754,6 +793,7 @@ const expectSelector = (given: Selected) => {
 
   const kinds = new Set(given.changes.map((change) => change.kind));
 
+  // A rerun trigger is a changed file like any other: it keeps no P1 by itself.
   const needed = given.changes.some(keeps);
 
   // Only a P1 Vitest cannot list fails the selector, with no output for the jobs to read. A P2 it cannot
@@ -784,27 +824,18 @@ const expectSelector = (given: Selected) => {
   // A package or next/ change adds the reader tests, which read the parser adapter under kalfa/config/src.
   const readers = kinds.has("next") || kinds.has("package") || kinds.has("readme");
 
-  // A rerun trigger file no longer widens the run by path: Vitest's own `--changed` decides, so nothing here is full.
-  const full = false;
-
   const reached = (universe: readonly string[]) => universe.filter((file) => run.reachable.includes(file));
 
   // The merge line lists no next-integration file at all (integration laws run only in main's full run); P2 is listed only on a full run of the
-  // other events, as any integration file is, and never added for a package change.
+  // other events, as any integration file is, and never added for a package change. The change is readable
+  // and `--changed` goes to Vitest whatever it touches, so only what the stand-in reaches is listed.
   expect(at("next-integration")).toEqual(
     given.event === "push"
-      ? [
-          ...new Set([
-            ...(full ? run.integration : reached(run.integration)),
-            ...(readers ? [INTEGRATION_READER] : []),
-          ]),
-        ].toSorted()
+      ? [...new Set([...reached(run.integration), ...(readers ? [INTEGRATION_READER] : [])])].toSorted()
       : [],
   );
 
-  expect(at("tooling")).toEqual(
-    [...new Set([...(full ? run.tooling : reached(run.tooling)), ...(needed ? [CONSUMER] : [])])].toSorted(),
-  );
+  expect(at("tooling")).toEqual([...new Set([...reached(run.tooling), ...(needed ? [CONSUMER] : [])])].toSorted());
 
   expect(Object.keys(printed).toSorted()).toEqual(["consumer", "files", "legs", "projects", "run"]);
 
@@ -821,7 +852,7 @@ const PARTS = [1, 2] as const;
 
 for (const part of PARTS) {
   it.prop(
-    "D1 the selector, run as CI runs it, selects P1 exactly for a package or route change or a full run, never P2 by path, adds the readers for a package change off the merge line, and fails when Vitest cannot list P1" +
+    "D1 the selector, run as CI runs it, selects P1 exactly for a package or route change, never P2 by path, lists only what `--changed` reaches whether or not a rerun trigger changed, adds the readers for a package change off the merge line, and fails when Vitest cannot list P1" +
       ` (part ${part} of ${PARTS.length})`,
     {
       event: Event,
@@ -852,7 +883,10 @@ it.each([
   ["a record guard change, which is no route", chosen("record")],
   ["a docs change, which keeps no P1", chosen("docs")],
   ["a next/ change, which adds the readers and no P1", chosen("next")],
-  ["a rerun trigger file, which no longer widens the run by path", chosen("docs", { trigger: true })],
+  [
+    "a rerun trigger on a readable change, which Vitest narrows and which keeps no P1",
+    chosen("docs", { trigger: true }),
+  ],
   ["a package change on a pull request, which lists no integration file", chosen("package", { event: "pull_request" })],
   ["a route change in a queue group", chosen("route", { event: "merge_group" })],
   ["a package change whose P2 Vitest cannot list, which no selector reads", chosen("package", { hidden: "package" })],
