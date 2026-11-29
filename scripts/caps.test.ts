@@ -40,7 +40,8 @@ const {resolveConfig} = await import(${JSON.stringify(pathToFileURL(createRequir
 if (process.env.TEST_NODE_MISSING === '1') Object.defineProperty(process.versions, 'node', {value: undefined});
 const value = process.env.TEST_IMPORT_ONLY === '1' ? base : await resolveConfig({...base, configFile: false}, 'serve', 'test');
 if (process.env.TEST_SETUP === '1') {
-  for (const file of [value.test.setupFiles ?? []].flat()) await import(new URL(file, process.env.TEST_SETUP_ROOT ?? ${JSON.stringify(pathToFileURL(`${root}/`).href)}));
+  // A setup path under the root (vitest.shared.ts gives an absolute one) is read from the stand-in root when one is given.
+  for (const file of [value.test.setupFiles ?? []].flat()) await import(new URL(file.startsWith(${JSON.stringify(`${root}/`)}) ? file.slice(${JSON.stringify(`${root}/`)}.length) : file, process.env.TEST_SETUP_ROOT ?? ${JSON.stringify(pathToFileURL(`${root}/`).href)}));
 }
 console.log(JSON.stringify({workers: value.test.maxWorkers, home: process.env.FABRIKA_HOME ?? null,
   personHome: process.env.HOME ?? null,
@@ -614,7 +615,7 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
           expect(ran.status, ran.stderr).toBe(0);
           const got = JSON.parse(ran.stdout);
           expect(got.testTimeout).toBe(60_000);
-          expect(got.setupFiles).toContain("./scripts/vitest.setup.ts");
+          expect(got.setupFiles).toContain(join(root, "scripts/vitest.setup.ts"));
           expect(got.sequencer).toBe(true);
         } finally {
           rmSync(dir, { recursive: true, force: true });
@@ -786,7 +787,7 @@ setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }
               expect(got.testTimeout).toBe(mutation ? 10_000 : 60_000);
               expect(got.hookTimeout).toBe(mutation ? 10_000 : 60_000);
               expect(got.home).toBe(join(dir, "marked-home"));
-              expect(got.setupFiles).toContain("./scripts/vitest.setup.ts");
+              expect(got.setupFiles).toContain(join(root, "scripts/vitest.setup.ts"));
               expect(got.sequencer).toBe(true);
               expect(got.sharedTimeouts).toEqual([60_000, 60_000]);
 
