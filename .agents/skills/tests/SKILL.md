@@ -89,9 +89,10 @@ this skill for the law. The reviewer reads that law on its recheck.
      guarding check's class, a `[secrets]` class). Give each one row: the law title, the
      generator or arbitrary that draws that class, and a plant seen red for it. A generator never
      counts on its own: the plant shows the law fails when that class breaks. A class no generator
-     can draw (a plain example law) gets the plant alone. A hand-picked list of examples does not
-     draw a class. A class with no plant seen red leaves its law not done. The
-     commit body and the report both carry this table.
+     can draw (a fixed test under its `vector:`, `format:`, `pinned:`, `scenario:` or `type:`
+     label) gets the plant alone. A hand-picked list of examples does not draw a class. A class
+     with no plant seen red leaves its law not done. The commit body and the report both carry
+     this table.
    - A shape check (an import ban, a naming rule) is a lint rule, not a test.
    - If secrets must stay out of records, URLs or spans, require `[secrets]` in the plan's Law
      cell and a property over generated flows. Generate made-up words, keys and passes,
