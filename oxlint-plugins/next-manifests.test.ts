@@ -86,7 +86,7 @@ const PLANTED: ReadonlyArray<{ readonly file: string; readonly text: string; rea
   ];
 
 describe("next/ package manifests (p65)", () => {
-  it("scenario: the real next/ has packages that are private at 0.0.0, with no side effects, a typecheck, and nothing of today's", () => {
+  it("scenario: the real next/ has packages that are private at 0.0.0, with no side effects, a typecheck, and nothing of today's; and no frozen package but the design package has a typecheck", () => {
     expect(manifestFaults(join(import.meta.dirname, ".."))).toEqual([]);
   });
 
@@ -110,5 +110,80 @@ describe("next/ package manifests (p65)", () => {
       { seed: 119120, numRuns: 20, examples: [[[...PLANTED]]] },
     );
     expect(whole).toBe(true);
+  });
+});
+
+// Today's version is frozen: no CI job type-checks it, so no package under the root `packages/`,
+// `programs/` or `apps/` has a `typecheck` script for `pnpm -r typecheck` to run. The one exception
+// is the design package, which `next/` builds on, so it keeps its script and stays type-checked.
+// Plant: skip the frozen packages in `manifestFaults`: a frozen typecheck goes unseen, red.
+// Plant: let the design package go without a typecheck script: its missing script goes unseen, red.
+// Plant: judge only the root `packages/` folder: a typecheck in `programs/` or `apps/` goes unseen, red.
+describe("today's frozen packages", () => {
+  const frozen = fc.record({
+    group: fc.constantFrom("packages", "programs", "apps"),
+    folder: fc.stringMatching(/^[a-z]{1,8}$/),
+    typecheck: fc.boolean(),
+  });
+
+  it("fires on a frozen package with a typecheck script, and on a design package without one, and on nothing else", () => {
+    let drawn = 0;
+    const seen = new Set<string>();
+    const RUNS = 40;
+
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(frozen, { selector: (p) => p.folder, maxLength: 6 }),
+        fc.boolean(),
+        (packages, designChecked) => {
+          drawn += 1;
+
+          const files = {
+            [LIBRARY]: manifest("@kampus/libfabrika"),
+            // The design package's folder is its own: the rule goes by its name, as pnpm does.
+            "packages/fabrika-design/package.json": JSON.stringify({
+              name: "@kampus/fabrika-design",
+              ...(designChecked ? { scripts: { typecheck: "tsc --noEmit -p ." } } : {}),
+            }),
+            ...Object.fromEntries(
+              packages.map((p) => [
+                `${p.group}/${p.folder}/package.json`,
+                JSON.stringify({
+                  name: `@old/${p.folder}`,
+                  scripts: { test: "vitest", ...(p.typecheck ? { typecheck: "tsc" } : {}) },
+                }),
+              ]),
+            ),
+            // A folder with no package.json is no package.
+            "programs/loose/src/index.ts": "export {};\n",
+          };
+
+          for (const p of packages) {
+            seen.add(`${p.group} ${p.typecheck}`);
+          }
+
+          seen.add(`design ${designChecked}`);
+
+          const expected = [
+            ...packages.filter((p) => p.typecheck).map((p) => `${p.group}/${p.folder}/package.json frozen`),
+            ...(designChecked ? [] : ["packages/fabrika-design/package.json design"]),
+          ];
+
+          expect([...faultsIn(files)].sort()).toEqual(expected.sort());
+        },
+      ),
+      { seed: 119120, numRuns: RUNS },
+    );
+
+    expect(drawn).toBe(RUNS);
+
+    if (drawn === RUNS) {
+      expect([...seen].sort()).toEqual(
+        ["apps", "packages", "programs"]
+          .flatMap((g) => [`${g} false`, `${g} true`])
+          .concat(["design false", "design true"])
+          .sort(),
+      );
+    }
   });
 });

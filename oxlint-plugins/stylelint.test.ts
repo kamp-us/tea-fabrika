@@ -516,8 +516,13 @@ describe("T245 PR 3, law 29: known only shrinks", () => {
 
 describe("T245 PR 3, law 30: the runner and disable comments cannot hide CSS", () => {
   it("law 30 accepts tracked clean CSS and prints all six counts", () => {
-    const manifest: { scripts: { lint: string } } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-    expect(manifest.scripts.lint).toContain("node oxlint-plugins/stylelint.ts");
+    // `pnpm lint` runs every `lint:` script of the root package.json, so one of them runs this runner.
+    const manifest: { scripts: Record<string, string> } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    expect(
+      Object.entries(manifest.scripts).filter(
+        ([name, run]) => name.startsWith("lint:") && run === "node oxlint-plugins/stylelint.ts",
+      ),
+    ).toHaveLength(1);
     const repo = runnerRepo("fabrika/no-raw-color", ["programs/plant/window.css .known { color }"]);
     track(repo, {
       "apps/plant/window.css": ".a { color: var(--text-primary); }\n",

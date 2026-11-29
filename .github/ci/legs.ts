@@ -108,7 +108,6 @@ export const split = (files: readonly string[], count: number, table = rows): st
   const placed = assign(
     files.map((path) => ({ path, seconds: rowOf(table, path) })),
     count,
-    [],
     median(Rec.values(table)),
   );
 

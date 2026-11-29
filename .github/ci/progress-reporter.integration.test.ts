@@ -20,7 +20,12 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { collect, markdown, Unread, type Io, type Timings } from "./time-table.ts";
+import * as Progress from "./progress.ts";
+
+/** A read this law could not make: the journal, or the coordinator's measurement. */
+class Unread extends Schema.TaggedError<Unread, { readonly brand: unique symbol }>()("Unread", {
+  cause: Schema.Defect(),
+}) {}
 
 const ready = "CI_PROGRESS_READY\n";
 
@@ -259,11 +264,6 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
     expect(observed).toBe("ready");
   }
 
-  const io: Io = {
-    job: () => Effect.fail(Unread.make({ cause: "fixture has no jobs API" })),
-    read: (file) => fs.readFileString(file).pipe(Effect.mapError((cause) => Unread.make({ cause }))),
-  };
-
   const environment = {
     GITHUB_RUN_ID: leg.run,
     GITHUB_RUN_ATTEMPT: leg.attempt,
@@ -273,16 +273,22 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
     GITHUB_JOB: leg.job,
     LEG: leg.leg,
     RUNNER_TEMP: temp,
-    REPORT: report,
   };
 
-  let before: Timings | null = null;
+  // The journal as `progress.ts` reads it for this leg; one that cannot be read is unavailable.
+  // Ticket 2496 took the time table, which read it the same way, out of CI.
+  const journalRead = fs.readFileString(path.join(temp, "vitest-progress.ndjson")).pipe(
+    Effect.map((text) => Progress.read(text, Progress.legOf(environment))),
+    Effect.catchCause(() => Effect.succeed(Progress.Progress.cases.unavailable.make({ reason: "unread" }))),
+  );
+
+  let before: Progress.Progress | null = null;
 
   if (mode === "cutoff") {
     expect(yield* handle.isRunning).toBe(true);
 
     // The last journal the wait read, for the failure line below. It decides nothing.
-    const seen = yield* Ref.make<Timings | null>(null);
+    const seen = yield* Ref.make<Progress.Progress | null>(null);
 
     // Worker stdout can precede Vitest's throttled reporter RPC. A decoded append is the acknowledgement.
     const observation = Effect.scoped(
@@ -295,23 +301,22 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
         );
 
         yield* Effect.raceFirst(Deferred.await(watching), Queue.take(changes));
-        let current = yield* collect(environment, scratch, io, 0);
+        let current = yield* journalRead;
         yield* Ref.set(seen, current);
 
         while (
           !(
-            current.progress &&
-            current.progress._tag !== "unavailable" &&
-            current.progress.active.some(
+            current._tag !== "unavailable" &&
+            current.active.some(
               (event) => event._tag === "test" && event.phase === "started" && event.file === "probe.test.ts",
             ) &&
-            current.progress.events.some(
+            current.events.some(
               (event) => event._tag === "hook" && event.hook === "beforeEach" && event.phase === "ended",
             )
           )
         ) {
           yield* Queue.take(changes);
-          current = yield* collect(environment, scratch, io, 0);
+          current = yield* journalRead;
           yield* Ref.set(seen, current);
         }
 
@@ -346,22 +351,19 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
       return yield* Effect.fail(Unread.make({ cause: "child ended before journal acknowledgement" }));
     }
 
-    expect(before.files._tag).toBe("unavailable");
-    expect(before.progress?._tag).toBe("partial");
+    expect(yield* fs.exists(report)).toBe(false);
+    expect(before._tag).toBe("partial");
 
-    if (before.progress && before.progress._tag !== "unavailable") {
-      expect(before.progress.events.some((event) => event._tag === "module" && event.phase === "queued")).toBe(true);
-      expect(
-        before.progress.active.some(
-          (event) => event._tag === "test" && event.phase === "started" && event.file === "probe.test.ts",
-        ),
-      ).toBe(true);
-      expect(
-        before.progress.events.some(
-          (event) => event._tag === "hook" && event.hook === "beforeEach" && event.phase === "ended",
-        ),
-      ).toBe(true);
-    }
+    // The wait above ends only on a journal it could read, so `before` is never unavailable here.
+    expect(before.events.some((event) => event._tag === "module" && event.phase === "queued")).toBe(true);
+    expect(
+      before.active.some(
+        (event) => event._tag === "test" && event.phase === "started" && event.file === "probe.test.ts",
+      ),
+    ).toBe(true);
+    expect(
+      before.events.some((event) => event._tag === "hook" && event.hook === "beforeEach" && event.phase === "ended"),
+    ).toBe(true);
 
     expect(yield* handle.isRunning).toBe(true);
     // Only this acquired handle owns this process group. No PID search or unrelated group is used.
@@ -374,15 +376,15 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
   expect(yield* Deferred.isDone(marker)).toBe(true);
   const elapsed = (yield* Clock.currentTimeMillis) - started;
   expect(yield* handle.isRunning).toBe(false);
-  const actual = yield* collect(environment, scratch, io, 0);
+  const actual = yield* journalRead;
   const code = Exit.isSuccess(exit) ? Number(exit.value) : null;
 
-  if (actual.progress && actual.progress._tag !== "unavailable") {
-    expect(actual.progress.leg).toEqual(fixtureIdentity);
+  if (actual._tag !== "unavailable") {
+    expect(actual.leg).toEqual(fixtureIdentity);
   }
 
-  if (before?.progress && before.progress._tag !== "unavailable") {
-    expect(before.progress.leg).toEqual(fixtureIdentity);
+  if (before !== null) {
+    expect(before.leg).toEqual(fixtureIdentity);
   }
 
   if (mode === "cutoff") {
@@ -393,28 +395,22 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
       expect(Cause.pretty(exit.cause)).toContain("SIGKILL");
     }
 
-    expect(actual.files._tag).toBe("unavailable");
-    expect(actual.progress?._tag).toBe("partial");
+    expect(actual._tag).toBe("partial");
     expect(yield* fs.exists(report)).toBe(false);
   } else {
     expect(code).toBe(mode === "normal" ? 0 : 1);
-    expect(actual.files._tag).toBe("read");
+    expect(yield* fs.exists(report)).toBe(true);
 
     if (diagnostic === "on") {
-      expect(actual.progress?._tag).toBe("read");
+      expect(actual._tag).toBe("read");
 
-      if (actual.progress?._tag === "read") {
-        expect(actual.progress.end.reason).toBe(mode === "normal" ? "passed" : "failed");
+      if (actual._tag === "read") {
+        expect(actual.end.reason).toBe(mode === "normal" ? "passed" : "failed");
 
         if (mode === "normal") {
-          expect(actual.progress.active).toHaveLength(0);
+          expect(actual.active).toHaveLength(0);
         }
       }
-    }
-
-    if (actual.files._tag === "read") {
-      expect(actual.files.rows.every((row) => row.result === (mode === "normal" ? "passed" : "failed"))).toBe(true);
-      expect(actual.files.rows.reduce((count, row) => count + row.tests, 0)).toBe(cases * files.length);
     }
   }
 
@@ -424,7 +420,6 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
       : "";
 
   expect(JSON.stringify(actual)).not.toContain(scratch);
-  expect(markdown(actual)).not.toContain(scratch);
 
   const recorded = {
     run_start: 0,
@@ -444,11 +439,11 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
     expect(malformedMetrics).toBe(false);
     expect(metrics).toBeDefined();
 
-    if (actual.progress && actual.progress._tag !== "unavailable") {
+    if (actual._tag !== "unavailable") {
       recorded.run_start++;
-      recorded.run_end += actual.progress.end === null ? 0 : 1;
+      recorded.run_end += actual.end === null ? 0 : 1;
 
-      for (const event of actual.progress.events) {
+      for (const event of actual.events) {
         if (event._tag === "module") {
           if (event.phase === "queued" || event.phase === "collected") {
             recorded[event.phase]++;
@@ -478,9 +473,9 @@ for (let i = 0; i < ${cases}; i++) test("probe " + i, async () => { process.stdo
     pid: Number(handle.pid),
     ready: true,
     before,
-    timings: actual,
+    journal: actual,
     code,
-    progress: actual.progress?._tag ?? "unavailable",
+    progress: actual._tag,
     ...(measurement ? { files: files.length, input, metrics, recorded } : {}),
   };
 }, Effect.scoped);
