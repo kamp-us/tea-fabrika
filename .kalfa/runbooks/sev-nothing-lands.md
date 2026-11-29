@@ -9,7 +9,7 @@ Written from the sev0s of 2026-11-14 (the merge queue ran the full suite on ever
 `field/notes/2026-11-14-ci-sev0-froze-ci-and-ended-as-a-sev1.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`. `sev.ts` is
 `node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, laptop or cloud: every session
-shares one log, on the open GitHub issue labeled `sev-log`. An admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required`, `changes` and `typecheck` a success and `select` a success or skipped at `<sha>`; a review comment that answers done and names `<sha>`; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
+shares one log, on the open GitHub issue labeled `sev-log`. An admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required` and `changes` a success and `select` and `typecheck` a success or skipped at `<sha>`; the newest review comment naming `<sha>` answers done, unless every file is a decision, a doc or a field note; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
 
 ## Trigger
 
@@ -31,8 +31,9 @@ fit, and do not argue the level while a sev is on.
 ## Steps
 
 - [ ] `sev.ts open 0 --reason "<why>" --allow <first fix>`, in the background: it runs the cancel loop until the
-  close. It freezes CI: every unfinished run is canceled except the allowed branches' runs, the merge queue's, and
-  main's own `check` run on a push.
+  close. It freezes CI: every unfinished run is canceled except the allowed branches' runs, the merge queue's,
+  main's own `check` run on a push, and a `survivors` run started by hand on main (the mutation guard check of a
+  fix's review runs only there).
 - [ ] `sev.ts status` shows the loop's last heartbeat. When the session that runs the loop may go away, or the
   heartbeat is older than three beats, start `sev.ts loop` in the background in a session that stays: the newest
   loop takes over, and the one before ends on its next read.

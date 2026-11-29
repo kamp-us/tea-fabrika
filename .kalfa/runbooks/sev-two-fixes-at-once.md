@@ -6,7 +6,7 @@ summary: A second sev fix is ready while one is landing, or two fixes touch the 
 
 Written from 2026-11-18, when the merge queue built two entries at once and a three-layer native stack could not
 land whole (`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required`, `changes` and `typecheck` a success and `select` a success or skipped at `<sha>`; a review comment that answers done and names `<sha>`; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
+`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required` and `changes` a success and `select` and `typecheck` a success or skipped at `<sha>`; the newest review comment naming `<sha>` answers done, unless every file is a decision, a doc or a field note; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
 
 ## Trigger
 

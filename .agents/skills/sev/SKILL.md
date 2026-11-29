@@ -22,7 +22,7 @@ sev0 --(every fix merged, or the owner calls it off: close)--> sev1 if an issue 
 |---|---|---|
 | What is broken | Nothing can land, or every run makes it worse | Changes land, but the full run is red or a speed number is over its goal |
 | Merge line | Stopped; the owner empties the queue | Runs as normal |
-| CI runs | All canceled, except the allowed branches', the merge queue's and main's `check` run | All run |
+| CI runs | All canceled, except the allowed branches', the merge queue's, main's `check` run and a `survivors` run started on main | All run |
 | How a fix lands | One at a time, by admin merge, on current main | One at a time, by admin merge, on current main; every other change stays on the merge line |
 | Other work | Stops; every agent saves and waits | Keeps going |
 | Who calls it | Only the owner | Nobody: the full run or the daily speed check opens its issue |
@@ -143,11 +143,14 @@ node $S land <pr> <sha>                          # the admin merge of a sev: ref
   commander runs it, at the `<sha>` the fix owner's `ready <pr> <sha>` line names. It refuses, naming
   each reason, unless: the pull request is open at `<sha>`; the head is 0 commits behind main, read at
   the moment of the merge (on 2026-11-28 pull request 2508 said ready one minute before 2486 merged and
-  changed the same file); `ci-required`, `changes` and `typecheck` are a success at `<sha>` and `select` a
-  success or skipped; a review comment by a trusted author answers done (`answer: done`) and names
-  `<sha>`; the branch is on the sev0's allow list or is the sev1's named fix; and no other land is in
+  changed the same file); `ci-required` and `changes` are a success at `<sha>`, and `select` and `typecheck`
+  a success or skipped (a docs-only change runs no typecheck, and `ci-required` folds in whether each was
+  needed); the newest review comment that names `<sha>` and ends with an `answer:` line answers done, so a
+  send-back after a done wins (a pull request of decisions, docs and field notes alone needs no review: it
+  lands at once); the branch is on the sev0's allow list or is the sev1's named fix; and no other land is in
   flight (one younger than 15 minutes with no end). Then it writes `landing`, admin-merges over REST
-  pinned to `<sha>`, and writes `landed` with the merge commit, or `unlanded` with GitHub's reason. Two
+  pinned to `<sha>`, and writes `landed` with the merge commit, or `unlanded` with GitHub's reason; a merge
+  whose answer is lost is read back from the pull request, so a real merge is never logged as none. Two
   lands that race both write `landing`, and the first in the log wins. The leak grep is gone (decision 0097).
 - **The loop is safe to start again from anywhere.** The newest loop wins: a loop that reads a
   newer loop's start in the log ends at once, so a loop in a container that went away never cancels
