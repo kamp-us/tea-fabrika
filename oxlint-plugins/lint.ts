@@ -176,7 +176,7 @@ const lines = new Map<string, readonly string[]>();
 
 /** A finding as the ledger keys it: its file from the repo's top, its rule and its line of code. */
 const finding = (d: Diagnostic): Finding => {
-  const file = relative(ROOT, resolve(process.cwd(), d.filename ?? ""));
+  const file = relative(ROOT, resolve(at, d.filename ?? ""));
 
   if (!lines.has(file)) {
     lines.set(file, existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf8").split("\n") : []);
@@ -269,7 +269,7 @@ const stuck =
     ? []
     : stale(
         warnLines(JSON.parse(printed.stdout)),
-        Arr.map(advised, (d) => ({ ...d, filename: relative(ROOT, resolve(process.cwd(), d.filename ?? "")) })),
+        Arr.map(advised, (d) => ({ ...d, filename: relative(ROOT, resolve(at, d.filename ?? "")) })),
       );
 
 for (const { _tag, line } of stuck) {

@@ -5,7 +5,7 @@
 // package's folder, which the root run allows). It starts the real lint, a child process, so it is an integration law.
 //
 // vector: the repo's own kalfa packages that have a lint task, every one in turn, not a draw.
-// Plant, run once in a scratch copy and undone: run oxlint from the folder lint.ts was started in, with the paths as
+// Plants, each run once in a scratch copy and undone: run oxlint from the folder lint.ts was started in, with the paths as
 // given (red: kalfa/github's run from its folder fails on GitHubError, and the root run of it passes).
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -23,13 +23,16 @@ const PACKAGES = readdirSync(join(ROOT, "kalfa"))
   )
   .toSorted();
 
-/** A lint run's exit and the findings it printed, advice left out: what a run judged, wherever it was started. */
+/**
+ * A lint run's exit, the findings it printed (advice left out) and its count line (blocking, advice, and the findings
+ * each ledger waives): what a run judged, wherever it was started.
+ */
 const judged = (cwd: string, path: string) => {
   const ran = spawnSync(process.execPath, [LINT, path], { cwd, encoding: "utf8", maxBuffer: 2 ** 28 });
 
   const findings = `${ran.stdout}${ran.stderr}`
     .split("\n")
-    .filter((line) => /^\S+:\d+:\d+ /.test(line) && !line.includes(" advice"))
+    .filter((line) => (/^\S+:\d+:\d+ /.test(line) && !line.includes(" advice")) || line.startsWith("oxlint: "))
     .toSorted();
 
   return { status: ran.status, findings };
@@ -43,5 +46,22 @@ it.each(PACKAGES)(
   "vector: kalfa/%s's lint from its own folder judges its files as the lint from the top of the repo does",
   (dir) => {
     expect(judged(join(ROOT, "kalfa", dir), ".")).toEqual(judged(ROOT, `kalfa/${dir}`));
+  },
+);
+
+// pinned: review of PR 2546, a package run read each finding's path against its own folder a second time, so the
+// ledgers' waivers missed (AccessSpans.integration.test.ts went from 4 waived to 4 blocking). These folders hold
+// ledgered findings. Plant: resolve each finding's path against the starting folder again (red: libfabrika's run
+// from its folder blocks).
+it.each(["next/packages/libfabrika", "next/apps/fabrika"])(
+  "pinned: %s's lint from its own folder waives and blocks exactly what the lint from the top of the repo does",
+  (folder) => {
+    const fromRoot = judged(ROOT, folder);
+
+    expect(
+      fromRoot.findings.some((line) => /[1-9]\d* in (?:agents|next)-ledger\.json/.test(line)),
+      "the folder holds ledgered findings",
+    ).toBe(true);
+    expect(judged(join(ROOT, folder), ".")).toEqual(fromRoot);
   },
 );
