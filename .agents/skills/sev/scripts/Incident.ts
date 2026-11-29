@@ -177,12 +177,21 @@ export const open = Effect.fn("Incident.open")(function* (given: Open) {
   );
 });
 
-/** Makes `branch` the only allowed branch: the next fix in line. The one before is canceled from now. */
+/** What `next` prints: it replaces the whole allow list, so it names each branch it drops, whose runs are canceled from now. */
+export const nextLine = (branch: string, before: ReadonlyArray<string>): string => {
+  const dropped = Arr.filter(before, (b) => b !== branch);
+
+  return dropped.length === 0
+    ? `sev: next is ${branch}; nothing else is allowed`
+    : `sev: next is ${branch}; nothing else is allowed; dropped from the allow list, so their runs are canceled from now: ${Arr.join(dropped, ", ")}`;
+};
+
+/** Makes `branch` the only allowed branch: the next fix in line. The ones before are canceled from now. */
 export const next = Effect.fn("Incident.next")(function* (home: string, branch: string) {
-  const { sev0 } = yield* Level.read(home);
+  const { sev0 } = yield* Level.read(home, true);
   const before = sev0._tag === "open" ? sev0.allow : [];
   yield* Level.write(home, Level.Entry.cases.next.make({ at: yield* Level.now, branch, before }));
-  yield* Console.log(`sev: next is ${branch}; nothing else is allowed`);
+  yield* Console.log(nextLine(branch, before));
 });
 
 /** Adds `branch` to the allow list of the open sev0. */

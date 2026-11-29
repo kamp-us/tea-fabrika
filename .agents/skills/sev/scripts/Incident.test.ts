@@ -674,3 +674,14 @@ describe("beatLine", () => {
     );
   });
 });
+
+describe("nextLine", () => {
+  it("vector: next names each branch it drops from the allow list, so an allow before it is never lost unseen", () => {
+    expect(Incident.nextLine("fabrikalfa/b", ["fabrikalfa/a", "fabrikalfa/b", "fabrikalfa/c"])).toBe(
+      "sev: next is fabrikalfa/b; nothing else is allowed; dropped from the allow list, so their runs are canceled from now: fabrikalfa/a, fabrikalfa/c",
+    );
+    expect(Incident.nextLine("fabrikalfa/b", ["fabrikalfa/b"])).toBe(
+      "sev: next is fabrikalfa/b; nothing else is allowed",
+    );
+  });
+});
