@@ -18,12 +18,10 @@ from here: you start with no lanes, and you get what you need from GitHub.
    only for context: its lanes are not yours.
 
 **Where it stands.** The sev0 has been open since 6:19 PM PST Sat 2026-11-28. It closes when M8 (PR 2572, issue 2504)
-has merged: Turborepo drives CI, and the custom test selection is deleted. Everything before M8 has merged, except:
+has merged: Turborepo drives CI, and the custom test selection is deleted. Everything before M8 has merged; M4
+(PR 2569) merged as e0550c5 at 9:54 AM PST. What is left:
 
-- **M4 (PR 2569, branch `fabrikalfa/monorepo-m4`):** the review answered done at head e425f70, and the PR is ready. Its
-  land was waiting on `ci-required` when the old session stopped. Check `gh api repos/kamp-us/tea-fabrika/pulls/2569 --jq .merged`.
-  If it is false, land it (see "How to land").
-- **M8 (PR 2572, branch `fabrikalfa/monorepo-m8`):** pushed at 8406673, built on main plus M4's head. It is not reviewed
+- **M8 (PR 2572, branch `fabrikalfa/monorepo-m8`):** pushed at 8406673, built on main plus M4's head, before M4 merged. It is not reviewed
   and its full test run has not been done. Its handoff comment says what is left.
 
 **Do these first:**
@@ -31,12 +29,11 @@ has merged: Turborepo drives CI, and the custom test selection is deleted. Every
 1. **Restart the freeze.** It stopped with the old container. In a worktree of main of its own (not your work branch),
    run `node .agents/skills/sev/scripts/sev.ts loop` in the background. A cloud background command stops after 2 hours,
    so restart it each time it dies. `sev.ts status` shows its heartbeat, and its log is on issue 2526.
-2. **Land M4** if it has not merged yet.
-3. **Finish M8 with one lane:** one builder that finishes the build, and one fresh reviewer that wrote none of it. Brief
-   it with the handoff comment, and say in the brief that a message from you is in scope. After M4 lands, M8 merges main.
+2. **Finish M8 with one lane:** one builder that finishes the build, and one fresh reviewer that wrote none of it. Brief
+   it with the handoff comment, and say in the brief that a message from you is in scope. First M8 merges main, which now has M4.
    Then it runs the WHOLE tooling project locally with 0 failures, because a draft PR skips the tooling tests in CI. Then
    it gets the review recheck. Then it sends you "ready <pr> <sha>".
-4. **Close** once M8 has merged:
+3. **Close** once M8 has merged:
    1. Run `sev.ts close`.
    2. Write the short write-up on the sev page. It includes the lesson about the overnight idle gap.
    3. Archive your lanes.
