@@ -20,7 +20,6 @@ import {
   Tracer,
 } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
-import { type MockInstance, vi } from "vitest";
 import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
@@ -2534,17 +2533,11 @@ export const endStep =
 
 /**
  * The step of (g) that is async: it appends, awaits, and appends again after its handle has closed. The late append is not caught, so the step's own promise rejects with
- * what it threw. `watched` gets a spy on that promise's `then`, which shows whether the ledger gave the promise a rejection handler, and `later` what the late append threw.
- * The promise in `done` settles once the late append was made, for the law to wait on, and never rejects.
+ * what it threw, and only a handler the ledger gave it keeps that rejection from going unhandled. `later` gets what the late append threw. The promise in `done` settles
+ * once the late append was made, for the law to wait on, and never rejects.
  */
 export const asyncStep =
-  (
-    texture: Drawn<typeof lateTexture>,
-    stream: string,
-    later: Array<Outcome>,
-    watched: Array<MockInstance<Promise<number>["then"]>>,
-    done: Array<PromiseLike<void>>,
-  ) =>
+  (texture: Drawn<typeof lateTexture>, stream: string, later: Array<Outcome>, done: Array<PromiseLike<void>>) =>
   (tx: Ledger.Transaction): Promise<number> => {
     for (let at = 0; at < texture.appended; at += 1) {
       tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
@@ -2578,10 +2571,61 @@ export const asyncStep =
       return texture.leaf;
     })();
 
-    watched.push(vi.spyOn(answer, "then"));
-
     return answer;
   };
+
+/**
+ * The step of (g) whose answer is a thenable that throws when its `then` is called: it appends, then answers an object that is no Promise but has a `then`, as a step
+ * written past the types could. The ledger must still die saying a step is synchronous, and not with what `then` threw.
+ */
+export const throwingThenStep =
+  (texture: Drawn<typeof lateTexture>, stream: string) =>
+  (tx: Ledger.Transaction): PromiseLike<number> => {
+    for (let at = 0; at < texture.appended; at += 1) {
+      tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
+    }
+
+    return {
+      // oxlint-disable-next-line unicorn/no-thenable -- edge: the law hands the ledger a thenable on purpose, the one a step written past the types could answer.
+      then: () => {
+        throw new Error(texture.word);
+      },
+    };
+  };
+
+/** One turn of the event loop: Node reports a rejection no one handled only after the microtasks of a turn have run, so a law waits this long to hear one. */
+const nextTurn: Effect.Effect<void> = Effect.callback<void>((resume) => {
+  const timer = setImmediate(() => resume(Effect.void));
+
+  return Effect.sync(() => clearImmediate(timer));
+});
+
+/**
+ * Runs `effect` and one turn of the event loop after it, and gives what it answered with how many rejections the process reported as unhandled meanwhile. The listener
+ * is on the process only for that time.
+ */
+export const unhandledDuring = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<{ readonly answer: A; readonly unhandled: number }, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const heard = { count: 0 };
+
+      const listener = (): void => {
+        heard.count += 1;
+      };
+
+      process.on("unhandledRejection", listener);
+
+      return { heard, listener };
+    }),
+    ({ heard }) =>
+      effect.pipe(
+        Effect.tap(() => nextTurn),
+        Effect.map((answer) => ({ answer, unhandled: heard.count })),
+      ),
+    ({ listener }) => Effect.sync(() => process.off("unhandledRejection", listener)),
+  );
 
 /** The step of (g) that answers an Effect: the append is inside it, and nothing runs it. */
 export const effectStep =
@@ -2612,8 +2656,3 @@ export const outcomeStep =
 
     return keeps;
   };
-
-/** A step that gives up at once. */
-export const quittingStep = (): never => {
-  throw new Error("a step that gives up");
-};

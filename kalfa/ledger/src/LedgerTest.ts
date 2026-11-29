@@ -19,7 +19,6 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
-import type { MockInstance } from "vitest";
 import type { Entry, Placed } from "./Entry.ts";
 import * as Errors from "./Errors.ts";
 import { EmptyTypes } from "./Errors.ts";
@@ -38,7 +37,8 @@ import {
   ENDS,
   type End,
   outcomeStep,
-  quittingStep,
+  throwingThenStep,
+  unhandledDuring,
   type Outcome,
   endings,
   guardTexture,
@@ -1257,7 +1257,7 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
       run,
     );
 
-    // Plant: leave the handle open after the step (f); keep an async step's draft as it stood when the step returned (g); delete the `Promise` guard (g); drop the rejection handler on the Promise a step answered (g); delete the `Effect` guard (g).
+    // Plant: leave the handle open after the step (f); keep an async step's draft as it stood when the step returned (g); delete the `Promise` guard (g); drop the rejection handler on the Promise a step answered (g); give it a handler that throws again (g); call a thenable's `then` outside a `try` (g); delete the `Effect` guard (g).
     it.effect.prop(
       "T5 a step is synchronous and its handle ends with it: each call of a handle kept past its step throws an Error naming the call and adds nothing, and a step that answers a Promise or an Effect dies with a defect saying a step is synchronous, keeping none of its appends, those made before its await included",
       { texture: lateTexture },
@@ -1311,26 +1311,30 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
             Effect.gen(function* () {
               const ledger = yield* Ledger;
               const later: Array<Outcome> = [];
-              const watched: Array<MockInstance<Promise<number>["then"]>> = [];
               const done: Array<PromiseLike<void>> = [];
 
               yield* send(ledger, FIRST, "h0", PLAIN);
 
               const before = yield* take(ledger, FIRST, asRevision(0));
 
-              const exit = yield* Effect.exit(sentPast(ledger, asyncStep(texture, FIRST, later, watched, done)));
-
-              // The async step's own continuation runs before the law looks: its late append is waited on.
-              yield* Effect.forEach(
-                done,
-                (each) =>
-                  // oxlint-disable-next-line fabrika/no-promises -- edge: waits on the signal that the late append was made, which never rejects.
-                  Effect.tryPromise({
-                    try: () => each,
-                    catch: (cause) => new Errors.Unreachable({ cause: Redacted.make(cause) }),
-                  }),
-                { concurrency: 1 },
-              ).pipe(Effect.orDie);
+              // The async step's own continuation runs before the law looks: its late append is waited on, and then one turn more, for the process to report a
+              // rejection no one handled.
+              const { answer: exit, unhandled } = yield* unhandledDuring(
+                Effect.exit(sentPast(ledger, asyncStep(texture, FIRST, later, done))).pipe(
+                  Effect.tap(() =>
+                    Effect.forEach(
+                      done,
+                      (each) =>
+                        // oxlint-disable-next-line fabrika/no-promises -- edge: waits on the signal that the late append was made, which never rejects.
+                        Effect.tryPromise({
+                          try: () => each,
+                          catch: (cause) => new Errors.Unreachable({ cause: Redacted.make(cause) }),
+                        }),
+                      { concurrency: 1 },
+                    ).pipe(Effect.orDie),
+                  ),
+                ),
+              );
 
               expect(answerKind(exit), "an async step: the transaction dies").toBe("defect");
               expect(defectText(exit), "an async step: the defect says a step is synchronous").toMatch(/synchronous/iu);
@@ -1341,11 +1345,28 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
                 later.map((outcome) => outcome.threw),
                 "an async step's append after its await met a closed handle",
               ).toEqual([true]);
-              // Its promise rejects with that throw, so the ledger must have handled it, or the process dies of an unhandled rejection.
+              // Its promise rejects with that throw, so the ledger must handle it, and its handler must not reject again, or the process dies of an unhandled rejection.
+              expect(unhandled, "no rejection of the async step's promise went unhandled").toBe(0);
+
+              // A thenable whose then throws: the ledger dies saying a step is synchronous, not with what then threw, and the span says it was a defect.
+              const watch = yield* watching;
+
+              const thenThrows = yield* Effect.exit(sentPast(ledger, throwingThenStep(texture, FIRST))).pipe(
+                Effect.withTracer(watch.tracer),
+              );
+
+              expect(answerKind(thenThrows), "a thenable whose then throws: the transaction dies").toBe("defect");
               expect(
-                watched.flatMap((spy) => spy.mock.calls.map(([, onRejected]) => onRejected !== undefined)),
-                "the ledger gave the async step's promise a rejection handler",
-              ).toEqual([true]);
+                defectText(thenThrows),
+                "a thenable whose then throws: the defect says a step is synchronous",
+              ).toMatch(/synchronous/iu);
+              expect(yield* take(ledger, FIRST, asRevision(0)), "a thenable whose then throws keeps nothing").toEqual(
+                before,
+              );
+              expect(
+                watch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                "a thenable whose then throws: its span has error.type _OTHER",
+              ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
 
               const answersEffect = yield* Effect.exit(sentPast(ledger, effectStep(FIRST)));
 
@@ -1966,13 +1987,21 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
       run,
     );
 
-    // Plant: turn tracing on again inside `append` with `Effect.withTracerEnabled(true)`; and inside `transaction` (n).
+    // Plant: turn tracing on again inside `append` with `Effect.withTracerEnabled(true)`; and inside `transaction` (n); and only where a transaction fails with a thrown refusal (n).
     it.effect.prop(
-      "S3 the tracer off: appends, reads and transactions under Effect.withTracerEnabled(false) leave the tracer held in memory empty, while the same calls with it on make spans",
-      { texture: interleaving },
-      ({ texture }) =>
+      "S3 the tracer off: appends, reads and transactions under Effect.withTracerEnabled(false) leave the tracer held in memory empty, while the same calls with it on make spans, for a transaction of each ending (n)",
+      { texture: interleaving, outcome: outcomeTexture },
+      ({ texture, outcome }) =>
         Effect.gen(function* () {
           const moves = drawnMoves(texture);
+          const drawn = endings(outcome);
+
+          expect(
+            drawn.map((each) => each.id),
+            "the generator reaches every ending",
+          ).toHaveLength(1 + 5 + 1);
+
+          const scenarios = drawn.flatMap((ending) => [0, 1, outcome.many].map((keeps) => ({ ending, keeps })));
 
           const program = fresh(
             Effect.gen(function* () {
@@ -1982,9 +2011,14 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
                 concurrency: 1,
               });
 
-              // A transaction that returns and one that gives up each make a span of their own.
-              yield* ledger.transaction((tx) => tx.append("ci/transactions", asId("t1"), PLAIN));
-              yield* Effect.exit(ledger.transaction(quittingStep));
+              // A transaction that returns, one that throws each refusal and one that dies each make a span of their own, keeping none, one and many.
+              yield* send(ledger, "ci/transactions", "known", { type: "T", body: { leaf: outcome.leaf } });
+
+              for (const [at, scenario] of scenarios.entries()) {
+                yield* Effect.exit(
+                  ledger.transaction(outcomeStep(scenario.keeps, scenario.ending, at, outcome, "ci/transactions")),
+                );
+              }
             }),
           );
 
@@ -1993,12 +2027,14 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
           expect(
             on.spans.filter((span) => span.name === "ledger.append").length,
-            "with tracing on, each append makes a span",
-          ).toBe(moves.length);
+            "with tracing on, each append outside a step makes a span",
+          ).toBe(moves.length + 1);
           expect(on.spans.filter((span) => span.name === "ledger.read").length, "and each read").toBe(
             streamsWritten(moves).length,
           );
-          expect(on.spans.filter((span) => span.name === "ledger.transaction").length, "and each transaction").toBe(2);
+          expect(on.spans.filter((span) => span.name === "ledger.transaction").length, "and each transaction").toBe(
+            scenarios.length,
+          );
 
           const off = yield* watching;
           yield* program.pipe(Effect.withTracerEnabled(false), Effect.withTracer(off.tracer));
