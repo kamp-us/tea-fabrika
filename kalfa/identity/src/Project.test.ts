@@ -304,7 +304,7 @@ it.effect.prop(
       ).toBe("ok");
       expect(answer(project.apply(grantBy(N.D))), "and a plain grant by a human key is taken").toBe("ok");
     }),
-  { arbitrary: { runs: 30, seed: SEED } },
+  { arbitrary: { runs: 300, seed: SEED } },
 );
 
 // G1. Plant: check only keys that are in ((n) is taken); delete the known check ((m) is taken); record the granted key as granted by the first device (the origin of a grant by L); give a granted key the
@@ -358,10 +358,10 @@ it.effect.prop(
         expect(answer(project.apply(signedMove(ctx, grant(N.L, n)))), `(n) key ${n} is out: KeyKnown`).toBe("KeyKnown");
       }
     }),
-  { arbitrary: { runs: 30, seed: SEED } },
+  { arbitrary: { runs: 300, seed: SEED } },
 );
 
-const A3_RUNS = 150;
+const A3_RUNS = 300;
 
 /** What A3 saw across its runs: each answer and each kind of move. */
 const tally = new Map<string, number>();
@@ -498,7 +498,7 @@ it.effect.prop(
 
       selfRevokes(project, modelAfter(steps), "the project after the history");
     }),
-  { arbitrary: { runs: 60, seed: SEED } },
+  { arbitrary: { runs: 200, seed: SEED } },
 );
 
 /** The ways a wrong-length signature is drawn: the real signature cut short or run on, bytes of noise, and zeros. */
