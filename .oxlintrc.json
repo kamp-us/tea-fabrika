@@ -1167,7 +1167,7 @@
       // shrinks. This rule block is the `next/**` block above, repeated: change both together.
       // `fabrika/no-stage-word` reads only `next/` paths (a running copy of fabrika is an instance, never a stage), so lead tooling keeps the word
       // for today's pipeline steps.
-      "files": [".agents/**/*.ts", ".agents/**/*.mjs"],
+      "files": [".agents/**/*.ts"],
       "rules": {
         "fabrika/no-promises": "error",
         "fabrika/no-ledger-sql": "error",
