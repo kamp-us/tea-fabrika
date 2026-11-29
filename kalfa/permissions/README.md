@@ -69,7 +69,7 @@ import * as PermissionsMemory from "@kalfa/permissions/memory";
 class MayEdit extends Permission<MayEdit>()("library/MayEdit", { model, on: "book", permission: "edit" }) {}
 
 MayEdit.check("reader:ann", "book:dune");
-// Effect<Proof<MayEdit>, Denied | PermissionsUnavailable, RelationshipStore>
+// Effect<Proof<MayEdit, "library/MayEdit">, Denied | PermissionsUnavailable, RelationshipStore>
 
 const rename = Effect.gen(function* () {
   const proof = yield* MayEdit; // the step needs the proof: Effect<string, never, MayEdit>
@@ -93,10 +93,13 @@ PermissionsMemory.layer(model, [{ subject: "reader:ann", relation: "editor", obj
   answer fails `PermissionsUnavailable`.
 - **A proof** is frozen and public: `subject`, `permission` and `object`, kept as plain fields for good, since another package reads `object`.
   Only a check of its class makes one, and a copy, a literal or the proof of another class is none. A proof is no Schema. Its type names the
-  class and the class's id, `Proof<MayEdit, "library/MayEdit">`, and a class's slot takes that exact id. That closes one route: a class
-  that names another as its `Self` (`class Viewing extends Permission<MayEdit>()("library/Viewing", ...)`, the known hole) makes proofs of
-  `MayEdit` in the type system, but they carry `"library/Viewing"`, so `Effect.provideService(step, MayEdit, viewingProof)` and
-  `MayEdit.provide(viewingProof)` do not compile without a cast. The id is invariant in the type, so widening a proof to `Proof<MayEdit>` does not make it fit either. At run time `provide` refuses it too.
+  class and the class's id, `Proof<MayEdit, "library/MayEdit">`, and a class's slot takes that exact id. The id has no default, so `Proof<MayEdit>`
+  alone is no type: a helper typed with the class only could not be written, and one typed with a wide id (`Proof<MayEdit, string>`) would refuse the
+  class's own proof. That closes one route: a class that names another as its `Self` (`class Viewing extends Permission<MayEdit>()("library/Viewing", ...)`,
+  the known hole) makes proofs of `MayEdit` in the type system, but they carry `"library/Viewing"`, so `Effect.provideService(step, MayEdit, viewingProof)`
+  and `MayEdit.provide(viewingProof)` do not compile without a cast. The id is invariant in the type, so widening a proof to `Proof<MayEdit, string>` does
+  not make it fit either. An `any` counts as a cast: `Proof<MayEdit, any>` fits the slot, `Effect.provideService` takes it with no `as` written, and
+  nothing checks it at run time. `provide` refuses a proof no check of the class made at run time, whatever its type says; `provideService` does not.
 - **`guard(subject, object)`** checks, then provides the proof under the class's own key, so the class leaves the step's needs and the store
   joins them. A denied guard never runs the step.
 - **`provide(proof)`** takes a proof a check of this class made, and nothing else: any other value is a defect.

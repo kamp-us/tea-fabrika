@@ -5,7 +5,7 @@
  *
  * Only `mint` makes a proof, and it keeps the proof with the key of the class that checked it in a table nothing outside this module reads. A
  * value that only looks like a proof, a copy of one or the proof of another class is none. Its type carries the id of the class that made it, and the id is invariant, so a proof of
- * another class does not fit a class's slot, even when that class names the first as its `Self`, and no widening of a proof to any id makes it fit. The three fields are public and plain, and the
+ * another class does not fit a class's slot, even when that class names the first as its `Self`, and no widening of a proof to a plain `string` id makes it fit. The id has no default, so a proof type is written with both its class and its id. An `any` for the id counts as a cast and turns the check off. The three fields are public and plain, and the
  * proof is frozen: `object` stays a plain field for good, since another package reads it by that name.
  */
 
@@ -17,8 +17,8 @@ declare const ProofTypeId: unique symbol;
  *
  * @category models
  */
-export interface Proof<out P, Id extends string = string> {
-  // `Id` is invariant: a proof widened to `Proof<P>` (any id) would otherwise fit a class's slot, since a service key is read-only in its shape.
+export interface Proof<out P, Id extends string> {
+  // `Id` is invariant: a proof widened to `Proof<P, string>` would otherwise fit a class's slot, since a service key is read-only in its shape.
   readonly [ProofTypeId]: {
     readonly class: (_: never) => P;
     readonly id: (_: Id) => Id;

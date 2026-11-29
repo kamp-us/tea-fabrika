@@ -94,18 +94,22 @@ export const declareType = (
 
   const kept = new Map<string, RelationData>();
 
+  // What the caller passed in stays its own: each relation and each rule is read once, copied, and the copy is frozen, so a change the caller makes later reaches nothing here.
   for (const [each, relation] of Object.entries(relations)) {
-    if (relation.subjects.length === 0) {
+    const { holds, change } = relation;
+    const subjects = Object.freeze([...relation.subjects]);
+
+    if (subjects.length === 0) {
       throw refusal(model, `${name}.${each} names nothing`);
     }
 
-    const missing = relation.subjects.find((subject) => subject !== name && !declared.has(subject));
+    const missing = subjects.find((subject) => subject !== name && !declared.has(subject));
 
     if (missing !== undefined) {
       throw refusal(model, `${name}.${each} names ${missing}, which is no declared type`);
     }
 
-    kept.set(each, { holds: relation.holds, subjects: relation.subjects, change: relation.change });
+    kept.set(each, Object.freeze({ holds, subjects, change }));
   }
 
   const unions = new Map<string, Rule>();
@@ -114,16 +118,17 @@ export const declareType = (
     const rule = body(rules);
     // A rule body comes from a caller, and a value past the types may carry any kind: it is read as plain text and refused, never walked as a union.
     const kind: string = rule.kind;
+    const names = Object.freeze([...rule.names]);
 
     if (kind !== "union") {
       throw refusal(model, `${name}.${each} has a rule of kind "${kind}", which is no kind of rule`);
     }
 
-    if (rule.names.length === 0) {
+    if (names.length === 0) {
       throw refusal(model, `${name}.${each} names nothing`);
     }
 
-    unions.set(each, rule);
+    unions.set(each, Object.freeze({ kind: "union", names }));
   }
 
   for (const [each, rule] of unions) {
