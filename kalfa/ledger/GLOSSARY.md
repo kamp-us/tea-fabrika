@@ -70,6 +70,11 @@ Reads and appends that happen as one: nothing else is kept between them, and the
 together or not at all.
 _Avoid_: Turn, transact, atomic (as a name), batch
 
+**Step**:
+The plain function a transaction runs, given the transaction's handle. It is synchronous: it reads and
+appends through the handle and returns, and it never waits, so it answers no Promise and no Effect.
+_Avoid_: Turn, callback
+
 **Admission**:
 A rule a package or the app adds that lets an entry in or refuses it, inside the append. Every admission
 must let the entry in.

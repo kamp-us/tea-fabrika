@@ -250,10 +250,13 @@ const run = <A>(
   }
 
   if (Predicate.isPromiseLike(ran.success) || Effect.isEffect(ran.success)) {
-    // The step is let go, so a rejection of its Promise (a call it made after its handle closed) has no one to hear it and would end the process.
+    // The step is let go, so a rejection of its Promise (a call it made after its handle closed) has no one to hear it and would end the process. A thenable whose
+    // `then` throws is let go too: the transaction still dies saying a step is synchronous.
     if (Predicate.isPromiseLike(ran.success)) {
+      const answered = ran.success;
+
       // oxlint-disable-next-line fabrika/no-promises -- edge: the step answered a Promise past its types, and this is the only way to hear its rejection.
-      ran.success.then(undefined, () => undefined);
+      Result.try(() => answered.then(undefined, () => undefined));
     }
 
     return [
