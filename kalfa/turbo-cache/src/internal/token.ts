@@ -3,31 +3,26 @@
  *
  * **Details**
  *
- * The shown token is hashed with SHA-256 and the two hashes, as hex, are compared with no early exit, so the time a refusal takes says nothing about how
- * close a guess was. This is the one place the stored hash is opened.
+ * The shown token is hashed with SHA-256, and the 32 bytes are compared with the stored hash's bytes by Effect's `Mac.timingSafeEqual`, so the time a
+ * refusal takes says nothing about how close a guess was. A stored hash that is not 64 hex characters decodes to no 32 bytes and lets nothing in. The
+ * stored hash is no secret: it opens nothing alone, so it is plain text, and Alchemy still binds it as a Worker secret.
  */
-import { Effect, Redacted } from "effect";
+import { Effect, Result } from "effect";
 import * as Digest from "effect/crypto/Digest";
-
-/** Two texts compared with no early exit. Texts of other lengths are never equal, so a stored hash cut short lets nothing in. */
-const same = (left: string, right: string) => {
-  let difference = left.length ^ right.length;
-
-  for (let index = 0; index < left.length; index++) {
-    difference |= left.charCodeAt(index) ^ right.charCodeAt(index % Math.max(right.length, 1));
-  }
-
-  return difference === 0;
-};
+import * as Mac from "effect/crypto/Mac";
+import * as Hex from "effect/encoding/Hex";
 
 /**
  * Whether `shown` hashes to `tokenHash`, the SHA-256 of the token as hex in either case.
  *
  * @category auth
  */
-export const matches = Effect.fnUntraced(function* (shown: string, tokenHash: Redacted.Redacted<string>) {
+export const matches = Effect.fnUntraced(function* (shown: string, tokenHash: string) {
   const digest = yield* Digest.Digest;
-  const hashed = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(shown));
+  const hashed = yield* digest.digest(Digest.sha256, new TextEncoder().encode(shown));
+  const stored = Hex.decode(tokenHash);
 
-  return same(hashed, Redacted.value(tokenHash).toLowerCase());
+  return (
+    Result.isSuccess(stored) && stored.success.length === hashed.length && Mac.timingSafeEqual(hashed, stored.success)
+  );
 });

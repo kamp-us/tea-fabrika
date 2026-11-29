@@ -25,5 +25,5 @@
       }
     ]
   },
-  "include": ["src", "alchemy.run.ts"]
+  "include": ["src"]
 }

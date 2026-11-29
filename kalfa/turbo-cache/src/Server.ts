@@ -9,14 +9,13 @@
  *
  * - `GET`, `HEAD` and `PUT /v8/artifacts/:hash`, with the team in the query as `teamId` or `slug`. A `PUT` keeps the body and the four `x-artifact-*`
  *   headers, and a `GET` or `HEAD` gives the headers back.
- * - `POST /v8/artifacts`, the batch query: `{ hashes }` in, each hash mapped to `{ taskDurationMs }` or `null` out.
+ * - `POST /v8/artifacts`, the batch query: `{ hashes }` in, each hash mapped to `{ taskDurationMs, sha?, dirtyHash? }` or `null` out, as turbo's `ArtifactQueryHit` reads it.
  * - `POST /v8/artifacts/events`, turbo's hit and miss events, taken and dropped.
  * - `GET /v8/artifacts/status`, always `enabled`.
  *
  * A missing or wrong token is 401, a hash, team or header that cannot be kept is 400, an artifact not kept is 404, and a store that fails is 500.
  */
 import { Effect, Option, Schema } from "effect";
-import type { Redacted } from "effect";
 import type * as Digest from "effect/crypto/Digest";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Artifacts, Hash, Meta, Team } from "./Artifacts.ts";
@@ -32,6 +31,13 @@ const HEADERS = {
 } as const;
 
 const KEYS = ["duration", "tag", "sha", "dirtyHash"] as const;
+
+/** One hit of the batch query: the task's duration, and its commit and dirty hash when they were sent. */
+interface Hit {
+  readonly taskDurationMs: number;
+  readonly sha?: string;
+  readonly dirtyHash?: string;
+}
 
 /** The batch query's body. */
 const Query = Schema.Struct({ hashes: Schema.Array(Schema.String) });
@@ -123,7 +129,7 @@ const query = Effect.fnUntraced(function* (
     return yield* refused(400);
   }
 
-  const hits: Record<string, { readonly taskDurationMs: number } | null> = {};
+  const hits: Record<string, Hit | null> = {};
 
   for (const named of body.value.hashes) {
     const hash = decodeHash(named);
@@ -131,7 +137,11 @@ const query = Effect.fnUntraced(function* (
 
     hits[named] = Option.match(meta, {
       onNone: () => null,
-      onSome: (found) => ({ taskDurationMs: Number(found.duration ?? "0") }),
+      onSome: (found) => ({
+        taskDurationMs: Number(found.duration ?? "0"),
+        ...(found.sha === undefined ? {} : { sha: found.sha }),
+        ...(found.dirtyHash === undefined ? {} : { dirtyHash: found.dirtyHash }),
+      }),
     });
   }
 
@@ -182,7 +192,7 @@ const route = Effect.fnUntraced(function* (
  * @category server
  */
 export const serve = (
-  tokenHash: Redacted.Redacted<string>,
+  tokenHash: string,
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
   never,

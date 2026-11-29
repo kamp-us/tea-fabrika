@@ -1,12 +1,16 @@
-// T1 to T5, the laws of the cache's HTTP face: what turbo's Remote Cache API v8 client (crates/turborepo-api-client in vercel/turborepo) sends, answered
-// by `serve` on the memory store (`@kalfa/turbo-cache/memory`). Each case runs on a store of its own and goes in and out as web requests and responses,
+// T1 to T6, the laws of the cache's HTTP face: what turbo's Remote Cache API v8 client (crates/turborepo-api-client in vercel/turborepo) sends, answered
+// by `serve` on the memory store (`@kalfa/turbo-cache/memory`), and in T2 on the R2 store over a bucket stand-in too. Each case runs on a store of its own and goes in and out as web requests and responses,
 // the shape the Worker hands `serve`, so every pull request runs them with no workerd. Every generator is an Effect Arbitrary. Each case tries every class
 // its law names (each refusal, each route, each metadata header present and absent), so every class is reached in every run.
 import { createHash } from "node:crypto";
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Effect, Redacted, Schema } from "effect";
+import { Arbitrary, Array as Arr, Effect, Schema } from "effect";
+import type { Layer } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import { HttpClientRequest, HttpClientResponse, HttpServerRequest, HttpServerResponse } from "effect/http";
+import type { Artifacts } from "./Artifacts.ts";
+import * as MemoryBucket from "./cloudflare/MemoryBucket.test-support.ts";
+import * as R2Artifacts from "./cloudflare/R2Artifacts.ts";
 import * as MemoryArtifacts from "./MemoryArtifacts.ts";
 import { serve } from "./Server.ts";
 
@@ -129,7 +133,7 @@ const sha256 = (secret: string) => createHash("sha256").update(secret).digest("h
 
 /** A client of one server, which holds only the hash of the token `secret`. The client sends `secret` unless told otherwise. */
 const client = (secret: string) => {
-  const handler = serve(Redacted.make(sha256(secret)));
+  const handler = serve(sha256(secret));
 
   const send = Effect.fnUntraced(function* (method: string, path: string, init: Send = {}) {
     const headers = new Headers(init.headers);
@@ -164,16 +168,37 @@ const Status = Schema.fromJsonString(Schema.Struct({ status: Schema.String }));
 
 /** The batch query's answer as turbo reads it: each hash to a hit or `null`. */
 const Hits = Schema.fromJsonString(
-  Schema.Record(Schema.String, Schema.NullOr(Schema.Struct({ taskDurationMs: Schema.Finite }))),
+  Schema.Record(
+    Schema.String,
+    Schema.NullOr(
+      Schema.Struct({
+        taskDurationMs: Schema.Finite,
+        sha: Schema.optionalKey(Schema.String),
+        dirtyHash: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
 );
 
 /** An answer's body read with `schema`. */
 const decodeBody = <S extends Schema.Decoder<unknown>>(schema: S, answer: Answer): S["Type"] =>
   Schema.decodeUnknownSync(schema)(new TextDecoder().decode(answer.bytes));
 
-/** A case on a store of its own. */
-const fresh = <A, E>(effect: Effect.Effect<A, E, MemoryArtifacts.Requires>) =>
-  effect.pipe(Effect.provide(MemoryArtifacts.layer), Effect.provide(Digest.layerWebCrypto));
+/** The two stores the laws run on: each a fresh, empty one per call. The R2 store runs on a bucket stand-in. */
+interface Store {
+  readonly id: string;
+  readonly layer: () => Layer.Layer<Artifacts>;
+}
+
+const MEMORY: Store = { id: "memory store", layer: () => MemoryArtifacts.layer };
+
+const R2: Store = { id: "R2 store", layer: () => R2Artifacts.layer(MemoryBucket.bucket()) };
+
+const STORES: ReadonlyArray<Store> = [MEMORY, R2];
+
+/** A case on a store of its own, the memory store unless named. */
+const fresh = <A, E>(effect: Effect.Effect<A, E, MemoryArtifacts.Requires>, store: Store = MEMORY) =>
+  effect.pipe(Effect.provide(store.layer()), Effect.provide(Digest.layerWebCrypto));
 
 const taken = (answer: Answer) => answer.status >= 200 && answer.status < 300;
 
@@ -227,7 +252,7 @@ it.effect.prop(
         const full = sha256(secret);
 
         for (const cut of [full.slice(0, 0), full.slice(0, 1), full.slice(0, 32), full.slice(0, 63)]) {
-          const broken = serve(Redacted.make(cut));
+          const broken = serve(cut);
 
           for (const shown of [secret, cut, full, ""]) {
             const request = new Request(`${ORIGIN}${artifact(at, task)}`, {
@@ -259,67 +284,82 @@ it.effect.prop(
   { arbitrary: { runs: 60, seed: SEED } },
 );
 
-// T2. Plant: drop the dirty hash header; key by hash alone, so two teams share an artifact; read the team from `slug` only; answer HEAD with no
-// headers.
+// T2. Plant: drop the dirty hash header; key by hash alone in the memory store, and in the R2 store, so two teams share an artifact; read the team
+// from `slug` only; answer HEAD with no headers; drop the R2 store's custom metadata.
 it.effect.prop(
-  "T2 property: a PUT then a GET under the same team and hash gives back the same bytes and each of duration, tag, sha and dirty hash exactly when it was sent; HEAD answers the same headers with no body; another team does not see it",
+  "T2 property: on the memory store and on the R2 store alike, a PUT then a GET under the same team and hash gives back the same bytes and each of duration, tag, sha and dirty hash exactly when it was sent; HEAD answers the same headers with no body; another team does not see it",
   { secret: token, at: team("a"), elsewhere: team("e"), task: hash, bytes: body, sent: meta, laterBytes: body },
   ({ secret, at, elsewhere, task, bytes, sent, laterBytes }) =>
-    fresh(
-      Effect.gen(function* () {
-        const { send, artifact } = client(secret);
-        const later = `${task}0`;
+    Effect.forEach(
+      STORES,
+      (store) =>
+        fresh(
+          Effect.gen(function* () {
+            const { send, artifact } = client(secret);
+            const later = `${task}0`;
 
-        const put = yield* send("PUT", artifact(at, task), {
-          headers: { "content-type": "application/octet-stream", ...metaHeaders(sent) },
-          body: bytes,
-        });
+            const put = yield* send("PUT", artifact(at, task), {
+              headers: { "content-type": "application/octet-stream", ...metaHeaders(sent) },
+              body: bytes,
+            });
 
-        expect(taken(put), "the PUT is taken").toBe(true);
+            expect(taken(put), `${store.id}: the PUT is taken`).toBe(true);
 
-        // A second artifact under the same team, so a GET that answers with the last PUT is seen.
-        yield* send("PUT", artifact(at, later), { body: laterBytes });
+            // A second artifact under the same team, so a GET that answers with the last PUT is seen.
+            yield* send("PUT", artifact(at, later), { body: laterBytes });
 
-        const got = yield* send("GET", artifact(at, task));
-        expect(got.status).toBe(200);
-        expect([...got.bytes], "the same bytes come back").toEqual([...bytes]);
+            const got = yield* send("GET", artifact(at, task));
+            expect(got.status, store.id).toBe(200);
+            expect([...got.bytes], `${store.id}: the same bytes come back`).toEqual([...bytes]);
 
-        const head = yield* send("HEAD", artifact(at, task));
-        expect(head.status).toBe(200);
-        expect(head.bytes.length, "HEAD has no body").toBe(0);
+            const head = yield* send("HEAD", artifact(at, task));
+            expect(head.status, store.id).toBe(200);
+            expect(head.bytes.length, `${store.id}: HEAD has no body`).toBe(0);
 
-        for (const key of KEYS) {
-          const value = sent[key] ?? null;
+            for (const key of KEYS) {
+              const value = sent[key] ?? null;
 
-          expect(got.headers.get(HEADERS[key]), `GET ${HEADERS[key]}`).toBe(value);
-          expect(head.headers.get(HEADERS[key]), `HEAD ${HEADERS[key]}`).toBe(value);
-        }
+              expect(got.headers.get(HEADERS[key]), `${store.id}: GET ${HEADERS[key]}`).toBe(value);
+              expect(head.headers.get(HEADERS[key]), `${store.id}: HEAD ${HEADERS[key]}`).toBe(value);
+            }
 
-        expect((yield* send("GET", artifact(elsewhere, task))).status, "another team does not see it").toBe(404);
-        expect((yield* send("HEAD", artifact(elsewhere, task))).status, "another team does not see it").toBe(404);
-      }),
+            expect(
+              (yield* send("GET", artifact(elsewhere, task))).status,
+              `${store.id}: another team does not see it`,
+            ).toBe(404);
+            expect(
+              (yield* send("HEAD", artifact(elsewhere, task))).status,
+              `${store.id}: another team does not see it`,
+            ).toBe(404);
+          }),
+          store,
+        ),
+      { concurrency: 1, discard: true },
     ),
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
-// T3. Plant: answer a missing artifact with 200 and an empty body; answer the batch query with a hit for every hash; answer every hit with duration 0.
+// T3. Plant: answer a missing artifact with 200 and an empty body; answer the batch query with a hit for every hash; answer every hit with duration 0;
+// leave sha out of a hit; leave the dirty hash out of a hit.
 it.effect.prop(
-  "T3 property: an artifact never put is 404 on GET and HEAD, and the batch query answers null for it and a hit with its duration in milliseconds for each that was put",
+  "T3 property: an artifact never put is 404 on GET and HEAD, and the batch query answers null for it and, for each that was put, a hit with its duration in milliseconds and its sha and dirty hash exactly when they were sent",
   {
     secret: token,
     at: team("a"),
-    kept: Arbitrary.array(hash, { minLength: 1, maxLength: 6 }),
-    // 33 to 40 characters: never one of `kept`, which are 16 to 32.
+    put: Arbitrary.array(Arbitrary.all({ task: hash, sent: meta }), { minLength: 1, maxLength: 6 }),
+    // 33 to 40 characters: never one put, which are 16 to 32.
     missing: Arbitrary.array(text(HEX, 33, 40), { minLength: 1, maxLength: 6 }),
-    duration: between(0, 10_000_000),
   },
-  ({ secret, at, kept, missing, duration }) =>
+  ({ secret, at, put, missing }) =>
     fresh(
       Effect.gen(function* () {
         const { send, artifact } = client(secret);
+        // A hash put twice answers with its last PUT.
+        const last = new Map(put.map((one) => [one.task, one.sent] as const));
+        const kept = [...last.keys()];
 
-        for (const one of kept) {
-          yield* send("PUT", artifact(at, one), { headers: { "x-artifact-duration": String(duration) }, body: one });
+        for (const one of put) {
+          yield* send("PUT", artifact(at, one.task), { headers: metaHeaders(one.sent), body: one.task });
         }
 
         for (const one of missing) {
@@ -335,7 +375,17 @@ it.effect.prop(
         expect(query.status).toBe(200);
 
         const expected = Object.fromEntries([
-          ...kept.map((one) => [one, { taskDurationMs: duration }] as const),
+          ...[...last].map(
+            ([one, sent]) =>
+              [
+                one,
+                {
+                  taskDurationMs: Number(sent.duration ?? "0"),
+                  ...(sent.sha === undefined ? {} : { sha: sent.sha }),
+                  ...(sent.dirtyHash === undefined ? {} : { dirtyHash: sent.dirtyHash }),
+                },
+              ] as const,
+          ),
           ...missing.map((one) => [one, null] as const),
         ]);
 
@@ -388,11 +438,51 @@ it.effect.prop(
   { arbitrary: { runs: 60, seed: SEED } },
 );
 
-/** A hash or a team that cannot be a key: a character turbo never sends in one, or too long. A bare `..` is no case: every URL client folds it away before sending. */
-const badName = Arbitrary.all({
-  named: pick(["a.b", "a%2Fb", "a%20b", "a%00b", "a%2E%2E", "a:b", "a%5Cb"]),
+/** The characters a hash may hold, and a team. Every other character makes a name that cannot be a key. */
+const HASH_CHAR = /^[A-Za-z0-9]$/u;
+
+const TEAM_CHAR = /^[A-Za-z0-9_-]$/u;
+
+/** Every ASCII character, controls included: the whole small class, so `/`, `.`, `~` and the like are tried in every case, not by chance. */
+const ASCII = Array.from({ length: 128 }, (_, code) => String.fromCharCode(code));
+
+/** Any code point past ASCII that is a whole character (no lone surrogate). */
+const wide = between(0x80, 0x10_ffff).pipe(
+  Arbitrary.filter((code) => code < 0xd8_00 || code > 0xdf_ff),
+  Arbitrary.map((code) => String.fromCodePoint(code)),
+);
+
+/**
+ * Characters that change where a raw character lands in a URL, so a raw one would test the URL and not the server: the query and fragment marks, `%`,
+ * `&` and `=` in a query, and tab, CR and LF, which every URL parser drops. Each is still tried percent-encoded.
+ */
+const MOVES_IN_PATH = new Set(["?", "#", "%", "\t", "\n", "\r"]);
+
+const MOVES_IN_QUERY = new Set(["?", "#", "%", "&", "=", "\t", "\n", "\r"]);
+
+/** A name that cannot be a key: a good name with one character from outside the allowed set put in its middle, or a name too long. */
+const badNames = Arbitrary.all({
+  left: text(HEX, 1, 8),
+  right: text(HEX, 1, 8),
+  wide: Arbitrary.array(wide, { minLength: 1, maxLength: 4 }),
   long: text(HEX, 129, 140),
 });
+
+/** A batch body that is no `{ hashes: string[] }`. */
+const badBatch = Arbitrary.all({ number: between(-1000, 1000), word: text(HEX, 0, 12) }).pipe(
+  Arbitrary.map(({ number, word }) => [
+    `{"hashes":${number}}`,
+    `{"hashes":"${word}"}`,
+    `{"hashes":[${number}]}`,
+    `{"hashes":[null,"${word}"]}`,
+    `{"hashes":{"${word}":1}}`,
+    `{"hashes":null}`,
+    `{"hash":["${word}"]}`,
+    `[${number}]`,
+    `{${word}`,
+    word,
+  ]),
+);
 
 /** A duration header that is no whole number of milliseconds. */
 const badDuration = Arbitrary.all({
@@ -400,28 +490,81 @@ const badDuration = Arbitrary.all({
   fraction: between(0, 1000).pipe(Arbitrary.map((n) => `${n}.5`)),
 });
 
-// T5. Plant: drop the check on the hash; drop the check on the team; let a request with no team through under a team named `none`; keep a duration
-// that is not a whole number.
+// T5. Plant: let a hash hold `/` (the review's plant); drop the check on the hash; drop the check on the team; let a request with no team through under
+// a team named `none`; keep a duration that is not a whole number; let a batch body that is no `{ hashes }` through as an empty query.
 it.effect.prop(
-  "T5 property: a request whose hash or team cannot be a key, a request with no team, and a PUT whose duration is not a whole number are refused with 400 and keep nothing",
-  { secret: token, at: team("a"), task: hash, bad: badName, bytes: body, duration: badDuration },
-  ({ secret, at, task, bad, bytes, duration }) =>
+  "T5 property: a request whose hash or team holds a character from outside its set, raw or percent-encoded, or is too long, a request with no team, a batch body that is no list of hashes, and a PUT whose duration is not a whole number are refused with 400 and keep nothing",
+  { secret: token, at: team("a"), task: hash, bad: badNames, bytes: body, duration: badDuration, batch: badBatch },
+  ({ secret, at, task, bad, bytes, duration, batch }) =>
     fresh(
       Effect.gen(function* () {
         const { send, artifact } = client(secret);
+        const strangers = [...ASCII, ...bad.wide];
+        const named = (mark: string) => `${bad.left}${mark}${bad.right}`;
 
-        const cases = [bad.named, bad.long].flatMap((name) => [
-          { id: `hash ${name} PUT`, method: "PUT", path: `/v8/artifacts/${name}?${at.query}` },
-          { id: `hash ${name} GET`, method: "GET", path: `/v8/artifacts/${name}?${at.query}` },
-          { id: `slug ${name} PUT`, method: "PUT", path: `/v8/artifacts/${task}?slug=${name}` },
-          { id: `teamId ${name} PUT`, method: "PUT", path: `/v8/artifacts/${task}?teamId=team_${name}` },
-        ]);
-
-        cases.push(
+        const cases = [
+          ...strangers.flatMap((mark) =>
+            HASH_CHAR.test(mark)
+              ? []
+              : [
+                  {
+                    id: `hash ${JSON.stringify(mark)} encoded PUT`,
+                    method: "PUT",
+                    path: `/v8/artifacts/${encodeURIComponent(named(mark))}?${at.query}`,
+                  },
+                  {
+                    id: `hash ${JSON.stringify(mark)} encoded GET`,
+                    method: "GET",
+                    path: `/v8/artifacts/${encodeURIComponent(named(mark))}?${at.query}`,
+                  },
+                  ...(MOVES_IN_PATH.has(mark)
+                    ? []
+                    : [
+                        {
+                          id: `hash ${JSON.stringify(mark)} raw PUT`,
+                          method: "PUT",
+                          path: `/v8/artifacts/${named(mark)}?${at.query}`,
+                        },
+                      ]),
+                ],
+          ),
+          ...strangers.flatMap((mark) =>
+            TEAM_CHAR.test(mark)
+              ? []
+              : [
+                  {
+                    id: `slug ${JSON.stringify(mark)} encoded PUT`,
+                    method: "PUT",
+                    path: `/v8/artifacts/${task}?slug=${encodeURIComponent(named(mark))}`,
+                  },
+                  {
+                    id: `teamId ${JSON.stringify(mark)} encoded PUT`,
+                    method: "PUT",
+                    path: `/v8/artifacts/${task}?teamId=team_${encodeURIComponent(named(mark))}`,
+                  },
+                  ...(MOVES_IN_QUERY.has(mark)
+                    ? []
+                    : [
+                        {
+                          id: `slug ${JSON.stringify(mark)} raw PUT`,
+                          method: "PUT",
+                          path: `/v8/artifacts/${task}?slug=${named(mark)}`,
+                        },
+                        {
+                          id: `teamId ${JSON.stringify(mark)} raw PUT`,
+                          method: "PUT",
+                          path: `/v8/artifacts/${task}?teamId=team_${named(mark)}`,
+                        },
+                      ]),
+                ],
+          ),
+          { id: "long hash PUT", method: "PUT", path: `/v8/artifacts/${bad.long}?${at.query}` },
+          { id: "long slug PUT", method: "PUT", path: `/v8/artifacts/${task}?slug=${bad.long}` },
+          { id: "long teamId PUT", method: "PUT", path: `/v8/artifacts/${task}?teamId=team_${bad.long}` },
           { id: "no team PUT", method: "PUT", path: `/v8/artifacts/${task}` },
           { id: "no team GET", method: "GET", path: `/v8/artifacts/${task}` },
           { id: "no team batch", method: "POST", path: "/v8/artifacts" },
-        );
+        ];
 
         for (const one of cases) {
           const answer = yield* send(
@@ -431,6 +574,12 @@ it.effect.prop(
           );
 
           expect(answer.status, one.id).toBe(400);
+        }
+
+        for (const text of batch) {
+          const answer = yield* send("POST", `/v8/artifacts?${at.query}`, { body: text });
+
+          expect(answer.status, `batch body ${JSON.stringify(text)}`).toBe(400);
         }
 
         for (const value of [duration.named, duration.fraction]) {
@@ -443,12 +592,60 @@ it.effect.prop(
         }
 
         expect((yield* send("GET", artifact(at, task))).status, "nothing was kept").toBe(404);
-        // A good PUT on the same key is taken, so the refusals above are the input's.
+        // A good PUT on the same key is taken, and a good batch body is answered, so the refusals above are the input's.
         expect(
           taken(yield* send("PUT", artifact(at, task), { headers: { "x-artifact-duration": "7" }, body: bytes })),
           "a good PUT is taken",
         ).toBe(true);
+        expect(
+          (yield* send("POST", `/v8/artifacts?${at.query}`, { body: JSON.stringify({ hashes: [task] }) })).status,
+        ).toBe(200);
       }),
     ),
-  { arbitrary: { runs: 60, seed: SEED } },
+  { arbitrary: { runs: 20, seed: SEED } },
+);
+
+/** Every method a client can send. */
+const METHODS = ["GET", "HEAD", "PUT", "POST", "DELETE", "PATCH", "OPTIONS"] as const;
+
+/** A path segment that is no route's. */
+const stray = text("abcdefghijklmnopqrstuvwxyz0123456789", 1, 12);
+
+// T6. Plant: answer a path outside `/v8/artifacts` with 400, as a bad hash; let status answer any method; let events answer any method; let the batch
+// query answer GET as a missing hash; let an artifact route answer POST as a GET.
+it.effect.prop(
+  "T6 property: a path that is no v8 route is 404, and each route refuses every method it does not take with 405",
+  { secret: token, at: team("a"), task: hash, word: stray },
+  ({ secret, at, task, word }) =>
+    fresh(
+      Effect.gen(function* () {
+        const { send, artifact } = client(secret);
+
+        for (const path of [`/${word}`, `/v8/${word}`, `/v8/artifacts${word}`, `/v9/artifacts/${task}`]) {
+          for (const method of ["GET", "PUT"]) {
+            expect(
+              (yield* send(method, `${path}?${at.query}`, method === "PUT" ? { body: "x" } : {})).status,
+              `${method} ${path}`,
+            ).toBe(404);
+          }
+        }
+
+        const routes = [
+          { path: `/v8/artifacts/status?${at.query}`, takes: ["GET"] },
+          { path: `/v8/artifacts/events?${at.query}`, takes: ["POST"] },
+          { path: `/v8/artifacts?${at.query}`, takes: ["POST"] },
+          { path: artifact(at, task), takes: ["GET", "HEAD", "PUT"] },
+        ];
+
+        for (const route of routes) {
+          for (const method of METHODS.filter((one) => !route.takes.includes(one))) {
+            const carries = method !== "GET" && method !== "HEAD";
+            const answer = yield* send(method, route.path, carries ? { body: '{"hashes":[]}' } : {});
+
+            expect(answer.status, `${method} ${route.path}`).toBe(405);
+          }
+        }
+      }),
+    ),
+  { arbitrary: { runs: 30, seed: SEED } },
 );

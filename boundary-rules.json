@@ -95,6 +95,10 @@
     "kalfa-turbo-cache": {
       "imports": ["kalfa-diagnostics"],
       "pure": false
+    },
+    "next-turbo-cache": {
+      "imports": ["kalfa-turbo-cache"],
+      "pure": false
     }
   },
   "libraries": {
@@ -126,7 +130,8 @@
     "kalfa/permissions": "kalfa-permissions",
     "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport",
-    "kalfa/turbo-cache": "kalfa-turbo-cache"
+    "kalfa/turbo-cache": "kalfa-turbo-cache",
+    "next/apps/turbo-cache": "next-turbo-cache"
   },
   "libraryRoots": ["next", "kalfa"],
   "acrossDeployables": ["relative-import-crosses-workspace"]

@@ -1,0 +1,24 @@
+{
+  "name": "@kampus/turbo-cache",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "This repo's Turborepo remote cache: @kalfa/turbo-cache's Worker and R2 bucket under this repo's names, its Alchemy stack and its runbook.",
+  "scripts": {
+    "deploy": "alchemy deploy alchemy.run.ts --stage prod --adopt --yes",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@kalfa/turbo-cache": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@types/node": "catalog:",
+    "alchemy": "catalog:",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}
