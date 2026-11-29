@@ -69,6 +69,17 @@ them: each picks how the code does what the protocol, 0083, 0090, 1864, 1870 and
   review.
   2026-11-29, tests: it stays this doubt and the request is taken. No error `request` may fail with fits the case, and a
   new one would change T4.
+  2026-11-29, plan, amendment awaiting the lead's signature: the review's probe showed the cost plainly. Settings `check`
+  (counts) and `lint` (does not), `request({ jobs: ["lint"] })`, the host ends it `{ lint: "failed" }`, and `get`
+  answers `Passed`. It stays a doubt in this slice and goes to the verdict ticket 2157, which settles it before any
+  merge gate reads a verdict (75%). Why not here: each fix changes something already reviewed or decided elsewhere.
+  Refusing it in `request` has no fitting error (`UnknownJob` would name a job the settings do list, and `CiRefused`'s
+  reasons are the Ledger's), so it needs a new error and changes T4. `Slots.build` answering `Failed` when no job counts
+  changes slice 1's A5 and picks the verdict rule that 2157 owns (`verdict` is out of scope, above). Nothing in this
+  ticket reads `Passed` to gate a merge, so the wrong answer reaches no decision before 2157. Cost of waiting: until
+  2157, a caller of `get` can be told `Passed` for a build whose only jobs do not count; the README says so in one line
+  (Records). What would settle it sooner: a caller that gates on `get` before 2157 lands. T4's error list stays as it
+  is. The lead adds a comment on 2157 naming this case and the probe.
 
 ## What changes, in one paragraph
 
@@ -251,6 +262,47 @@ export const layer: (held: ReadonlyArray<CommitId>) => Layer.Layer<BuildHost | M
 build whose last change is at or after `since`, once, as it is now. `at` is Effect's `Clock`. A cancel of a running build
 reports `HostCanceled`; the harmless-once-ended law is ticket 2158's.
 
+2026-11-29, plan, amendment awaiting the lead's signature: **a host serves one repository, and a build id is unique
+only inside it** (85%). This answers the review's blocking fault. `buildFor(request)` is `child("build", request)`, with
+no repository in it. So two CI layers for two repositories over one shared host, asking under the same request id, get
+one build id: the second `start` finds the first build, its commit is never built, and both layers keep the one ending,
+so `get` answers `Passed` for a commit that never ran. The fix round makes the contract say so, in three places:
+
+- `BuildHost.ts`, the seam's doc: a host serves one repository and one CI; a build id names one build only inside that
+  host, and two repositories never share a host.
+- `MemoryBuildHost.ts`, `layer`'s doc says the same, and the memory host turns the misuse loud: it keeps each build's
+  commit, and a `start` of a build it already holds under another commit dies, naming the build and both commits, as
+  `end` of a build it never started dies. About 6 product lines. H4 checks it (Laws).
+- `kalfa/ci/README.md`, the build host section: one sentence with the same rule.
+
+Why (a), one host per repository, and not (b), a build id that names the repository:
+
+- Decision 0061 already says "One repository has one CI", and this plan's "Is this a setting?" says the layer is made for
+  one repository (protocol ruling 8). The host is part of that one CI. (a) writes down what is decided; (b) designs for a
+  shared host nothing asks for.
+- (b) changes reviewed and ruled ground. `buildFor` would take the repository, and slice 1's id table, A6 and the
+  glossary's **Build id** ("built from its request id") would change. A `Repository` holds `/`, which an `EntryName` may
+  not hold, so it needs its own encoding or a hash, and every id would reach the 255-character hash sooner. And 1864's
+  rule, cited under the id table ("each act's ids come from the act's id plus a fixed name"), would no longer hold: a
+  repository is neither the act's id nor a fixed name, so (b) walks back a ruling, which only the owner can do. The
+  stream is already `ci/<repository>`, so the repository would be in each id twice.
+- What (a) costs: C8's class (x) is narrowed (below), the seam carries one more rule in prose, and a host that is not the
+  memory host can still be shared by mistake with no loud failure. The doubt, the other 15%: a future tool that wants
+  one host for several repositories. It would then wrap the host per repository, or reopen (b) with the owner.
+
+**This narrows a written law's class.** C8's class (x) said "two layers for two repositories over one ledger and one
+host". It now says one host each. The case it drops, a shared host, was never true of the code and is now outside the
+seam's contract, and on the memory host it dies loudly in place of a wrong `Passed`. The lead judges whether that needs
+the owner; this plan's lean is that it does not (85%), because 0061 already rules the shared host out.
+
+What each choice does to 2164's plan (`.kalfa/quests/kalfa-ci-2164-PLAN.md` on `fabrikalfa/kalfa-ci-2164`): with (a),
+nothing. `CiGitHub.layer({ repository, … })` is already one host for one repository, and its branch names come from the
+build id alone (`kalfa-ci/build_cland-41`), which stays right inside one repository. With (b), every branch name in 2164
+would carry the repository a second time inside the repository that holds the branch, its examples and fixtures over
+build ids of 1, 60 and 255 characters would change, and it would merge slice 1's id change again. Neither choice touches
+`Subject`'s `{ host, hold, end }`, and 2164's optional `Subject.cancels` fits beside it. The memory host's commit check is
+not added to the shared suite, so 2164's host is not bound by it.
+
 ### CI (slice 2)
 
 ```ts
@@ -352,7 +404,24 @@ makes one value of every class the law names. A class aimed at one check passes 
 - `hosts`: (s) `start` of one build 1 to 5 times, in turn and at once; (t) `holds` of held and not held commits, and of
   a commit held after the layer was built; (u) `list` with `since` before, at and after each build's last change; (v) a
   subscriber that joins before some changes and after others; (w) a cancel of a running build.
-- `places`: (x) two CI layers for two repositories over one memory ledger and one host, each with one slot.
+- `places`: (x) two CI layers for two repositories over one memory ledger, each with its own memory host and one slot,
+  asking under the same request id in both and under different ones (2026-11-29 amendment, awaiting the lead's signature;
+  it was "over one memory ledger and one host", a case the seam now rules out, The host seam).
+
+2026-11-29, plan, amendment awaiting the lead's signature: four guarding checks in `kalfa/ci/src/CI.ts` turned no law red
+when the review deleted them, so the fix round widens two classes and adds two:
+
+- (n) also draws, in one call, rivals split across two admits: at most `conflicts - 1` in each stretch between admits
+  that land, and at least `conflicts` in all. It reaches the reset of the count after an admit lands (`CI.ts:243`).
+- (r) also draws an entry of a type CI does not know appended right after CI's own last entry, so it is the head CI
+  reads before an admit. It reaches the head moving past a skipped entry (`CI.ts:155`).
+- `endings`: (y) the host reports an ending for a build CI holds as waiting (the law starts it on the host itself while
+  CI's slots are full, then ends it), and reports a second ending, with another report, for a build already ended. It
+  reaches the `Running` check in the fiber (`CI.ts:333`).
+- `asks`: (z) a known request id asked again through a second CI layer over the same ledger and host, whose settings
+  flip one asked job's `counts`, with the same commit, class and job names; both settings still hold a job that counts,
+  so the second layer's settings pass the schema. It reaches the `counts` comparison in a
+  repeat (`CI.ts:119`).
 
 No law waits on real time: a law that waits for the fiber reads again after `Effect.yieldNow`, at most 100 times, and
 the host's clock is `TestClock`.
@@ -389,19 +458,27 @@ never calls, so it also runs under vitest.
 | H1, a repeated start starts one build: after `start` of one build 1 to 5 times, `list` holds it once and `changes` reported `HostRunning` for it once. 100 runs | test | Effect Arbitrary: hosts | start a new build on each call: (s) red | kalfa/ci/src/BuildHostTest.ts |
 | H2, holds: `holds` answers true exactly for the commits held, a commit held later included | test | Effect Arbitrary: hosts | answer true for every commit: (t) red; read the held list only at layer build: (t) red | kalfa/ci/src/BuildHostTest.ts |
 | H3, list and changes: `list(since)` gives each build changed at or after `since` once, as it is now; a subscriber sees every change after it joined, in order, once; a cancel of a running build reports `HostCanceled`. 100 runs | test | Effect Arbitrary: hosts | compare `since` with `>`: (u) red; replay older changes to a late subscriber: (v) red; report a cancel as `HostEnded`: (w) red | kalfa/ci/src/BuildHostTest.ts |
-| H4, the memory host passes the suite, and its controls: `fail` makes each named call fail with the error given and answer again with none; `calls` lists each call in order | test | scenario: the suite run on `@kalfa/ci/memory`, and each control once | make `fail` ignore `changes`: red | kalfa/ci/src/MemoryBuildHost.test.ts |
+| H4, the memory host passes the suite, and its controls: `fail` makes each named call fail with the error given and answer again with none; `calls` lists each call in order; (2026-11-29 amendment, awaiting the lead's signature: a `start` of a build the host holds under another commit dies, naming the build and both commits, and a `start` of it under the same commit is still found) | test | scenario: the suite run on `@kalfa/ci/memory`, and each control once; one build started under commit `c1`, then under `c2`, then under `c1` | make `fail` ignore `changes`: red; drop the commit check in `start`, so the second commit is found: red | kalfa/ci/src/MemoryBuildHost.test.ts |
 | C1, ask and read: a request of a held commit answers `buildFor(id)`; `get` answers `Waiting` while slots are full, `Running` once admitted, and `Passed` or `Failed` after the host's `end`, with the next waiting build admitted then; a request that names no jobs runs the setting's jobs. 100 runs | test | Effect Arbitrary: histories | skip the admit round after an ending: (d) red; start the asked jobs when none are named as an empty list: (c) red | kalfa/ci/src/CI.test.ts |
-| C2, one id, one build: a repeat with an equal ask answers the same build, writes nothing, and calls no host; a repeat that changes the commit, the class or the jobs fails `CiRefused` with `IdReused`; jobs named in another order or with a repeat equal the setting's order. 100 runs | test | Effect Arbitrary: asks | compare only the commit: (k) red; keep jobs as asked, unsorted: (j) red | kalfa/ci/src/CI.test.ts |
+| C2, one id, one build: a repeat with an equal ask answers the same build, writes nothing, and calls no host; a repeat that changes the commit, the class or the jobs fails `CiRefused` with `IdReused`; jobs named in another order or with a repeat equal the setting's order; (2026-11-29 amendment, awaiting the lead's signature: a repeat through a layer whose settings flip an asked job's `counts` fails `CiRefused` with `IdReused` and writes nothing, D3). 100 runs | test | Effect Arbitrary: asks | compare only the commit: (k) red; keep jobs as asked, unsorted: (j) red; compare job names only, not `counts` (`CI.ts:119`): (z) red | kalfa/ci/src/CI.test.ts |
 | C3, refused asks: an unknown job fails `UnknownJob`, an unknown class `UnknownClass` (a job checked first when both are wrong), a commit not held `NoSuchCommit`; none writes an entry, and only `NoSuchCommit` called `holds`; `holds` failing fails `CiUnavailable` with that `HostError` for a new id and is never called for a known one. 100 runs | test | Effect Arbitrary: asks | call `holds` before the class check: (l) red; call `holds` on every request: (m) red; append before `holds`: (m) red | kalfa/ci/src/CI.test.ts |
-| C4, the round: under 1 to `conflicts - 1` competing appends CI reads again and admits only what the slots allow, never more running than `slots`; at `conflicts` in a row it fails `CiUnavailable` whose reason is `RevisionConflict`; every `Admitted` CI wrote named the expected revision of the head it read. 100 runs | test | Effect Arbitrary: ledgers | append the admit with no expected revision: (n) red; retry without reading again: (n) red; retry with no bound: (o) red | kalfa/ci/src/CI.test.ts |
+| C4, the round: under 1 to `conflicts - 1` competing appends CI reads again and admits only what the slots allow, never more running than `slots`; at `conflicts` in a row it fails `CiUnavailable` whose reason is `RevisionConflict`; every `Admitted` CI wrote named the expected revision of the head it read; (2026-11-29 amendment, awaiting the lead's signature: conflicts split across admits that land never add up to the bound: a call that meets `conflicts` or more in all, but fewer than `conflicts` in each stretch, answers its build id). 100 runs | test | Effect Arbitrary: ledgers | append the admit with no expected revision: (n) red; retry without reading again: (n) red; retry with no bound: (o) red; count conflicts across admits, not in a row (drop `conflicts = 0`, `CI.ts:243`): (n) red | kalfa/ci/src/CI.test.ts |
 | C5, start after the append: the host's `start` of a build is called only after its `Admitted` entry is kept, and a refused or failed admit append calls no `start` | test | Effect Arbitrary: ledgers | start before the append: (q) red | kalfa/ci/src/CI.test.ts |
 | C6, the Ledger's failures and refusals: each failure of (p) on read or append fails `request` and `get` as `CiUnavailable` with that failure as reason and cause; each refusal of (q) fails `request` as `CiRefused` with it as reason and cause; no Ledger class is at the top of an error; a `BadEntry` is a defect. 100 runs | test | Effect Arbitrary: ledgers | map `BadRow` to `CiRefused`: (p) red; let `TooBig` through untouched: (q) red | kalfa/ci/src/CI.test.ts |
-| C7, a broken stream: each entry of (r) that CI cannot use fails `request` and `get` as `CiUnavailable` whose reason is a `BadRow`; an entry of a type CI does not know is skipped | test | Effect Arbitrary: ledgers | skip an undecodable `Requested`: (r) red; fail on an unknown type: (r) red | kalfa/ci/src/CI.test.ts |
-| C8, one repository per layer: two layers for two repositories over one ledger and one host each admit their own build into their one slot, and neither sees the other's | test | Effect Arbitrary: places | write every repository to one stream `ci`: (x) red | kalfa/ci/src/CI.test.ts |
+| C7, a broken stream: each entry of (r) that CI cannot use fails `request` and `get` as `CiUnavailable` whose reason is a `BadRow`; an entry of a type CI does not know is skipped; (2026-11-29 amendment, awaiting the lead's signature: and the head CI reads moves past it: with such an entry at the head, the next admit lands first time, with the skipped entry's revision as its expected revision) | test | Effect Arbitrary: ledgers | skip an undecodable `Requested`: (r) red; fail on an unknown type: (r) red; keep the head where it was when an entry is skipped (`CI.ts:155` answers `folded`): (r) red | kalfa/ci/src/CI.test.ts |
+| C8, one repository per layer: two layers for two repositories over one ledger (2026-11-29 amendment, awaiting the lead's signature: and one host each, the same request id drawn in both and different ones; it was "and one host") each admit their own build into their one slot, each host is asked to start only its own repository's commit, and neither layer sees the other's | test | Effect Arbitrary: places | write every repository to one stream `ci`: (x) red; count the slots of every repository together: (x) red | kalfa/ci/src/CI.test.ts |
 | C9, restart: a new CI layer over the same ledger answers every `get` as the old one did, and its `Slots` is `Equal` | test | Effect Arbitrary: histories | keep a build's state in the layer, outside the stream: (c) red | kalfa/ci/src/CI.test.ts |
-| C10, the fiber: an ending of a build that is not running is not written; the same ending reported twice is kept once; a `changes` failure logs one warning and leaves `request` and `get` working | test | Effect Arbitrary: endings | write `Ended` for any host build: (h) red; die on a `changes` failure: red | kalfa/ci/src/CI.test.ts |
+| C10, the fiber: an ending of a build that is not running is not written; the same ending reported twice is kept once; a `changes` failure logs one warning and leaves `request` and `get` working; (2026-11-29 amendment, awaiting the lead's signature: an ending of a build CI holds as waiting, or a second ending with another report of an ended build, writes nothing, logs no warning, and leaves `get` answering as before, the ended build with its first report) | test | Effect Arbitrary: endings | write `Ended` for any host build: (h) red; die on a `changes` failure: red; drop the `Running` check, so `Ended` is written for any build on record (`CI.ts:333`): (y) red | kalfa/ci/src/CI.test.ts |
 | S1, spans: under a tracer held in memory, each call and host step makes its span from the Spans table, with exactly those attribute keys, `error.type` on a failure, and no body, job list or setting value in any attribute. 100 runs | test | Effect Arbitrary: asks | name the request span `ci.ask`: red; put the job list in `ci.start`: (i) red | kalfa/ci/src/CI.test.ts |
 | T4, the service's types: `request`'s error is exactly `UnknownClass \| UnknownJob \| NoSuchCommit \| CiRefused \| CiUnavailable`; `get(Read.build(id))` is `Effect<Build, NoSuchBuild \| CiUnavailable>`; `CI.layer` is `Layer<CI, never, BuildHost \| Ledger>`, and a layer that gives the memory `Ledger` satisfies it | type | type | add `IdReused` to `request`'s error: red; require `Ledger` and `MemoryBuildHost`: red | kalfa/ci/src/CI.types.test.ts |
+
+2026-11-29, plan, amendment awaiting the lead's signature: rows changed for the fix round, each a widened statement
+and one more plant, no law dropped: H4 (the memory host's commit check, fault 1), C2 (class (z), `CI.ts:119`), C4
+(class (n) widened, `CI.ts:243`), C7 (class (r) widened, `CI.ts:155`), C8 (class (x) narrowed to one host each, fault
+1) and C10 (class (y), `CI.ts:333`). The review planted each of the four `CI.ts` deletions in a scratch copy and all 11
+laws of `kalfa/ci/src/CI.test.ts` stayed green; each new plant above is that deletion. The tests step writes these
+first, sees each plant red, and the build adds the memory host's commit check and the three doc sentences. No product
+line in `CI.ts` changes: its four checks are right, only unpinned.
 
 2026-11-29, tests, on C9: the law checks that every `get` answers as before after a restart. Its `Slots` `Equal` part waits
 for a public read of the fold, such as 2157's `Read.slots`; no read is added only for the test.
@@ -468,6 +545,12 @@ No law is host-only: every one runs on the memory ledger and the memory host, on
 | kalfa/ci/src/CI.test.ts | tests | 2 | tests | C1 to C10, S1 |
 | kalfa/ci/src/CI.types.test.ts | tests | 2 | tests | T4 |
 
+2026-11-29, plan, amendment awaiting the lead's signature: the fix round touches only files above. Build:
+`kalfa/ci/src/BuildHost.ts` (the one-repository sentence), `kalfa/ci/src/MemoryBuildHost.ts` (the sentence and the
+commit check, about 6 lines) and `kalfa/ci/README.md` (two sentences). Tests: `kalfa/ci/src/CI.test-support.ts`
+(classes (n), (r), (x), (y), (z)), `kalfa/ci/src/CI.test.ts` (C2, C4, C7, C8, C10) and
+`kalfa/ci/src/MemoryBuildHost.test.ts` (H4). `kalfa/ci/src/CI.ts` and `kalfa/ci/src/BuildHostTest.ts` do not change.
+
 ## Existing tools
 
 - `kalfa/ci/src/Build.ts`: searched `@kalfa/ledger` (`EntryId`, `EntryName`, `child`: used), `@kalfa/git/CommitId`
@@ -512,7 +595,11 @@ No law is host-only: every one runs on the memory ledger and the memory host, on
   (80%): no waiting or running build of that id. The ticket gives `apply` only two errors.
 - An ending another than the first for the same build is `IdReused` at the Ledger, and CI keeps the first (85%): an
   ending never changes.
-- `ci.jobs` must hold a job that counts (80%), so no build passes with nothing checked.
+- `ci.jobs` must hold a job that counts (80%), so no build passes with nothing checked. 2026-11-29, plan, amendment
+  awaiting the lead's signature: the reason is wrong as written. The setting holds a counting job, but a request may
+  name only jobs that do not count, and that build passes whatever they do (D7). The call stands; its reason does not.
+- 2026-11-29, plan, amendment awaiting the lead's signature: a host serves one repository, and the memory host dies on a
+  `start` of a known build under another commit (85%), The host seam.
 - `HostCanceled` is in `HostBuild` now and the core skips it (80%): the memory host's `cancel` must report something,
   and 2158 gives it meaning.
 - "Fact" is CI's word for one thing that happened to a build (80%), as the ticket and decision 0061 use it. The Ledger's
@@ -539,6 +626,10 @@ wait for the fiber and inject conflicts (C1, C4, C10), likely sent back once, an
 once. Budget basis: the Code hosting and Ledger plans priced slices of 200 to 400 lines at about $8 to $14 a step.
 Slice 1 at about $12, $10 and $8: $30. Slice 2 at about $14, $12 and $8: $34. Two likely send-backs at about $10: $20.
 
+2026-11-29, plan, amendment awaiting the lead's signature: the fix round is this plan amendment, the tests step, the
+build (about 6 product lines in `MemoryBuildHost.ts` and three doc sentences) and the review. It is one of the two
+send-backs the estimate already prices, so the estimate stays.
+
 Estimate: 8 steps, $84
 
 ## New names
@@ -552,6 +643,15 @@ Estimate: 8 steps, $84
   the protocol's and the ticket's.
 - Code names: `admit`, `buildFor`, `toEntry`, `fromEntry`, `Start`, `Work`, `Job`, `JobName`, `Repository`, `hold`,
   `end`, `fail`, `calls`, `Subject`, `suite`, `at`, `counts`.
+- 2026-11-29, plan, amendment awaiting the lead's signature: code names the build exported that this list did not have.
+  None is a domain word, so the glossary gains nothing.
+  - `Call` (`kalfa/ci/src/MemoryBuildHost.ts`): the names of `BuildHost`'s calls, as the memory host's `fail` and
+    `calls` take them.
+  - `Asked` (`kalfa/ci/src/MemoryBuildHost.ts`): one call the memory host was asked, which call and what about.
+  - `SuiteOptions` (`kalfa/ci/src/BuildHostTest.ts`): how many drawn scenes each host law checks, and its time limit.
+  - `lawsRun` (`kalfa/ci/src/BuildHostTest.ts`): the ids of a suite's laws that ran to their end, so a runner's own
+    file checks that each one ran.
+  - `LAWS` (`kalfa/ci/src/BuildHostTest.ts`): the ids of the laws every host suite holds, `H1` to `H3`.
 - 2026-11-29, build: code names the build used that this list did not have. `Report`, the Schema of what the host said
   of each job (a glossary word, below). `Classes`, `SlotCount`, `Jobs` and `ConflictLimit`, the Schemas of the four
   `ci` settings' values.
@@ -576,6 +676,9 @@ Estimate: 8 steps, $84
   ranks above them.
 - `kalfa/ci/README.md` records the calls, the facts and their id sources, the round, the errors and that a caller who
   retries checks the reason first, since a retry never helps after `BadRow` (1870), the settings and the spans.
+- 2026-11-29, plan, amendment awaiting the lead's signature: `kalfa/ci/README.md` also says that a host serves one
+  repository (The host seam), and that until 2157 a request naming only jobs that do not count passes whatever they do
+  (D7).
 - No decision record: every rule here is the protocol's, 0061's, 0083's, 0090's, 1864's, 1870's or 1893's. The finding
   that `CI.layer` fails with nothing goes on the protocol issue as a comment from the lead, if it agrees.
 
@@ -593,6 +696,10 @@ Estimate: 8 steps, $84
 - Whether five slots and ten conflicts are good numbers (D6).
 - OpenTelemetry's page was not fetched; the names come from the installed package, whose `cicd` names are marked
   experimental there.
+- 2026-11-29, plan, amendment awaiting the lead's signature: whether a host other than the memory host is ever shared
+  by mistake. Only the memory host fails loudly on it; another host relies on the seam's doc. And whether the mutation
+  guard finds more unpinned checks: it could not run at review (no Docker), so the four above are the review's hand
+  plants, not a full sweep.
 
 ## Open questions
 
