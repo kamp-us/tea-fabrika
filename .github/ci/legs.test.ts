@@ -184,12 +184,13 @@ it("scenario: every next/ file selected, with the full-depth rows, gives exactly
 // and check.yaml's BUDGET and limit go through legs.ts as the size step runs it, and each leg is
 // compared with what a real Vitest's `Shards` keeps for it at full depth. Since monorepo M6 every next/ package runs
 // its own plain tests (turbo's `test` task), so the `next` project holds only the 3 whole-repo exam readers; the files
-// the vitest legs carry are `nextFiles`, the `next` and `next-integration` projects (157 files on 2026-11-29), which
-// main's full run splits over the five legs.
+// the legs could carry are `nextFiles`, the `next` and `next-integration` projects (157 files on 2026-11-29). No CI event
+// sends that set to the vitest legs now: a pull request's legs and main's full run take `--project next` only, the 3
+// readers. This scenario keeps the legs' balancing checked on a large real file set until the legs are reshaped.
 // Plant, run once and restored (the reach is in the commit body): legs.ts's default table back to
 // `measured` (red: three legs, and leg 1 holds QuotaRunner.test.ts alone).
 it.effect(
-  "S2 scenario: a pull request that selects every file the vitest legs carry, the next and next-integration projects, sized by legs.ts with its own defaults, gets the full five vitest legs, each leg's files are what Shards keeps at full depth for it, and the longest leg's rows are at most the mean plus the heaviest file",
+  "S2 scenario: a large real file set, the next and next-integration projects, sized by legs.ts as a pull request with its own defaults, gets the full five vitest legs, each leg's files are what Shards keeps at full depth for it, and the longest leg's rows are at most the mean plus the heaviest file",
   () =>
     Effect.gen(function* () {
       const files = yield* promised(() => nextFiles(ROOT));
