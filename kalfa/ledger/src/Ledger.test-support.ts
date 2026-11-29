@@ -8,6 +8,7 @@ import {
   Cause,
   Effect,
   Exit,
+  Fiber,
   Inspectable,
   Logger,
   Option,
@@ -681,6 +682,9 @@ export const reachable = (root: object): ReadonlyArray<string> => {
 
 export type Service = Ledger.Ledger["Service"];
 
+/** The Ledger as a client reaches it over a connection: the four calls and no transaction. The calls the laws send are made on this type, so they run on either handle. */
+export type RemoteService = Ledger.RemoteLedger["Service"];
+
 /** A JSON value: what a body and a slot hold. */
 export type Json = typeof Schema.Json.Type;
 
@@ -712,7 +716,7 @@ interface RawAppend {
  * defect of the Effect, so a ledger that throws on a bad value is caught here and never crashes the law.
  */
 export const sendRaw = (
-  ledger: Service,
+  ledger: RemoteService,
   call: RawAppend,
 ): Effect.Effect<Entry.Placed, Errors.Refusal | Errors.Failure> =>
   Effect.suspend((): Effect.Effect<Entry.Placed, Errors.Refusal | Errors.Failure> =>
@@ -739,7 +743,7 @@ interface SentOptions {
 
 /** An append whose parts are what the laws mean to write, as plain text and JSON; the ledger types the id and the revision, which a law has no reason to brand. */
 export const send = (
-  ledger: Service,
+  ledger: RemoteService,
   stream: string,
   id: string,
   entry: SentEntry,
@@ -755,7 +759,7 @@ interface RawRead {
 
 /** A read run to its end, sent as written past the types: the entries it gave, oldest first. */
 export const takeRaw = (
-  ledger: Service,
+  ledger: RemoteService,
   call: RawRead,
 ): Effect.Effect<ReadonlyArray<Entry.Entry>, Errors.EmptyTypes | Errors.Failure> =>
   Stream.runCollect(
@@ -777,7 +781,7 @@ interface SentTypes {
 
 /** A read run to its end: the entries it gave, oldest first. */
 export const take = (
-  ledger: Service,
+  ledger: RemoteService,
   stream: string,
   after: number,
   options?: SentTypes,
@@ -1656,7 +1660,7 @@ export const streamsWritten = (moves: ReadonlyArray<Move>): ReadonlyArray<string
 ];
 
 /** Appends a run of moves in order, moving the test clock to a place before each (never below 0), and answers the placements. */
-export const play = (ledger: Service, moves: ReadonlyArray<Move>, clock: (at: number) => Effect.Effect<void>) =>
+export const play = (ledger: RemoteService, moves: ReadonlyArray<Move>, clock: (at: number) => Effect.Effect<void>) =>
   Effect.gen(function* () {
     const placed: Array<Entry.Placed> = [];
     let now = 1_000_000;
@@ -1705,8 +1709,38 @@ export const conditionTexture = Arbitrary.all({
 /** What the read laws draw once: an interleaving, and the texture of the shape classes, whose stream classes a read is asked for as well. */
 export const readTexture = Arbitrary.all({ run: interleaving, shape: shapeTexture });
 
-/** The classes of (t): an `after` through a cast that is no revision. */
-export const BAD_AFTERS: ReadonlyArray<unknown> = [-1, 1.5, Number.NaN, "2", Number.POSITIVE_INFINITY, null];
+/**
+ * The classes of (t) of a read and (g) of a wait: an `after` through a cast that is no revision. The last two are values a message built with `String(...)`
+ * cannot name: an object with no prototype throws `TypeError` when it is turned into text, and so does a `Symbol` in a template (issue 2418).
+ */
+export const BAD_AFTERS: ReadonlyArray<unknown> = [
+  -1,
+  1.5,
+  Number.NaN,
+  "2",
+  Number.POSITIVE_INFINITY,
+  null,
+  Object.create(null),
+  Symbol("after"),
+];
+
+/** A value of any kind, as a law holds one it sends past the types. */
+export interface Cast {
+  readonly value: unknown;
+}
+
+/** A value as a failure message may say it, whatever it is: a law's own label never throws on an object with no prototype or on a `Symbol`. */
+export const showing = ({ value }: Cast): string => {
+  if (Predicate.isSymbol(value)) {
+    return "a Symbol";
+  }
+
+  if (Predicate.isObject(value)) {
+    return Reflect.getPrototypeOf(value) === null ? "an object with no prototype" : JSON.stringify(value);
+  }
+
+  return String(value);
+};
 
 /** The classes of (u): every stream the append's step 1 refuses, the stream classes of (e), as a read may be asked for them past the types. */
 export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Sample<unknown>> =>
@@ -1714,8 +1748,19 @@ export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArr
     .filter((shape) => shape.part === "stream")
     .map((shape) => ({ id: shape.id, value: shape.stream }));
 
-/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record and null. */
-export const BAD_TYPES: ReadonlyArray<unknown> = ["Requested", 5, [1, 2], {}, null];
+/**
+ * The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record, null, an object with no prototype and a
+ * `Symbol`.
+ */
+export const BAD_TYPES: ReadonlyArray<unknown> = [
+  "Requested",
+  5,
+  [1, 2],
+  {},
+  null,
+  Object.create(null),
+  Symbol("types"),
+];
 
 /** What the setting law draws once: a negative whole number, a fraction, and a text. */
 export const limitTexture = Arbitrary.all({
@@ -1822,3 +1867,519 @@ export const flows = (texture: SecretTexture): ReadonlyArray<Flow> => {
     },
   ];
 };
+
+// ---- wait and streams: the two calls of ticket 2086, sent past the types, and what the laws of them share
+
+/** A call of `wait` as a caller from JavaScript may write it. */
+interface RawWait {
+  readonly stream: unknown;
+  readonly after: unknown;
+}
+
+/** A wait sent as written, past the types: a throw before the Effect exists is a defect of the Effect, as it is for `sendRaw`. */
+export const waitRaw = (ledger: RemoteService, call: RawWait): Effect.Effect<Entry.Revision, Errors.Failure> =>
+  Effect.suspend((): Effect.Effect<Entry.Revision, Errors.Failure> =>
+    Reflect.apply(ledger.wait, ledger, [call.stream, call.after]),
+  );
+
+/** A wait whose parts are what the laws mean to write. */
+export const waitFor = (
+  ledger: RemoteService,
+  stream: string,
+  after: number,
+): Effect.Effect<Entry.Revision, Errors.Failure> => waitRaw(ledger, { stream, after });
+
+/** A call of `streams` as a caller from JavaScript may write it. */
+interface RawList {
+  readonly prefix: unknown;
+}
+
+/** A list run to its end, sent as written past the types: the names it gave. */
+export const listRaw = (ledger: RemoteService, call: RawList): Effect.Effect<ReadonlyArray<string>, Errors.Failure> =>
+  Stream.runCollect(
+    Stream.unwrap(
+      Effect.sync((): Stream.Stream<string, Errors.Failure> => Reflect.apply(ledger.streams, ledger, [call.prefix])),
+    ),
+  );
+
+/** A list whose prefix is what the laws mean to write. */
+export const list = (ledger: RemoteService, prefix: string): Effect.Effect<ReadonlyArray<string>, Errors.Failure> =>
+  listRaw(ledger, { prefix });
+
+/** What a waiter saw: the revision its wait answered, and the revisions its own read of the stream after the same revision gave right after the answer. */
+export interface Woken {
+  readonly revision: number;
+  readonly read: ReadonlyArray<number>;
+}
+
+/** An effect in a fiber of its own that has begun when this returns: a wait is open before the append the law sends next. */
+export const begin = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<Fiber.Fiber<A, E>, never, R> =>
+  Effect.forkChild(effect, { startImmediately: true });
+
+/** A wait in a fiber of its own, and then its owner's read of the stream after the same revision. */
+export const waiter = (ledger: RemoteService, stream: string, after: number) =>
+  begin(
+    Effect.gen(function* () {
+      const revision = yield* waitFor(ledger, stream, after);
+      const entries = yield* take(ledger, stream, after);
+
+      return { revision, read: entries.map((entry) => entry.revision) } satisfies Woken;
+    }),
+  );
+
+/** What is wrong with a wait's answer: not past `after`, past the head, or not in what the waiter's own read gave right after. Nothing when it is right. */
+export const wokenWrong = (woken: Woken, after: number, head: number): ReadonlyArray<string> => [
+  ...(woken.revision > after ? [] : [`it answered ${woken.revision}, which is not past ${after}`]),
+  ...(woken.revision <= head ? [] : [`it answered ${woken.revision}, past the head ${head}`]),
+  ...(woken.read.includes(woken.revision)
+    ? []
+    : [`its own read right after the answer holds ${JSON.stringify(woken.read)}, not ${woken.revision}`]),
+];
+
+/**
+ * Lets every fiber that can run, run. A check that a wait has not answered looks only after this, so it can miss an answer that comes late and can never
+ * fail a ledger that is right: no law passes or fails a wait that is due on this.
+ */
+export const settle = Effect.forEach(Arr.range(1, 50), () => Effect.yieldNow, { concurrency: 1, discard: true });
+
+/**
+ * Stops a fiber after `settle` and says what it was doing: `waiting` when the stop ended it, `answered` or `failed` when it had ended already. A wait that
+ * must not answer yet, or ever, is `waiting`.
+ */
+export const stopped = (fiber: Fiber.Fiber<unknown, unknown>) =>
+  Effect.gen(function* () {
+    yield* settle;
+    yield* Fiber.interrupt(fiber);
+
+    const exit = yield* Fiber.await(fiber);
+
+    if (Exit.isSuccess(exit)) {
+      return "answered";
+    }
+
+    return Exit.hasInterrupts(exit) && !Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause) ? "waiting" : "failed";
+  });
+
+/** One append of a script: where it goes, what is sent, and the answer it must get, as `answered` writes it. */
+export interface Step {
+  readonly id: string;
+  readonly stream: string;
+  readonly entryId: string;
+  readonly entry: unknown;
+  readonly options?: SentOptions;
+  readonly outcome: string;
+}
+
+/** The first entry of a stream, as a resend or a reused id names it. */
+interface Anchor {
+  readonly entryId: string;
+  readonly type: string;
+  readonly body: Json;
+  readonly outcome: string;
+}
+
+/** The limit the wait laws' ledgers run under: small enough for an entry over it to be short, large enough for every entry of a history. */
+export const WAIT_LIMIT = 600;
+
+/**
+ * The test's own count of what a ledger holds, kept while a script is written: each stream's head, the first entry of each stream, and the position the log has
+ * reached. It writes the appends of a script one by one, each with the answer it must get, so a script reads the state it is folding and never a fixed list.
+ */
+export const startLog = (moves: ReadonlyArray<Move>) => {
+  const heads = new Map<string, number>();
+  const anchors = new Map<string, Anchor>();
+  const reached = { position: 0 };
+
+  const keep = (id: string, stream: string, entryId: string, type: string, body: Json): Step => {
+    const revision = (heads.get(stream) ?? 0) + 1;
+
+    heads.set(stream, revision);
+    reached.position += 1;
+
+    const outcome = said.placed(revision, reached.position);
+
+    if (!anchors.has(stream)) {
+      anchors.set(stream, { entryId, type, body, outcome });
+    }
+
+    return { id, stream, entryId, entry: { type, body }, outcome };
+  };
+
+  for (const move of moves) {
+    keep("history", move.stream, move.id, move.type, move.body);
+  }
+
+  const head = (stream: string): number => heads.get(stream) ?? 0;
+
+  const refused = (
+    id: string,
+    stream: string,
+    entryId: string,
+    sent: Pick<Step, "entry">,
+    outcome: string,
+    expected?: number,
+  ): Step => ({
+    id,
+    stream,
+    entryId,
+    entry: sent.entry,
+    outcome,
+    ...(expected === undefined ? {} : { options: { expectedRevision: expected } }),
+  });
+
+  return {
+    head,
+    keep,
+    /** The streams that hold an entry, in the order they got their first. */
+    written: (): ReadonlyArray<string> => [...heads.keys()],
+    anchored: (stream: string): boolean => anchors.has(stream),
+    /** The first entry of the stream sent again, with other metadata: the first answer. */
+    resend: (id: string, stream: string): Step | undefined => {
+      const first = anchors.get(stream);
+
+      return first === undefined
+        ? undefined
+        : refused(
+            id,
+            stream,
+            first.entryId,
+            { entry: { type: first.type, body: first.body, metadata: { again: true } } },
+            first.outcome,
+          );
+    },
+    /** The id of the first entry with another body: `IdReused`. */
+    reused: (id: string, stream: string): Step | undefined => {
+      const first = anchors.get(stream);
+
+      return first === undefined
+        ? undefined
+        : refused(
+            id,
+            stream,
+            first.entryId,
+            { entry: { type: first.type, body: { reused: first.entryId } } },
+            said.idReused,
+          );
+    },
+    /** A new id that expects a head one above the stream's: `RevisionConflict`. */
+    conflict: (id: string, stream: string, entryId: string): Step =>
+      refused(
+        id,
+        stream,
+        entryId,
+        { entry: { type: "T", body: {} } },
+        said.conflict(head(stream) + 1, head(stream)),
+        head(stream) + 1,
+      ),
+    /** A body JSON cannot write: `BadEntry` for the body. */
+    badBody: (id: string, stream: string, entryId: string): Step =>
+      refused(id, stream, entryId, { entry: { type: "T", body: Number.NaN } }, said.badEntry("body")),
+    /** An entry over the wait laws' limit: `TooBig`. */
+    tooBig: (id: string, stream: string, entryId: string): Step => {
+      const body = { big: "x".repeat(WAIT_LIMIT) };
+
+      return refused(
+        id,
+        stream,
+        entryId,
+        { entry: { type: "T", body } },
+        said.tooBig(countBytes(stream, entryId, "T", body, {}), WAIT_LIMIT),
+      );
+    },
+  };
+};
+
+/** The count of a ledger as a script keeps it. */
+export type Log = ReturnType<typeof startLog>;
+
+/** Sends each step of a script in order and answers what went wrong: a step whose answer is not the one it must get. */
+export const playSteps = (ledger: RemoteService, steps: ReadonlyArray<Step>) =>
+  Effect.forEach(
+    steps,
+    (step) =>
+      Effect.map(
+        Effect.exit(
+          sendRaw(ledger, { stream: step.stream, id: step.entryId, entry: step.entry, options: step.options }),
+        ),
+        (exit): ReadonlyArray<string> =>
+          answered(exit) === step.outcome ? [] : [`${step.id}: answered ${answered(exit)}, not ${step.outcome}`],
+      ),
+    { concurrency: 1 },
+  ).pipe(Effect.map((problems) => problems.flat()));
+
+// ---- waits: the plan's classes (a) to (h), made from one drawn texture
+
+/** The streams a wait law waits on: each has a name that a prefix, a longer name and a letter case can be told apart from. */
+export const WAITED: ReadonlyArray<string> = ["ci/requests", "ci/results", "log/é设😀", "z with space"];
+
+/** Streams no history writes to. */
+export const EMPTY_STREAMS: ReadonlyArray<string> = ["ci/empty0", "ci/empty1"];
+
+/** How many appends beside the stream's own a wait script holds: four names like it, the same id on another stream, and five that keep nothing. */
+const NOISE = 10;
+
+/** What the wait laws draw once: a history, the stream waited on, where the other appends go, a crowd of waits, and what a refused name is made of. */
+export const waits = Arbitrary.all({
+  streams: between(2, 5),
+  history: Arbitrary.array(Arbitrary.all({ stream: between(0, 4), type: between(0, 3) }), {
+    minLength: 0,
+    maxLength: 30,
+  }),
+  target: between(0, WAITED.length - 1),
+  slots: Arbitrary.array(between(0, 1000), { minLength: NOISE, maxLength: NOISE }),
+  crowd: Arbitrary.array(Arbitrary.all({ stream: between(0, 4), ahead: between(0, 3) }), {
+    minLength: 6,
+    maxLength: 6,
+  }),
+  size: between(2, 8),
+  steps: Arbitrary.array(between(0, 7), { minLength: 4, maxLength: 24 }),
+  forever: Arbitrary.array(between(0, 2), { minLength: 1, maxLength: 4 }),
+  dropped: Arbitrary.array(between(0, 1000), { minLength: 1, maxLength: 4 }),
+  rounds: between(2, 8),
+  word: textBetween(NAME_CHARS, 1, 20),
+  place: between(0, 20),
+});
+
+/** The history a wait law starts from: the opening moves, so two streams hold entries in every run, and the drawn moves. */
+export const historyMoves = (texture: Drawn<typeof waits>): ReadonlyArray<Move> => [
+  ...OPENING,
+  ...texture.history.map((move, at): Move => ({
+    stream: Arr.getUnsafe(STREAMS, move.stream % texture.streams),
+    id: `h${at}`,
+    type: Arr.getUnsafe(TYPES, move.type),
+    body: { h: at },
+    metadata: undefined,
+    clock: 0,
+  })),
+];
+
+/** The stream whose name is the waited one in the other letter case. */
+const otherCase = (name: string): string => (name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase());
+
+/** The names that are told apart from a waited name (class (c)): a name it starts with, a name that starts with it, a child of it, and its other letter case. */
+export const lookalikes = (name: string): ReadonlyArray<Sample<string>> => [
+  { id: "a name the waited name starts with", value: Array.from(name).slice(0, -1).join("") },
+  { id: "a name that starts with the waited name", value: `${name}2` },
+  { id: "a child of the waited name", value: `${name}/7` },
+  { id: "the waited name in the other letter case", value: otherCase(name) },
+];
+
+/** Where a wait is made in a run: its stream, and how far past the head of that stream its `after` is. */
+export interface Scenario {
+  readonly id: string;
+  readonly stream: string;
+  readonly ahead: number;
+}
+
+/** The waits of (b): at the head, 1 to 3 past it, and on a stream that holds nothing, at 0 and at 1. */
+export const scenarios = (texture: Drawn<typeof waits>): ReadonlyArray<Scenario> => {
+  const target = Arr.getUnsafe(WAITED, texture.target);
+
+  return [
+    ...Arr.range(0, 3).map((ahead) => ({ id: `${target}, ${ahead} past its head`, stream: target, ahead })),
+    { id: "an empty stream, after 0", stream: Arr.getUnsafe(EMPTY_STREAMS, 0), ahead: 0 },
+    { id: "an empty stream, after 1", stream: Arr.getUnsafe(EMPTY_STREAMS, 1), ahead: 1 },
+  ];
+};
+
+/**
+ * The appends of one wait of (b): as many to the stream as it takes to pass `after`, one at a time, and before each some of the other appends of (c) and (d),
+ * in the places the draw gives them. An append that needs an entry to be sent again or reused waits until the stream has one. Each step has the answer it must get.
+ */
+export const growthAround = (
+  texture: Drawn<typeof waits>,
+  log: Log,
+  stream: string,
+  after: number,
+  tag: string,
+): ReadonlyArray<Step> => {
+  const need = after - log.head(stream) + 1;
+  const other = Arr.getUnsafe(STREAMS, STREAMS[0] === stream ? 1 : 0);
+  const names = lookalikes(stream);
+
+  const kinds: ReadonlyArray<{ readonly anchored: boolean; readonly make: () => Step | undefined }> = [
+    ...names.map((name) => ({
+      anchored: false,
+      make: () => log.keep(`(c) ${name.id}`, name.value, `${tag}n`, "T", { g: 0 }),
+    })),
+    {
+      anchored: false,
+      make: () => log.keep("(c) the same id and body on another stream", other, `${tag}n`, "T", { g: 0 }),
+    },
+    { anchored: true, make: () => log.resend("(d) a resend", stream) },
+    { anchored: true, make: () => log.reused("(d) a reused id", stream) },
+    { anchored: false, make: () => log.conflict("(d) a revision conflict", stream, `${tag}c7`) },
+    { anchored: false, make: () => log.badBody("(d) a body JSON cannot write", stream, `${tag}c8`) },
+    { anchored: false, make: () => log.tooBig("(d) an entry over the limit", stream, `${tag}c9`) },
+  ];
+
+  const slotted = kinds.map((kind, at) => {
+    const drawn = Arr.getUnsafe(texture.slots, at);
+
+    // An append that names the stream's first entry cannot come before it: a stream with no entry waits for its first to be kept.
+    if (kind.anchored && !log.anchored(stream)) {
+      return need >= 2 ? 1 + (drawn % (need - 1)) : -1;
+    }
+
+    return drawn % need;
+  });
+
+  const steps: Array<Step> = [];
+
+  for (const slot of Arr.range(0, need - 1)) {
+    for (const [at, kind] of kinds.entries()) {
+      if (Arr.getUnsafe(slotted, at) === slot) {
+        const step = kind.make();
+
+        if (step !== undefined) {
+          steps.push(step);
+        }
+      }
+    }
+
+    steps.push(
+      log.keep(`growth ${slot}`, stream, `${tag}g${slot}`, Arr.getUnsafe(TYPES, slot % TYPES.length), { g: slot }),
+    );
+  }
+
+  return steps;
+};
+
+/** The classes of (h): a stream name step 1 refuses, as a string a wait may be asked for. */
+export const refusedWaits = (texture: Drawn<typeof waits>): ReadonlyArray<Sample<string>> => [
+  { id: "an empty name", value: "" },
+  { id: "a name with a lone high surrogate", value: withLone(texture.word, texture.place, "\ud800") },
+  { id: "a name with a lone low surrogate", value: withLone(texture.word, texture.place, "\udc00") },
+];
+
+// ---- names: the plan's classes (i) to (l), made from one drawn texture
+
+/**
+ * The streams the list laws write to: names that share prefixes, that differ only in letter case, that hold what a pattern of SQL `LIKE` or `GLOB` or of a
+ * regular expression reads as more than a letter (`%`, `_`, `*`, `?`, `[`, `.`, `\`), and that hold 2-, 3- and 4-byte characters.
+ */
+export const POOL: ReadonlyArray<string> = [
+  "ci",
+  "ci/",
+  "ci/requests",
+  "ci/requests/7",
+  "cj",
+  "CI/x",
+  "ci/x",
+  "CI/REQUESTS",
+  "a_b",
+  "axb",
+  "a%b",
+  "a*b",
+  "a?b",
+  "a[b]",
+  "a.b",
+  "a\\b",
+  "100%",
+  "x.*",
+  "é",
+  "éa",
+  "日本",
+  "日本語",
+  "😀",
+  "😀x",
+  "😀😀",
+  "log/é设😀",
+];
+
+/** What the list laws draw once: how many entries each stream of the pool gets, in what order the appends are made, and how many times each refused stream is tried. */
+export const names = Arbitrary.all({
+  counts: Arbitrary.array(between(1, 6), { minLength: POOL.length, maxLength: POOL.length }),
+  order: Arbitrary.array(between(0, 1_000_000), { minLength: 6 * POOL.length, maxLength: 6 * POOL.length }),
+  refusals: Arbitrary.array(between(1, 4), { minLength: 4, maxLength: 4 }),
+});
+
+/** The appends of the pool, 1 to 6 to each stream, in the order the draw gives. */
+export const poolMoves = (texture: Drawn<typeof names>): ReadonlyArray<Move> =>
+  POOL.flatMap((stream, at) =>
+    Arr.range(1, Arr.getUnsafe(texture.counts, at)).map((count) => ({
+      stream,
+      at,
+      count,
+      key: Arr.getUnsafe(texture.order, at * 6 + count - 1),
+    })),
+  )
+    .toSorted((left, right) => left.key - right.key)
+    .map((each): Move => ({
+      stream: each.stream,
+      id: `p${each.at}x${each.count}`,
+      type: Arr.getUnsafe(TYPES, each.count % TYPES.length),
+      body: { count: each.count },
+      metadata: undefined,
+      clock: 0,
+    }));
+
+/** What each character a pattern may read as more than a letter. */
+const WILDCARDS: ReadonlyArray<string> = ["_", "%", "*", "?", ".", "["];
+
+/** The streams a wildcard character is put into, in place of a plain one and after: names with a path, with a wildcard, with a letter past ASCII, and with a 4-byte character. */
+const WILD_NAMES: ReadonlyArray<string> = ["ci", "ci/requests", "a_b", "日本語", "😀x"];
+
+/**
+ * The prefixes of (i), made from each stream of the pool: the empty prefix, a whole stream name, a proper prefix, a whole name plus one character, and a name
+ * with a wildcard character in place of a plain one and after it.
+ */
+export const PREFIXES: ReadonlyArray<string> = [
+  ...new Set([
+    "",
+    ...POOL.flatMap((name) => {
+      const chars = Array.from(name);
+
+      return [
+        name,
+        chars.slice(0, 1).join(""),
+        chars.slice(0, -1).join(""),
+        `${name}x`,
+        `${name}/`,
+        ...(WILD_NAMES.includes(name)
+          ? WILDCARDS.flatMap((wild) => [
+              `${name}${wild}`,
+              ...(chars.length > 1 ? [[...chars.slice(0, 1), wild, ...chars.slice(2)].join("")] : []),
+            ])
+          : []),
+      ];
+    }),
+  ]),
+];
+
+/** The streams of the pool that start with the prefix, sorted: what a list of that prefix must give, each name once. */
+export const listed = (prefix: string): ReadonlyArray<string> =>
+  POOL.filter((name) => name.startsWith(prefix)).toSorted();
+
+/** The classes of (k): a prefix that is not well-formed, among them the half of a 4-byte character that a stream of the pool starts with. */
+export const LONE_PREFIXES: ReadonlyArray<Sample<string>> = [
+  { id: "the high half of the first 4-byte character of a stream", value: "\ud83d" },
+  { id: "the low half of it", value: "\ude00" },
+  { id: "a lone high surrogate", value: "\ud800" },
+  { id: "a lone low surrogate", value: "\udfff" },
+  { id: "a good prefix and then a lone high surrogate", value: "ci/\ud83d" },
+  { id: "a lone low surrogate and then a good prefix", value: "\ude00ci" },
+  { id: "two high halves", value: "\ud83d\ud83d" },
+  { id: "a pair turned around", value: "\ude00\ud83d" },
+  { id: "the high half of a 4-byte character that ends a stream", value: "log/é设\ud83d" },
+];
+
+/** The classes of (l): a prefix through a cast that is not text. The last two are what a message built with `String(...)` cannot name. */
+export const BAD_PREFIXES: ReadonlyArray<unknown> = [undefined, 7, null, Object.create(null), Symbol("prefix")];
+
+/** The four streams of (j) that no append is ever kept on, and one that is kept: where each refused append goes. */
+export const REFUSED_STREAMS = ["j/body", "j/big", "j/conflict", "j/mixed"] as const;
+
+/** The stream of (j) that keeps an entry, beside the refused ones. */
+export const KEPT_STREAM = "j/kept";
+
+// ---- handles: the plan's class (m), the Ledger and the RemoteLedger of one build
+
+/** What the handle law draws once: an interleaving, and for each move the handle that appends, the one that waits and the one that reads. */
+export const handles = Arbitrary.all({
+  run: interleaving,
+  vias: Arbitrary.array(Arbitrary.all({ append: between(0, 1), waiter: between(0, 1), reader: between(0, 1) }), {
+    minLength: 46,
+    maxLength: 46,
+  }),
+});

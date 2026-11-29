@@ -1,6 +1,6 @@
-// The laws every Ledger passes, exported as `/test`. A runner gives a `Subject`: how to make an empty ledger of its own kind with some settings. `suite` holds the
-// behavior laws (A1 to A6, B1, B2, C1 to C3, K1 to K4, X4), and `spans` the span and log laws (S1 to S3, X1, X2), which a provider that makes its spans on the
-// Ledger's own side runs apart. A ledger that passes these answers as every other one does, through any stub or connection.
+// The laws every Ledger passes, exported as `/test`. A runner gives a `Subject`: how to make an empty ledger of its own kind with some settings, that gives the
+// Ledger and the RemoteLedger as one ledger. `suite` holds the behavior laws (A1 to A6, B1, B2, C1 to C3, G1, K1 to K4, N1 to N3, W1 to W5, X4), and `spans` the
+// span and log laws (S1 to S5, X1, X2), which a provider that makes its spans on the Ledger's own side runs apart. A ledger that passes these answers as every other one does, through any stub or connection.
 // Each law applies, to each value it draws, one value made for every class the plan names, so every class is reached in every run.
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -9,6 +9,7 @@ import {
   Cause,
   Effect,
   Exit,
+  Fiber,
   Inspectable,
   type Layer,
   Option,
@@ -22,7 +23,9 @@ import { EmptyTypes } from "./Errors.ts";
 import {
   asRevision,
   BAD_AFTERS,
+  BAD_PREFIXES,
   BAD_TYPES,
+  begin,
   BODY_CLASSES,
   between,
   bodies,
@@ -33,29 +36,46 @@ import {
   countBytes,
   defectText,
   ENTRY_KEYS,
+  handles,
   holdsRecord,
+  historyMoves,
   equalVariants,
   failedWith,
   flows,
+  growthAround,
   historyTexture,
   inStream,
   interleaving,
   kept,
+  KEPT_STREAM,
   ledgerAttributes,
+  listed,
+  list,
+  listRaw,
+  LONE_PREFIXES,
   settingsWithLimit,
   drawnMoves,
   NAME_CHARS,
+  names,
   needles,
   noiseMoves,
   answered,
   play,
+  playSteps,
+  POOL,
+  poolMoves,
+  PREFIXES,
   reachable,
   readTexture,
   refusedStreams,
+  refusedWaits,
+  REFUSED_STREAMS,
   recording,
+  type RemoteService,
   reusable,
   SEED,
   said,
+  scenarios,
   scribble,
   secretTexture,
   type Setting,
@@ -67,13 +87,16 @@ import {
   type SentEntry,
   shapeTexture,
   shapes,
+  showing,
   showsAny,
   sizeTexture,
   sized,
   slots,
   spanText,
+  startLog,
   STREAMS,
   streamsWritten,
+  stopped,
   TYPES,
   answerKind,
   take,
@@ -81,16 +104,24 @@ import {
   unclocked,
   viaRecord,
   viaText,
+  WAIT_LIMIT,
+  waiter,
+  WAITED,
+  waitFor,
+  waitRaw,
+  waits,
   watching,
+  type Woken,
+  wokenWrong,
   type Json,
   type Held,
 } from "./Ledger.test-support.ts";
-import { Ledger } from "./Ledger.ts";
+import { Ledger, RemoteLedger } from "./Ledger.ts";
 
 /** A kind of Ledger, as the laws reach it. */
 export interface Subject<E> {
-  /** A new, empty ledger with these settings: one for each run of each law. */
-  readonly ledger: (settings: Setting) => Layer.Layer<Ledger, E>;
+  /** A new, empty ledger with these settings: one for each run of each law. One build gives the Ledger and the RemoteLedger, and they are one ledger. */
+  readonly ledger: (settings: Setting) => Layer.Layer<Ledger | RemoteLedger, E>;
 }
 
 export interface SuiteOptions {
@@ -146,14 +177,20 @@ const differing = (
       : [classes[at]?.id ?? `entry ${at}`];
   });
 
+/** The handles of the first two moves of G1: appended through one handle and waited for and read through the other, the second the other way round. */
+const FIRST_MOVES = [
+  { append: 0, waiter: 1, reader: 1 },
+  { append: 1, waiter: 0, reader: 0 },
+] as const;
+
 /** The ledger a law runs on: new, with these settings, for the law's whole body. */
 const onFresh =
   <E>(subject: Subject<E>) =>
-  <A, E2>(body: Effect.Effect<A, E2, Ledger>, bytes: number = ROOMY) =>
+  <A, E2>(body: Effect.Effect<A, E2, Ledger | RemoteLedger>, bytes: number = ROOMY) =>
     Effect.provide(body, subject.ledger(settingsWithLimit(bytes)));
 
 /** Every entry a ledger holds, by the streams a run wrote to, as reads give them. */
-const everything = (ledger: Service, streams: ReadonlyArray<string>) =>
+const everything = (ledger: RemoteService, streams: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const entries = yield* Effect.forEach(streams, (stream) => take(ledger, stream, asRevision(0)), { concurrency: 1 });
 
@@ -300,7 +337,8 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
       run,
     );
 
-    // Plant: treat an empty list as every type (v); clamp a bad `after` to 0 (t); throw on a stream name that holds a lone surrogate (u).
+    // Plant: treat an empty list as every type (v); clamp a bad `after` to 0 (t); throw on a stream name that holds a lone surrogate (u); keep `String(after)` or
+    // `String(types)` in the message (t, v): an object with no prototype throws a `TypeError` that names nothing.
     it.effect.prop(
       "A4 a read's own guards: an empty types fails with EmptyTypes and its message, an after through a cast dies with a defect naming after, and a stream name the append refuses reads nothing, and none of them changes what a later read gives",
       { texture: readTexture },
@@ -328,18 +366,30 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
             for (const types of BAD_TYPES) {
               const exit = yield* Effect.exit(takeRaw(ledger, { stream, after: 0, options: { types } }));
 
-              expect(answerKind(exit), `types ${JSON.stringify(types)}: a defect, no answer and no typed error`).toBe(
-                "defect",
-              );
-              expect(defectText(exit), `types ${JSON.stringify(types)}: the defect names types`).toContain("types");
+              expect(
+                answerKind(exit),
+                `types ${showing({ value: types })}: a defect, no answer and no typed error`,
+              ).toBe("defect");
+              expect(defectText(exit), `types ${showing({ value: types })}: the defect names types`).toContain("types");
+              expect(
+                defectText(exit),
+                `types ${showing({ value: types })}: the defect is the ledger's own`,
+              ).not.toContain("TypeError");
             }
 
             // (t) An after that is no revision: a defect that names it, never an answer.
             for (const after of BAD_AFTERS) {
               const exit = yield* Effect.exit(takeRaw(ledger, { stream, after }));
 
-              expect(answerKind(exit), `after ${String(after)}: a defect, no answer and no typed error`).toBe("defect");
-              expect(defectText(exit), `after ${String(after)}: the defect names after`).toContain("after");
+              expect(
+                answerKind(exit),
+                `after ${showing({ value: after })}: a defect, no answer and no typed error`,
+              ).toBe("defect");
+              expect(defectText(exit), `after ${showing({ value: after })}: the defect names after`).toContain("after");
+              expect(
+                defectText(exit),
+                `after ${showing({ value: after })}: the defect is the ledger's own`,
+              ).not.toContain("TypeError");
             }
 
             // (u) A stream name no append would take: nothing to read, and no error.
@@ -961,6 +1011,485 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
         }),
       run,
     );
+
+    // ---- wait, streams and the handles of one build (ticket 2086): these laws ask for the RemoteLedger, the small type that read code asks for
+
+    // Plant: skip the value now and wait only for the next change (drop the replayed state).
+    it.effect.prop(
+      "W1 a wait answers at once when the stream is already past `after`: with no append after it, it answers a revision `r` with `after < r <= head`",
+      { texture: waits },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* RemoteLedger;
+            const moves = historyMoves(texture);
+            const log = startLog(moves);
+
+            yield* play(ledger, moves, clock);
+
+            expect(log.written().length, "the history leaves streams with entries").toBeGreaterThanOrEqual(2);
+
+            for (const stream of log.written()) {
+              const head = log.head(stream);
+
+              // (a) Below the head: the first revision, a middle one and the last one below it.
+              for (const after of new Set([0, Math.floor(head / 2), head - 1])) {
+                if (after < 0 || after >= head) {
+                  continue;
+                }
+
+                const revision = yield* waitFor(ledger, stream, after);
+
+                expect(
+                  revision > after && revision <= head,
+                  `${stream} after ${after}: it answered ${revision}, and the head is ${head}`,
+                ).toBe(true);
+              }
+            }
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
+
+    // Plant: answer on the first append to the stream, whatever its revision (b); wake on any append in the log and answer the stream's head (c); match the waited
+    // stream with `startsWith` (c); wake on every append call to the stream, kept or not, and answer the head (d).
+    it.effect.prop(
+      "W2 a wait answers once the stream grows past `after`: a wait at or past the head answers only after the append that takes the head past `after`, with `after < r <= head`, and its owner's read right after holds revision `r`; appends to other streams, and appends to the waited stream that keep nothing, never answer it",
+      { texture: waits },
+      ({ texture }) =>
+        // One ledger for the history and the six waits: each wait is on a stream of its own or past the head the waits before it left, with ids of its own.
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* RemoteLedger;
+            const moves = historyMoves(texture);
+            const log = startLog(moves);
+
+            yield* play(ledger, moves, clock);
+
+            for (const [at, scenario] of scenarios(texture).entries()) {
+              const after = log.head(scenario.stream) + scenario.ahead;
+              const steps = growthAround(texture, log, scenario.stream, after, `w${at}`);
+
+              // The wait is open before the first append, and the appends come one at a time.
+              const waiting = yield* waiter(ledger, scenario.stream, after);
+
+              expect(yield* playSteps(ledger, steps), `${scenario.id}: each append answers as it must`).toEqual([]);
+
+              const woken = yield* Fiber.join(waiting);
+
+              expect(
+                wokenWrong(woken, after, log.head(scenario.stream)),
+                `${scenario.id}: the wait after ${after}`,
+              ).toEqual([]);
+            }
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
+
+    // Plant: keep one waiter per stream, the last replacing the one before (e).
+    it.effect.prop(
+      "W3 many waits: every wait open at once answers exactly when its own stream passes its own `after`, with `after < r <= head` and its own read holding `r`, and a wait whose stream never passes its `after` is still waiting",
+      { texture: waits },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* RemoteLedger;
+            const moves = historyMoves(texture);
+            const log = startLog(moves);
+
+            yield* play(ledger, moves, clock);
+
+            const first = Arr.getUnsafe(WAITED, texture.target);
+
+            // (e) Two waits on one stream, one the first append passes and one no append of the run reaches, and then waits on several streams.
+            const crowd = [
+              { stream: first, after: log.head(first) },
+              { stream: first, after: log.head(first) + 100 },
+              ...texture.crowd.slice(0, texture.size - 2).map((each) => {
+                const stream = Arr.getUnsafe(STREAMS, each.stream % STREAMS.length);
+
+                return { stream, after: log.head(stream) + each.ahead };
+              }),
+            ];
+
+            const open = yield* Effect.forEach(crowd, (each) => waiter(ledger, each.stream, each.after), {
+              concurrency: 1,
+            });
+
+            // One drawn interleaving of appends, each to the stream of one of the waits; the first is to the first wait's.
+            const steps = [0, ...texture.steps].map((pick, at) =>
+              log.keep(`append ${at}`, Arr.getUnsafe(crowd, pick % crowd.length).stream, `s${at}`, "T", { s: at }),
+            );
+
+            expect(yield* playSteps(ledger, steps), "each append answers as it must").toEqual([]);
+
+            for (const [at, each] of crowd.entries()) {
+              const head = log.head(each.stream);
+              const label = `wait ${at} on ${each.stream} after ${each.after}, the head is ${head}`;
+              const fiber = Arr.getUnsafe(open, at);
+
+              if (head > each.after) {
+                expect(wokenWrong(yield* Fiber.join(fiber), each.after, head), label).toEqual([]);
+              } else {
+                expect(yield* stopped(fiber), `${label}: still waiting`).toBe("waiting");
+              }
+            }
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
+
+    // Plant: in the memory ledger, make the append await each woken waiter's code (a `Deferred` per waiter that it completes after its own code, joined by the
+    // append) (f).
+    it.effect.prop(
+      "W4 the append never waits on a reader: with waits whose code after the answer never ends, and waits interrupted while open, every append still answers its Placed, the log keeps counting, and a wait opened beside them still answers",
+      { texture: waits },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* RemoteLedger;
+            const moves = historyMoves(texture);
+            const log = startLog(moves);
+
+            yield* play(ledger, moves, clock);
+
+            const stream = Arr.getUnsafe(WAITED, texture.target);
+            const head = log.head(stream);
+
+            // (f) Waits whose code after the answer never ends: the first append wakes some of them, and the next appends meet them woken.
+            yield* Effect.forEach(
+              texture.forever,
+              (ahead) => begin(Effect.andThen(waitFor(ledger, stream, head + ahead), Effect.never)),
+              { concurrency: 1 },
+            );
+
+            // (f) Waits no append of the run reaches, each interrupted before a drawn append.
+            const open = yield* Effect.forEach(texture.dropped, () => begin(waitFor(ledger, stream, head + 1_000)), {
+              concurrency: 1,
+            });
+
+            // A wait beside them that must still answer, and one opened after the first append, among waits that were woken and never end.
+            const probe = yield* waiter(ledger, stream, head);
+            const problems: Array<string> = [];
+            const later: Array<Fiber.Fiber<Woken, unknown>> = [];
+
+            for (const round of Arr.range(0, texture.rounds - 1)) {
+              for (const [at, fiber] of open.entries()) {
+                if (Arr.getUnsafe(texture.dropped, at) % texture.rounds === round) {
+                  yield* Fiber.interrupt(fiber);
+
+                  const exit = yield* Fiber.await(fiber);
+
+                  expect(Exit.hasInterrupts(exit), "a wait interrupted while open ends interrupted").toBe(true);
+                }
+              }
+
+              if (round === 1) {
+                later.push(yield* waiter(ledger, stream, log.head(stream)));
+              }
+
+              const step = log.keep(`round ${round}`, stream, `w${round}`, "T", { w: round });
+
+              problems.push(...(yield* playSteps(ledger, [step])));
+            }
+
+            expect(problems, "every append answers its Placed, in order").toEqual([]);
+
+            const woken = yield* Fiber.join(probe);
+
+            expect(wokenWrong(woken, head, log.head(stream)), "the wait beside them answers").toEqual([]);
+            expect(woken.revision, "a wait at the head is answered by the first append").toBe(head + 1);
+
+            for (const fiber of later) {
+              const answer = yield* Fiber.join(fiber);
+
+              expect(
+                wokenWrong(answer, head + 1, log.head(stream)),
+                "the wait opened after the first append answers",
+              ).toEqual([]);
+              expect(answer.revision, "and by the second").toBe(head + 2);
+            }
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
+
+    // Plant: clamp a bad `after` to 0 (g); build the message with `String(after)` (g); throw on a lone-surrogate stream name (h).
+    it.effect.prop(
+      "W5 a wait's own guards: a bad `after` through a cast dies with a defect whose message names `after`, never a typed error and never a TypeError of its own; a wait on a stream name step 1 refuses gives no defect and no answer while every other stream grows, and ends when interrupted; neither changes what a later read or wait gives",
+      { texture: waits },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* RemoteLedger;
+            const moves = historyMoves(texture);
+            const log = startLog(moves);
+
+            yield* play(ledger, moves, clock);
+
+            const written = log.written();
+            const stream = Arr.getUnsafe(written, 0);
+            const before = yield* everything(ledger, written);
+
+            // (g) A stream that holds entries, so a bad `after` clamped to a number answers at once and shows.
+            for (const after of BAD_AFTERS) {
+              const exit = yield* Effect.exit(waitRaw(ledger, { stream, after }));
+
+              expect(
+                answerKind(exit),
+                `after ${showing({ value: after })}: a defect, no answer and no typed error`,
+              ).toBe("defect");
+              expect(defectText(exit), `after ${showing({ value: after })}: the defect names after`).toContain("after");
+              expect(
+                defectText(exit),
+                `after ${showing({ value: after })}: the defect is the ledger's own`,
+              ).not.toContain("TypeError");
+            }
+
+            expect(yield* everything(ledger, written), "a bad after changed nothing a read gives").toEqual(before);
+
+            // (h) A name no append would take: the wait is open, every other stream grows, and the wait has neither died nor answered.
+            const refused = refusedWaits(texture);
+
+            const open = yield* Effect.forEach(
+              refused,
+              (each) => begin(waitRaw(ledger, { stream: each.value, after: 0 })),
+              { concurrency: 1 },
+            );
+
+            const steps = written.flatMap((each, at) => [
+              log.keep(`growth ${at}`, each, `x${at}`, "T", { x: at }),
+              log.keep(`growth ${at} again`, each, `y${at}`, "T", { y: at }),
+            ]);
+
+            expect(yield* playSteps(ledger, steps), "every other stream grows as it must").toEqual([]);
+
+            for (const [at, fiber] of open.entries()) {
+              expect(
+                yield* stopped(fiber),
+                `${Arr.getUnsafe(refused, at).id}: no defect and no answer, and it ends when it is interrupted`,
+              ).toBe("waiting");
+            }
+
+            // A later wait still answers, and a later read still gives the entries the appends kept.
+            const revision = yield* waitFor(ledger, stream, log.head(stream) - 1);
+
+            expect(revision, "a later wait answers the head").toBe(log.head(stream));
+            expect(
+              (yield* take(ledger, stream, asRevision(0))).length,
+              "a later read gives every entry the stream holds",
+            ).toBe(log.head(stream));
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
+
+    // Plant: match with a `LIKE`-style pattern where `_` is any one character and `%` any run (i); give a name once per entry (i); compare without letter case (i);
+    // match with `includes` in place of `startsWith` (i).
+    it.effect.prop(
+      "N1 streams lists by prefix: `streams(prefix)` gives every name that holds an entry and starts with the prefix, each once, and no other name, compared as sets; the empty prefix gives every stream",
+      { texture: names },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* RemoteLedger;
+            const moves = poolMoves(texture);
+
+            yield* play(ledger, moves, clock);
+
+            expect([...streamsWritten(moves)].toSorted(), "every stream of the pool holds an entry").toEqual(
+              [...POOL].toSorted(),
+            );
+
+            for (const prefix of PREFIXES) {
+              expect(
+                (yield* list(ledger, prefix)).toSorted(),
+                `prefix ${JSON.stringify(prefix)}: the names that start with it, each once`,
+              ).toEqual(listed(prefix));
+            }
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
+
+    // Plant: add the stream to the map before the decision, so a refused append leaves an empty stream (j).
+    it.effect.prop(
+      "N2 only kept streams exist: a stream whose every append was refused is never listed, under any prefix that would match it, and a later kept append lists it once",
+      { texture: names },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* RemoteLedger;
+            const log = startLog([]);
+
+            // (j) Streams that every append is refused on: a body JSON cannot write, an entry over the limit, a conflict on an empty stream with
+            // `expectedRevision` 1, and the three in turn; and one stream that keeps an entry.
+            const refusal = (stream: (typeof REFUSED_STREAMS)[number], at: number) => {
+              const id = `r${at}`;
+              const label = `(j) ${stream}, try ${at}`;
+              const turn = stream === "j/mixed" ? at % 3 : REFUSED_STREAMS.indexOf(stream);
+
+              if (turn === 0) {
+                return log.badBody(label, stream, id);
+              }
+
+              return turn === 1 ? log.tooBig(label, stream, id) : log.conflict(label, stream, id);
+            };
+
+            const tries = REFUSED_STREAMS.flatMap((stream, at) =>
+              Arr.range(0, (stream === "j/mixed" ? 2 : 0) + Arr.getUnsafe(texture.refusals, at) - 1).map((each) =>
+                refusal(stream, each),
+              ),
+            );
+
+            const kept = log.keep("kept", KEPT_STREAM, "k0", "T", { k: 0 });
+
+            expect(yield* playSteps(ledger, [kept, ...tries]), "each append answers as it must").toEqual([]);
+
+            const prefixes = [
+              "",
+              "j",
+              "j/",
+              ...REFUSED_STREAMS,
+              ...REFUSED_STREAMS.map((each) => each.slice(0, -1)),
+              KEPT_STREAM,
+              KEPT_STREAM.slice(0, -1),
+            ];
+
+            for (const prefix of prefixes) {
+              expect(
+                (yield* list(ledger, prefix)).toSorted(),
+                `prefix ${JSON.stringify(prefix)}: only the stream that kept an entry`,
+              ).toEqual(KEPT_STREAM.startsWith(prefix) ? [KEPT_STREAM] : []);
+            }
+
+            // A kept append to each refused stream lists it, once, and takes its first revision.
+            const later = REFUSED_STREAMS.map((stream, at) =>
+              log.keep(`later ${stream}`, stream, `z${at}`, "T", { z: at }),
+            );
+
+            expect(
+              yield* playSteps(ledger, later),
+              "the first kept append of each refused stream takes its first place",
+            ).toEqual([]);
+
+            for (const prefix of prefixes) {
+              expect(
+                (yield* list(ledger, prefix)).toSorted(),
+                `prefix ${JSON.stringify(prefix)}: each stream once, the refused ones too`,
+              ).toEqual([...REFUSED_STREAMS, KEPT_STREAM].filter((each) => each.startsWith(prefix)).toSorted());
+            }
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
+
+    // Plant: match by UTF-16 units with no check for a lone surrogate (k); read a non-text prefix as the empty prefix (l); build the message with `String(prefix)` (l).
+    it.effect.prop(
+      "N3 a list's own guards: a prefix that is not well-formed lists nothing; a prefix through a cast that is not text dies with a defect whose message names `prefix`, never a TypeError of its own; neither changes what a later list gives",
+      { texture: names },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const ledger = yield* RemoteLedger;
+
+            yield* play(ledger, poolMoves(texture), clock);
+
+            const before = (yield* list(ledger, "")).toSorted();
+
+            expect(before, "the pool is listed first").toEqual([...POOL].toSorted());
+
+            // (k) Prefixes no stream can have: the half of the first 4-byte character of a stream among them.
+            for (const lone of LONE_PREFIXES) {
+              const exit = yield* Effect.exit(list(ledger, lone.value));
+
+              expect(answerKind(exit), `${lone.id}: it answers, with no error`).toBe("ok");
+              expect(Exit.isSuccess(exit) ? exit.value : "no answer", `${lone.id}: it lists nothing`).toEqual([]);
+            }
+
+            // (l) A prefix that is no text.
+            for (const prefix of BAD_PREFIXES) {
+              const exit = yield* Effect.exit(listRaw(ledger, { prefix }));
+
+              expect(
+                answerKind(exit),
+                `prefix ${showing({ value: prefix })}: a defect, no answer and no typed error`,
+              ).toBe("defect");
+              expect(defectText(exit), `prefix ${showing({ value: prefix })}: the defect names prefix`).toContain(
+                "prefix",
+              );
+              expect(
+                defectText(exit),
+                `prefix ${showing({ value: prefix })}: the defect is the ledger's own`,
+              ).not.toContain("TypeError");
+            }
+
+            expect((yield* list(ledger, "")).toSorted(), "none of them changed what a later list gives").toEqual(
+              before,
+            );
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
+
+    // Plant: in the memory ledger, give `RemoteLedger` from a second build of the state (m).
+    it.effect.prop(
+      "G1 one ledger under both keys: in one build of the subject, an entry appended through either Ledger or RemoteLedger is read, waited for and listed through the other, with the same revisions and positions as one handle would give",
+      { texture: handles },
+      ({ texture }) =>
+        fresh(
+          Effect.gen(function* () {
+            const both: ReadonlyArray<RemoteService> = [yield* Ledger, yield* RemoteLedger];
+            const handle = (at: number): RemoteService => Arr.getUnsafe(both, at);
+            const moves = drawnMoves(texture.run);
+            const expected = kept(moves);
+
+            for (const [at, move] of moves.entries()) {
+              // (m) The first move appends through the Ledger and is read through the RemoteLedger, the second the other way round; the rest are drawn.
+              const via = at < FIRST_MOVES.length ? Arr.getUnsafe(FIRST_MOVES, at) : Arr.getUnsafe(texture.vias, at);
+
+              const head = inStream(expected.slice(0, at), move.stream).length;
+              const waiting = yield* waiter(handle(via.waiter), move.stream, head);
+              const placed = yield* play(handle(via.append), [move], clock);
+
+              expect(
+                placed.map(({ revision, position }) => [revision, position]),
+                `move ${at}: the placement counts the stream and the log as one handle would`,
+              ).toEqual(expected.slice(at, at + 1).map(({ revision, position }) => [revision, position]));
+
+              expect(
+                (yield* take(handle(via.reader), move.stream, asRevision(0))).map(unclocked),
+                `move ${at}: the other handle reads the stream as it is`,
+              ).toEqual(inStream(expected.slice(0, at + 1), move.stream));
+
+              expect(
+                wokenWrong(yield* Fiber.join(waiting), head, head + 1),
+                `move ${at}: the wait through one handle is answered by the append through the other`,
+              ).toEqual([]);
+            }
+
+            const written = streamsWritten(moves);
+
+            for (const each of both) {
+              expect((yield* list(each, "")).toSorted(), "both list every stream").toEqual([...written].toSorted());
+              expect(yield* everything(each, written), "both read every stream alike").toEqual(
+                yield* everything(handle(0), written),
+              );
+            }
+          }),
+          WAIT_LIMIT,
+        ),
+      run,
+    );
   });
 };
 
@@ -1051,6 +1580,19 @@ const READ = {
   "messaging.system.name": "kalfa.ledger",
   "messaging.operation.name": "read",
   "messaging.operation.type": "receive",
+} as const;
+
+/** What a wait's span holds from the start (`kalfa.ledger.after` follows with the revision asked for). */
+const WAIT = {
+  "messaging.system.name": "kalfa.ledger",
+  "messaging.operation.name": "wait",
+  "messaging.operation.type": "receive",
+} as const;
+
+/** What a list's span holds from the start: a list is no messaging operation, so it has no `messaging.operation.type`. */
+const LIST = {
+  "messaging.system.name": "kalfa.ledger",
+  "messaging.operation.name": "streams",
 } as const;
 
 export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOptions): void => {
@@ -1379,9 +1921,9 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
       run,
     );
 
-    // Plant: turn tracing on again inside `append` with `Effect.withTracerEnabled(true)`.
+    // Plant: turn tracing on again inside `append` with `Effect.withTracerEnabled(true)`, and inside `wait` and `streams` (e).
     it.effect.prop(
-      "S3 the tracer off: appends and reads under Effect.withTracerEnabled(false) leave the tracer held in memory empty, while the same calls with it on make spans",
+      "S3 the tracer off: appends, reads, waits and lists under Effect.withTracerEnabled(false) leave the tracer held in memory empty, while the same calls with it on make spans",
       { texture: interleaving },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -1390,10 +1932,22 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
           const program = fresh(
             Effect.gen(function* () {
               const ledger = yield* Ledger;
+              const remote = yield* RemoteLedger;
+
               yield* play(ledger, moves, clock);
               yield* Effect.forEach(streamsWritten(moves), (stream) => take(ledger, stream, asRevision(0)), {
                 concurrency: 1,
               });
+
+              // Every stream holds entries, so each of these waits answers at once.
+              yield* Effect.forEach(streamsWritten(moves), (stream) => waitFor(remote, stream, 0), { concurrency: 1 });
+              yield* list(remote, "");
+
+              // A wait that is open before the append that answers it: its answer is made in the fiber the append woke.
+              const open = yield* begin(waitFor(remote, "w/late", 0));
+
+              yield* send(remote, "w/late", "late", PLAIN);
+              yield* Fiber.join(open);
             }),
           );
 
@@ -1403,10 +1957,14 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
           expect(
             on.spans.filter((span) => span.name === "ledger.append").length,
             "with tracing on, each append makes a span",
-          ).toBe(moves.length);
+          ).toBe(moves.length + 1);
           expect(on.spans.filter((span) => span.name === "ledger.read").length, "and each read").toBe(
             streamsWritten(moves).length,
           );
+          expect(on.spans.filter((span) => span.name === "ledger.wait").length, "and each wait").toBe(
+            streamsWritten(moves).length + 1,
+          );
+          expect(on.spans.filter((span) => span.name === "ledger.streams").length, "and each list").toBe(1);
 
           const off = yield* watching;
           yield* program.pipe(Effect.withTracerEnabled(false), Effect.withTracer(off.tracer));
@@ -1415,6 +1973,173 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             off.spans.map((span) => span.name),
             "with tracing off, no span",
           ).toEqual([]);
+        }),
+      run,
+    );
+
+    // Plant: set `messaging.destination.name` before the name's check (h); drop `kalfa.ledger.after` (b); set `kalfa.ledger.revision` to `after` plus 1 in place of the
+    // answer (a); name the span `ledger.subscribe`.
+    it.effect.prop(
+      "S4 the wait span: each wait that answers ends exactly one span named ledger.wait with the attributes of its answer and no other kalfa.ledger or messaging key; a wait on a name step 1 refuses has no messaging.destination.name",
+      { texture: waits },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const watch = yield* watching;
+
+          const asked = yield* fresh(
+            Effect.gen(function* () {
+              const ledger = yield* RemoteLedger;
+              const moves = historyMoves(texture);
+              const log = startLog(moves);
+
+              yield* play(ledger, moves, clock);
+
+              const answers: Array<{ readonly stream: string; readonly after: number; readonly revision: number }> = [];
+
+              // (a) Waits on streams that are past their `after` already: the first revision and the one before the head.
+              for (const stream of log.written()) {
+                for (const after of new Set([0, log.head(stream) - 1])) {
+                  answers.push({ stream, after, revision: yield* waitFor(ledger, stream, after) });
+                }
+              }
+
+              // (b) Waits at the head and 1 to 3 past it, answered by the appends that follow.
+              const target = Arr.getUnsafe(WAITED, texture.target);
+              const head = log.head(target);
+
+              const open = yield* Effect.forEach(Arr.range(0, 3), (ahead) => waiter(ledger, target, head + ahead), {
+                concurrency: 1,
+              });
+
+              expect(
+                yield* playSteps(ledger, growthAround(texture, log, target, head + 3, "s4")),
+                "each append answers as it must",
+              ).toEqual([]);
+
+              for (const [ahead, fiber] of open.entries()) {
+                answers.push({ stream: target, after: head + ahead, revision: (yield* Fiber.join(fiber)).revision });
+              }
+
+              // (h) Waits on names no append would take, each with an `after` no other wait has, and each interrupted.
+              const refused = refusedWaits(texture);
+
+              const stuck = yield* Effect.forEach(
+                refused,
+                (each, at) => begin(waitRaw(ledger, { stream: each.value, after: 1_000 + at })),
+                { concurrency: 1 },
+              );
+
+              for (const fiber of stuck) {
+                yield* stopped(fiber);
+              }
+
+              return { answers, refused };
+            }),
+            WAIT_LIMIT,
+          ).pipe(Effect.withTracer(watch.tracer));
+
+          const waited = watch.spans.filter((span) => span.name === "ledger.wait");
+
+          expect(waited.length, "each wait ends exactly one span named ledger.wait").toBe(
+            asked.answers.length + asked.refused.length,
+          );
+
+          for (const answer of asked.answers) {
+            const label = `a wait on ${answer.stream} after ${answer.after}`;
+
+            const found = waited.filter(
+              (span) =>
+                span.attributes.get("messaging.destination.name") === answer.stream &&
+                span.attributes.get("kalfa.ledger.after") === answer.after,
+            );
+
+            expect(found.length, `${label}: exactly one span`).toBe(1);
+
+            for (const span of found) {
+              expect(span.status._tag, `${label}: the span ended`).toBe("Ended");
+              expect(Option.isNone(failedWith(span)), `${label}: the span did not fail`).toBe(true);
+              expect(
+                ledgerAttributes(span),
+                `${label}: the attributes of its answer, and no other kalfa.ledger or messaging key`,
+              ).toStrictEqual({
+                ...WAIT,
+                "messaging.destination.name": answer.stream,
+                "kalfa.ledger.after": answer.after,
+                "kalfa.ledger.revision": answer.revision,
+              });
+            }
+          }
+
+          for (const [at, each] of asked.refused.entries()) {
+            const found = waited.filter((span) => span.attributes.get("kalfa.ledger.after") === 1_000 + at);
+
+            expect(found.length, `${each.id}: exactly one span`).toBe(1);
+
+            for (const span of found) {
+              expect(span.status._tag, `${each.id}: the span ended when the wait was interrupted`).toBe("Ended");
+              expect(ledgerAttributes(span), `${each.id}: no destination, and no revision`).toStrictEqual({
+                ...WAIT,
+                "kalfa.ledger.after": 1_000 + at,
+              });
+            }
+          }
+        }),
+      run,
+    );
+
+    // Plant: count every stream in the log, not the ones given (i); set `kalfa.ledger.prefix` before the lone-surrogate check (k); reuse `messaging.batch.message_count`
+    // for the count.
+    it.effect.prop(
+      "S5 the streams span: each list run to its end ends exactly one span named ledger.streams with the prefix when it is well-formed, `kalfa.ledger.stream_count` the count of names given, and no other kalfa.ledger or messaging key",
+      { texture: names },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const watch = yield* watching;
+          const lone = LONE_PREFIXES.map((each) => each.value);
+
+          yield* fresh(
+            Effect.gen(function* () {
+              const ledger = yield* RemoteLedger;
+
+              yield* play(ledger, poolMoves(texture), clock);
+
+              for (const prefix of [...PREFIXES, ...lone]) {
+                yield* list(ledger, prefix);
+              }
+            }),
+          ).pipe(Effect.withTracer(watch.tracer));
+
+          const listedSpans = watch.spans.filter((span) => span.name === "ledger.streams");
+
+          expect(listedSpans.length, "each list ends exactly one span named ledger.streams").toBe(
+            PREFIXES.length + lone.length,
+          );
+
+          for (const [at, prefix] of PREFIXES.entries()) {
+            const span = Arr.getUnsafe(listedSpans, at);
+            const label = `a list of the prefix ${JSON.stringify(prefix)}`;
+
+            expect(span.status._tag, `${label}: the span ended`).toBe("Ended");
+            expect(Option.isNone(failedWith(span)), `${label}: the span did not fail`).toBe(true);
+            expect(
+              ledgerAttributes(span),
+              `${label}: the attributes of its answer, and no other kalfa.ledger or messaging key`,
+            ).toStrictEqual({
+              ...LIST,
+              "kalfa.ledger.prefix": prefix,
+              "kalfa.ledger.stream_count": listed(prefix).length,
+            });
+          }
+
+          // (k) A prefix that is not well-formed is never named by the span, and lists no stream.
+          for (const [at, each] of LONE_PREFIXES.entries()) {
+            const span = Arr.getUnsafe(listedSpans, PREFIXES.length + at);
+
+            expect(ledgerAttributes(span), `${each.id}: no prefix, and no stream`).toStrictEqual({
+              ...LIST,
+              "kalfa.ledger.stream_count": 0,
+            });
+          }
         }),
       run,
     );
