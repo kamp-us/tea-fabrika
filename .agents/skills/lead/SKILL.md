@@ -53,7 +53,8 @@ Parent: ticket <id>, branch <branch>, build head <sha>, or none.
 Children: <ticket, branch and parent head for each child>, or none. Record before starting.
 Start a child at its parent's build head. Keep the child's tests until it lands.
 Each layer is a plain pull request with no native stack link, and lands on its own, bottom first.
-After a parent head changes, update each open child with `gh pr update-branch <child>`,
+After a parent head changes, update each open child with
+`gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<child>/update-branch`,
 bottom-to-top. The child keeps its tests.
 When a parent lands squashed, the child meets add/add conflicts on the parent's files. Bring main in
 with `git merge --no-commit -X ours origin/main` only after each conflicted file on main equals the
@@ -429,7 +430,7 @@ visible, and never weaken the rules to hide this message.
    [the sev skill](../sev/SKILL.md) says. No pull request is in a native stack: a chain is plain
    pull requests, a child targets its parent's branch, and when the parent lands GitHub moves the
    child onto main. An open child stays current by merging its parent's head with
-   `gh pr update-branch <child>`, never a rebase or a force push. Every PR squash-merges, a parent too.
+   `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<child>/update-branch`, never a rebase or a force push. Every PR squash-merges, a parent too.
 10. **After the merge:** each issue the pull request finishes closes itself from a `Closes #N` line;
     close any other with a comment naming the PR and its merge commit.
     Then `git pull --ff-only origin main` and `pnpm install --frozen-lockfile` in the main checkout,
@@ -605,9 +606,10 @@ these caps. Each one came from a laptop that became unusable. This list is their
 ## Tool facts that cost us time
 
 - On a draft pull request the required check is named `ci-required (draft)` on purpose
-  (`.github/workflows/check.yaml`), so `gh pr checks <pr> --required` finds nothing. Use
-  `gh pr checks <pr>` without the flag, or mark the pull request ready first. Right after that,
-  `--watch` can return before the new check registers, so never merge on it.
+  (`.github/workflows/check.yaml`). `gh pr checks` asks GraphQL, which a cloud session refuses, so
+  read a head's checks over REST: `gh api 'repos/kamp-us/tea-fabrika/commits/<sha>/check-runs?per_page=100'
+  --jq '.check_runs[] | [.name, .status, .conclusion]'`. Right after a push the new check may not
+  be listed yet, so never merge on a read that lacks it.
 - In `claude -p`, `--allowedTools` only pre-approves. `--tools` is what limits an agent; without it
   the agent keeps a shell and can read what you meant to hide, git history included.
 - A plain `rg` (or `rg .`) from the repo root searches our dot folders, `.kalfa/decisions/` and
@@ -621,7 +623,7 @@ these caps. Each one came from a laptop that became unusable. This list is their
 
 - Write a step's work, or reset a branch to take a step's work over.
 - Commit by hand. Every lead commit goes through `stepcommit.sh lead`, so it is checked and pushed.
-- Rebase or force-push a stacked child for upkeep. Use `gh pr update-branch <child>` only after the
+- Rebase or force-push a stacked child for upkeep. Use the `pulls/<child>/update-branch` call only after the
   parent head and source, queue and writer agree; it adds a merge commit. For an ordinary
   branch, bring main in with a merge.
 - Read, print or copy a key. Leave a claim or a half-open pull request behind without saying so.
