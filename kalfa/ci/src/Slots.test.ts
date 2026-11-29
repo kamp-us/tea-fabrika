@@ -5,10 +5,13 @@ import { expect, it } from "@effect/vitest";
 import { Ledger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Array as Arr, Effect, Equal, Hash, Match, Option, Result, Schema, Stream } from "effect";
+import { asBuildId, buildText, SEED } from "./BuildHost.test-support.ts";
+import type { NoSuchBuild, UnknownClass } from "./Errors.ts";
+import { Admitted, type Fact, fromEntry, Requested, toEntry } from "./Fact.ts";
+import { Read } from "./Read.ts";
+import { startedValues } from "./Settings.test-support.ts";
 import {
   admitFact,
-  asBuildId,
-  buildText,
   endings,
   endingSettings,
   endFact,
@@ -21,13 +24,8 @@ import {
   refusedFacts,
   requestFact,
   type Row,
-  SEED,
-  startedValues,
   valuesFor,
-} from "./CI.test-support.ts";
-import type { NoSuchBuild, UnknownClass } from "./Errors.ts";
-import { Admitted, type Fact, fromEntry, Requested, toEntry } from "./Fact.ts";
-import { Read } from "./Read.ts";
+} from "./Slots.test-support.ts";
 import { Slots } from "./Slots.ts";
 
 /** What a state of the model must answer as: an ended build is a verdict, and A5 says which. */

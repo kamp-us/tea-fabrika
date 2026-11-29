@@ -9,8 +9,8 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import { Array as Arr, DateTime, Effect, Fiber, type Layer, Predicate, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { BuildId, Report } from "./Build.ts";
+import { changeFor, eventually, hostScene, hostTexture, type HostScene, SEED } from "./BuildHost.test-support.ts";
 import { BuildHost, type HostBuild } from "./BuildHost.ts";
-import { changeFor, eventually, hostScene, hostTexture, type HostScene, SEED } from "./CI.test-support.ts";
 
 /** A kind of build host, as the laws reach it: how to make one that holds commits, and how the host holds one more or ends a build. */
 export interface Subject<R> {

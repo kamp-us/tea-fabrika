@@ -4,9 +4,10 @@ import { child, Entry, EntryId, EntryName } from "@kalfa/ledger";
 import * as Errors from "@kalfa/ledger";
 import { Cause, Effect, Redacted, Result, Schema } from "effect";
 import { buildFor } from "./Build.ts";
-import { asks, askTexture, buildText, SEED } from "./CI.test-support.ts";
+import { buildText, SEED } from "./BuildHost.test-support.ts";
 import { CiRefused, CiUnavailable, HostError } from "./Errors.ts";
 import { fromEntry, toEntry } from "./Fact.ts";
+import { asks, askTexture } from "./Slots.test-support.ts";
 
 const name = Schema.decodeUnknownSync(EntryName);
 

@@ -7,27 +7,16 @@ import { AdmissionRefused, BadEntry, Ledger, TooBig } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Array as Arr, Cause, Context, Effect, Exit, Layer, Option, Predicate, Result, Schema } from "effect";
 import { type Build, BuildRequest, JobName } from "./Build.ts";
+import { asBuildId, buildText, toJob, toCommit, commitsFrom, SEED } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
 import {
   toAsk,
-  asBuildId,
-  asks,
-  askTexture,
-  buildText,
   ciAttributes,
-  toJob,
-  toClass,
-  toCommit,
-  commitsFrom,
-  endings,
-  endingSettings,
-  endingTexture,
   entriesIn,
   expectedTag,
   failedTag,
   failures,
   foldEntries,
-  historyTexture,
   ledgerSettings,
   ledgerTexture,
   placeTexture,
@@ -38,12 +27,7 @@ import {
   repeatSettings,
   repeatTexture,
   toRepository,
-  requestFact,
-  toRequest,
   resolved,
-  SEED,
-  settingsFrom,
-  startedValues,
   streamFor,
   type Trouble,
   unlisted,
@@ -57,7 +41,19 @@ import { HostError } from "./Errors.ts";
 import { Admitted, fromEntry, toEntry } from "./Fact.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
 import { Read } from "./Read.ts";
+import { settingsFrom, startedValues } from "./Settings.test-support.ts";
 import type * as Settings from "./Settings.ts";
+import {
+  asks,
+  askTexture,
+  toClass,
+  endings,
+  endingSettings,
+  endingTexture,
+  historyTexture,
+  requestFact,
+  toRequest,
+} from "./Slots.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 

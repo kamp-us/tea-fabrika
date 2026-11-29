@@ -3,15 +3,15 @@
 import { expect, it } from "@effect/vitest";
 import type { SettingGroup } from "@kalfa/config";
 import { Cause, Effect, Exit, Option, Result } from "effect";
+import { SEED } from "./BuildHost.test-support.ts";
 import {
   acceptedSettings,
   refusedSettings,
-  SEED,
   settingsFrom,
   settingsTexture,
   started,
   toToml,
-} from "./CI.test-support.ts";
+} from "./Settings.test-support.ts";
 import * as Settings from "./Settings.ts";
 
 /** The one error of a failed start, as the fields a person reads. */

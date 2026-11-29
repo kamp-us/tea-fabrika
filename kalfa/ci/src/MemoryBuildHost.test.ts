@@ -2,9 +2,9 @@
 // request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, DateTime, Effect, Exit, Fiber, Option, Ref, Stream } from "effect";
+import { asBuildId, buildText, commitsFrom, eventually, toJob } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
 import * as BuildHostTest from "./BuildHostTest.ts";
-import { asBuildId, buildText, commitsFrom, eventually, toJob } from "./CI.test-support.ts";
 import { HostError } from "./Errors.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
 
