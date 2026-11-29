@@ -9,6 +9,7 @@ import { isScript, isTest, load, reached } from "./oxlint-plugins/script-reads.m
 import packageJson from "./package.json" with { type: "json" };
 import { changedFiles } from "./vitest.changed.ts";
 import { broadRefusal, cloudBox, hostFiles } from "./vitest.hostrun.ts";
+import { REPO_WIDE } from "./vitest.repo.ts";
 import { Shards } from "./vitest.shards.ts";
 import sharedConfig from "./vitest.shared.ts";
 
@@ -77,6 +78,22 @@ const OWN_CONFIGS = globSync(
 ).toSorted();
 
 const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
+
+// The tooling folders are packages with their own vitest.config.ts too (monorepo M7): `.github/ci`, `oxlint-plugins`,
+// `scripts` and each skill's `scripts/`, found by a glob, so a new skill's config needs no edit here. Each runs its own
+// tests, and the root lists its config as a project, as with next/'s. What the root `tooling` project keeps is the tests
+// that are no package's: the root's own files' tests and the whole-repo tests of vitest.repo.ts.
+const TOOLING_CONFIGS = globSync(
+  [
+    "oxlint-plugins/vitest.config.ts",
+    ".github/ci/vitest.config.ts",
+    "scripts/vitest.config.ts",
+    ".agents/skills/*/scripts/vitest.config.ts",
+  ],
+  { cwd: import.meta.dirname },
+).toSorted();
+
+const ROOT_TESTS = TOOLING.filter((glob) => !glob.includes("/"));
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
@@ -279,7 +296,10 @@ const VISUAL_LIMIT = 120_000;
 // leaves the other two next names out, and `tooling` leaves out `tooling-integration`'s.
 export const projects = [
   { extends: true, test: { name: "today", include: [...TODAY], exclude: [...EXCLUDE] } },
-  { extends: true, test: { name: "tooling", include: [...TOOLING], exclude: [...EXCLUDE, ...TOOLING_INTEGRATION] } },
+  {
+    extends: true,
+    test: { name: "tooling", include: [...ROOT_TESTS, ...REPO_WIDE], exclude: [...EXCLUDE, ...TOOLING_INTEGRATION] },
+  },
   { extends: true, test: { name: "tooling-integration", include: [...TOOLING_INTEGRATION], exclude: [...EXCLUDE] } },
   {
     extends: true,
@@ -358,8 +378,8 @@ export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
-    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above).
-    projects: [...projects, ...OWN_CONFIGS],
+    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS and TOOLING_CONFIGS).
+    projects: [...projects, ...OWN_CONFIGS, ...TOOLING_CONFIGS],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },

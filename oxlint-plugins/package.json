@@ -8,10 +8,13 @@
     "node": ">=26"
   },
   "scripts": {
+    "test": "vitest run",
+    "lint": "node ../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@kampus/vitest": "workspace:*",
     "@oxlint/plugins": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
@@ -19,6 +22,7 @@
     "oxc-parser": "catalog:",
     "oxc-resolver": "catalog:",
     "postcss-value-parser": "catalog:",
+    "tea-fabrika": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:"

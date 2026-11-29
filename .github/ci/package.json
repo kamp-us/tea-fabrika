@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "vitest run",
+    "lint": "node ../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -16,7 +18,10 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@kampus/vitest": "workspace:*",
     "oxc-parser": "catalog:",
+    "tea-fabrika": "workspace:*",
+    "vitest": "catalog:",
     "yaml": "catalog:"
   },
   "volta": {
