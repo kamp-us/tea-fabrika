@@ -3,7 +3,7 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect, Record as Rec, Schema } from "effect";
 import { createVitest } from "vitest/node";
-import { projects } from "../../vitest.config.ts";
+import { projects } from "../../vitest.projects.ts";
 import { full, measured } from "../../vitest.shards.ts";
 
 /** A file of today's frozen version: CI runs none of its tests, so no row may time one (ticket 2496). */
