@@ -51,6 +51,7 @@ import {
 import * as Signature from "./Signature.ts";
 import { bytesClasses, keptKey, standIn, VECTOR } from "./Signer.test-support.ts";
 import * as Signer from "./Signer.ts";
+import * as Store from "./Store.ts";
 
 /** The first typed failure of an exit, or nothing. */
 const failure = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
@@ -389,6 +390,153 @@ it.effect.prop(
   { arbitrary: { runs: 300, seed: SEED } },
 );
 
+/** What happens to a held signing key, in any order: a sign, a restart of the process, or a put of key 0, 1 or 2, written `put 0`, `put 1` and `put 2` (any of them again, so an older version can come back). */
+const restarts = Arbitrary.array(pick(["sign", "restart", "put 0", "put 1", "put 2"] as const), {
+  minLength: 6,
+  maxLength: 24,
+});
+
+const PUTS: ReadonlyArray<unknown> = ["put 0", "put 1", "put 2"];
+
+const K2C_RUNS = 300;
+
+const k2c = new Map<string, number>();
+
+const reached = (kind: string): void => {
+  k2c.set(kind, (k2c.get(kind) ?? 0) + 1);
+};
+
+// K2c. Every move is possible in every state, so a draw needs no reading of the state, and a model folds it: the versions kept in order, the key the store holds,
+// and what this process has signed. The store gives each key a version of its own, as a store that signs from held text does, so a put of an older key brings an
+// older, kept version back. Plant: replace the check that a version is already kept (`before.some`) in `sign` with `if (true)`; read the first kept version
+// only (`before[0]?.version === version`); read the last kept version only (`before.at(-1)?.version === version`); compare on the name (`each.version === name`);
+// drop the `before.length > 0` guard at the `Rotated` record.
+it.effect.prop(
+  "K2c restarts: over any order of signs, puts and restarts, each sign is recorded Signed, a version the slot holds is never recorded Rotated, each new version after the first is recorded Rotated once, and the slot holds each version once in the order it was kept",
+  { texture: signTexture, drawn: restarts },
+  ({ texture, drawn }) =>
+    Effect.gen(function* () {
+      const secret = name(texture);
+      const key = declareKey(secret);
+      const stand = standIn();
+      const bytes = bytesClasses(texture.bytes)[3]?.bytes ?? new Uint8Array(0);
+      const keys = [0, 1, 2].map((index) => stand.key(Signature.rsaPkcs1v15Sha256, seedAt(texture, index)));
+      const texts = [0, 1, 2].map((index) => stand.text(Signature.rsaPkcs1v15Sha256, seedAt(texture, index), "pkcs8"));
+
+      const versions = yield* Signer.Signer.use((signer) =>
+        Effect.forEach(keys, (each) => signer.fingerprint(each.spki), { concurrency: 1 }),
+      ).pipe(Effect.provide(stand.layer));
+
+      const publicKeys = keys.map((each, index) => keptKey(each, versions[index] ?? ""));
+
+      // The store holds a key's text and signs from it, so a version is the fingerprint of the key that signed, whatever came before it.
+      let held = texts[0] ?? "";
+
+      const holding = Store.signingFromHeld(
+        Store.make({
+          id: "memory",
+          item: Schema.NonEmptyString,
+          place: "memory",
+          holds: {
+            read: (_item: string, label) =>
+              Effect.sync(
+                () =>
+                  new Store.Found({
+                    value: { value: Redacted.make(held, { label }), version: Name.Version.make("1") },
+                  }),
+              ),
+          },
+        }),
+      );
+
+      // What outlives a restart: the recorded facts and the kept public keys. Each build of Secrets below is its own process.
+      const lasting = yield* Layer.build(signDeps());
+
+      const build = Layer.build(
+        signEnvironment([holding], [key], [memoryRoute(secret)], Layer.succeedContext(lasting)).pipe(
+          Layer.provide(stand.layer),
+        ),
+      );
+
+      let running = yield* build;
+      let current = 0;
+      let restarted = false;
+      let signedHere = new Set<number>();
+      const keptModel: Array<number> = [];
+      const expected: Array<{ readonly tag: string; readonly version: string }> = [];
+
+      reached("case");
+
+      // What the recorder and the slot hold are what the model says.
+      const matches = (label: string) =>
+        Effect.gen(function* () {
+          const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(Effect.provide(lasting));
+
+          const kept = yield* PublicKeys.PublicKeys.use((slot) => slot.read(Name.SecretName.make(secret))).pipe(
+            Effect.provide(lasting),
+          );
+
+          expect(tags(facts), `${label}: Signed each time, Rotated once for a version the slot did not hold`).toEqual(
+            expected,
+          );
+          expect(kept, `${label}: each kept version once, in the order kept, with the public key that signed`).toEqual(
+            keptModel.map((each) => publicKeys[each]),
+          );
+        });
+
+      for (const [index, move] of drawn.entries()) {
+        const put = PUTS.indexOf(move);
+
+        if (put >= 0) {
+          held = texts[put] ?? held;
+          current = put;
+        } else if (move === "restart") {
+          if (keptModel.length >= 2) {
+            reached("restart over several versions");
+          }
+
+          running = yield* build;
+          restarted = true;
+          signedHere = new Set<number>();
+        } else {
+          const version = versions[current] ?? "";
+          const fresh = !signedHere.has(current);
+
+          if (restarted && fresh && keptModel.includes(current)) {
+            reached(
+              current === keptModel.at(-1)
+                ? "a restart, then the last kept version"
+                : "a restart, then a kept version that is not the last",
+            );
+          }
+
+          if (restarted && fresh && !keptModel.includes(current)) {
+            reached("a restart, then a new version");
+          }
+
+          if (!keptModel.includes(current)) {
+            if (keptModel.length > 0) {
+              expected.push({ tag: "Rotated", version });
+            }
+
+            keptModel.push(current);
+          }
+
+          expected.push({ tag: "Signed", version });
+          signedHere.add(current);
+
+          const given = yield* signAs(key, objectFor(secret), bytes).pipe(Effect.provide(running));
+
+          expect(given.version, `move ${index}: the version of the key the store holds`).toBe(version);
+          yield* matches(`move ${index}`);
+        }
+      }
+
+      yield* matches("at the end");
+    }),
+  { arbitrary: { runs: K2C_RUNS, seed: SEED, size: 100 } },
+);
+
 // K3. Plant: keep the store's current key in place of the one the sign answered with (after the sign, the person's new key is kept under the old
 // version, and the first signature no longer checks); keep the public key of the first sign for every later one.
 it.effect.prop(
@@ -463,6 +611,26 @@ it.effect.prop(
         { version: "1", own: true, others: [false] },
         { version: "2", own: true, others: [false] },
       ]);
+
+      // What K2c's draws reached, read here because K2c's own cases are all in by now. The mutation box caps a property's count to `MUTATE_RUNS`, and a capped run
+      // is too short to reach every kind, so the kinds are read only for the full count; the count is asserted too, so a lost counter or a changed count fails and
+      // never skips quietly.
+      if (k2c.size > 0) {
+        const cap = Number(process.env.MUTATE_RUNS) || K2C_RUNS;
+
+        expect(k2c.get("case") ?? 0, "K2c drew its cases").toBe(Math.min(K2C_RUNS, cap));
+
+        if (cap >= K2C_RUNS) {
+          for (const kind of [
+            "restart over several versions",
+            "a restart, then the last kept version",
+            "a restart, then a kept version that is not the last",
+            "a restart, then a new version",
+          ]) {
+            expect(k2c.get(kind) ?? 0, `K2c: ${kind}: drawn`).toBeGreaterThan(0);
+          }
+        }
+      }
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );
