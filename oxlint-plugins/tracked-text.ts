@@ -6,7 +6,7 @@
 //
 // What it skips: a file oxlint lints (it reports there itself), a symlink, a file missing from the checkout, and a
 // binary file, which holds a NUL byte or is not UTF-8. `lint.ts` given only files oxlint does not read (`textOnly`)
-// runs this pass alone, and plancheck.sh reads one plan, tracked or not, through `textFile`.
+// runs this pass alone, and plancheck.sh reads one plan, tracked or not, by running this file on it (below).
 //
 // A whole run also checks each allow entry (a stale entry fails the run, as advice.ts does for warn lines): one
 // that matches no tracked text file, or no file with a hit of its own rule, is named, so a list only shrinks.
@@ -123,7 +123,7 @@ export const textOnly = (root: string, paths: ReadonlyArray<string>): boolean =>
  * config at `root` turns them on, each allow list matched against the file's path from `root`. A symlink or a
  * binary file has none.
  */
-export const textFile = (root: string, file: string): ReadonlyArray<Hit> => {
+const textFile = (root: string, file: string): ReadonlyArray<Hit> => {
   const name = relative(root, resolve(root, file));
   const text = textOf(root, name);
 
@@ -193,3 +193,11 @@ export const trackedText = (root: string, paths: ReadonlyArray<string> = []): Re
 /** One hit as `pnpm lint` prints it: `file:line:column: message (rule)`. */
 export const printed = ({ file, line, column, message, rule }: Hit): string =>
   `${file}:${line}:${column}: ${message} (${rule})`;
+
+// plancheck.sh's run, `node oxlint-plugins/tracked-text.ts <plan>`: each hit in that one file, tracked or not, as
+// `line L:C: message (rule)`, against the config of the repo this file sits in.
+if (import.meta.main) {
+  for (const hit of textFile(join(import.meta.dirname, ".."), process.argv[2] ?? "")) {
+    console.info(`line ${hit.line}:${hit.column}: ${hit.message} (${hit.rule})`);
+  }
+}
