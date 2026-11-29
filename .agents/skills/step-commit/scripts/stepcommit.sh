@@ -1,17 +1,17 @@
 #!/bin/sh
 # stepcommit.sh [--commit-only] [--empty] [--body-file <file>] <step> <ticket> <subject> <file>...
-# --empty makes a commit with no files (name none), signed like any commit of its step. The lead step may, to open a slice's
+# --empty makes a commit with no files (name none). The lead step may, to open a slice's
 # draft PR on a fresh branch. A tests, build or fix step may too, when its body holds Survivor: lines and nothing else: that
 # is how it carries the answers to a guard check's survivors, never a code change made only to hold them. Each line's evidence
 # names a plant:, rg: or law: proof (survivors.ts's parser says how). A 'Survivor-withdrawn: <file>:<line> <reason>' line takes an earlier row back. A tests commit that only carries those lines needs no plant record.
-# A commit right after an empty one is refused: two empty links on one tree break the chain.
 # --body-file puts the file's text in the commit body. A tests commit needs one with a plant line
 # ("Plant: <law>: <what was broken>: <first red line>"; a fix commit needs it only when it names a
 # *.test.ts or *.test-support.ts file), so a reviewer reads the plants in git log;
 # a box's commit (STEPCOMMIT_BOX) is drive's, which holds the report, and needs none.
 # <step> is tests, build, mutation, lead, or fix (a 0177 fix round: one agent writes the law and the
-# fix, so it may hold exam paths and takes tests' and build's paths; it signs nothing).
-# The unsigned route is for boxes; MAIN signs the saved run at fetch.
+# fix, so it may hold exam paths and takes tests' and build's paths; it leaves no step note).
+# A commit made without --commit-only carries a plain step note, {"step", "ticket"} on refs/notes/fabrika; the box route
+# (--commit-only) leaves the note to MAIN, which writes it at fetch.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 exec python3 - "$here" "$@" <<'PY'
@@ -82,10 +82,6 @@ gone = {p for p in git("diff", "--cached", "--name-only", "--diff-filter=D", "--
 already = [p for p in named if p in gone and not os.path.lexists(root / p)]
 if not merging and [p for p in staged_names() if p not in gone or p not in named]:
     refuse("the index already holds staged changes; commit only your own paths", 4)
-# Two empty links on one tree repeat a `from` and the commits check reads the chain as broken, and a rewrite is
-# never allowed, so the second one is refused here. All of a step's Survivor: lines go in one empty commit.
-if empty and git("diff", "--quiet", "HEAD~1", "HEAD").returncode == 0:
-    refuse("the last commit is already empty; two empty commits in a row break the chain. Put every Survivor: line in one", 4)
 # The staged paths a merge brought, unchanged: staged against HEAD, and not different from the merged
 # branch. The merge owns them, not the step, so owners and formatting do not read them. Any other staged
 # path the step does not name (a stray, or a conflict left unresolved) is the occupied index of before.
@@ -96,17 +92,16 @@ if merging:
     if [p for p in staged_names() if p not in brought and p not in named]:
         refuse("the index already holds staged changes beyond the merge's; name each resolved conflict and commit only your own paths", 4)
 branch = git("branch", "--show-current").stdout.decode().strip()
-# A lead link for a ticket whose open PR is on another branch becomes that ticket's newest lead
-# link, outside that PR's chain, so the commits check reads the PR's own lead links as stale_link
-# (staleSteps in next/apps/fabrika/src/exam/commits.ts; PRs 609, 614, 615 and 617). The PR's
-# ticket is any note on its commits, signed or not: a refusal here only asks for another ticket.
+# A lead note for a ticket whose open PR is on another branch would make box.sh new's shared-ticket scan read that
+# ticket as held by two branches (PRs 609, 614, 615 and 617). The PR's ticket is any note on its commits: a refusal
+# here only asks for another ticket.
 if step == "lead" and not only:
     quest = branch.removesuffix("-wip")
-    # A lead link is signed under a real ticket: an open one in the tracker, or an open GitHub issue of this
-    # repo (the kalfa build tickets are issues). A made-up number (ticket 0, 9902) is a link no ticket owns,
-    # and two such links collide as stale_link. STEPCOMMIT_TICKETS names the command that lists the tracker's
+    # A lead note is written under a real ticket: an open one in the tracker, or an open GitHub issue of this
+    # repo (the kalfa build tickets are issues). A made-up number (ticket 0, 9902) is a note no ticket owns,
+    # and two such notes read as one ticket held by two branches. STEPCOMMIT_TICKETS names the command that lists the tracker's
     # tickets (a test's stub); the default asks the app's own tracker.
-    unknown = "a lead link cannot be signed: "
+    unknown = "a lead note cannot be written: "
     main_dir = os.environ.get("MAIN") or str(pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.decode().strip()).parent)
     lister = os.environ["STEPCOMMIT_TICKETS"].split() if os.environ.get("STEPCOMMIT_TICKETS") else ["node", main_dir + "/apps/fabrika/src/cli.ts", "post", "list", "--as", "lead"]
     home = os.environ.get("FABRIKA_HOME") or str(pathlib.Path.home() / "Library/Application Support/@kampus/fabrika-app")
@@ -128,10 +123,10 @@ if step == "lead" and not only:
         elif not answered:
             refuse(unknown + "ticket " + ticket + " is not an open tracker ticket" + (" (the tracker cannot be read)" if tracker is None else "") + " and GitHub cannot say if it is an open issue", 5)
         else:
-            refuse(f"unknown_ticket: {ticket} is not an open tracker ticket or an open GitHub issue; sign a lead link under the ticket of the work (file one with tracker_file when there is none), never a made-up number", 5)
+            refuse(f"unknown_ticket: {ticket} is not an open tracker ticket or an open GitHub issue; write a lead note under the ticket of the work (file one with tracker_file when there is none), never a made-up number", 5)
     # gh pr list --json commits asks for every author too, which GitHub refuses as too big.
     query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100){totalCount nodes{number headRefName baseRefOid headRefOid commits(first:100){totalCount nodes{commit{oid}}}}}}}"
-    cannot = "open PRs cannot be read, so a lead link cannot be checked: "
+    cannot = "open PRs cannot be read, so a lead note cannot be checked: "
     sha1 = re.compile(r"[0-9a-f]{40}\Z")
     def read_prs():
         try:
@@ -260,7 +255,7 @@ if step == "lead" and not only:
     for pr in prs["nodes"]:
         other = pr["headRefName"].removesuffix("-wip")
         if other != quest and any(ticket_of(oid) == ticket for oid in commits_by_pr[pr["number"]]):
-            refuse(f"stale_link: ticket {ticket}'s open PR {pr['number']} is on {pr['headRefName']}; a lead link here would make that PR's lead links stale. Sign under a lead ticket of your own instead.", 5)
+            refuse(f"shared_ticket: ticket {ticket}'s open PR {pr['number']} is on {pr['headRefName']}; a lead note here would make that PR's ticket read as held by two branches. Note under a lead ticket of your own instead.", 5)
 # A box tree sits in BOXES/box (lead/scripts/quest.ts boxTree); a sign worktree, and an older tree, in BOXES.
 boxes = pathlib.Path(os.environ.get("BOXES", str(root.parent.parent if root.parent.name == "box" else root.parent)))
 def facts(path):
@@ -422,14 +417,15 @@ if not coauthor:
 commit = subprocess.run(["git", "-c", "user.name=fabrikalfa[bot]", "-c", "user.email=353269643+fabrikalfa[bot]@users.noreply.github.com", "commit", "-q", *(["--allow-empty"] if empty else []), "-m", subject, *(["-m", body] if body else []), "-m", "Co-authored-by: " + coauthor])
 if commit.returncode: sys.exit(commit.returncode)
 if not only and step != "fix":
-    # STEPCOMMIT_SIGNER: drive.ts names main's own signer when the tree holds an agent's edits.
-    signer = os.environ.get("STEPCOMMIT_SIGNER", "pnpm commits").split()
-    signed = subprocess.run([*signer, "sign", "--step", role, "--ticket", ticket, "--key", str(pathlib.Path.home() / ".fabrika/step-keys" / role)])
-    if signed.returncode: sys.exit(signed.returncode)
+    # The step and ticket as a plain note, for what reads a commit's step (box.sh, chain.ts). Nothing signs it.
+    noted = subprocess.run(["git", "notes", "--ref=fabrika", "add", "-f", "-m", json.dumps({"step": role, "ticket": ticket}, separators=(",", ":")), "HEAD"], capture_output=True)
+    if noted.returncode:
+        sys.stderr.buffer.write(noted.stderr)
+        sys.exit(noted.returncode)
 subprocess.run(["git", "log", "--oneline", "-1"])
 # 0134: a commit leaves the laptop now. A box's commit (STEPCOMMIT_BOX, a detached sign
 # worktree) is pushed by the quest's host part right after: drive.ts's pushing phase, the host step.
 if not only and not named_box:
     publisher = os.environ["STEPCOMMIT_PUBLISHER"].split() if os.environ.get("STEPCOMMIT_PUBLISHER") else ["node", str(here / "../../lead/scripts/publish.ts")]
-    if subprocess.run([*publisher, branch]).returncode: refuse(f"committed{'' if step == 'fix' else ' and signed'}, but not pushed (0134); run node .agents/skills/lead/scripts/publish.ts {branch or '<branch>'} where the push can run", 6)
+    if subprocess.run([*publisher, branch]).returncode: refuse(f"committed, but not pushed (0134); run node .agents/skills/lead/scripts/publish.ts {branch or '<branch>'} where the push can run", 6)
 PY

@@ -39,7 +39,6 @@ const CHECKS = [
   "leak",
   "fetch",
   "merge",
-  "sign",
   "push",
   "pr",
   "queue",

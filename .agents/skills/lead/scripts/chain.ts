@@ -37,7 +37,7 @@
 //   loosening  Check   loosening.sh on the quest's exam diff, its output posted on the PR (the lead merges once every step passed, and waits on the owner only for real loosening or a new design call):
 //                      0 hits goes on, any hit parks for the lead's hand check, an error is stuck
 //   landing    Act     ./pr/Queue.ts: the merge gate (./pr/Gate.ts: the leak checks on the change, each commit and the PR's title
-//                      and description, the branch, title and signature checks), a wait for `ci-required` at the head within
+//                      and description, the branch and title checks), a wait for `ci-required` at the head within
 //                      `CHAIN_QUEUE_MINUTES` (60), then one squash pinned to that head, which adds
 //                      the PR to GitHub's merge queue (a pull request whose steps passed lands on green CI and a clean leak check alone). GitHub tests it on newest main and
 //                      merges it later; the chain never merges main in and never waits for the merge
@@ -92,7 +92,7 @@
 // marks it ready (`Publish.ready`), through the typed PullRequests service, and then writes the review record on that head (`recordReady`):
 // the quest's review ran at the head the chain pushed, so the record's `reviewed` is that head. A refused record ends the quest there, so
 // nothing is queued with no record.
-// The chain holds every right (the bot's push, the PR, the merge queue, the commit and its signature); a
+// The chain holds every right (the bot's push, the PR, the merge queue and the commit); a
 // box or the judgment agent holds only its model login
 // (.kalfa/decisions/0027-parent-holds-every-right.md). The steps run the unmodified harness
 // (.kalfa/decisions/0001-fabrika-never-owns-agent-loop.md).
@@ -178,7 +178,6 @@ import * as Queue from "./pr/Queue.ts";
 import * as Review from "./pr/Review.ts";
 import * as ReviewGit from "./pr/ReviewGit.ts";
 import * as ReviewsGh from "./pr/ReviewsGh.ts";
-import * as SignaturesGit from "./pr/SignaturesGit.ts";
 import * as TicketsCli from "./pr/TicketsCli.ts";
 import { pinFolder, stepOf, wipBranch } from "./quest.ts";
 import * as RunId from "./runid.ts";
@@ -518,7 +517,7 @@ export type Facts = {
   readonly plants: string | null;
 };
 
-/** One commit on the quest, and the step its `fabrika` note names (`unsigned` with none). */
+/** One commit on the quest, and the step its `fabrika` note names (`plain` with none). */
 export type StepCommit = { readonly step: string; readonly sha: string };
 
 /**
@@ -1012,7 +1011,7 @@ export const makeMachine = (limits: Limits) =>
         const { outcome, head, reason } = m.value;
 
         // A quest stops at its budget, or when its steps keep failing close together: the host step's mark joins the window like any step's. A send to build is a send
-        // back; a stuck is the tool's (git, the signer, the push), never counted against the quest.
+        // back; a stuck is the tool's (git, the push), never counted against the quest.
         const mark = Match.value(outcome).pipe(
           Match.when("send", (): Mark => "send"),
           Match.when("stuck", (): Mark => "tool"),
@@ -1417,7 +1416,7 @@ const handlers = (s: Setup) => {
           Arr.map((sha) => {
             const r = sh("git", ["-C", env.MAIN, "notes", "--ref=fabrika", "show", sha]);
 
-            return { sha, step: (r.code === 0 ? stepOf(r.out)[0] : undefined) ?? "unsigned" };
+            return { sha, step: (r.code === 0 ? stepOf(r.out)[0] : undefined) ?? "plain" };
           }),
         );
   };
@@ -1789,7 +1788,7 @@ const handlers = (s: Setup) => {
           report: hosted.log,
           box: name,
           exit: hosted.outcome._tag === "stuck" ? 30 : 0,
-          // A host stuck is the tool's (git, the signer, the push); the host step runs no agent.
+          // A host stuck is the tool's (git, the push); the host step runs no agent.
           fault: hosted.outcome._tag === "stuck" ? "tool" : null,
           listUsd: null,
         };
@@ -2133,7 +2132,6 @@ const services = (env: Env) =>
     PullRequestsGh.layer(env.GH_REPO, env.MAIN),
     ChecksGh.layer(env.GH_REPO),
     TicketsCli.layer(env.MAIN, TicketsCli.defaultHome()),
-    SignaturesGit.layer,
     ChangesGit.layer,
     ReviewsGh.layer(env.GH_REPO, env.MAIN),
     BranchesGit.layer(env.MAIN),

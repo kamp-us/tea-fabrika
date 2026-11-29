@@ -1,0 +1,127 @@
+// B3 and M1, and the two suites run on the memory ledger: the memory ledger passes every shared law of a Ledger (A1 to A6, B1, B2, C1 to C3, K1 to K4 and X4 by
+// `LedgerTest.suite`, S1 to S3, X1 and X2 by `LedgerTest.spans`), refuses a bad setting when it is built, holds its default limit exactly, reads the clock the
+// test sets, and starts empty at each build. All of it runs in memory on every pull request.
+import { expect, it } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import {
+  asRevision,
+  countBytes,
+  settingsWithLimit,
+  badLimits,
+  limitTexture,
+  defectText,
+  answered,
+  said,
+  send,
+  SEED,
+  take,
+  answerKind,
+} from "./Ledger.test-support.ts";
+import { Ledger } from "./Ledger.ts";
+import * as LedgerTest from "./LedgerTest.ts";
+import * as MemoryLedger from "./MemoryLedger.ts";
+
+const memory: LedgerTest.Subject<never> = { ledger: (settings) => MemoryLedger.layer(settings) };
+
+LedgerTest.suite("memory", memory, { runs: 200, timeout: 60_000 });
+
+LedgerTest.spans("memory", memory, { runs: 100, timeout: 60_000 });
+
+/** Settings as a caller from JavaScript may write them: a limit of any value. */
+interface CastSettings {
+  readonly limits: { readonly bytes: unknown };
+}
+
+/** A memory ledger's layer made from settings as written, with any value in the limit. */
+const madeFrom = (settings: CastSettings): Layer.Layer<Ledger> =>
+  Reflect.apply(MemoryLedger.layer, undefined, [settings]);
+
+/** The layer built from settings as written: the build is run, and what it ended with is the answer. */
+const built = (settings: CastSettings) =>
+  Effect.exit(Effect.scoped(Effect.suspend(() => Layer.build(madeFrom(settings)))));
+
+// B3. Plant: build with no check, so a limit of `1.5` runs.
+it.effect.prop(
+  "B3 a bad setting fails loudly: building the memory ledger with each limit of (w) dies with a defect that names limits.bytes",
+  { texture: limitTexture },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      for (const bad of badLimits(texture)) {
+        const exit = yield* built({ limits: { bytes: bad.value } });
+
+        expect(answerKind(exit), `${bad.id}: the build dies, with no typed error and no ledger`).toBe("defect");
+        expect(defectText(exit), `${bad.id}: the defect names limits.bytes`).toMatch(/limits\W+bytes/u);
+      }
+
+      // The same settings with a good limit build, so a refusal above is the limit's.
+      expect(answerKind(yield* built(settingsWithLimit(texture.whole))), "a good limit builds").toBe("ok");
+    }),
+  { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 },
+);
+
+/** The most bytes an entry counts under the default setting. */
+const DEFAULT_LIMIT = 2_000_000;
+
+/** An entry of exactly `bytes` bytes, in stream `s` under id `e`, by the plan's count, with a text body filled up to it. */
+const entryCounting = (bytes: number) => {
+  const base = countBytes("s", "e", "T", "", {});
+
+  return { type: "T", body: "a".repeat(bytes - base) };
+};
+
+// M1. Plant: make the default 2,000,001; keep state in the module, between builds; read `Date.now()`.
+it.effect(
+  "M1 scenario: layer() keeps an entry that counts exactly 2,000,000 bytes and refuses 2,000,001 as TooBig with that limit, arrivedAt is the TestClock's time whenever the clock moved forward, and each build of the layer starts empty",
+  () =>
+    // scenario: the default limit and the clock are one value each; the suites above carry the generated laws.
+    Effect.gen(function* () {
+      const layer = MemoryLedger.layer();
+
+      const first = yield* Effect.gen(function* () {
+        const ledger = yield* Ledger;
+
+        expect(
+          countBytes("s", "e", "T", entryCounting(DEFAULT_LIMIT).body, {}),
+          "the entry counts exactly the default limit",
+        ).toBe(DEFAULT_LIMIT);
+        expect(
+          answered(yield* Effect.exit(send(ledger, "s", "e", entryCounting(DEFAULT_LIMIT)))),
+          "2,000,000 bytes are kept",
+        ).toBe(said.placed(1, 1));
+        expect(
+          answered(yield* Effect.exit(send(ledger, "s", "f", entryCounting(DEFAULT_LIMIT + 1)))),
+          "2,000,001 bytes are refused, with the limit",
+        ).toBe(said.tooBig(DEFAULT_LIMIT + 1, DEFAULT_LIMIT));
+
+        // The clock moves forward between appends: each entry arrives at the time the clock then says.
+        const arrivals: Array<number> = [];
+
+        for (const [at, now] of [1_700_000_000_123, 1_700_000_000_124, 1_800_000_000_000].entries()) {
+          yield* TestClock.setTime(now);
+          yield* send(ledger, "clock", `c${at}`, { type: "T", body: at });
+          arrivals.push(...(yield* take(ledger, "clock", asRevision(at))).map((entry) => entry.arrivedAt));
+        }
+
+        expect(arrivals, "arrivedAt is the clock's reading").toEqual([
+          1_700_000_000_123, 1_700_000_000_124, 1_800_000_000_000,
+        ]);
+
+        return yield* take(ledger, "s", asRevision(0));
+      }).pipe(Effect.provide(layer));
+
+      expect(first.length, "the first build kept its entry").toBe(1);
+
+      // The same layer, built again: a new, empty ledger.
+      const second = yield* Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        const before = yield* take(ledger, "s", asRevision(0));
+        const after = yield* Effect.exit(send(ledger, "s", "e", { type: "T", body: "again" }));
+
+        return { before, after };
+      }).pipe(Effect.provide(layer));
+
+      expect(second.before, "a new build starts empty").toEqual([]);
+      expect(answered(second.after), "and counts from 1 again").toBe(said.placed(1, 1));
+    }),
+);

@@ -119,8 +119,6 @@ const nextSamples = {
   "next/apps/fabrika/src/exam/agents.test.ts": [10.1, 9.5, 12.8],
   // A job 132637025443, B job 132638385672, C job 132639432685.
   "next/apps/fabrika/src/exam/alchemy-lifecycle.test.ts": [10.9, 10.9, 10.9],
-  // A job 132637025465, B job 132638385663, C job 132639432580.
-  "next/apps/fabrika/src/exam/commits.test.ts": [0.8, 0.7, 0.8],
   // A job 132637025443, B job 132638385672, C job 132639432685.
   // Measured at its old path, next/apps/fabrika/src/exam/compiler.test.ts; 0591 moved it.
   "next/packages/libfabrika/src/node/build/compiler.test.ts": [0.0, 0.0, 0.0],
@@ -458,14 +456,6 @@ const integrationSamples = {
   // Plain since ticket 1073: it reads repo files and runs Rolldown in memory (0584).
   // A job 132292933270, B job 132315559508, C job 132330501025.
   "next/apps/fabrika/src/exam/client-manager-contract.test.ts": [13.9, 10.6, 15.9],
-  // A job 132292933192, B job 132315559467, C job 132330500983.
-  "next/apps/fabrika/src/exam/commits-git-chain.integration.test.ts": [77.1, 47.4, 61.7],
-  // A job 132292933169, B job 132315559486, C job 132330501025.
-  "next/apps/fabrika/src/exam/commits-git-person.integration.test.ts": [49.8, 41.9, 77.7],
-  // A job 132292933192, B job 132315559467, C job 132330500983.
-  "next/apps/fabrika/src/exam/commits-git-signatures.integration.test.ts": [70.1, 43.1, 63.8],
-  // A job 132292933169, B job 132315559486, C job 132330501025.
-  "next/apps/fabrika/src/exam/commits-git-steps.integration.test.ts": [73.4, 72.7, 101.1],
   // A job 132292933192, B job 132315559467, C job 132330500983.
   "next/apps/fabrika/src/exam/deps.integration.test.ts": [6.5, 4.1, 4.1],
   // A job 132292933326, B job 132315559534, C job 132330500993.
@@ -1470,26 +1460,6 @@ const fullSamples: {
       A: ["related-4", 159.0],
       B: ["tests-3", 277.5],
       C: ["tests-4", 175.5],
-    },
-    "next/apps/fabrika/src/exam/commits-git-chain.integration.test.ts": {
-      A: ["related-5", 59.3],
-      B: ["tests-2", 53.4],
-      C: ["tests-2", 66.4],
-    },
-    "next/apps/fabrika/src/exam/commits-git-person.integration.test.ts": {
-      A: ["related-1", 61.7],
-      B: ["tests-4", 54.1],
-      C: ["tests-1", 60.5],
-    },
-    "next/apps/fabrika/src/exam/commits-git-signatures.integration.test.ts": {
-      A: ["related-4", 50.9],
-      B: ["tests-1", 94.2],
-      C: ["tests-4", 66.4],
-    },
-    "next/apps/fabrika/src/exam/commits-git-steps.integration.test.ts": {
-      A: ["related-5", 100.7],
-      B: ["tests-5", 101.0],
-      C: ["tests-5", 101.1],
     },
     "next/apps/fabrika/src/hands-launcher.integration.test.ts": { A: ["related-3", 39.5], C: ["tests-5", 49.2] },
     "next/apps/fabrika/src/input-recording.integration.test.ts": { A: ["related-4", 45.3], C: ["tests-4", 46.9] },
