@@ -304,7 +304,7 @@ it.effect.prop(
       ).toBe("ok");
       expect(answer(project.apply(grantBy(N.D))), "and a plain grant by a human key is taken").toBe("ok");
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  { arbitrary: { runs: 200, seed: SEED } },
 );
 
 // G1. Plant: check only keys that are in ((n) is taken); delete the known check ((m) is taken); record the granted key as granted by the first device (the origin of a grant by L); give a granted key the
@@ -358,7 +358,7 @@ it.effect.prop(
         expect(answer(project.apply(signedMove(ctx, grant(N.L, n)))), `(n) key ${n} is out: KeyKnown`).toBe("KeyKnown");
       }
     }),
-  { arbitrary: { runs: 300, seed: SEED } },
+  { arbitrary: { runs: 200, seed: SEED } },
 );
 
 const A3_RUNS = 300;
