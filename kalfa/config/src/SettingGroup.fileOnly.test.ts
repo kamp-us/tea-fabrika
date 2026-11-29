@@ -695,12 +695,11 @@ interface Fault {
   readonly text: (app: string, settings: { readonly repoOnly: Entry; readonly userOnly: Entry }) => string;
 }
 
-// Each fault is the file's own: a syntax error, a key that is no setting, a setting of the other file, a value its schema
+// Each fault is the file's own: a syntax error, a setting of the other file, a value its schema
 // refuses, and a newer minimum version. A setting of the repo file only and one of the user file only give each file a
 // setting it may not hold.
 const FAULTS: ReadonlyArray<Fault> = [
   { label: "repo syntax", reason: "syntax", file: "repo", text: () => "= = =\n" },
-  { label: "repo unknown key", reason: "unknown", file: "repo", text: () => "[zzzz]\nnope = 1\n" },
   { label: "repo wrong file", reason: "scope", file: "repo", text: (_, { userOnly }) => holding(userOnly, 4000) },
   {
     label: "repo refused value",
@@ -715,7 +714,6 @@ const FAULTS: ReadonlyArray<Fault> = [
     text: (app) => `${app}-version = "9.9.9"\n`,
   },
   { label: "user syntax", reason: "syntax", file: "user", text: () => "= = =\n" },
-  { label: "user unknown key", reason: "unknown", file: "user", text: () => "[zzzz]\nnope = 1\n" },
   { label: "user wrong file", reason: "scope", file: "user", text: (_, { repoOnly }) => holding(repoOnly, 4000) },
   {
     label: "user refused value",

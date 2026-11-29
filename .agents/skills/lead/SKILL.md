@@ -368,7 +368,8 @@ visible, and never weaken the rules to hide this message.
 5. **Run the steps in order,** in the background: laws and build, then review (no mutation step, 0066).
    Each by its own agent, and each brief names its skill. The laws commit comes before any build commit.
    Before the review, read the laws-and-build report's reach table against the plan's `## Generators`
-   ids. An id with no plant seen red goes back to the same step.
+   ids and any other class it names. A class with no plant seen red goes back to the same agent,
+   whatever generator draws it.
    Start the review only once `node .agents/skills/mutation/scripts/survivors.ts --out <scratch> --head <build head> --answered`
    exits 0: every survivor is killed by a law or carried as a `Survivor:` line with its evidence. A
    survivor left goes back to the build.
