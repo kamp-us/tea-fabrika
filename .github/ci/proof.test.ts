@@ -341,7 +341,8 @@ it("property: the legs hold every file of the set once, numbered from 1, at most
       expect(Object.values(legs).flat().toSorted()).toEqual([...files].toSorted());
       expect(names.length === 0).toBe(files.length === 0);
       const values = Object.values(sizing.table);
-      const unmeasured = values.toSorted((a, b) => a - b)[Math.floor((values.length - 1) / 2)] ?? 1;
+      // A file with no row counts the table's mean, as legs.ts sizes it; 1 s for an empty table.
+      const unmeasured = values.length === 0 ? 1 : values.reduce((sum, value) => sum + value, 0) / values.length;
       const total = files.reduce((sum, path) => sum + (sizing.table[path] ?? unmeasured), 0);
 
       if (files.length > 0 && total <= sizing.limit) {

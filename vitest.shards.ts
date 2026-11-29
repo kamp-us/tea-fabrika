@@ -80,7 +80,7 @@ export const measured: Readonly<Record<string, number>> = readTable(join(import.
  * slowest keeps the row an older run gave it, which may be stale, and a file seen in one run only
  * leans heavy. The two Toml settings files under next/packages/libfabrika/src/settings are in no
  * sample and keep their rows, which pull request 1583 moves. A file with no row here falls back to
- * its row above, then to the median of the rows read. Refresh a row from the report a scheduled
+ * its row above, then to the mean of the rows read (`unmeasured`). Refresh a row from the report a scheduled
  * run's leg uploads, or from the leg's time table.
  *
  * Runs 46124683233, 45991514997 and 46169525856 (scheduled.yaml on main, attempt 1, all five next

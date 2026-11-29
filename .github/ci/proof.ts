@@ -118,7 +118,7 @@ export type Proof =
       readonly changed: readonly string[];
       /** Each leg's test files, by the leg's name: `"1"` to `"N"`. No leg for a set of zero files. */
       readonly legs: Readonly<Record<string, readonly string[]>>;
-      /** Each leg's measured seconds, a file with no row at the table's median. */
+      /** Each leg's measured seconds, a file with no row at the table's mean. */
       readonly seconds: Readonly<Record<string, number>>;
     }
   | {

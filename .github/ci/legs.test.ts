@@ -825,6 +825,8 @@ const startStep = (given: {
   readonly trigger: string | null;
   readonly universe: Readonly<Record<string, readonly string[]>>;
   readonly reach: readonly string[];
+  // The runner's temp folder, where the size step looks for the cached shard times table; none when absent.
+  readonly temp?: string;
 }) => {
   // A generated trigger really is one, so a law over it is never about a path Vitest ignores.
   if (given.trigger !== null) {
@@ -835,6 +837,7 @@ const startStep = (given: {
   const dir = mkdtempSync(join(tmpdir(), "legs-run-"));
   const model = join(dir, "model.json");
   const output = join(dir, "out");
+  const summary = join(dir, "summary");
 
   writeFileSync(model, JSON.stringify({ root: ROOT.replace(/\/$/, ""), universe: given.universe, reach: given.reach }));
 
@@ -851,13 +854,20 @@ const startStep = (given: {
       BASE: given.readable ? git.base : "b".repeat(40),
       BUDGET: String(budget),
       GITHUB_OUTPUT: output,
+      GITHUB_STEP_SUMMARY: summary,
       STAND_IN_MODEL: model,
+      ...(given.temp === undefined ? {} : { RUNNER_TEMP: given.temp }),
     },
   });
 
   expect(done.status, done.stderr).toBe(0);
 
-  return { lines: readFileSync(output, "utf8").split("\n").filter(Boolean), base: git.base };
+  return {
+    lines: readFileSync(output, "utf8").split("\n").filter(Boolean),
+    base: git.base,
+    log: done.stdout.split("\n"),
+    summary: readFileSync(summary, "utf8").split("\n"),
+  };
 };
 
 /** One run of the size step's main over a stand-in project, and what it must list. */
@@ -942,8 +952,7 @@ it.each([
 // table, or none, or a table that is none. Plant, run once on legs.ts in a scratch copy and undone: the
 // line is not printed (red: the three lines are missing).
 const NOTE = (table: string | undefined) => {
-  const dir = mkdtempSync(join(tmpdir(), "legs-note-"));
-  const temp = join(dir, "temp");
+  const temp = join(mkdtempSync(join(tmpdir(), "legs-note-")), "temp");
   const universe = ["kalfa/config/src/a.test.ts", "next/apps/fabrika/src/exam/b.test.ts"];
 
   mkdirSync(join(temp, "shard-times"), { recursive: true });
@@ -952,37 +961,19 @@ const NOTE = (table: string | undefined) => {
     writeFileSync(join(temp, "shard-times", "table.json"), table);
   }
 
-  writeFileSync(
-    join(dir, "model.json"),
-    JSON.stringify({ root: ROOT.replace(/\/$/, ""), universe: { next: universe }, reach: universe }),
-  );
-
-  const done = spawnSync(process.execPath, [fileURLToPath(new URL("./legs.ts", import.meta.url))], {
-    encoding: "utf8",
-    env: {
-      PATH: `${bin}:${process.env["PATH"]}`,
-      HOME: git.home,
-      GIT_DIR: git.gitDir,
-      GIT_CONFIG_NOSYSTEM: "1",
-      EVENT: "merge_group",
-      FILTER: FULL,
-      BASE: git.base,
-      BUDGET: String(budget),
-      RUNNER_TEMP: temp,
-      GITHUB_OUTPUT: join(dir, "out"),
-      GITHUB_STEP_SUMMARY: join(dir, "summary"),
-      STAND_IN_MODEL: join(dir, "model.json"),
-    },
+  const done = startStep({
+    event: "merge_group",
+    filter: FULL,
+    readable: true,
+    trigger: null,
+    universe: { next: universe },
+    reach: universe,
+    temp,
   });
 
-  expect(done.status, done.stderr).toBe(0);
+  const ours = (lines: readonly string[]) => lines.filter((each) => each.startsWith("legs: rows from"));
 
-  return {
-    log: done.stdout.split("\n").filter((each) => each.startsWith("legs: rows from")),
-    summary: readFileSync(join(dir, "summary"), "utf8")
-      .split("\n")
-      .filter((each) => each.startsWith("legs: rows from")),
-  };
+  return { log: ours(done.log), summary: ours(done.summary) };
 };
 
 it.each([

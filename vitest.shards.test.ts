@@ -19,6 +19,7 @@ import {
   restLoads,
   rowsAt,
   Shards,
+  unmeasured,
   wall,
   WORKERS,
 } from "./vitest.shards.ts";
@@ -1702,7 +1703,8 @@ const startOrder = (seconds: readonly (number | undefined)[]) => [
 // T1337, today's CI. The next job's size step and each leg's `Shards` must cut the files the same way
 // whatever the rows are: on run 46189661115 legs.ts split the 376 files by the merge-line rows and
 // the legs split them by the full-depth rows, and a file with no row counted 0.4 s in one and 0.5 s
-// in the other (the median of each table). S1 holds the two to one cut, for every row table.
+// in the other (the median of each table). S1 holds the two to one cut, for every row table; both
+// now count a file with no row at the mean of the rows they read (`unmeasured`).
 // Each leg is a real Vitest (`shardsOver` swaps the rows per case), so the run count is low.
 // Plants, each run once and restored (the reach table is in the commit body): `Shards.shard` passes
 // no fallback to `assign`, so a file with no row counts the merge-line median (red: (r) and (m));
@@ -1724,7 +1726,7 @@ it("S1: for any rows over the real next files, legs.ts's split for n legs gives 
         cases += 1;
         const missing = paths.filter((path) => rowIn(rows, path) === undefined).length;
         unplaced += missing > 0 ? 1 : 0;
-        moved += missing > 0 && Math.abs(median(Object.values(rows)) - noRow) > 1 ? 1 : 0;
+        moved += missing > 0 && Math.abs(unmeasured(rows) - noRow) > 1 ? 1 : 0;
 
         for (const { vitest, specs, k, n } of legs.open) {
           const kept = await new (shardsOver(rows))(vitest).shard(specs);
@@ -1739,7 +1741,7 @@ it("S1: for any rows over the real next files, legs.ts's split for n legs gives 
     // The reach counts hold only when the property drew its full count.
     expect(cases).toBe(S1_RUNS);
     expect(unplaced, "(r) a case with a file that has no row").toBeGreaterThan(0);
-    expect(moved, "(m) a case whose median is not the merge line's").toBeGreaterThan(0);
+    expect(moved, "(m) a case whose mean is not the merge line's median").toBeGreaterThan(0);
   } finally {
     await legs.close();
   }
