@@ -8,8 +8,8 @@ Written from the sev1s of 2026-11-15 (issues 1297 and 1308) and 2026-11-18 (issu
 are `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json`,
 `field/notes/2026-11-15-ci-sev1-the-workspace-program-broke-the-saved-home-law.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`.
-Below, `sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run from the main checkout, and
-an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+Below, `sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and
+an admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required` and `changes` a success and `select` and `typecheck` a success or skipped at `<sha>`; the newest review comment naming `<sha>` answers done, unless every file is a decision, a doc or a field note; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
 
 ## Trigger
 
@@ -21,7 +21,7 @@ an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f m
 
 ## Roles
 
-- Incident commander: the lead session. It holds the state, finds each cause, picks the order of fixes and lands
+- Incident commander: the lead session or the sev commander, in any session, laptop or cloud. It holds the state, finds each cause, picks the order of fixes and lands
   them, and tells the owner.
 - Fix owner: one agent per cause, on its own branch, until its fix lands. Only fix owners change code.
 - The owner: told, and the only one who can raise it to a sev0.
@@ -29,7 +29,8 @@ an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f m
 ## Steps
 
 - [ ] `sev.ts status` lists the open issues. With none open and main looking red, start the full run once,
-  `gh workflow run scheduled.yaml --ref main`, so the check opens its own issue. Never open, close or label a
+  `gh api -X POST repos/kamp-us/tea-fabrika/actions/workflows/scheduled.yaml/dispatches -f ref=main`, so the check
+  opens its own issue. Never open, close or label a
   `ci-scheduled` issue by hand.
 - [ ] Read the full run's report job and its first red leg. A red leg stops the other legs, so a second file with
   the same cause can hide behind the first: on 2026-11-15 it was found only by running the files that boot the app.
@@ -39,9 +40,8 @@ an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f m
 - [ ] When a fix's steps passed, `sev.ts fix <branch>` names it as the one fix landing now. It refuses a second
   fix until the first has merged or `sev.ts fix --drop`.
 - [ ] Merge current main into the fix's branch and push, wait for `ci-required` at the new head, then
-  admin-merge it, after you check that the branch is the named fix, `ci-required` is a success at its
-  head and origin/main is in its history. Every other pull request stays armed on the
-  merge queue.
+  `sev.ts land <pr> <sha>`, which refuses until the branch is the named fix and every other check holds. Every
+  other pull request stays armed on the merge queue.
 - [ ] Do not call it fixed on the fix's own green run. A fix is proven by main's next full run that you read,
   since visual and real-resource laws do not run on pull requests.
 - [ ] Red again on a new cause: the next fix, the same steps. A flaky law is fixed the day it is seen, never run

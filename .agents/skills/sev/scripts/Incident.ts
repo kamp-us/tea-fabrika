@@ -8,20 +8,20 @@
 //   drop     the named fix is let go, so another can be named
 //   close    the sev0 ends: the loop stops, main's full run starts, then it prints what the lead does
 //            next and the level now
-//   status   the level now, since when and why
+//   status   the level now, since when and why, and in a sev0 the cancel loop's last heartbeat
 //
 // Leaving a sev0 reruns nothing. A run the freeze canceled and a red run that stopped itself both
 // end `cancelled`, and a rerun tests the old merge of main. So `close` starts a fresh full run on
 // main itself, and lists each open pull request the freeze canceled a run of, with whether its
 // branch holds main's head: the lead merges main into each and pushes, which starts a fresh run on
 // today's main.
-import type { Duration } from "effect";
-import { Console, Effect, Schema, Array as Arr, pipe, Option, Order } from "effect";
+import { Console, DateTime, Duration, Effect, Schema, Array as Arr, pipe, Option, Order } from "effect";
 import { Branches } from "../../lead/scripts/pr/Branches.ts";
 import { type PullRequest, PullRequests } from "../../lead/scripts/pr/PullRequests.ts";
 import { Alerts } from "./Alerts.ts";
 import * as Freeze from "./Freeze.ts";
 import * as Level from "./Level.ts";
+import { Log } from "./Log.ts";
 import { WorkflowRuns } from "./WorkflowRuns.ts";
 
 /** Main's full run: the freeze canceled it, and nothing starts it again but `close` (0611). */
@@ -124,6 +124,12 @@ export const summary = (entries: ReadonlyArray<Level.Entry>): ReadonlyArray<stri
       case "closed":
         lines.push(`${e.at} closed by the ${e.by}`);
         break;
+      case "landing":
+      case "unlanded":
+        break;
+      case "landed":
+        lines.push(`${e.at} landed ${e.pr} at ${e.sha} as ${e.merge}`);
+        break;
       case "looping":
       case "ended":
         break;
@@ -177,12 +183,21 @@ export const open = Effect.fn("Incident.open")(function* (given: Open) {
   );
 });
 
-/** Makes `branch` the only allowed branch: the next fix in line. The one before is canceled from now. */
+/** What `next` prints: it replaces the whole allow list, so it names each branch it drops, whose runs are canceled from now. */
+export const nextLine = (branch: string, before: ReadonlyArray<string>): string => {
+  const dropped = Arr.filter(before, (b) => b !== branch);
+
+  return dropped.length === 0
+    ? `sev: next is ${branch}; nothing else is allowed`
+    : `sev: next is ${branch}; nothing else is allowed; dropped from the allow list, so their runs are canceled from now: ${Arr.join(dropped, ", ")}`;
+};
+
+/** Makes `branch` the only allowed branch: the next fix in line. The ones before are canceled from now. */
 export const next = Effect.fn("Incident.next")(function* (home: string, branch: string) {
-  const { sev0 } = yield* Level.read(home);
+  const { sev0 } = yield* Level.read(home, true);
   const before = sev0._tag === "open" ? sev0.allow : [];
   yield* Level.write(home, Level.Entry.cases.next.make({ at: yield* Level.now, branch, before }));
-  yield* Console.log(`sev: next is ${branch}; nothing else is allowed`);
+  yield* Console.log(nextLine(branch, before));
 });
 
 /** Adds `branch` to the allow list of the open sev0. */
@@ -297,7 +312,7 @@ export const close = Effect.fn("Incident.close")(function* (
   yield* Console.log(
     started._tag === "Success"
       ? `sev: started the full run: ${FULL_RUN.workflow} on ${FULL_RUN.ref}`
-      : `sev: could not start the full run (${started.failure.reason}): gh workflow run ${FULL_RUN.workflow} --ref ${FULL_RUN.ref}`,
+      : `sev: could not start the full run (${started.failure.reason}): gh api -X POST repos/<owner>/<name>/actions/workflows/${FULL_RUN.workflow}/dispatches -f ref=${FULL_RUN.ref}`,
   );
 
   const entries = yield* Level.log(home);
@@ -324,14 +339,51 @@ export const close = Effect.fn("Incident.close")(function* (
   return { loop, walk, level } satisfies Closed;
 });
 
-/** The level now: the sev0 from the log when one is open, else the open ci-scheduled issues. */
-export const status = Effect.fn("Incident.status")(function* (home: string) {
-  const { entries, sev0 } = yield* Level.read(home);
+/**
+ * What `status` says of the cancel loop in a sev0: its last heartbeat and how long ago. A loop beats
+ * once a beat, so one silent for more than three beats is read as dead, and the line says how to
+ * start one: from any session, since a loop started later takes over.
+ */
+export const beatLine = (beat: Option.Option<string>, now: DateTime.Utc, every: Duration.Duration): string => {
+  const at = Option.flatMap(beat, (b) => DateTime.make(b));
+
+  if (Option.isNone(at)) {
+    return "  loop: no heartbeat yet; if no loop runs, start one: sev.ts loop";
+  }
+
+  const ago = Math.max(0, Math.round(Duration.toSeconds(DateTime.distance(at.value, now))));
+  const said = `  loop: last heartbeat ${DateTime.formatIso(at.value)}, ${ago} s ago`;
+
+  return ago > 3 * Duration.toSeconds(every) ? `${said}; no loop is beating: start one with sev.ts loop` : said;
+};
+
+/**
+ * The level now: the sev0 from the log when one is open, else the open ci-scheduled issues. In a
+ * sev0 it also prints the cancel loop's last heartbeat, read against the newest loop's own beat
+ * (`every` when its line names none), and it names each line of the log it set aside.
+ */
+export const status = Effect.fn("Incident.status")(function* (
+  home: string,
+  every: Duration.Duration = Duration.seconds(20),
+) {
+  const { entries, sev0, skipped } = yield* Level.read(home);
+
+  for (const s of skipped) {
+    yield* Console.log(`sev: line ${s.line} of the sev log is set aside (${s.reason})`);
+  }
+
   const issues = sev0._tag === "open" ? [] : yield* (yield* Alerts).open;
   const level = Level.level(sev0, issues, Level.sev1Fix(entries, issues));
 
   for (const line of levelLines(level)) {
     yield* Console.log(line);
+  }
+
+  if (sev0._tag === "open") {
+    const newest = Arr.findLast(entries.slice(sev0.index), Level.Entry.guards.looping);
+    const its = Option.flatMap(newest, (e) => Option.fromNullishOr(e.every));
+    const beat = Option.match(its, { onNone: () => every, onSome: (s) => Duration.seconds(s) });
+    yield* Console.log(beatLine(yield* (yield* Log).lastBeat(home), yield* DateTime.now, beat));
   }
 
   return level;
