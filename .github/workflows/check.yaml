@@ -628,9 +628,96 @@ jobs:
           retention-days: 7
       - *stop
 
+  # Turborepo beside the old jobs (monorepo M1, ticket 2497): each affected package's test, lint and typecheck, today's
+  # frozen folders left out (a negative filter only takes away from --affected's set). Required: ci-required needs it
+  # and required.mjs never lets it skip, since the next job no longer runs the package tests it runs. It never cancels
+  # the run, and its token reads contents alone. No remote cache, so no secret or
+  # variable: turbo's local cache is kept in actions/cache under the run's commit, so a second run of the same head
+  # replays every task. It runs at fast depth (FABRIKA_TEST_DEPTH unset), and tables each turbo run's task times
+  # (fast-times.ts) in its job summary and an upload. It waits on select only to print, beside turbo's own pick, what
+  # changes and select picked. The `fast-times` label also measures the whole repo once: every non-frozen package's
+  # typecheck and tests, forced, and the root's `next` project (the tooling project runs on no event here, T1).
+  # workflow-lint's turbo-job.ts holds all of this.
+  turbo:
+    needs: [changes, select]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # A first measure, to be set from M1's own times: the whole-repo measure's 60 and the affected run's 30, rounded up.
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/pnpm
+      - run: pnpm install --frozen-lockfile
+      # Any cache this ref or main saved: turbo replays a task only when its hash matches, so an older one is safe.
+      - name: restore the turbo cache
+        id: turbo-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
+      - name: turbo
+        timeout-minutes: 30
+        run: pnpm exec turbo run test lint typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+      # Turbo caches a task only once it passed, so a red run still saves the green ones.
+      - name: save the turbo cache
+        if: ${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .turbo/cache
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
+      - name: selection beside the old one
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          CHANGES: ${{ toJSON(needs.changes.outputs) }}
+          SELECT: ${{ toJSON(needs.select.outputs) }}
+        run: |-
+          {
+            echo '### Packages turbo picks (turbo query affected --packages)'
+            echo '```json'
+            pnpm exec turbo query affected --packages
+            echo '```'
+            echo '### What the old jobs picked (the changes and select outputs)'
+            echo '```json'
+            echo "$CHANGES"
+            echo "$SELECT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: whole-repo times
+        if: contains(github.event.pull_request.labels.*.name, 'fast-times')
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |-
+          pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec turbo run test --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec vitest run --project next --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
+      - name: fast times
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: node .github/ci/fast-times.ts --out "$RUNNER_TEMP/fast-times" --files "$RUNNER_TEMP/next.json" --files '**/.turbo/test-report.json'
+      - name: upload the fast times
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fast-times-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fast-times
+          if-no-files-found: warn
+          retention-days: 90
+
   # The one check from this workflow that GitHub's ruleset for main requires, so a merge made outside
   # catchup.sh is refused while a job above is red. The same name and shape as phoenix's (its ci.yml
-  # and its own decision records). It needs every other job here, and runs even when one failed
+  # and its own decision records). It needs every other job here, turbo included, and runs even when one failed
   # or the run was canceled: a skipped required check counts as passed on GitHub, so this job never
   # skips. required.mjs passes a job's skip only when changes said that job need not run, from the
   # same output its `if:` reads.
@@ -643,7 +730,7 @@ jobs:
   # running: a normal cancel leaves an `always()` job be. It needs no `actions: write`, so it drops it.
   ci-required:
     name: ${{ github.event.pull_request.draft && 'ci-required (draft)' || 'ci-required' }}
-    needs: [changes, check, typecheck, next, select, related]
+    needs: [changes, check, typecheck, next, select, related, turbo]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

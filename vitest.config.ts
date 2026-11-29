@@ -78,10 +78,13 @@ const OWN_CONFIGS = globSync(
 
 const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
 
+const { reporters: _reporters, outputFile: _outputFile, ...rootShared } = sharedConfig.test ?? {};
+
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
-  // The setup file and the time limits, shared with each package's own config (vitest.shared.ts).
-  ...sharedConfig.test,
+  // The setup file and the time limits, shared with each package's own config (vitest.shared.ts). Its report settings
+  // are a package run's, so the root takes all but those.
+  ...rootShared,
   // A changed trigger selects every test in CI. Tests read these files without importing them.
   // `--changed` swaps a lockfile, `tsconfig*.json` or `package.json` it can tie to packages for
   // those packages' tests, and leaves the rest to select all (vitest.changed.ts).
@@ -358,8 +361,9 @@ export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
-    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above).
-    projects: [...projects, ...OWN_CONFIGS],
+    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above). By its path
+    // from this folder, not from the run's root, so a run with another `--root` (a stand-in tree) still finds it.
+    projects: [...projects, ...OWN_CONFIGS.map((path) => join(import.meta.dirname, path))],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },
