@@ -1725,7 +1725,7 @@ export const BAD_AFTERS: ReadonlyArray<unknown> = [
 ];
 
 /** A value of any kind, as a law holds one it sends past the types. */
-export interface Cast {
+interface Cast {
   readonly value: unknown;
 }
 
@@ -1940,7 +1940,7 @@ export const wokenWrong = (woken: Woken, after: number, head: number): ReadonlyA
  * Lets every fiber that can run, run. A check that a wait has not answered looks only after this, so it can miss an answer that comes late and can never
  * fail a ledger that is right: no law passes or fails a wait that is due on this.
  */
-export const settle = Effect.forEach(Arr.range(1, 50), () => Effect.yieldNow, { concurrency: 1, discard: true });
+const settle = Effect.forEach(Arr.range(1, 50), () => Effect.yieldNow, { concurrency: 1, discard: true });
 
 /**
  * Stops a fiber after `settle` and says what it was doing: `waiting` when the stop ended it, `answered` or `failed` when it had ended already. A wait that
@@ -1961,7 +1961,7 @@ export const stopped = (fiber: Fiber.Fiber<unknown, unknown>) =>
   });
 
 /** One append of a script: where it goes, what is sent, and the answer it must get, as `answered` writes it. */
-export interface Step {
+interface Step {
   readonly id: string;
   readonly stream: string;
   readonly entryId: string;
@@ -2090,7 +2090,7 @@ export const startLog = (moves: ReadonlyArray<Move>) => {
 };
 
 /** The count of a ledger as a script keeps it. */
-export type Log = ReturnType<typeof startLog>;
+type Log = ReturnType<typeof startLog>;
 
 /** Sends each step of a script in order and answers what went wrong: a step whose answer is not the one it must get. */
 export const playSteps = (ledger: RemoteService, steps: ReadonlyArray<Step>) =>
@@ -2113,7 +2113,7 @@ export const playSteps = (ledger: RemoteService, steps: ReadonlyArray<Step>) =>
 export const WAITED: ReadonlyArray<string> = ["ci/requests", "ci/results", "log/é设😀", "z with space"];
 
 /** Streams no history writes to. */
-export const EMPTY_STREAMS: ReadonlyArray<string> = ["ci/empty0", "ci/empty1"];
+const EMPTY_STREAMS: ReadonlyArray<string> = ["ci/empty0", "ci/empty1"];
 
 /** How many appends beside the stream's own a wait script holds: four names like it, the same id on another stream, and five that keep nothing. */
 const NOISE = 10;
@@ -2157,7 +2157,7 @@ export const historyMoves = (texture: Drawn<typeof waits>): ReadonlyArray<Move> 
 const otherCase = (name: string): string => (name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase());
 
 /** The names that are told apart from a waited name (class (c)): a name it starts with, a name that starts with it, a child of it, and its other letter case. */
-export const lookalikes = (name: string): ReadonlyArray<Sample<string>> => [
+const lookalikes = (name: string): ReadonlyArray<Sample<string>> => [
   { id: "a name the waited name starts with", value: Array.from(name).slice(0, -1).join("") },
   { id: "a name that starts with the waited name", value: `${name}2` },
   { id: "a child of the waited name", value: `${name}/7` },
@@ -2165,7 +2165,7 @@ export const lookalikes = (name: string): ReadonlyArray<Sample<string>> => [
 ];
 
 /** Where a wait is made in a run: its stream, and how far past the head of that stream its `after` is. */
-export interface Scenario {
+interface Scenario {
   readonly id: string;
   readonly stream: string;
   readonly ahead: number;
