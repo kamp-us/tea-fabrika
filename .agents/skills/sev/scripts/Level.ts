@@ -234,21 +234,27 @@ export type Skipped = { readonly line: number; readonly reason: string };
  * sessions that close at once both write a close; the second is set aside, so one stray line never
  * stops every command. `fold` stays the strict check of a log one writer made.
  */
-export const settle = (entries: ReadonlyArray<Entry>): { readonly sev0: Sev0; readonly skipped: Array<Skipped> } => {
+export const settle = (
+  entries: ReadonlyArray<Entry>,
+): { readonly sev0: Sev0; readonly kept: Array<Entry>; readonly skipped: Array<Skipped> } => {
   let sev0: Sev0 = Sev0.cases.closed.make({});
+  // The lines that follow, so every reader of the log (the summary, the walk, the loops' count) sees
+  // only what the level was settled from; the sev0's `index` counts among them.
+  const kept: Array<Entry> = [];
   const skipped: Array<Skipped> = [];
 
   for (const [index, entry] of entries.entries()) {
-    const next = step(sev0, entry, index);
+    const next = step(sev0, entry, kept.length);
 
     if (Result.isFailure(next)) {
       skipped.push({ line: index + 1, reason: `${entry._tag}: ${next.failure}` });
     } else {
       sev0 = next.success;
+      kept.push(entry);
     }
   }
 
-  return { sev0, skipped };
+  return { sev0, kept, skipped };
 };
 
 /** The log's lines as entries, and the lines that do not read as one; `fresh` asks the store anew. */
@@ -276,19 +282,22 @@ const decoded = Effect.fn("Level.entries")(function* (home: string, fresh: boole
   return { entries, places, unread };
 });
 
-/** Every line of the log of `home` that reads as an entry, oldest first; none before the first sev0. */
+/** Every line of the log of `home` that reads as an entry and follows, oldest first; none before the first sev0. */
 export const log = Effect.fn("Level.log")(function* (home: string) {
-  return (yield* decoded(home, false)).entries;
+  return settle((yield* decoded(home, false)).entries).kept;
 });
 
-/** The log, the sev0 it settles to, and each line set aside; `fresh` reads the store anew, past any kept read. */
+/**
+ * The log's lines that follow, the sev0 they settle to, and each line set aside (named by its place
+ * among all the log's lines); `fresh` reads the store anew, past any kept read.
+ */
 export const read = Effect.fn("Level.read")(function* (home: string, fresh = false) {
   const { entries, places, unread } = yield* decoded(home, fresh);
-  const { sev0, skipped } = settle(entries);
+  const { sev0, kept, skipped } = settle(entries);
   const named = Arr.map(skipped, (s) => ({ ...s, line: places[s.line - 1] ?? s.line }));
 
   return {
-    entries,
+    entries: kept,
     sev0,
     skipped: Arr.sort(
       [...unread, ...named],

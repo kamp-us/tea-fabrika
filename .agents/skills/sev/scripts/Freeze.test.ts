@@ -730,6 +730,32 @@ describe("a loop over the issue store", () => {
     },
   );
 
+  it.effect(
+    "scenario: a loop started while the log cannot be read asks again each beat, then starts once GitHub answers",
+    () => {
+      const issue = RestTest.world([sevLog]);
+
+      return onIssue(
+        Effect.gen(function* () {
+          yield* opened("", []);
+          issue.failing.add("GET");
+          // Past the time the open's own read is kept, so the loop's first read asks GitHub.
+          yield* TestClock.adjust(Duration.seconds(11));
+          const loop = yield* Effect.forkChild(Freeze.loop("", Duration.seconds(20), 7));
+          yield* pass(50);
+          expect(loop.pollUnsafe()).toBeUndefined();
+          expect(Arr.filter(issue.comments, (c) => c.body.startsWith(LogIssue.LOOP_MARK))).toHaveLength(0);
+
+          issue.failing.delete("GET");
+          yield* until(Effect.sync(() => Arr.some(issue.comments, (c) => c.body.startsWith(LogIssue.LOOP_MARK))));
+          yield* ending("");
+          yield* finished(loop);
+        }),
+        issue,
+      );
+    },
+  );
+
   it.effect("scenario: a loop waiting out a rate limit still beats, so status does not read it as dead", () => {
     const github = WorkflowRunsTest.world([otherPr]);
 

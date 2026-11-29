@@ -467,6 +467,12 @@ describe("a log two sessions wrote", () => {
 
         yield* Level.write(dir, lineFor({ tag: "opened", branch: "fabrikalfa/ci-legs" }));
         expect((yield* Level.read(dir)).sev0._tag).toBe("open");
+
+        // What the log's readers see holds no line set aside: the summary and the walk read the sev0 it settled to.
+        const after = yield* Level.read(dir);
+        expect(Arr.map(after.entries, (e) => e._tag)).toEqual(["opened", "closed", "opened"]);
+        expect(after.sev0).toMatchObject({ _tag: "open", index: 2 });
+        expect(Arr.map(yield* Level.log(dir), (e) => e._tag)).toEqual(["opened", "closed", "opened"]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
