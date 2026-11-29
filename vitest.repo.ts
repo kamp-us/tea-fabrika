@@ -11,6 +11,8 @@ export const REPO_WIDE = [
   ".github/ci/changes.test.ts",
   // A real check.yaml, and the root's vitest.shards.ts.
   ".github/ci/legs.test.ts",
+  // Real host-only laws and their targets under `.agents/` and kalfa/, found by path from the root.
+  ".github/ci/plants.test.ts",
   // A real scheduled.yaml, and the root's vitest.shards.ts.
   ".github/ci/proof.test.ts",
   // Every file under `.agents/skills`, and a real check.yaml.

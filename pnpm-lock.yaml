@@ -478,7 +478,23 @@ importers:
         specifier: 'catalog:'
         version: 2.9.1
 
-  .agents: {}
+  .agents:
+    devDependencies:
+      '@tea-fabrika/skill-lead':
+        specifier: workspace:*
+        version: link:skills/lead/scripts
+      '@tea-fabrika/skill-mutation':
+        specifier: workspace:*
+        version: link:skills/mutation/scripts
+      '@tea-fabrika/skill-plan':
+        specifier: workspace:*
+        version: link:skills/plan/scripts
+      '@tea-fabrika/skill-sev':
+        specifier: workspace:*
+        version: link:skills/sev/scripts
+      '@tea-fabrika/skill-step-commit':
+        specifier: workspace:*
+        version: link:skills/step-commit/scripts
 
   .agents/skills/lead/scripts:
     devDependencies:
