@@ -2,20 +2,19 @@
 // every case's file then proves the repo's own .oxlintrc.json wires the rule for next/ tests. The
 // last property is the config's and lint.ts's own law, so it stays on oxlint and lint.ts.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Array as Arr, pipe, Record as Rec } from "effect";
 import fc from "fast-check";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
+import { configText } from "./config.ts";
 import { preferSchemaArbitrary } from "./prefer-schema-arbitrary.ts";
 
 const root = resolve(import.meta.dirname, "..");
 
 const oxlint = join(root, "node_modules/.bin/oxlint");
-
-const config = join(root, ".oxlintrc.json");
 
 const code = "fabrika(prefer-schema-arbitrary)";
 
@@ -66,7 +65,7 @@ const lint = (files: Record<string, string>, runner = false, args: string[] = []
     spawnSync("git", ["init", "-q", dir]);
 
     if (!runner) {
-      copyFileSync(config, join(dir, ".oxlintrc.json"));
+      writeFileSync(join(dir, ".oxlintrc.json"), configText(root));
       symlinkSync(join(root, "oxlint-plugins"), join(dir, "oxlint-plugins"));
       // The config loads the vendored anti-slop plugins from here (we use the anti-slop plugin as it ships, never our own copy of its rules).
       symlinkSync(join(root, "vendor"), join(dir, "vendor"));

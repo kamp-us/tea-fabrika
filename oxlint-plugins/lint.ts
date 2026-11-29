@@ -7,11 +7,13 @@
 // Why one run and not two: an `oxlint-disable` that names a rule turned off counts as unused. A
 // second run for the advice rules would turn their own disable comments into failures of the first.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { Array as Arr, pipe, Result } from "effect";
 import { advises, stale, warnLines } from "./advice.ts";
 import { audit, baseConfig } from "./anti-slop.ts";
+import { configText } from "./config.ts";
+import { checkConfigs, OXLINT, printFlat } from "./configs.ts";
 import { checkTracked } from "./gitignore.mjs";
 import { type Finding, fingerprint, LEDGERS, outside, settle } from "./ledger.ts";
 import { load, scriptReads } from "./script-reads.mjs";
@@ -74,15 +76,47 @@ if (!hidden.ok) {
   process.exit(2);
 }
 
-// The one config at the top of the repo, on purpose. On its own, oxlint obeys a config in any folder
-// and a `.eslintignore` where it runs, and either could take a folder out of the checks. The config's
-// own `ignorePatterns` still apply, and those are read in review.
+// The root's config and each package's own (decision 0098), as one flat config (config.ts) that gives each file the
+// rules the config nearest to it gives it, and that config alone, on purpose. On its own, oxlint obeys a config in
+// any folder and a `.eslintignore` where it runs, and either could take a folder out of the checks. The flat config
+// is written beside the root's for this run, since oxlint reads a config's globs and ignore patterns from its folder,
+// and removed when the run ends. The configs' own `ignorePatterns` still apply, and those are read in review. A
+// config that is not the root's or a package's built on the shared base blocks the run (configs.ts): oxlint alone
+// and an editor would still obey it.
+const FLAT = join(ROOT, `.oxlint-flat-${process.pid}.json`);
+
+writeFileSync(FLAT, configText(ROOT));
+
+process.on("exit", () => rmSync(FLAT, { force: true }));
+
+const misconfigured = checkConfigs(ROOT, whole);
+
+/**
+ * A package's own `lint` task, started in a package folder of this repo, runs oxlint from the repo's top, with each
+ * path given from there: a rule's options keyed by a file's path from the top (an `allow` of `fabrika/inner-cause`)
+ * then read the same as in the whole run. Any other start (the top itself, or a law's stand-in tree, which holds no
+ * package.json of its own at its top) runs where it was started, as before.
+ */
+const inside =
+  process.cwd() !== ROOT &&
+  !relative(ROOT, process.cwd()).startsWith("..") &&
+  existsSync(join(process.cwd(), "package.json"));
+
+const at = inside ? ROOT : process.cwd();
+
 /** What oxlint said, or `null` when it did not finish and report: that must never read as clean. */
 const lint = (args: readonly string[]): readonly Diagnostic[] | null => {
   const ran = spawnSync(
     join(ROOT, "node_modules", ".bin", "oxlint"),
-    [`--config=${join(ROOT, ".oxlintrc.json")}`, "--disable-nested-config", "--no-ignore", "--format=json", ...args],
-    { cwd: process.cwd(), encoding: "utf8", maxBuffer: 2 ** 30 },
+    [
+      `--config=${FLAT}`,
+      "--disable-nested-config",
+      ...OXLINT,
+      ...Arr.map(args, (arg) =>
+        arg.startsWith("-") || !inside ? arg : relative(at, resolve(process.cwd(), arg)) || ".",
+      ),
+    ],
+    { cwd: at, encoding: "utf8", maxBuffer: 2 ** 30 },
   );
 
   const read = Result.getOrNull(
@@ -155,7 +189,7 @@ const lines = new Map<string, readonly string[]>();
 
 /** A finding as the ledger keys it: its file from the repo's top, its rule and its line of code. */
 const finding = (d: Diagnostic): Finding => {
-  const file = relative(ROOT, resolve(process.cwd(), d.filename ?? ""));
+  const file = relative(ROOT, resolve(at, d.filename ?? ""));
 
   if (!lines.has(file)) {
     lines.set(file, existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf8").split("\n") : []);
@@ -225,18 +259,8 @@ for (const line of tracked.success.stale) {
 }
 
 // Only a whole run sees every fire, so only it says which warn lines have no fire left (a lint rule blocks wherever its code is clean). The
-// lines come from oxlint's own reading of the config, comments and overrides resolved.
-const printed = whole
-  ? spawnSync(
-      join(ROOT, "node_modules", ".bin", "oxlint"),
-      [`--config=${join(ROOT, ".oxlintrc.json")}`, "--print-config"],
-      {
-        cwd: process.cwd(),
-        encoding: "utf8",
-        maxBuffer: 2 ** 28,
-      },
-    )
-  : undefined;
+// lines come from oxlint's own reading of the flat config, comments and overrides resolved.
+const printed = whole ? printFlat(ROOT) : undefined;
 
 if (printed !== undefined && printed.status !== 0) {
   console.error(`oxlint --print-config failed: status ${printed.status}\n${printed.stderr}`);
@@ -248,7 +272,7 @@ const stuck =
     ? []
     : stale(
         warnLines(JSON.parse(printed.stdout)),
-        Arr.map(advised, (d) => ({ ...d, filename: relative(ROOT, resolve(process.cwd(), d.filename ?? "")) })),
+        Arr.map(advised, (d) => ({ ...d, filename: relative(ROOT, resolve(at, d.filename ?? "")) })),
       );
 
 for (const { _tag, line } of stuck) {
@@ -263,7 +287,12 @@ for (const { _tag, line } of stuck) {
 // still the pinned commit's code, and only it sees every folder, so only it runs the zero lock: a
 // folder with no hit of a taken rule left comes off that rule's exclude list, and a list never names
 // a folder its list at the merge base with origin/main does not (anti-slop.ts).
-const vendored = printed === undefined ? [] : audit(ROOT, printed.stdout, baseConfig(ROOT));
+// The lock reads each config's blocks as it writes them (config.ts, `writtenText`).
+const vendored = printed === undefined ? [] : audit(ROOT, printFlat(ROOT, false).stdout, baseConfig(ROOT));
+
+for (const line of misconfigured) {
+  console.error(line);
+}
 
 for (const line of vendored) {
   console.error(line);
@@ -293,6 +322,7 @@ const clean =
   tracked.success.stale.length === 0 &&
   stuck.length === 0 &&
   vendored.length === 0 &&
+  misconfigured.length === 0 &&
   Arr.every(ledgers, ({ refused }) => refused.length === 0);
 
 process.exitCode = clean ? 0 : 1;

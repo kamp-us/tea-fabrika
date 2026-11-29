@@ -2,10 +2,11 @@
 // run costs the other rules' work: over the tree's 800 to 950 files it took 16 s (in CI 45 s) and the one rule over the same files takes 0.3 s, and
 // one planted file costs 0.35 s, 0.07 s of it with no JS plugin to load. The rule's blocks are the real config's own, in its own order (the base
 // entry, then each override that names it, each cut to that one rule), so the rule meets each file as it does under `pnpm lint`.
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Array as Arr, Record as Rec, Schema } from "effect";
+import { configText } from "./config.ts";
 
 const Config = Schema.Struct({
   rules: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
@@ -109,7 +110,7 @@ export const ruleBlocks = (
  * the plugin is the repo's own `oxlint-plugins/index.ts`, so the file sits anywhere.
  */
 export const oneRuleConfig = (root: string, rule: string, js = true): string => {
-  const blocks = ruleBlocks(readFileSync(join(root, ".oxlintrc.json"), "utf8"), rule);
+  const blocks = ruleBlocks(configText(root), rule);
   const path = join(mkdtempSync(join(tmpdir(), "one-rule-")), "oxlintrc.json");
 
   writeFileSync(

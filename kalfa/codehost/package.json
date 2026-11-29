@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Read a change request from a code host: one service, a host held in memory, and the laws every host adapter passes.",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run",
+    "lint": "node ../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
     ".": "./src/index.ts",
@@ -32,6 +34,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",

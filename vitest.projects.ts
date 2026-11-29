@@ -32,7 +32,7 @@ export const TOOLING = [
 // oxlint-plugins/test-names.ts). They are a project of
 // their own, `tooling-integration`, since a project ignores `--exclude`, and only main's full run
 // runs them, as it runs every integration law: `tooling` leaves them out, as `next` leaves out `next-integration`'s.
-export const TOOLING_INTEGRATION = TOOLING.map((glob) => glob.replace(/\.test\.ts$/, ".integration.test.ts"));
+const TOOLING_INTEGRATION = TOOLING.map((glob) => glob.replace(/\.test\.ts$/, ".integration.test.ts"));
 
 // next/'s tests, by the layer they test against (a test that needs a real resource runs only in
 // main's full run). A file's name says which: a test that drives
@@ -67,12 +67,16 @@ export const EXCLUDE = [
 // `--changed` still runs its tests, and `--project next` does not. Found by a glob over the same package folders as
 // NEXT's, so a new package's config needs no edit here. `testConfig` below keeps its files, since Stryker reads that one
 // flat config and must keep reaching them; their settings are the shared base's in both.
-export const OWN_CONFIGS = globSync(
+const OWN_RELATIVE = globSync(
   [...new Set(NEXT.map((glob) => `${glob.slice(0, glob.indexOf("/src/"))}/vitest.config.ts`))],
   { cwd: import.meta.dirname },
 ).toSorted();
 
-const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
+const OWN_FOLDERS = OWN_RELATIVE.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
+
+// Each own config by its path from this folder, not from a run's root, so a run with another `--root` (a stand-in
+// tree) still finds it (monorepo M1). The root config lists them as projects, and shard-rows.ts reads their files.
+export const OWN_CONFIGS = OWN_RELATIVE.map((path) => join(import.meta.dirname, path));
 
 // A person's or an agent's `vitest` command. Stryker and other programs that load this config go
 // their own way.

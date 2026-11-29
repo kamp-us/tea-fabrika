@@ -77,13 +77,57 @@ describe("a workspace package", () => {
     expect(said).toContain("packages/deeper (deeper)");
   });
 
-  it("scenario: the root package.json reaches what it names", () => {
-    const { status } = run({
+  // Monorepo M3: the root lists no package of the workspace, so a new package edits no root file but the lockfile, and
+  // a change to one package never reads as a change to the root's dependencies. Each tool names what it uses itself.
+  // Plant: read the root's dependencies as starts again, with no refusal (red: exit 0).
+  it("scenario: a workspace package the root package.json names fails, named, even when another package reaches it", () => {
+    const { status, said } = run({
       "pnpm-workspace.yaml": WORKSPACE,
       "package.json": pkg("root", ["tool"]),
+      "apps/desk/package.json": pkg("desk", ["tool"]),
       "packages/tool/package.json": pkg("tool"),
     });
 
+    expect(said).toContain("package.json names tool, a workspace package");
+    expect(status).toBe(1);
+  });
+
+  // The root's refusal reads every workspace member, next/ included, though next/ is left out of the reach check while it
+  // grows. Plant: judge the root's names against the reach check's packages only (red: exit 0).
+  it("scenario: a next/ package the root package.json names fails too", () => {
+    const { status, said } = run({
+      "pnpm-workspace.yaml": WORKSPACE,
+      "package.json": pkg("root", ["early"]),
+      "next/packages/early/package.json": pkg("early"),
+    });
+
+    expect(said).toContain("package.json names early, a workspace package");
+    expect(status).toBe(1);
+  });
+
+  // The one root name allowed, by name, with its reason: the root's vitest.shards.ts imports it until M8 (#2504). Plant:
+  // drop it from the allowed names (red: exit 1); allow every next/ package (the scenario above goes green).
+  it("scenario: the root may name @kampus/vitest, and only it", () => {
+    const { status } = run({
+      "pnpm-workspace.yaml": WORKSPACE,
+      "package.json": pkg("root", ["@kampus/vitest"]),
+      "next/packages/vitest/package.json": pkg("@kampus/vitest"),
+    });
+
+    expect(status).toBe(0);
+  });
+
+  // Plant: drop `.agents` and `scripts` from the starts (red: both unreached, exit 1).
+  it("scenario: the tool folders .agents and scripts are starts, so nothing needs to name them", () => {
+    const { status, said } = run({
+      "pnpm-workspace.yaml": `${WORKSPACE}  - .agents\n  - scripts\n`,
+      "package.json": pkg("root"),
+      ".agents/package.json": pkg("agents", ["tool"]),
+      "scripts/package.json": pkg("scripts"),
+      "packages/tool/package.json": pkg("tool"),
+    });
+
+    expect(said).toContain("3 packages, every one reached");
     expect(status).toBe(0);
   });
 

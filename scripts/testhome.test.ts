@@ -101,7 +101,7 @@ it("scenario: L4 worker sees an isolated home and no XDG folders", () => {
       "testhome.test.ts",
     ],
     {
-      // From this folder, so the worker runs under this package's own config (vitest.shared.ts's setup), whichever
+      // From this folder, so the worker runs under this package's own config (the test base's setup), whichever
       // folder the outer run started in.
       cwd: import.meta.dirname,
       encoding: "utf8",

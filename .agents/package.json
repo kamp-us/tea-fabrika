@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
+    "@kampus/vitest": "workspace:*",
     "@tea-fabrika/skill-lead": "workspace:*",
     "@tea-fabrika/skill-mutation": "workspace:*",
     "@tea-fabrika/skill-plan": "workspace:*",

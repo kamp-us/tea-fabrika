@@ -27,7 +27,7 @@ import { Shards } from "./vitest.shards.ts";
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
-  // The shared base's setup file and time limits, which each package's own config takes too (vitest.shared.ts), and
+  // The shared base's setup file and time limits, which each package's own config takes too (@kalfa/quality/vitest), and
   // the root's own setup after it: the fabrika app's home, which the tests this config runs read.
   ...base.test,
   setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(import.meta.dirname, "scripts/vitest.setup.ts")],
@@ -210,8 +210,10 @@ export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
-    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS and TOOLING_CONFIGS).
-    projects: [...projects, ...OWN_CONFIGS, ...TOOLING_CONFIGS],
+    // Each package with its own config is a project of its own, as that config says, by its path from the
+    // repo's top (vitest.projects.ts), so a run with another `--root` (a stand-in tree) still finds it.
+    // And each tooling package's own config (monorepo M7), by its path from the repo's top as well.
+    projects: [...projects, ...OWN_CONFIGS, ...TOOLING_CONFIGS.map((path) => join(import.meta.dirname, path))],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },

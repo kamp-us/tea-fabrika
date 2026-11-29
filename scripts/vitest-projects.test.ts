@@ -32,8 +32,10 @@ const OWN = globSync(["kalfa/*/vitest.config.ts", "next/{packages,programs,apps}
   .map((path) => path.slice(0, -"/vitest.config.ts".length))
   .toSorted();
 
-// pinned: monorepo M1's done-when, ledger's tests no longer run in the root `next` project.
-const OWN_DRAWN = [...new Set(["kalfa/ledger", ...OWN])];
+// pinned: monorepo M1's done-when, ledger's tests no longer run in the root `next` project; and M3's, every kalfa
+// package runs its own tests, so each kalfa folder is drawn whether it has a config or not. Plant: delete one kalfa
+// package's vitest.config.ts.
+const OWN_DRAWN = [...new Set([...PACKAGES.filter((folder) => folder.startsWith("kalfa/")), ...OWN])];
 
 const SHARED = PACKAGES.filter((folder) => !OWN_DRAWN.includes(folder));
 
@@ -91,12 +93,34 @@ it.prop(
   },
   ({ folder, segment, file, kind }) => {
     vp2.cases++;
-    // Plant: leave out every kalfa/ folder, not only those with a config.
+    // Plant: leave out every next/ folder, not only those with a config.
     const path = `${folder}/src/${segment}${file}${kind}`;
     expect(picks(named("next") ?? {}, path), `${path} is in the next project`).toBe(true);
   },
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );
+
+// The test base's own setup (a fresh HOME, no XDG folders, one seed for both engines), by its path. A package's own run
+// starts from its own folder and reads only its own config, so the config itself must name the base.
+const BASE_SETUP = join(root, "kalfa/quality/src/vitest/Setup.ts");
+
+// scenario: each own config on disk, read as Vitest loads it; no generated input says what a config file holds.
+it("VP4 scenario: every package's own config runs the test base's setup and both 60 s limits, so its own run gets a fresh home and the one seed", async () => {
+  for (const folder of OWN_DRAWN) {
+    const own: {
+      readonly default: {
+        readonly test?: {
+          readonly setupFiles?: string | string[];
+          readonly testTimeout?: number;
+          readonly hookTimeout?: number;
+        };
+      };
+    } = await import(join(root, folder, "vitest.config.ts"));
+    const test = own.default.test ?? {};
+    expect([test.setupFiles ?? []].flat(), `${folder}'s config names the base's setup`).toContain(BASE_SETUP);
+    expect([test.testTimeout, test.hookTimeout], `${folder}'s limits`).toEqual([60_000, 60_000]);
+  }
+});
 
 // Monorepo M7: the tooling folders run their own tests. `.github/ci`, `oxlint-plugins`, `scripts` and each skill's
 // `scripts/` are packages with their own vitest.config.ts, and the root `tooling` project keeps only the tests that are
