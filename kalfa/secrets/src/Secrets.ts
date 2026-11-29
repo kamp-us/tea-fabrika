@@ -3,18 +3,21 @@
  *
  * **Details**
  *
- * `layer` checks each declared secret against the app's routes and its stores when the app starts, so a wrong route stops the start and
- * never a fetch. Each use is checked against the declaration and the proof, asks its routed store, and is recorded before a value comes
- * back.
+ * `layer` checks each declared secret and signing key against the app's routes and its stores when the app starts, so a wrong route
+ * stops the start and never a use. Each use is checked against the declaration and the proof, asks its routed store, and is recorded
+ * before a value or a signature comes back.
  */
 import { Context, Effect, Layer, type Redacted } from "effect";
 import type * as Errors from "./Errors.ts";
-import { start } from "./internal/start.ts";
-import { fetch } from "./internal/use.ts";
+import { type Declaration, start } from "./internal/start.ts";
+import { fetch, publicKey, publicKeys, sign } from "./internal/use.ts";
 import type * as Name from "./Name.ts";
+import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
 import type * as Secret from "./Secret.ts";
 import type * as SecretsSettings from "./Settings.ts";
+import type * as Signature from "./Signature.ts";
+import type * as SigningKey from "./SigningKey.ts";
 import type * as Store from "./Store.ts";
 
 /**
@@ -28,6 +31,20 @@ export interface Use {
     secret: Secret.Any,
     proof: Name.Proof,
   ) => Effect.Effect<Redacted.Redacted<string>, Errors.SecretMissing | Errors.SecretsUnavailable>;
+  /** Signs bytes with a declared signing key for a proof of the permission to sign with it. */
+  readonly sign: <A extends Signature.Algorithm>(
+    key: SigningKey.Any<A, any, any>,
+    proof: Name.Proof,
+    bytes: Uint8Array,
+  ) => Effect.Effect<SigningKey.Signed<A>, Errors.SecretMissing | Errors.SecretsUnavailable>;
+  /** The public key a declared signing key's store holds now. */
+  readonly publicKey: (
+    key: SigningKey.Any<Signature.Algorithm, any, any>,
+  ) => Effect.Effect<typeof PublicKeys.PublicKey.Type, Errors.SecretMissing | Errors.SecretsUnavailable>;
+  /** Every public key kept for a declared signing key, newest first. */
+  readonly publicKeys: (
+    key: SigningKey.Any<Signature.Algorithm, any, any>,
+  ) => Effect.Effect<ReadonlyArray<typeof PublicKeys.PublicKey.Type>, Errors.SecretsUnavailable>;
 }
 
 /**
@@ -49,16 +66,27 @@ export class Secrets extends Context.Service<Secrets, Use>()("@kalfa/secrets/Sec
  */
 export const layer = <const S extends ReadonlyArray<Store.Any>>(options: {
   readonly stores: S;
-  readonly declared: ReadonlyArray<Secret.Any>;
+  readonly declared: ReadonlyArray<Declaration>;
   readonly settings: SecretsSettings.Values;
-}): Layer.Layer<Secrets, Errors.RouteMissing | Errors.RouteRefused, Recorder.Recorder | Store.Needs<S[number]>> =>
+}): Layer.Layer<
+  Secrets,
+  Errors.RouteMissing | Errors.RouteRefused,
+  Recorder.Recorder | PublicKeys.PublicKeys | Store.Needs<S[number]>
+> =>
   Layer.effect(
     Secrets,
     Effect.gen(function* () {
-      const context = yield* Effect.context<Recorder.Recorder | Store.Needs<S[number]>>();
+      const context = yield* Effect.context<Recorder.Recorder | PublicKeys.PublicKeys | Store.Needs<S[number]>>();
       const recorder = yield* Recorder.Recorder;
+      const publicKeysSlot = yield* PublicKeys.PublicKeys;
       const routed = yield* start({ ...options, routes: options.settings.routes });
+      const world = { routed, recorder, publicKeys: publicKeysSlot, context, seen: new Map<string, Set<string>>() };
 
-      return Secrets.of({ fetch: fetch({ routed, recorder, context }) });
+      return Secrets.of({
+        fetch: fetch(world),
+        sign: sign(world),
+        publicKey: publicKey(world),
+        publicKeys: publicKeys(world),
+      });
     }).pipe(Effect.withSpan("secrets.layer")),
   );

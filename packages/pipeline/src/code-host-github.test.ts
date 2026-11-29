@@ -494,7 +494,7 @@ describe("the reviews a pull request needs", () => {
   it("two needed and one failed is failed, and the machine sends it back to the builder", async () => {
     const answer = changed("open-clean", (pr) => {
       pr.comments.nodes[1].body =
-        "review-doc: FAIL @ 9eb6b52c75d64b555547780717bd43a2460bb658 — a claim outruns the code";
+        "review-doc: FAIL @ 9eb6b52c75d64b555547780717bd43a2460bb658 \u2014 a claim outruns the code";
     });
 
     expect(await factsOn(answer)).toMatchObject({
@@ -511,7 +511,7 @@ describe("the reviews a pull request needs", () => {
     const answer = changed("open-clean", (pr) =>
       pr.comments.nodes.push({
         createdAt: "2026-10-09T07:20:00Z",
-        body: "governance: FAIL @ 9eb6b52c75d64b555547780717bd43a2460bb658 — weakens a rule",
+        body: "governance: FAIL @ 9eb6b52c75d64b555547780717bd43a2460bb658 \u2014 weakens a rule",
         author: { __typename: "User", login: "repo-owner" },
       }),
     );
@@ -675,14 +675,14 @@ describe("the verdicts at a head", () => {
     // The marker's dash is stored data. Kept as written, so a reformat never reads this old line as new text.
     // oxfmt-ignore
     expect(
-			at([said("review-code: PASS @ 122533139cb89aad3d7b542a65ff652721edd156 — ok", 1)]),
+			at([said("review-code: PASS @ 122533139cb89aad3d7b542a65ff652721edd156 \u2014 ok", 1)]),
 		).toEqual({});
     expect(at([said("Looks good to me.", 1)])).toEqual({});
   });
 
   it("takes the last verdict of one kind at the same head", () => {
-    const first = said(`review-code: FAIL @ ${HEAD} — red`, 1);
-    const second = said(`review-code: PASS @ ${HEAD} — green after a re-run`, 2);
+    const first = said(`review-code: FAIL @ ${HEAD} \u2014 red`, 1);
+    const second = said(`review-code: PASS @ ${HEAD} \u2014 green after a re-run`, 2);
 
     expect(at([first, second])).toEqual({ "review-code": "PASS" });
     expect(at([second, first])).toEqual({ "review-code": "PASS" });
@@ -691,17 +691,17 @@ describe("the verdicts at a head", () => {
   it("does not count a verdict from any other account, or from one that is gone", () => {
     expect(
       at([
-        said(`review-code: PASS @ ${HEAD} — trust me`, 1, {
+        said(`review-code: PASS @ ${HEAD} \u2014 trust me`, 1, {
           __typename: "User",
           login: "someone-else",
         }),
       ]),
     ).toEqual({});
-    expect(at([said(`review-code: PASS @ ${HEAD} — ok`, 1, null)])).toEqual({});
+    expect(at([said(`review-code: PASS @ ${HEAD} \u2014 ok`, 1, null)])).toEqual({});
   });
 
   it("reads an old verdict's short commit, and an account in any case", () => {
-    expect(at([said("review-code: PASS @ 7c80607bd0 — ok", 1)], ["Repo-Owner"])).toEqual({
+    expect(at([said("review-code: PASS @ 7c80607bd0 \u2014 ok", 1)], ["Repo-Owner"])).toEqual({
       "review-code": "PASS",
     });
   });

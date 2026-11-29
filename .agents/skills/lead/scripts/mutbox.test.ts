@@ -1,4 +1,3 @@
-// mutbox.ts reads the plan's owners through plancheck.sh, so its laws run when that or what it reads changes.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -40,7 +39,6 @@ import {
   baseNode,
   bounded,
   BUILDER,
-  buildOwns,
   CallTimeout,
   confirm,
   DOCKER_SECONDS,
@@ -411,7 +409,7 @@ describe("mutbox, the pure parts", () => {
           const files = [{ file: "src/a.ts", total: 2, selected: 2 }];
           const sample = ranges === null ? null : { seed: 119120, ranges, total: 2, selected: 2, left: 0, files };
           const b = rows === null ? null : tally(exit, "report", rows, 2);
-          const got = judge({ exit, sample, b, failed: ["a.test.ts: fails"], base: null, owners: null });
+          const got = judge({ exit, sample, b, failed: ["a.test.ts: fails"], base: null });
           expect(exitCode(got.outcome)).toBe({ done: 0, skip: 40, stuck: 30 }[got.outcome]);
 
           if (got.outcome === "done") {
@@ -440,11 +438,10 @@ describe("mutbox, the pure parts", () => {
 
   // Quest t389, 2026-11-10: five rounds read done with no arm a, and with the hook, the launcher
   // and the rule unreached. A gap the run knows about is a done that names it, with narrowing
-  // unknown; only an unexpected arm a or an unreached build file is stuck. Plants, each one: make
+  // unknown; only an unexpected arm a is stuck. Plants, each one: make
   // no_reach or no_arm_a stuck; drop a gap from the reason; read none_pass as base_has_none; drop
-  // the arm_a_failed or no_build_reach check; count a build file with no mutant on its changed
-  // lines as missed; read folder owners by the shortest row; call narrowing known with a gap.
-  it("property: a known gap is a done that names it, and an unexpected arm a or an unreached build file is stuck", () => {
+  // the arm_a_failed check; call narrowing known with a gap.
+  it("property: a known gap is a done that names it, and an unexpected arm a is stuck", () => {
     const reach = fc.array(
       fc.record({
         file: fc.constantFrom("src/a.ts", "src/b.cjs", "lib/c.ts", "lib/x/d.ts"),
@@ -452,13 +449,6 @@ describe("mutbox, the pure parts", () => {
         selected: fc.nat({ max: 3 }),
       }),
       { maxLength: 4 },
-    );
-
-    const owner = fc.constantFrom("build", "tests", "lead");
-
-    const owners = fc.option(
-      fc.record({ "src/a.ts": owner, "src/b.cjs": owner, "lib/": owner, "lib/x/": owner }, { requiredKeys: [] }),
-      { nil: null },
     );
 
     const arm = fc.option(
@@ -474,32 +464,15 @@ describe("mutbox, the pure parts", () => {
     );
 
     fc.assert(
-      fc.property(fc.option(reach, { nil: undefined }), base, owners, (files, base, owners) => {
+      fc.property(fc.option(reach, { nil: undefined }), base, (files, base) => {
         const sample = { seed: 119120, ranges: ["src/a.ts:1:0-1:5"], total: 2, selected: 2, left: 0, files };
         const b = tally(0, "report", [{ ...killedRow }], 2);
-        const got = judge({ exit: 0, sample, b, failed: [], base, owners });
-
-        const owns = (file: string) => {
-          const map: Record<string, string> = owners ?? {};
-
-          const key =
-            file in map
-              ? file
-              : Arr.filter(Rec.keys(map), (k) => pipe(k, Str.endsWith("/")) && pipe(file, Str.startsWith(k))).sort(
-                  (x, y) => y.length - x.length,
-                )[0];
-
-          return key !== undefined && map[key] === "build";
-        };
-
-        const owned = Arr.filter(files ?? [], (f) => f.total > 0 && owns(f.file));
+        const got = judge({ exit: 0, sample, b, failed: [], base });
 
         const stuck =
           base !== null && base.kept > 0 && (base.a === null || ![0, 124].includes(base.a.exit))
             ? "arm_a_failed"
-            : owned.length > 0 && Arr.every(owned, (f) => f.selected === 0)
-              ? "no_build_reach"
-              : null;
+            : null;
 
         const gaps = [
           ...(files === undefined ? ["no_reach:old_sampler"] : []),
@@ -514,26 +487,22 @@ describe("mutbox, the pure parts", () => {
           reason: got.reason,
           unknown: narrowingUnknown(got.reason),
           said: pipe(got.detail, Str.includes("narrowing is unknown")),
-          named: stuck !== "no_build_reach" || pipe(got.detail, Str.includes(owned[0]?.file ?? "")),
           empty: got.detail === "",
         }).toEqual({
           outcome: stuck === null ? "done" : "stuck",
           reason: stuck ?? Arr.join(gaps, ","),
           unknown,
           said: unknown,
-          named: true,
           empty: stuck === null && gaps.length === 0,
         });
       }),
       {
         ...options,
         examples: [
-          // pinned: quest t389's build owned electron-hook.d.cts, a file no mutant can ever reach.
-          [[{ file: "src/b.cjs", total: 0, selected: 0 }], null, { "src/b.cjs": "build" }],
           // pinned: quest t389's base had none of its related tests.
-          [[{ file: "src/a.ts", total: 1, selected: 1 }], { a: null, has: 0, kept: 0 }, null],
+          [[{ file: "src/a.ts", total: 1, selected: 1 }], { a: null, has: 0, kept: 0 }],
           // pinned: t502b's base tests failed on the build, so none passed.
-          [[{ file: "src/a.ts", total: 1, selected: 1 }], { a: null, has: 2, kept: 0 }, null],
+          [[{ file: "src/a.ts", total: 1, selected: 1 }], { a: null, has: 2, kept: 0 }],
         ],
       },
     );
@@ -585,8 +554,6 @@ describe("mutbox, the pure parts", () => {
       "the sample reached 1 of 3 changed files; zero mutants in b.cjs (3 mutants on its changed lines, none selected), index.ts (no mutant on its changed lines)",
     );
     expect(reachLine([{ file: "a.ts", total: 1, selected: 1 }])).toBe("the sample reached 1 of 1 changed files");
-    expect(buildOwns({ "lib/": "tests", "lib/x/": "build" }, "lib/x/d.ts")).toBe(true);
-    expect(buildOwns({ "lib/": "build", "lib/x/d.ts": "tests" }, "lib/x/d.ts")).toBe(false);
   });
 });
 
@@ -677,7 +644,7 @@ type Setup = {
   seconds?: number;
   lockfile?: string;
   outName?: string;
-  /** Flags after the fixed ones, such as `--plan` or `--base`, from the test folder and the build. */
+  /** Flags after the fixed ones, such as `--base`, from the test folder and the build. */
   args?: (at: { dir: string; build: string }) => string[];
   /** Files written into the test folder, beside the checkout, before the run. */
   files?: Record<string, string>;
@@ -1051,34 +1018,9 @@ describe("mutbox, the run against a stand-in docker", () => {
     }
   });
 
-  // scenario: quest t389 read done five times with its build's files unreached and no arm a.
-  // Plants: skip the plan read; drop the no_build_reach check; make no_arm_a stuck; leave
-  // narrowing null or armA out; drop the arm_a_failed check.
-  it("scenario: a build file with no mutant is stuck, no passing base test is a done with narrowing unknown", () => {
-    const plan = (file: string) => `# Plan\n\n| File | Owner step |\n| --- | --- |\n| \`${file}\` | build |\n`;
-
-    const missed = run({
-      files: { "plan.md": plan("src/b.cjs") },
-      args: ({ dir }) => ["--plan", join(dir, "plan.md")],
-    });
-
-    expect(missed.code, missed.text).toBe(30);
-    expect(missed.summary).toMatchObject({ outcome: "stuck", reason: "no_build_reach" });
-    expect(missed.summary.detail).toContain("src/b.cjs");
-    expect(missed.summary.reach).toContain("1 of 2 changed files");
-
-    const reached = run({
-      files: { "plan.md": plan("src/a.ts") },
-      args: ({ dir }) => ["--plan", join(dir, "plan.md")],
-    });
-
-    expect(reached.code, reached.text).toBe(0);
-    expect(reached.summary).toMatchObject({ outcome: "done", reason: "" });
-
-    const unread = run({ args: ({ dir }) => ["--plan", join(dir, "no-such-plan.md")] });
-    expect(unread.summary).toMatchObject({ outcome: "stuck", reason: "bad_plan" });
-    expect(unread.ranContainer).toBe(false);
-
+  // scenario: quest t389 read done five times with no arm a.
+  // Plants: make no_arm_a stuck; leave narrowing null or armA out; drop the arm_a_failed check.
+  it("scenario: no passing base test is a done with narrowing unknown", () => {
     // The base has src/a.test.ts, and its one test fails on the build: dropped, so no arm a ran.
     const failing = JSON.stringify({
       testResults: [{ name: "/repo/src/a.test.ts", assertionResults: [{ fullName: "adds", status: "failed" }] }],

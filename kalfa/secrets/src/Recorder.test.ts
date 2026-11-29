@@ -80,3 +80,71 @@ it.effect.prop(
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );
+
+/** A fact another recorder's slot could hold: the same fields under the tag of a fact of this module. */
+const wrongTag = (tag: string) =>
+  Schema.TaggedStruct(tag, { name: Name.SecretName, store: Name.StoreId, version: Name.Version });
+
+// R6. Plant: add a `bytes` field to `Signed` (its fields check fails); leave the version out of `Rotated`; tag `Signed` `Sign`; take the name as plain text; take
+// any text as a store id; take the empty text as a version; let `Signed` read a `Rotated` wire.
+it.effect.prop(
+  "R6 signed and rotated: Signed and Rotated each hold a name, a store and a version, encode as exactly those with their tag, read back equal, and refuse a name, a store id or a version that is none and another fact's tag",
+  { texture: nameTexture },
+  ({ texture }) =>
+    Effect.sync(() => {
+      const names = acceptedNames(texture).map((each) => Schema.decodeUnknownSync(Name.SecretName)(each.text));
+      const stores = acceptedStoreIds(texture).map((each) => Schema.decodeUnknownSync(Name.StoreId)(each));
+      const versions = acceptedVersions(texture).map((each) => Schema.decodeUnknownSync(Name.Version)(each));
+
+      for (const [tag, Fact] of [
+        ["Signed", Recorder.Signed],
+        ["Rotated", Recorder.Rotated],
+      ] as const) {
+        const wires = names.map((name, index) =>
+          Schema.encodeSync(Fact)(
+            new Fact({
+              name,
+              store: Arr.getUnsafe(stores, index % stores.length),
+              version: Arr.getUnsafe(versions, index % versions.length),
+            }),
+          ),
+        );
+
+        expect(wires.length, `${tag}: a fact for each accepted name class`).toBe(names.length);
+
+        const readsAs = (wire: object): boolean => Option.isSome(Schema.decodeUnknownOption(Fact)(wire));
+
+        for (const wire of wires) {
+          const fact = Schema.decodeUnknownSync(Fact)(wire);
+
+          expect(fact._tag, `${tag}: its tag`).toBe(tag);
+          expect(Schema.encodeSync(Fact)(fact), `${tag}: written as it was read`).toEqual(wire);
+          expect(Object.keys(wire).toSorted(), `${tag}: its fields`).toEqual(["_tag", "name", "store", "version"]);
+        }
+
+        const wire = Arr.getUnsafe(wires, 0);
+
+        for (const each of refusedNames(texture)) {
+          expect(readsAs({ ...wire, name: each.text }), `${tag}: name, ${each.id}`).toBe(false);
+        }
+
+        for (const each of refusedStoreIds(texture)) {
+          expect(readsAs({ ...wire, store: each.text }), `${tag}: store, ${each.id}`).toBe(false);
+        }
+
+        for (const each of refusedVersions) {
+          expect(readsAs({ ...wire, version: each.text }), `${tag}: version, ${each.id}`).toBe(false);
+        }
+
+        const other = wrongTag(tag === "Signed" ? "Rotated" : "Fetched").make({
+          name: Arr.getUnsafe(names, 0),
+          store: Arr.getUnsafe(stores, 0),
+          version: Arr.getUnsafe(versions, 0),
+        });
+
+        expect(readsAs(wire), `${tag}: the wire itself is read`).toBe(true);
+        expect(readsAs(other), `${tag}: another fact's tag is not`).toBe(false);
+      }
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
+);

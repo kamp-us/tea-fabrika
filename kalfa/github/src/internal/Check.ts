@@ -323,6 +323,18 @@ type PayloadIn<R extends RouteName, P extends Schema.Constraint> = [P] extends [
     ? { readonly payload: P["Type"] }
     : { readonly payload?: P["Type"] };
 
+/**
+ * `unknown` when `pages` may read the route: a GET with a declared success and no 2xx without a body. Otherwise a readable
+ * refusal, so an argument typed `Op & Pageable<Op>` stops compiling.
+ */
+export type Pageable<R extends RouteName, S extends Schema.Constraint> = R extends `GET ${string}`
+  ? [S] extends [never]
+    ? Refused<"pages reads an answer, so the route must declare a success">
+    : [Bodiless<R>] extends [never]
+      ? unknown
+      : Refused<"pages reads a body on every page, and this route has a 2xx with none">
+  : Refused<"pages sends the same request once per page, so only a GET can be read as pages">;
+
 /** What a caller hands `call`: each part is there exactly when the route declared it, and a payload is the decoded type. */
 export type Input<R extends RouteName, Q extends Schema.Constraint, P extends Schema.Constraint> = ParamsIn<R> &
   QueryIn<Q> &

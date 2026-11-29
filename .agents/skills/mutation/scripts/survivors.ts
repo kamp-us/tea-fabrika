@@ -41,7 +41,7 @@
 //                              is listed only if it lives there too (recheck.ts); that run has its own MUTATE_SECONDS
 //   MUTATE_WAIT_SECONDS  7200  the longest a run waits in line for the box; then it gives up its place (exit 2)
 //   MUTATE_KEEP_DAYS     7     how long a saved run is kept: each save drops the ones older than this
-//   BOXES                the boxes folder beside the main checkout, as env.sh finds it; the one Docker
+//   BOXES                the boxes folder, `boxes` beside the main checkout when unset; the one Docker
 //                        box's lock is `<BOXES>/state/docker.lock`
 //
 // A second call on the same commit and files is instant. The box's answer is saved in

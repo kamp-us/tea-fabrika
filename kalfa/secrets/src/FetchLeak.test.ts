@@ -158,12 +158,14 @@ it.effect.prop(
         ).toEqual(FLOW_IDS.map((id) => (id === "success" ? 1 : 0)));
 
         for (const each of all) {
-          const texts = each.facts.flatMap((fact) => [
-            JSON.stringify(fact),
-            JSON.stringify(Schema.encodeSync(Recorder.Fetched)(fact)),
-            ...displays(fact),
-            ...reachable(fact),
-          ]);
+          const texts = each.facts
+            .filter(Schema.is(Recorder.Fetched))
+            .flatMap((fact) => [
+              JSON.stringify(fact),
+              JSON.stringify(Schema.encodeSync(Recorder.Fetched)(fact)),
+              ...displays(fact),
+              ...reachable(fact),
+            ]);
 
           expect(showsAny(texts, needles(value)), `${value.id}: ${each.id}`).toEqual([]);
         }

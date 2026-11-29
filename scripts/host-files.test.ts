@@ -106,13 +106,13 @@ it.prop(
 
 // Plant: retain the old filename-only guard, allowing the real regression through.
 it.prop(
-  "the selected box law is refused without running any of its code",
+  "the selected signalling law is refused without running any of its code",
   {
     platform: Platform,
     approved: Schema.Boolean,
   },
   ({ platform, approved }) => {
-    const path = ".agents/skills/lead/scripts/box.test.ts";
+    const path = ".agents/skills/mutation/scripts/run.test.ts";
     const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
     expect(hostFiles([path], approved ? { [HOST_RUN]: "1" } : {}, platform, () => source)).toEqual([path]);
   },
