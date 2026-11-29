@@ -173,14 +173,18 @@ export const TOOLING_CONFIGS = globSync(
   { cwd: import.meta.dirname },
 ).toSorted();
 
+/**
+ * Each tooling package's whole-repo list, from the root. This file imports each one by a path it builds, which
+ * Vitest's import graph cannot follow, so the root config hands them to Vitest as this file's reads.
+ */
+export const REPO_WIDE_LISTS = TOOLING_CONFIGS.map((path) => path.replace(/vitest\.config\.ts$/, "repo-wide.ts"));
+
 /** Each tooling package's whole-repo tests, from the root. */
 const REPO_WIDE = (
   await Promise.all(
-    TOOLING_CONFIGS.map(async (path) => {
-      const own: { readonly REPO_WIDE: ReadonlyArray<string> } = await import(
-        join(import.meta.dirname, path.replace(/vitest\.config\.ts$/, "repo-wide.ts"))
-      );
-      const folder = path.slice(0, -"/vitest.config.ts".length);
+    REPO_WIDE_LISTS.map(async (path) => {
+      const own: { readonly REPO_WIDE: ReadonlyArray<string> } = await import(join(import.meta.dirname, path));
+      const folder = path.slice(0, -"/repo-wide.ts".length);
 
       return own.REPO_WIDE.map((file) => `${folder}/${file}`);
     }),
