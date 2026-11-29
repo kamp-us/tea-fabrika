@@ -366,8 +366,10 @@ try:
     # passes format and typecheck, which costs a CI round. Run the repo's own per-path lint (oxlint-plugins/lint.ts, the
     # one `pnpm lint` and `pnpm format` run: it prints every finding, and fails on all of them but advice and the
     # ledgers' waivers) on the committed files only, never the whole repo. A path run takes about a second. It reads
-    # the working tree, which for a named path is the staged file. STEPCOMMIT_LINTER names another command (a test's stub).
-    lintable = [p for p in staged if re.search(r"\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)\Z", p) and (root / p).is_file()]
+    # the working tree, which for a named path is the staged file. Every committed file still in the tree goes to it, not
+    # only JS and TS: its text pass reads Markdown, JSON, YAML and the rest for the two text rules, and a run of those
+    # alone is that pass's. STEPCOMMIT_LINTER names another command (a test's stub).
+    lintable = [p for p in staged if (root / p).is_file()]
     if lintable:
         linter = os.environ["STEPCOMMIT_LINTER"].split() if os.environ.get("STEPCOMMIT_LINTER") else ["node", str(root / "oxlint-plugins/lint.ts")]
         try:

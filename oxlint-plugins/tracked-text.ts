@@ -5,13 +5,14 @@
 // file oxlint lints and a file read here meet the same rule.
 //
 // What it skips: a file oxlint lints (it reports there itself), a symlink, a file missing from the checkout, and a
-// binary file, which holds a NUL byte or is not UTF-8.
+// binary file, which holds a NUL byte or is not UTF-8. `lint.ts` given only files oxlint does not read (`textOnly`)
+// runs this pass alone, and plancheck.sh reads one plan, tracked or not, through `textFile`.
 //
 // A whole run also checks each allow entry (a stale entry fails the run, as advice.ts does for warn lines): one
 // that matches no tracked text file, or no file with a hit of its own rule, is named, so a list only shrinks.
 import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
-import { join, matchesGlob } from "node:path";
+import { join, matchesGlob, relative, resolve } from "node:path";
 import { Array as Arr, Predicate, Result } from "effect";
 import { uncommented } from "./anti-slop.ts";
 import { allowedBy, allowGlobs, type Place } from "./match.ts";
@@ -88,6 +89,47 @@ const configOf = (root: string) => {
   return { ignore, lists: Arr.filter(lists, Predicate.isNotNull) };
 };
 
+/** Whether oxlint lints `file`: a JS or TS file the config's `ignorePatterns` do not leave out. */
+const lintedBy = (ignore: ReadonlyArray<string>) => (file: string) =>
+  LINTED.test(file) && !Arr.some(ignore, (glob) => matchesGlob(file, glob));
+
+/** The hits of the rules turned on in one file's text, each rule's allow list matched against `file`. */
+const hitsIn = (lists: ReturnType<typeof configOf>["lists"], file: string, text: string): ReadonlyArray<Hit> =>
+  Arr.flatMap(lists, ({ rule, find, message, allow }) =>
+    allowedBy(allow, file)
+      ? []
+      : Arr.map(find(text), ({ line, column }): Hit => ({ file, line, column, rule, message })),
+  );
+
+/**
+ * Whether `paths` (from the top of the repo) are all files oxlint does not read, so a run on them is this pass
+ * alone: each a file or a symlink that is no JS or TS file oxlint lints. A folder or a missing path is not one.
+ */
+export const textOnly = (root: string, paths: ReadonlyArray<string>): boolean => {
+  const linted = lintedBy(configOf(root).ignore);
+
+  return (
+    paths.length > 0 &&
+    Arr.every(paths, (path) => {
+      const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+
+      return stat !== undefined && (stat.isFile() || stat.isSymbolicLink()) && !linted(path);
+    })
+  );
+};
+
+/**
+ * The hits in one file at any path, tracked or not, such as a draft plan outside the repo: both rules as the
+ * config at `root` turns them on, each allow list matched against the file's path from `root`. A symlink or a
+ * binary file has none.
+ */
+export const textFile = (root: string, file: string): ReadonlyArray<Hit> => {
+  const name = relative(root, resolve(root, file));
+  const text = textOf(root, name);
+
+  return text === null ? [] : hitsIn(configOf(root).lists, name, text);
+};
+
 /** Whether `file` is one of `paths` or lies under one. */
 const under = (paths: ReadonlyArray<string>, file: string): boolean =>
   Arr.some(paths, (path) => {
@@ -110,7 +152,7 @@ export const trackedText = (root: string, paths: ReadonlyArray<string> = []): Re
 
   const tracked = Arr.dedupe(Arr.filter(listed.stdout.split("\0"), (file) => file !== ""));
   const { ignore, lists } = configOf(root);
-  const linted = (file: string) => LINTED.test(file) && !Arr.some(ignore, (glob) => matchesGlob(file, glob));
+  const linted = lintedBy(ignore);
   const whole = paths.length === 0;
   const texts = new Map<string, string | null>();
 
@@ -124,13 +166,7 @@ export const trackedText = (root: string, paths: ReadonlyArray<string> = []): Re
 
   const read = Arr.filter(tracked, (file) => (whole || under(paths, file)) && !linted(file) && text(file) !== null);
 
-  const hits = Arr.flatMap(read, (file) =>
-    Arr.flatMap(lists, ({ rule, find, message, allow }) =>
-      allowedBy(allow, file)
-        ? []
-        : Arr.map(find(text(file) ?? ""), ({ line, column }): Hit => ({ file, line, column, rule, message })),
-    ),
-  );
+  const hits = Arr.flatMap(read, (file) => hitsIn(lists, file, text(file) ?? ""));
 
   // Each allow entry is checked against every tracked text file, linted ones too, by its own rule's matcher.
   const stale = whole

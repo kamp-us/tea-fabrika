@@ -15,7 +15,7 @@ import { audit, baseConfig } from "./anti-slop.ts";
 import { checkTracked } from "./gitignore.mjs";
 import { type Finding, fingerprint, LEDGERS, outside, settle } from "./ledger.ts";
 import { load, scriptReads } from "./script-reads.mjs";
-import { printed as hitLine, trackedText } from "./tracked-text.ts";
+import { printed as hitLine, textOnly, trackedText } from "./tracked-text.ts";
 
 interface Diagnostic {
   readonly code?: string;
@@ -111,7 +111,15 @@ const FIXES = new Set(["--fix", "--fix-suggestions", "--fix-dangerously"]);
 
 const args = process.argv.slice(2);
 
-const fixed = lint(args);
+// The paths a run names, from the top of the repo.
+const named = Arr.map(
+  Arr.filter(args, (arg) => !arg.startsWith("-")),
+  (arg) => relative(ROOT, resolve(process.cwd(), arg)),
+);
+
+// A run on files oxlint does not read (Markdown, JSON, a fixture) is the text pass's alone: oxlint would find no file
+// to lint and fail before the pass ran.
+const fixed = !whole && textOnly(ROOT, named) ? [] : lint(args);
 
 const diagnostics =
   fixed === null || !Arr.some(args, (arg) => FIXES.has(arg)) ? fixed : lint(Arr.filter(args, (arg) => !FIXES.has(arg)));
@@ -201,13 +209,7 @@ for (const d of blocks) {
 // Decision 0097's two text rules reach the tracked files oxlint does not parse (Markdown, JSON, fixtures, patches)
 // through tracked-text.ts, with the same matchers and allow lists. A whole run reads every tracked file and names
 // each stale allow entry; a run on paths reads the files under them.
-const tracked = trackedText(
-  ROOT,
-  Arr.map(
-    Arr.filter(args, (arg) => !arg.startsWith("-")),
-    (arg) => relative(ROOT, resolve(process.cwd(), arg)),
-  ),
-);
+const tracked = trackedText(ROOT, named);
 
 if (Result.isFailure(tracked)) {
   console.error(`tracked-text: ${tracked.failure}`);
