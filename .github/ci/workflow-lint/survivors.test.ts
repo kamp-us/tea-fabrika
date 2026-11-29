@@ -30,7 +30,7 @@ const CALL = `node .agents/skills/mutation/scripts/survivors.ts --head "$head" -
 
 const RUN = [
   'if ! git rev-parse --verify --quiet "origin/$HEAD_INPUT^{commit}" > /dev/null; then',
-  '  git fetch --no-tags origin "$HEAD_INPUT"',
+  '  git fetch --no-tags origin -- "$HEAD_INPUT:refs/survivors/head"',
   '  head=$(git rev-parse --verify "FETCH_HEAD^{commit}")',
   "else",
   '  head=$(git rev-parse --verify "origin/$HEAD_INPUT^{commit}")',
@@ -201,7 +201,19 @@ const forms = fc.oneof(
   }),
   fc.record({
     rule: fc.constantFrom("SV4"),
-    shape: fc.constantFrom("dropped", "before", "after", "echoed", "lookalike", "none", "dashes"),
+    shape: fc.constantFrom(
+      "dropped",
+      "before",
+      "after",
+      "echoed",
+      "lookalike",
+      "none",
+      "dashes",
+      "answers",
+      "answers-equals",
+      "answers-quoted",
+      "answers-late",
+    ),
     flag: fc.constantFrom("--answer", "--answered-all", "--no-answered"),
     where,
   }),
@@ -252,6 +264,23 @@ const forms = fc.oneof(
   fc.record({
     rule: fc.constantFrom("SV8"),
     value: fc.constantFrom<unknown>(true, "true", 1, "delete", "no-with", "extra"),
+    where,
+  }),
+  fc.record({
+    rule: fc.constantFrom("SV13"),
+    shape: fc.constantFrom(
+      "extra-run",
+      "extra-uses",
+      "order",
+      "no-install",
+      "install",
+      "checkout",
+      "upload",
+      "pnpm",
+      "twice",
+      "container",
+      "services",
+    ),
     where,
   }),
   fc.record({
@@ -374,6 +403,14 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
             return run.replace(CALL, `echo ${CALL}`);
           case "dashes":
             return run.replace(CALL, `${without} -- --answered`);
+          case "answers":
+            return run.replace(CALL, CALL.replace("--answered", "--answers x --answered"));
+          case "answers-equals":
+            return run.replace(CALL, CALL.replace("--answered", "--answers=x --answered"));
+          case "answers-quoted":
+            return run.replace(CALL, CALL.replace("--answered", '"--answers" x --answered'));
+          case "answers-late":
+            return run.replace(CALL, () => `${CALL} --answers x`);
         }
       });
       break;
@@ -541,6 +578,52 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
       break;
     }
 
+    case "SV13": {
+      const job = target(form.where);
+      const steps = allSteps(job);
+      const install = steps.findIndex((step) => step["run"] === "pnpm install --frozen-lockfile");
+      const at = (uses: string) => steps.find((step) => step["uses"] === uses)!;
+
+      switch (form.shape) {
+        case "extra-run":
+          steps.splice(install + 1, 0, { run: "echo x" });
+          break;
+        case "extra-uses":
+          steps.splice(install + 1, 0, { uses: "actions/cache@v4" });
+          break;
+        case "order":
+          steps.splice(install - 1, 2, steps[install]!, steps[install - 1]!);
+          break;
+        case "no-install":
+          steps.splice(install, 1);
+          break;
+        case "install":
+          steps[install] = { run: "pnpm install" };
+          break;
+        case "checkout":
+          at("actions/checkout@v7")["uses"] = "actions/checkout@v6";
+          break;
+        case "upload":
+          at("actions/upload-artifact@v7")["uses"] = "actions/upload-artifact@v6";
+          break;
+        case "pnpm":
+          at("./.github/actions/pnpm")["uses"] = "./.github/actions/other";
+          break;
+        case "twice":
+          steps.push({ uses: "actions/upload-artifact@v7", with: { name: "x", path: "x" } });
+          break;
+        case "container":
+          job["container"] = "node:26";
+          break;
+        case "services":
+          job["services"] = { db: { image: "x" } };
+          break;
+      }
+
+      job["steps"] = steps;
+      break;
+    }
+
     case "SV12": {
       const concurrency = map(w["concurrency"]);
 
@@ -617,15 +700,20 @@ const plant = (w: Record<string, unknown>, form: Form, name: string) => {
   }
 };
 
-const RULES = ["SV1", "SV10", "SV11", "SV12", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
+const RULES = ["SV1", "SV10", "SV11", "SV12", "SV13", "SV2", "SV3", "SV4", "SV5", "SV6", "SV7", "SV8", "SV9"];
 
 // A shell or working directory set with an input breaks both SV5 and SV10; every other form breaks one rule.
 const SHELL_PLACES = ["shell", "dir", "workflow-shell", "job-shell"];
 
-// An `exit 0` is off the list, so it breaks SV6 as well.
+// An `exit 0` is off the list, so it breaks SV6 as well; a second checkout or a step that writes GITHUB_ENV is a step
+// off the known list, so it breaks SV13 as well.
 const rulesOf = (form: Form) => {
   if (form.rule === "SV5" && SHELL_PLACES.includes(form.place)) {
     return ["SV10", "SV5"];
+  }
+
+  if ((form.rule === "SV8" && form.value === "extra") || (form.rule === "SV10" && form.place === "github-env")) {
+    return [form.rule, "SV13"].toSorted();
   }
 
   return form.rule === "SV11" && form.shape === "exit0" ? ["SV11", "SV6"] : [form.rule];
@@ -641,7 +729,7 @@ const endKinds = new Set<string>();
 
 const SKIP_RUNS = runsFor({ fast: 400, full: 400 });
 
-const MOVE_RUNS = runsFor({ fast: 1500, full: 1500 });
+const MOVE_RUNS = runsFor({ fast: 3000, full: 3000 });
 
 const HIDDEN_RUNS = runsFor({ fast: 300, full: 300 });
 
@@ -816,10 +904,9 @@ const setters = fc.record({
   where,
 });
 
-// Plant: count only `base=` and `head=` lines after the merge-base line (the lint as review sent it back), or read
-// the words without taking out the shell's quotes, or look for the setting builtins only after the merge-base line,
-// or let a run start a command off the list (wait, printf, a `[` with any operand), or read a parameter expansion
-// with an offset, length or subscript: a setter passes.
+// Plant: drop the check that no command after the merge-base line assigns base or head, let a run start a command off
+// the list (wait, printf, eval, a `[` with any operand or a second one), or read a parameter expansion with an offset,
+// length or subscript: a setter passes.
 it("SV6: after the merge-base line base and head are only read, and no line of the run sets a variable by a name the lint cannot read", () => {
   fc.assert(
     fc.property(setters, second, fc.boolean(), ({ name, kind, at, how, where: place }, other, reverse) => {
@@ -936,7 +1023,8 @@ const operand = fc.constantFrom("github.event_name == 'workflow_dispatch'", "!ca
 
 // Plant: refuse every `if` that is not the bare guard, call a note line a second call, compare flags as written and
 // not as the shell unquotes them, end the command at a redirection's `&`, refuse a read of base or head, refuse a
-// redirection to an fd or /dev/null, refuse a `shell: bash` written out, or refuse every env key: a safe form fails.
+// redirection to an fd or /dev/null, refuse a `shell: bash` written out, refuse every env key, or read a quoted
+// command word as written and not as the shell unquotes it: a safe form fails.
 it("safe forms pass: the guard joined by &&, a noted or split call, an input held in env, a quoted flag or a redirection in the call (SV4, SV6), a read of base or head (SV6), shell: bash and a plain env name (SV10)", () => {
   const safe = fc.record({
     others: fc.array(operand, { maxLength: 3 }),
@@ -948,6 +1036,7 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
     quoted: fc.constantFrom("", '"', "'"),
     redirect: fc.constantFrom("", " 2>&1", " &> log", " > log 2>&1", " <&0", " 2>/dev/null", " >&2", " 3>&-"),
     inside: fc.boolean(),
+    spelled: fc.constantFrom("plain", "double", "single", "split"),
     shell: fc.constantFrom("none", "workflow", "job", "step"),
     env: fc.boolean(),
     reads: fc.boolean(),
@@ -958,7 +1047,23 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
   fc.assert(
     fc.property(
       safe,
-      ({ others, at, wrap, spaced, note, split, quoted, redirect, inside, shell, env, reads, name, reverse }) => {
+      ({
+        others,
+        at,
+        wrap,
+        spaced,
+        note,
+        split,
+        quoted,
+        redirect,
+        inside,
+        spelled,
+        shell,
+        env,
+        reads,
+        name,
+        reverse,
+      }) => {
         const w = goodWorkflow(name);
 
         if (shell === "workflow") {
@@ -992,7 +1097,12 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
             const call = split ? flagged.replace(` ${quoted}--answered`, ` \\\n  ${quoted}--answered`) : flagged;
             const read = reads ? `${BASE}\necho "$base" "\${head}" $base` : BASE;
 
-            return run.replace(CALL, `${note === "" ? "" : `${note}\n`}${call}`).replace(BASE, read);
+            const git = { plain: "git", double: '"git"', single: "'git'", split: 'g""it' }[spelled];
+
+            return run
+              .replace(CALL, `${note === "" ? "" : `${note}\n`}${call}`)
+              .replace(BASE, read)
+              .replace("if ! git rev-parse", `if ! ${git} rev-parse`);
           });
         }
 
@@ -1004,9 +1114,17 @@ it("safe forms pass: the guard joined by &&, a noted or split call, an input hel
 });
 
 // How the merge-base line can be written on its own line and still not run, or not run in the run's own shell: in a
-// branch, after an operator that joins it to the line before, inside a quote, a here-document or a substitution, or
-// in a subshell, a group, a loop, a case or a function.
-const SKIPS = {
+// branch, after an operator that joins it to the line before, before an operator that sends it to the background or
+// into a pipeline (after an earlier line set base, which then keeps its old value), inside a quote, a here-document
+// or a substitution, or in a subshell, a group, a loop, a case or a function.
+const EARLIER = 'base=$(git rev-parse "$head")';
+
+const SKIPS: Record<string, { before: string; after: string; tail?: string }> = {
+  background: { before: EARLIER, after: "", tail: " &" },
+  "background-echo": { before: EARLIER, after: "", tail: " & echo x" },
+  "pipe-after": { before: EARLIER, after: "", tail: " | echo x" },
+  "pipe-both": { before: EARLIER, after: "", tail: " |& echo x" },
+  "pipe-joined": { before: EARLIER, after: "echo x", tail: " |" },
   branch: { before: 'if [ -z "$head" ]; then', after: "fi" },
   else: { before: 'if [ -n "$head" ]; then\necho x\nelse', after: "fi" },
   elif: { before: 'if [ -n "$head" ]; then\necho x\nelif [ -n "$head" ]; then', after: "fi" },
@@ -1026,29 +1144,25 @@ const SKIPS = {
   function: { before: "f() {", after: "}" },
 };
 
-// Plant: drop the depth count of if and fi, read the separator before the merge-base line as a new line always,
+// Plant: drop the depth count of if and fi, read the separator before or after the merge-base line as a new line always,
 // let a quote or a substitution run past a line's end, or read a here-document's body as commands: the skipped
 // merge-base line passes.
 it("SV6: the merge-base line runs at the top level of the run, unconditionally and in the run's own shell, before the first call", () => {
   fc.assert(
-    fc.property(
-      fc.constantFrom(...(Object.keys(SKIPS) as Array<keyof typeof SKIPS>)),
-      where,
-      second,
-      fc.boolean(),
-      (skip, place, other, reverse) => {
-        skipped.cases++;
-        skipped.reached.add(skip);
+    fc.property(fc.constantFrom(...Object.keys(SKIPS)), where, second, fc.boolean(), (skip, place, other, reverse) => {
+      skipped.cases++;
+      skipped.reached.add(skip);
 
-        const w = goodWorkflow(other);
-        const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
-        const { before, after } = SKIPS[skip];
+      const w = goodWorkflow(other);
+      const job = map(map(w["jobs"])[place === "first" ? "survivors" : other]);
+      const { before, after, tail = "" } = SKIPS[skip]!;
 
-        editRun(job, (run) => run.replace(BASE, [before, BASE, after].filter((line) => line !== "").join("\n")));
+      editRun(job, (run) =>
+        run.replace(BASE, () => [before, `${BASE}${tail}`, after].filter((line) => line !== "").join("\n")),
+      );
 
-        expect(lint(w, reverse)).toEqual([expect.stringContaining("survivors.yaml: SV6 ")]);
-      },
-    ),
+      expect(lint(w, reverse)).toEqual([expect.stringContaining("survivors.yaml: SV6 ")]);
+    }),
     { seed: 119120, numRuns: SKIP_RUNS },
   );
 });
@@ -1079,14 +1193,24 @@ const MOVES = [
   "echo x >> ../x",
   "node -e 'process.exit(0)'",
   "node ./x.js",
+  "git fetch --upload-pack=x origin main",
+  "git fetch origin main:refs/remotes/origin/main",
+  'git fetch --no-tags origin "$HEAD_INPUT"',
+  'git fetch --no-tags origin -- "$HEAD_INPUT"',
+  'git fetch --no-tags origin -- "$HEAD_INPUT:refs/remotes/origin/main"',
+  "head=origin/main",
+  "head=$(git rev-parse origin/main)",
+  'head="$HEAD_INPUT"',
+  'head=$(git rev-parse --verify "origin/main^{commit}")',
+  'head=$(git rev-parse --verify "$HEAD_INPUT^{commit}")',
   'x=$(git checkout "$head" -- .agents)',
   "x=`node -e 1`",
   "node --require ./x.js x.ts",
   "[ -v x ]",
 ];
 
-// Plant: let a run assign an uppercase name, start any command, start git with any subcommand, start node on any
-// file, or write a redirection to any path: the line passes.
+// Plant: let a run assign an uppercase name, start any command, start git with any subcommand or fetch with any
+// arguments, start node on any file, set head by any form, or write a redirection to any path: the line passes.
 it("SV6: before the call the run keeps the runner's search path, working folder and tooling: it uses only plain assignments, if, [ -n or -z, echo, git rev-parse, fetch or merge-base, and node on survivors.ts", () => {
   fc.assert(
     fc.property(
@@ -1124,13 +1248,20 @@ const HIDDEN = {
   late: (run: string) => run.replace(CALL, `files=(--base origin/main)\n${CALL}`),
   other: (run: string) => run.replace(CALL, `more=(--base origin/main)\n${CALL} "\${more[@]}"`),
   env: (run: string) => run.replace(CALL, CALL.replace(`\${files[@]}`, `\${FILES[@]}`)),
+  "read-plain": (run: string) => run.replace(CALL, () => `more=(--base origin/main)\n${CALL} $more`),
+  "read-quoted": (run: string) => run.replace(CALL, () => `more=(--base origin/main)\n${CALL} "$more"`),
+  "read-braced": (run: string) => run.replace(CALL, () => `more=(--base origin/main)\n${CALL} \${more}`),
+  "read-braced-quoted": (run: string) => run.replace(CALL, () => `more=(--base origin/main)\n${CALL} "\${more}"`),
+  "read-unquoted": (run: string) => run.replace(CALL, () => `more=(--base origin/main)\n${CALL} \${more[@]}`),
+  "files-unquoted": (run: string) => run.replace(CALL, () => CALL.replace(`"\${files[@]}"`, `\${files[@]}`)),
+  "files-plain": (run: string) => run.replace(CALL, () => `${CALL} "$files"`),
   unassigned: (run: string) =>
     run.replace(CALL, `${CALL} "\${extra[@]}"`).replace("files=()", "files=()\nextra=(--base x)"),
 };
 
 // Plant: read no array the call expands, or accept any array value, or let an array be assigned a plain value, or
-// accept an uppercase array name: the hidden flag passes.
-it('SV6: an array the call expands is assigned only () or (--files "$FILES"), so it hides no --base, --head or --answered', () => {
+// accept an uppercase array name, or read only the "${name[@]}" form of an array: the hidden flag passes.
+it(`SV6: an array the call expands is assigned only () or (--files "$FILES"), and is read only as "\${name[@]}", so it hides no --base, --head or --answered`, () => {
   fc.assert(
     fc.property(
       fc.constantFrom(...(Object.keys(HIDDEN) as Array<keyof typeof HIDDEN>)),
