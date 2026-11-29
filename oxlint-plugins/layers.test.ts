@@ -714,7 +714,7 @@ describe("the real rule file on planted trees", () => {
       "next-vitest": 0, // the shared test package rule: the test primitives, a package of their own below everything else of ours
       "kalfa-git": 0, // T1932's approved plan: source control reads commits and refs and imports no package of ours, so it ranks lowest
       "kalfa-diagnostics": 0, // it imports no package of ours, and kalfa-config (1) ranks above it
-      "kalfa-github": 2, // T1945's approved plan: the live Layer reads its settings through kalfa-config (1), so github ranks one above it
+      "kalfa-github": 3, // T1953's approved plan: the App login imports kalfa-secrets (2) for its signing key's types, so github ranks one above it
       "kalfa-cli": 2, // T2076's approved plan: it imports kalfa-diagnostics (0) only today, and kalfa-config (1) joins in ticket 2081, so it ranks above both
       "kalfa-secrets": 2, // T2053's approved plan: its settings read through kalfa-config (1), so secrets ranks one above it, beside github
       "kalfa-codehost": 2, // T1950's approved plan: it imports kalfa-git (0) for commits and refs and kalfa-config (1) for its setting, so it ranks one above the higher

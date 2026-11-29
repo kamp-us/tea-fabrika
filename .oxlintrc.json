@@ -6223,7 +6223,7 @@
       }
     },
     {
-      // @kalfa/github (ticket 1944) declares a REST operation and calls it through a service: it imports no kalfa or repo package, no Telemetry (its one span is made with `Effect.fn`), no Node module and no platform package, reads GitHub's types
+      // @kalfa/github (ticket 1944) declares a REST operation and calls it through a service: it imports no kalfa or repo package but `@kalfa/secrets`' root, as types only (ticket 1953: the App login takes a signing key; the other kalfa packages are listed by the shape of their names, so no `!` exemption un-restricts Secrets in the type-only group), no Telemetry (its one span is made with `Effect.fn`), no Node module and no platform package, reads GitHub's types
       // from `@octokit/openapi-types` as types only (the package has no JavaScript to load), and prints nothing. `node:*` holds `node:fs` and not `node:fs/promises`, so both spellings are listed, and every name of Node 26's
       // `require("node:module").builtinModules` is written bare below, subpaths included (regenerate the list with that call when Node moves). The other `@octokit` packages are listed by the shape of their names, not by a `!` exemption of the types package: oxlint reads the groups together, and an exemption in one group un-restricts a value import of that package in the other. The live Layer (ticket 1945) reaches the network through Effect's `HttpClient`, so `effect/http` is let through the bare-name Node group (its last two entries); `Settings.ts` has its own override below and refuses it again. Its tests and test support are left out. An override replaces a rule's options, so this repeats the base entries.
       "files": ["kalfa/github/src/**"],
@@ -6267,8 +6267,49 @@
                 "message": "Code never reaches a primitive: read a token. Only packages/fabrika-design/src/build/ imports Radix."
               },
               {
-                "group": ["@kalfa/**", "@kampus/**", "@tea-fabrika/**", "../../**"],
-                "message": "@kalfa/github imports no kalfa package and nothing of this repo (decision 0047): it is usable alone."
+                "group": [
+                  "@kalfa/[!s]*",
+                  "@kalfa/[!s]*/**",
+                  "@kalfa/s",
+                  "@kalfa/s/**",
+                  "@kalfa/s[!e]*",
+                  "@kalfa/s[!e]*/**",
+                  "@kalfa/se",
+                  "@kalfa/se/**",
+                  "@kalfa/se[!c]*",
+                  "@kalfa/se[!c]*/**",
+                  "@kalfa/sec",
+                  "@kalfa/sec/**",
+                  "@kalfa/sec[!r]*",
+                  "@kalfa/sec[!r]*/**",
+                  "@kalfa/secr",
+                  "@kalfa/secr/**",
+                  "@kalfa/secr[!e]*",
+                  "@kalfa/secr[!e]*/**",
+                  "@kalfa/secre",
+                  "@kalfa/secre/**",
+                  "@kalfa/secre[!t]*",
+                  "@kalfa/secre[!t]*/**",
+                  "@kalfa/secret",
+                  "@kalfa/secret/**",
+                  "@kalfa/secret[!s]*",
+                  "@kalfa/secret[!s]*/**",
+                  "@kalfa/secrets[-._a-z0-9]*",
+                  "@kalfa/secrets[-._a-z0-9]*/**",
+                  "@kampus/**",
+                  "@tea-fabrika/**",
+                  "../../**"
+                ],
+                "message": "@kalfa/github imports no kalfa package but @kalfa/secrets' root, for types only, and nothing of this repo (decision 0047): it is usable alone."
+              },
+              {
+                "group": ["@kalfa/secrets"],
+                "allowTypeImports": true,
+                "message": "@kalfa/github takes a signing key from @kalfa/secrets' root as a type only: import it with `import type`, and sign through the key's own `sign`."
+              },
+              {
+                "group": ["@kalfa/secrets/*", "@kalfa/secrets/**"],
+                "message": "@kalfa/github imports @kalfa/secrets' root for types only, and none of its other entry points."
               },
               {
                 "group": ["@opentelemetry/**", "@effect/opentelemetry", "@effect/opentelemetry/**"],

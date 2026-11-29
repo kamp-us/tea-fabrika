@@ -29,8 +29,11 @@ import {
   STAR,
   UPDATE_ISSUE,
   ZEN,
+  APP_INSTALLATIONS,
+  GET_APP,
 } from "./Octokit.test-support.ts";
 import { ListBranches } from "./Pages.test-support.ts";
+import * as GitHubTest from "./TestGitHub.ts";
 
 // A caller's Schemas, written the way a caller writes them: only the fields it reads.
 const CheckRun = Schema.Struct({
@@ -523,9 +526,9 @@ const Counted = Schema.String.pipe(
   }),
 );
 
-// T14. Plant: make `body` optional on every route, and the `/zen` line with no body compiles; type a text route's success as any
-// Schema, and the `Schema.Finite` line compiles; type `auth` as `string`, and the `"nobody"` line compiles; type `auth` as the
-// route's own parameter `A`, and the `"login"` line compiles.
+// T14, narrowed in 1953: `auth: "app"` is a way to send a request now, and T22 holds it. Plant: make `body` optional on every route,
+// and the `/zen` line with no body compiles; type a text route's success as any Schema, and the `Schema.Finite` line compiles; type
+// `auth` as `string`, and the `"nobody"` line compiles; type `auth` as the route's own parameter `A`, and the `"login"` line compiles.
 const routeOptions = () => {
   const ok = [
     GitHub.route(ZEN, { body: "text" }),
@@ -551,12 +554,10 @@ const routeOptions = () => {
   const nobody = GitHub.route(GET_REPO, { auth: "nobody" });
   // @ts-expect-error `login` is what a route does when it says nothing, so it is no value to write
   const login = GitHub.route(GET_REPO, { auth: "login" });
-  // @ts-expect-error `app` is no way this ticket sends a request
-  const app = GitHub.route(GET_REPO, { auth: "app" });
   // @ts-expect-error a media type is a text
   const accept = GitHub.route(GET_REPO, { accept: 1 });
 
-  expectTypeOf([ok, noBody, noBodyOption, octocat, number, nobody, login, app, accept]).toBeArray();
+  expectTypeOf([ok, noBody, noBodyOption, octocat, number, nobody, login, accept]).toBeArray();
   // The route holds what it was declared with, and the defaults when it left the options out.
   expectTypeOf(GitHub.route(ZEN, { body: "text" }).body).toEqualTypeOf<"text">();
   expectTypeOf(GitHub.route(GET_REPO).body).toEqualTypeOf<"json">();
@@ -798,4 +799,57 @@ const pagesType = (either: boolean, widened: GitHub.AnyRoute) => {
 it("T20 type: pages gives the success as a Stream that fails as call does, takes call's input, and compiles only for a GET with a declared answer", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(pagesType).toBeFunction();
+});
+
+// T22, the type of `auth: "app"` (ticket 1953): a route sent as the App. A8 is the run-time guard for a cast past these lines.
+// Plant: widen `Settings.auth` to `string`, and the `string` line compiles; keep `CallOptions` checking only `"none"`, and the token
+// lines compile; leave `"app"` out of `AnyRoute`'s auth, and the fake's and the pages' lines fail.
+const appAuth = () => {
+  const app = GitHub.route(GET_APP, { auth: "app" });
+
+  expectTypeOf(app.auth).toEqualTypeOf<"app">();
+  expectTypeOf(app).toEqualTypeOf<GitHub.Route<typeof GET_APP, never, Schema.Struct<None>, never, "json", "app">>();
+  expectTypeOf(GitHub.call(app, {})).toEqualTypeOf<Effect.Effect<void, Failures, GitHub.GitHub>>();
+  expectTypeOf(GitHub.call(app, {}, {})).toEqualTypeOf<Effect.Effect<void, Failures, GitHub.GitHub>>();
+
+  // @ts-expect-error a route sent as the App takes no token of the call's
+  const token = GitHub.call(app, {}, { token: Redacted.make("t") });
+
+  // Options typed as a union, or with the key optional: the route may be each value they may say.
+  const choose = (n: number): { readonly auth: "app" } | { readonly auth: "none" } =>
+    n === 0 ? { auth: "app" } : { auth: "none" };
+
+  const appOrNone = GitHub.route(GET_APP, choose(0));
+  expectTypeOf(appOrNone.auth).toEqualTypeOf<"app" | "none">();
+
+  const maybeApp: { readonly auth?: "app" } = {};
+  const appOrLogin = GitHub.route(GET_APP, maybeApp);
+  expectTypeOf(appOrLogin.auth).toEqualTypeOf<"app" | "login">();
+
+  // @ts-expect-error a route that may be sent as the App takes no token of the call's
+  const maybeAppToken = GitHub.call(appOrLogin, {}, { token: Redacted.make("t") });
+  // @ts-expect-error nor does one that may be the App or nobody
+  const appOrNoneToken = GitHub.call(appOrNone, {}, { token: Redacted.make("t") });
+  // @ts-expect-error `login` is what a route does when it says nothing, so it is no value to write
+  const login = GitHub.route(GET_APP, { auth: "login" });
+  // @ts-expect-error an auth typed as any text is no way to send a request
+  const anyText = (auth: string) => GitHub.route(GET_APP, { auth });
+
+  // The fake and pages take a GET sent as the App as they take one sent as the login.
+  const installations = GitHub.route(APP_INSTALLATIONS, {
+    auth: "app",
+    success: Schema.Array(Schema.Struct({ id: Schema.Int })),
+  });
+
+  const faked = GitHubTest.answer(installations, () => [{ id: 1 }]);
+  const paged = GitHub.pages(installations, {});
+
+  expectTypeOf(faked).toEqualTypeOf<GitHubTest.Answer>();
+  expectTypeOf(paged).toEqualTypeOf<Stream.Stream<ReadonlyArray<{ readonly id: number }>, Failures, GitHub.GitHub>>();
+  expectTypeOf([token, maybeAppToken, appOrNoneToken, login, anyText]).toBeArray();
+};
+
+it('T22 type: auth: "app" is a route sent as the App, takes no token of the call\'s, keeps every value its options may say, and the fake and pages take it', () => {
+  // These compile-time laws need tsc, which the lead runs after the build.
+  expectTypeOf(appAuth).toBeFunction();
 });

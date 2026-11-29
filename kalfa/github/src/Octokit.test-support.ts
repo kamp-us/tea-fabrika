@@ -42,6 +42,11 @@ export const GET_REPO = "GET /repos/{owner}/{repo}";
 
 export const README = "GET /repos/{owner}/{repo}/readme";
 
+/** The routes 1953's laws send as the App: the App itself, its start check's route, and its installations. */
+export const GET_APP = "GET /app";
+
+export const APP_INSTALLATIONS = "GET /app/installations";
+
 /** The route 1946's laws read as pages: a list of branches, which takes `per_page` and answers a list. */
 export const BRANCHES = "GET /repos/{owner}/{repo}/branches";
 
