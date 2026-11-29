@@ -300,6 +300,8 @@ describe("the gate's command line, today's tooling", () => {
       process.execPath,
       [".github/ci/mutation-gate.mjs", "--workflow", "mutation-heartbeat.yaml", "--job", "heartbeat", ...flags],
       {
+        // From the repo root, whichever folder the run started in: the path is the root's.
+        cwd: join(import.meta.dirname, "../.."),
         encoding: "utf8",
         env: { ...process.env, PATH: `${dir}:${process.env["PATH"]}`, GITHUB_EVENT_NAME: "push", GITHUB_OUTPUT: out },
       },

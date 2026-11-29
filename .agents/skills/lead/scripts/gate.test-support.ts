@@ -1,8 +1,8 @@
-// What the laws of the guard check's saved results and its line share (gatecache.ts, gatequeue.ts,
-// survivors.ts): a file system in memory, and a whole answer of the box. `wx` on a file that is there
+// What the laws of the guard check's saved results and its line share (mutation's gatecache.ts and survivors.ts, and
+// gatequeue.ts here): a file system in memory, and a whole answer of the box. `wx` on a file that is there
 // fails as the real one does.
 import { Effect, FileSystem, Layer, Path, PlatformError, Schema } from "effect";
-import type { Summary } from "../../lead/scripts/mutbox.ts";
+import type { Summary } from "./mutbox.ts";
 
 const Fault = {
   fields: { module: Schema.Literal("FileSystem"), method: Schema.String, pathOrDescriptor: Schema.String },

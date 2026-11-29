@@ -1,0 +1,27 @@
+{
+  "name": "@tea-fabrika/skill-lead",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The lead skill's scripts and their tests. A package of its own so a change to them runs only its tests and its dependents' (monorepo M7). It names each package its scripts and tests import, and type-checks them.",
+  "scripts": {
+    "test": "vitest run",
+    "lint": "node ../../../../oxlint-plugins/lint.ts .",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@kampus/vitest": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "fast-check": "catalog:",
+    "oxc-parser": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "volta": {
+    "extends": "../../../../package.json"
+  }
+}

@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
-import { answer, File, memory, Row } from "./gate.test-support.ts";
+import { answer, File, memory, Row } from "../../lead/scripts/gate.test-support.ts";
 import { find, keep, key, version } from "./gatecache.ts";
 
 // Today's tooling: the guard check's saved results, on a file system in memory.

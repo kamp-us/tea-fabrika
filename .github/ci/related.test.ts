@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { globSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { it, beforeAll } from "@effect/vitest";
 import { Effect, Record as Rec, Schema } from "effect";
@@ -28,9 +28,16 @@ const promised = <A>(run: () => PromiseLike<A>) =>
 // vitest.config.ts plugin that hands them to Vitest: every script alone then selects no test.
 const root = join(import.meta.dirname, "../..");
 
+// A skill's scripts/ is a workspace package (monorepo M7): its node_modules (installed packages, about 98,000 files) and
+// `.turbo` (turbo's task output) hold no script of this repo, and its own manifest, turbo config, tsconfig, Vitest config
+// and whole-repo list are no scripts, as oxlint-plugins/script-reads.mjs walks it.
+const NOT_SCRIPT =
+  /(?:^|\/)(?:node_modules|\.turbo)\/|\/scripts\/(?:package\.json|turbo\.json|tsconfig\.json|vitest\.config\.ts|repo-wide\.ts)$/;
+
 const files = readdirSync(join(root, ".agents/skills"), { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
-  .map((entry) => relative(root, join(entry.parentPath, entry.name)));
+  .map((entry) => relative(root, join(entry.parentPath, entry.name)))
+  .filter((path) => !NOT_SCRIPT.test(path));
 
 // A `fixtures/` folder under a skill's scripts holds data, not scripts. vitest.config.ts leaves it
 // out of the tests (`EXCLUDE`) and makes any change to it select every test (`**/fixtures/**` in
@@ -138,6 +145,25 @@ it.live.each(fixtures)("scenario: the fixture %s alone selects every test, as a 
     const every = yield* promised(() => affected(["pnpm-lock.yaml"]));
     expect(every.length).toBeGreaterThan(tests.length);
     expect(yield* promised(() => affected([path]))).toEqual(every);
+  }),
+);
+
+// Each tooling package's whole-repo list (monorepo M7), found by this test's own glob, never by reading the config.
+// vitest.projects.ts imports each one by a path it builds, which Vitest's import graph cannot follow.
+const REPO_WIDE_LISTS = globSync(
+  ["*/repo-wide.ts", ".github/*/repo-wide.ts", ".agents/skills/*/scripts/repo-wide.ts"],
+  { cwd: root },
+).toSorted();
+
+// The law on the project lists, which reads every list through the root config.
+const PROJECTS_LAW = "scripts/vitest-projects.test.ts";
+
+// scenario: every real whole-repo list alone, each in its own test, so one list's read cannot hide another's miss.
+// Plant: leave one package's list out of the root config's reads.
+it.live.each(REPO_WIDE_LISTS)("scenario: a change to %s alone selects the project-list law", (path) =>
+  Effect.gen(function* () {
+    expect(REPO_WIDE_LISTS.length, "the tooling packages have whole-repo lists").toBeGreaterThan(1);
+    expect(yield* promised(() => affected([path]))).toContain(PROJECTS_LAW);
   }),
 );
 

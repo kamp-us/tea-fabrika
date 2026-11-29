@@ -1,0 +1,19 @@
+{
+  "$schema": "../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.oxlintrc.json",
+        "$TURBO_ROOT$/vendor/anti-slop/**",
+        "$TURBO_ROOT$/AGENTS.md",
+        "$TURBO_ROOT$/pnpm-workspace.yaml",
+        "$TURBO_ROOT$/layer-rules.json",
+        "$TURBO_ROOT$/tsconfig*.json",
+        "$TURBO_ROOT$/.agents/tsconfig.json",
+        "$TURBO_ROOT$/.agents/raw.d.ts"
+      ]
+    }
+  }
+}

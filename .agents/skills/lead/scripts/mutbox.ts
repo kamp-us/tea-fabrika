@@ -95,8 +95,8 @@ import type { PlatformError } from "effect";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess } from "effect/process";
 import { parseSync, Visitor } from "oxc-parser";
-import { held, noteLine } from "../../mutation/scripts/gatequeue.ts";
-import type { Line } from "../../mutation/scripts/gatequeue.ts";
+import { held, noteLine } from "./gatequeue.ts";
+import type { Line } from "./gatequeue.ts";
 
 /** Docker's own label on every image and container this script makes, so cleanup finds them. */
 export const LABEL = "fabrika.mutbox=1";

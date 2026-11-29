@@ -8,11 +8,15 @@
     "node": ">=26"
   },
   "scripts": {
+    "test": "vitest run",
+    "lint": "node ../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@kalfa/cli": "workspace:*",
+    "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@oxlint/plugins": "catalog:",
     "@types/node": "catalog:",
@@ -20,7 +24,9 @@
     "fast-check": "catalog:",
     "oxc-parser": "catalog:",
     "oxc-resolver": "catalog:",
+    "oxlint": "catalog:",
     "postcss-value-parser": "catalog:",
+    "stylelint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:"

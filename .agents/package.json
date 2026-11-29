@@ -3,12 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The skills and the lead's own scripts. A package only so `pnpm typecheck` reads the quest scripts (ticket 486); its outside imports resolve from the root's dependencies, and it names each workspace package it imports, since the root names none.",
+  "description": "The skills and the lead's own scripts. Each skill's scripts/ is a package of its own, with its own tests and typecheck (monorepo M7); this one holds the shared tsconfig they extend, names each of them, and type-checks every skill file, so one in a skill with no package of its own is checked too.",
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
-    "@kampus/vitest": "workspace:*"
+    "@kampus/vitest": "workspace:*",
+    "@tea-fabrika/skill-lead": "workspace:*",
+    "@tea-fabrika/skill-mutation": "workspace:*",
+    "@tea-fabrika/skill-plan": "workspace:*",
+    "@tea-fabrika/skill-sev": "workspace:*",
+    "@tea-fabrika/skill-step-commit": "workspace:*"
   },
   "volta": {
     "extends": "../package.json"
