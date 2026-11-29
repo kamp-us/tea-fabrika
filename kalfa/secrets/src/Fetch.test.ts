@@ -32,6 +32,9 @@ import {
   valueTexture,
   watched,
 } from "./Secrets.test-support.ts";
+import { seedAt, signDeps, signTexture } from "./Sign.test-support.ts";
+import * as Signature from "./Signature.ts";
+import { standIn } from "./Signer.test-support.ts";
 
 const textured = Arbitrary.all({ names: nameTexture, values: valueTexture });
 
@@ -224,7 +227,7 @@ it.effect.prop(
             [MemoryStore.store],
             [secret],
             [memoryRoute(name)],
-            Layer.merge(MemoryStore.layer({ values: { [ITEM]: value.text } }), gated),
+            Layer.mergeAll(MemoryStore.layer({ values: { [ITEM]: value.text } }), MemoryStore.publicKeys, gated),
           ),
         ).pipe(Effect.orDie);
 
@@ -262,7 +265,11 @@ it.effect.prop(
               [MemoryStore.store],
               [secret],
               [memoryRoute(name)],
-              Layer.merge(MemoryStore.layer({ values: { [ITEM]: value.text } }), failingRecorder(value.text)),
+              Layer.mergeAll(
+                MemoryStore.layer({ values: { [ITEM]: value.text } }),
+                MemoryStore.publicKeys,
+                failingRecorder(value.text),
+              ),
             ),
           ),
           Effect.exit,
@@ -410,4 +417,57 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: 100, seed: SEED } },
+);
+
+// F4. Plant: give the key item as a value (a fetch of a key's item gives a value); answer `Missing absent` for a key item; give the item's key text.
+it.effect.prop(
+  "F4 never fetched: a fetch of a secret whose memory item holds a signing key fails SecretMissing kind for a key of either algorithm and writes no fact, while a value in another item still fetches",
+  { texture: signTexture },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const name = nameAt(texture.names, 0);
+      const secret = declare(name);
+      const stand = standIn();
+
+      for (const [index, algorithm] of Signature.all.entries()) {
+        const held = stand.key(algorithm, seedAt(texture, index));
+
+        const seen = yield* Effect.gen(function* () {
+          const exit = yield* fetchAs(secret, proofFor(name)).pipe(Effect.exit);
+          const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts);
+
+          return { exit, facts };
+        }).pipe(
+          Effect.provide(
+            environment([MemoryStore.store], [secret], [memoryRoute(name)], signDeps({ keys: { [ITEM]: held } })),
+          ),
+        );
+
+        expect(
+          Option.map(failure(seen.exit), (error) =>
+            Predicate.isTagged(error, "SecretMissing") ? missing(error) : error._tag,
+          ),
+          `${algorithm.name}: a key is never fetched`,
+        ).toEqual(Option.some({ tag: "SecretMissing", secret: name, store: "memory", item: ITEM, reason: "kind" }));
+        expect(seen.facts, `${algorithm.name}: and a fetch that gave nothing writes nothing`).toEqual([]);
+      }
+
+      // A value in another item still fetches, though a key sits in the first.
+      const value = yield* fetchAs(secret, proofFor(name)).pipe(
+        Effect.provide(
+          environment(
+            [MemoryStore.store],
+            [secret],
+            [memoryRoute(name, "beside")],
+            signDeps({
+              keys: { [ITEM]: stand.key(Signature.ed25519, seedAt(texture, 2)) },
+              values: { beside: texture.value },
+            }),
+          ),
+        ),
+      );
+
+      expect(Redacted.value(value), "the value beside the key fetches").toBe(texture.value);
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
 );

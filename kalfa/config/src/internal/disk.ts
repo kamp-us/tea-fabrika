@@ -7,7 +7,7 @@ import { ConfigProvider, Effect, Exit, FileSystem } from "effect";
 import type * as PlatformError from "effect/PlatformError";
 import type * as Setting from "../Declaration.ts";
 import * as change from "./change.ts";
-import type { Group } from "./check.ts";
+import type { Reader } from "./check.ts";
 import { type SettingsError, stop } from "./error.ts";
 import type { Format } from "./format.ts";
 import { contents, inFile, type Names, repoPlace, userPlace } from "./place.ts";
@@ -191,7 +191,7 @@ const write = Effect.fnUntraced(function* (app: string, found: Located, kind: "s
 });
 
 /** The span's attributes: which app, which setting and which file, and no value. */
-const attributes = (group: Group, setting: Setting.Any, file: Setting.File) =>
+const attributes = (group: Reader, setting: Setting.Any, file: Setting.File) =>
   Effect.annotateCurrentSpan({
     "kalfa.config.app": group.app,
     "kalfa.config.setting": setting.name,
@@ -200,7 +200,7 @@ const attributes = (group: Group, setting: Setting.Any, file: Setting.File) =>
 
 /** Sets one setting in the file `file` of `group`, which `found` locates, on disk, in the caller's span. */
 export const set = Effect.fnUntraced(function* (
-  group: Group,
+  group: Reader,
   format: Format,
   setting: Setting.Any,
   value: unknown,
@@ -215,7 +215,7 @@ export const set = Effect.fnUntraced(function* (
 
 /** Takes one setting out of the file `file` of `group`, which `found` locates, on disk, in the caller's span. */
 export const remove = Effect.fnUntraced(function* (
-  group: Group,
+  group: Reader,
   format: Format,
   setting: Setting.Any,
   file: Setting.File,

@@ -443,10 +443,9 @@ const REAL = [
   "next/packages/libfabrika/src/transport/internal/connection.ts",
   "next/programs/checklist/src/program.ts",
   "next/programs/counter/src/program.ts",
-  ".agents/skills/lead/scripts/flow/machine.ts",
 ];
 
-it.live("scenario: L5 the 13 measured machine file copies have zero hits", () =>
+it.live("scenario: L5 the 12 measured machine file copies have zero hits", () =>
   Effect.gen(function* () {
     // These are the plan's measured inputs, including both factory forms.
     const originals = Rec.fromEntries(

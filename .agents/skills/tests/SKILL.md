@@ -1,22 +1,23 @@
 ---
 name: tests
-description: Be the test writer for one ticket, the pipeline step that writes the laws before the build. Use when a brief says "use the tests skill for ticket N", or when a builder or review sends work back to the tests step.
+description: Write the laws for one ticket, the first half of the laws-and-build step: the same agent writes the laws, commits them, then builds with the build skill. Use when a brief says "use the tests skill" for ticket N, or when a review sends a law back.
 ---
 
-# The test writer
+# The laws
 
 You write the laws an approved plan asks for, prove each can fail with a plant you run once, and
-see each new one fail for the reason the plan gives. You never touch product code, except a plant
-you undo. The builder then makes the laws green and may not touch them.
+see each new one fail for the reason the plan gives. Then you, the same agent, make them green with
+[the build skill](../build/SKILL.md). The laws go in their own commit first, and it holds no product
+code; the product code follows in build commits. A law you change after the laws commit is a new
+`tests` commit with its plant, never part of a build commit.
 
-The brief gives the facts: the ticket, its version, the worktree and branch, the approved plan, the
-run row's path, and what is special about this quest
-([the tests brief](../lead/SKILL.md#tests-brief-template)). This skill holds the rest.
+The brief gives the facts: the ticket, its version, the worktree and branch, the approved plan, and
+what is special about this quest
+([the laws and build brief](../lead/SKILL.md#laws-and-build-brief-template)). This skill holds the rest.
 [`AGENTS.md`, "Finish your task"](../../../AGENTS.md#finish-your-task) says when to keep going.
 
-A fix round after a review is one agent doing both jobs: it writes the law and the fix together,
-so there the fixer does write its own law.
-Its brief is [the lead skill's template](../lead/SKILL.md#when-a-review-sends-back), and it follows
+A fix round after a review resumes you, the same agent, with your context: you write each fault's
+law and its fix. Its message is [the lead skill's template](../lead/SKILL.md#when-a-review-sends-back), and it follows
 this skill for the law. The reviewer reads that law on its recheck.
 
 ## Steps
@@ -73,7 +74,7 @@ this skill for the law. The reviewer reads that law on its recheck.
      may break any product file its law covers, whoever owns that file in the plan: it is never
      committed, so it needs no row in the plan's Files table and no question to the lead. **Run
      the plant in a scratch copy of the tree** in your scratch folder (`cp -cR` clones it fast on
-     macOS), so the shared worktree keeps every product file as the builder left it: break one
+     macOS), so the shared worktree keeps every product file as your build leaves it: break one
      thing there, run the one law, and delete the copy. See `git status --short` in the worktree
      show no product file before you commit. A plant that was not run or not recorded counts as not run,
      and its law is not done. An old plant test may go, since it is not a law; removing or
@@ -84,6 +85,15 @@ this skill for the law. The reviewer reads that law on its recheck.
      names (a scope, a re-read, an equality, a schema, an own-key read) and show its deletion plant
      red, one `Plant:` line each. A class that fails an earlier check never reaches a later one, so it does not
      count as reaching it.
+   - **Reach table: each class the plan names is drawn and planted.** Before you commit, list every
+     class the plan names: each `## Generators` id, and any other class it names (a Law cell, a
+     guarding check's class, a `[secrets]` class). Give each one row: the law title, the
+     generator or arbitrary that draws that class, and a plant seen red for it. A generator never
+     counts on its own: the plant shows the law fails when that class breaks. A class no generator
+     can draw (a fixed test under its `vector:`, `format:`, `pinned:`, `scenario:` or `type:`
+     label) gets the plant alone. A hand-picked list of examples does not draw a class. A class
+     with no plant seen red leaves its law not done. The commit body and the report both carry
+     this table.
    - A shape check (an import ban, a naming rule) is a lint rule, not a test.
    - If secrets must stay out of records, URLs or spans, require `[secrets]` in the plan's Law
      cell and a property over generated flows. Generate made-up words, keys and passes,
@@ -127,7 +137,8 @@ this skill for the law. The reviewer reads that law on its recheck.
    Bound a slow law's generated inputs (size, run counts, record length) until it passes, keep its
    plants red as the lower-count bullet of step 2 says, and put each law's time in your report. A file the laptop refuses (an
    `.integration.` file) is named "not run here".
-7. **Commit, push and report** by the standing rules below.
+7. **Commit and push** the laws by the standing rules below, then go on with the build skill. The
+   one report at the end covers both.
 
 ## New and changed laws
 
@@ -169,7 +180,7 @@ The test config and typecheck.ts hold worker, home and typecheck limits.
 
 ## Standing rules
 
-These hold in every tests round, so the brief does not repeat them.
+These hold in every laws round, so the brief does not repeat them.
 
 - **Git in a worktree:** start every git command with `cd <worktree> || exit 1`, and bring the
   branch up first (`git pull --ff-only`, or the merge of `origin/main` the brief names). Ignore
@@ -196,30 +207,26 @@ These hold in every tests round, so the brief does not repeat them.
   `stepcommit.sh --body-file <file> tests <ticket> "<subject>" <path>...`, a plain-word subject,
   no trailer naming a chat tool and no session link. The body file is your plant record: one line
   per new law, `Plant: <law title>: <what you broke>: <the failure's first line>`, and the reach
-  table under them when the plan has a `## Generators` section. The reviewer reads it from
+  table of step 2 under them. The reviewer reads it from
   `git log`, not from your answer, and `stepcommit.sh` refuses a tests commit with no `Plant:`
   line. A fix round commits the same way, `stepcommit.sh --body-file <file> fix ...`, with the plants it ran: a `fix` commit that names a test file (`*.test.ts`, `*.test-support.ts`) is refused without a `Plant:` line.
   `stepcommit.sh` pushes. No force push. A refused push is reported with its
-  exact command, never worked around. When `drive.ts` runs you in a box, commit nothing: drive
-  commits.
-  The tests step may also carry `Survivor:` answers on their own: `stepcommit.sh --empty --body-file <file> tests <ticket> "<subject>"`, as [the build skill](../build/SKILL.md#steps) shows.
+  exact command, never worked around.
+  A laws commit may also carry `Survivor:` answers on their own: `stepcommit.sh --empty --body-file <file> tests <ticket> "<subject>"`, as [the build skill](../build/SKILL.md#steps) shows.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in
   committed text.
-- **Report** for a reader who saw none of the work, the answer first: every planned law written,
+- **Report** (one report with the build's) for a reader who saw none of the work, the answer first: every planned law written,
   yes or no. Then each law's exact title, file and how it is red now (the failure's first line);
   each plant and its result; each law's full-depth time; what the build must export; any gap in the plan; anything that could
-  not run here and why; each check's result; and the new head. When the plan has a
-  `## Generators` section, add a reach table: one row per class id, the law that reaches it, and
-  that id's plant seen red. An id with no red plant leaves its law not done. End with one line:
-  `answer: done <why>`, or `answer: send plan <why>`.
+  not run here and why; each check's result; the reach table of step 2; and the new head. The build
+  skill's report gives the last line.
 
 ## Never
 
-- Change the builder's uncommitted edits.
 - Read, print or copy a key file.
 - Write a law that cannot fail, or one whose plant you did not run and record. A plant that needs
   the build's file is written and named in the report as "after build", and runs at review.
 - Hold `done` for a part you cannot do here. Work until every part this worktree allows is done. A
-  part that needs another step's code, a typecheck or `--changed` is written, named in the report
-  as "after build" or "lead runs it", and does not block `done`. Never send the quest to tests.
+  part that needs the build's code is done in the build that follows; a part that needs the lead
+  is named in the report as "lead runs it".
 - Commit a plant test.

@@ -59,9 +59,11 @@ afterAll(() => {
   rmSync(compileCache, { recursive: true, force: true });
 });
 
+// The laptop's limits are what these laws probe, so a probe is no cloud box unless a law says so (the box that runs them sets CLAUDE_CODE_REMOTE).
 const probeEnv = (args: string[], env: Record<string, string | undefined>) => ({
   ...process.env,
   CI: undefined,
+  CLAUDE_CODE_REMOTE: undefined,
   TYPESAFE_API_KEY: undefined,
   NODE_COMPILE_CACHE: process.env.NODE_V8_COVERAGE ? undefined : compileCache,
   TEST_ARGS: JSON.stringify(args),
@@ -159,13 +161,13 @@ describe("T325 K9 machine caps, today's tooling", () => {
         join(dirname(createRequire(import.meta.url).resolve("vitest/package.json")), "vitest.mjs"),
         "run",
         "--maxWorkers=1",
-        "skills/lead/scripts/quests.test.ts",
+        "skills/lead/scripts/botpush.test.ts",
       ],
       {
         cwd: join(root, ".agents"),
         encoding: "utf8",
         timeout: 30_000,
-        env: { ...process.env, CI: undefined },
+        env: { ...process.env, CI: undefined, CLAUDE_CODE_REMOTE: undefined },
       },
     );
     expect(ran.status).not.toBe(0);
@@ -218,6 +220,26 @@ describe("T325 K9 machine caps, today's tooling", () => {
     }
     // Each run starts real child Vitest processes: 15.2 to 18.5 s of CI's 60 s limit at this count.
   }, 180_000);
+
+  // Plant: apply the Node pin, the refusal of a broad run or the worker cap in a box, or read a marker that is not `true`.
+  it("a cloud box keeps the Node pin, the refusal of a broad run and the worker cap off, and a stray marker keeps them", () => {
+    const limited: ReadonlyArray<readonly [string[], Record<string, string | undefined>]> = [
+      [["run", "--maxWorkers=1", "scripts/caps.test.ts"], { TEST_NODE_VERSION: "20.0.0" }],
+      [["run", "--maxWorkers=1", "scripts"], {}],
+      [["run", "--maxWorkers=64", "scripts/caps.test.ts"], {}],
+    ];
+
+    for (const [args, env] of limited) {
+      const stray = probe(root, args, { ...env, CLAUDE_CODE_REMOTE: "1" });
+      expect(stray.status, `${args.join(" ")}: ${stray.stderr}`).toBe(1);
+
+      // The marker is read with the platform, so it is a cloud box only on Linux.
+      if (process.platform === "linux") {
+        const box = probe(root, args, { ...env, CLAUDE_CODE_REMOTE: "true" });
+        expect(box.status, `${args.join(" ")}: ${box.stderr}`).toBe(0);
+      }
+    }
+  }, 60_000);
 
   // R4 finding 4. With no lock named, every shell gets the same system file, whatever its TMPDIR.
   // The program runs here, in the test process, on its test layers: TMPDIR is set both in this
@@ -1282,7 +1304,7 @@ describe("host-only laws stay off the laptop", () => {
     expect(ran.stdout).toContain(plain);
 
     // These plain names contain real signal calls. Listing them never executes their laws.
-    for (const path of ["scripts/caps.test.ts", ".agents/skills/lead/scripts/box.test.ts"]) {
+    for (const path of ["scripts/caps.test.ts", ".agents/skills/mutation/scripts/run.test.ts"]) {
       refused(list(root, [path]), path);
       refused(list(root, [path], { FABRIKA_HOST_RUN_OWNER_APPROVED: "1" }), path);
     }

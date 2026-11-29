@@ -8,12 +8,12 @@ Written from 2026-11-15, when issue 1297 took four full runs for three causes, a
 found real faults in every CI fix but one and each landed after one fix round, two at most. Their field notes are
 `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`. `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts` and `land.ts` is `node .agents/skills/lead/scripts/land.ts`.
+`node .agents/skills/sev/scripts/sev.ts` and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
 
 ## Trigger
 
-A sev fix's `ci-required` is not a success at its head, its review sent it back, or `land.ts merge <pr> --admin`
-refused it. After a merge, main's next full run is red again on the same issue: that is a new cause, and it starts
+A sev fix's `ci-required` is not a success at its head, its review sent it back, or a check before its admin merge
+failed. After a merge, main's next full run is red again on the same issue: that is a new cause, and it starts
 from `sev-main-is-red.md`.
 
 ## Roles
@@ -25,8 +25,8 @@ from `sev-main-is-red.md`.
 
 ## Steps
 
-- [ ] Read why. `land.ts merge` names the missing part in its refusal: not the fix, `ci-required` not a success at
-  the head, or a head behind origin/main. A merge gate refusal is the gate's own, not a red check.
+- [ ] Read why. Name the missing part: not the fix, `ci-required` not a success at
+  the head, or a head behind origin/main.
 - [ ] A red job: read its failing steps and test lines. A flaky law is fixed the day it is seen, never run again
   until green.
 - [ ] A review that sent it back: one fix agent writes the law and the fix together. After the second sent-back review the lead decides a further
@@ -41,7 +41,7 @@ from `sev-main-is-red.md`.
 
 ## Exit
 
-The fix lands by `land.ts merge <pr> --admin`, or it is dropped (`sev.ts fix --drop` in a sev1, the owner's word in a
+The fix lands by admin merge, or it is dropped (`sev.ts fix --drop` in a sev1, the owner's word in a
 sev0) and its work moves to a new fix.
 
 ## Comms

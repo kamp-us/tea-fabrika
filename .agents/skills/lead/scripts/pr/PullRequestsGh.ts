@@ -7,7 +7,6 @@ import { type Given, lastLine, run } from "./command.ts";
 import {
   type Detail,
   type Merged,
-  Patch,
   type PullRequest,
   PullRequests,
   PullRequestsError,
@@ -60,9 +59,6 @@ const Viewed = Schema.fromJsonString(
 
 const VIEW_FIELDS = `${FIELDS},baseRefName,title,body,mergeCommit,mergeable`;
 
-/** One line of the files list as `patches` asks jq to print it. */
-const PatchRow = Schema.fromJsonString(Patch);
-
 /**
  * The merge call that adds a pull request to the queue: a squash, pinned to the head that was
  * checked. It carries no `--admin`, no `--auto` and no other merge method (a pull request whose steps passed lands on green CI alone).
@@ -78,7 +74,7 @@ export const mergeArgs = (repo: string, number: number, oid: string): ReadonlyAr
   oid,
 ];
 
-/** The admin merge, pr/Merge.ts's alone (the lead admin-merges a docs-only pull request after checking it is not broken; a sev0 is the owner's call, and it freezes CI and lands ready pull requests one at a time): the same pinned squash, past the queue. */
+/** The admin merge (the lead admin-merges a docs-only pull request after checking it is not broken; a sev0 is the owner's call, and it freezes CI and lands ready pull requests one at a time): the same pinned squash, past the queue. */
 export const adminArgs = (repo: string, number: number, oid: string): ReadonlyArray<string> => [
   ...mergeArgs(repo, number, oid),
   "--admin",
@@ -327,28 +323,6 @@ export const make = (
       return out.split("\n").filter((path) => path !== "");
     });
 
-    // The same paged list, one JSON line per file. GitHub leaves `patch` out for a file it will not show.
-    const patches = Effect.fn("PullRequestsGh.patches")(function* (number: number) {
-      const out = yield* gh([
-        "api",
-        "--paginate",
-        `repos/${repo}/pulls/${number}/files`,
-        "--jq",
-        ".[] | {path: .filename, patch: (.patch // null)}",
-      ]);
-
-      return yield* Effect.forEach(
-        out.split("\n").filter((row) => row !== ""),
-        (row) =>
-          Schema.decodeEffect(PatchRow)(row).pipe(
-            Effect.mapError(() =>
-              PullRequestsError.make({ reason: "gh api pulls/files answered a shape we do not read" }),
-            ),
-          ),
-        { concurrency: "unbounded" },
-      );
-    });
-
     const arm = Effect.fn("PullRequestsGh.arm")(function* (number: number, oid: string) {
       const id = (yield* gh(["pr", "view", String(number), "-R", repo, "--json", "id", "--jq", ".id"])).trim();
 
@@ -387,7 +361,6 @@ export const make = (
       queue: queue(),
       openIssues: openIssues(),
       files,
-      patches,
       arm,
       admin,
     });

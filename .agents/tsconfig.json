@@ -51,46 +51,8 @@
     // Fails on its own: the checks it breaks, with counts. Fix the file, then delete its line.
     // TS2379
     "skills/lead/scripts/botpush.test.ts",
-    // catchToOrElseSucceed x4
-    "skills/lead/scripts/boxfiles.ts",
-    // schemaClassMissingBrand
-    "skills/lead/scripts/ci/History.ts",
-    // schemaNumber x5, preferTypedSchemaDecoder x5, newSchemaClass x3, unnecessaryArrowBlock, TS7022
-    "skills/lead/scripts/ci/HistoryGh.ts",
-    // schemaNumber x2
-    "skills/lead/scripts/ci/HistoryTest.ts",
-    // schemaNumber x5, TS2550, TS7006
-    "skills/lead/scripts/ci/Speed.ts",
-    // newSchemaClass
-    "skills/lead/scripts/ci/typecheck.test.ts",
-    // allOfMapToForEach
-    "skills/lead/scripts/gcloop.test.ts",
-    // preferTypedSchemaDecoder
-    "skills/lead/scripts/land.test.ts",
-    // newSchemaClass x33, schemaClassMissingBrand x2, instanceOfSchema x2, catchToOrElseSucceed, preferTypedSchemaDecoder
-    "skills/lead/scripts/land.ts",
-    // newSchemaClass x7, preferTypedSchemaDecoder x3, schemaClassMissingBrand x2, schemaNumber, multipleCatchTag, catchToOrElseSucceed, TS2345
-    "skills/lead/scripts/movecheck.ts",
-    // preferTypedSchemaDecoder
-    "skills/lead/scripts/pr/ClosesFs.test.ts",
-    // newSchemaClass
-    "skills/lead/scripts/pr/ClosesTest.ts",
-    // newSchemaClass, TS2741
-    "skills/lead/scripts/pr/Merge.test.ts",
-    // schemaNumber x3, schemaClassMissingBrand, unnecessaryFailYieldableError, newSchemaClass
-    "skills/lead/scripts/pr/Merge.ts",
     // newSchemaClass x3
     "skills/lead/scripts/pr/Publish.test.ts",
-    // TS2322 x8, TS2339 x8, newSchemaClass x2, TS7006 x2, TS7053, TS2488
-    "skills/lead/scripts/pr/Queue.test.ts",
-    // newSchemaClass x2
-    "skills/lead/scripts/pr/SweepsProcess.ts",
-    // newSchemaClass
-    "skills/lead/scripts/pr/SweepsTest.ts",
-    // TS2345
-    "skills/lead/scripts/pr/Unlisted.test.ts",
-    // preferTypedSchemaDecoder x5, TS2375, missingEffectContext, instanceOfSchema
-    "skills/lead/scripts/replay.ts",
     // TS7006 x3, TS2307 x2
     "skills/mutation/scripts/depth.arbitrary.ts",
     // TS2322
@@ -121,18 +83,6 @@
     // Clean itself, but imports a file above. tsc checks an excluded file once a root file imports it, and reports its
     // errors at that file's own path, so the importer has to be left out too.
     // Delete its line once the file it names is fixed.
-    // imports boxfiles.ts
-    "skills/lead/scripts/boxfiles.test.ts",
-    // imports HistoryGh.ts, HistoryTest.ts, Speed.ts
-    "skills/lead/scripts/ci-speed.test.ts",
-    // imports History.ts, HistoryGh.ts, Speed.ts
-    "skills/lead/scripts/ci-speed.ts",
-    // imports movecheck.ts
-    "skills/lead/scripts/movecheck.test.ts",
-    // imports Merge.ts
-    "skills/lead/scripts/pr/Gate.test.ts",
-    // imports replay.ts
-    "skills/lead/scripts/replay.test.ts",
     // imports depth.ts
     "skills/mutation/scripts/depth.config.ts",
     // imports depth.ts

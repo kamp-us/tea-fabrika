@@ -6,16 +6,14 @@
 # names a plant:, rg: or law: proof (survivors.ts's parser says how). A 'Survivor-withdrawn: <file>:<line> <reason>' line takes an earlier row back. A tests commit that only carries those lines needs no plant record.
 # --body-file puts the file's text in the commit body. A tests commit needs one with a plant line
 # ("Plant: <law>: <what was broken>: <first red line>"; a fix commit needs it only when it names a
-# *.test.ts or *.test-support.ts file), so a reviewer reads the plants in git log;
-# a box's commit (STEPCOMMIT_BOX) is drive's, which holds the report, and needs none.
+# *.test.ts or *.test-support.ts file), so a reviewer reads the plants in git log.
 # <step> is tests, build, mutation, lead, or fix (a 0177 fix round: one agent writes the law and the
-# fix, so it may hold exam paths and takes tests' and build's paths; it leaves no step note).
-# A commit made without --commit-only carries a plain step note, {"step", "ticket"} on refs/notes/fabrika; the box route
-# (--commit-only) leaves the note to MAIN, which writes it at fetch.
+# fix, so it may hold exam paths). A build commit that names an exam path is refused. Staged files
+# are format-checked and linted, and the commit is pushed unless --commit-only holds it back.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 exec python3 - "$here" "$@" <<'PY'
-import hashlib, json, os, pathlib, re, subprocess, sys, tempfile
+import json, os, pathlib, re, subprocess, sys, tempfile
 here = pathlib.Path(sys.argv[1])
 args = sys.argv[2:]
 only, empty, body_file = False, False, None
@@ -49,12 +47,12 @@ if empty and step != "lead":
     except ValueError: refuse("cannot read the Survivor: lines with answer.ts: " + read.stderr.strip(), 2)
     if bad: refuse(asked + "; this line answers or withdraws nothing (a Survivor: line needs a reason and evidence that names a plant:, rg: or law: proof; a Survivor-withdrawn: line needs a place and a reason): " + bad[0], 2)
 # The tests step's plant record lives only in its answer, which a reviewer never reads. A tests commit
-# (or a fix round that names a test file) carries it in the body: one "Plant: ..." line per new law (and, when the plan has a Generators
-# section, the reach table under it). A box's commit is drive's, and its report holds the record.
+# (or a fix round that names a test file) carries it in the body: one "Plant: ..." line per new law (and the reach table under it, as the
+# tests skill says; this script does not check the table).
 # A fix round (one agent writes the law and the fix) owes it too, when a commit holds a test file.
 owes = (step == "tests" and not empty) or (step == "fix" and any(re.search(r"\.(test|test-support)\.ts\Z", p) for p in paths))
-if owes and not os.environ.get("STEPCOMMIT_BOX") and not re.search(r"^[ \t]*plant:[ \t]*\S", body, re.I | re.M):
-    refuse("a tests commit needs its plant record in the body: pass --body-file <file> holding one line per new law, 'Plant: <law title>: <what you broke>: <the failure's first line>', and the reach table when the plan has a Generators section", 7)
+if owes and not re.search(r"^[ \t]*plant:[ \t]*\S", body, re.I | re.M):
+    refuse("a tests commit needs its plant record in the body: pass --body-file <file> holding one line per new law, 'Plant: <law title>: <what you broke>: <the failure's first line>', and the reach table as the tests skill says", 7)
 def git(*args, **kw):
     return subprocess.run(["git", *args], capture_output=True, **kw)
 root = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.decode().strip())
@@ -92,229 +90,10 @@ if merging:
     if [p for p in staged_names() if p not in brought and p not in named]:
         refuse("the index already holds staged changes beyond the merge's; name each resolved conflict and commit only your own paths", 4)
 branch = git("branch", "--show-current").stdout.decode().strip()
-# A lead note for a ticket whose open PR is on another branch would make box.sh new's shared-ticket scan read that
-# ticket as held by two branches (PRs 609, 614, 615 and 617). The PR's ticket is any note on its commits: a refusal
-# here only asks for another ticket.
-if step == "lead" and not only:
-    quest = branch.removesuffix("-wip")
-    # A lead note is written under a real ticket: an open one in the tracker, or an open GitHub issue of this
-    # repo (the kalfa build tickets are issues). A made-up number (ticket 0, 9902) is a note no ticket owns,
-    # and two such notes read as one ticket held by two branches. STEPCOMMIT_TICKETS names the command that lists the tracker's
-    # tickets (a test's stub); the default asks the app's own tracker.
-    unknown = "a lead note cannot be written: "
-    main_dir = os.environ.get("MAIN") or str(pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.decode().strip()).parent)
-    lister = os.environ["STEPCOMMIT_TICKETS"].split() if os.environ.get("STEPCOMMIT_TICKETS") else ["node", main_dir + "/apps/fabrika/src/cli.ts", "post", "list", "--as", "lead"]
-    home = os.environ.get("FABRIKA_HOME") or str(pathlib.Path.home() / "Library/Application Support/@kampus/fabrika-app")
-    try: listed = subprocess.run(lister, capture_output=True, text=True, env=dict(os.environ, FABRIKA_HOME=home))
-    except OSError: listed = None
-    tracker = None if listed is None or listed.returncode else {m.group(1) for m in re.finditer(r": #([0-9]+) open ", listed.stdout)}
-    if tracker is None or ticket not in tracker:
-        # Not an open tracker ticket: is it an open GitHub issue? A pull request answers `issue view` too, and its url says /pull/.
-        try: viewed = subprocess.run(["gh", "issue", "view", ticket, "--json", "state,url"], capture_output=True, text=True)
-        except OSError: viewed = None
-        issue = None
-        if viewed is not None and not viewed.returncode:
-            try: issue = json.loads(viewed.stdout)
-            except ValueError: issue = None
-        found = isinstance(issue, dict) and isinstance(issue.get("url"), str) and "/issues/" in issue["url"]
-        # GitHub answered "no such issue" (exit 1 and its own words), as against not answering at all.
-        answered = issue is not None or (viewed is not None and "Could not resolve" in viewed.stderr)
-        if found and issue.get("state") == "OPEN": pass
-        elif not answered:
-            refuse(unknown + "ticket " + ticket + " is not an open tracker ticket" + (" (the tracker cannot be read)" if tracker is None else "") + " and GitHub cannot say if it is an open issue", 5)
-        else:
-            refuse(f"unknown_ticket: {ticket} is not an open tracker ticket or an open GitHub issue; write a lead note under the ticket of the work (file one with tracker_file when there is none), never a made-up number", 5)
-    # gh pr list --json commits asks for every author too, which GitHub refuses as too big.
-    query = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100){totalCount nodes{number headRefName baseRefOid headRefOid commits(first:100){totalCount nodes{commit{oid}}}}}}}"
-    cannot = "open PRs cannot be read, so a lead note cannot be checked: "
-    sha1 = re.compile(r"[0-9a-f]{40}\Z")
-    def read_prs():
-        try:
-            listed = subprocess.run(
-                ["gh", "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", "query=" + query],
-                capture_output=True,
-                text=True,
-            )
-        except OSError as e: refuse(cannot + str(e), 5)
-        if listed.returncode: refuse(cannot + listed.stderr.strip(), 5)
-        try:
-            response = json.loads(listed.stdout)
-            if not isinstance(response, dict) or response.get("errors"):
-                refuse(cannot + "unexpected answer", 5)
-            prs = response["data"]["repository"]["pullRequests"]
-            nodes, total = prs["nodes"], prs["totalCount"]
-        except (ValueError, KeyError, TypeError): refuse(cannot + "unexpected answer", 5)
-        if not isinstance(nodes, list) or type(total) is not int or total != len(nodes):
-            refuse(cannot + "more open PRs than one read holds or an invalid PR count", 5)
-        numbers = set()
-        for pr in nodes:
-            try:
-                number, head = pr["number"], pr["headRefName"]
-                commits, expected = pr["commits"]["nodes"], pr["commits"]["totalCount"]
-            except (KeyError, TypeError): refuse(cannot + "unexpected PR row", 5)
-            if type(number) is not int or number < 1 or number in numbers or not isinstance(head, str) or not head:
-                refuse(cannot + "invalid or duplicate PR row", 5)
-            numbers.add(number)
-            if not isinstance(commits, list) or type(expected) is not int or expected < len(commits):
-                refuse(cannot + "invalid PR commit count", 5)
-            seen = set()
-            for item in commits:
-                try: oid = item["commit"]["oid"]
-                except (KeyError, TypeError): refuse(cannot + "unexpected PR commit", 5)
-                if not isinstance(oid, str) or not sha1.fullmatch(oid):
-                    refuse(cannot + "invalid PR commit SHA", 5)
-                if oid in seen: refuse(cannot + "repeated PR commit SHA", 5)
-                seen.add(oid)
-        return prs
-
-    def pr_snapshot(prs):
-        return tuple(
-            (
-                pr["number"],
-                pr["headRefName"],
-                pr.get("baseRefOid"),
-                pr.get("headRefOid"),
-                pr["commits"]["totalCount"],
-                tuple(item["commit"]["oid"] for item in pr["commits"]["nodes"]),
-            )
-            for pr in prs["nodes"]
-        )
-
-    def compare_pr(pr, expected):
-        base, head = pr.get("baseRefOid"), pr.get("headRefOid")
-        if (
-            not isinstance(base, str)
-            or not sha1.fullmatch(base)
-            or not isinstance(head, str)
-            or not sha1.fullmatch(head)
-        ):
-            refuse(cannot + f"PR {pr['number']} has invalid frozen refs", 5)
-        endpoint = f"repos/{{owner}}/{{repo}}/compare/{base}...{head}?per_page=100"
-        try:
-            compared = subprocess.run(
-                ["gh", "api", "--paginate", "--slurp", endpoint], capture_output=True, text=True
-            )
-        except OSError as e: refuse(cannot + str(e), 5)
-        if compared.returncode: refuse(cannot + "compare request failed: " + compared.stderr.strip(), 5)
-        try: pages = json.loads(compared.stdout)
-        except ValueError: refuse(cannot + "compare response was not valid JSON", 5)
-        page_count = (expected + 99) // 100
-        if not isinstance(pages, list) or len(pages) != page_count:
-            refuse(cannot + f"PR {pr['number']} compare pages are incomplete", 5)
-        oids, seen = [], set()
-        for index, page in enumerate(pages):
-            if (
-                not isinstance(page, dict)
-                or type(page.get("ahead_by")) is not int
-                or page["ahead_by"] != expected
-                or type(page.get("total_commits")) is not int
-                or page["total_commits"] != expected
-            ):
-                refuse(cannot + f"PR {pr['number']} compare count changed", 5)
-            base_commit = page.get("base_commit")
-            if not isinstance(base_commit, dict) or base_commit.get("sha") != base:
-                refuse(cannot + f"PR {pr['number']} compare refs changed", 5)
-            commits = page.get("commits")
-            page_size = min(100, expected - index * 100)
-            if not isinstance(commits, list) or len(commits) != page_size:
-                refuse(cannot + f"PR {pr['number']} compare page is incomplete", 5)
-            for commit in commits:
-                oid = commit.get("sha") if isinstance(commit, dict) else None
-                if not isinstance(oid, str) or not sha1.fullmatch(oid):
-                    refuse(cannot + f"PR {pr['number']} compare has an invalid commit SHA", 5)
-                if oid in seen: refuse(cannot + f"PR {pr['number']} compare repeats a commit SHA", 5)
-                seen.add(oid)
-                oids.append(oid)
-        if len(oids) != expected or not oids or oids[-1] != head:
-            refuse(cannot + f"PR {pr['number']} compare count or tip changed", 5)
-        return oids
-
-    prs = read_prs()
-    before = pr_snapshot(prs)
-    commits_by_pr, used_compare = {}, False
-    for pr in prs["nodes"]:
-        listed_commits = pr["commits"]["nodes"]
-        expected = pr["commits"]["totalCount"]
-        if len(listed_commits) == expected:
-            commits_by_pr[pr["number"]] = [item["commit"]["oid"] for item in listed_commits]
-        else:
-            compared_commits = compare_pr(pr, expected)
-            listed_oids = {item["commit"]["oid"] for item in listed_commits}
-            if not listed_oids.issubset(set(compared_commits)):
-                refuse(cannot + f"PR {pr['number']} compare omitted a listed PR commit", 5)
-            commits_by_pr[pr["number"]] = compared_commits
-            used_compare = True
-    if used_compare and pr_snapshot(read_prs()) != before:
-        refuse(cannot + "open PR data changed during the check", 5)
-    notes = dict(reversed(l.split()) for l in git("notes", "--ref=fabrika", "list").stdout.decode().splitlines() if len(l.split()) == 2)
-    def ticket_of(sha):
-        if sha not in notes: return None
-        try: note = json.loads(git("cat-file", "blob", notes[sha]).stdout)
-        except ValueError: return None
-        return note.get("ticket") if isinstance(note, dict) else None
-    for pr in prs["nodes"]:
-        other = pr["headRefName"].removesuffix("-wip")
-        if other != quest and any(ticket_of(oid) == ticket for oid in commits_by_pr[pr["number"]]):
-            refuse(f"shared_ticket: ticket {ticket}'s open PR {pr['number']} is on {pr['headRefName']}; a lead note here would make that PR's ticket read as held by two branches. Note under a lead ticket of your own instead.", 5)
-# A box tree sits in BOXES/box (lead/scripts/quest.ts boxTree); a sign worktree, and an older tree, in BOXES.
-boxes = pathlib.Path(os.environ.get("BOXES", str(root.parent.parent if root.parent.name == "box" else root.parent)))
-def facts(path):
-    return dict(l.split(": ", 1) for l in path.read_text().splitlines() if ": " in l)
-# The box this runs in: STEPCOMMIT_BOX (drive's detached sign worktree), else the checkout's own
-# folder. Only outside a box, a live box on the branch (its folder still there); never a stale file.
-named_box = os.environ.get("STEPCOMMIT_BOX")
-own = boxes / "state" / ((named_box or root.name) + ".box")
-state = None
-if named_box and not own.exists(): refuse("not_owner: no facts for box " + named_box)
-if own.exists():
-    state = facts(own)
-    if not named_box and state.get("branch") != branch: refuse("not_owner: branch differs from box")
-else:
-    for path in sorted((boxes / "state").glob("*.box")):
-        found = facts(path)
-        if found.get("branch") == branch and any((d / path.stem).is_dir() for d in (boxes / "box", boxes)): state = found; break
-owners = None
-if state:
-    if state.get("ticket") != ticket: refuse("not_owner: ticket differs from box")
-    data = pathlib.Path(state["plan"]).read_bytes().split(b"\n", 2)
-    if len(data) < 3 or hashlib.sha256(data[2]).hexdigest() != state.get("plan-sha256"):
-        refuse("plan approval body hash mismatch")
-    if not re.fullmatch(rb"Approved by the lead agent, builds \S(?:.*\S)?; body " + state["plan-sha256"][:12].encode(), data[0]):
-        refuse("plan approval line mismatch")
-    read = subprocess.run(["sh", str(here / "../../plan/scripts/plancheck.sh"), "--owners-json", state["plan"]], capture_output=True, text=True)
-    if read.returncode: refuse("not_owner: cannot read plan")
-    owners = json.loads(read.stdout)
-def owner_of(p):
-    # A row ending in / owns every path under it; a plain prefix (owned.ts, owned.tsx) does not.
-    if p in owners: return owners[p]
-    if any(part in ("", ".", "..") for part in p.split("/")): return None
-    under = [k for k in owners if k.endswith("/") and p.startswith(k)]
-    return owners[max(under, key=len)] if under else None
-def unlisted_exam(paths):
-    # The exam is the test writer's, so a tests
-    # commit may hold an exam path the plan gives to no step. The list is the box base's, never the
-    # checkout's, so a step cannot widen the exam to take a path. exam.py prints "path<TAB>glob" per
-    # hit and exits 1; any other answer allows nothing.
-    unlisted = [p for p in paths if owner_of(p) is None]
-    if step not in ("tests", "fix") or not unlisted: return set()
-    listed = git("show", state.get("base", "") + ":exam-paths.json")
-    if listed.returncode: return set()
-    with tempfile.NamedTemporaryFile(suffix=".json") as exam_list:
-        exam_list.write(listed.stdout); exam_list.flush()
-        exam = subprocess.run([sys.executable, str(here / "exam.py"), exam_list.name, *unlisted], capture_output=True, text=True)
-    if exam.returncode != 1: return set()
-    return {l.rsplit("\t", 1)[0] for l in exam.stdout.splitlines() if "\t" in l}
 def check(paths):
     if role == "build":
         exam = subprocess.run([sys.executable, str(here / "exam.py"), "exam-paths.json", *paths], capture_output=True)
-        if exam.returncode: refuse("a build may not commit exam paths; answer send to tests", 3)
-    if owners is not None:
-        exam = unlisted_exam(paths)
-        # mutation takes tests' paths too; a fix round (0177) is tests and build in one agent.
-        mine = {"mutation": {"mutation", "tests"}, "fix": {"tests", "build"}}.get(step, {step})
-        for p in paths:
-            if owner_of(p) not in mine and p not in exam:
-                refuse("not_owner: " + p)
+        if exam.returncode: refuse("a build may not commit exam paths; commit the laws as a tests commit first", 3)
 check(named)
 # A case-only rename on a disk that ignores case (id.ts to Id.ts): git keeps the index's old name
 # and stages nothing new under the new one, so the old entry goes first. Only a tracked path that
@@ -381,33 +160,6 @@ try:
         if linted.returncode and "No files found to lint" not in said:
             print(said, file=sys.stderr, end="" if said.endswith("\n") else "\n")
             refuse("lint_failed: the staged files have lint findings above; CI would fail them. Fix them, then commit again", 9)
-    # CI's typecheck job runs `typecheck` in every workspace package (scripts/typecheck.ts CHECK); a commit
-    # that passes lint and tests can still fail it. Run that same script, with CHECK's incremental flags,
-    # in each package that owns a committed .ts file, so the package list stays the packages' own
-    # `typecheck` scripts and there is no second copy. A box's commit (STEPCOMMIT_BOX) skips it: drive's
-    # host part checks there. A tests commit skips it too: its laws name exports the build has not
-    # written yet, so it is red on types by design, and the build's commit is the first that must pass.
-    # No .ts file, or no package with a typecheck script above it: nothing runs.
-    if not named_box and step != "tests":
-        owners_seen = {}
-        for p in staged:
-            if not re.search(r"\.(ts|tsx|mts|cts)\Z", p) or not (root / p).exists(): continue
-            d = pathlib.PurePosixPath(p).parent
-            while str(d) != ".":
-                pkg = root / d / "package.json"
-                if pkg.is_file():
-                    try: scripts = json.loads(pkg.read_text()).get("scripts", {})
-                    except ValueError: scripts = {}
-                    if "typecheck" in scripts: owners_seen[str(d)] = True; break
-                d = d.parent
-        for d in owners_seen:
-            checked = subprocess.run(
-                ["nice", "-n", "15", "pnpm", "--dir", str(root / d), "run", "typecheck", "--incremental", "--tsBuildInfoFile", "node_modules/.cache/tsc/typecheck.tsbuildinfo"],
-                capture_output=True, text=True, env=dict(os.environ, CI="1"),
-            )
-            if checked.returncode:
-                print(checked.stdout + checked.stderr, file=sys.stderr)
-                refuse("typecheck_failed: " + d + " does not typecheck; CI would fail it. Fix the errors above", 8)
 except SystemExit:
     git("--literal-pathspecs", "restore", "--staged", "--", *staged)
     raise
@@ -418,16 +170,9 @@ if not coauthor:
     coauthor = f"{name} <{email}>"
 commit = subprocess.run(["git", "-c", "user.name=fabrikalfa[bot]", "-c", "user.email=353269643+fabrikalfa[bot]@users.noreply.github.com", "commit", "-q", *(["--allow-empty"] if empty else []), "-m", subject, *(["-m", body] if body else []), "-m", "Co-authored-by: " + coauthor])
 if commit.returncode: sys.exit(commit.returncode)
-if not only and step != "fix":
-    # The step and ticket as a plain note, for what reads a commit's step (box.sh, chain.ts). Nothing signs it.
-    noted = subprocess.run(["git", "notes", "--ref=fabrika", "add", "-f", "-m", json.dumps({"step": role, "ticket": ticket}, separators=(",", ":")), "HEAD"], capture_output=True)
-    if noted.returncode:
-        sys.stderr.buffer.write(noted.stderr)
-        sys.exit(noted.returncode)
 subprocess.run(["git", "log", "--oneline", "-1"])
-# 0134: a commit leaves the laptop now. A box's commit (STEPCOMMIT_BOX, a detached sign
-# worktree) is pushed by the quest's host part right after: drive.ts's pushing phase, the host step.
-if not only and not named_box:
+# 0134: a commit leaves the machine now, unless --commit-only holds it back.
+if not only:
     publisher = os.environ["STEPCOMMIT_PUBLISHER"].split() if os.environ.get("STEPCOMMIT_PUBLISHER") else ["node", str(here / "../../lead/scripts/publish.ts")]
     if subprocess.run([*publisher, branch]).returncode: refuse(f"committed, but not pushed (0134); run node .agents/skills/lead/scripts/publish.ts {branch or '<branch>'} where the push can run", 6)
 PY
