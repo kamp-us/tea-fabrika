@@ -19,6 +19,9 @@ export type Comment = {
   readonly issue: number;
   body: string;
   readonly author_association: string;
+  /** GitHub's times for it, ISO 8601; the layer stamps each write from the world's clock. */
+  readonly created_at: string;
+  updated_at: string;
 };
 
 /** GitHub as the layer sees it; a law may change any of it while a store runs. */
@@ -30,7 +33,21 @@ export type World = {
   readonly failing: Set<Method>;
   /** Every call, as `METHOD endpoint`, answered or refused. */
   readonly calls: Array<string>;
+  /** GitHub's clock in ms: each write is stamped with it, then it moves a second. A law may set it. */
+  clock: number;
 };
+
+/** The world's clock at its start: 2026-11-29T02:00:00Z. */
+export const START = 1_795_917_600_000;
+
+/** A comment as a law writes one straight into the world, at `at` (ISO 8601). */
+export const comment = (
+  id: number,
+  issue: number,
+  body: string,
+  author_association: string,
+  at = "2026-11-29T01:00:00Z",
+): Comment => ({ id, issue, body, author_association, created_at: at, updated_at: at });
 
 export const world = (issues: ReadonlyArray<Issue> = [], comments: ReadonlyArray<Comment> = []): World => ({
   issues: [...issues],
@@ -38,7 +55,16 @@ export const world = (issues: ReadonlyArray<Issue> = [], comments: ReadonlyArray
   labels: new Set(),
   failing: new Set(),
   calls: [],
+  clock: START,
 });
+
+/** The world's clock now, as GitHub writes a time (whole seconds), moving it a second. */
+const stamp = (w: World): string => {
+  const at = new Date(w.clock).toISOString().replace(/\.\d{3}Z$/, "Z");
+  w.clock += 1000;
+
+  return at;
+};
 
 const json = (value: unknown) => JSON.stringify(value);
 
@@ -101,20 +127,27 @@ const answer = (w: World, method: Method, endpoint: string, fields: Readonly<Rec
     const issue = Number(onIssue[1]);
 
     if (method === "GET") {
-      return Effect.succeed(
-        json(
-          onePage(
-            Arr.filter(w.comments, (c) => c.issue === issue),
-            query,
-          ),
-        ),
-      );
+      const since = query.get("since")?.replace(/\.\d{3}Z$/, "Z") ?? null;
+      const rows = Arr.filter(w.comments, (c) => c.issue === issue && (since === null || c.updated_at >= since));
+
+      return Effect.succeed(json(onePage(rows, query)));
     }
 
     const id = Arr.reduce(w.comments, 0, (top, c) => Math.max(top, c.id)) + 1;
-    w.comments.push({ id, issue, body: fields["body"] ?? "", author_association: "OWNER" });
+    const at = stamp(w);
 
-    return Effect.succeed(json({ id }));
+    const made = {
+      id,
+      issue,
+      body: fields["body"] ?? "",
+      author_association: "MEMBER",
+      created_at: at,
+      updated_at: at,
+    };
+
+    w.comments.push(made);
+
+    return Effect.succeed(json(made));
   }
 
   const edited = /^issues\/comments\/([0-9]+)$/.exec(tail);
@@ -127,8 +160,9 @@ const answer = (w: World, method: Method, endpoint: string, fields: Readonly<Rec
     }
 
     found.value.body = fields["body"] ?? "";
+    found.value.updated_at = stamp(w);
 
-    return Effect.succeed(json({ id: found.value.id }));
+    return Effect.succeed(json(found.value));
   }
 
   return refused(404, endpoint);

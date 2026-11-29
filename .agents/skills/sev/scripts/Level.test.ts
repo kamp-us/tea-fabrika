@@ -6,6 +6,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, FileSystem, Option, Path, Result, Schema, Array as Arr, pipe } from "effect";
 import * as Level from "./Level.ts";
+import * as Log from "./Log.ts";
 
 const AT = "2026-11-14T19:00:00.000Z";
 
@@ -439,5 +440,33 @@ describe("the log file", () => {
       expect(yield* fs.readFileString((yield* Path.Path).join(dir, "log.jsonl"))).toBe(before);
       expect((yield* Level.read(dir)).sev0._tag).toBe("open");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("a log two sessions wrote", () => {
+  it.effect(
+    "scenario: a second close written by a session that raced the first is set aside and named, and the next sev0 opens",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "sev-" });
+        const encode = Schema.encodeSync(Schema.fromJsonString(Level.Entry));
+        const closed = Level.Entry.cases.closed.make({ at: AT, by: "lead" });
+        yield* Level.write(dir, lineFor({ tag: "opened", branch: "fabrikalfa/ci-cache" }));
+        // Both sessions read the sev0 open, then each wrote its close: the store takes both.
+        yield* Log.file.append(dir, encode(closed), "closed");
+        yield* Log.file.append(dir, encode(closed), "closed");
+        yield* Log.file.append(dir, "not a line of the log", "closed");
+
+        const read = yield* Level.read(dir);
+        expect(read.sev0._tag).toBe("closed");
+        expect(read.skipped).toEqual([
+          { line: 3, reason: "closed: no sev0 is open" },
+          { line: 4, reason: "not a line this script wrote" },
+        ]);
+
+        yield* Level.write(dir, lineFor({ tag: "opened", branch: "fabrikalfa/ci-legs" }));
+        expect((yield* Level.read(dir)).sev0._tag).toBe("open");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
