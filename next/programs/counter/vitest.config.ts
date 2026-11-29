@@ -1,11 +1,11 @@
-import shared from "tea-fabrika/vitest.shared.ts";
+import { base } from "@kalfa/quality/vitest";
 // @kampus/counter's own tests, run by its `test` script (turbo's `test` task) from this folder: the plain tests only, as a
 // pull request runs them. The root config lists this file as a project of its own, and its `next` project leaves this
 // folder out, so a root `--changed` still runs these tests and `--project next` does not.
 import { defineConfig, mergeConfig } from "vitest/config";
 
 export default mergeConfig(
-  shared,
+  base,
   defineConfig({
     test: {
       name: "@kampus/counter",
