@@ -8,9 +8,28 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    ".": "./src/index.ts",
     "./DocsOnly": "./src/DocsOnly.ts",
     "./DocsOnly.test-support": "./src/DocsOnly.test-support.ts",
     "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@kalfa/config": "workspace:*",
+    "@kalfa/git": "workspace:*",
+    "@kalfa/ledger": "workspace:*"
+  },
+  "peerDependencies": {
+    "@effect/vitest": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

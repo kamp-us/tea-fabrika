@@ -1,0 +1,49 @@
+/**
+ * The root entry point of `@kalfa/ci`: the pure core of CI, which builds of a repository run and which start first.
+ *
+ * **Details**
+ *
+ * `Slots` is folded from the facts CI keeps on the Ledger, and a `Read` is answered from it. The docs-only classifier is `@kalfa/ci/DocsOnly`, apart, since
+ * it imports nothing.
+ */
+/**
+ * The ids of a build request and its build, a priority class, a job, the ask and the four states of a build.
+ *
+ * @category models
+ */
+export * as Build from "./Build.ts";
+
+/**
+ * What CI answers with when it does not do what it was asked.
+ *
+ * @category errors
+ */
+export * as Errors from "./Errors.ts";
+
+/**
+ * The facts CI keeps, each one Ledger entry, and how each is kept.
+ *
+ * @category models
+ */
+export * as Fact from "./Fact.ts";
+
+/**
+ * A question about CI's builds as a value.
+ *
+ * @category reads
+ */
+export * as Read from "./Read.ts";
+
+/**
+ * The settings of the package: classes, slots, jobs and the conflict bound.
+ *
+ * @category settings
+ */
+export * as Settings from "./Settings.ts";
+
+/**
+ * The builds of one repository folded from CI's facts, and which a free slot admits next.
+ *
+ * @category models
+ */
+export * as Slots from "./Slots.ts";
