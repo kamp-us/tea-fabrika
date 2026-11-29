@@ -15,6 +15,7 @@ import {
   Option,
   Predicate,
   References,
+  Scheduler,
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -1144,9 +1145,9 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
     );
 
     // Plant: in the memory ledger, make the append await each woken waiter's code (a `Deferred` per waiter that it completes after its own code, joined by the
-    // append) (f).
+    // append) (f); in `wait`, answer with no `Effect.yieldNow` first, so the waiter's code runs inside the append (f).
     it.effect.prop(
-      "W4 the append never waits on a reader: with waits whose code after the answer never ends, and waits interrupted while open, every append still answers its Placed, the log keeps counting, and a wait opened beside them still answers",
+      "W4 the append never waits on a reader: with waits whose code after the answer never ends, and waits interrupted while open, every append still answers its Placed before the code of any wait it woke has run, the log keeps counting, and a wait opened beside them still answers",
       { texture: waits },
       ({ texture }) =>
         fresh(
@@ -1160,10 +1161,21 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
             const stream = Arr.getUnsafe(WAITED, texture.target);
             const head = log.head(stream);
 
-            // (f) Waits whose code after the answer never ends: the first append wakes some of them, and the next appends meet them woken.
-            yield* Effect.forEach(
+            // (f) Waits whose code after the answer never ends: the first append wakes some of them, and the next appends meet them woken. Their first code is
+            // one synchronous mark, so an append that runs a woken wait's code before it answers shows as a mark set by then.
+            const marked: Array<number> = [];
+
+            const endless = yield* Effect.forEach(
               texture.forever,
-              (ahead) => begin(Effect.andThen(waitFor(ledger, stream, head + ahead), Effect.never)),
+              (ahead) =>
+                begin(
+                  Effect.gen(function* () {
+                    yield* waitFor(ledger, stream, head + ahead);
+                    yield* Effect.sync(() => marked.push(ahead));
+
+                    return yield* Effect.never;
+                  }),
+                ),
               { concurrency: 1 },
             );
 
@@ -1194,10 +1206,31 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
               const step = log.keep(`round ${round}`, stream, `w${round}`, "T", { w: round });
 
-              problems.push(...(yield* playSteps(ledger, [step])));
+              // The mark is read in the same run of the appending fiber as the append's answer: it never hands the scheduler a turn between the two, so a mark set by
+              // then was set inside the append. The waits this append wakes, and those it does not wake yet, have none.
+              const played = yield* Effect.gen(function* () {
+                const found = yield* playSteps(ledger, [step]);
+
+                return { found, early: marked.filter((ahead) => ahead >= round) };
+              }).pipe(Effect.provideService(Scheduler.PreventSchedulerYield, true));
+
+              problems.push(...played.found);
+              expect(played.early, `round ${round}: no woken wait ran its code before the append answered`).toEqual([]);
             }
 
             expect(problems, "every append answers its Placed, in order").toEqual([]);
+
+            // The marks are only an observation when the waits ran: each one the appends woke leaves its mark once the fibers have run, and ends only when interrupted.
+            for (const fiber of endless) {
+              expect(yield* stopped(fiber), "a wait whose code never ends is still running").toBe("waiting");
+            }
+
+            expect(
+              marked.toSorted((left, right) => left - right),
+              "each wait the appends woke ran its code after the answer",
+            ).toEqual(
+              texture.forever.filter((ahead) => ahead < texture.rounds).toSorted((left, right) => left - right),
+            );
 
             const woken = yield* Fiber.join(probe);
 
