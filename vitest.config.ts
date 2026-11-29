@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { basename, join, relative } from "node:path";
@@ -10,6 +10,7 @@ import packageJson from "./package.json" with { type: "json" };
 import { changedFiles } from "./vitest.changed.ts";
 import { broadRefusal, cloudBox, hostFiles } from "./vitest.hostrun.ts";
 import { Shards } from "./vitest.shards.ts";
+import sharedConfig from "./vitest.shared.ts";
 
 // Today's version's tests. It is frozen (today's version takes no new work), and no CI job runs them; they run on the laptop.
 const TODAY = ["apps/*/src/**/*.test.ts", "packages/*/src/**/*.test.ts", "programs/*/src/**/*.test.ts"];
@@ -65,9 +66,22 @@ const EXCLUDE = [
   "kalfa/**/dist/**",
 ];
 
+// A package of next/'s globs that has its own vitest.config.ts runs its own tests (its `test` script, turbo's `test`
+// task), so the `next` project leaves its folder out and the root lists its config as a project of its own: a root
+// `--changed` still runs its tests, and `--project next` does not. Found by a glob over the same package folders as
+// NEXT's, so a new package's config needs no edit here. `testConfig` below keeps its files, since Stryker reads that one
+// flat config and must keep reaching them; their settings are vitest.shared.ts's in both.
+const OWN_CONFIGS = globSync(
+  [...new Set(NEXT.map((glob) => `${glob.slice(0, glob.indexOf("/src/"))}/vitest.config.ts`))],
+  { cwd: import.meta.dirname },
+).toSorted();
+
+const OWN_FOLDERS = OWN_CONFIGS.map((path) => `${path.slice(0, -"/vitest.config.ts".length)}/**`);
+
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
-  setupFiles: ["./scripts/vitest.setup.ts"],
+  // The setup file and the time limits, shared with each package's own config (vitest.shared.ts).
+  ...sharedConfig.test,
   // A changed trigger selects every test in CI. Tests read these files without importing them.
   // `--changed` swaps a lockfile, `tsconfig*.json` or `package.json` it can tie to packages for
   // those packages' tests, and leaves the rest to select all (vitest.changed.ts).
@@ -82,18 +96,6 @@ const shared = {
     "**/fixtures/**",
     "**/.gitattributes",
   ],
-  // One time limit for every test, chosen from measured times, not vitest's 5 s default,
-  // which turned main red 6 times for slow tests and found no bug (experiment 125).
-  // Measured on 2026-10-24: the slowest test in 128 CI runs took 17.9 s (60 s is 3.3 times
-  // that); with two whole suites side by side on one laptop, the slowest took 28.4 s (60 s
-  // is 2.1 times that). A test does not set its own limit to get room on a busy machine; if
-  // tests grow slower, measure again and change this number.
-  testTimeout: 60_000,
-  // The same limit for a `beforeAll` or `afterAll`, for the same reason, not vitest's 10 s
-  // default, which failed a git set-up on CI once with no bug (code-host-local). A hook is
-  // set-up for its tests, so it gets their limit. Measured on 2026-10-24 with three whole
-  // suites side by side: no file's hooks took more than 1.5 s in all.
-  hookTimeout: 60_000,
   // `--shard` gives each machine about the same seconds, from measured times, not the same count
   // of files (vitest.shards.ts).
   sequence: { sequencer: Shards },
@@ -281,7 +283,11 @@ export const projects = [
   { extends: true, test: { name: "tooling-integration", include: [...TOOLING_INTEGRATION], exclude: [...EXCLUDE] } },
   {
     extends: true,
-    test: { name: "next", include: [...NEXT], exclude: [...EXCLUDE, ...INTEGRATION, ...VISUAL, ...KALFA_VISUAL] },
+    test: {
+      name: "next",
+      include: [...NEXT],
+      exclude: [...EXCLUDE, ...INTEGRATION, ...VISUAL, ...KALFA_VISUAL, ...OWN_FOLDERS],
+    },
   },
   { extends: true, test: { name: "next-integration", include: [...INTEGRATION], exclude: [...EXCLUDE] } },
   {
@@ -352,7 +358,8 @@ export default defineConfig({
   test: {
     ...shared,
     maxWorkers: workers,
-    projects: [...projects],
+    // Each package with its own config is a project of its own, as that config says (OWN_CONFIGS above).
+    projects: [...projects, ...OWN_CONFIGS],
     // What `--changed` starts from: git's changed files, with a lockfile, tsconfig or package.json
     // change narrowed to the packages it reaches (vitest.changed.ts). Vitest reads it from the root.
     experimental: { vcsProvider: changedFiles },
