@@ -1230,7 +1230,7 @@ export const reached = (
 /** The ways a value holds another that a re-export may take. */
 export const HOLDERS = ["field", "item", "static", "symbol", "hidden", "getter", "map", "set", "prototype"] as const;
 
-export type Holder = (typeof HOLDERS)[number];
+type Holder = (typeof HOLDERS)[number];
 
 /** `inner`, held in the way `form` says. */
 export const heldIn = (form: Holder, inner: Anything): Anything =>
@@ -1267,10 +1267,10 @@ interface Kept {
 /** The two ways to change what a caller holds: widen what a model grants, or narrow it and spoil the rule's kind. */
 export const TAMPERS = ["widen", "narrow"] as const;
 
-export type Tamper = (typeof TAMPERS)[number];
+type Tamper = (typeof TAMPERS)[number];
 
 /** A model declared from `declarations`, and the objects its caller still holds. */
-export interface Holding {
+interface Holding {
   readonly model: Loose;
   /** How many objects the caller holds: each relation, and each rule. */
   readonly count: number;
