@@ -10,7 +10,7 @@
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
  * span, no log line and no error.
  */
-import { Effect, Exit, Layer, Option, Predicate, type Redacted, Schema } from "effect";
+import { Context, Effect, Exit, Layer, Option, Predicate, type Redacted, Schema, Tracer } from "effect";
 import { FetchHttpClient, type HttpClientError, HttpClient, HttpClientRequest, UrlParams } from "effect/http";
 import * as GitHub from "./GitHub.ts";
 import * as wire from "./internal/wire.ts";
@@ -60,8 +60,8 @@ const build = (options: {
 
       // For an App login: one App token, shared by every call. The key's needs are taken from the Layer's build, since a call is
       // sent where they are not. A token is kept 8 minutes; a failure is kept for nothing, so the next call signs again. Calls at the
-      // same moment wait on one sign.
-      const context = yield* Effect.context<unknown>();
+      // same moment wait on one sign. The build's own parent span is left out, so each sign is a child of the call that needed it.
+      const context = Context.omit(Tracer.ParentSpan)(yield* Effect.context<unknown>());
 
       const appToken = Predicate.isTagged(login, "App")
         ? yield* Login.appLogin(login.key, login.appId).pipe(
