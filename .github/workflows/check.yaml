@@ -539,8 +539,9 @@ jobs:
     steps:
       # Every tunable of the select and related jobs is one key of the CI_CONFIG repository variable, a JSON object, so changing
       # a number needs no commit. This step runs first and fails with the variable's name and the JSON to set when
-      # the variable or one of its keys is missing; it uses the runner's own Node, with no checkout. The keys below
-      # are exactly the keys the two jobs read (workflow-lint's R3 holds that).
+      # the variable or one of its keys is missing, or when the keys break a relation the jobs need; it uses the runner's
+      # own Node, with no checkout. The keys below are exactly the keys the two jobs read, and their values pass the
+      # relations (workflow-lint's R3 holds both).
       - name: check CI_CONFIG
         env:
           CI_CONFIG: ${{ vars.CI_CONFIG }}
@@ -567,6 +568,16 @@ jobs:
           const missing = Object.keys(keys).find((key) => !ok(key));
           if (missing !== undefined) {
             console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable is missing or lacks "${missing}"; set it to ${JSON.stringify(keys)}`);
+            process.exit(1);
+          }
+          const broken = [
+            ["limit_integration < related_integration_timeout_minutes", config.limit_integration < config.related_integration_timeout_minutes],
+            ["limit_tooling < related_tooling_timeout_minutes", config.limit_tooling < config.related_tooling_timeout_minutes],
+            ["most_integration + most_tooling <= max_parallel", config.most_integration + config.most_tooling <= config.max_parallel],
+            ["select_set_timeout_minutes < select_timeout_minutes", config.select_set_timeout_minutes < config.select_timeout_minutes],
+          ].find(([, holds]) => !holds);
+          if (broken !== undefined) {
+            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable breaks ${broken[0]}`);
             process.exit(1);
           }
           JS

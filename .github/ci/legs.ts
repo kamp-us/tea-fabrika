@@ -152,7 +152,7 @@ const search = (
 /**
  * The fewest legs past `most` whose longest share fits `limit`, or undefined when no count does: the
  * count the planner wants above the cap. A file alone over the limit fits no count, so the scan is
- * skipped then. A share is a leg's seconds, counted as `seconds` counts them.
+ * skipped then. A share is a leg's `seconds`.
  */
 const fitPast = (
   files: readonly string[],
@@ -160,15 +160,12 @@ const fitPast = (
   limit: number,
   table: Readonly<Record<string, number>>,
 ): number | undefined => {
-  const unmeasured = median(Rec.values(table));
-  const share = (leg: readonly string[]) => leg.reduce((sum, path) => sum + (rowOf(table, path) ?? unmeasured), 0);
-
-  if (files.some((path) => share([path]) > limit)) {
+  if (files.some((path) => seconds([path], table) > limit)) {
     return undefined;
   }
 
   for (let count = most + 1; count <= files.length; count++) {
-    if (split(files, count, table).every((leg) => share(leg) <= limit)) {
+    if (split(files, count, table).every((leg) => seconds(leg, table) <= limit)) {
       return count;
     }
   }
