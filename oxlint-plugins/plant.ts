@@ -7,11 +7,12 @@ import { Array as Arr, Record as Rec, Effect, FileSystem, Path, Schema, Stream }
 import { ChildProcess } from "effect/process";
 import { ruleBlocks } from "./one-rule.test-support.ts";
 
-/** One fire: the rule's code, as oxlint prints it (`fabrika(no-of)`), where, and what it says. */
+/** One fire: the rule's code, as oxlint prints it (`fabrika(no-of)`), where, and what it says. The column counts UTF-8 bytes from 1. */
 interface Fire {
   readonly code: string;
   readonly file: string;
   readonly line: number;
+  readonly column: number;
   readonly message: string;
 }
 
@@ -22,7 +23,11 @@ const Report = Schema.Struct({
       code: Schema.optional(Schema.String),
       filename: Schema.String,
       message: Schema.String,
-      labels: Schema.optional(Schema.Array(Schema.Struct({ span: Schema.Struct({ line: Schema.Finite }) }))),
+      labels: Schema.optional(
+        Schema.Array(
+          Schema.Struct({ span: Schema.Struct({ line: Schema.Finite, column: Schema.optional(Schema.Finite) }) }),
+        ),
+      ),
     }),
   ),
 });
@@ -118,6 +123,7 @@ const lint = Effect.fnUntraced(function* (files: Readonly<Record<string, string>
     code: d.code ?? "",
     file: d.filename,
     line: d.labels?.[0]?.span.line ?? 0,
+    column: d.labels?.[0]?.span.column ?? 0,
     message: d.message,
   }));
 }, Effect.scoped);

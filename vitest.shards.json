@@ -1,7 +1,4 @@
 {
-  ".agents/skills/lead/scripts/box.test.ts": 348.7,
-  ".agents/skills/lead/scripts/gc.test.ts": 0.1,
-  ".agents/skills/lead/scripts/redact.test.ts": 7.2,
   ".agents/skills/lead/scripts/skillscheck.test.ts": 25.9,
   ".agents/skills/mutation/scripts/run.test.ts": 5.8,
   ".agents/skills/mutation/scripts/sample.test.ts": 0.5,
@@ -684,18 +681,14 @@
   "programs/tracker/src/ticket.test.ts": 0,
   "programs/tracker/src/tracker.test.ts": 3.2,
   "programs/tracker/src/window.test.ts": 0,
-  ".agents/skills/lead/scripts/boxrm.test.ts": 170.2,
   ".agents/skills/lead/scripts/loosening.test.ts": 234.6,
   "scripts/caps.test.ts": 108.5,
   "oxlint-plugins/padding-line-between-statements.test.ts": 44.7,
-  ".agents/skills/lead/scripts/leakgrep.test.ts": 34.2,
   ".agents/skills/lead/scripts/mutbox.test.ts": 34,
   "oxlint-plugins/program-package-layout.test.ts": 80.3,
   "vitest.shards.test.ts": 0.3,
   "next/packages/libfabrika/src/node/StartChildBoundary.integration.test.ts": 215,
   "next/packages/libfabrika/src/node/StartChildExit.integration.test.ts": 95,
   "next/packages/libfabrika/src/node/tasks/TasksDiscovery.integration.test.ts": 30.8,
-  ".agents/skills/lead/scripts/boxrm.guards.test.ts": 206.6,
-  ".agents/skills/lead/scripts/boxrm.storage.test.ts": 250.2,
   ".agents/skills/plan/scripts/plancheck.draft.test.ts": 193.3
 }

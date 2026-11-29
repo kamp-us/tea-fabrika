@@ -9,8 +9,8 @@ import { cacheFiles, lintCaches } from "./workflow-lint/caches.ts";
 import { changesJob } from "./workflow-lint/changes.ts";
 import { checkJob } from "./workflow-lint/check-job.ts";
 import { ciRequired } from "./workflow-lint/ci-required.ts";
-import { lintCiSpeed } from "./workflow-lint/ci-speed.ts";
 import { classifyStep } from "./workflow-lint/classify.ts";
+import { configChecks } from "./workflow-lint/config.ts";
 import { failFast } from "./workflow-lint/fail-fast.ts";
 import { lintHost } from "./workflow-lint/host.ts";
 import { lintIssues } from "./workflow-lint/issues.ts";
@@ -24,6 +24,7 @@ import { record } from "./workflow-lint/record.ts";
 import { relatedChecks } from "./workflow-lint/related.ts";
 import { lintScheduled } from "./workflow-lint/scheduled.ts";
 import { ends, legs, map, nextJob, numbered, type Require, type Rule } from "./workflow-lint/shared.ts";
+import { lintSurvivors } from "./workflow-lint/survivors.ts";
 import { timeTables } from "./workflow-lint/time-tables.ts";
 import { token } from "./workflow-lint/token.ts";
 import { triggers } from "./workflow-lint/triggers.ts";
@@ -53,6 +54,7 @@ const CHECK_RULES: readonly Rule[] = [
   mergeLine,
   nextLaws,
   relatedChecks,
+  configChecks,
   timeTables,
 ];
 
@@ -94,11 +96,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         .flatMap(([path, text]) => lintNoTooling(path, text)),
       ...lintIssues(files.workflows),
       ...lintCaches(files),
-      ...lintCiSpeed(read(".github/workflows/ci-speed.yaml")),
       ...lintHost(read(".github/workflows/host.yaml")),
       ...lintPlant(read(".github/workflows/plant.yaml")),
       ...lintL11(read(".github/workflows/l11-exercise.yaml")),
       ...lintMutation(read(".github/workflows/mutation.yaml"), read(".github/workflows/mutation-heartbeat.yaml")),
+      ...lintSurvivors(read(".github/workflows/survivors.yaml")),
     ];
 
     const manifest: unknown = JSON.parse(read("package.json"));

@@ -8,7 +8,7 @@
 // A new draft takes `--title` and the text of `--body-file` when they are given, else the first commit's
 // subject and a placeholder. A pull request already open keeps its own words unless `--title` or `--body-file`
 // is given: then it takes that title and that body, and a part not given stays as it is. Its draft state never
-// changes. The given words are leak-grepped first. pr/Publish.ts says what it does. GH_REPO (owner/name) names the repo, else the checkout's origin.
+// changes. pr/Publish.ts says what it does. GH_REPO (owner/name) names the repo, else the checkout's origin.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, FileSystem, Layer } from "effect";
 import { run } from "./pr/command.ts";

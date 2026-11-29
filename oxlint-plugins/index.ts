@@ -20,8 +20,10 @@ import { noDataTaggederror } from "./no-data-taggederror.ts";
 import { noDeclareInTests } from "./no-declare-in-tests.ts";
 import { noEffectPromise } from "./no-effect-promise.ts";
 import { noEffectRunOutsideEdge } from "./no-effect-run-outside-edge.ts";
+import { noEmDash } from "./no-em-dash.ts";
 import { noExpectInIf } from "./no-expect-in-if.ts";
 import { noHandTag } from "./no-hand-tag.ts";
+import { noHomePath } from "./no-home-path.ts";
 import { noImplicitEffectConcurrency } from "./no-implicit-effect-concurrency.ts";
 import { noLedgerSql } from "./no-ledger-sql.ts";
 import { noNodeImports } from "./no-node-imports.ts";
@@ -79,9 +81,11 @@ const plugin: Plugin = {
     "no-data-taggederror": noDataTaggederror,
     "no-declare-in-tests": noDeclareInTests,
     "no-effect-promise": noEffectPromise,
+    "no-em-dash": noEmDash,
     "no-effect-run-outside-edge": noEffectRunOutsideEdge,
     "no-expect-in-if": noExpectInIf,
     "no-hand-tag": noHandTag,
+    "no-home-path": noHomePath,
     "no-implicit-effect-concurrency": noImplicitEffectConcurrency,
     "no-ledger-sql": noLedgerSql,
     "no-node-imports": noNodeImports,

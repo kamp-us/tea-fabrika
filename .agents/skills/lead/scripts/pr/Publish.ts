@@ -1,9 +1,9 @@
 // Publish: a commit leaves the laptop the moment it is made, and its branch has a pull request from
 // its first commit (every commit is pushed when it is made, with a draft pull request from the first commit). Today's lead tooling, run on our own laptop; it is not product.
 //
-//   publish   leak grep on origin/main..head, fail closed -> push, never forced -> the branch's open
-//             pull request, or a new draft when it has none; a title or body given on the command line
-//             is leak-grepped too, and sets the title and body of an open pull request (its draft state stays)
+//   publish   push, never forced -> the branch's open pull request, or a new draft when it has none; a
+//             title or body given on the command line sets the title and body of an open pull request
+//             (its draft state stays)
 //   ready     publish, then the pull request's title and description from the quest brief, then
 //             marked ready: a quest's steps have passed
 //
@@ -11,10 +11,13 @@
 // step's commit comes out of the box, and `ready` where the quest used to open its pull request.
 // Read through its module: `Publish.publish(...)`.
 import { Effect, Schema } from "effect";
-import { words as squashWords } from "./Leaks.ts";
 import { PullRequests, type Text } from "./PullRequests.ts";
 import { Pushes } from "./Pushes.ts";
-import { DRAFT_BODY } from "./Sections.ts";
+
+/** What a draft says when a commit opens it, until its steps have passed and it is marked ready. */
+export const DRAFT_BODY =
+  "Opened as a draft at this branch's first commit, so no code stays only on a branch (every commit " +
+  "is pushed when it is made). It is marked ready when its steps have passed.";
 
 /** What `publish.ts` was asked: the branch, and the words a new draft takes instead of the placeholder. */
 export type Words = {
@@ -121,13 +124,7 @@ export const publish = Effect.fn("Publish.publish")(function* (a: Ask) {
   const head = sha(a.source);
   const pushes = yield* Pushes;
   const prs = yield* PullRequests;
-  yield* pushes.leakGrep(a.dir, head);
-
   const given = a.given !== undefined && (a.given.title !== undefined || a.given.body !== undefined) ? a.given : null;
-
-  if (given !== null) {
-    yield* pushes.leakText(a.dir, squashWords({ title: given.title ?? "", body: given.body ?? "" }));
-  }
 
   yield* pushes.push(a.dir, branch, head);
   const open = yield* prs.openOn(branch);

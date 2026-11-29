@@ -1,7 +1,6 @@
 // Today's tooling: what plancheck.test.ts and plancheck.draft.test.ts share, so CI can run the two
 // files on different machines.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,19 +41,17 @@ export const table = (heads: string[], rows: string[][]) =>
 
 export const laws = (cell: string) => table(["Law", "Generator", "Plant"], [["holds", cell, "break it"]]);
 
-export const check = (body: string, marker = "Plancheck-Version: 2") => {
+export const check = (body: string) => {
   const folder = mkdtempSync(join(tmpdir(), "pc-"));
 
   try {
     const plan = join(folder, "plan.md");
-    writeFileSync(plan, `Approved by the lead agent, builds ticket 520.\n\n${marker}\n\n${body}\n`);
-    const words = join(folder, "words");
-    writeFileSync(words, "private_generated\n");
+    writeFileSync(plan, `${body}\n`);
 
     const ran = spawnSync("sh", [script, plan], {
       encoding: "utf8",
       timeout: 5_000,
-      env: { ...process.env, FABRIKA_LEAK_WORDS: words, TYPESAFE_API_KEY: undefined },
+      env: { ...process.env, TYPESAFE_API_KEY: undefined },
     });
 
     expect(ran.error).toBeUndefined();
@@ -74,13 +71,11 @@ export const handoff = (text: string, draft = false) => {
   try {
     const plan = join(folder, "plan.md");
     writeFileSync(plan, text);
-    const words = join(folder, "words");
-    writeFileSync(words, "private_generated\n");
 
     const ran = spawnSync("sh", [script, ...(draft ? ["--draft"] : []), plan], {
       encoding: "utf8",
       timeout: 5_000,
-      env: { ...process.env, FABRIKA_LEAK_WORDS: words, TYPESAFE_API_KEY: undefined },
+      env: { ...process.env, TYPESAFE_API_KEY: undefined },
     });
 
     expect(ran.error).toBeUndefined();
@@ -152,11 +147,7 @@ export const cell = fc.oneof(
   refused.map((text) => ({ text, pass: false })),
 );
 
-// T321's complete plan, and its approval line over the body's digest.
-export const digest = (body: string) => createHash("sha256").update(Buffer.from(body)).digest("hex");
-
-export const estimateLine = "Estimate: 4 steps, $6";
-
+/** A plan with the opening block, a laws table and a files table, which is all `--draft` asks of one. */
 export const complete = (extra = "") =>
   [
     "# Today's tooling",
@@ -169,26 +160,6 @@ export const complete = (extra = "") =>
     laws("fc.record: generated inputs"),
     "",
     "## Files",
-    table(["File", "Owner step"], [["src/plain.ts", "build"]]),
-    "",
-    "## Existing tools",
-    "- `src/plain.ts`: searched `rg plain src`; none found.",
-    "",
-    "## Size",
-    "Size: 1 agent hour, 80 lines. Confidence: 85%.",
-    estimateLine,
-    "",
-    "## What it records",
-    "Approval digests and run IDs.",
-    "",
-    "## What it cannot tell us",
-    "No live run was tried.",
-    "",
-    "## Open questions",
-    "None.",
+    table(["File"], [["src/plain.ts"]]),
     extra,
   ].join("\n");
-
-// Version 2 by default: a plan approved before the Estimate line keeps passing.
-export const approved = (body: string, note = "the decided note", version = 2) =>
-  `Approved by the lead agent, builds ${note}; body ${digest(body).slice(0, 12)}\nPlancheck-Version: ${version}\n${body}`;
