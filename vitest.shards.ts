@@ -6,8 +6,8 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
 // How `--shard k/n` splits the test files over the check's machines: each machine gets about the
 // same seconds, not the same count of files. vitest's own split gives each the same count, so two
 // two-minute lane files can land on one machine while another runs only one-second files. On each
-// machine the heaviest file starts first, so its workers end near the same time and the split's
-// sums hold; a heavy file that starts late runs alone at the end.
+// machine the files with no row start first, then the heaviest, so its workers end near the same
+// time and the split's sums hold; a heavy file that starts late runs alone at the end.
 
 const LANE = "packages/pipeline/src/stages/pipeline/lane";
 
@@ -169,8 +169,8 @@ export const restLoads = (count: number): number[] => {
 
 /**
  * vitest's own sequencer with two changes: `shard` keeps this machine's files of `assign`, and
- * `sort` starts the heaviest file first. Both read `rows`, the seconds per file at this run's depth:
- * the schedule's at full depth, the merge line's otherwise.
+ * `sort` starts files with no row first, then the heaviest. Both read `rows`, the seconds per file at
+ * this run's depth: the schedule's at full depth, the merge line's otherwise.
  */
 export class Shards extends BaseSequencer {
   /** The seconds per file this sequencer splits and orders by. */
