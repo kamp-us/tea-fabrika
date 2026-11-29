@@ -43,3 +43,11 @@ The old lead's child sessions are listed under its session ID; the new lead can 
 ## Readings tonight
 
 [pipeline event storm](pipeline-event-storm-2026-11-29.md) (27 of 57 PR-hours were gaps between fix rounds), [RTFM audit](audits/rtfm-monorepo.md) (being re-measured), [lessons](lessons.md).
+
+## Later the same evening: two top-level sessions
+
+The owner set the shape, about 7:15 PM PST: two top-level sessions, both single-repo, in Auto mode.
+- **Chief of staff** (`/chief-of-staff`): product work and the owner's conversation.
+- **Sev commander** (`/sev-commander`, PR 2509): CI as a running system and every sev.
+
+Each spawns lanes that own one issue from plan to merge, so the separate landing session goes away. The sev commander restarts the sev0 freeze from the landing session's handoff comment on issue 2411. Every lane of the old lead was told to stop and post a handoff comment on its PR or on issue 2411, and the old lead archives each one once it has.
