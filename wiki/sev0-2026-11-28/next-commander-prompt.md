@@ -50,6 +50,8 @@ A review verdict must start with "Review of head <sha>:", because the cloud prox
 other way. Run `landq.sh <pr> <sha>` from a worktree of main. It retries `sev.ts land` until GitHub says merged, and it
 stops on a failure or when the PR is behind main. Record each merge on the sev page.
 
+**Retro fixes, paused until the owner says so:** #2577 to #2584 and #2559.
+
 **Rules the owner set:**
 
 - **No product work.** Product lanes stay paused until the owner says so, even after the close.
