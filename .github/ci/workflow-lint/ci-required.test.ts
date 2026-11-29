@@ -6,7 +6,8 @@ import { type Plant, rejects, step, type Workflow } from "./wiring.test-support.
 
 const plants: Plant[] = [
   // The ci-required job: it waits on every job, never skips, and its judge cannot be bypassed.
-  ...(["changes", "check", "typecheck", "next"] as const).map((job): [string, (w: Workflow) => void] => [
+  // turbo too, since monorepo M1 made it required: ci-required waiting on it is what makes a red turbo block a merge.
+  ...(["changes", "check", "typecheck", "next", "turbo"] as const).map((job): [string, (w: Workflow) => void] => [
     `ci-required does not need ${job}`,
     (w) => {
       w.jobs["ci-required"].needs = w.jobs["ci-required"].needs.filter((name) => name !== job);

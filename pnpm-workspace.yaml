@@ -124,6 +124,8 @@ catalog:
   restty: 0.3.0
   smol-toml: 1.9.1
   toml-eslint-parser: 1.0.3
+  # Runs each package's test, lint and typecheck tasks and caches them (the monorepo plan, M1). MIT.
+  turbo: 2.11.13
   typescript: 7.0.2
   vitest: 5.1.2
   # The YAML parser oxlint-plugins/exact-versions.ts reads this file with. vite's optional peer, so already in the lockfile.

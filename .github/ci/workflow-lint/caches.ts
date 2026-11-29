@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Predicate, Record as Rec, Result } from "effect";
 import { parse } from "yaml";
 import { compact, map, steps, uses } from "./shared.ts";
+import { isTurboSave, TURBO } from "./turbo-job.ts";
 
 const lines = (value: unknown) =>
   Predicate.isString(value)
@@ -130,7 +131,13 @@ export const lintCaches = (files: CacheFiles): string[] => {
     String(step["uses"]).startsWith("actions/cache"),
   ), "the pnpm action caches nothing: a restored pnpm store cost more than its download");
 
-  for (const [path, step] of everyStep.filter(([, s]) => uses(s, "actions/cache/save"))) {
+  // The one save off main: the turbo job's of turbo's own folder, under the key its restore made (monorepo M1), so a
+  // second run of the same head replays every task. turbo-job.ts holds its shape.
+  const turboSaves = new Set(
+    steps(map(map(workflows.find(([path]) => path.endsWith("check.yaml"))?.[1]["jobs"])[TURBO])).filter(isTurboSave),
+  );
+
+  for (const [path, step] of everyStep.filter(([, s]) => uses(s, "actions/cache/save") && !turboSaves.has(s))) {
     const condition = compact(step["if"]);
     require(condition === ON_MAIN ||
       condition.startsWith(`${ON_MAIN}&&`), `${path}: a cache save runs on main only, its if starting ${ON_MAIN}`);

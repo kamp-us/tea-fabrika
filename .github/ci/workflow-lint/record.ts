@@ -2,6 +2,7 @@ import { Predicate, Record as Rec } from "effect";
 // Today's CI, serving both versions. check.yaml's Q1: the record a ready pull request run leaves
 // for the merge queue, its one upload, and every job testing the tree the record names.
 import { allSteps, classifier, compact, FLAGS, map, type Rule, sameEntries, steps, uses } from "./shared.ts";
+import { isTurboUpload, TURBO } from "./turbo-job.ts";
 
 // Q1. The record a ready pull request run leaves for the merge queue: its pass of changes.mjs, on a
 // ready pull request alone, the merge commit the run checks out, and the upload of what it wrote
@@ -134,9 +135,11 @@ export const record: Rule = ({ jobs }, require) => {
     return found;
   });
 
+  // The turbo job's tables, under their own `fast-times-` name, never a record's (turbo-job.ts).
+  const turboUploads = allSteps(map(jobs[TURBO])).filter(isTurboUpload);
   require(upload !== undefined &&
     uploaders.filter((s) => s === upload).length === 1 &&
     uploaders.every(
-      (s) => s === upload || reportUploads.includes(s),
-    ), "Q1: the record's upload is the one step in check.yaml that uploads an artifact, beside the related reports");
+      (s) => s === upload || reportUploads.includes(s) || turboUploads.includes(s),
+    ), "Q1: the record's upload is the one step in check.yaml that uploads an artifact, beside the related reports and the turbo job's tables");
 };

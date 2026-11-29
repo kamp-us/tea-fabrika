@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  "futureFlags": { "affectedUsingTaskInputs": true },
+  "globalDependencies": ["tsconfig.base.json", "vitest.shared.ts", ".oxfmtrc.json"],
+  "globalEnv": ["FABRIKA_TEST_DEPTH", "CI"],
+  "tasks": {
+    "transit": { "dependsOn": ["^transit"] },
+    "typecheck": { "dependsOn": ["transit"], "outputs": [] },
+    "lint": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.oxlintrc.json",
+        "$TURBO_ROOT$/oxlint-plugins/**",
+        "$TURBO_ROOT$/vendor/anti-slop/**",
+        "$TURBO_ROOT$/**/.gitignore",
+        "$TURBO_ROOT$/agents-ledger.json",
+        "$TURBO_ROOT$/next-ledger.json"
+      ],
+      "outputs": []
+    },
+    "test": { "dependsOn": ["transit"], "outputs": [".turbo/test-report.json"] }
+  }
+}
