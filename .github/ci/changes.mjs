@@ -93,8 +93,7 @@ const provable = (path) => path.startsWith("next/") && /\.tsx?$/.test(path);
 
 /**
  * CI's own files: the workflows, the shared setup, and CI's scripts with their tests. No next/ test
- * reads one (the merge line runs only the tests a change reaches, and a schedule runs every test; `rg '\.github' next --glob '*.test.ts'` finds only commits.test.ts, which names
- * the glob as a string), so a change here needs none of next/. The tooling tests that read them as
+ * reads one (the merge line runs only the tests a change reaches, and a schedule runs every test; `rg '\.github' next --glob '*.test.ts'` finds none), so a change here needs none of next/. The tooling tests that read them as
  * text reach them through vitest.config.ts's `githubReads` in a local `--changed` run, and the
  * schedule runs them and all of next/.
  * @param {string} path

@@ -346,10 +346,10 @@ describe("skillscheck, today's tooling", () => {
 });
 
 describe("skillscheck brief templates, today's tooling", () => {
-  // Ticket 652: the permission check refuses a subagent the lead key, so a brief template that
+  // Ticket 652: the permission check refuses a subagent a push or a merge, so a brief template that
   // hands an agent a lead-only step stops the quest. Each lead-only command, in any template, fails;
-  // an unsigned lead commit and the ready handover stay allowed.
-  it("T652 property: a lead-only step in any brief template fails, and the unsigned lead commit passes", () => {
+  // a `--commit-only` lead commit and the ready handover stay allowed.
+  it("T652 property: a lead-only step in any brief template fails, and the --commit-only lead commit passes", () => {
     fc.assert(
       fc.property(
         fc.record({
@@ -361,8 +361,6 @@ describe("skillscheck brief templates, today's tooling", () => {
 
           try {
             for (const [phrase, code] of [
-              ["pnpm commits sign --step lead --ticket 1 --key k", 1],
-              ["Read ~/.fabrika/step-keys/lead first.", 1],
               ["node .agents/skills/lead/scripts/botpush.mjs . fabrikalfa/x", 1],
               ["node .agents/skills/lead/scripts/land.ts queue 1", 1],
               ["node .agents/skills/lead/scripts/land.ts merged 1", 1],
@@ -392,8 +390,8 @@ describe("skillscheck brief templates, today's tooling", () => {
 
 const clauses = [
   ["lead", "Scripts", "K19", "box.sh run and runplan.sh strip secret settings and redact saved output."],
-  ["lead", "Scripts", "K1", "fetch --sign checks owners and signs missing notes in MAIN."],
-  ["step-commit", "", "K1", "fetch --sign checks owners and signs missing notes in MAIN."],
+  ["lead", "Scripts", "K1", "fetch --note checks owners and writes missing step notes in MAIN."],
+  ["step-commit", "", "K1", "fetch --note checks owners and writes missing step notes in MAIN."],
   ["lead", "Steps", "K2", "box.sh new checks the approved plan, base and ticket."],
   ["lead", "Steps", "K3", "box.sh run --step checks order and slots, and saves the run row."],
   ["step-commit", "", "K4", "stepcommit.sh checks named paths, owners, exam paths and staged formatting."],

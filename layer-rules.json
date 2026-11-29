@@ -521,6 +521,12 @@
       "imports": []
     },
     {
+      "name": "kalfa-program",
+      "layer": 0,
+      "paths": ["kalfa/program/src"],
+      "imports": []
+    },
+    {
       "name": "kalfa-transport",
       "layer": 0,
       "paths": ["kalfa/transport/src"],
@@ -585,6 +591,7 @@
     "kalfa/ledger/src",
     "kalfa/markdown/src",
     "kalfa/permissions/src",
+    "kalfa/program/src",
     "kalfa/secrets/src",
     "kalfa/transport/src"
   ],

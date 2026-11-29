@@ -16,9 +16,8 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import * as Sections from "./pr/Sections.ts";
 
-// Today's tooling (ticket 652). Git and the leak grep are real, on disposable repos. The signer,
-// botpush and gh are stubs that say what they were asked. The stub signer adds a real
-// note to HEAD, so a rollback can be seen in refs/notes/fabrika.
+// Today's tooling (ticket 652). Git and the leak grep are real, on disposable repos. Botpush and gh
+// are stubs that say what they were asked.
 const script = join(import.meta.dirname, "land.ts");
 
 const planted = "plantedleakword652";
@@ -32,11 +31,6 @@ case "$1" in
   echo "push $3 $4" >>"$LAND_CALLS"
   # The fixture's origin takes the push, as GitHub would, so the queue step can fetch the head.
   git -C "$2" push -q origin "$4:refs/heads/$3" ;;
-*commits.ts)
-  echo "sign $(git rev-parse HEAD) $*" >>"$LAND_CALLS"
-  [ "\${LAND_SIGN:-0}" = 0 ] || exit 1
-  # A note is written by someone: name the fixture, as the real signer's caller has an identity.
-  git -c user.name=Fixture -c user.email=fixture@example.test notes --ref=fabrika add -f -m '{"step":"lead"}' HEAD ;;
 *cli.ts)
   # The tracker's list, one line for each open ticket in LAND_TICKETS.
   for n in $LAND_TICKETS; do echo "agent:lead: #$n open a ticket"; done ;;
@@ -121,10 +115,6 @@ type World = {
   readonly dirty: boolean;
   /** A quest commit adds a private word. */
   readonly leak: boolean;
-  /** The sign script refuses. */
-  readonly signFails: boolean;
-  /** The quest agent made a lead commit of its own and names it. */
-  readonly leadCommit: boolean;
   readonly open?: string;
   readonly wip?: boolean;
   /** `ci-required` failed at the pushed head. */
@@ -158,10 +148,6 @@ type World = {
   readonly command?: ReadonlyArray<string>;
   /** The ready record names the quest `lane`, as one written before the rule that a lane is called a quest does. */
   readonly laneKey?: boolean;
-  /** The branch holds one more commit with no note, as a plain `git commit --allow-empty` makes. */
-  readonly unsignedCommit?: boolean;
-  /** The branch holds commits as `stepcommit.sh` makes them (its bot identity), with no note: a fix round's, and a `--commit-only` lead commit's, with files and with none. */
-  readonly toolCommits?: boolean;
   /** The checkout's FETCH_HEAD holds what another session's fetch left there, which a run must neither read nor write. */
   readonly strangerFetch?: boolean;
   /** This many more copies of `command` run in the same checkout at the same moment, before the one this helper answers for. */
@@ -245,7 +231,6 @@ const land = (world: World) => {
       FABRIKA_COAUTHOR: "Fixture <fixture@example.test>",
       FABRIKA_LEAK_WORDS: join(dir, "words"),
       LAND_CALLS: join(dir, "calls"),
-      LAND_SIGN: world.signFails ? "1" : "0",
       LAND_OPEN: world.open ?? "",
       LAND_QUEST: join(dir, "quest"),
       LAND_REQUIRED: world.red ? "failure" : world.pending ? "pending" : "success",
@@ -302,15 +287,6 @@ const land = (world: World) => {
 
     git(quest, "add", ".");
     git(quest, "commit", "-qm", "the quest's step");
-    git(quest, "notes", "--ref=fabrika", "add", "-m", '{"step":"build"}', "HEAD");
-    const lead: string[] = [];
-
-    if (world.leadCommit) {
-      writeFileSync(join(quest, "rows.jsonl"), '{"row":1}\n');
-      git(quest, "add", ".");
-      git(quest, "commit", "-qm", "the quest's field rows, unsigned");
-      lead.push("--lead", git(quest, "rev-parse", "HEAD"));
-    }
 
     for (const [name, text] of [
       [
@@ -332,7 +308,6 @@ const land = (world: World) => {
       ...(world.wip ? [] : ["--body", join(dir, "body.md"), "--loosening", join(dir, "loosening.out")]),
       "--plan",
       join(dir, "plan.md"),
-      ...lead,
     );
 
     if (world.readyRefused) {
@@ -351,8 +326,6 @@ const land = (world: World) => {
         strangerKept: true,
         refsLeft: "",
         beside,
-        lead: lead[1],
-        leadNoted: false,
         state: "",
         head: git(quest, "rev-parse", "HEAD"),
         recorded: existsSync(join(dir, "boxes/state/t652f.land.json")),
@@ -393,27 +366,6 @@ const land = (world: World) => {
       writeFileSync(join(quest, "quest.txt"), "an edit nobody committed\n");
     }
 
-    if (world.unsignedCommit) {
-      git(quest, "commit", "-q", "--allow-empty", "-m", "open the slice");
-    }
-
-    if (world.toolCommits) {
-      const bot = [
-        "-c",
-        "user.name=fabrikalfa[bot]",
-        "-c",
-        "user.email=353269643+fabrikalfa[bot]@users.noreply.github.com",
-      ];
-
-      writeFileSync(join(quest, "fix.txt"), "a fix round\n");
-      git(quest, "add", "fix.txt");
-      git(quest, ...bot, "commit", "-q", "-m", "T652 fix: a fix round signs nothing");
-      writeFileSync(join(quest, "row.txt"), "a plan row\n");
-      git(quest, "add", "row.txt");
-      git(quest, ...bot, "commit", "-q", "-m", "T652 lead: approve the plan");
-      git(quest, ...bot, "commit", "-q", "--allow-empty", "-m", "T652 lead: begin the slice");
-    }
-
     const strangerFetch = `${"0".repeat(40)}\t\tbranch 'other' of elsewhere\n`;
 
     if (world.strangerFetch) {
@@ -435,7 +387,7 @@ const land = (world: World) => {
       );
     }
 
-    const before = [git(quest, "rev-parse", "HEAD"), git(quest, "rev-parse", "refs/notes/fabrika")];
+    const before = [git(quest, "rev-parse", "HEAD")];
 
     if (world.boxesUnderFile) {
       writeFileSync(join(dir, "plain"), "a file, not a folder");
@@ -478,7 +430,7 @@ const land = (world: World) => {
       out: ran.stdout,
       calls,
       before,
-      after: [head, git(quest, "rev-parse", "refs/notes/fabrika")],
+      after: [head],
       parents: git(quest, "rev-list", "--parents", "-n", "1", "HEAD").split(" ").length - 1,
       subject: git(quest, "log", "-1", "--format=%s"),
       status: git(quest, "status", "--porcelain"),
@@ -490,11 +442,6 @@ const land = (world: World) => {
         code: readFileSync(join(dir, `side${i + 1}.code`), "utf8").trim(),
         err: readFileSync(join(dir, `side${i + 1}.err`), "utf8"),
       })),
-      lead: lead[1],
-      // The quest's own lead commit carries a note once the run is over.
-      leadNoted:
-        lead[1] !== undefined &&
-        spawnSync("/usr/bin/git", ["-C", quest, "notes", "--ref=fabrika", "show", lead[1]], { env }).status === 0,
       state: readFileSync(join(dir, "boxes/state/t652f.md"), "utf8"),
       head,
       recorded: true,
@@ -507,7 +454,7 @@ const land = (world: World) => {
   }
 };
 
-const fine: World = { behind: false, conflict: false, dirty: false, leak: false, signFails: false, leadCommit: false };
+const fine: World = { behind: false, conflict: false, dirty: false, leak: false };
 
 describe("land.ts, today's tooling", () => {
   // Each run builds a git origin and a clone and runs the script, 1.2 s, so the 10 runs took 12 s here and 26 s of CI's 60 s limit as one law. They are two
@@ -521,18 +468,14 @@ describe("land.ts, today's tooling", () => {
             conflict: fc.boolean(),
             dirty: fc.constant(dirtyTree),
             leak: fc.boolean(),
-            signFails: fc.boolean(),
-            leadCommit: fc.boolean(),
           }),
           (world) => {
             const got = land(world);
-            // Signing is reached only when there is something to sign.
-            const signs = world.behind || world.conflict || world.leadCommit;
-            const faulted = world.dirty || world.conflict || world.leak || (world.signFails && signs);
+            const faulted = world.dirty || world.conflict || world.leak;
 
             const sent = got.calls.filter((c) => /^(push|gh)/.test(c));
             expect(got.code === 0, got.err).toBe(!faulted);
-            // A refused run leaves HEAD and the notes as they were, and sends nothing anywhere.
+            // A refused run leaves HEAD as it was, and sends nothing anywhere.
             expect(faulted ? got.after : got.before).toEqual(got.before);
             expect(faulted ? sent : []).toEqual([]);
             // A clean one ends in the one pinned squash that adds it to the queue.
@@ -546,16 +489,12 @@ describe("land.ts, today's tooling", () => {
     }, 300_000);
   }
 
-  it("T652 scenario: behind main with no conflict lands, the merge and the quest's own lead commit signed, oldest first", () => {
-    const got = land({ ...fine, behind: true, leadCommit: true });
+  it("T652 scenario: behind main with no conflict lands, with the merge of main as its head", () => {
+    const got = land({ ...fine, behind: true });
     expect(got.code, got.err).toBe(0);
     expect(got.parents).toBe(2);
     expect(got.subject).toBe("Merge main into fabrikalfa/t652-fixture");
-    const signs = got.calls.filter((c) => c.startsWith("sign "));
-    expect(signs.map((c) => c.split(" ")[1])).toEqual([got.lead, got.head]);
-    expect(signs.every((c) => c.includes("--step lead --ticket 652 --key ") && c.includes("/main/next/"))).toBe(true);
-    expect(got.leadNoted).toBe(true);
-    expect(got.calls.filter((c) => !c.startsWith("sign "))).toEqual([
+    expect(got.calls).toEqual([
       "push fabrikalfa/t652-fixture HEAD",
       "gh pr list -R owner/repo --head fabrikalfa/t652-fixture --state open --json number -q .[0].number",
       expect.stringMatching(
@@ -603,21 +542,13 @@ describe("land.ts, today's tooling", () => {
     expect(got.calls).toEqual([]);
   });
 
-  it("T652 scenario: a leak grep hit in a quest commit fails closed, the merge undone, nothing signed or pushed", () => {
+  it("T652 scenario: a leak grep hit in a quest commit fails closed, the merge undone, nothing pushed", () => {
     const got = land({ ...fine, behind: true, leak: true });
     expect(got.code).toBe(1);
     expect(got.err).toContain("refused at the leak check");
     expect(got.err).not.toContain(planted);
     expect(got.after).toEqual(got.before);
     expect(got.calls).toEqual([]);
-  });
-
-  it("T652 scenario: the sign script failing refuses, and the merge and its notes are undone", () => {
-    const got = land({ ...fine, behind: true, signFails: true });
-    expect(got.code).toBe(1);
-    expect(got.err).toContain("refused at the sign check: the sign script refused the merge of main");
-    expect(got.after).toEqual(got.before);
-    expect(got.calls.filter((c) => !c.startsWith("sign "))).toEqual([]);
   });
 
   it("T652 scenario: an open PR is updated through the REST API, never gh pr edit", () => {
@@ -828,11 +759,6 @@ describe("land.ts, today's tooling", () => {
 
   for (const [name, world, says] of [
     ["is titled `Plan:`", { title: "Plan: a quest" }, "its title starts `Plan:`"],
-    [
-      "holds an unsigned commit",
-      { unsignedCommit: true },
-      "1 commit(s) since main are not signed or made by stepcommit.sh:",
-    ],
   ] as const) {
     it(`scenario: every command that merges or checks a pull request that ${name} refuses it with the gate's words, and asks GitHub for no ready or merge`, () => {
       for (const command of PATHS) {
@@ -872,29 +798,6 @@ describe("land.ts, today's tooling", () => {
     expect(ran.out.split("\n"), "run").toContain(line);
   }, 300_000);
 
-  // Plants: skip the signature read in `check`, count only the branch's tip, or name no commit.
-  it("scenario: `land.ts check` refuses a commit since main with no signature, names it, and passes when every commit has a note", () => {
-    const unsigned = land({ ...fine, unsignedCommit: true, command: ["check", "77"] });
-    expect(unsigned.code, unsigned.err).toBe(1);
-    expect(unsigned.err).toContain("1 commit(s) since main are not signed or made by stepcommit.sh:");
-    expect(unsigned.err).toContain(`${unsigned.head.slice(0, 8)} open the slice`);
-    expect(unsigned.err).not.toContain("the quest's step");
-    const signed = land({ ...fine, command: ["check", "77"] });
-    expect(signed.code, signed.err).toBe(0);
-    expect(signed.out).toContain("every commit since main signed");
-  }, 120_000);
-
-  // Plants: refuse a commit `stepcommit.sh` made because it has no note (a fix round signs nothing, and a `--commit-only` lead commit is signed by `land.ts run`), or exempt every commit whatever its author.
-  it("scenario: `land.ts check` passes the commits stepcommit.sh made with no note, a fix round's and a --commit-only lead commit's, and still refuses a hand-made one beside them", () => {
-    const made = land({ ...fine, toolCommits: true, command: ["check", "77"] });
-    expect(made.code, made.err).toBe(0);
-    const mixed = land({ ...fine, toolCommits: true, unsignedCommit: true, command: ["check", "77"] });
-    expect(mixed.code, mixed.err).toBe(1);
-    expect(mixed.err).toContain("1 commit(s) since main are not signed or made by stepcommit.sh:");
-    expect(mixed.err).toContain(" open the slice");
-    expect(mixed.err).not.toContain("T652");
-  }, 120_000);
-
   // Plants: fetch into FETCH_HEAD and read it back (the flake: a fetch by another session at once swapped it, and `check` refused "the fetched main is not a commit"), or leave the ref the fetch made.
   it("scenario: `land.ts check` neither reads nor writes FETCH_HEAD, and leaves no ref behind", () => {
     const got = land({ ...fine, behind: true, strangerFetch: true, command: ["check", "77"] });
@@ -925,10 +828,10 @@ describe("land.ts, today's tooling", () => {
     expect(refused.calls.filter((c) => c.endsWith("--admin"))).toEqual([]);
   });
 
-  it("T652 scenario: a mid-quest handover (no PR files) merges main, signs and pushes the -wip backup, then stops with no PR and nothing queued", () => {
+  it("T652 scenario: a mid-quest handover (no PR files) merges main and pushes the -wip backup, then stops with no PR and nothing queued", () => {
     const got = land({ ...fine, behind: true, wip: true });
     expect(got.code, got.err).toBe(0);
-    expect(got.calls.filter((c) => !c.startsWith("sign "))).toEqual(["push fabrikalfa/t652-fixture-wip HEAD"]);
+    expect(got.calls).toEqual(["push fabrikalfa/t652-fixture-wip HEAD"]);
   });
 });
 

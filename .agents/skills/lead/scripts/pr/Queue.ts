@@ -8,7 +8,7 @@
 //            and its description; the description is the pr skill's template (its `## Summary`, `## Evidence` and `## Merge Danger`) and not
 //            the draft placeholder (Sections.ts), with each new exported name named under `## New names` (Names.ts, a new helper names the
 //            tools it searched, and a new name cites the industry's word) and each `fabrika close ticket <N>` line naming an open tracker
-//            ticket (an open GitHub issue is closed by `Closes #<N>`); every commit since main signed -> a draft whose head has a CI run
+//            ticket (an open GitHub issue is closed by `Closes #<N>`) -> a draft whose head has a CI run
 //            (never in the seconds after a push; with a wait, one is given time to appear, and a wait ends at once with a refusal
 //            when the pull request turns to conflict with main, since GitHub starts no check on one) is marked ready
 //            (as `land.ts admin` does), which starts its real `ci-required` -> `ci-required`

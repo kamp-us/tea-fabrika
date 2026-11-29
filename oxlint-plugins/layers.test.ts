@@ -721,6 +721,7 @@ describe("the real rule file on planted trees", () => {
       "kalfa-ledger": 1, // T2082's approved plan (the lead's call at signing of the hidden-cause plan): the Ledger imports kalfa-diagnostics (0) for `Hidden.Cause`, so it ranks one above it
       "kalfa-identity": 0, // T2110's approved plan: identity imports no package of ours in its first slice, so it ranks lowest (ticket 2111 makes it 2, above the Ledger (1), for the Ledger's error classes, decision 0091)
       "kalfa-permissions": 0, // T2092's approved plan, slice 1: it imports no other package, so it ranks with the lowest (slice 2 makes it 1, above the Ledger's error classes)
+      "kalfa-program": 0, // T2126's approved plan: it imports no kalfa package in this slice, so it ranks with the lowest
       "kalfa-transport": 0, // T2066's approved plan: transport imports no package of ours, so it ranks with the lowest
     });
   });

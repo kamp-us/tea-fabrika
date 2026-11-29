@@ -62,6 +62,7 @@ const FILES: ReadonlyArray<{
   { file: "Errors.ts", refused: [...REFUSED, ...TEST_TOOLS, HASH], allowed: ALLOWED },
   { file: "Ledger.ts", refused: [...REFUSED, ...TEST_TOOLS, HASH], allowed: ALLOWED },
   { file: "internal/checks.ts", refused: [...REFUSED, ...TEST_TOOLS, HASH], allowed: ALLOWED },
+  { file: "internal/spans.ts", refused: [...REFUSED, ...TEST_TOOLS, HASH], allowed: ALLOWED },
   { file: "MemoryLedger.ts", refused: [...REFUSED, ...TEST_TOOLS, HASH], allowed: ALLOWED },
   { file: "EntryId.ts", refused: [...REFUSED, ...TEST_TOOLS], allowed: [...ALLOWED, HASH] },
   // `LedgerTest.ts` is the one file that loads the test tools, and it takes nothing else that the rest refuse.

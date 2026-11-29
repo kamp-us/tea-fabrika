@@ -1,0 +1,237 @@
+/**
+ * What every provider of the Ledger decides the same way: the checks an append passes before anything is kept, and the decision on the stream it meets.
+ *
+ * **Details**
+ *
+ * `check` runs the first eight steps of an append, in order, and answers the first part that is wrong or the entry as a provider keeps it. `decide` runs
+ * the last two: a resend, a reused id, a moved head, or the revision the entry is kept at. Both are pure and never throw, whatever they are given, so the
+ * memory ledger, a SQLite one and a transaction call the same two and no provider writes the order again. The types of a call say what a caller may send;
+ * `check` still reads each part as a caller from JavaScript may have written it, and refuses what the types forbid.
+ */
+import { Data, Equal, Option, Predicate, Result, Schema } from "effect";
+import { Metadata, type NewEntry, type Placed, Revision } from "../Entry.ts";
+import { EntryId } from "../EntryId.ts";
+import { BadEntry, IdReused, RevisionConflict, TooBig } from "../Errors.ts";
+import type { AppendOptions } from "../Ledger.ts";
+import type { Settings } from "../Settings.ts";
+
+/** An entry that passed every check: what a provider keeps, its body and metadata as JSON text. */
+export interface Checked {
+  readonly stream: string;
+  readonly id: EntryId;
+  readonly type: string;
+  readonly body: string;
+  readonly metadata: string;
+  readonly bytes: number;
+  readonly expected: Option.Option<Revision>;
+}
+
+const encoder = new TextEncoder();
+
+const isId = Schema.is(EntryId);
+
+const isJson = Schema.is(Schema.Json);
+
+const isMetadata = Schema.is(Metadata);
+
+const isRevision = Schema.is(Revision);
+
+/**
+ * A body or a slot read back from the JSON text a provider keeps. An own `__proto__` key stays an own key, as it was sent.
+ *
+ * @category decoding
+ */
+export const parsed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+
+/**
+ * Metadata read back from the JSON text a provider keeps.
+ *
+ * @category decoding
+ */
+export const parsedMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(Metadata));
+
+/** A lone surrogate: with the `u` flag a pair is one character, so only a half with no partner matches. */
+const LONE_SURROGATE = /\p{Surrogate}/u;
+
+/**
+ * Text a store can keep: not empty, and with no lone surrogate. A stream name and an entry type are this.
+ *
+ * @category checks
+ */
+export const isName = (value: string): boolean =>
+  Predicate.isString(value) && value !== "" && !LONE_SURROGATE.test(value);
+
+/** An object made by `{}` or with no prototype: the shape of JSON the checks read. */
+const isPlain = (value: object | null | undefined): boolean =>
+  Predicate.isObject(value) && [Object.prototype, null].includes(Reflect.getPrototypeOf(value));
+
+/** The three keys an entry may have. */
+const ENTRY_KEYS: ReadonlyArray<PropertyKey> = ["type", "body", "metadata"];
+
+const refuse = (part: BadEntry["part"]) => Result.fail(new BadEntry({ part }));
+
+/**
+ * The JSON text of a value that is JSON and that `also` accepts, or nothing when the value is none, or too deep or too tangled for a store to keep.
+ * `isJson` refuses a `Date`, a `Map` and a class instance, so a value that passes it is made of plain objects, arrays and primitives.
+ */
+const written = (
+  value: Schema.Json | undefined,
+  also: (value: Schema.Json) => boolean = () => true,
+): Option.Option<string> => {
+  const text = Result.try(() => (isJson(value) && also(value) ? JSON.stringify(value) : undefined));
+
+  return Result.isSuccess(text) && Predicate.isString(text.success) ? Option.some(text.success) : Option.none();
+};
+
+/**
+ * Whether the text kept for the metadata reads back as metadata. The checks read the caller's value more than once and `JSON.stringify` reads it again, so a
+ * getter or a `toJSON` that answers another value each time can pass the checks and still be written as text that is no record. Such text would kill every
+ * later read of its stream, so it is refused here.
+ */
+const readsBack = (text: string): boolean => Result.isSuccess(Result.try(() => parsedMetadata(text)));
+
+/** What `expectedRevision` is: left out, a revision, or a part that is wrong. */
+const readExpected = (given: Revision | undefined): Result.Result<Option.Option<Revision>, BadEntry> =>
+  Option.match(Option.fromUndefinedOr(given), {
+    onNone: () => Result.succeed(Option.none()),
+    onSome: (each) => (isRevision(each) ? Result.succeed(Option.some(each)) : refuse("expectedRevision")),
+  });
+
+/** The parts of a call that a check read and found right, as it read them: what a span says of an append, so a span never reads the caller's entry again. */
+export interface Seen {
+  readonly stream?: string;
+  readonly id?: EntryId;
+  readonly type?: string;
+  readonly expected?: Revision;
+}
+
+/** A refusal, and what the check had read right before it. */
+export interface Turned {
+  readonly refusal: BadEntry | TooBig;
+  readonly seen: Seen;
+}
+
+const turned = (refusal: BadEntry | TooBig, seen: Seen): Result.Result<never, Turned> => Result.fail({ refusal, seen });
+
+/** What an entry that passed every check was read as. */
+export const seenIn = (checked: Checked): Seen => ({
+  stream: checked.stream,
+  id: checked.id,
+  type: checked.type,
+  ...Option.match(checked.expected, { onNone: () => ({}), onSome: (expected) => ({ expected }) }),
+});
+
+/**
+ * Steps 1 to 8 of an append: the first wrong part refuses as `BadEntry` naming it, and an entry over the limit as `TooBig`. Each part of the caller's entry and
+ * options is read once. The JSON checks and the write read a body or a metadata value again, so the metadata text that is kept is read back: a value that
+ * changes as it is read is refused, or kept as text that reads back. No input makes it throw.
+ */
+export const check = (
+  stream: string,
+  id: EntryId,
+  entry: NewEntry,
+  options: AppendOptions | undefined,
+  settings: Settings,
+): Result.Result<Checked, Turned> => {
+  if (!isName(stream)) {
+    return turned(new BadEntry({ part: "stream" }), {});
+  }
+
+  if (!isId(id)) {
+    return turned(new BadEntry({ part: "id" }), { stream });
+  }
+
+  // The caller's entry is read here, once: a getter or a Proxy that throws is an entry that is wrong, and every later step uses what was read.
+  const read = Result.try(() => ({
+    plain: isPlain(entry) && !Reflect.ownKeys(entry).some((key) => !ENTRY_KEYS.includes(key)),
+    type: entry.type,
+    body: entry.body,
+    slots: Object.hasOwn(entry, "metadata") ? entry.metadata : {},
+  }));
+
+  if (Result.isFailure(read) || !read.success.plain) {
+    return turned(new BadEntry({ part: "entry" }), { stream, id });
+  }
+
+  const { type, body: sentBody, slots } = read.success;
+
+  if (!isName(type)) {
+    return turned(new BadEntry({ part: "type" }), { stream, id });
+  }
+
+  const seen = { stream, id, type };
+  const body = written(sentBody);
+
+  if (Option.isNone(body)) {
+    return turned(new BadEntry({ part: "body" }), seen);
+  }
+
+  // No plain-object check here: `isJson` in `written` refuses a Date, a Map and a class instance, so it does that work.
+  const metadata = Option.filter(written(slots, isMetadata), readsBack);
+
+  if (Option.isNone(metadata)) {
+    return turned(new BadEntry({ part: "metadata" }), seen);
+  }
+
+  const given = Result.try(() => options?.expectedRevision);
+  const expected = Result.isSuccess(given) ? readExpected(given.success) : refuse("expectedRevision");
+
+  if (Result.isFailure(expected)) {
+    return turned(expected.failure, seen);
+  }
+
+  const bytes = encoder.encode(`${stream}${id}${type}${body.value}${metadata.value}`).length;
+
+  const settled = {
+    ...seen,
+    ...Option.match(expected.success, { onNone: () => ({}), onSome: (each) => ({ expected: each }) }),
+  };
+
+  return bytes > settings.limits.bytes
+    ? turned(new TooBig({ bytes, limit: settings.limits.bytes }), settled)
+    : Result.succeed({
+        stream,
+        id,
+        type,
+        body: body.value,
+        metadata: metadata.value,
+        bytes,
+        expected: expected.success,
+      });
+};
+
+/** What the stream already holds under an id, as a provider looked it up: its type and body as kept, and the place it was given. */
+export interface Found {
+  readonly type: string;
+  readonly body: string;
+  readonly placed: Placed;
+}
+
+/** An entry that is new: it is kept at this revision. */
+export class Fresh extends Data.TaggedClass("Fresh")<{ readonly revision: Revision }> {}
+
+/** An entry sent again: nothing is kept, and the answer is the first one. */
+export class Resent extends Data.TaggedClass("Resent")<{ readonly placed: Placed }> {}
+
+/**
+ * Steps 9 and 10: the stream holds this id with the same type and an equal body, as parsed JSON, and the answer is its first `Placed`, whatever the expected
+ * revision; with another type or body the id is reused; a new id with an expected revision that is not the head is a conflict; else it is kept at the next
+ * revision. A resend is answered before the revision is looked at, so a writer that lost its answer is never refused by its own entry.
+ */
+export const decide = (
+  found: Found | undefined,
+  head: Revision,
+  checked: Checked,
+): Result.Result<Fresh | Resent, IdReused | RevisionConflict> => {
+  if (found !== undefined) {
+    return found.type === checked.type && Equal.equals(parsed(found.body), parsed(checked.body))
+      ? Result.succeed(new Resent({ placed: found.placed }))
+      : Result.fail(new IdReused({}));
+  }
+
+  if (Option.isSome(checked.expected) && checked.expected.value !== head) {
+    return Result.fail(new RevisionConflict({ expected: checked.expected.value, actual: head }));
+  }
+
+  return Result.succeed(new Fresh({ revision: Revision.make(head + 1) }));
+};

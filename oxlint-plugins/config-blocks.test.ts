@@ -520,11 +520,6 @@ const UNREACHED: ReadonlyArray<Unreached> = [
       "programs get a tile.ts (next/programs/checklist/src/tile.ts), and S1 in oxlint-plugins/plants.test.ts pins one for inbox ahead of time",
   },
   {
-    glob: "kalfa/ledger/src/LedgerTest.ts",
-    reason:
-      "slice 2 of https://github.com/kamp-us/tea-fabrika/issues/2082 (open) adds the file, and it must meet the same rules",
-  },
-  {
     glob: "kalfa/**/*.test.tsx",
     reason: "a React test in a kalfa package is still to come, and it must meet the same rules",
   },

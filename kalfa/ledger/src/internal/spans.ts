@@ -1,0 +1,69 @@
+/**
+ * The names of what the Ledger's spans hold, and the one place that sets what an append's checks have read.
+ *
+ * **Details**
+ *
+ * The messaging names are OpenTelemetry's, written as text since the package imports no telemetry; the `kalfa.ledger.*` ones follow decision 0063's form. An
+ * attribute is set only once the check for its value has passed, so a refused stream name or id never reaches a span, and a body, metadata or slot never does.
+ * Every provider names its spans with these.
+ */
+import { Effect } from "effect";
+import type { Seen } from "./checks.ts";
+
+/** The attribute names, and the values the messaging ones have. */
+export const Attribute = {
+  system: "messaging.system.name",
+  operationName: "messaging.operation.name",
+  operationType: "messaging.operation.type",
+  destination: "messaging.destination.name",
+  messageId: "messaging.message.id",
+  batchCount: "messaging.batch.message_count",
+  errorType: "error.type",
+  type: "kalfa.ledger.type",
+  expectedRevision: "kalfa.ledger.expected_revision",
+  actualRevision: "kalfa.ledger.actual_revision",
+  bytes: "kalfa.ledger.bytes",
+  limit: "kalfa.ledger.limit",
+  answer: "kalfa.ledger.answer",
+  revision: "kalfa.ledger.revision",
+  position: "kalfa.ledger.position",
+  after: "kalfa.ledger.after",
+  types: "kalfa.ledger.types",
+} as const;
+
+/** What an append's span holds from its first moment. */
+export const appendStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "append",
+  [Attribute.operationType]: "send",
+} as const;
+
+/** What a read's span holds from its first moment (`kalfa.ledger.after` follows with the revision asked for). */
+export const readStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "read",
+  [Attribute.operationType]: "receive",
+} as const;
+
+/**
+ * Sets the attributes of the parts a check read and found right: the stream, the id, the type and the expected revision, each only when it is there. It
+ * takes what the check read, never the caller's own entry, so a getter on the entry is read once, by the check.
+ */
+export const annotateChecked = (seen: Seen): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    if (seen.stream !== undefined) {
+      yield* Effect.annotateCurrentSpan(Attribute.destination, seen.stream);
+    }
+
+    if (seen.id !== undefined) {
+      yield* Effect.annotateCurrentSpan(Attribute.messageId, seen.id);
+    }
+
+    if (seen.type !== undefined) {
+      yield* Effect.annotateCurrentSpan(Attribute.type, seen.type);
+    }
+
+    if (seen.expected !== undefined) {
+      yield* Effect.annotateCurrentSpan(Attribute.expectedRevision, seen.expected);
+    }
+  });
