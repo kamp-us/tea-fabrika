@@ -1465,3 +1465,40 @@ Each count is at the swap: ours fired 0 times, since `pnpm lint` was green.
   generators.
 - **`no-context-tag` stays** until ticket 486 brings the 73 untyped files into a type-checked
   project: `interface I extends Context.Tag<A, B> {}` is caught by ours and by no trusted rule.
+
+## No em dash and no home path, decision 0097
+
+`no-em-dash` and `no-home-path` take the two shapes the old leak check read that a lint rule can hold
+([0097](../.kalfa/decisions/0097-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md)): the em dash
+character (U+2014) and an absolute home folder path. Keys belong to GitHub's secret scanning and push protection,
+and nothing here reads one.
+
+- **What they read.** The file's source text as written, so a comment, a string, a template, JSX text and code all
+  count, and each hit is reported at its own line and column. An escape (`\u2014`, `\u{2014}`, a JSON `\u2014`)
+  passes, which is how a pattern that must match the character spells it. A home path is `/home/` or `/Users/` in
+  exactly that case, or a drive letter, `:`, a separator (`\`, `\\` or `/`), `users` in any case and a separator,
+  then a name of `[A-Za-z0-9_][A-Za-z0-9._-]*`, at the start of a line or after a character outside
+  `[A-Za-z0-9._~-]`. So `/home/<name>/`, `/home/${user}`, a bare `/home/`, GitHub's `/users/<name>` route, a
+  host before the path and `~/home/a` all pass.
+- **Every tracked text file, not only code.** Oxlint parses only JS and TS. `tracked-text.ts` reads every other
+  tracked file (Markdown, JSON, YAML, shell, patches, and the JS and TS files the config's `ignorePatterns` leave
+  out, such as fixtures and `vendor/`) through the same two matchers and the same allow lists, and `lint.ts` calls
+  it: a whole run reads every tracked file, a run on paths those under them. It skips a file oxlint lints, a
+  symlink, and a binary file (a NUL byte, or not UTF-8). A hit prints as `file:line:column: message (rule)`.
+- **The allow lists.** Each rule takes `["error", { "allow": [globs] }]` in the root `rules` of `.oxlintrc.json`,
+  matched against the path from the top of the repo with `node:path`'s `matchesGlob`, and each list leaves out its
+  own rule only. The em dash list holds `patches/**` (upstream text) and the two recorded review diffs
+  `fixtures/review/compare-first.diff` and `compare-final.diff`, which have no escape syntax. The home path list
+  holds only `no-home-path.test.ts`, whose laws spell the shapes. A whole run fails on an entry that matches no
+  tracked text file, or no file with a hit of its own rule, so a list only shrinks.
+- **No fixer.** A comma, a colon or parentheses is a judgment about the sentence, and so is the stand-in folder.
+- **What they cannot see.** A pull request's title, description and comments, a commit message, and a shape built
+  at run time. 0097 lists what the old check read that no rule replaces.
+- **Its laws.** `no-home-path.test.ts` (H1 to H3) and `no-em-dash.test.ts` (E1, E2) put drawn shapes and drawn
+  text at every place of one list (line start, after a space, a quote, a backtick, `(`, `=` or `file://`, in a
+  string, a template, a comment and JSX text, and in `.md`, `.json`, `.yaml` and `.sh` files), in code through the
+  real config and in text files through `tracked-text.ts`. `tracked-text.test.ts` (T1, T2) holds what the pass
+  reads and skips, and the stale entry check.
+- **The count.** At the first whole run (main at `59c0dfc`), 74 em dashes in 17 files and 5 home paths on 3 lines
+  of 2 test files, all fixed in their own commit; 2 more em dashes sit in PNG images (binary, skipped), 8 in the two patches
+  and 4 in the two compare diffs (allowed).

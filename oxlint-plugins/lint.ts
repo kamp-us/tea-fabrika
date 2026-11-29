@@ -15,6 +15,7 @@ import { audit, baseConfig } from "./anti-slop.ts";
 import { checkTracked } from "./gitignore.mjs";
 import { type Finding, fingerprint, LEDGERS, outside, settle } from "./ledger.ts";
 import { load, scriptReads } from "./script-reads.mjs";
+import { printed as hitLine, trackedText } from "./tracked-text.ts";
 
 interface Diagnostic {
   readonly code?: string;
@@ -197,6 +198,30 @@ for (const d of blocks) {
   console.log(`${where(d)} ${d.code ?? ""} ${text(d)}`);
 }
 
+// Decision 0097's two text rules reach the tracked files oxlint does not parse (Markdown, JSON, fixtures, patches)
+// through tracked-text.ts, with the same matchers and allow lists. A whole run reads every tracked file and names
+// each stale allow entry; a run on paths reads the files under them.
+const tracked = trackedText(
+  ROOT,
+  Arr.map(
+    Arr.filter(args, (arg) => !arg.startsWith("-")),
+    (arg) => relative(ROOT, resolve(process.cwd(), arg)),
+  ),
+);
+
+if (Result.isFailure(tracked)) {
+  console.error(`tracked-text: ${tracked.failure}`);
+  process.exit(2);
+}
+
+for (const hit of tracked.success.hits) {
+  console.log(hitLine(hit));
+}
+
+for (const line of tracked.success.stale) {
+  console.error(line);
+}
+
 // Only a whole run sees every fire, so only it says which warn lines have no fire left (a lint rule blocks wherever its code is clean). The
 // lines come from oxlint's own reading of the config, comments and overrides resolved.
 const printed = whole
@@ -262,6 +287,8 @@ console.log(
 
 const clean =
   blocks.length === 0 &&
+  tracked.success.hits.length === 0 &&
+  tracked.success.stale.length === 0 &&
   stuck.length === 0 &&
   vendored.length === 0 &&
   Arr.every(ledgers, ({ refused }) => refused.length === 0);
