@@ -5,7 +5,14 @@
   "type": "module",
   "description": "Today's tooling scripts. A package only so `pnpm typecheck` reads the typecheck's port (ticket 766) in a program of its own; its imports resolve from the root's dependencies.",
   "scripts": {
+    "test": "vitest run",
+    "lint": "node ../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@kalfa/config": "workspace:*",
+    "@kampus/vitest": "workspace:*",
+    "vitest": "catalog:"
   },
   "volta": {
     "extends": "../package.json"

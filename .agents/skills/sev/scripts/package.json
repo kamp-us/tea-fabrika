@@ -1,0 +1,20 @@
+{
+  "name": "@tea-fabrika/skill-sev",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The sev skill's scripts and their tests. A package of its own so a change to them runs only its tests and its dependents' (monorepo M7). Its imports resolve from the root's dependencies; `.agents/` type-checks it.",
+  "scripts": {
+    "test": "vitest run",
+    "lint": "node ../../../../oxlint-plugins/lint.ts ."
+  },
+  "devDependencies": {
+    "@kampus/vitest": "workspace:*",
+    "@tea-fabrika/skill-lead": "workspace:*",
+    "tea-fabrika": "workspace:*",
+    "vitest": "catalog:"
+  },
+  "volta": {
+    "extends": "../../../../package.json"
+  }
+}
