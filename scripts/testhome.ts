@@ -1,13 +1,9 @@
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 
-// Today's tooling: fresh homes, with mkdtemp's suffix included in the socket limit.
-export const testHomes = (env: NodeJS.ProcessEnv, temp: string): void => {
+// Today's tooling: a fresh fabrika home for each test file, with mkdtemp's suffix included in the socket limit. The
+// person's HOME and the XDG folders are the shared base's (@kalfa/quality/vitest), which runs first.
+export const fabrikaHome = (env: NodeJS.ProcessEnv, temp: string): void => {
   const root = Buffer.byteLength(join(temp, "fh-XXXXXX", "host", "sock")) < 103 ? temp : "/tmp";
   env.FABRIKA_HOME = mkdtempSync(join(root, "fh-"));
-  env.HOME = mkdtempSync(join(root, "hh-"));
-
-  for (const key of ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"]) {
-    delete env[key];
-  }
 };

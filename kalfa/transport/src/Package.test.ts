@@ -11,6 +11,14 @@ import manifest from "../package.json" with { type: "json" };
 import * as Root from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
 
+// The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
+// settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
+const QUALITY = ["@kal", "fa/quality"].join("");
+
+/** The dev dependencies but the shared test settings. */
+const devOnly = (deps: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+
 const Manifest = Schema.Struct({
   name: Schema.String,
   dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -64,7 +72,7 @@ it("P1b scenario: the dependencies are exactly @kalfa/diagnostics as a workspace
   const parsed = Schema.decodeUnknownSync(Manifest)(manifest);
 
   const names = [
-    ...Object.keys(parsed.devDependencies),
+    ...Object.keys(devOnly(parsed.devDependencies)),
     ...Object.keys(parsed.peerDependencies),
     ...Object.keys(parsed.dependencies ?? {}),
     ...Object.keys(parsed.optionalDependencies ?? {}),

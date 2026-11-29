@@ -5,10 +5,12 @@ import { Record as Rec, Schema } from "effect";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
 import { jobs } from "./changes.mjs";
-import { gated, gates, judge } from "./required.mjs";
+import { always, gated, gates, judge } from "./required.mjs";
 
 // Today's CI for both versions. Covers required.mjs, the `ci-required` job's verdict. Each law
-// names the edge case it holds from the list at the top of required.mjs.
+// names the edge case it holds from the list at the top of required.mjs. A job of `always` (turbo, monorepo M1) runs on
+// every event, so every run's needs below hold it green, and it is drawn wherever a law draws changes or a gated job.
+// Plants are in the commit bodies.
 const options = { seed: 119120, numRuns: 100 };
 
 property.prop(
@@ -22,6 +24,7 @@ property.prop(
       next: { result: "success" },
       select: { result: "success", outputs: { run } },
       related: { result: "skipped" },
+      turbo: { result: "success" },
     };
 
     expect(judge(needs).pass).toBe(run === "false");
@@ -33,7 +36,7 @@ property.prop(
 
 type Job = { result?: unknown; outputs?: Record<string, unknown> };
 
-const ungated = fc.constantFrom("changes", "field", "legs", "lint", "extra-job");
+const ungated = fc.constantFrom("changes", ...always, "field", "legs", "lint", "extra-job");
 
 const bad = fc.constantFrom("failure", "cancelled", "", "neutral", undefined, 1);
 
@@ -54,6 +57,10 @@ const green = fc.tuple(...gated.map(() => fc.constantFrom("true", "false"))).map
       result: gates[name].every((flag) => outputs[flag] === "false") ? "skipped" : "success",
       outputs: {},
     };
+  }
+
+  for (const name of always) {
+    needs[name] = { result: "success", outputs: {} };
   }
 
   return needs;
@@ -102,6 +109,10 @@ it("2, 3, 4: a gated skip passes only when changes succeeded and said exactly fa
   );
 });
 
+it("scenario: turbo is the one job that must run on every event, so its skip never passes", () => {
+  expect(always).toEqual(["turbo"]);
+});
+
 it("scenario: the gates are the jobs check.yaml gates, each on its own flag", () => {
   expect(gates).toEqual({
     check: ["check"],
@@ -127,7 +138,7 @@ it("5: an ungated job that skipped fails, even when changes has an output of its
 
 it("6: a failed, cancelled, empty or unknown result fails, whatever the output says", () => {
   fc.assert(
-    fc.property(green, fc.constantFrom("changes", ...gated), bad, flag, (needs, name, value, said) => {
+    fc.property(green, fc.constantFrom("changes", ...gated, ...always), bad, flag, (needs, name, value, said) => {
       needs["changes"]!.outputs![name] = said;
       needs[name] = { result: value };
       expect(judge(needs).pass).toBe(false);
@@ -138,7 +149,7 @@ it("6: a failed, cancelled, empty or unknown result fails, whatever the output s
 
 it("10: a cancelled job's line says to open its failed step, since a red job's stop step ends it cancelled too", () => {
   fc.assert(
-    fc.property(green, fc.constantFrom("changes", ...gated), (needs, name) => {
+    fc.property(green, fc.constantFrom("changes", ...gated, ...always), (needs, name) => {
       needs[name] = { result: "cancelled" };
       const verdict = judge(needs);
       expect(verdict.pass).toBe(false);
@@ -150,9 +161,10 @@ it("10: a cancelled job's line says to open its failed step, since a red job's s
   );
 });
 
-it("7: changes or a gated job missing from needs fails, and is named", () => {
+it("7: changes, a gated job or a job of always missing from needs fails, and is named", () => {
+  // Plant: leave `always` out of the names that must be in needs.
   fc.assert(
-    fc.property(green, fc.constantFrom("changes", ...gated), (needs, name) => {
+    fc.property(green, fc.constantFrom("changes", ...gated, ...always), (needs, name) => {
       delete needs[name];
       const verdict = judge(needs);
       expect(verdict.pass).toBe(false);
@@ -165,26 +177,33 @@ it("7: changes or a gated job missing from needs fails, and is named", () => {
 it("the verdict passes exactly when every job passes on its own", () => {
   // An oracle written apart from the judge: random results and flags for every job.
   fc.assert(
-    fc.property(fc.record({ changes: result }), fc.tuple(...gated.map(() => fc.tuple(result, flag))), (top, rows) => {
-      const outputs: Record<string, string | undefined> = Rec.fromEntries(gated.map((name, i) => [name, rows[i]![1]]));
+    fc.property(
+      fc.record({ changes: result, turbo: result }),
+      fc.tuple(...gated.map(() => fc.tuple(result, flag))),
+      (top, rows) => {
+        const outputs: Record<string, string | undefined> = Rec.fromEntries(
+          gated.map((name, i) => [name, rows[i]![1]]),
+        );
 
-      const needs: Record<string, Job> = {
-        changes: { result: top.changes, outputs },
-        ...Rec.fromEntries(gated.map((name, i) => [name, { result: rows[i]![0] }])),
-      };
+        const needs: Record<string, Job> = {
+          changes: { result: top.changes, outputs },
+          ...Rec.fromEntries(gated.map((name, i) => [name, { result: rows[i]![0] }])),
+          ...Rec.fromEntries(always.map((name) => [name, { result: top.turbo }])),
+        };
 
-      const passes = (name: string) =>
-        needs[name]!.result === "success" ||
-        (needs[name]!.result === "skipped" &&
-          // SAFETY: `gated` is a tuple of job names; it is read as a plain string list only to ask if it holds `name`.
-          (gated as readonly string[]).includes(name) &&
-          top.changes === "success" &&
-          (Object.entries(gates).find(([gate]) => gate === name)?.[1] ?? []).every(
-            (flag) => outputs[flag] === "false",
-          ));
+        const passes = (name: string) =>
+          needs[name]!.result === "success" ||
+          (needs[name]!.result === "skipped" &&
+            // SAFETY: `gated` is a tuple of job names; it is read as a plain string list only to ask if it holds `name`.
+            (gated as readonly string[]).includes(name) &&
+            top.changes === "success" &&
+            (Object.entries(gates).find(([gate]) => gate === name)?.[1] ?? []).every(
+              (flag) => outputs[flag] === "false",
+            ));
 
-      expect(judge(needs).pass).toBe(Rec.keys(needs).every(passes));
-    }),
+        expect(judge(needs).pass).toBe(Rec.keys(needs).every(passes));
+      },
+    ),
     options,
   );
 });
@@ -209,13 +228,15 @@ it("scenario: the main reads NEEDS from env, prints one line per job and exits 1
     next: { result: "success", outputs: {} },
     select: { result: "skipped", outputs: {} },
     related: { result: "skipped", outputs: {} },
+    turbo: { result: "success", outputs: {} },
   });
 
   const ok = run(good);
   expect(ok.status).toBe(0);
   expect(ok.stdout).toContain("check: skipped, as changes said, pass\n");
   expect(ok.stdout).toContain("typecheck: skipped, as changes said, pass\n");
-  expect(ok.stdout.trim().split("\n")).toHaveLength(7);
+  expect(ok.stdout.trim().split("\n")).toHaveLength(8);
+  expect(run(good.replace('"turbo":{"result":"success"', '"turbo":{"result":"skipped"')).status).toBe(1);
   expect(run(good.replace('"next":{"result":"success"', '"next":{"result":"failure"')).status).toBe(1);
   expect(run("{not json").status).toBe(1);
   expect(run(undefined).status).toBe(1);
@@ -248,6 +269,11 @@ const ran = (flags: Record<string, boolean>): Record<string, Job> => {
   // A job runs when any of its flags is on.
   for (const name of gated) {
     needs[name] = { result: needed(flags, name) ? "success" : "skipped" };
+  }
+
+  // A job of always runs on every event, a draft's included.
+  for (const name of always) {
+    needs[name] = { result: "success" };
   }
 
   return needs;

@@ -5,11 +5,9 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
 
 // How `--shard k/n` splits the test files over the check's machines: each machine gets about the
 // same seconds, not the same count of files. vitest's own split gives each the same count, so two
-// two-minute lane files can land on one machine while another runs only one-second files. On each
+// two-minute files can land on one machine while another runs only one-second files. On each
 // machine the files with no row start first, then the heaviest, so its workers end near the same
 // time and the split's sums hold; a heavy file that starts late runs alone at the end.
-
-const LANE = "packages/pipeline/src/stages/pipeline/lane";
 
 /** The table at `path`: an object of seconds, each a finite number of zero or more, or it throws. */
 const readTable = (path: string): Record<string, number> => {
@@ -30,8 +28,7 @@ const readTable = (path: string): Record<string, number> => {
 /**
  * Seconds per file from the repo root: medians of today's test-file times in CI runs
  * 42579837468, 42573088027 and 42571265116, rounded to one decimal.
- * The 18 lane rows use PR 757 runs 42850162592, 42853075395 and 42855774180,
- * one file at a time. The 12 refreshed rows use main runs 42803733957, 42807559589
+ * The 12 refreshed rows use main runs 42803733957, 42807559589
  * and 42801440878. box, boxrm, loosening and program-package-layout come from PR 757's check
  * run 42874119130, attempts 5 to 14 (a median of 10).
  * stepcommit, redact and gc use CI runs 42631962689, 42631256491 and 42630840277.
@@ -44,13 +41,12 @@ const readTable = (path: string): Record<string, number> => {
  * attempt 1 of runs 43601966383 (job 132468657925), 43601964962 (job 132468687674) and 43605298688
  * (job 132478645693), the median of the three, from Vitest's printed Duration per file.
  * PR 1252's split files, and the rows of the files it changed, come from one run: scheduled run 43728081584,
- * attempt 1, started by hand on that branch, read as `shard-times` reads a report. Each is one sample,
+ * attempt 1, started by hand on that branch, read from its Vitest report. Each is one sample,
  * so it is that run's seconds, not a median.
  * A file with no row is placed by the fallback at the median of the rows the run reads (`Shards`
- * and legs.ts both count it so; at fast depth that is the median of these rows). For a next/ file, the
- * `shard-times` step of check.yaml's next job prints its real seconds for a later row. No CI step
- * prints a tooling file's since 0539 took the tooling tests off the merge line: its seconds are in
- * the Vitest report the schedule's tooling legs upload (`results-tooling-1` and `-2`).
+ * and legs.ts both count it so; at fast depth that is the median of these rows). A file's real seconds
+ * for a later row are in the Vitest report each test leg uploads (`results-*`). Ticket 2496 took out
+ * the rows of today's frozen version, whose tests CI no longer runs, and `shard-rows.ts` refuses one.
  *
  * The rows live in vitest.shards.json and are read from disk, never imported. vitest.config.ts
  * imports this file, and Vitest selects every test when a file its config imports changes, so a
@@ -75,9 +71,9 @@ export const measured: Readonly<Record<string, number>> = readTable(join(import.
  * hand when a run did not hold the file, rounded to one decimal. The runs are the pull request check
  * run 44201566907 (the related legs and the two end-to-end legs) and the scheduled full runs on main
  * 44155250216 and 44077224612 (the five next legs, the two tooling legs and the two end-to-end legs).
- * A sample is the file's seconds in its leg's time table, which lists the leg's ten slowest files and
- * prints the report's `(endTime - startTime) / 1000` to one decimal, as `shard-times` reads it. The
- * 93 files that were among a leg's ten slowest in at least one run are set here: next/ files,
+ * A sample is the file's seconds in its leg's time table (a step ticket 2496 took out), which
+ * listed the leg's ten slowest files and printed the report's `(endTime - startTime) / 1000` to one
+ * decimal. The 93 files that were among a leg's ten slowest in at least one run are set here: next/ files,
  * end-to-end (visual) files and tooling files alike, since every test leg runs at full depth. Each
  * sample's run, leg and job id are kept in `fullSamples` in vitest.shards.test.ts, which holds each
  * row to this rule, because GitHub drops job logs after 90 days. A file that was in no leg's ten
@@ -85,13 +81,13 @@ export const measured: Readonly<Record<string, number>> = readTable(join(import.
  * leans heavy. The two Toml settings files under next/packages/libfabrika/src/settings are in no
  * sample and keep their rows, which pull request 1583 moves. A file with no row here falls back to
  * its row above, then to the median of the rows read. Refresh a row from the report a scheduled
- * run's leg uploads, or from the leg's time table.
+ * run's leg uploads.
  *
  * Runs 46124683233, 45991514997 and 46169525856 (scheduled.yaml on main, attempt 1, all five next
  * legs) added 41 `next`-project files that had no row and took 5 s or more, 36 of them under
  * kalfa/, and refreshed QuotaRunner.test.ts from 524 s to 131.5 s. Those samples are each file's
  * line of the default reporter, `✓ next <path> (<n> tests) <ms>ms`, which is the number the leg's
- * time table prints, and `fullSamples` keeps each one with its job. The legs split by these rows and
+ * time table printed, and `fullSamples` keeps each one with its job. The legs split by these rows and
  * so does the size step (`legs.ts`), one table for both.
  */
 export const full: Readonly<Record<string, number>> = readTable(join(import.meta.dirname, "vitest.shards.full.json"));
@@ -112,8 +108,8 @@ const guess = median(Object.values(measured));
 
 /**
  * Each file's machine, `0` to `count - 1`, in the order the files came. Each measured file,
- * heaviest first (ties by path), goes to the machine with the least seconds so far (ties: the
- * first). Then each file with no seconds, in path order, goes the same way and counts as
+ * heaviest first (ties by path), goes to the machine with the least seconds so far, every machine
+ * starting at none (ties: the first). Then each file with no seconds, in path order, goes the same way and counts as
  * `unmeasured` seconds, the table's median by default, so several new files spread over the
  * machines. The same files in any order get the same machines, so every machine computes the same
  * split.
@@ -121,7 +117,6 @@ const guess = median(Object.values(measured));
 export const assign = (
   files: readonly { readonly path: string; readonly seconds?: number | undefined }[],
   count: number,
-  start: readonly number[] = [],
   unmeasured: number = guess,
 ): number[] => {
   const byPath = (x: { readonly path: string }, y: { readonly path: string }) =>
@@ -135,7 +130,7 @@ export const assign = (
           : y.seconds - x.seconds;
       return bySeconds !== 0 ? bySeconds : byPath(x, y);
     });
-  const load = Array.from({ length: count }, (_, i) => start[i] ?? 0);
+  const load = Array.from({ length: count }, () => 0);
   const machines = files.map(() => 0);
 
   for (const file of order) {
@@ -145,26 +140,6 @@ export const assign = (
   }
 
   return machines;
-};
-
-/** Workers used by the rest step on each CI machine. */
-export const WORKERS = 3;
-
-export const wall = (seconds: readonly number[]): number =>
-  Math.max(0, ...seconds, seconds.reduce((sum, value) => sum + value, 0) / WORKERS);
-
-/** A lane file of today's pipeline, which the rest step's loads leave out. */
-export const inLaneStep = (path: string) => path.includes(`${LANE}.`);
-
-/** Estimated rest-step wall time, excluding next/ and the separate lane step. */
-export const restLoads = (count: number): number[] => {
-  const files = Object.entries(measured)
-    .filter(([path]) => !path.startsWith("next/") && !inLaneStep(path))
-    .map(([path, seconds]) => ({ path, seconds }));
-  const machines = assign(files, count);
-  return Array.from({ length: count }, (_, machine) =>
-    wall(files.filter((_, i) => machines[i] === machine).map((file) => file.seconds)),
-  );
 };
 
 /**
@@ -195,7 +170,6 @@ export class Shards extends BaseSequencer {
         return { path, seconds: this.rowOf(path) };
       }),
       shard.count,
-      files.every((spec) => inLaneStep(relative(root, spec.moduleId))) ? restLoads(shard.count) : [],
       // The median of the rows this run reads, as legs.ts counts a file with no row, so the size
       // step's split and each leg's are one split at every depth.
       median(Object.values(this.rows)),

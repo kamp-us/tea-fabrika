@@ -27,3 +27,11 @@ export * as Recorder from "./Recorder.ts";
  * @category testing
  */
 export * as Stub from "./Stub.ts";
+
+/**
+ * The test settings a package's vitest.config.ts merges: `base` names the setup file (a fresh home and one seed for
+ * both property engines) and one time limit for every test and hook.
+ *
+ * @category config
+ */
+export * from "./Base.ts";

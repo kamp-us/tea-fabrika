@@ -3,6 +3,7 @@ import { globSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { basename, join, relative } from "node:path";
+import { base } from "@kalfa/quality/vitest";
 import { configDefaults, defineConfig, type Plugin } from "vitest/config";
 import { parseCLI } from "vitest/node";
 import { isScript, isTest, load, reached } from "./oxlint-plugins/script-reads.mjs";
@@ -10,7 +11,6 @@ import packageJson from "./package.json" with { type: "json" };
 import { changedFiles } from "./vitest.changed.ts";
 import { broadRefusal, cloudBox, hostFiles } from "./vitest.hostrun.ts";
 import { Shards } from "./vitest.shards.ts";
-import sharedConfig from "./vitest.shared.ts";
 
 // Today's version's tests. It is frozen (today's version takes no new work), and no CI job runs them; they run on the laptop.
 const TODAY = ["apps/*/src/**/*.test.ts", "packages/*/src/**/*.test.ts", "programs/*/src/**/*.test.ts"];
@@ -70,7 +70,7 @@ const EXCLUDE = [
 // task), so the `next` project leaves its folder out (NEXT_SHARED) and the root lists its config as a project of its own: a root
 // `--changed` still runs its tests, and `--project next` does not. Found by a glob over the same package folders as
 // NEXT's, so a new package's config needs no edit here. `testConfig` below keeps its files, since Stryker reads that one
-// flat config and must keep reaching them; their settings are vitest.shared.ts's in both.
+// flat config and must keep reaching them; their settings are the shared base's in both.
 const OWN_CONFIGS = globSync(
   [...new Set(NEXT.map((glob) => `${glob.slice(0, glob.indexOf("/src/"))}/vitest.config.ts`))],
   { cwd: import.meta.dirname },
@@ -103,8 +103,10 @@ const REPO_READERS = [
 
 // What every project shares. Importing it never runs the local CLI guard.
 const shared = {
-  // The setup file and the time limits, shared with each package's own config (vitest.shared.ts).
-  ...sharedConfig.test,
+  // The shared base's setup file and time limits, which each package's own config takes too (vitest.shared.ts), and
+  // the root's own setup after it: the fabrika app's home, which the tests this config runs read.
+  ...base.test,
+  setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(import.meta.dirname, "scripts/vitest.setup.ts")],
   // A changed trigger selects every test in CI. Tests read these files without importing them.
   // `--changed` swaps a lockfile, `tsconfig*.json` or `package.json` it can tie to packages for
   // those packages' tests, and leaves the rest to select all (vitest.changed.ts).

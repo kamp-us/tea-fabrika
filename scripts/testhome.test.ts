@@ -5,10 +5,11 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import { expect, it } from "vitest";
-import { testHomes } from "./testhome.ts";
+import { fabrikaHome } from "./testhome.ts";
 
-// L6 plants: retain an inherited home, use <= at 103 bytes, or retain an XDG key.
-it("L6 testHomes isolates homes at the socket boundary and preserves toolchains", () => {
+// L6 plants: retain an inherited fabrika home, or use <= at 103 bytes. A fresh HOME and the XDG folders are the shared
+// base's (@kalfa/quality/vitest), and its own law holds them.
+it("L6 fabrikaHome isolates the fabrika home at the socket boundary and leaves every other variable", () => {
   const optional = fc.option(fc.string(), { nil: undefined });
   fc.assert(
     fc.property(
@@ -36,22 +37,18 @@ it("L6 testHomes isolates homes at the socket boundary and preserves toolchains"
           const root = length + Buffer.byteLength("/fh-XXXXXX/host/sock") < 103 ? temp : "/tmp";
 
           for (let call = 0; call < 2; call++) {
-            testHomes(env, temp);
-
-            for (const key of ["HOME", "FABRIKA_HOME"]) {
-              const folder = env[key]!;
-              expect(dirname(folder)).toBe(root);
-              expect(folder).not.toBe(home);
-              expect(folder).not.toBe(app);
-              expect(made).not.toContain(folder);
-              made.push(folder);
-              expect(readdirSync(folder)).toEqual([]);
-            }
-
-            expect(Buffer.byteLength(join(env.FABRIKA_HOME!, "host", "sock"))).toBeLessThan(103);
+            fabrikaHome(env, temp);
+            const folder = env.FABRIKA_HOME!;
+            expect(dirname(folder)).toBe(root);
+            expect(folder).not.toBe(app);
+            expect(made).not.toContain(folder);
+            made.push(folder);
+            expect(readdirSync(folder)).toEqual([]);
+            expect(Buffer.byteLength(join(folder, "host", "sock"))).toBeLessThan(103);
+            expect(env.HOME).toBe(home);
 
             for (const key of keys) {
-              expect(env).not.toHaveProperty(key);
+              expect(env[key]).toBe(home ?? "inherited");
             }
 
             expect(env.VOLTA_HOME).toBe(volta);

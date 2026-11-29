@@ -6,15 +6,20 @@ import { createVitest } from "vitest/node";
 import config, { projects } from "../../vitest.config.ts";
 import { full, measured } from "../../vitest.shards.ts";
 
+/** A file of today's frozen version: CI runs none of its tests, so no row may time one (ticket 2496). */
+const FROZEN = /^(?:apps|packages|programs)\//;
+
 /**
- * next/ or Kalfa rows whose file is not among `files`, in path order. A file with no row is not listed:
- * `assign` places it by its fallback until CI's `shard-times` step gives it a row.
+ * next/ or Kalfa rows whose file is not among `files`, and every row of today's frozen version, in
+ * path order. A file with no row is not listed: `assign` places it by its fallback.
  */
 export const stale = (table: Readonly<Record<string, number>>, files: readonly string[]): string[] => {
   const selected = new Set(files);
 
   return Rec.keys(table)
-    .filter((path) => (path.startsWith("next/") || path.startsWith("kalfa/")) && !selected.has(path))
+    .filter(
+      (path) => FROZEN.test(path) || ((path.startsWith("next/") || path.startsWith("kalfa/")) && !selected.has(path)),
+    )
     .toSorted();
 };
 

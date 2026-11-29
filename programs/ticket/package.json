@@ -8,9 +8,6 @@
     ".": "./src/index.ts",
     "./window": "./src/window.tsx"
   },
-  "scripts": {
-    "typecheck": "tsc --noEmit -p ."
-  },
   "dependencies": {
     "@demlik/tea": "catalog:old",
     "@kampus/fabrika-old": "workspace:*",
