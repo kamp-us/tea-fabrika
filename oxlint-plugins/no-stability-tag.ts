@@ -5,7 +5,7 @@
 // the deletion leaves one. `pnpm format` applies it (`lint.ts --fix`), so the sweep deletes the tags
 // with a tool and no hand edit or find-and-replace over the tree.
 //
-// Where it reads: `.oxlintrc.json` turns it on for `next/`, `.agents/`, `.github/ci/` and
+// Where it reads: `oxlint.config.ts` turns it on for `next/`, `.agents/`, `.github/ci/` and
 // `oxlint-plugins/`, the 16 files of pull request 1366 included (E60 deleted their tags and the
 // config's "off" override for them). `jsdocs` still passes a tag, so the two rules never disagree.
 //

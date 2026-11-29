@@ -1,4 +1,4 @@
-These lint rules are the `fabrika` plugin for oxlint, written in TypeScript. `index.ts` lists them, `match.ts` holds what they share, and `.oxlintrc.json` at the top of the repo turns each one on, with the reason for every path it leaves out.
+These lint rules are the `fabrika` plugin for oxlint, written in TypeScript. `index.ts` lists them, `match.ts` holds what they share, and `oxlint.config.ts` at the top of the repo turns each one on, with the reason for every path it leaves out.
 
 ```sh
 pnpm lint                                   # parallel.ts runs lint.ts, format.ts --check, the code-graph checks and the rest at once
@@ -36,9 +36,9 @@ Decision takes the anti-slop lint plugin as it ships. Its README says it is mean
 }
 ```
 
-`tree` is the git tree id of the fork's `src/` at that commit. Anyone can check it against the fork with `git rev-parse <commit>:src`. A whole `pnpm lint` run fails unless `git rev-parse HEAD:vendor/anti-slop/src` gives that id and nothing in `vendor/anti-slop/` is changed and not committed (`vendored.ts`). Their files are never edited, linted or formatted: `vendor/**` is in the ignore lists of `.oxlintrc.json` and `.oxfmtrc.json`, and in `exam-paths.json`, so no build step can change a rule. The root `package.json` names `@oxlint/plugins` from the catalog, so their import of it resolves, at exactly oxlint's version as their README asks.
+`tree` is the git tree id of the fork's `src/` at that commit. Anyone can check it against the fork with `git rev-parse <commit>:src`. A whole `pnpm lint` run fails unless `git rev-parse HEAD:vendor/anti-slop/src` gives that id and nothing in `vendor/anti-slop/` is changed and not committed (`vendored.ts`). Their files are never edited, linted or formatted: `vendor/**` is in the ignore lists of `oxlint.config.ts` and `.oxfmtrc.json`, and in `exam-paths.json`, so no build step can change a rule. The root `package.json` names `@oxlint/plugins` from the catalog, so their import of it resolves, at exactly oxlint's version as their README asks.
 
-`.oxlintrc.json` loads its two plugins, `anti-slop` and `anti-slop-effect`. The owner took ten of their rules: `anti-slop/max-ternary-depth`, `anti-slop/require-safety-comment-for-type-assertion`, `anti-slop/require-readable-spacing`, `anti-slop/no-unknown-parameters`, `anti-slop/no-unknown-returns`, `anti-slop/no-runtime-typeof`, `anti-slop-effect/no-manual-tagged-construction` and `anti-slop-effect/no-manual-tagged-type`, and the two Match rules `anti-slop-effect/no-manual-tag-comparison` and `anti-slop-effect/prefer-effect-match`. No other rule of the two plugins is on anywhere.
+`oxlint.config.ts` loads its two plugins, `anti-slop` and `anti-slop-effect`. The owner took ten of their rules: `anti-slop/max-ternary-depth`, `anti-slop/require-safety-comment-for-type-assertion`, `anti-slop/require-readable-spacing`, `anti-slop/no-unknown-parameters`, `anti-slop/no-unknown-returns`, `anti-slop/no-runtime-typeof`, `anti-slop-effect/no-manual-tagged-construction` and `anti-slop-effect/no-manual-tagged-type`, and the two Match rules `anti-slop-effect/no-manual-tag-comparison` and `anti-slop-effect/prefer-effect-match`. No other rule of the two plugins is on anywhere.
 
 **How a rule goes on in a folder.** Each taken rule has one block at the very end of `overrides`. Its `files` name the whole scope (`next/**`, `kalfa/**`, `.agents/**`, `oxlint-plugins/**`, `.github/ci/**` and the typecheck port's four globs), and its `excludeFiles` name only the folders where the rule still has hits. A folder is one of: `.agents/**`, `.github/ci/**`, `oxlint-plugins/**`, the files right in libfabrika's `src/` as `next/packages/libfabrika/src/*`, each libfabrika module, each other package, each program, the app, and each `kalfa/` package and its `src/`. A new folder is on from its first file, so it needs no edit here. A rule is never `"off"` or `"warn"`, and never in the root `rules`. A pull request that brings a folder to zero takes the folder off that rule's `excludeFiles`, so a list only shrinks. The zero lock (`anti-slop.ts`) makes that hold: a whole run lints the scope once more with the taken rules on, and fails on an excluded folder with no hit left, on a folder with hits that no excluded folder covers, on an excluded glob that is not a folder of the scope, and on a block whose `files` leave part of the scope out. `anti-slop/require-readable-spacing` is the one taken rule with a safe autofix, so its sweep is `pnpm format` with the folder on its block. Its first sweep (ticket 1057, 2026-11-16) added 14,717 blank lines and nothing else, and listed 26 folders. The nine folders it left hold files of pull request 1366, which the sweep left as they were so that 1366 does not conflict: libfabrika's `cloudflare`, `gateway`, `ledger`, `processes`, `runtime`, `settings`, `telemetry` and `transport`, and `next/apps/fabrika`. `transport` left the block when 1366 took in `transport/Connection.ts`. Their sweep is `pnpm format` again after 1366 merges.
 
@@ -137,7 +137,7 @@ After that build, `service-id` found only Runner's ID; it was a named hit, not a
 |---|---|---|---|---|
 | `service-id`, libfabrika `src/` | 1 | 1: `ProgramRunner` in `runtime/Runner.ts`, written `@kampus/libfabrika/ProgramRunner` | 0 | 0 fires, with the ID as `@kampus/libfabrika/runtime/Runner.ProgramRunner` |
 
-The rule is at `error` in `.oxlintrc.json`, out of `lint.ts`'s advice set, and its messages no longer start with "Advice, does not block". `service-id.test.ts` replays it over libfabrika and expects nothing. `decode-guards.test.ts` runs `lint.ts` itself: a clean report exits 0, and a bare `JSON.parse` in a clean folder, a wrong service ID or any other blocking diagnostic exits 1. `JSON.parse` blocks wherever its folder is at zero.
+The rule is at `error` in `oxlint.config.ts`, out of `lint.ts`'s advice set, and its messages no longer start with "Advice, does not block". `service-id.test.ts` replays it over libfabrika and expects nothing. `decode-guards.test.ts` runs `lint.ts` itself: a clean report exits 0, and a bare `JSON.parse` in a clean folder, a wrong service ID or any other blocking diagnostic exits 1. `JSON.parse` blocks wherever its folder is at zero.
 
 ## Effect property data
 
@@ -227,7 +227,7 @@ On the same day (ticket 439) the rule took a second job: a blank line before and
 
 Four rules were this repo's own before the move too.
 
-`no-secret-env.grit` and `no-redacted-value.grit` keep a secret in Effect's `Redacted` from the read to the one line that sends it. The first refuses a `process.env` read whose name looks like a secret; read it with `Config.Redacted("NAME")`. The second refuses `Redacted.value` anywhere but seven edge files, which `.oxlintrc.json` lists with their reasons. Both leave `experiments/` out, and the second leaves tests out (they hold made-up secrets and read them back). Both block. `packages/fabrika/src/redacted-lint.test.ts` plants each form and checks which ones fire.
+`no-secret-env.grit` and `no-redacted-value.grit` keep a secret in Effect's `Redacted` from the read to the one line that sends it. The first refuses a `process.env` read whose name looks like a secret; read it with `Config.Redacted("NAME")`. The second refuses `Redacted.value` anywhere but seven edge files, which `oxlint.config.ts` lists with their reasons. Both leave `experiments/` out, and the second leaves tests out (they hold made-up secrets and read them back). Both block. `packages/fabrika/src/redacted-lint.test.ts` plants each form and checks which ones fire.
 
 Their count when they were added, on 2026-10-26:
 
@@ -238,7 +238,7 @@ Their count when they were added, on 2026-10-26:
 - The shared ledger (PR 130) landed beside this change and added 2 value fires. In `packages/ledger-server/src/stack.ts`, an empty-token check was not needed, because Effect's env provider already reads an empty value as none (`redacted.test.ts` checks this), so it was dropped. In `signer.ts`, an SSH key file's text goes to its parser, so that file joined the list. After that: 0 again.
 - The sandbox (PR 156) and this rule (PR 132) landed on the same night and met only on main, with 4 value fires in `packages/fabrika/src/sandbox/sandbox.ts`. That file hands the box its logins, so it is not on the list: a new unwrap there must still be seen. Each of the 4 lines has its own `oxlint-disable-next-line fabrika/no-redacted-value` with its reason. Two send a lent login into the box (its env, its auth.json). Two read text that stays in the host, so a launch carrying a GitHub key can be refused.
 
-`no-project-settings.grit` keeps a Claude run from loading a repository's own settings. Its hooks ran outside the sandbox in experiment 155, and the owner kept them out even where only trusted people work. It refuses `settingSources` with a source in it, any `projectConfigRoot`, and the same CLI flags, anywhere but `packages/fabrika/src/agents/claude/rules.ts`, whose `ownRules` is the one place that says where a run's settings come from. `.oxlintrc.json` turns it off for that file and for tests. It blocks: of its 17 fires on the tree when it was added, 12 were on purpose and now say why in an `oxlint-disable-next-line fabrika/no-project-settings -- <why>`, 4 were tests (so tests are left out), and 1 was a real slip, in experiment 127. `rules.test.ts` plants each form it refuses and checks it fires.
+`no-project-settings.grit` keeps a Claude run from loading a repository's own settings. Its hooks ran outside the sandbox in experiment 155, and the owner kept them out even where only trusted people work. It refuses `settingSources` with a source in it, any `projectConfigRoot`, and the same CLI flags, anywhere but `packages/fabrika/src/agents/claude/rules.ts`, whose `ownRules` is the one place that says where a run's settings come from. `oxlint.config.ts` turns it off for that file and for tests. It blocks: of its 17 fires on the tree when it was added, 12 were on purpose and now say why in an `oxlint-disable-next-line fabrika/no-project-settings -- <why>`, 4 were tests (so tests are left out), and 1 was a real slip, in experiment 127. `rules.test.ts` plants each form it refuses and checks it fires.
 
 The other is `no-bare-tell.grit`. A `tell` or `offer` to a program's input is an Effect, and written as a bare statement, or answered from a callback whose caller wants nothing back (`xs.forEach((x) => run.tell("n", x))`), it is made and dropped, so nothing is told.
 
@@ -250,9 +250,9 @@ The other is `no-bare-tell.grit`. A `tell` or `offer` to a program's input is an
 
 The same change turned on, as errors, Effect's 35 diagnostics that fired 0 times on the tree (28 suggestions and 7 that were off), plus `globalErrorInEffectCatch` and `globalErrorInEffectFailure` for `next/` files that are not tests, through the plugin's `overrides` in `tsconfig.base.json`. `effect-tsgo diagnostics --file` does not apply an override's `exclude`; `tsc` does, and `pnpm typecheck` is what blocks.
 
-`oxc/no-accumulating-spread` went on on 2026-11-15, with its 11 hits rewritten, all in five `next/` test files. It is on by an override, the first in `.oxlintrc.json`'s `overrides`, for `next/`, `.agents/`, `oxlint-plugins/` and `.github/ci/` only: today's app keeps its hits. The Effect team has it on too, through oxlint's `perf` set. Its plant in `builtin-plants.ts` has the two `reduce` lines and four loop lines, and `plants.test.ts` plants it by path in each of the four folders and in `packages/`, `programs/` and `apps/`.
+`oxc/no-accumulating-spread` went on on 2026-11-15, with its 11 hits rewritten, all in five `next/` test files. It is on by an override, the first in `oxlint.config.ts`'s `overrides`, for `next/`, `.agents/`, `oxlint-plugins/` and `.github/ci/` only: today's app keeps its hits. The Effect team has it on too, through oxlint's `perf` set. Its plant in `builtin-plants.ts` has the two `reduce` lines and four loop lines, and `plants.test.ts` plants it by path in each of the four folders and in `packages/`, `programs/` and `apps/`.
 
-The lock on `vi` went on for `oxlint-plugins/` on its mock-sweep slice: the folder's one `vi.fn` became a plain list the test owns, and a block in `.oxlintrc.json` whose `files` grows as each folder reaches zero now refuses `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv`. `fn` is banned too, beside the vi mock ban's four, since the it.prop rule says the Recorder replaces it. The lock is a pair of oxlint's own rules over the same files. `vitest/no-restricted-vi-methods` does not refuse a call chained onto the `vi` call (`vi.fn().mockReturnValue(1)`, oxc#29656), so the built-in `eslint/no-restricted-properties` holds the member access `vi.fn` itself, with the five entries it took before written out again beside the `vi` ones (an override replaces a rule's options). The probe on oxlint 1.90.0, the lockfile's, found that `vitest/no-restricted-vi-methods` does refuse `v.fn()` after `import { vi as v } from "vitest"`, so a renamed import is held by that half. Two plants in `builtin-plants.ts`, `VI_METHODS` and `VI_PROPERTIES`, hold the same lines, and `plants.test.ts` holds each line as refused when either refuses it, and plants the lock by path under `oxlint-plugins/`, `next/` and `packages/`. Not planted, so not known to be held: `vi["fn"]()` and a `vi` passed through a variable.
+The lock on `vi` went on for `oxlint-plugins/` on its mock-sweep slice: the folder's one `vi.fn` became a plain list the test owns, and a block in `oxlint.config.ts` whose `files` grows as each folder reaches zero now refuses `vi.fn`, `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv`. `fn` is banned too, beside the vi mock ban's four, since the it.prop rule says the Recorder replaces it. The lock is a pair of oxlint's own rules over the same files. `vitest/no-restricted-vi-methods` does not refuse a call chained onto the `vi` call (`vi.fn().mockReturnValue(1)`, oxc#29656), so the built-in `eslint/no-restricted-properties` holds the member access `vi.fn` itself, with the five entries it took before written out again beside the `vi` ones (an override replaces a rule's options). The probe on oxlint 1.90.0, the lockfile's, found that `vitest/no-restricted-vi-methods` does refuse `v.fn()` after `import { vi as v } from "vitest"`, so a renamed import is held by that half. Two plants in `builtin-plants.ts`, `VI_METHODS` and `VI_PROPERTIES`, hold the same lines, and `plants.test.ts` holds each line as refused when either refuses it, and plants the lock by path under `oxlint-plugins/`, `next/` and `packages/`. Not planted, so not known to be held: `vi["fn"]()` and a `vi` passed through a variable.
 
 ## The new version's exam rules
 
@@ -360,7 +360,7 @@ fast-check 4.10.2 counts `examples` inside `numRuns`, so `withExamples` adds the
 top. Before 2026-11-10 the layout law ran its 7 examples and 1 generated input.
 
 `one-page-runtime` holds the page entry, `next/apps/fabrika/src/entry/browser.tsx`, the one file
-`.oxlintrc.json` turns it on for, to one Effect runtime (P12, L11): it imports `runMain` from
+`oxlint.config.ts` turns it on for, to one Effect runtime (P12, L11): it imports `runMain` from
 `@kampus/tuval/browser` once, starts it once as a statement of the module, reads it nowhere else,
 and calls no other `run*`. It took over `next/apps/fabrika/src/build.test.ts`'s format law.
 It counts every import of `runMain`, from any module and under any local name, and searches the
@@ -380,9 +380,9 @@ callers (T730's L9) are planted, generated, in `settings-imports.test.ts`.
 
 ### libfabrika's modules
 
-Ticket 477, decision, with the words of (ticket 688): a folder of libfabrika is a module and its rank is a layer. One rule of ours and two of oxlint's own hold a module's shape in `next/packages/libfabrika/src`. `.oxlintrc.json` gives all three their paths and lists, and `modules.test.ts` plants each law at its real path with that config.
+Ticket 477, decision, with the words of (ticket 688): a folder of libfabrika is a module and its rank is a layer. One rule of ours and two of oxlint's own hold a module's shape in `next/packages/libfabrika/src`. `oxlint.config.ts` gives all three their paths and lists, and `modules.test.ts` plants each law at its real path with that config.
 
-| Rule | Refuses | Lists, in `.oxlintrc.json` | Tests |
+| Rule | Refuses | Lists, in `oxlint.config.ts` | Tests |
 |---|---|---|---|
 | `modules` | a module file that re-exports another module's names (`export ... from`, `export *`, or an imported name sent on); a file in a folder or at a top name `src/` does not list; an export in a module's `internal/` with no `/** @internal */` above it; a service or an error in a shared top file | `src`, `modules`, `folders`, `files`, `values` | on |
 
@@ -392,7 +392,7 @@ Count on 2026-11-10, on main at `33a282f8` with this change, in that day's words
 
 The old words do not come back as names in `next/`: oxlint's own `eslint/id-denylist` ([rule](https://oxc.rs/docs/guide/usage/linter/rules/eslint/id-denylist)), in a `next/**` override, refuses `room`, `rooms`, `floor` and `floors` in lower, title and upper case, and `otherRoom`, `floorsByName`, `floorRank`, `floored` and `unfloored`. Tests in `next/` are held too, and nothing outside `next/` is. It reads names only: a declaration, a reference to one, an object key and a type member. A property read (`row.floor`), a call through a member (`Math.floor`), a comment and a string pass, so the words' other meanings (a conversation room, a minimum, spare space) stay review work. A conversation room, which the module and layer rename keeps, takes `// oxlint-disable-next-line eslint/id-denylist -- <why>` on its one line. `terminology.test.ts` plants each case at a real path with the repo's config. Count on 2026-11-11, on main at `0bb25969` after ticket 688's rename: 0 fires in `next/`, `.agents/` and `oxlint-plugins/`; the one fire before it, a local `room` meaning spare bytes in `transport/internal/connection.test.ts`, became `space`.
 
-Nine rules apply to `next/` only, as Tier 1's exam (`docs/plan/tier-1-detail.md`, "The exam PR", items 1, 2, 4, 5 and 13, P35, and ticket 337). `.oxlintrc.json` turns them on in `next/**` and nowhere else, so today's code is untouched. Their planted tests sit beside each rule in this folder, one `<rule>.test.ts` each, and use `plant.ts`, which lints each planted file at the `next/` path it names, in a temp folder with this repo's config, so the edge paths and globs meet it as they meet a real file. They were the exam's tests in `next/apps/fabrika/src/exam/` until the exam-to-lint rule moved them here: no shape check stays in the exam folder.
+Nine rules apply to `next/` only, as Tier 1's exam (`docs/plan/tier-1-detail.md`, "The exam PR", items 1, 2, 4, 5 and 13, P35, and ticket 337). `oxlint.config.ts` turns them on in `next/**` and nowhere else, so today's code is untouched. Their planted tests sit beside each rule in this folder, one `<rule>.test.ts` each, and use `plant.ts`, which lints each planted file at the `next/` path it names, in a temp folder with this repo's config, so the edge paths and globs meet it as they meet a real file. They were the exam's tests in `next/apps/fabrika/src/exam/` until the exam-to-lint rule moved them here: no shape check stays in the exam folder.
 
 | Rule | Refuses | Edges | Tests |
 |---|---|---|---|
@@ -429,7 +429,7 @@ Ticket 913, slice B2.1 of Plan B, for `next/`: `fabrika/jsdocs` asks every publi
 
 Which tools were looked at, and why none could hold the shape here, is the draft plan's table (`docs/plan/ticket-900-docs-lint.md` on the branch of [pull request 1131](https://github.com/kamp-us/tea-fabrika/pull/1131)): Effect's checker (private, needs TypeScript's JS API below 7, asks `@since`), oxlint's `jsdoc` rules (no rule that asks for a block), `eslint-plugin-jsdoc` (2,770 false alarms on Effect's own source), and TypeDoc and API Extractor (a block's presence only).
 
-**Blocks where clean, advises where not, off for what is not public.** One `.oxlintrc.json` block turns it on at `error` for `next/packages/*/src/**` (ticket 948, after). The next block sets it to `warn` for each folder that still has fires, listed in [Where a rule still advises](#where-a-rule-still-advises); a fill deletes its folder's line, and a whole `pnpm lint` fails until it does. A third block turns it off for `internal/`, tests, test support, shared suites (`*Test.ts`), fixtures and declaration files. That off block stays last, after the warn block, so a warn line never turns the rule on for a file that is not public. No list holds a fire back: a warn folder's fires print as advice until its fill.
+**Blocks where clean, advises where not, off for what is not public.** One `oxlint.config.ts` block turns it on at `error` for `next/packages/*/src/**` (ticket 948, after). The next block sets it to `warn` for each folder that still has fires, listed in [Where a rule still advises](#where-a-rule-still-advises); a fill deletes its folder's line, and a whole `pnpm lint` fails until it does. A third block turns it off for `internal/`, tests, test support, shared suites (`*Test.ts`), fixtures and declaration files. That off block stays last, after the warn block, so a warn line never turns the rule on for a file that is not public. No list holds a fire back: a warn folder's fires print as advice until its fill.
 
 Count on 2026-11-14, on main at `c0aaf4a24`: `ci` 9 of 9 exports pass and `codehost` 12 of 12, with both module blocks, so 0 fires, as the draft's prototype found. With every block stripped from the two files, it fired 23 times: the 21 exports and the 2 files. On Effect 4.1.2's own source, 432 files outside `internal/`, with `since` set to `required`, it fires 10 times: the 6 exports of `StandardSchema.ts`, the one file Effect's config leaves out, and the 4 files whose only block above their first statement is that statement's own, as Effect's checker reads it (`encoding/Ini.ts`, `encoding/Yaml.ts`, `http/HttpStatus.ts`, `index.ts`). So 0 false alarms against Effect's own verdict.
 
@@ -454,7 +454,7 @@ Not yet on, for the fills to count against: all 136 public files of libfabrika f
 
 A question word names the question, not the answer, so `where`, `why`, `what`, `who` and `how`
 are never a key, field, option, parameter or binding in `next/` or `.agents/`, tests included. Two rules hold it, with the same five
-words in both governed override blocks of `.oxlintrc.json`, and neither offers an autofix, since
+words in both governed override blocks of `oxlint.config.ts`, and neither offers an autofix, since
 a rule cannot pick the noun for a value and one renamed declaration alone can break its readers.
 
 - **oxlint's own `eslint/id-denylist`** holds every name written as an identifier, escaped
@@ -511,7 +511,7 @@ split at case changes, so `localStage`, `StageError`, `STAGE`, `P34_STAGE_DRIVER
 and a `stages/` folder fire, and `backstage`, `stagecoach`, `instance` and `startDev` pass.
 Oxlint's own `id-denylist`, `no-restricted-properties` and `no-restricted-imports` each see one
 of identifiers, properties or imports, never comments, paths and text together, so this is our
-own rule. It has its own `next/**` block in `.oxlintrc.json`, so the two equal rule blocks
+own rule. It has its own `next/**` block in `oxlint.config.ts`, so the two equal rule blocks
 for `next/` and `.agents/` stay equal; `.agents/` and today's version keep their pipeline stages.
 
 An exception is one line under `// oxlint-disable-next-line fabrika/no-stage-word -- <why>`.
@@ -795,14 +795,14 @@ that make machines. Each new written form needs review. It has no type informati
 
 Ticket 509 replayed these temporary breaks against the existing laws. Each change was restored
 by copying its saved original before the next run. No planted implementation remains.
-Paths below are relative to `oxlint-plugins/`, except `.oxlintrc.json`.
+Paths below are relative to `oxlint-plugins/`, except `oxlint.config.ts`.
 
 | Law and check | Injected break | Observed result |
 |---|---|---|
 | L1, `one-machine-per-file.test.ts:59` and `:80` | In `one-machine-per-file.ts:192`, count private calls too; separately, at `:194`, count only one call per export | Both L1 properties fail for each break. The reduced cases contain a private helper, or a factory with two calls. |
 | L2, `one-machine-per-file.test.ts:112` | At `one-machine-per-file.ts:223`, accept imported models; separately, reject calls that build a schema from imported fields | L2 fails on an imported model, then on `Schema.Struct({ f: Imported })`. |
 | L3, `one-machine-per-file.test.ts:206` | At `one-machine-per-file.ts:234`, require an exported call before checking imports; separately, at `:239`, check type-only declarations too | L3 fails on a private machine with a `workerd` import, then on a type-only import. |
-| L4, `one-machine-per-file.test.ts:247` | Remove `next/**/*Test.ts` from `.oxlintrc.json`'s shared-test override | L4 gets line 3 for `next/ExampleTest.ts`, where it expects no fire. |
+| L4, `one-machine-per-file.test.ts:247` | Remove `next/**/*Test.ts` from `oxlint.config.ts`'s shared-test override | L4 gets line 3 for `next/ExampleTest.ts`, where it expects no fire. |
 | L5, `one-machine-per-file.test.ts:290` | At `one-machine-per-file.ts:102`, skip `.agents/`; separately, at `:141`, ignore exports whose declaration is a factory | L5 misses the added second export in the flow machine, then in `processTable.ts`. |
 | L6, `plants.test.ts:628` | Add this rule to `lint.ts:14`'s `ADVICE` set | L6 gets exit 0 instead of exit 1 for its second-machine input. |
 | L7, registration lint | Remove the import and registration from `index.ts:35` and `:78` | `lint.ts` exits 2 because the configured rule is missing. `pnpm lint:dead` stays green, contrary to the plan's prediction; it does not enforce registration here. |
@@ -902,7 +902,7 @@ pass it.
 All paths are under `next/packages/libfabrika/src/`. Nothing fired in `next/apps/`,
 `next/programs/` or the other libfabrika folders.
 
-**The folder list.** One block in `.oxlintrc.json`, its `files` the 13 folders at zero:
+**The folder list.** One block in `oxlint.config.ts`, its `files` the 13 folders at zero:
 `next/apps/`, `next/programs/`, and libfabrika's `ci`, `codehost`, `coordination`, `tasks`,
 `ledger`, `node`, `packs`, `repositories`, `schedules`, `settings` and `transport`. Its
 `excludeFiles` leaves out tests, shared suites and test support (`*.test.ts`, `*.test.tsx`,
@@ -937,7 +937,7 @@ re-export. An edge that must name whatever failed takes
 line with no squash fails as an unused directive.
 
 Tests, shared suites (`*Test.ts`) and test support (`*.test-support.ts`) are left out by one
-override in `.oxlintrc.json`: a test reads a failed `Exit` whole to assert on it. `.agents/` is held
+override in `oxlint.config.ts`: a test reads a failed `Exit` whole to assert on it. `.agents/` is held
 because its rule block repeats `next/**`'s.
 
 Tools looked at first, neither used:
@@ -989,7 +989,7 @@ extends a same-file `const` holding the call is an error class too.
   time (`const S = Schema`), and anything outside `kalfa/`. A `cause` key is read when written plainly, as a string or as a template
   string with no hole; a key computed from a name is no `cause`. `next/`'s `Audit.ts` and `LaunchdStatus.ts` use `Schema.Redacted` and stay out.
 
-One override in `.oxlintrc.json` holds every file of `kalfa/` as an error and leaves out `*.test.ts`, `*.test.tsx` and
+One override in `oxlint.config.ts` holds every file of `kalfa/` as an error and leaves out `*.test.ts`, `*.test.tsx` and
 `*.test-support.ts`: a test makes errors with any cause to probe them. The Secrets import block of the same file lets
 `@kalfa/diagnostics/Hidden` through.
 
@@ -1038,7 +1038,7 @@ ticket moved it out of `hidden-cause.ts`, so the two cannot disagree on what an 
 - **Misses:** a failure behind a helper call, a union that spreads another (`Schema.Union([...Members])`), fields imported from another file, an imported error under a key that is not `reason`,
   a constructor that passes `cause` to `super` (SocketError's form), and anything outside kalfa's product files.
 
-One override in `.oxlintrc.json`, beside `hidden-cause`'s, holds every file of `kalfa/` as an error and leaves out `*.test.ts`,
+One override in `oxlint.config.ts`, beside `hidden-cause`'s, holds every file of `kalfa/` as an error and leaves out `*.test.ts`,
 `*.test.tsx` and `*.test-support.ts`: a test makes errors of any shape to probe them.
 
 The one error that holds a failure and sets no cause is `GitHubError`, and the config says so, as `reflect-disables` reads `allow` keyed by path:
@@ -1170,7 +1170,7 @@ the name, which code-graph cannot do in three cases: two front files of one modu
 (`@kampus/fabrika-design/tokens.css`, which code-graph reads as unresolved), and the library naming
 itself (`@kampus/libfabrika/processes/Process` inside the library reaches an allowed row).
 
-The table is in `.oxlintrc.json`, in its own override for `next/packages/**` and `next/programs/**`,
+The table is in `oxlint.config.ts`, in its own override for `next/packages/**` and `next/programs/**`,
 so the `next/**` block stays the `.agents/` block's twin: a `scope` (`@kampus/`) and `parts`, each a name, globs and `may`, the exact
 names its files may import. A file's part is the first whose glob matches. The test primitives'
 part is the whole package, `next/packages/vitest/**`, and it may import none of our names.
@@ -1340,7 +1340,7 @@ names, a `has` and a `get` in each of the three hostile Proxies. `reflect-disabl
 It reads each ignore comment that reaches `no-restricted-properties` (by name, with or without
 `eslint/`, or naming no rule), in all three forms and both spellings, and counts it when a line it
 covers names `Reflect` in code. A `JSON.parse` oracle's comment covers no such line, so it is not
-counted. Its `allow` option in `.oxlintrc.json` gives each named file its count, 2 each for
+counted. Its `allow` option in `oxlint.config.ts` gives each named file its count, 2 each for
 `runtime/Program.test.ts`, `transport/Connection.test.ts` and the app's `runtime.decode.test.ts`;
 the last two are counted before their slices land. Every other file may hold none, and the rule is
 on for all of `next/` and the tooling. The known
@@ -1371,7 +1371,7 @@ kind no tracked file has.
 
 The mock sweep's lock is a pair of oxlint's own rules over the same files:
 `vitest/no-restricted-vi-methods` and `eslint/no-restricted-properties` with one `object: "vi"`
-entry per banned member. Its blocks near the end of `.oxlintrc.json` ban five members, `vi.fn`,
+entry per banned member. Its blocks near the end of `oxlint.config.ts` ban five members, `vi.fn`,
 `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv`, each with the same message in both rules,
 saying what to use instead (a service and a test layer, the Recorder, `TestConsole` for `Console`,
 or a `ConfigProvider` layer). A folder joins whole the day its own slice of the sweep brings it to
@@ -1485,7 +1485,7 @@ and nothing here reads one.
   out, such as fixtures and `vendor/`) through the same two matchers and the same allow lists, and `lint.ts` calls
   it: a whole run reads every tracked file, a run on paths those under them. It skips a file oxlint lints, a
   symlink, and a binary file (a NUL byte, or not UTF-8). A hit prints as `file:line:column: message (rule)`.
-- **The allow lists.** Each rule takes `["error", { "allow": [globs] }]` in the root `rules` of `.oxlintrc.json`,
+- **The allow lists.** Each rule takes `["error", { "allow": [globs] }]` in the root `rules` of `oxlint.config.ts`,
   matched against the path from the top of the repo with `node:path`'s `matchesGlob`, and each list leaves out its
   own rule only. The em dash list holds `patches/**` (upstream text) and the two recorded review diffs
   `fixtures/review/compare-first.diff` and `compare-final.diff`, which have no escape syntax. The home path list

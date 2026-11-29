@@ -18,7 +18,7 @@
 //
 // Read: `import`, `export ... from`, a side-effect `import "x"`, a dynamic `import("x")`, a type's
 // `import("x")` and `import x = require("x")`, each with a plain string. A name built at run time is
-// not seen. The rule judges `next/` files only, so its `.agents/` twin in `.oxlintrc.json` says nothing.
+// not seen. The rule judges `next/` files only, so its `.agents/` twin in `oxlint.config.ts` says nothing.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, join, relative, sep } from "node:path";

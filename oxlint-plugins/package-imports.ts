@@ -4,7 +4,7 @@
 // This rule holds the names: it reads the import as written, so it tells `transport/Link` from
 // `transport/Connection`, both in one layer, and sees a stylesheet code-graph cannot place.
 //
-// The table is the config's, in `.oxlintrc.json`:
+// The table is the config's, in `oxlint.config.ts`:
 //   scope  the names the rule reads: an import that does not start with it is someone else's.
 //   parts  each a name, the files it holds as globs from the top of the repo, and `may`, the exact
 //          names under `scope` its files may import. A file's part is the first one whose glob

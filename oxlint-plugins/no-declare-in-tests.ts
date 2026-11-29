@@ -7,7 +7,7 @@
 // write `expectTypeOf<T>()`. A `declare function`, `declare module` and `declare global` stay allowed: they hold no value
 // of a test's own.
 //
-// The scope is the `overrides` block of `.oxlintrc.json` for these two file kinds.
+// The scope is the `overrides` block of `oxlint.config.ts` for these two file kinds.
 import type { CreateRule } from "@oxlint/plugins";
 
 export const noDeclareInTests: CreateRule = {

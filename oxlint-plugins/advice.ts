@@ -1,5 +1,5 @@
 // Where the five old advice rules and the docs rule still advise (a lint rule blocks wherever its code is clean; an old lint break is fixed, never kept in a list). Each is "error" in its
-// base scope, so it blocks in every folder at zero. A dirty folder's override in `.oxlintrc.json`
+// base scope, so it blocks in every folder at zero. A dirty folder's override in `oxlint.config.ts`
 // sets it to "warn", and only a fire oxlint grades a warning there is advice. A warn line goes the
 // moment its folder reaches zero: `stale` names it, and a whole `pnpm lint` run fails until it is
 // deleted.

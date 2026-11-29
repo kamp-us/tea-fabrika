@@ -14,7 +14,7 @@
 // It follows written names and plain member access. It does not trace every alias, computed access,
 // re-export or helper.
 //
-// `.oxlintrc.json` turns it on in `next/**` and leaves tests out: a test may plant a broken view.
+// `oxlint.config.ts` turns it on in `next/**` and leaves tests out: a test may plant a broken view.
 import type { CreateRule } from "@oxlint/plugins";
 import type { Node } from "./match.ts";
 

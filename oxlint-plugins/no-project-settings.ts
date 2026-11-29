@@ -10,7 +10,7 @@
 // The owner's ruling of 2026-10-26 keeps that out even where only trusted people
 // work.
 //
-// So, anywhere but rules.ts and tests (`.oxlintrc.json`'s overrides leave those
+// So, anywhere but rules.ts and tests (`oxlint.config.ts`'s overrides leave those
 // out: a test writes the options' shape to check it, and starts no live run),
 // this refuses:
 //   - an object's `settingSources` whose value is anything but `[]`, and the

@@ -58,7 +58,7 @@ name: scheduled
 # laws it reaches too; a full set runs none (the owner decided on 2026-11-22; pull requests and the
 # merge queue run none either). A hand start with `integration` runs only the `.integration.` files it
 # names, on one `changed` leg, whatever the change touches. A change to a
-# file in vitest.config.ts's `forceRerunTriggers` (a config, .oxlintrc.json, a tsconfig, the
+# file in vitest.config.ts's `forceRerunTriggers` (a config, oxlint.config.ts, a tsconfig, the
 # lockfile, a package.json) runs the full set, on the `tests` legs above, and so does a hand start
 # whose `scope` input is `full`, for the test file that needs it (`law`). Any other change runs its set on
 # the `changed` legs, as many as the set needs and one when it is small, each its own list; a set of

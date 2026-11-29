@@ -5,7 +5,7 @@ import type { CreateRule } from "@oxlint/plugins";
 import { Predicate } from "effect";
 import type { Node } from "./match.ts";
 
-// The five words the no-question-word rule retires, also listed for `eslint/id-denylist` in `.oxlintrc.json`.
+// The five words the no-question-word rule retires, also listed for `eslint/id-denylist` in `oxlint.config.ts`.
 const QUESTION_WORDS: ReadonlySet<string> = new Set(["where", "why", "what", "who", "how"]);
 
 export const noQuestionWordKey: CreateRule = {

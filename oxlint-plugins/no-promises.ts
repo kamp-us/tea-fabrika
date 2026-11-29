@@ -9,7 +9,7 @@
 // variants (Effect 4.1.1). Those are matched on `Effect`, `Schema` or `Stream` as written, or on any
 // name imported from Effect, with or without type arguments: `Effect.promise<number>(...)` counts.
 //
-// `.oxlintrc.json` turns it on in `next/**` and leaves tests out. The one line a platform demands
+// `oxlint.config.ts` turns it on in `next/**` and leaves tests out. The one line a platform demands
 // passes only under an edge comment, `// oxlint-disable-next-line fabrika/no-promises -- edge:
 // <why>`, which `edge-comment` holds to that shape and CI asks the owner about (Tier 1, P35).
 //

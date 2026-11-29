@@ -45,7 +45,7 @@
   { "glob": "apps/fabrika/src/project.test-support.ts", "why": "T276 generated project fixtures and plant checks" },
   { "glob": "apps/fabrika/src/host/settings.shared.fixture.ts", "why": "T276 cross-process shared-settings worker" },
   { "glob": "fixtures/keybindings/**", "why": "hand-written keybinding files used by the exam" },
-  { "glob": ".oxlintrc.json", "why": "the lint rules" },
+  { "glob": "oxlint.config.ts", "why": "the lint rules" },
   { "glob": ".oxfmtrc.json", "why": "the format settings" },
   { "glob": "stylelint.config.ts", "why": "the CSS lint rules and their known lists" },
   { "glob": "oxlint-plugins/**", "why": "the custom lint rules and the lint runner" },

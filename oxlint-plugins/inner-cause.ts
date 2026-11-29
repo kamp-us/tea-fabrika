@@ -20,7 +20,7 @@
 // `const`. The config may allow one class by name in one file, `"fabrika/inner-cause": ["error", { "allow": { "<path>": ["<class>"] } }]`, as
 // `fabrika/reflect-disables` reads `allow` keyed by path: a class named there passes in that file only, and the config says why.
 // Misses: a failure behind a helper call, a union that spreads another (`Schema.Union([...Members])`), fields imported from another file, an imported error
-// under a key that is not `reason`, a constructor that passes `cause` to `super` (SocketError's form), and anything outside kalfa's product files: `.oxlintrc.json` leaves kalfa's test files and test support
+// under a key that is not `reason`, a constructor that passes `cause` to `super` (SocketError's form), and anything outside kalfa's product files: `oxlint.config.ts` leaves kalfa's test files and test support
 // out, since a test makes errors of any shape to probe them.
 import type { CreateRule, ESTree } from "@oxlint/plugins";
 import { errorClass, written } from "./error-class.ts";

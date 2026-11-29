@@ -1,4 +1,4 @@
-// The repo's custom lint rules, one per file, loaded by `.oxlintrc.json`. README.md says where each
+// The repo's custom lint rules, one per file, loaded by `oxlint.config.ts`. README.md says where each
 // came from and what it was measured against.
 import type { Plugin } from "@oxlint/plugins";
 import { doorIsLibrary } from "./door-is-library.ts";

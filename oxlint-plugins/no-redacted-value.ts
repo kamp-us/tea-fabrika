@@ -6,7 +6,7 @@
 // nothing guards it. So it is called only in a short list of edge files, each
 // of them where the secret goes out: a header or a socket's subprotocol, a
 // one-way hash, a child's env, the locker file the secret is kept in, the wire
-// answer of a login. `.oxlintrc.json` names those files, each with its reason, and
+// answer of a login. `oxlint.config.ts` names those files, each with its reason, and
 // turns this rule off for them.
 //
 // What it refuses, anywhere else: `Redacted.value`, called (`Redacted.value(t)`)

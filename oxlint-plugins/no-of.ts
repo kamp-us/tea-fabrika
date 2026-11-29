@@ -18,7 +18,7 @@
 // borrowed name passes: a shorthand destructure (`const {indexOf} = xs`), `import { nameOf }` and
 // `export { nameOf }`; a renamed one (`const {a: colorsOf} = xs`) fires.
 //
-// `.oxlintrc.json` turns it on in all of `next/**`, tests included: a test names its helpers too.
+// `oxlint.config.ts` turns it on in all of `next/**`, tests included: a test names its helpers too.
 import type { CreateRule } from "@oxlint/plugins";
 import { Array as Arr, Predicate } from "effect";
 import type { Node } from "./match.ts";

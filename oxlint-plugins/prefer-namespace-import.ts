@@ -14,7 +14,7 @@
 // no module (`pipe`, `identity`) is reported with no fix, whole, so the fix never splits what it
 // cannot move; a person picks the module that holds the function.
 //
-// Where it reads: `.oxlintrc.json` turns it on for the folders the checker holds at error in
+// Where it reads: `oxlint.config.ts` turns it on for the folders the checker holds at error in
 // libfabrika's and tuval's tsconfig.
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";

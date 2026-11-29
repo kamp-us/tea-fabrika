@@ -1,7 +1,7 @@
 // Ticket 477, next/. The rule that libfabrika has one folder per subject, and the rule file says who may import whom: a folder in libfabrika's `src/` is a module, one subject.
 //
 // Four laws, the ones no existing rule says (an existing, widely used tool comes before a hand-written one). Two more laws of a module are oxlint's
-// own, set in `.oxlintrc.json`: `eslint/no-restricted-imports` refuses another module's `internal/`,
+// own, set in `oxlint.config.ts`: `eslint/no-restricted-imports` refuses another module's `internal/`,
 // and `unicorn/filename-case` holds a front file to PascalCase and an `internal/` file to camelCase.
 //
 // The lists come from the config, since they change as the files move:
@@ -26,7 +26,7 @@
 //    - a package specifier (`@kampus/libfabrika/...`) is not read: only relative paths are;
 //    - a name given a new binding first (`const b = a; export {b}`) is not followed;
 //    - an import three folders deep into another module's `internal/` (`../../../x/internal/`) is
-//      reached by no pattern of the `.oxlintrc.json` group, whose longest is `./../../*/internal/**`,
+//      reached by no pattern of the `oxlint.config.ts` group, whose longest is `./../../*/internal/**`,
 //      and has no plant: the pull request that first adds a folder inside an `internal/` adds both.
 // 2. `src/` holds only the listed modules, folders and top files. A name in another case is another
 //    name: `Ledger/` is not `ledger/`. It reports at the start of the file.

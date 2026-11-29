@@ -26,7 +26,7 @@
 // says nothing of how `Other` was made. `(typeof X)["Type"]` fires though it means the same as
 // `typeof X.Type`.
 //
-// `.oxlintrc.json` turns it on for `next/` and off for tests: a test's stand-in is not a contract.
+// `oxlint.config.ts` turns it on for `next/` and off for tests: a test's stand-in is not a contract.
 import type { CreateRule, ESTree, Scope, Variable } from "@oxlint/plugins";
 import { Array as Arr, Predicate } from "effect";
 import type { Node } from "./match.ts";

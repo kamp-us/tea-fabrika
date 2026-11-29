@@ -1,5 +1,5 @@
 // The anti-slop lint plugin, taken as it ships (we use the anti-slop plugin as it ships, never our own copy of its rules): the fork's `src/` sits unchanged in
-// vendor/anti-slop/ (vendored.ts holds that), and `.oxlintrc.json` loads its two plugins. The owner
+// vendor/anti-slop/ (vendored.ts holds that), and `oxlint.config.ts` loads its two plugins. The owner
 // took ten of its rules. Each is on as an error across the whole scope, from its own block at the
 // end of the config, and that block's `excludeFiles` names the folders that still have hits. A new
 // folder is on from its first file, and a pull request that brings a folder to zero takes it off
@@ -19,8 +19,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob, relative, resolve } from "node:path";
-import { Array as Arr, Exit, pipe, Option, Predicate, Record as Rec, Schema } from "effect";
+import { Array as Arr, Exit, pipe, Option, Predicate, Record as Rec, Result, Schema } from "effect";
 import { parseSync } from "oxc-parser";
+import { CONFIG, configTextAt } from "./config.ts";
 import { verify } from "./vendored.ts";
 
 /**
@@ -40,7 +41,7 @@ export const TAKEN: ReadonlyArray<string> = [
   "anti-slop-effect/prefer-effect-match",
 ];
 
-/** The fork's two plugins, as `.oxlintrc.json`'s `jsPlugins` names them, from the top of the repo. */
+/** The fork's two plugins, as `oxlint.config.ts`'s `jsPlugins` names them, from the top of the repo. */
 const PLUGINS = [
   { name: "anti-slop", specifier: "vendor/anti-slop/src/index.ts" },
   { name: "anti-slop-effect", specifier: "vendor/anti-slop/src/effect/index.ts" },
@@ -187,7 +188,7 @@ const Written = Schema.fromJsonString(
 );
 
 /** The config's text with its comments cut out, as oxc-parser finds them, so it is JSON. */
-export const uncommented = (text: string): string => {
+const uncommented = (text: string): string => {
   const prefix = "export default ";
   const { comments } = parseSync("oxlintrc.ts", `${prefix}${text}`);
 
@@ -221,7 +222,11 @@ export const baseLists = (text: string): Option.Option<ReadonlyMap<string, Reado
   return Option.some(new Map(lists));
 };
 
-/** The config's text at the merge base with origin/main; `null` when git could not give it. */
+/**
+ * The config at the merge base with origin/main, as JSON text; `null` when git could not give it. The base's
+ * `oxlint.config.ts` is written to a temp folder and run there, since it imports nothing at run time. A base from
+ * before the port holds `oxlint.config.ts` instead, and its text is read as it is.
+ */
 export const baseConfig = (root: string): string | null => {
   const base = spawnSync("git", ["merge-base", "origin/main", "HEAD"], { cwd: root, encoding: "utf8" });
   const sha = base.stdout.trim();
@@ -230,13 +235,26 @@ export const baseConfig = (root: string): string | null => {
     return null;
   }
 
-  const shown = spawnSync("git", ["show", `${sha}:.oxlintrc.json`], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 2 ** 28,
-  });
+  const show = (path: string) =>
+    spawnSync("git", ["show", `${sha}:${path}`], { cwd: root, encoding: "utf8", maxBuffer: 2 ** 28 });
 
-  return shown.status === 0 ? shown.stdout : null;
+  const code = show(CONFIG);
+
+  if (code.status === 0) {
+    const home = mkdtempSync(join(tmpdir(), "anti-slop-base-"));
+
+    try {
+      writeFileSync(join(home, CONFIG), code.stdout);
+
+      return Result.getOrNull(Result.try(() => configTextAt(join(home, CONFIG))));
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  const old = show(".oxlintrc.json");
+
+  return old.status === 0 ? old.stdout : null;
 };
 
 /**
@@ -256,7 +274,7 @@ export const lowered = (
       return setting === undefined || levelOf(setting) === "deny"
         ? []
         : [
-            `.oxlintrc.json: a block sets ${rule} to ${levelOf(setting)} in ${block.files.join(", ")}; a taken rule is an error everywhere, and a folder with hits goes in its block's excludeFiles`,
+            `oxlint.config.ts: a block sets ${rule} to ${levelOf(setting)} in ${block.files.join(", ")}; a taken rule is an error everywhere, and a folder with hits goes in its block's excludeFiles`,
           ];
     }),
   );
@@ -356,7 +374,7 @@ export const strays = (root: string, printed: string): ReadonlyArray<string> => 
     return Option.isNone(pinned) || from === pinned.value.specifier
       ? []
       : [
-          `.oxlintrc.json: ${pinned.value.name} is loaded from ${from}, and only ${pinned.value.specifier} is the pinned copy (we use the anti-slop plugin as it ships, never our own copy of its rules)`,
+          `oxlint.config.ts: ${pinned.value.name} is loaded from ${from}, and only ${pinned.value.specifier} is the pinned copy (we use the anti-slop plugin as it ships, never our own copy of its rules)`,
         ];
   });
 };
@@ -408,7 +426,7 @@ export const audit = (root: string, printed: string, base: string | null): Reado
   if (Option.isNone(lists)) {
     return [
       ...pinned,
-      "anti-slop.ts: could not read .oxlintrc.json at the merge base with origin/main, so nothing says an exclude list only shrinks",
+      "anti-slop.ts: could not read the lint config at the merge base with origin/main, so nothing says an exclude list only shrinks",
     ];
   }
 
@@ -430,25 +448,25 @@ export const audit = (root: string, printed: string, base: string | null): Reado
       ...Arr.map(
         remove,
         (folder) =>
-          `.oxlintrc.json: ${rule} has no hit left in ${folder}: remove the folder from its block's excludeFiles (a taken rule goes on in each folder the moment the folder reaches zero)`,
+          `oxlint.config.ts: ${rule} has no hit left in ${folder}: remove the folder from its block's excludeFiles (a taken rule goes on in each folder the moment the folder reaches zero)`,
       ),
       ...Arr.map(
         missing,
         (folder) =>
-          `.oxlintrc.json: ${rule} has hits in ${folder}, which its block's excludeFiles does not name: fix them, since the list only shrinks`,
+          `oxlint.config.ts: ${rule} has hits in ${folder}, which its block's excludeFiles does not name: fix them, since the list only shrinks`,
       ),
       ...Arr.map(
         refused,
-        (glob) => `.oxlintrc.json: ${rule}'s excludeFiles names ${glob}, which is not a folder of its scope`,
+        (glob) => `oxlint.config.ts: ${rule}'s excludeFiles names ${glob}, which is not a folder of its scope`,
       ),
       ...Arr.map(
         added,
         (glob) =>
-          `.oxlintrc.json: ${rule}'s excludeFiles names ${glob}, which its list at the merge base with origin/main does not: fix its hits, since the list only shrinks`,
+          `oxlint.config.ts: ${rule}'s excludeFiles names ${glob}, which its list at the merge base with origin/main does not: fix its hits, since the list only shrinks`,
       ),
       ...Arr.map(
         narrow,
-        (glob) => `.oxlintrc.json: ${rule}'s block leaves ${glob} out of its files, which name the whole scope`,
+        (glob) => `oxlint.config.ts: ${rule}'s block leaves ${glob} out of its files, which name the whole scope`,
       ),
     ];
   });

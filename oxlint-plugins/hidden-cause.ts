@@ -19,7 +19,7 @@
 // of `cause`, a comment and a string.
 // Misses: fields built by a call (`Schema.Struct(...).fields`), a helper function that returns the schema (`const hide = () => Schema.Redacted(...)`: its
 // body is no field, and a call does not say what its body makes), fields imported from another file, an alias made at run time (`const S = Schema`), and
-// anything outside `kalfa/`. `.oxlintrc.json` leaves kalfa's test files and test support out: a test makes errors with any cause to probe them.
+// anything outside `kalfa/`. `oxlint.config.ts` leaves kalfa's test files and test support out: a test makes errors with any cause to probe them.
 import type { CreateRule } from "@oxlint/plugins";
 import { errorClass, written } from "./error-class.ts";
 import { below, imported, pathIn } from "./match.ts";

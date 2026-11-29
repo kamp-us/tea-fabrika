@@ -11,7 +11,7 @@
 // There is no list of edge files (owner, 2026-11-05; Tier 1, P35). The one line a platform demands
 // passes only under an edge comment where it stands, `// oxlint-disable-next-line
 // fabrika/no-effect-run-outside-edge -- edge: <why>`, which `edge-comment` holds to that shape and CI
-// asks the owner about. `.oxlintrc.json` leaves tests out, as the note does.
+// asks the owner about. `oxlint.config.ts` leaves tests out, as the note does.
 import type { CreateRule } from "@oxlint/plugins";
 
 /**

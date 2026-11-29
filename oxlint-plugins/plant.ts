@@ -1,10 +1,11 @@
 // Lints planted files the way `pnpm lint` does, for the rules' own tests in this folder. The files go into a
-// fresh folder that holds the repo's own `.oxlintrc.json` and its plugin folder, at the paths they are
+// fresh folder that holds the repo's own config (`oxlint.config.ts`, written out as JSON) and its plugin folder, at the paths they are
 // given (`next/packages/tuval/src/window/use-model.ts`), so the rules' own edge paths and the config's
 // `next/**` globs meet them as they would meet the real file. Nothing is written inside the repo.
 import { NodeServices } from "@effect/platform-node";
 import { Array as Arr, Record as Rec, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
+import { configText } from "./config.ts";
 import { ruleBlocks } from "./one-rule.test-support.ts";
 
 /** One fire: the rule's code, as oxlint prints it (`fabrika(no-of)`), where, and what it says. The column counts UTF-8 bytes from 1. */
@@ -74,12 +75,12 @@ const lint = Effect.fnUntraced(function* (files: Readonly<Record<string, string>
   const at = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "exam-" }));
 
   if (only === undefined) {
-    yield* fs.copyFile(path.join(ROOT, ".oxlintrc.json"), path.join(at, ".oxlintrc.json"));
+    yield* fs.writeFileString(path.join(at, ".oxlintrc.json"), configText(ROOT));
     yield* fs.symlink(path.join(ROOT, "oxlint-plugins"), path.join(at, "oxlint-plugins"));
     // The config loads the vendored anti-slop plugins from here (we use the anti-slop plugin as it ships, never our own copy of its rules).
     yield* fs.symlink(path.join(ROOT, "vendor"), path.join(at, "vendor"));
   } else {
-    const blocks = ruleBlocks(yield* fs.readFileString(path.join(ROOT, ".oxlintrc.json")), only);
+    const blocks = ruleBlocks(configText(ROOT), only);
     yield* fs.writeFileString(path.join(at, ".oxlintrc.json"), JSON.stringify({ plugins: ["eslint"], ...blocks }));
   }
 

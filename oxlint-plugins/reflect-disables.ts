@@ -15,7 +15,7 @@
 // `Reflect`, so it does not count.
 //
 // What it allows: `allow`, a file's path from the top of the repo and how many such comments it
-// may hold, set once in `.oxlintrc.json`. The plan names 6 lines in 3 files, a `has` and a `get`
+// may hold, set once in `oxlint.config.ts`. The plan names 6 lines in 3 files, a `has` and a `get`
 // in each hostile Proxy. Every comment past a file's count is refused, and so is every one in a
 // file the list does not name.
 //

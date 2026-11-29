@@ -12,6 +12,7 @@ import { join, relative, resolve } from "node:path";
 import { Array as Arr, pipe, Result } from "effect";
 import { advises, stale, warnLines } from "./advice.ts";
 import { audit, baseConfig } from "./anti-slop.ts";
+import { CONFIG } from "./config.ts";
 import { checkTracked } from "./gitignore.mjs";
 import { type Finding, fingerprint, LEDGERS, outside, settle } from "./ledger.ts";
 import { load, scriptReads } from "./script-reads.mjs";
@@ -81,7 +82,7 @@ if (!hidden.ok) {
 const lint = (args: readonly string[]): readonly Diagnostic[] | null => {
   const ran = spawnSync(
     join(ROOT, "node_modules", ".bin", "oxlint"),
-    [`--config=${join(ROOT, ".oxlintrc.json")}`, "--disable-nested-config", "--no-ignore", "--format=json", ...args],
+    [`--config=${join(ROOT, CONFIG)}`, "--disable-nested-config", "--no-ignore", "--format=json", ...args],
     { cwd: process.cwd(), encoding: "utf8", maxBuffer: 2 ** 30 },
   );
 
@@ -227,15 +228,11 @@ for (const line of tracked.success.stale) {
 // Only a whole run sees every fire, so only it says which warn lines have no fire left (a lint rule blocks wherever its code is clean). The
 // lines come from oxlint's own reading of the config, comments and overrides resolved.
 const printed = whole
-  ? spawnSync(
-      join(ROOT, "node_modules", ".bin", "oxlint"),
-      [`--config=${join(ROOT, ".oxlintrc.json")}`, "--print-config"],
-      {
-        cwd: process.cwd(),
-        encoding: "utf8",
-        maxBuffer: 2 ** 28,
-      },
-    )
+  ? spawnSync(join(ROOT, "node_modules", ".bin", "oxlint"), [`--config=${join(ROOT, CONFIG)}`, "--print-config"], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      maxBuffer: 2 ** 28,
+    })
   : undefined;
 
 if (printed !== undefined && printed.status !== 0) {
@@ -254,8 +251,8 @@ const stuck =
 for (const { _tag, line } of stuck) {
   console.error(
     _tag === "zero"
-      ? `.oxlintrc.json: ${line.rule} has no fire left in ${line.glob}: delete it from the rule's warn override, so it blocks there (a lint rule blocks wherever its code is clean)`
-      : `.oxlintrc.json: ${line.rule}'s warn line ${line.glob} names a file; a warn line names a folder (a lint rule blocks wherever its code is clean)`,
+      ? `oxlint.config.ts: ${line.rule} has no fire left in ${line.glob}: delete it from the rule's warn override, so it blocks there (a lint rule blocks wherever its code is clean)`
+      : `oxlint.config.ts: ${line.rule}'s warn line ${line.glob} names a file; a warn line names a folder (a lint rule blocks wherever its code is clean)`,
   );
 }
 

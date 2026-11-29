@@ -4,7 +4,7 @@
 //
 // It refuses `Date.now()`, `new Date()` with no arguments, `Date()`, `performance.now()`,
 // `Math.random()` and `crypto.randomUUID()`, each also reached through `window.` or `globalThis.`.
-// `new Date(at)` passes: it reads a time it was given. `.oxlintrc.json` turns it on in
+// `new Date(at)` passes: it reads a time it was given. `oxlint.config.ts` turns it on in
 // `next/**/*.tsx` and leaves tests out.
 //
 // It sees no types: the same read through a helper in a `.ts` file passes. Report any miss.

@@ -17,7 +17,7 @@
 // Misses: an alias made at run time (`const c = Cause; c.squash(x)`) and a re-export.
 //
 // The one place that needs the squashed value, an edge that names whatever failed, takes
-// `// oxlint-disable-next-line fabrika/no-cause-squash -- edge: <why>` on its line. `.oxlintrc.json`
+// `// oxlint-disable-next-line fabrika/no-cause-squash -- edge: <why>` on its line. `oxlint.config.ts`
 // leaves tests, shared suites and test support out: a test reads a failed `Exit` to assert on it.
 import type { CreateRule, Scope, Variable } from "@oxlint/plugins";
 import { Predicate } from "effect";

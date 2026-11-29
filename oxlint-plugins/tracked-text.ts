@@ -1,7 +1,7 @@
 // Decision 0097's two text rules, `fabrika/no-em-dash` and `fabrika/no-home-path`, over the tracked files oxlint does
 // not lint: Markdown, JSON, YAML, shell, patches, and the JS or TS files the config's `ignorePatterns` leave out
 // (fixtures, vendor). `lint.ts` calls it: a whole run reads every tracked file, a run on paths reads those under
-// them. Each file goes through both rules' own matchers and both `allow` lists, read from `.oxlintrc.json`, so a
+// them. Each file goes through both rules' own matchers and both `allow` lists, read from `oxlint.config.ts`, so a
 // file oxlint lints and a file read here meet the same rule.
 //
 // What it skips: a file oxlint lints (it reports there itself), a symlink, a file missing from the checkout, and a
@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 import { join, matchesGlob, relative, resolve } from "node:path";
 import { Array as Arr, Predicate, Result } from "effect";
-import { uncommented } from "./anti-slop.ts";
+import { configText } from "./config.ts";
 import { allowedBy, allowGlobs, type Place } from "./match.ts";
 import { EM_DASH_MESSAGE, emDashes } from "./no-em-dash.ts";
 import { HOME_PATH_MESSAGE, homePaths } from "./no-home-path.ts";
@@ -72,7 +72,7 @@ const textOf = (root: string, file: string): string | null => {
 
 /** The config's ignore globs and each rule's allow list, or `null` for a rule the config does not turn on. */
 const configOf = (root: string) => {
-  const config: unknown = JSON.parse(uncommented(readFileSync(join(root, ".oxlintrc.json"), "utf8")));
+  const config: unknown = JSON.parse(configText(root));
   const read: Record<string, unknown> = Predicate.isObject(config) ? { ...config } : {};
   const ignore = Arr.isArray(read["ignorePatterns"]) ? Arr.filter(read["ignorePatterns"], Predicate.isString) : [];
   const rules: Record<string, unknown> = Predicate.isObject(read["rules"]) ? { ...read["rules"] } : {};
@@ -175,13 +175,13 @@ export const trackedText = (root: string, paths: ReadonlyArray<string> = []): Re
           const matched = Arr.filter(tracked, (file) => matchesGlob(file, glob) && text(file) !== null);
 
           if (matched.length === 0) {
-            return [`.oxlintrc.json: ${rule}'s allow entry ${glob} matches no tracked text file; delete it`];
+            return [`oxlint.config.ts: ${rule}'s allow entry ${glob} matches no tracked text file; delete it`];
           }
 
           return Arr.some(matched, (file) => find(text(file) ?? "").length > 0)
             ? []
             : [
-                `.oxlintrc.json: ${rule}'s allow entry ${glob} matches no file with a hit; delete it, so the list only shrinks`,
+                `oxlint.config.ts: ${rule}'s allow entry ${glob} matches no file with a hit; delete it, so the list only shrinks`,
               ];
         }),
       )

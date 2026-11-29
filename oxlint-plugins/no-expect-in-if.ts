@@ -22,7 +22,7 @@
 // test (one unconditional assert + a rarely-taken guarded one) is deliberately UNDER-reported:
 // fail-safe, the same bias the sibling gates take.
 //
-// Scope: TEST FILES ONLY, through the `overrides` block of `.oxlintrc.json` for `**/*.test.ts`.
+// Scope: TEST FILES ONLY, through the `overrides` block of `oxlint.config.ts` for `**/*.test.ts`.
 // Production code is never touched.
 //
 // The rule sees no types, so it stays syntactic: `expect(...)` is any callee spelled `expect`, at

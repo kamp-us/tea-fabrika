@@ -3,7 +3,7 @@
 //
 // This file finds the blocks, through oxlint's syntax tree. Whether a block is right is Effect's own
 // grammar, copied into `effect-jsdocs.ts`, so the shape cannot drift from Effect's by our hand.
-// Which files are public is the config's: `.oxlintrc.json` turns the rule on for a folder list and
+// Which files are public is the config's: `oxlint.config.ts` turns the rule on for a folder list and
 // off for the six kinds that are not public (`internal/`, tests, test support, shared suites,
 // fixtures, declaration files).
 //

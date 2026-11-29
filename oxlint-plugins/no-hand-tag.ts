@@ -15,7 +15,7 @@
 //
 // One edge, by its whole path from the top of the repo: the log, which stores any fact and knows no
 // cases, so its `Line` holds `_tag` as an open string. A second edge goes back to the owner.
-// `.oxlintrc.json` turns it on in `next/**` and leaves tests out: a test feeds raw frames.
+// `oxlint.config.ts` turns it on in `next/**` and leaves tests out: a test feeds raw frames.
 import type { CreateRule } from "@oxlint/plugins";
 import { Predicate } from "effect";
 import { type Node, pathIn } from "./match.ts";

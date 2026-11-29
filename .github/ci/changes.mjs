@@ -94,7 +94,7 @@ const scoped = (event) => event === "pull_request" || event === "merge_group" ||
 /** @typedef {"none" | "readers" | "all"} Scope */
 
 /** Lint rule files: the exam's lint tests copy the config and link the plugin folder. @param {string} path */
-const lint = (path) => path === ".oxlintrc.json" || path.startsWith("oxlint-plugins/");
+const lint = (path) => path === "oxlint.config.ts" || path.startsWith("oxlint-plugins/");
 
 /**
  * The next/ tests that read source as text, lint it or bundle it (the plan for CI paths and

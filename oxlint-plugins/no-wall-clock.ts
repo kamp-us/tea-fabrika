@@ -2,7 +2,7 @@
 // so a test sets it with `TestClock` and a span sees the same clock. This rule refuses the
 // platform's own clock reads: `Date.now()`, `new Date()` with no arguments and `Date()`, each also
 // through `window.` or `globalThis.`. `new Date(at)` passes, as in `no-clock-in-view`: it reads a time
-// it was given. `.oxlintrc.json` turns it on for `next/**/*.ts` and leaves tests and test helpers out;
+// it was given. `oxlint.config.ts` turns it on for `next/**/*.ts` and leaves tests and test helpers out;
 // a `.tsx` file has `no-clock-in-view`, which refuses more.
 //
 // It sees no types: `const now = Date.now; now()` and a clock read through a helper pass.

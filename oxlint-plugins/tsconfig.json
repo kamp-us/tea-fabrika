@@ -14,7 +14,7 @@
           // Whole package: schemaNumber (E4), schemaClassMissingBrand (E6), unnecessaryArrowBlock
           // (E8), runOfExitToRunExit (E25).
           {
-            "include": ["**/*.ts", "**/*.mjs", "../stylelint.config.ts"],
+            "include": ["**/*.ts", "**/*.mjs", "../stylelint.config.ts", "../oxlint.config.ts"],
             "options": {
               "diagnosticSeverity": {
                 "schemaNumber": "error",
@@ -30,5 +30,5 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["*.ts", "test-helpers/*.ts", "gitignore.mjs", "css/*.ts", "../stylelint.config.ts"]
+  "include": ["*.ts", "test-helpers/*.ts", "gitignore.mjs", "css/*.ts", "../stylelint.config.ts", "../oxlint.config.ts"]
 }
