@@ -12,6 +12,7 @@ A dated record of the kalfa package build, kept by the two chiefs of staff. Publ
 ## Decisions
 - [decision-signing-removed.md](decision-signing-removed.md): signing of steps is being removed (2026-11-28).
 - [decision-tickets-on-github.md](decision-tickets-on-github.md): tickets go to GitHub issues (2026-11-28).
+- [decision-monorepo-turbo.md](decision-monorepo-turbo.md): a proper pnpm monorepo with Turborepo and a self-hosted remote cache; no Vercel services (2026-11-29).
 
 ## Work
 - [prs.md](prs.md): every open kalfa PR, its step and next action, by date.
