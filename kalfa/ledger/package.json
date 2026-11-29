@@ -33,10 +33,11 @@
     }
   },
   "devDependencies": {
-    "tea-fabrika": "workspace:*",
     "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "tea-fabrika": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
