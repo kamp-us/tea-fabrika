@@ -8,7 +8,7 @@ Written from 2026-11-15, when issue 1297 took four full runs for three causes, a
 found real faults in every CI fix but one and each landed after one fix round, two at most. Their field notes are
 `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`. `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required`, `changes` and `typecheck` a success and `select` a success or skipped at `<sha>`; a review comment that answers done and names `<sha>`; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
 
 ## Trigger
 

@@ -9,7 +9,7 @@ Written from the sev0s of 2026-11-14 (the merge queue ran the full suite on ever
 `field/notes/2026-11-14-ci-sev0-froze-ci-and-ended-as-a-sev1.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`. `sev.ts` is
 `node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, laptop or cloud: every session
-shares one log, on the open GitHub issue labeled `sev-log`. An admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+shares one log, on the open GitHub issue labeled `sev-log`. An admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required`, `changes` and `typecheck` a success and `select` a success or skipped at `<sha>`; a review comment that answers done and names `<sha>`; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
 
 ## Trigger
 
@@ -51,13 +51,14 @@ fit, and do not argue the level while a sev is on.
   `sev.ts next` replaces the list and prints what it dropped; `sev.ts allow` adds one. Tell a lane "hold" or "go"
   only after that command ran.
 - [ ] A fix: `sev.ts next <branch>` makes it the only allowed branch. Its owner merges current main into its branch
-  and pushes, waits for `ci-required` at the new head, and sends `ready <pr> <sha>`; then admin-merge it at that sha. Check first that the branch is a fix the log names,
-  `ci-required` is a success at its head and origin/main is in its history. Read the answer before the next fix.
-- [ ] Any other ready pull request (its steps passed): `sev.ts allow <branch>`, then admin-merge it
-  once `ci-required` is green at its head. It is not caught up with main first; one that
-  conflicts after an earlier merge gets main merged in as the bot and takes its place again once green.
+  and pushes, waits for `ci-required` at the new head, and sends `ready <pr> <sha>`; then `sev.ts land <pr> <sha>`.
+  Read its answer before the next fix.
+- [ ] Any other ready pull request (its steps passed): `sev.ts allow <branch>`; its owner merges current main in,
+  waits for `ci-required` at the new head and sends `ready <pr> <sha>`; then `sev.ts land <pr> <sha>`, which
+  refuses a head behind main.
 - [ ] Decision and docs pull requests land at once, with no wait for the end.
-- [ ] A check that is not required and already known red elsewhere does not hold an admin merge. Find its root cause
+- [ ] A check that is not required and already known red elsewhere does not hold a land (`sev.ts land` reads only
+  `ci-required`, `changes`, `select` and `typecheck`). Find its root cause
   and ticket it the same turn.
 - [ ] An old native stack is removed once with `gh stack unstack <number>`, which only the owner can run from a
   cloud session; each layer lands on its own, bottom first.

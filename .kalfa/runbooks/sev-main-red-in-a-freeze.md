@@ -7,7 +7,7 @@ summary: Main goes red while a sev0 freeze runs; main's own check run is kept, s
 Written from 2026-11-18, when pull request 1517 left a deleted script listed after 1506 removed it, the freeze
 canceled main's own check runs, and nobody saw main red until pull requests that merged main turned red; pull request
 1630 fixed it (`field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`). `sev.ts` is
-`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+`node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and an admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required`, `changes` and `typecheck` a success and `select` a success or skipped at `<sha>`; a review comment that answers done and names `<sha>`; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
 
 ## Trigger
 
@@ -27,7 +27,7 @@ touched.
 - [ ] Start a fix owner on its own branch. It is one more fix: it goes in front of the sweeps and the rest, by the
   order in `sev-two-fixes-at-once.md`.
 - [ ] When its steps passed, `sev.ts next <branch>` or `sev.ts allow <branch>`, current main in its head and
-  `ci-required` green there, then admin-merge it. A fix named by `next` needs current main in its head.
+  `ci-required` green there, then `sev.ts land <pr> <sha>`.
 - [ ] A pull request that turned red only because it merged the red main is not red for its own change. Read main's
   red before you send that pull request back.
 

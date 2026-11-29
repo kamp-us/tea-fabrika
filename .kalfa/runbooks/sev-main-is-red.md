@@ -9,7 +9,7 @@ are `field/notes/2026-11-14-ci-sev1-three-reds-the-schedule-alone-could-see.json
 `field/notes/2026-11-15-ci-sev1-the-workspace-program-broke-the-saved-home-law.json` and
 `field/notes/2026-11-18-ci-sev0-integration-and-visual-laws-left-the-merge-line.json`.
 Below, `sev.ts` is `node .agents/skills/sev/scripts/sev.ts`, run bare from the root of any checkout, and
-an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f merge_method=squash -f sha=<head>`, run only after you read `ci-required` a success at that head.
+an admin merge is `sev.ts land <pr> <sha>`, the sev's one merge command: it refuses until every check holds (the head 0 behind main; `ci-required`, `changes` and `typecheck` a success and `select` a success or skipped at `<sha>`; a review comment that answers done and names `<sha>`; a branch the sev names; no other land in flight), then admin-merges pinned to `<sha>` and logs it. Never merge by hand with `gh api ... /merge`.
 
 ## Trigger
 
@@ -40,9 +40,8 @@ an admin merge is `gh api -X PUT repos/kamp-us/tea-fabrika/pulls/<pr>/merge -f m
 - [ ] When a fix's steps passed, `sev.ts fix <branch>` names it as the one fix landing now. It refuses a second
   fix until the first has merged or `sev.ts fix --drop`.
 - [ ] Merge current main into the fix's branch and push, wait for `ci-required` at the new head, then
-  admin-merge it, after you check that the branch is the named fix, `ci-required` is a success at its
-  head and origin/main is in its history. Every other pull request stays armed on the
-  merge queue.
+  `sev.ts land <pr> <sha>`, which refuses until the branch is the named fix and every other check holds. Every
+  other pull request stays armed on the merge queue.
 - [ ] Do not call it fixed on the fix's own green run. A fix is proven by main's next full run that you read,
   since visual and real-resource laws do not run on pull requests.
 - [ ] Red again on a new cause: the next fix, the same steps. A flaky law is fixed the day it is seen, never run
