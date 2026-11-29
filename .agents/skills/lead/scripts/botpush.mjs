@@ -14,15 +14,12 @@ import { execFileSync } from "node:child_process";
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs"; // edge: stdin can be a socket descriptor; FileSystem reads paths only.
 import { createRequire } from "node:module"; // edge: load the optional draft module synchronously on Node, without starting a second process.
-import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 
 const draft = args[0] === "--draft";
 
 const [dir, branch, src = "HEAD"] = draft ? [process.cwd(), args[2], "HEAD"] : args;
-
-const leakgrep = fileURLToPath(new URL("./leakgrep.sh", import.meta.url));
 
 // The marker the cloud sets in every session's environment; any other value, or none, is not a cloud.
 const cloud = process.env.CLAUDE_CODE_REMOTE === "true";
@@ -52,17 +49,6 @@ if (draft) {
   }
 
   text = { title: text.title, body: text.body };
-
-  try {
-    execFileSync("sh", [leakgrep, "--text", "-"], {
-      cwd: dir,
-      input: `${text.title}\n${text.body}`,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-  } catch {
-    console.error("bot draft: text leak check refused");
-    process.exit(1);
-  }
 }
 
 if (!dir || !(branch === "-" || branch?.startsWith("fabrikalfa/"))) {
@@ -70,7 +56,7 @@ if (!dir || !(branch === "-" || branch?.startsWith("fabrikalfa/"))) {
 }
 
 // Whether this worktree has step notes. Without them only the branch is pushed, and a notes-only
-// push has nothing to send, so it stops here, before any diff, credential or network request.
+// push has nothing to send, so it stops here, before any credential or network request.
 const notesExist = () => {
   try {
     execFileSync("git", ["-C", dir, "rev-parse", "--verify", "-q", "refs/notes/fabrika"]);
@@ -95,40 +81,6 @@ if (!draft && !hasNotes && branch === "-") {
 
   console.error("botpush: no step notes to push (no refs/notes/fabrika here)");
   process.exit(1);
-}
-
-// Check only committed additions, before reading credentials or making any network request.
-// A quest's diff can pass execFileSync's 1 MB default (a minified CSS patch did), so the buffer is
-// wide, and a failure says which part failed instead of exiting with no word.
-let diff;
-
-if (!draft) {
-  try {
-    diff = execFileSync(
-      "git",
-      ["-C", dir, "diff", "--no-ext-diff", "--no-textconv", "--unified=0", `origin/main...${src}`],
-      { maxBuffer: 256 * 1024 * 1024 },
-    );
-  } catch {
-    console.error("botpush: cannot read the diff from origin/main");
-    process.exit(1);
-  }
-
-  try {
-    execFileSync("sh", [leakgrep], {
-      cwd: dir,
-      input: diff,
-      stdio: ["pipe", "inherit", "inherit"],
-    });
-    // The leak check reads each pushed commit on its own: each commit this push sends is read on its own, beside the branch's net change
-    // above. A commit a ref of origin already holds is not sent, so it is not read again.
-    execFileSync("sh", [leakgrep, "--commits", src, "--not", "--remotes=origin"], {
-      cwd: dir,
-      stdio: ["ignore", "inherit", "inherit"],
-    });
-  } catch {
-    process.exit(1);
-  }
 }
 
 const APP = process.env.FABRIKA_APP_ID ?? "5640348";

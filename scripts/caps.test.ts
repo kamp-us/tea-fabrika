@@ -161,7 +161,7 @@ describe("T325 K9 machine caps, today's tooling", () => {
         join(dirname(createRequire(import.meta.url).resolve("vitest/package.json")), "vitest.mjs"),
         "run",
         "--maxWorkers=1",
-        "skills/lead/scripts/leakgrep.test.ts",
+        "skills/lead/scripts/botpush.test.ts",
       ],
       {
         cwd: join(root, ".agents"),

@@ -44,6 +44,18 @@ const safe = fc.oneof(
   word.map((s) => `docs/${s}/notes.md`),
 );
 
+/** Docs and instruction Markdown outside docs/ and the skill trees: the root files, a decision, a tooling README. */
+const docsText = fc.oneof(
+  fc.constantFrom("AGENTS.md", "CLAUDE.md", "README.md", "oxlint-plugins/README.md", "kalfa/ci/README.md"),
+  word.map((s) => `.kalfa/decisions/0100-${s}.md`),
+  word.map((s) => `.kalfa/patterns/${s}.md`),
+);
+
+const scopedEvent = fc.constantFrom("pull_request", "merge_group", "push");
+
+/** What a change that holds only text no program reads runs: check, for its lint's text pass, and nothing else. */
+const lintOnly = { check: true, typecheck: false, next: false, build: false };
+
 const today = fc
   .tuple(fc.constantFrom("apps", "programs", "packages/fabrika"), word)
   .map(([dir, s]) => `${dir}/${s}.ts`);
@@ -146,11 +158,10 @@ it("property: a merge queue's group and a push get the flags a pull request gets
   );
 });
 
-it("scenario: a merge queue's group of Markdown skips the heavy jobs, and one of next/ files runs check and next", () => {
+it("scenario: a merge queue's group of Markdown runs only check, and one of next/ files runs check and next", () => {
   // scenario: the two cases named in the queue-follows-its-paths rule, written out so the flags are read here and not only
-  // compared with a pull request's.
-  const quiet = { check: false, typecheck: false, next: false, build: false };
-  expect(ci.jobs(["docs/a.md"], "merge_group", false)).toEqual(quiet);
+  // compared with a pull request's. Markdown still runs check, whose lint holds the text pass (plan A1).
+  expect(ci.jobs(["docs/a.md"], "merge_group", false)).toEqual(lintOnly);
   // Every run that can read its changed paths picks its jobs from them: the build is today's library, so a group of next/ files alone no longer builds.
   expect(ci.jobs(["next/packages/libfabrika/src/a.ts"], "merge_group", false)).toEqual({
     ...heavy,
@@ -158,17 +169,33 @@ it("scenario: a merge queue's group of Markdown skips the heavy jobs, and one of
   });
 });
 
-it("skill prose and safe paths skip heavy jobs", () => {
+// Plan A1 (.kalfa/quests/no-leakgrep-PLAN.md, Amendment 2): `pnpm lint` in the check job holds the text pass, the
+// one reader of an em dash or a home path in Markdown, so a docs-only change still runs check, on every event that
+// follows its paths. The other jobs stay off. Plant, run once on changes.mjs: check off for a docs-only list again
+// (the code at 4adfe0d), red.
+it("property: skill prose and other docs or instruction text run only check, on a pull request, a merge queue's group and a push", () => {
   fc.assert(
-    fc.property(fc.array(fc.oneof(safe, prose), { minLength: 1, maxLength: 12 }), (paths) => {
-      expect(ci.classify(paths, "pull_request")).toEqual({
-        check: false,
-        typecheck: false,
-        next: false,
-        build: false,
-      });
-    }),
-    options,
+    fc.property(
+      fc.array(fc.oneof(safe, prose, docsText), { minLength: 1, maxLength: 12 }),
+      scopedEvent,
+      (paths, event) => {
+        expect(ci.classify(paths, event)).toEqual(lintOnly);
+      },
+    ),
+    {
+      ...options,
+      examples: [
+        // pinned: the review of 4adfe0d, each of these gave check false, so no job read its text.
+        [["docs/x.md"], "pull_request"],
+        [["AGENTS.md"], "pull_request"],
+        [[".kalfa/decisions/0100-x.md"], "pull_request"],
+        [["README.md"], "pull_request"],
+        [[".agents/skills/lead/SKILL.md"], "pull_request"],
+        [["oxlint-plugins/README.md"], "pull_request"],
+        [["docs/x.md"], "merge_group"],
+        [["docs/x.md"], "push"],
+      ],
+    },
   );
 });
 
@@ -446,7 +473,7 @@ it("property: a ready pull request and every other event run what classify says"
       fc.pre(ready);
       expect(ci.jobs(paths, event, draft)).toEqual(flags);
     }),
-    // Lists where check is off are rare in `list`, so one is pinned: a docs-only ready PR builds nothing.
+    // Docs-only lists are rare in `list`, so one is pinned: a docs-only ready PR builds nothing.
     { ...options, examples: [[["docs/a.md"], "pull_request", false]] },
   );
 });
@@ -513,10 +540,10 @@ it("scenario: a push with no commit before it reads no paths, so it runs every j
   }
 });
 
-it("property: a push of Markdown no check reads or skill prose starts no heavy job", () => {
+it("property: a push of Markdown no program reads or skill prose runs only check", () => {
   fc.assert(
     fc.property(fc.array(fc.oneof(safe, prose), { minLength: 1, maxLength: 12 }), (paths) => {
-      expect(ci.jobs(paths, "push", false)).toMatchObject(quietJobs);
+      expect(ci.jobs(paths, "push", false)).toEqual(lintOnly);
     }),
     // pinned: one decision file, the push that started every job.
     { ...options, examples: [[[".kalfa/decisions/0175-every-run-follows-its-paths.md"]]] },
@@ -541,10 +568,6 @@ const elsewhere = fc.oneof(safe, next, prose, tooling, otherSkill, rerun);
 const todaysFile = fc.oneof(today, fc.constantFrom("packages/fabrika-design/src/colors.ts", "fixtures/toy/src/a.ts"));
 
 const off = { build: false };
-
-const scopedEvent = fc.constantFrom("pull_request", "merge_group", "push");
-
-const quietJobs = { check: false, typecheck: false, next: false, build: false };
 
 it("property: a run that touches no file of today's version does not build it, on a pull request, a merge queue's group and a push", () => {
   fc.assert(
@@ -649,12 +672,14 @@ it("scenario: plain Markdown under today's trees is no file of today's version",
 
 // The table (@kalfa/ci/DocsOnly.test-support) is the one answer every tool reads. CI's classify skips
 // its heavy jobs exactly on the table's docs-only rows, and the classifier the lead's tools use agrees.
-// Plant: changes.mjs's quiet takes only the docs kind, so instruction text starts the heavy jobs.
-it("vector: the fixed table (@kalfa/ci/DocsOnly.test-support) gets the same answer from CI as from the lead's tools: classify skips check, typecheck and next exactly on its docsOnly rows", () => {
+// Plant: changes.mjs's quiet takes only the docs kind, so instruction text starts the heavy jobs. Check runs on every
+// row, docs-only ones too, for its lint's text pass (plan A1).
+it("vector: the fixed table (@kalfa/ci/DocsOnly.test-support) gets the same answer from CI as from the lead's tools: classify skips typecheck and next exactly on its docsOnly rows, and runs check on all", () => {
   for (const row of TABLE) {
     const flags = ci.classify(row.paths, "pull_request");
 
-    expect(!flags.check && !flags.typecheck && !flags.next, row.pr).toBe(row.docsOnly);
+    expect(flags.check, row.pr).toBe(true);
+    expect(!flags.typecheck && !flags.next, row.pr).toBe(row.docsOnly);
     expect(docsOnly(row.paths), row.pr).toBe(row.docsOnly);
   }
 });
@@ -1002,20 +1027,31 @@ it.live("scenario: with no parser to import, --same prints what the first pass p
   }),
 );
 
-// A push to main that a merge queue run already tested (changes.mjs's `tested`). The queue moves
-// main to the commit it tested, so a push and its queue run share their tree and their base tree;
-// then next would repeat that run, and skips. Every other case runs what `jobs` says.
+// A push to main whose tree a merge queue run already tested green, from the commit main held
+// before the push (changes.mjs's `tested`). The queue moves main to the commit it tested, or a
+// squash merge of it with the same tree, so the push would repeat that run on the same files, and
+// runs no job but changes and ci-required. Every other case runs what `jobs` says.
 const tree = { base: "1".repeat(40), head: "2".repeat(40), other: "3".repeat(40) };
 
 const queue = { head: "d".repeat(40), base: "e".repeat(40) };
 
-/** The fake git above, plus the trees of the push's base and head. */
+/**
+ * The fake git above, plus the trees of the push's base and head. `queue.base` is another commit
+ * with the push's base tree, as when the queue built its group on a commit with main's files. A
+ * `blind` git cannot read the push's base tree.
+ */
 const pushGit =
-  (paths: readonly string[]): Runner =>
+  (paths: readonly string[], blind = false): Runner =>
   (args) => {
     if (args[0] === "rev-parse") {
       const target = args.at(-1);
-      const found = target === `${sha.base}^{tree}` ? tree.base : target === `${sha.head}^{tree}` ? tree.head : null;
+
+      const found =
+        (target === `${sha.base}^{tree}` && !blind) || target === `${queue.base}^{tree}`
+          ? tree.base
+          : target === `${sha.head}^{tree}`
+            ? tree.head
+            : null;
 
       return found === null ? { status: 128, stdout: "" } : { status: 0, stdout: `${found}\n` };
     }
@@ -1029,7 +1065,12 @@ type QueueRun = {
   conclusion: string | null;
   head_sha: string;
   head_commit: { tree_id: string } | null;
+  head_branch: string | null;
+  html_url: string;
 };
+
+/** The branch a merge queue run tests: the queue names it for the pull request and the base it built on. */
+const queueBranch = (pr: number, base: string) => `gh-readonly-queue/main/pr-${pr}-${base}`;
 
 const passed: QueueRun = {
   id: 7,
@@ -1037,17 +1078,20 @@ const passed: QueueRun = {
   conclusion: "success",
   head_sha: queue.head,
   head_commit: { tree_id: tree.head },
+  head_branch: queueBranch(2416, sha.base),
+  html_url: "https://github.com/owner/repo/actions/runs/7",
 };
 
 type Fake = {
   runs?: readonly QueueRun[];
   baseTree?: string;
-  fails?: "runs" | "commit";
+  fails?: "runs";
 };
 
 /**
- * A fake GitHub: the queue's runs, its head's tree and parent, and that parent's tree. It holds no
- * pull request run's record, so a merge queue group that asks finds none.
+ * A fake GitHub: the queue's runs, and a commit reader that holds the queue head's parent and that
+ * parent's tree, so a law can show a push never asks for them. It holds no pull request run's record,
+ * so a merge queue group that asks finds none.
  */
 const fakeApi = ({ runs = [passed], baseTree = tree.base, fails }: Fake) => {
   const calls: string[] = [];
@@ -1072,10 +1116,6 @@ const fakeApi = ({ runs = [passed], baseTree = tree.base, fails }: Fake) => {
       commit: (commit: string) => {
         calls.push(`commit ${commit}`);
 
-        if (fails === "commit") {
-          return reject("commit");
-        }
-
         return commit === queue.head
           ? Promise.resolve({ tree: tree.head, parents: [queue.base] })
           : commit === queue.base
@@ -1092,11 +1132,14 @@ const changedPaths = fc
   .array(known, { minLength: 1, maxLength: 10 })
   .filter((list) => list.every((p) => !p.includes("\0")));
 
-/** What a push prints, through `outputs`, with the fake git and a fake GitHub. */
-const pushed = (paths: readonly string[], fake: Fake, env: Record<string, string> = pushEnv) => {
+/** What a push prints, through `outputs`, with the fake git and a fake GitHub, and the lines it notes. */
+const pushed = (paths: readonly string[], fake: Fake, env: Record<string, string> = pushEnv, blind = false) => {
   const { api, calls } = fakeApi(fake);
+  const notes: string[] = [];
 
-  return ci.outputs({ same: false, env, run: pushGit(paths), api }).then((printed) => ({ printed, calls }));
+  return ci
+    .outputs({ same: false, env, run: pushGit(paths, blind), api, note: (line) => notes.push(line) })
+    .then((printed) => ({ printed, calls, notes }));
 };
 
 /** Every flag `outputs` printed is the one `expected` holds. */
@@ -1106,38 +1149,121 @@ const prints = (printed: Record<string, string>, expected: Record<string, boolea
   }
 };
 
+/** Every job flag off: the push runs no job but changes and ci-required. */
+const nothing = { check: false, typecheck: false, next: false, build: false };
+
+/** The line the job summary and log show for a push a queue run already tested. */
+const trusts = `merge queue run ${passed.html_url} passed tree ${tree.head}, so this push runs no job but changes and ci-required`;
+
 // Plants in changes.mjs, each run once and each caught by a law below: any conclusion counts, a run
-// not ended counts, any head tree counts, any base tree counts, an API error counts as tested, every
-// event asks, a tested push skips check too, the reader ignores a refused answer, the reader asks
-// with no token, and a tree git cannot read is ignored.
-it("property: a push whose tree and base tree a passed queue run tested skips next, and nothing else", () =>
+// not ended counts, any head tree counts, an API error counts as tested, every event asks, a tested
+// push keeps check on, the base tree is asked again, a run with no link counts, any queue base counts,
+// a branch that only ends in the base counts, only the exact base sha counts, the reader ignores a
+// refused answer, the reader asks with no token, and a tree git cannot read is ignored.
+it("property: a push whose tree a passed queue run tested runs no job but changes, asks only for the runs, and names that run", () =>
   fc.assert(
     fc.asyncProperty(changedPaths, async (paths) => {
-      const { printed } = await pushed(paths, {});
-      const expected = ci.jobs(paths, "push", false);
-      prints(printed, { ...expected, next: false });
+      const { printed, calls, notes } = await pushed(paths, {});
+      prints(printed, nothing);
       expect(printed["tested"]).toBe("7");
       expect(printed["probe"]).toBe("false");
+      expect(calls).toEqual(["runs"]);
+      expect(notes).toContain(trusts);
     }),
     options,
   ));
 
-it.live("scenario: a tested push of today's and next/ files keeps check, typecheck and build, and names the run", () =>
-  Effect.gen(function* () {
-    // scenario: the shape of most queue merges, written out so the flags are read and not compared.
-    const { printed } = yield* promised(() =>
-      pushed(["apps/fabrika/src/a.ts", "next/packages/libfabrika/src/b.ts"], {}),
-    );
+it.live(
+  "scenario: a tested push of today's and next/ files runs no job but changes, and its summary links the run",
+  () =>
+    Effect.gen(function* () {
+      // scenario: the shape of most queue merges, written out so the flags are read and not compared.
+      const { printed, notes } = yield* promised(() =>
+        pushed(["apps/fabrika/src/a.ts", "next/packages/libfabrika/src/b.ts"], {}),
+      );
 
-    expect(printed).toMatchObject({
-      check: "true",
-      typecheck: "true",
-      next: "false",
-      build: "true",
-      tested: "7",
-    });
-  }),
+      expect(printed).toMatchObject({
+        check: "false",
+        typecheck: "false",
+        next: "false",
+        build: "false",
+        probe: "false",
+        tested: "7",
+      });
+      expect(notes).toEqual([
+        "merge queue run https://github.com/owner/repo/actions/runs/7 passed tree 2222222222222222222222222222222222222222, so this push runs no job but changes and ci-required",
+      ]);
+    }),
 );
+
+it("property: a passed queue run of the same tree built on before, or on a commit of before's tree, runs no job but changes", () =>
+  fc.assert(
+    fc.asyncProperty(
+      changedPaths,
+      fc.nat(),
+      // Built on before itself counts even when git cannot read before's tree; a commit other than
+      // before counts only by a tree git read.
+      fc.constantFrom<[string, boolean]>([sha.base, false], [sha.base, true], [queue.base, false]),
+      async (paths, pr, [base, blind]) => {
+        const { printed, notes } = await pushed(
+          paths,
+          { runs: [{ ...passed, head_branch: queueBranch(pr, base) }] },
+          pushEnv,
+          blind,
+        );
+
+        prints(printed, nothing);
+        expect(printed["tested"]).toBe("7");
+        expect(notes).toContain(trusts);
+      },
+    ),
+    options,
+  ));
+
+/** A base sha other than the push's before, and other than a commit with before's tree. */
+const otherBase = fc.oneof(
+  fc.stringMatching(/^[a-f0-9]{40}$/).filter((base) => base !== sha.base && base !== queue.base),
+  fc.constant(sha.head),
+);
+
+/** A branch a queue run's base cannot be read from, though it holds the push's before. */
+const unreadBranch = fc
+  .nat()
+  .chain((pr) =>
+    fc.constantFrom<string | null>(
+      null,
+      "",
+      sha.base,
+      `pr-${pr}-${sha.base}`,
+      `feature/pr-${pr}-${sha.base}`,
+      `refs/heads/${queueBranch(pr, sha.base)}`,
+      `gh-readonly-queue/main/pr--${sha.base}`,
+      `gh-readonly-queue/main/pr-${pr}-0${sha.base}`,
+      `gh-readonly-queue/main/pr-${pr}-${sha.base}\n`,
+    ),
+  );
+
+it("property: a passed queue run of the same tree built on another base tests nothing", () =>
+  // A push of two queue entries at once, under HEADGREEN grouping: entry B's run was built on entry
+  // A's head, so its `--changed` tests missed what A brought, and A's own run may have failed.
+  fc.assert(
+    fc.asyncProperty(
+      changedPaths,
+      fc.oneof(
+        fc.tuple(fc.nat(), otherBase, fc.boolean()).map(([pr, base, blind]) => [queueBranch(pr, base), blind] as const),
+        fc.tuple(unreadBranch, fc.boolean()),
+        // git cannot read before's tree, so a commit other than before cannot be shown to hold it.
+        fc.nat().map((pr) => [queueBranch(pr, queue.base), true] as const),
+      ),
+      async (paths, [head_branch, blind]) => {
+        const { printed, notes } = await pushed(paths, { runs: [{ ...passed, head_branch }] }, pushEnv, blind);
+        prints(printed, ci.jobs(paths, "push", false));
+        expect(printed["tested"]).toBe("");
+        expect(notes.filter((line) => line.startsWith("merge queue run"))).toEqual([]);
+      },
+    ),
+    options,
+  ));
 
 it("property: a queue run that did not pass, or has not ended, tests nothing, so the push runs what jobs says", () =>
   fc.assert(
@@ -1151,9 +1277,10 @@ it("property: a queue run that did not pass, or has not ended, tests nothing, so
         fc.constantFrom("in_progress", "queued", "waiting").map((status) => ({ ...passed, status })),
       ),
       async (paths, run) => {
-        const { printed } = await pushed(paths, { runs: [run] });
+        const { printed, notes } = await pushed(paths, { runs: [run] });
         prints(printed, ci.jobs(paths, "push", false));
         expect(printed["tested"]).toBe("");
+        expect(notes.filter((line) => line.startsWith("merge queue run"))).toEqual([]);
       },
     ),
     options,
@@ -1183,36 +1310,21 @@ it("property: a passed queue run of another tree, or of no readable tree, tests 
     options,
   ));
 
-it("property: a passed queue run of the same tree built on another base tree tests nothing", () =>
-  // A push of two queue entries at once: the last entry's run started from the first's head, so
-  // its `--changed` tests missed what the first brought.
-  fc.assert(
-    fc.asyncProperty(changedPaths, fc.constantFrom(tree.other, tree.head, ""), async (paths, baseTree) => {
-      const { printed } = await pushed(paths, { baseTree });
-      prints(printed, ci.jobs(paths, "push", false));
-      expect(printed["tested"]).toBe("");
-    }),
-    options,
-  ));
-
 it.live("property: an API error, a malformed answer or a tree git cannot read runs what jobs says", () =>
   Effect.gen(function* () {
     yield* promised(() =>
       fc.assert(
-        fc.asyncProperty(
-          changedPaths,
-          fc.constantFrom("runs", "commit") satisfies fc.Arbitrary<Fake["fails"]>,
-          async (paths, fails) => {
-            const { printed } = await pushed(paths, { fails });
-            prints(printed, ci.jobs(paths, "push", false));
-            expect(printed["tested"]).toBe("");
-          },
-        ),
+        fc.asyncProperty(changedPaths, async (paths) => {
+          const { printed } = await pushed(paths, { fails: "runs" });
+          prints(printed, ci.jobs(paths, "push", false));
+          expect(printed["tested"]).toBe("");
+        }),
         options,
       ),
     );
 
     // Answers of the wrong shape, read through the real GitHub reader: each throws or matches nothing.
+    // A run with no link or no number id is one the job summary could not name, so it counts for nothing.
     const runEnv = {
       ...pushEnv,
       GITHUB_TOKEN: "token",
@@ -1224,22 +1336,24 @@ it.live("property: an API error, a malformed answer or a tree git cannot read ru
       fc.assert(
         fc.asyncProperty(
           changedPaths,
-          fc.constantFrom<[unknown, unknown]>(
-            [{}, {}],
-            [null, null],
-            [{ workflow_runs: null }, {}],
-            [{ workflow_runs: "runs" }, {}],
-            [{ workflow_runs: [{}] }, {}],
-            [{ workflow_runs: [passed] }, {}],
-            [{ workflow_runs: [passed] }, { tree: { sha: tree.head }, parents: null }],
-            [{ workflow_runs: [passed] }, { tree: null, parents: [{ sha: queue.base }] }],
+          fc.constantFrom<unknown>(
+            {},
+            null,
+            { workflow_runs: null },
+            { workflow_runs: "runs" },
+            { workflow_runs: [{}] },
+            { workflow_runs: [null] },
+            { workflow_runs: [{ ...passed, head_commit: null }] },
+            { workflow_runs: [{ ...passed, html_url: null }] },
+            { workflow_runs: [{ ...passed, html_url: "" }] },
+            { workflow_runs: [{ ...passed, id: "7" }] },
           ),
-          async (paths, [runs, commit]) => {
+          async (paths, runs) => {
             const api = ci.github(runEnv, (url) =>
               Promise.resolve({
                 ok: true,
                 status: 200,
-                json: () => Promise.resolve(url.includes("/runs?") ? runs : commit),
+                json: () => Promise.resolve(url.includes("/runs?") ? runs : {}),
               }),
             );
 
@@ -1252,7 +1366,7 @@ it.live("property: an API error, a malformed answer or a tree git cannot read ru
       ),
     );
 
-    // git cannot read the push's trees: no question goes to GitHub, and every job the paths need runs.
+    // git cannot read the push's tree: no question goes to GitHub, and every job the paths need runs.
     const paths = ["apps/fabrika/src/a.ts"];
     const { api, calls } = fakeApi({});
     const printed = yield* promised(() => ci.outputs({ same: false, env: pushEnv, run: git(paths, ""), api }));
@@ -1987,7 +2101,6 @@ it.live(
         "runs/11": { event: "pull_request" },
         artifacts: { artifacts: [artifact] },
         runs: { workflow_runs: [passed] },
-        commits: { tree: { sha: tree.head }, parents: [{ sha: queue.base }] },
       };
 
       const api = ci.github(runEnv, (url, init) => {
@@ -2003,17 +2116,12 @@ it.live(
 
       expect(api).not.toBeNull();
       expect(yield* promised(() => Promise.resolve(api?.runs()))).toEqual([passed]);
-      expect(yield* promised(() => Promise.resolve(api?.commit(queue.head)))).toEqual({
-        tree: tree.head,
-        parents: [queue.base],
-      });
       expect(api?.workflow).toBe("check.yaml");
       expect(yield* promised(() => Promise.resolve(api?.artifacts(artifact.name)))).toEqual([artifact]);
       expect(yield* promised(() => Promise.resolve(api?.run(11)))).toEqual({ event: "pull_request" });
       expect(yield* promised(() => Promise.resolve(api?.jobs(11)))).toEqual([job]);
       expect(asked.map((a) => a.url)).toEqual([
         "https://api.example/repos/owner/repo/actions/workflows/check.yaml/runs?event=merge_group&status=success&exclude_pull_requests=true&per_page=50",
-        `https://api.example/repos/owner/repo/git/commits/${queue.head}`,
         `https://api.example/repos/owner/repo/actions/artifacts?name=${artifact.name}&per_page=20`,
         "https://api.example/repos/owner/repo/actions/runs/11",
         "https://api.example/repos/owner/repo/actions/runs/11/jobs?per_page=100",
@@ -2258,7 +2366,8 @@ const attributesJobs = async (event: string, diff: string, base: string | null =
 // build starts only for a file of today's version, which no root attributes file is.
 const fullRun = { check: "true", typecheck: "true", next: "true", build: "false" };
 
-const quietRun = { check: "false", typecheck: "false", next: "false", build: "false" };
+// A display-only edit runs check alone: the text pass in its lint reads .gitattributes too (plan A1).
+const quietRun = { check: "true", typecheck: "false", next: "false", build: "false" };
 
 // Git's attribute grammar: a pattern, then words that each set (`name`), unset (`-name`), leave
 // unspecified (`!name`) or give a value to (`name=value`) one attribute.
@@ -2310,7 +2419,7 @@ const mark = fc.constantFrom("+", "-");
 
 const edit = (line: fc.Arbitrary<string>) => fc.tuple(mark, line).map(([m, text]) => `${m}${text}`);
 
-it("property: a .gitattributes edit of only linguist attributes, comments or blank lines runs no heavy job", async () => {
+it("property: a .gitattributes edit of only linguist attributes, comments or blank lines runs only check", async () => {
   await fc.assert(
     fc.asyncProperty(fc.array(edit(quietLine), { minLength: 1, maxLength: 6 }), scopedEvent, async (lines, event) => {
       expect(await attributesJobs(event, attributesDiff(...lines))).toEqual(quietRun);

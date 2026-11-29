@@ -34,6 +34,16 @@
     "fabrika/no-raw-try-catch": "error",
 
     "fabrika/no-bare-tell": "error",
+    // Decision 0097: no em dash and no real home folder path, in every file oxlint lints and, through
+    // oxlint-plugins/tracked-text.ts, in every other tracked text file. Each `allow` list leaves out its own
+    // rule only, and a whole run fails on an entry that matches no file with a hit, so a list only shrinks.
+    // The em dash list: the patches hold upstream text, and the two compare diffs are recorded review vectors
+    // with no escape syntax. The home path list: the rule's own test spells the shapes.
+    "fabrika/no-em-dash": [
+      "error",
+      { "allow": ["patches/**", "fixtures/review/compare-first.diff", "fixtures/review/compare-final.diff"] }
+    ],
+    "fabrika/no-home-path": ["error", { "allow": ["oxlint-plugins/no-home-path.test.ts"] }],
     "fabrika/no-context-tag": "error",
     "fabrika/no-data-taggederror": "error",
     "fabrika/no-implicit-effect-concurrency": "error",

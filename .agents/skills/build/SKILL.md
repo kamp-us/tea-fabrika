@@ -145,7 +145,7 @@ These hold in every build round, so the brief does not repeat them.
 - **Commit and push:** commit your own paths by name with the step-commit skill's
   `stepcommit.sh build <ticket> "<subject>" <path>...`, in a few commits that each read whole,
   after the laws commit, with plain-word subjects, no trailer naming a chat tool and no session link.
-  It refuses a build commit that holds an exam path, leak-checks and pushes. No force push. A refused
+  It refuses a build commit that holds an exam path, and pushes. No force push. A refused
   push is reported with its exact command, never worked around.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in
   committed text.

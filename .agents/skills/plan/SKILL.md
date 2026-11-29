@@ -139,7 +139,6 @@ These hold in every plan round, so the brief does not repeat them.
 ## Scripts
 
 plancheck.sh checks the draft; only the lead session reads and approves the whole plan and amendments.
-leakgrep.sh checks added text; private words stay outside the repo.
 
 A draft opens with a fenced block, then has a laws table and a files table. The check reads the
 format, not who wrote it: do not add a marker, key or readable file as proof.

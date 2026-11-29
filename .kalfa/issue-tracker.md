@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Wayfinder maps and their tickets for this repo live as GitHub issues, and so do the kalfa package suite's build tickets (see **Build tickets** below). Every other ticket lives on the app's own tracker (see `AGENTS.md`). Use the `gh` CLI for all operations.
+Every ticket for this repo lives as a GitHub issue: wayfinder maps and their tickets, the kalfa package suite's build tickets (see **Build tickets** below), and every other ticket. Use the `gh` CLI for all operations.
 
 ## Conventions
 
