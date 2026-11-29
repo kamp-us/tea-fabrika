@@ -117,7 +117,18 @@ const vitestCommand =
 export const visualLabel = "contains(github.event.pull_request.labels.*.name, 'visual')";
 
 // A test that needs a real resource runs only in main's full run: where next's full fallback starts the visual legs, a push to main and a labeled pull request.
-export const visualRoute = `(github.event_name == 'push' || ${visualLabel})`;
+// CI_CONFIG's `next_enabled`: next/'s own tests run only while it is true. `|| '{}'` reads an unset
+// variable as an empty object, so a missing key or variable is off and no job fails on it.
+export const nextOn = "fromJSON(vars.CI_CONFIG || '{}').next_enabled";
+
+// While next/ is paused the full fallback starts the visual legs on no route.
+export const visualRoute = `(${nextOn} && (github.event_name == 'push' || ${visualLabel}))`;
+
+// The route before the pause, which starts the visual legs whatever CI_CONFIG says.
+export const unpausedRoute = `(github.event_name == 'push' || ${visualLabel})`;
+
+// The end-to-end legs' guard: every visual file is a next/ file, so a paused leg runs none.
+export const onPausedE2e = `${onE2e} && ${nextOn}`;
 
 const automatic = parse(readFileSync(new URL("../../workflows/check.yaml", import.meta.url), "utf8"));
 
@@ -133,7 +144,14 @@ export const changedOnPullRequests = `\${{ github.event_name == 'pull_request' &
 
 // The vitest step's paths: changes' size step's list on a sized run, reader tests included, else changes'
 // filter (the plan for CI paths, slice 2), else both roots of the `next` project, next/ and kalfa/ (O4).
-const vitestFilter = `\${{ needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/' }}`;
+// Paused (next_enabled not true), the vitest legs run Kalfa's laws alone: kalfa/, narrowed with
+// `--changed` from the run's base to the ones the change reaches, and a leg with none passes.
+export const pausedFilter = `!${nextOn} && format('kalfa/ --changed={0} --passWithNoTests', github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before)`;
+
+// The filter before the pause, which next_enabled true keeps.
+export const unpausedFilter = "needs.changes.outputs.files || needs.changes.outputs.filter || 'next/ kalfa/'";
+
+const vitestFilter = `\${{ ${pausedFilter} || ${unpausedFilter} }}`;
 
 export const nextLegs = (count: number) => [
   ...Array.from({ length: count }, (_, i) => `e2e-${i + 1}`),
@@ -406,7 +424,7 @@ const valid = (label: string, extra: string) => ({
         },
         {
           name: "chromium",
-          if: `${onE2e} && ${visualFiles}`,
+          if: `${onPausedE2e} && ${visualFiles}`,
           run:
             "sudo sh .github/ci/apt.sh update\n" +
             "pnpm --filter @kampus/fabrika exec playwright install --with-deps chromium\n",
@@ -414,7 +432,7 @@ const valid = (label: string, extra: string) => ({
         {
           name: "end to end",
           run: e2eCommand,
-          if: onE2e,
+          if: onPausedE2e,
           env: { SHARD: e2eShard(2), CHANGED: changedFromBase, FABRIKA_TEST_DEPTH: "full" },
         },
         {

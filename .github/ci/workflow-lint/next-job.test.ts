@@ -19,6 +19,8 @@ import {
   setLegs,
   sizedLegs,
   step,
+  unpausedFilter,
+  unpausedRoute,
   visualLabel,
   visualRoute,
   vitestShard,
@@ -178,6 +180,71 @@ const plants: Plant[] = [
       w.jobs.next.strategy.matrix.shard = w.jobs.next.strategy.matrix.shard.replace(visualRoute, when);
     },
   ]),
+  // N1. next/ is paused while CI_CONFIG's `next_enabled` is not true, read with `|| '{}'` so a missing
+  // key or variable is off. Paused, the vitest legs run kalfa/ alone (the change's reach, a leg with
+  // none passing) and no visual leg runs; true, each expression's other side is today's, unchanged.
+  // Plants, each run once on next-job.ts in a scratch copy and restored, in the tests commit's body.
+  [
+    "N1: the pause dropped from the full fallback, so a paused push to main starts the visual legs",
+    (w) => {
+      w.jobs.next.strategy.matrix.shard = w.jobs.next.strategy.matrix.shard.replace(visualRoute, unpausedRoute);
+    },
+  ],
+  [
+    "N1: the fallback reads next_enabled with no `|| '{}'`, so an unset CI_CONFIG fails the expression",
+    (w) => {
+      w.jobs.next.strategy.matrix.shard = w.jobs.next.strategy.matrix.shard.replace(
+        "fromJSON(vars.CI_CONFIG || '{}')",
+        "fromJSON(vars.CI_CONFIG)",
+      );
+    },
+  ],
+  [
+    "N1: the end-to-end step runs while next/ is paused",
+    (w) => {
+      step(w, "next", "end to end").if = onE2e;
+    },
+  ],
+  [
+    "N1: Chromium is fetched while next/ is paused",
+    (w) => {
+      step(w, "next", "chromium").if =
+        `${onE2e} && hashFiles('next/**/*.visual.test.ts', 'next/**/*.visual.test.tsx') != ''`;
+    },
+  ],
+  [
+    "N1: the vitest legs lose the pause, so a paused run runs next/ files",
+    (w) => {
+      step(w, "next", "vitest").env!["FILTER"] = `\${{ ${unpausedFilter} }}`;
+    },
+  ],
+  [
+    "N1: the paused vitest legs run next/ too",
+    (w) => {
+      step(w, "next", "vitest").env!["FILTER"] = step(w, "next", "vitest").env!["FILTER"]!.replace(
+        "'kalfa/ --changed",
+        "'next/ kalfa/ --changed",
+      );
+    },
+  ],
+  [
+    "N1: a paused vitest leg with no kalfa/ file fails on no test files",
+    (w) => {
+      step(w, "next", "vitest").env!["FILTER"] = step(w, "next", "vitest").env!["FILTER"]!.replace(
+        " --passWithNoTests",
+        "",
+      );
+    },
+  ],
+  [
+    "N1: next_enabled true loses today's filter",
+    (w) => {
+      step(w, "next", "vitest").env!["FILTER"] = step(w, "next", "vitest").env!["FILTER"]!.replace(
+        unpausedFilter,
+        "'next/ kalfa/'",
+      );
+    },
+  ],
   [
     "E10: the plain fallback holds a visual leg",
     (w) => {
