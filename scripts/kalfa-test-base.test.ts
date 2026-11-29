@@ -1,5 +1,4 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as Effect from "effect";
@@ -16,6 +15,7 @@ import shared from "../vitest.shared.ts";
 // Plants, each run once and restored: set one package's testTimeout to 59_000 (red: its limit differs); set one setup
 // file's seed to 1 (red: its samples differ); drop fast-check's seed from a package that names fast-check (red: its
 // fast-check seed differs); delete one package's setup file (red: it has none).
+// The engines are found as the package resolves them (import.meta.resolve from its folder), never through the root.
 
 type EffectModule = typeof Effect;
 
@@ -79,11 +79,12 @@ it("vector: KB1 every kalfa package's own config states the base's time limits a
     expect(test["setupFiles"], `${dir}: its own setup file`).toEqual([setup]);
 
     // The package's own engines, as its files resolve them, reset so only its setup file can seed them.
-    const own = createRequire(join(folder, "package.json"));
-    const ownEffect: EffectModule = await import(pathToFileURL(own.resolve("effect")).href);
+    const ownEffect: EffectModule = await import(
+      import.meta.resolve("effect", pathToFileURL(join(folder, "package.json")).href)
+    );
     ownEffect.Arbitrary.configureGlobal({});
     const ownFc: typeof fc | undefined = listed(folder).includes("fast-check")
-      ? (await import(pathToFileURL(own.resolve("fast-check")).href)).default
+      ? (await import(import.meta.resolve("fast-check", pathToFileURL(join(folder, "package.json")).href))).default
       : undefined;
     ownFc?.configureGlobal({});
 
