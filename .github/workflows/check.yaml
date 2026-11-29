@@ -13,29 +13,58 @@ on:
   # A pull request that changes only signed plans starts no run (ticket 988). GitHub compares the whole pull request
   # with its base, so a later push of any other path starts the run. workflow-lint.ts holds this list.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
     paths-ignore:
       - .kalfa/quests/*.md
   # GitHub's merge queue tests each group on a temporary branch and takes a required check only from this event.
   merge_group:
     types: [checks_requested]
 
-# A newer push to the same pull request stops the run it replaces. Main's runs all finish, one per commit.
+# A newer run of the same pull request (a push or a label) stops the run it replaces. Main's runs all finish, one per
+# commit.
 concurrency:
   group: check-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The checkout's read and nothing more: no job cancels, pushes or asks GitHub for anything.
 permissions:
   contents: read
 
 jobs:
+  # The sev freeze. While the FREEZE repository variable is `true`, this first job fails in seconds for every pull request
+  # and merge queue group that is not a sev fix, so a frozen pull request holds no runner and cannot merge. It fails and
+  # never skips, since a skipped required check counts as passed. A sev fix is a pull request labeled `sev-fix`: a pull
+  # request run reads its labels from the event, and a merge queue run asks GitHub for the labels of the pull request its
+  # branch names (gh-readonly-queue/main/pr-<number>-<sha>). A push to main is never frozen.
+  freeze:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - name: frozen?
+        if: ${{ vars.FREEZE == 'true' && github.event_name != 'push' && !contains(github.event.pull_request.labels.*.name, 'sev-fix') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: |-
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            pr=${HEAD_REF#*/pr-}
+            pr=${pr%%-*}
+            if gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx sev-fix; then
+              echo "pull request $pr is a sev fix, so it runs while the repo is frozen"
+              exit 0
+            fi
+          fi
+          echo "::error::The repo is frozen (the FREEZE repository variable is true). Only a pull request labeled sev-fix runs CI until the sev closes."
+          exit 1
+
   # The turbo job's numbers, resolved: config.mjs reads the CI_CONFIG repository variable, takes each key it leaves out
   # at the default config.mjs lists beside it, fails naming the key or the relation when a value is wrong, and writes
   # every resolved value as this job's outputs. A step's output cannot set its own job's timeout, so this is a job of its
   # own, and check.yaml writes no number (workflow-lint's config.ts, R3 and R4). No install: the runner's own Node runs
   # it, on the CI folder alone.
   config:
+    needs: [freeze]
     runs-on: ubuntu-latest
     outputs:
       turbo_timeout_minutes: ${{ steps.resolve.outputs.turbo_timeout_minutes }}
@@ -160,7 +189,7 @@ jobs:
   # required.mjs fails unless the config and turbo jobs ended `success`. No install and no setup: the runner's own Node runs it. It sets no time limit, since check.yaml writes no number and
   # this job must start even when the config job failed, so it cannot read that job's outputs.
   ci-required:
-    needs: [config, turbo]
+    needs: [freeze, config, turbo]
     if: always()
     runs-on: ubuntu-latest
     steps:

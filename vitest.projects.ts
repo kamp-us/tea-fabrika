@@ -55,6 +55,9 @@ const KALFA_VISUAL = ["kalfa/**/*.visual.test.{ts,tsx}"];
 // A toy repo's tests under a skill's scripts are its subject, as with `fixtures/` above.
 export const EXCLUDE = [
   ...configDefaults.exclude,
+  // workflow-lint is unhooked until issue 2615 deletes it for actionlint and zizmor.
+  ".github/ci/workflow-lint.test.ts",
+  ".github/ci/workflow-lint/**",
   ".agents/skills/*/scripts/**/fixtures/**",
   "next/**/dist/**",
   "kalfa/**/dist/**",

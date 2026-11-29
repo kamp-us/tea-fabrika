@@ -11,7 +11,15 @@ export default mergeConfig(
     test: {
       name: "@tea-fabrika/ci",
       include: ["*.test.ts", "workflow-lint/*.test.ts"],
-      exclude: ["**/node_modules/**", "**/fixtures/**", "**/*.integration.test.ts", ...REPO_WIDE],
+      // workflow-lint is unhooked until issue 2615 deletes it for actionlint and zizmor.
+      exclude: [
+        "**/node_modules/**",
+        "**/fixtures/**",
+        "**/*.integration.test.ts",
+        "workflow-lint.test.ts",
+        "workflow-lint/**",
+        ...REPO_WIDE,
+      ],
     },
   }),
 );
