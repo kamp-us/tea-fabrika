@@ -252,6 +252,13 @@ const R3_FAULTS: Record<string, Edit> = {
   optional_unnamed: (w) => script(w, `holds "\${bad}"`, "holds an optional key"),
   optional_required: (w) => script(w, "config[key] !== undefined && !fits(", "!fits("),
   optional_format_swapped: (w) => script(w, `turbo_api: "url",`, `turbo_api: "slug",`),
+  // A key in a format R3 cannot read, which the step's `fits` would refuse for every value (issue 2511's switch).
+  optional_unknown_format: (w) =>
+    script(w, `  turbo_team: "slug",\n`, `  turbo_team: "slug",\n  next_enabled: "boolean",\n`),
+  // A line of the optional list R3 cannot read, though it is a third key the script would check: a quoted name.
+  optional_odd_line: (w) => script(w, `  turbo_team: "slug",\n`, `  turbo_team: "slug",\n  "turbo_token": "url",\n`),
+  // The refused value printed back into the run log.
+  optional_echoed: (w) => script(w, `holds "\${bad}"`, `holds "\${bad}" as \${JSON.stringify(config[bad])}`),
   optional_listed_required: (w) =>
     script(w, "  related_tooling_timeout_minutes: 33,", "  related_tooling_timeout_minutes: 33,\n  turbo_api: 1,"),
 };
@@ -281,6 +288,17 @@ const BAD = {
     "ftp://cache.example.dev",
     "cache.example.dev",
     "https://a:b@cache.example.dev",
+    "https://user:hunter2@cache.example.dev",
+    "https://:tok@cache.example.dev",
+    // What the WHATWG parser takes and the raw string is not: spaces around, a tab or newline inside, no `//`,
+    // capitals; and a port, a query and a host with no dot, which the one pattern leaves out.
+    " https://cache.example.dev ",
+    "https://cache.exa\tmple.dev\n",
+    "https:cache.example.dev",
+    "HTTPS://Cache.Example.DEV",
+    "https://cache.example.dev:8443",
+    "https://cache.example.dev/?team=a",
+    "https://localhost",
     "",
     5,
     true,
@@ -572,7 +590,68 @@ it.prop(
 /** The classes of `all` a property never drew: empty when it reached every one. */
 const unreached = (all: readonly string[], reached: ReadonlySet<string>) => all.filter((name) => !reached.has(name));
 
+// [secrets] A refused value is the owner's, and a URL can carry a user and a password: the step's output never holds
+// any part of it, in the plain or the encoded form. Made-up words, drawn so no other text of the step holds them.
+const Word = Schema.String.check(Schema.isPattern(/^[a-z0-9]{6,14}$/));
+
+const Leak = Schema.Literals(["user and password", "password alone", "user alone", "encoded password", "team"]);
+
+const SECRET_RUNS = runsFor({ fast: 200, full: 400 });
+
+const secrets = { cases: 0, reached: new Set<string>() };
+
+// Plants, each run once on check.yaml's check step and restored: the refused value printed back with
+// `JSON.stringify(config[bad])` (red: the user and password in the line); the value printed with its user and password
+// cleared by `new URL` (red: the encoded password, the team, the user alone in another form).
+it.prop(
+  "[secrets] the check step's output, when it refuses turbo_api or turbo_team, holds no part of the refused value, a user, a password or a team token, in plain or encoded form",
+  { leak: Leak, user: Word, pass: Word, host: Word },
+  ({ leak, user, pass, host }) => {
+    secrets.cases++;
+    secrets.reached.add(leak);
+
+    const secret = `s${pass}`;
+    const name = `u${user}`;
+
+    const value = {
+      "user and password": `https://${name}:${secret}@${host}.example.dev`,
+      "password alone": `https://:${secret}@${host}.example.dev`,
+      "user alone": `https://${name}@${host}.example.dev/cache`,
+      "encoded password": `https://${name}:${encodeURIComponent(`${secret}@/#`)}@${host}.example.dev`,
+      team: `Team_${secret}`,
+    }[leak];
+
+    const key = leak === "team" ? "turbo_team" : "turbo_api";
+
+    const config = {
+      most_integration: 5,
+      most_tooling: 6,
+      limit_integration: 17,
+      limit_tooling: 30,
+      max_parallel: 11,
+      select_timeout_minutes: 10,
+      select_set_timeout_minutes: 5,
+      related_integration_timeout_minutes: 20,
+      related_tooling_timeout_minutes: 33,
+      [key]: value,
+    };
+
+    const result = runCheck(check(), JSON.stringify(config));
+    const said = result.errors.join("\n");
+
+    expect(result.code).not.toBe(0);
+    expect(said).toContain(`"${key}"`);
+
+    for (const word of [secret, name, host, encodeURIComponent(secret), encodeURIComponent(`${secret}@/#`)]) {
+      expect(said.includes(word), `${leak}: ${word} in ${said}`).toBe(false);
+    }
+  },
+  { arbitrary: { seed: 119120, runs: SECRET_RUNS, size: 100 } },
+);
+
 afterAll(() => {
+  expect(secrets.cases).toBe(capped(SECRET_RUNS));
+  expect(secrets.cases === SECRET_RUNS ? unreached(Leak.literals, secrets.reached) : []).toEqual([]);
   expect(optional.cases).toBe(capped(OPTIONAL_RUNS));
   expect(
     optional.cases === OPTIONAL_RUNS

@@ -90,8 +90,7 @@ const heredoc = (run: unknown): string | undefined =>
 
 /**
  * Runs the check step's script, the `run` of the step as check.yaml has it, with `value` as `CI_CONFIG` (undefined for
- * unset), in a fresh context with no file system, network or real process, and the URL class the runner's Node has, as
- * that Node would run it.
+ * unset), in a fresh context with no file system, network or real process, as the runner's Node would run it.
  */
 export const runCheck = (run: unknown, value: string | undefined): Checked => {
   const errors: string[] = [];
@@ -116,9 +115,7 @@ export const runCheck = (run: unknown, value: string | undefined): Checked => {
 
   const out = { error: (...parts: unknown[]) => errors.push(parts.map(String).join(" ")), log: () => undefined };
 
-  const ran = Result.try((): unknown =>
-    runInNewContext(source, { process: stand, console: out, URL }, { timeout: 1000 }),
-  );
+  const ran = Result.try((): unknown => runInNewContext(source, { process: stand, console: out }, { timeout: 1000 }));
 
   // A throw other than the stand-in's exit is the script failing, as the runner's Node would exit 1 on it.
   return Result.isFailure(ran) && ran.failure !== exited
@@ -165,21 +162,51 @@ const holdsRelations = (run: unknown, listed: readonly [string, number][]): bool
  */
 const OPTIONAL = { turbo_api: "url", turbo_team: "slug" } as const;
 
-/** A value of each format the check takes, and one it refuses. */
+/**
+ * A value of each format the check takes, and ones it refuses: among them the forms a URL parser would take and the raw
+ * string is not, and a URL that carries a user and a password, which the step's output may never show.
+ */
 const SAMPLES = {
-  url: { good: "https://turbo-cache.example.workers.dev", bad: ["http://cache.example.dev", "cache.example.dev", 5] },
+  url: {
+    good: "https://turbo-cache.example.workers.dev",
+    bad: [
+      "http://cache.example.dev",
+      "cache.example.dev",
+      "https://user:hunter2@cache.example.dev",
+      " https://cache.example.dev ",
+      "https://cache.exa\tmple.dev",
+      "https:cache.example.dev",
+      "HTTPS://Cache.Example.DEV",
+      "https://cache.example.dev:8443",
+      5,
+    ],
+  },
   slug: { good: "a-team-1", bad: ["A_Team", "a team", 5] },
 } as const;
 
-/** The optional keys the check step's script lists, with the format each shows, in the object it names `optional`. */
-const optionalListed = (script: unknown): [string, string][] => {
+/** The formats the check step knows, each a line `<key>: "<format>",` of its `optional` object. */
+const OPTIONAL_LINE = /^([a-z][a-z0-9_]*):\s*"(url|slug)",?$/;
+
+/**
+ * The optional keys the check step's script lists, with the format each shows, in the object it names `optional`, and
+ * each line of that object R3 cannot read: a key in a format it does not know, or a line in another shape.
+ */
+const optionalListed = (script: unknown): { readonly listed: [string, string][]; readonly odd: string[] } => {
   const body = Predicate.isString(script) ? /const optional = \{([^}]*)\}/.exec(script)?.[1] : undefined;
 
-  return body === undefined
-    ? []
-    : [...body.matchAll(/^\s*([a-z][a-z0-9_]*):\s*"(url|slug)",?\s*$/gm)].flatMap((found) =>
-        found[1] === undefined || found[2] === undefined ? [] : [[found[1], found[2]]],
-      );
+  const lines = (body ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+
+  return {
+    listed: lines.flatMap((line) => {
+      const found = OPTIONAL_LINE.exec(line);
+
+      return found?.[1] === undefined || found[2] === undefined ? [] : [[found[1], found[2]] as [string, string]];
+    }),
+    odd: lines.filter((line) => !OPTIONAL_LINE.test(line)),
+  };
 };
 
 /**
@@ -197,8 +224,16 @@ const holdsOptional = (run: unknown, listed: readonly [string, number][], option
     optional.every(([key, kind]) =>
       format(kind).bad.every((bad) => {
         const result = runCheck(run, JSON.stringify({ ...base, ...good, [key]: bad }));
+        const said = result.errors.join("\n");
 
-        return result.code !== 0 && result.errors.join("\n").includes(`"${key}"`);
+        // The refused value never reaches the public run log, whole or by its user and password.
+        const userinfo = Predicate.isString(bad) ? (/\/\/([^@/]*)@/.exec(bad)?.[1] ?? "") : "";
+
+        const shown =
+          Predicate.isString(bad) &&
+          (said.includes(bad.trim()) || userinfo.split(":").some((part) => part !== "" && said.includes(part)));
+
+        return result.code !== 0 && said.includes(`"${key}"`) && !shown;
       }),
     )
   );
@@ -287,14 +322,20 @@ export const configChecks: Rule = ({ jobs }, require) => {
       ), `R3: the keys ${CHECK_STEP} lists are exactly the keys the select and related jobs read from CI_CONFIG`);
 
   // R3: the optional keys, listed with their format and read by no job yet, each checked only when present.
-  const optional = optionalListed(first["run"]);
+  // An optional key listed as required too is refused before this: the required list holds whole numbers, which no
+  // optional format takes, so the step itself refuses that value and holdsRelations names it.
+  const { listed: optional, odd } = optionalListed(first["run"]);
+
+  for (const line of odd) {
+    require(false, `R3: ${CHECK_STEP}'s optional list holds a line R3 cannot read, a key in no format it knows: ${line}`);
+  }
+
   require(JSON.stringify(optional.toSorted()) === JSON.stringify(Object.entries(OPTIONAL).toSorted()) &&
-    optional.every(([key]) => !names.includes(key)) &&
     holdsOptional(
       first["run"],
       listed,
       optional,
-    ), `R3: ${CHECK_STEP} lists turbo_api, an https URL, and turbo_team, a slug, as optional keys: a missing one passes, one in its format passes, one in no format fails naming it`);
+    ), `R3: ${CHECK_STEP} lists turbo_api, an https URL, and turbo_team, a slug, as optional keys: a missing one passes, one in its format passes, one in no format fails naming it and printing no part of the value`);
 
   // R3: the check step holds the relations between the keys, failing with the name of the one broken.
   require(holdsRelations(

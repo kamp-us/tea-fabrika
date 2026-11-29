@@ -584,24 +584,18 @@ jobs:
             console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable is missing or lacks "${missing}"; set it to ${JSON.stringify(keys)}`);
             process.exit(1);
           }
-          const fits = (format, value) => {
-            if (typeof value !== "string") {
-              return false;
-            }
-            if (format === "slug") {
-              return /^[a-z0-9-]+$/.test(value);
-            }
-            try {
-              const url = new URL(value);
-              return url.protocol === "https:" && url.hostname !== "" && url.username === "" && url.password === "";
-            } catch {
-              return false;
-            }
+          // One exact pattern on the raw string each: an https URL with a lowercase host of at least one dot and an optional
+          // plain path, and no port, user, password, query or whitespace; a slug of a-z, 0-9 and -.
+          const formats = {
+            url: /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(\/[A-Za-z0-9._~\/-]*)?$/,
+            slug: /^[a-z0-9-]+$/,
           };
+          const fits = (format, value) => typeof value === "string" && formats[format]?.test(value) === true;
           const bad = Object.keys(optional).find((key) => config[key] !== undefined && !fits(optional[key], config[key]));
           if (bad !== undefined) {
-            const kind = optional[bad] === "url" ? "an https URL" : "a slug of a-z, 0-9 and -";
-            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable holds "${bad}" as ${JSON.stringify(config[bad])}, not ${kind}`);
+            // The refused value is never printed: a URL can carry a user and a password, and the run log is public.
+            const kind = optional[bad] === "url" ? "an https URL of a lowercase host and a plain path alone" : "a slug of a-z, 0-9 and -";
+            console.error(`::error title=CI_CONFIG::CI_CONFIG repository variable holds "${bad}" that is not ${kind}`);
             process.exit(1);
           }
           const broken = [
