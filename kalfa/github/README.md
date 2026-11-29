@@ -140,6 +140,8 @@ the `GitHub` service gives.
   failed, and `false` for a read.
 - `Unavailable`: the request got no answer at all. It comes from a live client, never from `call` alone. `mayHaveApplied` is as
   for `ServerError`, and `cause` is the failure under the HTTP client's error.
+- `LoginFailed`: the App login failed (the section "Log in as the App"). `login` is `"app"`, and `cause` is what failed: the
+  `GitHubError` of the start check's `GET /app`, or the error the key's sign gave. It never holds the token.
 - `Undecodable`: the input could not be encoded (`side` is `input`, and nothing was sent; a query value a URL cannot carry, such as a `null` or an object, is one), or the answer could not be read
   (`side` is `answer`: the SchemaError is its `cause`, and a status this client does not read has none). Its `message` says
   the path and what was expected, and holds no value; the `cause` does, so read it as private.
@@ -156,8 +158,8 @@ prints.
 
 ## Call the real GitHub
 
-`@kalfa/github/live` gives `GitHubLive.layer({ login, settings })`, a `Layer<GitHub, never, HttpClient>`. The app provides the HTTP
-client, such as `FetchHttpClient.layer`.
+`@kalfa/github/live` gives `GitHubLive.layer({ login, settings })`. With a plain token it is a `Layer<GitHub, never, HttpClient>`;
+with the App it is the Layer of the next section. The app provides the HTTP client, such as `FetchHttpClient.layer`.
 
 ```ts
 import * as GitHub from "@kalfa/github";
@@ -181,7 +183,8 @@ const live = Layer.unwrap(
   https address with no user, password, query or fragment (default `https://api.github.com`, or `https://<host>/api/v3` for
   GitHub Enterprise Server). `github.poll-interval` is a length of time (default `30 seconds`). `github.redirects` is how many
   redirects one call follows, 0 to 20 (default 20). The Layer takes only a value that passed, so a plain text does not compile.
-- **The login** is `GitHub.Login.Token`, a plain token held as a `Redacted`. Nothing is checked or sent when the Layer is built.
+- **The login** is `GitHub.Login.Token`, a plain token held as a `Redacted`, or `GitHub.Login.App`, the App itself (the next
+  section). A plain token is not checked, and nothing is sent when its Layer is built.
 - **Each request** goes with `accept` (the route's, else `application/vnd.github+json`), `X-GitHub-Api-Version`
   (`GitHub.apiVersion`), `User-Agent: kalfa-github`, `Authorization: Bearer <token>` unless the route sends nobody, and a JSON
   body with its content type when it has one. A query list is sent as its key repeated.
@@ -196,6 +199,53 @@ const live = Layer.unwrap(
 
 The real GitHub is read once per run by `GitHubLive.integration.test.ts`, anonymously: an anonymous read of a repo, `/zen` and
 a missing repo. It skips, with its reason, when GitHub's limit of 60 an hour for the address is used up.
+
+## Log in as the App
+
+`GitHub.Login.App` holds the App's id (or its client id) and its signing key, an RSA key the app declares with `@kalfa/secrets`.
+The key signs in its own store: the client writes the JWT and asks the key's own `sign` for the signature, so it names no store
+and no permission, and it imports Secrets for types only.
+
+```ts
+import * as GitHub from "@kalfa/github";
+import * as GitHubLive from "@kalfa/github/live";
+import { Schema } from "effect";
+import { Signature, SigningKey } from "@kalfa/secrets";
+
+// The app declares its key as Secrets' README shows; `MaySignWith` is the app's own proof key.
+const AppKey = SigningKey.given("github/app-key", { algorithm: Signature.rsaPkcs1v15Sha256, sign: MaySignWith, place: "memory" });
+
+// Layer<GitHub, GitHubError, HttpClient | Secrets | MaySignWith>: the key's needs are the Layer's needs.
+const live = GitHubLive.layer({ login: new GitHub.Login.App({ appId: "12345", key: AppKey }), settings });
+
+// A route sent as the App itself.
+const GetApp = GitHub.route("GET /app", { auth: "app", success: Schema.Struct({ id: Schema.Int, slug: Schema.String }) });
+```
+
+- **The App token** is a JWT that `GitHub.Login.appLogin(key, appId)` writes: the header `{"alg":"RS256","typ":"JWT"}` and the
+  claims `{ iat, exp, iss }`, where `iat` is the clock's whole seconds less 60 (for a clock a little ahead of GitHub's), `exp`
+  those seconds plus 540 (inside GitHub's ten minutes) and `iss` the App id, as text. Each part is unpadded base64url JSON, and
+  the key signs the first two parts and the dot. It fails with the sign's own error (`SecretMissing`, `SecretsUnavailable`, or
+  the key's own error), and dies, naming the key, when a cast hands it a key that is not RSA. Its span is `github.app-login`,
+  with no attribute.
+- **One App token is reused for 8 minutes**, then a new one is signed, so it is never sent in its last minute. Calls made at
+  the same moment wait on one sign. A sign that fails is not kept: the next call signs again.
+- **Who each route is sent as**, under an App login: a route that says nothing (`"login"`) and a route declared `auth: "app"` go
+  with the App token, and a route declared `auth: "none"` goes with no token. Under a plain-token login, a `"login"` route goes
+  with the token, and an `"app"` route fails as `LoginFailed`, since the service holds no App login. An `"app"` route takes no
+  token of the call's: the types refuse one, and one forced past them dies naming the route, before anything is sent.
+- **The start check:** building the Layer signs the first App token and sends `GET /app` with it. Any answer but a 2xx, no
+  answer, or a sign that fails stops the start with `GitHubError` for `GET /app`, whose reason is `LoginFailed` for `"app"`.
+  So a wrong key or a wrong App id stops the app when it starts, and the app does not start while GitHub is down.
+- **A later sign that fails** fails its own call the same way, as `LoginFailed` for that call's route, and sends nothing.
+- **What never shows the App token:** it is in the `authorization` header and nowhere else. No span, log line, URL or error
+  holds the token, its signature or the signed bytes, and no error holds the claims.
+
+`GitHubLive.integration.test.ts` checks the App login against the real GitHub too. With a throwaway key and the App id of a
+real App, GitHub answers `401` with the message `A JSON web token could not be decoded`; with an App id no App has, `404` with
+`Integration not found`. Each stops the start as `LoginFailed`. Its last law makes one `GET /app` with a real App's key, when
+`KALFA_GITHUB_APP_KEY` (PEM text, or its base64) and `KALFA_GITHUB_APP_ID` are set, and skips, saying so, when they are not. It
+prints only the App's `id` and `slug`. It has not run with a real key yet.
 
 ## Test a caller
 
@@ -293,4 +343,5 @@ A bump is one catalog line in the workspace file and one `pnpm install`. Then a 
 
 ## What this package never does
 
-It never logs, never prints and imports no other package of its repository, no Node module and no telemetry.
+It never logs, never prints and imports no Node module and no telemetry. Of the other packages of its repository it imports
+only the settings engine, in `Settings.ts`, and the types of `@kalfa/secrets`' root, for the App login's signing key.
