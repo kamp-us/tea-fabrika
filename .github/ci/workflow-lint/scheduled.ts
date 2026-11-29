@@ -992,7 +992,7 @@ export const lintScheduled = (text: string, check: string): string[] => {
         WHOLE_TOOLING,
         PACKAGE_TESTS,
       ].toSorted(),
-    ), "SC9: the test job runs only its install, its whole-suite commands, the package receipt and the packages' own tests");
+    ), "SC9: the test job runs only its install, its whole-suite commands, the package receipt and the package tests");
   keptArchive(jobs, require);
 
   // SC23. The packages that run their own tests, once, on numbered leg 4, at full depth and with no telemetry, in the

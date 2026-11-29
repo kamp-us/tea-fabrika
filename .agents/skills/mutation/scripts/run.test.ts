@@ -198,7 +198,7 @@ const alive = (pid: number) => {
 };
 
 describe("mutation command, today's tooling", () => {
-  // Plant: import the default config, which also installs the local CLI guard.
+  // Plant: import the default config, which also installs the local CLI guard; drop the setup file from vitest.shared.ts.
   // Resolve the emitted config in a fresh process without starting Stryker's socket server.
   it("T325 resolves shared settings without running the local CLI guard", () => {
     const dir = mkdtempSync(join(tmpdir(), "mut-config-"));
@@ -247,7 +247,8 @@ console.log(JSON.stringify(resolved.test));
       expect(JSON.parse(imported.stdout)).toMatchObject({
         include: ["math.test.ts"],
         maxWorkers: 1,
-        setupFiles: ["./scripts/vitest.setup.ts"],
+        // vitest.shared.ts gives the setup file by its absolute path, so a package's own config reaches the same file.
+        setupFiles: [join(root, "scripts/vitest.setup.ts")],
         testTimeout: 10_000,
         hookTimeout: 10_000,
       });
