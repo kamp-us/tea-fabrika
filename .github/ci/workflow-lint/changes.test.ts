@@ -28,6 +28,23 @@ const plants: Plant[] = [
       delete (w.jobs.changes.outputs as Record<string, string>)["build"];
     },
   ],
+  // A draft runs the tests: the select job and the related tests start on it as on a ready pull request.
+  [
+    "changes keeps related off on a draft",
+    (w) => {
+      // SAFETY: `valid` in wiring.test-support.ts writes the changes job's outputs as a map of strings.
+      (w.jobs.changes.outputs as Record<string, string>)["related"] =
+        `\${{ (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)) && steps.diff.outputs.check != 'false' }}`;
+    },
+  ],
+  [
+    "changes keeps related off on every pull request",
+    (w) => {
+      // SAFETY: as above.
+      (w.jobs.changes.outputs as Record<string, string>)["related"] =
+        `\${{ github.event_name == 'merge_group' && steps.diff.outputs.check != 'false' }}`;
+    },
+  ],
   [
     "the classifier is not told the draft",
     (w) => {

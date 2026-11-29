@@ -427,10 +427,11 @@ it("skill script and prose rules apply only at the repo root", () => {
   );
 });
 
-// The push-every-commit rule's amendment (2026-11-11): a draft pull request runs only the fast jobs; marking it ready
-// runs the rest on the same head. Plants caught: a draft that still runs test, main honoring the
-// draft flag, a draft that skips typecheck, and a ready docs-only PR that builds (that one survived
-// until the pinned example below).
+// A draft pull request runs every job a ready one runs but the build: the tests, the lint and the
+// typecheck, so a step agent or a reviewer reads a whole answer before the pull request is marked
+// ready. Marking it ready starts the full run on the same head, build included. Plants caught: a
+// draft that skips next, a draft that skips typecheck, a draft that builds, main honoring the draft
+// flag, and a ready docs-only PR that builds (that one survived until the pinned example below).
 const events = fc.constantFrom("pull_request", "push", "merge_group", "workflow_dispatch", "");
 
 const paths = fc.option(list, { nil: null });
@@ -451,7 +452,7 @@ it("property: a ready pull request and every other event run what classify says"
   );
 });
 
-it("property: a draft keeps lint and typecheck as ready, and skips build and next", () => {
+it("property: a draft runs what a ready pull request runs, the build alone left out", () => {
   fc.assert(
     fc.property(paths, (paths) => {
       const ready = ci.jobs(paths, "pull_request", false);
@@ -459,10 +460,14 @@ it("property: a draft keeps lint and typecheck as ready, and skips build and nex
         check: ready.check,
         typecheck: ready.typecheck,
         build: false,
-        next: false,
+        next: ready.next,
       });
     }),
-    options,
+    {
+      ...options,
+      // pinned: next/ code, where a draft ran no test, and today's code, where a ready run builds and a draft does not.
+      examples: [[["next/packages/libfabrika/src/a.ts"]], [["apps/fabrika/src/a.ts"]]],
+    },
   );
 });
 
@@ -2037,7 +2042,7 @@ it.live(
 // back on: there is no flag for them, in the flags or in what the script prints for check.yaml.
 // workflow-lint.ts holds the other half: no job runs them (T1).
 // Plants, each run once on changes.mjs and restored, each red: `today: touched` back in classify's
-// flags; `e2e: true` back in the fallback `all`; `e2e: false` back in a draft's override.
+// flags; `e2e: true` back in the fallback `all`; `e2e: false` back in a draft's override (it now holds the build alone).
 const flagNames = ["build", "check", "next", "typecheck"];
 
 const anyEvent = fc.constantFrom("pull_request", "merge_group", "push", "workflow_dispatch", "schedule", "");

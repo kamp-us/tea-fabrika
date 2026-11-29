@@ -221,10 +221,10 @@ it("scenario: the main reads NEEDS from env, prints one line per job and exits 1
   expect(run(undefined).status).toBe(1);
 });
 
-// The push-every-commit rule's amendment (2026-11-11): changes.mjs's `jobs` decides what a draft and a ready pull request
-// run, and this judge reads the same outputs. A draft's skips pass; on a ready pull request, any
-// job its flags said must run that skips or fails cannot pass, so the heavy jobs a draft skipped
-// cannot be skipped again once it is ready.
+// changes.mjs's `jobs` decides what a draft and a ready pull request run, and this judge reads the
+// same outputs. A draft runs every gated job a ready pull request runs (only the build, a step of
+// `check`, is left out), so on a draft too any job its flags said must run that skips or fails
+// cannot pass.
 const paths = fc.option(
   fc.array(
     fc.constantFrom("docs/a.md", "next/packages/libfabrika/src/a.ts", "apps/fabrika/src/a.ts", "pnpm-lock.yaml"),
@@ -340,23 +340,27 @@ it("property: on the merge line past the pull request a skipped next passes only
   );
 });
 
-it("property: a draft passes with its heavy jobs skipped; a ready PR fails when a job it needs skips", () => {
+it("property: a draft and a ready PR gate the same jobs, and each fails when a job it needs skips", () => {
   fc.assert(
     fc.property(
       paths,
       fc.constantFrom(...gated),
       fc.constantFrom("skipped", "failure", "cancelled"),
-      (p, name, end) => {
-        expect(judge(ran(jobs(p, "pull_request", true))).pass).toBe(true);
+      fc.boolean(),
+      (p, name, end, draft) => {
         const ready = jobs(p, "pull_request", false);
-        expect(judge(ran(ready)).pass).toBe(true);
-        fc.pre(needed(ready, name));
-        const needs = ran(ready);
+        const flags = jobs(p, "pull_request", draft);
+        // A draft's next is the ready run's: a draft that skipped it would pass with no test run.
+        expect(flags.next).toBe(ready.next);
+        expect(judge(ran(flags)).pass).toBe(true);
+        fc.pre(needed(flags, name));
+        const needs = ran(flags);
         needs[name] = { result: end };
         expect(judge(needs).pass).toBe(false);
       },
     ),
-    options,
+    // pinned: next/ code on a draft, where next ran no test and its skip passed.
+    { ...options, examples: [[["next/packages/libfabrika/src/a.ts"], "next", "skipped", true]] },
   );
 });
 
