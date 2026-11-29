@@ -21,8 +21,15 @@
 // `layer-rules.json` are swapped for the code files that name them, outside Vitest's own config:
 //
 //   .oxlintrc.json, oxlint-blocks.json   every code file whose text names one of the two
-//   oxlint-plugins/, vendor/ module      itself, and those same code files
+//   oxlint-plugins/, vendor/ module      itself, those same code files, and the code files that name it
 //   layer-rules.json                     every code file whose text names it
+//
+// A test that runs a module of the plugin folder as a child process, or builds its path from a folder,
+// imports it nowhere, so Vitest's graph never reaches it from the module (`oxlint-plugins/stylelint.test.ts`
+// runs `oxlint-plugins/stylelint.ts`). A changed module so brings back every code file that names its path
+// from the top or holds a glob that lists it, and every code file inside the same plugin folder or vendored
+// package that names its file name or one of its folders (`runners`). That reads a few more tooling tests
+// than it must (a quoted `*.ts` lists every module), never fewer.
 //
 // Vitest then walks those files' importers, as it does for a tsconfig. A code file that names a lint
 // file may be the config Vitest runs under, or a module that config or a setup file imports
@@ -590,14 +597,55 @@ const configChain = (repo: Repository): Set<string> => {
   return chain;
 };
 
+/** The folder a loaded module belongs to: the plugin folder, or one package under `vendor/`. */
+const AREA = /^(?:oxlint-plugins|vendor\/[^/]+)(?=\/)/;
+
+/** Whether `text` holds `word` as a whole path word: not inside a longer name (`no-x.ts`, `x.tsx`, `x.ts.map`, `.x`). */
+const named = (text: string, word: string): boolean =>
+  new RegExp(`(?<![\\w.-])${word.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`).test(text);
+
+/** The folders a path sits in, innermost first: `css/fixtures/a.css` is in `css/fixtures` and `css`. */
+const folders = (path: string): string[] =>
+  posix.dirname(path) === "." ? [] : [posix.dirname(path), ...folders(posix.dirname(path))];
+
+/**
+ * The code files that run a loaded module without importing it, which Vitest's graph never reaches: those that
+ * name its path from the top or hold a glob that lists it (`reads`), and, inside its own plugin folder or vendored package,
+ * those that name its file name or one of its folders (`join(import.meta.dirname, "stylelint.ts")`,
+ * `"css/fixtures"`). The chain's files stay out, as in `lintSources`.
+ */
+const runners = (loaded: readonly string[], repo: Repository, chain: ReadonlySet<string>): string[] => {
+  const readers = loaded.map((path) => {
+    const area = AREA.exec(path)?.[0];
+    const inside = area === undefined ? "" : path.slice(area.length + 1);
+    const words = area === undefined ? [] : [posix.basename(inside), ...folders(inside)];
+    return { area, words, reads: reads(path) };
+  });
+
+  return repo.files.filter((file) => {
+    if (!code(file) || chain.has(file)) {
+      return false;
+    }
+
+    const text = repo.now(file) ?? "";
+    return readers.some(
+      ({ area, words, reads }) =>
+        reads.test(text) ||
+        (area !== undefined && file.startsWith(`${area}/`) && words.some((word) => named(text, word))),
+    );
+  });
+};
+
 /**
  * The code files a lint change reaches, outside the config chain: those that name a lint file after
  * a change to a lint config file or to a module the config loads, and those that name `layer-rules.json`
- * after a change to it. A loaded module stays in the list too, so Vitest walks its importers.
+ * after a change to it. A loaded module stays in the list too, so Vitest walks its importers, and the
+ * code files that run it without importing it come with it (`runners`).
  */
 const lintSources = (changed: readonly string[], repo: Repository): string[] => {
+  const loaded = changed.filter((path) => LOADED.test(path));
   const names = [
-    ...(changed.some((path) => lint(path) || LOADED.test(path)) ? [NAMES_LINT] : []),
+    ...(changed.some(lint) || loaded.length > 0 ? [NAMES_LINT] : []),
     ...(changed.includes(LAYERS) ? [NAMES_LAYERS] : []),
   ];
 
@@ -606,9 +654,14 @@ const lintSources = (changed: readonly string[], repo: Repository): string[] => 
   }
 
   const chain = configChain(repo);
-  return repo.files.filter(
-    (file) => code(file) && !chain.has(file) && names.some((name) => name.test(repo.now(file) ?? "")),
-  );
+  return [
+    ...new Set([
+      ...repo.files.filter(
+        (file) => code(file) && !chain.has(file) && names.some((name) => name.test(repo.now(file) ?? "")),
+      ),
+      ...runners(loaded, repo, chain),
+    ]),
+  ];
 };
 
 /**

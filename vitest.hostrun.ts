@@ -111,7 +111,7 @@ const INSTEAD = "Use: pnpm exec vitest run --maxWorkers=1 <test file> ... (one o
  * The laptop's refusal of a run that may start many tests, with the one rule that fired and what to run
  * instead; `undefined` when the run is narrow. A run is narrow when every filter is one test file, or when
  * `--changed` starts from files that select no more than the tests they reach. `trigger` says which changed
- * files make Vitest select every test (the config's `forceRerunTriggers`).
+ * files make Vitest select every test (the config's `forceRerunTriggers`), or start many heavy tests (`WIDE`).
  */
 export const broadRefusal = (run: Broad, cwd: string, trigger: (path: string) => boolean): string | undefined => {
   if (run.filters.length > 0 && run.filters.every((filter) => narrow(filter, cwd))) {
@@ -134,5 +134,5 @@ export const broadRefusal = (run: Broad, cwd: string, trigger: (path: string) =>
 
   return forced.length === 0
     ? undefined
-    : `Local broad test run refused: --changed would select every test, because ${forced.slice(0, 5).join(", ")}${forced.length > 5 ? ` and ${forced.length - 5} more` : ""} changed (a lockfile, a tsconfig, a vitest or oxlint config, layer-rules.json or oxlint-plugins/** each select all). ${INSTEAD}; CI runs the rest.`;
+    : `Local broad test run refused: --changed would start too many tests, because ${forced.slice(0, 5).join(", ")}${forced.length > 5 ? ` and ${forced.length - 5} more` : ""} changed (a lockfile, a tsconfig or a vitest config selects every test; an oxlint config, layer-rules.json or oxlint-plugins/** starts many heavy tooling tests that spawn oxlint). ${INSTEAD}; CI runs the rest.`;
 };
