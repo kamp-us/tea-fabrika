@@ -2,8 +2,7 @@
 // `<mode> <type> <id>` and a tab and the name. An entry no change touches is the exact bytes `ls-tree` printed, so a name that is
 // not UTF-8, a submodule and an odd mode pass through as they are.
 import { Result } from "effect";
-import { joined } from "./bytes.ts";
-import { key } from "./lines.ts";
+import { joined, latin1 } from "./bytes.ts";
 import type { Listed } from "./parse.ts";
 
 const encoder = new TextEncoder();
@@ -107,8 +106,8 @@ export const lines = (
  * @internal
  */
 export const same = (a: ReadonlyArray<Uint8Array>, b: ReadonlyArray<Uint8Array>): boolean => {
-  const left = a.map(key).toSorted();
-  const right = b.map(key).toSorted();
+  const left = a.map(latin1).toSorted();
+  const right = b.map(latin1).toSorted();
 
   return left.length === right.length && left.every((line, at) => line === right[at]);
 };
