@@ -107,14 +107,13 @@ export const boundedRule = (lookback: string): boolean =>
   Option.exists(readDuration(lookback), (length) => Duration.isLessThanOrEqualTo(length, LONGEST));
 
 /** Each unit spelling the duration text takes, singular and plural. */
-const SPELLINGS = ["nano", "micro", "milli", "second", "minute", "hour", "day", "week"].flatMap((unit) => [
-  unit,
-  `${unit}s`,
-]);
+const SPELLINGS = (["nano", "micro", "milli", "second", "minute", "hour", "day", "week"] as const).flatMap(
+  (unit): ReadonlyArray<Duration.Unit> => [unit, `${unit}s`],
+);
 
 /** The most whole units of a spelling within 400 days. */
-const wholeLimit = (spelling: string): bigint =>
-  Duration.toNanosUnsafe(LONGEST) / Duration.toNanosUnsafe(`1 ${spelling.replace(/s$/u, "")}`);
+const wholeLimit = (spelling: Duration.Unit): bigint =>
+  Duration.toNanosUnsafe(LONGEST) / Duration.toNanosUnsafe(`1 ${spelling}`);
 
 const PLACES = ["", ".0", ".000", ".001", ".1", ".14", ".142", ".143", ".15", ".5", ".999"];
 
