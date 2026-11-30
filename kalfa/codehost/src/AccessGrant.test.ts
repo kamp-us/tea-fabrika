@@ -704,6 +704,10 @@ const asMade = (label: string, world: GrantWorld, each: AskCase, ask: AccessGran
     [ask.repository, ask.object, ask.actions],
     `${label}: its repository, object and actions are the asked ones`,
   ).toEqual([world.repository, AccessGrant.object(world.repository), each.actions]);
+  expect(
+    ask.attributes["kalfa.codehost.grant.asked"],
+    `${label}: its attributes hold the ask's own frozen actions list`,
+  ).toBe(ask.actions);
   expect(ask.attributes, `${label}: its attributes name the asked repository and actions`).toEqual({
     "kalfa.codehost.repository": world.repository,
     "kalfa.codehost.grant.asked": each.actions,
@@ -748,7 +752,8 @@ const grantsChecked = (label: string, world: GrantWorld, each: AskCase, ask: Acc
   });
 
 // V11. Plant: drop `Object.freeze(this)` from the constructor ((k1) to (k4) red); `Object.seal(this)` in its place ((k1) r1 red); drop the
-// freeze of `attributes` ((i3), (i4) red); drop the freeze of the actions list ((i1), (i2) red); keep the decode in `make` ((n) red); drop
+// freeze of `attributes` ((i3), (i4) red); drop the freeze of the actions list ((i1), (i2) red); keep the decode in `make` ((n) red); an
+// unfrozen copy of the actions in `attributes` (every class red); drop the `Actions` decode and keep `ordered` ((n) empty list red); drop
 // `Object.freeze(this.prototype)` ((o2) red); drop `Object.freeze(this)` from the static block ((o1) red); a public proof field for `#proof` ((x) red).
 it.effect.prop(
   "V11 an ask is frozen when made: each move a program could make on an ask, its actions, its attributes, its class or its prototype is refused and leaves it as it was, and the grant after it asks the host for the checked repository and actions, or dies with the host asked nothing",
@@ -845,6 +850,14 @@ it.effect.prop(
         expect(Object.isFrozen(raw), `${each.label} (n): the list handed in is not frozen: the ask keeps a copy`).toBe(
           false,
         );
+        expect(
+          built.attributes["kalfa.codehost.grant.asked"],
+          `${each.label} (n): its attributes hold its own frozen actions list`,
+        ).toBe(built.actions);
+        expect(
+          () => Reflect.construct(AccessGrant.Ask, [world.repository, [], StandInProof], Liar),
+          `${each.label} (n): an empty list is refused by Actions, not made into an ask with no actions`,
+        ).toThrow();
         yield* grantsChecked(`${each.label} (n)`, world, each, built);
 
         // (x): a Proxy that answers the sibling for the repository and the attributes, and reads all else from the ask.
