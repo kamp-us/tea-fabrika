@@ -232,7 +232,7 @@ type BodilessPart<R extends RouteName> = [Bodiless<R>] extends [never]
  */
 export interface Settings {
   readonly body?: "json" | "text";
-  readonly auth?: "none";
+  readonly auth?: "none" | "app";
 }
 
 // What the options say for a key: every value it may hold. Options typed as a union are read member by member, since `keyof`
