@@ -182,18 +182,24 @@ AccessGrant.AccessGrants.use((grants) => guard("asker:lead", ask.object, grants.
 
 The app records each permission decision and each grant; this package does not, and imports neither Permissions nor the Ledger. Everything
 a record needs is plain and safe to keep: `ask.attributes`, what the host gives, `grant.given` (with `gives`), and a `GrantRefused` with its
-reason, its actions, what the host gives and the host's answer. The secret is never a fact. The app reads what the host gives first, checks
-each action, records each decision, and then gives the proof. The app's code, as a sketch:
+reason, its actions, what the host gives and the host's answer. The secret is never a fact. The app reads what the host gives first, and its
+guard checks each action, records each decision, and gives back the proof: that value, and nothing built by hand, fills the proof key. The
+key's type is the app's to make so that only its guard can fill it (https://github.com/kamp-us/tea-fabrika/issues/2667). The app's code, as
+a sketch:
 
 ```ts
 const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
   AccessGrant.AccessGrants.use((grants) => {
     const gives = grants.gives(ask.actions);
 
-    return Effect.forEach(gives, (action) => checks[action](subject, ask.object).pipe(recordDecision(action))).pipe(
-      Effect.flatMap(() => grants.grant(ask)),
-      Effect.onExit((exit) => recordGrant(subject, { ...ask.attributes, gives }, Exit.map(exit, (grant) => grant.given))),
-      Effect.provideService(ask.proof, { object: ask.object, actions: gives }),
+    // The guard checks every action in `gives`, records each decision, and gives the proof only when all are allowed.
+    return guard(subject, ask.object, gives).pipe(
+      Effect.flatMap((proof) =>
+        grants.grant(ask).pipe(
+          Effect.onExit((exit) => recordGrant(subject, { ...ask.attributes, gives }, Exit.map(exit, (grant) => grant.given))),
+          Effect.provideService(ask.proof, proof),
+        ),
+      ),
     );
   });
 ```
