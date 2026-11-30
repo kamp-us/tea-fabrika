@@ -42,9 +42,9 @@ const PUSH = "push";
 
 const isJobName = Schema.is(JobName);
 
-/** A run as the poll compares it: a change of any of these is a change of the run. */
+/** A run as the poll compares it: a change of any of these is a change of the run, a start time that moves alone too. */
 const runKey = (run: Routes.Run): string =>
-  `${run.status} ${run.conclusion} ${DateTime.formatIso(run.updated_at)} ${run.run_attempt ?? 1}`;
+  `${run.status} ${run.conclusion} ${DateTime.formatIso(run.updated_at)} ${run.run_attempt ?? 1} ${run.run_started_at === undefined ? "-" : DateTime.formatIso(run.run_started_at)}`;
 
 /** A time as GitHub's `created` query takes it, to the second. */
 const queryTime = (at: DateTime.Utc): string => DateTime.formatIso(at).replace(/\.\d{3}Z$/u, "Z");
@@ -84,13 +84,13 @@ const failed = (error: GitHub.GitHubError | GitHub.RateLimited): Effect.Effect<n
   Effect.andThen(noted(error), Effect.fail(new HostError()));
 
 /**
- * A host build as plain words, to tell whether a run says something new: its tag and, for an ending or a cancel, its time and each job's verdict by name. A
- * running build's time is left out: a run GitHub sends with no `run_started_at` is dated by its `updated_at`, which moves while it runs.
+ * A host build as plain words, to tell whether a run says something new: its tag, its time, and for an ending each job's verdict by name. A running
+ * build's time is compared too, so a time that moves is reported again, and `changes` gives the time `list` gives.
  */
 const inWords = (build: HostBuild): string =>
   [
     build._tag,
-    ...(Predicate.isTagged(build, "HostRunning") ? [] : [DateTime.formatIso(build.at)]),
+    DateTime.formatIso(build.at),
     ...(Predicate.isTagged(build, "HostEnded")
       ? Object.entries(build.jobs)
           .toSorted(([a], [b]) => (a < b ? -1 : 1))
