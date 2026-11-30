@@ -307,8 +307,8 @@ For access grants, `Host.access` is plain data: the repositories it is installed
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
 `failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
 `HostRefused`, else the grant opens the asked repository until its own time is up. Each grant's secret is `memory-access-grant-` and 64 bits
-from Effect's `Random`, so no two grants share one, and `access.handed` keeps every secret handed out, a refused grant's included
-(`handOut`). `MemoryHost.grants(grantValues)` is a `Layer<AccessGrants, never, MemoryHost>` over the same host as `MemoryHost.layer`. No key
+from Effect's `Random`, so no two grants share one, and `access.handed` keeps every secret handed out, a grant the core refused after the host answered
+included (`handOut`). `MemoryHost.grants(grantValues)` is a `Layer<AccessGrants, never, MemoryHost>` over the same host as `MemoryHost.layer`. No key
 signs anything.
 
 ## The laws every adapter passes
