@@ -44,13 +44,6 @@ export const counterSource = Effect.gen(function* () {
   return yield* fs.readFileString(`${ROOT}/next/programs/counter/src/program.ts`);
 });
 
-/** The links the fixture's folder holds, each a path in the folder and the folder it points to. Its
- *  `node_modules` is the app's own, so a copy of dev.ts there resolves each package as dev.ts does in
- *  place (0098), and never needs the root's packages through Node's walk up the parent folders. */
-export const fixtureLinks: ReadonlyArray<{ readonly link: string; readonly target: string }> = [
-  { link: "node_modules", target: `${APP}/node_modules` },
-];
-
 /** A copy of the counter in its own short folder, given back with the scope. Its `program.ts` is
  *  the one a law edits; it exports the counter as `program` too, as a selected module must. */
 export const fixture = Effect.gen(function* () {
@@ -62,11 +55,9 @@ export const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(home, "package.json"), '{"type":"module"}');
   const pkg = path.join(home, "counter");
   yield* fs.makeDirectory(path.join(pkg, "src"), { recursive: true });
-
-  for (const { link, target } of fixtureLinks) {
-    yield* fs.makeDirectory(path.dirname(path.join(home, link)), { recursive: true });
-    yield* fs.symlink(target, path.join(home, link));
-  }
+  // The app's own node_modules, so a copy of dev.ts here resolves each package as dev.ts does in
+  // place (0098), and never needs the root's packages through Node's walk up the parent folders.
+  yield* fs.symlink(path.join(APP, "node_modules"), path.join(home, "node_modules"));
 
   yield* fs.writeFileString(
     path.join(pkg, "package.json"),
@@ -156,10 +147,17 @@ export const nextAnswer = <A>(answers: Queue.Queue<A>, ms = 60_000, accept: (ans
     }
   }).pipe(Effect.timeoutOrElse({ duration: ms, orElse: () => Effect.die("the watcher gave no answer") }));
 
+/** How dev's run ended: its exit code, or no code and the failure that says why, as when a signal
+ *  killed it. */
+const DevEnd = Schema.Union([
+  Schema.TaggedStruct("Code", { code: Schema.Int }),
+  Schema.TaggedStruct("NoCode", { cause: Schema.Defect() }),
+]);
+
 /** dev's stdout ended before it printed the line a law waits for. */
 export class DevExited extends Schema.TaggedError<DevExited, { readonly brand: unique symbol }>()("DevExited", {
-  /** dev's exit code. */
-  code: Schema.Int,
+  /** How dev's run ended. */
+  end: DevEnd,
   /** The last lines dev wrote to stderr. */
   stderr: Schema.String,
 }) {}
@@ -182,10 +180,15 @@ const tail = (text: string) =>
 
 /** The wait for one of dev's lines. It takes the lines dev printed in order, so a wanted line printed
  *  before the end is always found. Once stdout has ended and every line was taken, it fails at once
- *  with dev's exit code, in place of a timeout that says nothing about why. Both failures name the
+ *  with how dev ended, its exit code or why it has none, in place of a timeout that says nothing about why. Both failures name the
  *  tail of dev's stderr. */
 export const heard =
-  (lines: Queue.Dequeue<string, Cause.Done>, exit: Effect.Effect<number>, stderr: Effect.Effect<string>, ms = 60_000) =>
+  <E>(
+    lines: Queue.Dequeue<string, Cause.Done>,
+    exit: Effect.Effect<number, E>,
+    stderr: Effect.Effect<string>,
+    ms = 60_000,
+  ) =>
   (accept: (line: string) => boolean): Effect.Effect<string, DevExited | DevSilent> =>
     Effect.gen(function* () {
       while (true) {
@@ -198,9 +201,14 @@ export const heard =
     }).pipe(
       Effect.catchTag("Done", () =>
         Effect.gen(function* () {
-          const code = yield* exit;
+          const end = yield* exit.pipe(
+            Effect.match({
+              onSuccess: (code) => DevEnd.members[0].make({ code }),
+              onFailure: (cause) => DevEnd.members[1].make({ cause }),
+            }),
+          );
 
-          return yield* DevExited.make({ code, stderr: tail(yield* stderr) });
+          return yield* DevExited.make({ end, stderr: tail(yield* stderr) });
         }),
       ),
       Effect.timeoutOrElse({
@@ -292,7 +300,8 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
 
   const nextLine = heard(
     lines,
-    child.exitCode.pipe(Effect.map(Number), Effect.orDie),
+    // A signal ends dev with no exit code: exitCode fails then, and the wait names that failure.
+    child.exitCode.pipe(Effect.map(Number)),
     Effect.sync(() => Arr.join(stderr, "")),
   );
 
