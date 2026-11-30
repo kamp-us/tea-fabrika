@@ -4,6 +4,8 @@
 // and L3 (a person's restart, start to finish). They hold on today's code and must stay green after it.
 // Ticket 2958: the runner sends every load's `swapped` and the machine alone decides whether it moves,
 // so T2958 L1 pins that a `swapped` naming the build already held returns the very same model.
+// Ticket 2974: the runner reads the journal through the guards `supervisor.ts` exports, so T2974 L1
+// pins each named guard to its set of tags, over every journal state the walk reaches.
 import { applyCell } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
@@ -14,7 +16,17 @@ import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
 import { InputId } from "../../Id.ts";
 import { A, ExitReason, from } from "../../processes/Process.test-support.ts";
-import { Supervision, SupervisorMsg, supervisor } from "./supervisor.ts";
+import {
+  attempting,
+  checking,
+  idle,
+  Journal as JournalUnion,
+  stepping,
+  Supervision,
+  SupervisorMsg,
+  supervisor,
+  swapping,
+} from "./supervisor.ts";
 import {
   ctx,
   longTapes,
@@ -416,4 +428,36 @@ it("T2958 L1: an own-process `swapped` naming the build the model holds returns 
     "swapped_same",
     "walk_swapped_same",
   ]);
+});
+
+/** The oracle for T2974 L1: each named guard and the journal tags it accepts. */
+const GUARDS: ReadonlyArray<readonly [string, (j: Journal) => boolean, ReadonlyArray<Journal["_tag"]>]> = [
+  ["idle", idle, ["idle"]],
+  ["checking", checking, ["checking"]],
+  ["stepping", stepping, ["stepping"]],
+  ["swapping", swapping, ["swapping"]],
+  ["attempting", attempting, ["checking", "stepping"]],
+];
+
+it("T2974 L1: each named journal guard accepts a journal exactly when its tag is in the guard's set", () => {
+  const seen = new Set<string>();
+
+  fc.assert(
+    fc.property(policies, longTapes, (p, tape) => {
+      // Generator (b): every journal the walk reaches, with a swap made from each idle one.
+      for (const model of statesOf(reachedBy(p, tape))) {
+        const j = model.journal;
+        seen.add(j._tag);
+
+        for (const [name, guard, tags] of GUARDS) {
+          expect(guard(j), `${name} on ${j._tag}`).toBe(tags.includes(j._tag));
+        }
+      }
+    }),
+    { seed: SEED, numRuns: RUNS },
+  );
+
+  expect([...seen].toSorted(), "the walk reaches every journal tag").toStrictEqual(
+    Rec.keys(JournalUnion.cases).toSorted(),
+  );
 });

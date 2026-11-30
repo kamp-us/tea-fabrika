@@ -86,7 +86,8 @@ const CodeChange = Schema.Struct({
   ),
 );
 
-const Journal = Schema.TaggedUnion({
+/** @internal */
+export const Journal = Schema.TaggedUnion({
   idle: { process: ProcessId },
   checking: { attempt: FreshAttempt },
   stepping: { attempt: Attempt },
@@ -101,12 +102,13 @@ const Journal = Schema.TaggedUnion({
   checkpointing: { after: ProcessId, process: ProcessId, origin: Origin },
 });
 
-/** The journal subsets the reducer checks more than once, each the union's own guard. */
-const idle = Journal.isAnyOf(["idle"]);
-const checking = Journal.isAnyOf(["checking"]);
-const stepping = Journal.isAnyOf(["stepping"]);
+/** The journal subsets read more than once, here or in the runner, each the union's own guard. */
+export const idle = Journal.isAnyOf(["idle"]);
+export const checking = Journal.isAnyOf(["checking"]);
+export const stepping = Journal.isAnyOf(["stepping"]);
+export const swapping = Journal.isAnyOf(["swapping"]);
 /** An open attempt: a fresh letter being checked, or a step running. */
-const attempting = Journal.isAnyOf(["checking", "stepping"]);
+export const attempting = Journal.isAnyOf(["checking", "stepping"]);
 
 /** A crash origin names the process its journal replaces; a person's restart names none here. */
 const replaces = (origin: Origin, replaced: string): boolean | string =>
@@ -348,7 +350,7 @@ export const supervisor = Machine.make({
         ? [{ ...s, journal: Journal.cases.swapping.make({ change: m.change }) }, []]
         : unchanged(s),
     swap_completed: (s, m) => {
-      if (!Journal.isAnyOf(["swapping"])(s.journal) || s.journal.change.load !== m.load) {
+      if (!swapping(s.journal) || s.journal.change.load !== m.load) {
         return unchanged(s);
       }
 
