@@ -54,7 +54,7 @@ const SHAPE = new RegExp(`^${PART}(?:/${PART})+$`, "u");
 - **The agreement is held by a law in codehost that writes Permissions' id rule as Permissions' own law writes it, not by importing
   `@kalfa/permissions`, 80%.** The real-check law would need `@kalfa/permissions` as a codehost dev dependency, and codehost's K1 refuses
   that in any kind of dependency, on purpose ("An access grant takes the app's proof by its object, so the package needs neither
-  Permissions nor the Ledger", decision 0057). Allowing it would loosen K1, so this plan does not. Instead V11 checks every drawn path's
+  Permissions nor the Ledger", decision 0057). Allowing it would loosen K1, so this plan does not. Instead V12 checks every drawn path's
   `repository:` object against `^[^\s#:]+$` under `u`, the same class Permissions' `SPACES` and R2 (h) use. The app that joins both
   packages (fabrikalfa, after https://github.com/kamp-us/tea-fabrika/pull/2879) is where a real check over drawn paths belongs; see
   Findings.
@@ -73,7 +73,7 @@ const SHAPE = new RegExp(`^${PART}(?:/${PART})+$`, "u");
   `toCodecArbitrary` link from a generatable form (read in `Schema.ts` and `internal/arbitrary/schema.ts`). Elm has no schema layer; the
   Elm way is a `Fuzzer` built by `Fuzz.map` from simpler fuzzers, which is what the link does.
 - **Two sides that must agree, without one importing the other, agree through a contract test.** Decision 0057 does this for Secrets
-  with a real Permissions proof as a dev dependency; codehost's K1 forbids that edge, so V11 pins the shared class instead.
+  with a real Permissions proof as a dev dependency; codehost's K1 forbids that edge, so V12 pins the shared class instead.
 - **The reference alphabet.** Zanzibar's notation `object#relation@user` and SpiceDB's `type:id` use `:` and `#` as separators, which is
   why Permissions refuses them in an id (`kalfa/permissions/GLOSSARY.md`, "Reference").
 
@@ -124,7 +124,7 @@ A law draws `Arbitrary.schema(AccessGrant.Given)`.
 1. `Given`'s `repository` is `RepositoryPath`: a string with one filter whose `arbitraryConstraint.patterns` holds `SHAPE`. The compiler
    builds a string from the pattern, say `设a/Q.x`, and runs the filter: two parts, neither `.` nor `..`, no surrogate. Kept.
 2. `gives` is `Actions`, a declaration. The compiler reads `toCodecArbitrary`, draws from `DrawnActions` (a non-empty `Array(Action)`,
-   with `isUnique` only if V10's reach needs it), say `["comment", "read", "open"]`, decodes it through `SchemaGetter.transform(ordered)` to
+   with `isUnique` only if V11's reach needs it), say `["comment", "read", "open"]`, decodes it through `SchemaGetter.transform(ordered)` to
    `["read", "open", "comment"]`, then runs the declaration's own check `isActions`: a list of actions, at least one, in order. Kept.
 3. `actions` the same way, say `["push"]`; `account` and `expires` as today.
 4. The class is built. `Schema.is(Given)` holds. `AccessGrant.object(given.repository)` is `repository:设a/Q.x`, which matches
@@ -149,14 +149,14 @@ A path text `kamp-us/a:b` is refused at step 1's filter: `:` is outside `PART`. 
 | Law | Kind | Inputs | Says | Plant (wrong product code that turns it red) |
 | --- | --- | --- | --- | --- |
 | V1 (extended) | test, `it.prop` | V1's drawn word and place, (c) | `RepositoryPath` refuses each of the named refused classes, now with "a colon", "a hash" and "U+FEFF" in `pathRefused`, and every member of the new whole class "a character a Permissions reference id refuses", (c). Accepted classes unchanged. | let `:` through (`a colon` red); let `#` through (`a hash` red); keep White_Space in place of `\s` (U+FEFF red, (c) red); refuse only ASCII `\s` (U+00A0 to U+3000 members of (c) red) |
-| V10 | test, `it.effect` over `Arbitrary.sampleEffect` | (m), (g) | `Arbitrary.schema(Actions)` samples 500 with no `SampleError`, each draw `Schema.is(Actions)`, every length 1 to 8 and every action reached; `Asked` and `Given` each sample 200 with no `SampleError`, each draw `Schema.is` of its class | `Actions` back to the filter (lengths 5 to 8 red; (g) `SampleError` while the path has no pattern); the link with no `ordered` transform (draws discarded, reach red); drop the pattern from `RepositoryPath` ((g) red) |
-| V11 | test, `it.effect` over `Arbitrary.sampleEffect` | (k) | `Arbitrary.schema(RepositoryPath)` samples 500 with no `SampleError`; each draw decodes as written; each draw's `AccessGrant.object(path)` is `repository:` and an id matching `^[^\s#:]+$` under `u` (Permissions' rule, written out); the sample reaches (k1) to (k4) | drop the pattern (`SampleError` red); let `:` into both the rule and the pattern (an id red); a pattern of only `[a-z/]` ((k1) red) |
+| V11 | test, `it.effect` over `Arbitrary.sampleEffect` | (m), (g) | `Arbitrary.schema(Actions)` samples 500 with no `SampleError`, each draw `Schema.is(Actions)`, every length 1 to 8 and every action reached; `Asked` and `Given` each sample 200 with no `SampleError`, each draw `Schema.is` of its class | `Actions` back to the filter (lengths 5 to 8 red; (g) `SampleError` while the path has no pattern); the link with no `ordered` transform (draws discarded, reach red); drop the pattern from `RepositoryPath` ((g) red) |
+| V12 | test, `it.effect` over `Arbitrary.sampleEffect` | (k) | `Arbitrary.schema(RepositoryPath)` samples 500 with no `SampleError`; each draw decodes as written; each draw's `AccessGrant.object(path)` is `repository:` and an id matching `^[^\s#:]+$` under `u` (Permissions' rule, written out); the sample reaches (k1) to (k4) | drop the pattern (`SampleError` red); let `:` into both the rule and the pattern (an id red); a pattern of only `[a-z/]` ((k1) red) |
 | V9 (as is) | test | today's | `Actions` refuses empty, repeats, another order; `Asked`, `Given`, `GrantRefused` round trip through JSON | drop `toCodecJson` from the declaration, if V9 goes red without it; else the link is needless and is dropped |
 | typecheck (as is) | type | none | `AccessGrant.Actions` stays `ReadonlyArray<Action>`; `AccessGrant.types.test.ts:46` already pins `gives` to it | declare with `unknown` as the guard's type |
 
-Why V10 and V11 sample instead of `it.prop` per draw: the law is about the generator's reach, which no single draw shows. Each still uses
-generated input. Both use fixed seeds, as the package's other laws do (`SEED` in `CodeHost.test-support.ts`). V10 goes at the end of
-`AccessGrant.test.ts`; V11 at the end of `Values.test.ts`, beside V1.
+Why V11 and V12 sample instead of `it.prop` per draw: the law is about the generator's reach, which no single draw shows. Each still uses
+generated input. Both use fixed seeds, as the package's other laws do (`SEED` in `CodeHost.test-support.ts`). V11 goes at the end of
+`AccessGrant.test.ts`; V12 at the end of `Values.test.ts`, beside V1.
 
 ## Files
 
@@ -168,17 +168,17 @@ generated input. Both use fixed seeds, as the package's other laws do (`SEED` in
 | `kalfa/codehost/README.md` | lines 209 to 210: every path is a Permissions reference id; the alphabet line under "A repository path" | 3 (prose) |
 | `kalfa/permissions/src/Reference.ts` | doc comment: "no whitespace" becomes the exact `\s` class, naming U+FEFF | 1 to 2 (doc) |
 | `kalfa/codehost/src/CodeHost.test-support.ts` | three `pathRefused` rows; a fourth whole class (c) | test support |
-| `kalfa/codehost/src/Values.test.ts` | V1 plant comment; V11 | test |
-| `kalfa/codehost/src/AccessGrant.test.ts` | V10 | test |
+| `kalfa/codehost/src/Values.test.ts` | V1 plant comment; V12 | test |
+| `kalfa/codehost/src/AccessGrant.test.ts` | V11 | test |
 
 No new dependency, no lockfile change, no `layer-rules.json` change. No new domain word: "repository path", "action" and "reference" are
 in the glossaries already.
 
 ## Size
 
-1. Laws first: V1 extended, V10, V11, committed red against main (V1 red on `:`, `#`, U+FEFF; V10 and V11 red on `SampleError`).
-2. `RepositoryPath`'s alphabet and pattern, README lines: V1 and V11 green.
-3. `Actions` declared in `internal/action.ts`, re-exported: V10 green, V9 still green.
+1. Laws first: V1 extended, V11, V12, committed red against main (V1 red on `:`, `#`, U+FEFF; V11 and V12 red on `SampleError`).
+2. `RepositoryPath`'s alphabet and pattern, README lines: V1 and V12 green.
+3. `Actions` declared in `internal/action.ts`, re-exported: V11 green, V9 still green.
 4. The Permissions doc line.
 
 About 40 product lines, 150 test lines; one agent, two to three hours. Then `pnpm format`, `pnpm lint`, the codehost and permissions
@@ -186,10 +186,10 @@ package tests, `turbo run test typecheck --affected`.
 
 ## What this plan cannot tell
 
-- Whether the probe's spread holds under other seeds; V10's reach check answers it, and if length 8 is rare the link adds `isUnique`.
+- Whether the probe's spread holds under other seeds; V11's reach check answers it, and if length 8 is rare the link adds `isUnique`.
 - Whether `toCodecArbitrary` stays as named: effect marks it experimental ("may change while native arbitrary generation remains
   unstable"). A rename shows as a type error at the bump.
-- V11 copies Permissions' id rule instead of calling it. If Permissions' rule changes and codehost's does not, V11 stays green and only a
+- V12 copies Permissions' id rule instead of calling it. If Permissions' rule changes and codehost's does not, V12 stays green and only a
   check in the joining app would catch it (Findings 2).
 
 ## Open questions
@@ -205,5 +205,5 @@ forbids a Permissions dependency, is kept by the codehost-side law in place of a
    (`@effect/vitest/src/internal/internal.ts:125-133`), so such a law fails loudly. Both are probed above.
 2. **No law runs a real Permissions check over drawn repository paths.** Codehost cannot (K1), Permissions does not know codehost. fabrikalfa,
    once https://github.com/kamp-us/tea-fabrika/pull/2879 lands, imports both and checks `ask.object`; a law there that draws
-   `Arbitrary.schema(RepositoryPath)` and asserts the check never dies would close the gap V11 leaves. Its R1 also hand-writes its own
+   `Arbitrary.schema(RepositoryPath)` and asserts the check never dies would close the gap V12 leaves. Its R1 also hand-writes its own
    action and repository generators (`laws.test-support.ts`, `REPOSITORIES`, `ACTIONS`); after this lands it can use the schemas' own.

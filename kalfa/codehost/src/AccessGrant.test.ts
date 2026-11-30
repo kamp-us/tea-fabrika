@@ -1,7 +1,7 @@
-// G5 to G10, V9 and V10: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give` and `gives`, `make` checks the
+// G5 to G10 and V9 to V11: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give` and `gives`, `make` checks the
 // proof's object and actions before the host is asked (G5), checks the answer in the rule's order (G6), hands `give` each ask once and counts the
 // expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9). G10 holds why a grant does not open an action. V9 holds
-// the words: the actions, the ask, the object and the Schemas. V10 holds that no reflection on an ask finds its proof key. They run in memory on every pull request, on the test clock.
+// the words: the actions, the ask, the object and the Schemas. V10 holds that no reflection on an ask finds its proof key. V11 holds that Actions, Asked and Given draw their own valid values. They run in memory on every pull request, on the test clock.
 import { expect, it } from "@effect/vitest";
 import {
   Arbitrary,
@@ -678,10 +678,10 @@ it.prop(
   RUNS,
 );
 
-// V10. Plant: `Actions` back to the filter (lengths 5 to 8 red, and Asked and Given a SampleError while the path has no pattern); the link with no
+// V11. Plant: `Actions` back to the filter (lengths 5 to 8 red, and Asked and Given a SampleError while the path has no pattern); the link with no
 // `ordered` transform (unordered draws refused, lengths 5 to 8 red); drop the pattern from `RepositoryPath` (Asked and Given a SampleError).
 it.effect(
-  "V10 drawn actions and records: Actions draws its own values, each one it accepts, reaching every length 1 to 8 and every action, and Asked and Given each draw values their own Schema accepts",
+  "V11 drawn actions and records: Actions draws its own values, each one it accepts, reaching every length 1 to 8 and every action, and Asked and Given each draw values their own Schema accepts",
   () =>
     Effect.gen(function* () {
       const drawn = yield* Arbitrary.sampleEffect(Arbitrary.schema(AccessGrant.Actions), { count: 500, seed: SEED });

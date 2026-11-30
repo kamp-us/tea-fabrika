@@ -1,5 +1,5 @@
-// The laws of the values (V1 to V8, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
-// no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, and a refusal's reason. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
+// The laws of the values (V1 to V8, V12, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
+// no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, a refusal's reason, and that every drawn repository path is a Permissions reference (V12). They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
@@ -629,10 +629,10 @@ it.prop(
   RUNS,
 );
 
-// V11. Plant: drop the pattern from `RepositoryPath` (the sample is a SampleError); let `:` into both the rule and the pattern (an id red); a pattern
+// V12. Plant: drop the pattern from `RepositoryPath` (the sample is a SampleError); let `:` into both the rule and the pattern (an id red); a pattern
 // of only `[a-z/]` (a character past ASCII red).
 it.effect(
-  "V11 drawn repository paths: RepositoryPath draws its own values, each decodes as written and its object is a Permissions reference (repository: and an id with no \\s, # or :), and the sample reaches a character past ASCII, three parts, an ASCII letter and a . - or _ inside a part",
+  "V12 drawn repository paths: RepositoryPath draws its own values, each decodes as written and its object is a Permissions reference (repository: and an id with no \\s, # or :), and the sample reaches a character past ASCII, three parts, an ASCII letter and a . - or _ inside a part",
   () =>
     Effect.gen(function* () {
       const paths = yield* Arbitrary.sampleEffect(Arbitrary.schema(RepositoryPath.RepositoryPath), {
