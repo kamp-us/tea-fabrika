@@ -99,10 +99,10 @@ const tracer = (layer: StoreLayer, scope: Scope.Scope) =>
     Effect.catchCause(() => Effect.succeed(Option.none<Tracer.Tracer>())),
   );
 
-// What a span Effect holds stands for in the store: the span the store made, with its ids read once, or none, when the
+// What a span Effect holds stands for in the store: the span the store made, with its ids and sampling read once, or none, when the
 // store threw as it made the span or as its ids were read. `parent` is where that span's children go in the store's tree.
 type Given = Data.TaggedEnum<{
-  Made: { readonly span: Tracer.Span; readonly spanId: string; readonly traceId: string };
+  Made: { readonly span: Tracer.Span; readonly spanId: string; readonly traceId: string; readonly sampled: boolean };
   Dropped: { readonly parent: Option.Option<Tracer.AnySpan> };
 }>;
 
@@ -127,8 +127,9 @@ const quietly = (given: Given, call: (span: Tracer.Span) => void): void => {
 class Guarded extends Tracer.NativeSpan {
   readonly given: Given;
 
+  // Sampled as the store says for a span it made, so Effect samples its children by the store's word.
   constructor(options: SpanOptions, given: Given) {
-    super(options);
+    super({ ...options, sampled: given._tag === "Made" ? given.sampled : options.sampled });
     this.given = given;
   }
 
@@ -205,8 +206,11 @@ export const guard = (store: Tracer.Tracer): Tracer.Tracer =>
       try {
         const span = store.span({ ...options, parent, links: linksForStore(options.links) });
 
-        // The ids are read here, inside the same `try`: a getter that throws is a span the store could not make.
-        return new Guarded(options, Given.Made({ span, spanId: span.spanId, traceId: span.traceId }));
+        // The ids and the sampling are read here, inside the same `try`: a getter that throws is a span the store could not make.
+        return new Guarded(
+          options,
+          Given.Made({ span, spanId: span.spanId, traceId: span.traceId, sampled: span.sampled }),
+        );
       } catch {
         // Dropped on purpose: this span is not sent, and its children go to its parent's place in the store's tree.
         return new Guarded(options, Given.Dropped({ parent }));
