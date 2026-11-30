@@ -19,7 +19,8 @@
 // holds (this file, the plan's classes (u), (v) and (w)): each class is built from the drawn seeds in every run, a law
 // keeps the ids it reached, and it fails when one is missing. The disk is the stand-in in
 // MemoryFiles.test-support.ts, watched with `Recorder`; R2 checks the stand-in against a real folder. Each law names its
-// plant: break one thing in the code, run the law, see it red, undo it.
+// plant: break one thing in the code, run the law, see it red, undo it. R2 is in SettingGroup.disk.integration.test.ts,
+// the type laws T5 and T9 in SettingGroup.types.test.ts.
 import { inspect } from "node:util";
 /**
  * What the laws of the disk calls `SettingGroup.set` and `SettingGroup.remove` (ticket 1843, slice 3) share: the draw, the three classes of what a disk holds, the answer of a call as data, the hiding scenes and the R2 cases.
@@ -567,7 +568,7 @@ export const runCase = Effect.fnUntraced(function* (c: Case, root: string) {
 export const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
 
 // A slow law runs as PARTS laws of a third of the full runs each (34 of 100 full, 9 of 25 fast), so no one law is the whole cost: 100 runs took 16 to 22 s of CI's
-// 60 s limit for each of this file's slowest laws. The parts together run the full count, and each draws every class.
+// 60 s limit for each of the disk files' slowest laws. The parts together run the full count, and each draws every class.
 export const PARTS = [1, 2, 3] as const;
 
 export const third = { arbitrary: { runs: runsFor({ fast: 9, full: 34 }), size: 100 } };
