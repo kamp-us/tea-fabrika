@@ -147,10 +147,6 @@
       "files": ["next/packages/libfabrika/src/cloudflare/connection.test.ts"],
       "rules": { "max-lines": ["error", 1562] }
     },
-    {
-      "files": ["next/packages/libfabrika/src/cloudflare/reload.laws.test.ts"],
-      "rules": { "max-lines": ["error", 1499] }
-    },
     { "files": ["next/packages/libfabrika/src/cloudflare/runtime.ts"], "rules": { "max-lines": ["error", 2742] } },
     {
       "files": ["next/packages/libfabrika/src/email/Email.test-support.ts"],
