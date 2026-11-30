@@ -13,7 +13,6 @@
     "./vitest": "./src/vitest/index.ts",
     "./vitest/TestDatabase": "./src/vitest/TestDatabase.ts",
     "./oxlint": "./src/oxlint/index.ts",
-    "./oxlint/config/*": "./src/oxlint/config/*.ts",
     "./package.json": "./package.json"
   },
   "peerDependencies": {

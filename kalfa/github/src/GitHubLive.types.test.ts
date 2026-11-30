@@ -8,8 +8,8 @@ import * as GitHub from "./GitHub.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import * as GitHubSettings from "./Settings.ts";
 
-// T19. Plant: type `apiUrl` as `string`, and the plain-text line compiles; give the Layer `GitHubError` as its error, and the `never` line
-// fails; type `Token.token` as `string`, and its plain-text line compiles; leave the HTTP client out of the Layer's needs, and the
+// T19, widened in 2661 to the App and installation logins. Plant: type `apiUrl` as `string`, and the plain-text line compiles; give
+// every login's Layer `GitHubError` as its error, and the `never` line fails; give an App's Layer `never`, and its line fails; type `Token.token` as `string`, and its plain-text line compiles; leave the HTTP client out of the Layer's needs, and the
 // needs line fails; type `redirects` as `number`, and the values line fails.
 const liveTypes = () => {
   const apiUrl = Schema.decodeUnknownSync(GitHubSettings.ApiUrl)("https://api.github.com");
@@ -22,6 +22,27 @@ const liveTypes = () => {
   const layer = GitHubLive.layer({ login, settings });
 
   expectTypeOf(layer).toEqualTypeOf<Layer.Layer<GitHub.GitHub, never, HttpClient.HttpClient>>();
+
+  // An App or installation login is checked when the Layer is built, so its Layer fails when the check does.
+  const app = new GitHub.Login.App({ appId: 1, key: Redacted.make("k") });
+  const installation = new GitHub.Login.Installation({ appId: 1, key: Redacted.make("k"), installationId: 2 });
+
+  expectTypeOf(GitHubLive.layer({ login: app, settings })).toEqualTypeOf<
+    Layer.Layer<GitHub.GitHub, GitHub.GitHubError | GitHub.RateLimited, HttpClient.HttpClient>
+  >();
+  expectTypeOf(GitHubLive.layer({ login: installation, settings })).toEqualTypeOf<
+    Layer.Layer<GitHub.GitHub, GitHub.GitHubError | GitHub.RateLimited, HttpClient.HttpClient>
+  >();
+  expectTypeOf(GitHubLive.layer<GitHub.Login.Login>({ login, settings })).toEqualTypeOf<
+    Layer.Layer<GitHub.GitHub, GitHub.GitHubError | GitHub.RateLimited, HttpClient.HttpClient>
+  >();
+
+  // @ts-expect-error a plain text is no key: the key is held as a Redacted
+  const plainKey = new GitHub.Login.App({ appId: 1, key: "k" });
+  // @ts-expect-error nor is it for an installation
+  const plainInstallationKey = new GitHub.Login.Installation({ appId: 1, key: "k", installationId: 2 });
+
+  expectTypeOf([plainKey, plainInstallationKey]).toBeArray();
 
   // A setting's value is a text that passed the check, so a plain text does not reach the Layer.
   // @ts-expect-error a plain text is no address the setting checked
@@ -46,7 +67,7 @@ const liveTypes = () => {
   }>();
 };
 
-it("T19 type: GitHubLive.layer is a Layer of GitHub that needs an HTTP client and fails with nothing, it takes only values the settings checked, and a login holds a Redacted token", () => {
+it("T19 type: GitHubLive.layer is a Layer of GitHub that needs an HTTP client and fails with nothing for a plain token and with GitHubError or RateLimited for an App or installation login, it takes only values the settings checked, and a login holds a Redacted token or key", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(liveTypes).toBeFunction();
 });

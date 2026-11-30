@@ -238,6 +238,8 @@ A pnpm workspace. A package may import the ones listed before it, never the ones
     walking skeleton. One window, tiled like tmux; every tile runs its own tsh, with a line
     editor, and a program with a view runs inside a tile.
 - `fixtures/`: toy projects the tests use.
+- `fabrikalfa/`, `@kampus/fabrikalfa`: the app that runs this repo's own work on Cloudflare, neither `next/` nor
+  today's version. Its deploy is [`.kalfa/runbooks/deploy-fabrikalfa.md`](./.kalfa/runbooks/deploy-fabrikalfa.md).
 
 ## Working on this repository
 

@@ -8,7 +8,7 @@
  * memory ledger, a SQLite one and a transaction call the same two and no provider writes the order again. The types of a call say what a caller may send;
  * `check` still reads each part as a caller from JavaScript may have written it, and refuses what the types forbid.
  */
-import { Data, Equal, Option, Predicate, Result, Schema } from "effect";
+import { Data, Equal, Inspectable, Option, Predicate, Result, Schema } from "effect";
 import { Metadata, type NewEntry, type Placed, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { BadEntry, IdReused, RevisionConflict, TooBig } from "../Errors.ts";
@@ -50,6 +50,17 @@ export const parsed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json
  */
 export const parsedMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(Metadata));
 
+/**
+ * A value as a guard's message shows it, whatever was sent: a record with no prototype, or one whose every read throws, still gives text. It never throws.
+ *
+ * @category checks
+ */
+export const shown = (value: unknown): string => {
+  const text = Result.try(() => Inspectable.toStringUnknown(value));
+
+  return Result.isSuccess(text) ? text.success : "a value that cannot be shown";
+};
+
 /** A lone surrogate: with the `u` flag a pair is one character, so only a half with no partner matches. */
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
@@ -89,6 +100,39 @@ const written = (
  * later read of its stream, so it is refused here.
  */
 const readsBack = (text: string): boolean => Result.isSuccess(Result.try(() => parsedMetadata(text)));
+
+/** The three parts of a caller's entry, as step 3 read them: none is checked yet. */
+export interface Parts {
+  readonly type: NewEntry["type"];
+  readonly body: NewEntry["body"];
+  /** The metadata sent, or `{}` when the entry has no `metadata` key. */
+  readonly slots: NewEntry["metadata"];
+}
+
+/**
+ * Step 3 of an append: the caller's entry read once, or none when it is no plain object whose own keys are `type`, `body` and maybe `metadata`. A getter or a
+ * Proxy that throws is an entry that is wrong, and every later step uses what was read. A stamp reads the entry here too, so it reads it as the checks do.
+ */
+export const parts = (entry: NewEntry): Option.Option<Parts> => {
+  const read = Result.try(() => ({
+    plain: isPlain(entry) && !Reflect.ownKeys(entry).some((key) => !ENTRY_KEYS.includes(key)),
+    type: entry.type,
+    body: entry.body,
+    slots: Object.hasOwn(entry, "metadata") ? entry.metadata : {},
+  }));
+
+  return Result.isSuccess(read) && read.success.plain
+    ? Option.some({ type: read.success.type, body: read.success.body, slots: read.success.slots })
+    : Option.none();
+};
+
+/**
+ * Step 6's read of the metadata sent: the JSON text kept for it, when it is a record of JSON and that text reads back as a record; none else. No plain-object
+ * check is needed: `isJson` in `written` refuses a Date, a Map and a class instance. A stamp reads the metadata here too, and stamps the record this text reads
+ * back as, so it judges and reads the metadata exactly as the checks do.
+ */
+export const metadataText = (slots: Parts["slots"]): Option.Option<string> =>
+  Option.filter(written(slots, isMetadata), readsBack);
 
 /** What `expectedRevision` is: left out, a revision, or a part that is wrong. */
 const readExpected = (given: Revision | undefined): Result.Result<Option.Option<Revision>, BadEntry> =>
@@ -141,19 +185,13 @@ export const check = (
     return turned(new BadEntry({ part: "id" }), { stream });
   }
 
-  // The caller's entry is read here, once: a getter or a Proxy that throws is an entry that is wrong, and every later step uses what was read.
-  const read = Result.try(() => ({
-    plain: isPlain(entry) && !Reflect.ownKeys(entry).some((key) => !ENTRY_KEYS.includes(key)),
-    type: entry.type,
-    body: entry.body,
-    slots: Object.hasOwn(entry, "metadata") ? entry.metadata : {},
-  }));
+  const read = parts(entry);
 
-  if (Result.isFailure(read) || !read.success.plain) {
+  if (Option.isNone(read)) {
     return turned(new BadEntry({ part: "entry" }), { stream, id });
   }
 
-  const { type, body: sentBody, slots } = read.success;
+  const { type, body: sentBody, slots } = read.value;
 
   if (!isName(type)) {
     return turned(new BadEntry({ part: "type" }), { stream, id });
@@ -166,8 +204,7 @@ export const check = (
     return turned(new BadEntry({ part: "body" }), seen);
   }
 
-  // No plain-object check here: `isJson` in `written` refuses a Date, a Map and a class instance, so it does that work.
-  const metadata = Option.filter(written(slots, isMetadata), readsBack);
+  const metadata = metadataText(slots);
 
   if (Option.isNone(metadata)) {
     return turned(new BadEntry({ part: "metadata" }), seen);

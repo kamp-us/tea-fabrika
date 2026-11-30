@@ -37,10 +37,119 @@ const program = Effect.gen(function* () {
 - **`read(stream, after, options?)`** is a stream of the entries with a revision above `after`, oldest first, once. `options.types` keeps the entries whose
   `type` is one of them. It is a non-empty list, or it is left out: a read that asks for types and names none fails as `EmptyTypes`, which keeps no entry, so it is no refusal.
 
+- **`transaction(step)`** runs a plain function on the log and keeps its appends together. See [A transaction](#a-transaction).
+
 An entry's `type` is open text its writer picks. It is not a `_tag`, which is one name out of a fixed set that Effect writes (see Entry type in `GLOSSARY.md`).
 
 A body and every slot of metadata are JSON (`Schema.Json`), so a body typed as a TypeScript `interface` does not compile, since an interface has no index
 signature. A caller encodes its value with its own schema first, such as `Schema.toCodecJson`.
+
+## A transaction
+
+`transaction(step)` runs `step(tx)` once, on the log, and answers what the step returns, as an `Effect<A, Refusal | Failure>`. The step is a plain function, never
+an `async` one and never one that answers an `Effect`. While it runs, no other append or transaction runs, so what it reads is still true when it appends.
+
+```ts
+const found = (person: string) =>
+  Effect.gen(function* () {
+    const ledger = yield* Ledger;
+
+    return yield* ledger.transaction((tx) => {
+      if (tx.head("project/p1/founders").revision > 0) {
+        return { founded: false }; // somebody was first
+      }
+
+      const placed = tx.append("project/p1/founders", EntryId.make(`founder-${person}`), { type: "Founded", body: { person } });
+
+      if (Result.isFailure(placed)) {
+        throw placed.failure; // a thrown refusal: nothing is kept, and the transaction fails with it
+      }
+
+      return { founded: true };
+    });
+  });
+```
+
+- **The handle `tx`** has four calls, each answering at once, from the log as the step has left it so far, so a step sees its own appends: `read(stream, after, options?)`
+  (a plain list of entries, as a read gives them), `get(stream, id)` (an `Option<Entry>`), `head(stream)` (a `Head`, `{ revision, position }`: the newest entry's revision
+  and its position in the log) and `append(stream, id, entry)` (a `Result<Placed, BadEntry | TooBig | IdReused>`). `tx.append` takes no `expectedRevision`: nothing else
+  appends while the step runs, so the step reads the head itself. A resend inside answers the first `Placed`, also of an entry the same step appended.
+- **The head of a stream with no entry** is `{ revision: 0, position: 0 }`: a step tests one number, and hands `revision` to an `expectedRevision` outside as it is.
+- **A step gives up by throwing.** Its appends are kept only when it returns. A thrown `Refusal` fails the transaction with that refusal, so a step that reads
+  a refused `tx.append` and throws it passes the refusal on. Anything else thrown is a defect and dies with what was thrown. Nothing is kept in either case.
+- **A step is synchronous.** The handle works only while the step runs: a call after the step returned throws an `Error` naming the call. A step that answers a
+  `Promise` or an `Effect` dies with a defect that says a step is synchronous, and keeps nothing; the types refuse a step that answers a `Promise`. A helper that
+  takes a step and hands it on types it `Step<A>`, the root's name for a step's type.
+- **A step may not call the ledger it runs in.** A plain `append` or `transaction` of the same ledger, run while a step runs (through `Effect.runSync`, say), dies
+  with a defect that says a step may not call the ledger, and the transaction around it dies too, keeping nothing. Without that, the inner append would answer
+  `Placed` and then be lost when the step's own keep wrote over it. The step uses its handle.
+- **A bad part inside a step throws.** A `read` with an `after` that is no revision, or a `types` that is no non-empty list of text, throws an `Error` naming `after`
+  or `types`, so the transaction dies naming it. An empty `types` outside is a typed `EmptyTypes` instead. A stream name or id the checks refuse reads nothing:
+  `get` answers none and `head` `{ revision: 0, position: 0 }`.
+- **The span** is one `ledger.transaction`, with `messaging.system.name` `kalfa.ledger` and `messaging.operation.name` `transaction` and no operation type, since none
+  of the messaging types fits a transaction. `messaging.batch.message_count` is the entries it kept (a resend and a refused append count none). A transaction
+  that gave up sets `error.type` to the thrown refusal's `_tag`, or `_OTHER` for a defect, and ends failed. No stream, id, body or metadata goes on it, and the
+  appends inside make no `ledger.append` span. Every append of a transaction takes the one clock reading made when it began.
+- **A `RemoteLedger` has no `transaction`** (a step cannot cross a wire); the providers that run where the log is (the memory ledger, SQLite, an object) do.
+
+## Stamps
+
+A stamp fills one slot of every entry's metadata, on the caller's side, before the Ledger sees the entry. Each package owns one slot and fills it; the
+Ledger reads no slot. The code name is `LedgerMiddleware`, after Effect's `RpcMiddleware`.
+
+```ts
+import { Context, Effect, Layer, Option } from "effect";
+import { EntryId, Ledger, LedgerMiddleware } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
+
+class Asker extends Context.Service<Asker, { readonly name: string }>()("app/Asker") {}
+
+// A package declares its tag: the slot's name, and what its layer needs.
+class AskerStamp extends LedgerMiddleware.Service<AskerStamp, { requires: Asker }>()("app/AskerStamp", { slot: "asker" }) {}
+
+// Its layer: an Effect read once per call, in the caller's context, that answers the slot's value for each entry.
+const asker = LedgerMiddleware.layer(AskerStamp, Effect.map(Effect.service(Asker), (who) => () => Option.some(who.name)));
+
+// The app wraps its Ledger with the stamps it wants, in its order.
+const ledger = LedgerMiddleware.wrap(AskerStamp).pipe(
+  Layer.provide(MemoryLedger.layer()),
+  Layer.provide(asker),
+  Layer.provide(Layer.succeed(Asker, Asker.of({ name: "the app" }))), // leave this out and the program does not compile
+);
+
+// A route says who asked around its handler; the caller's context wins over what the layer holds.
+const post = Effect.gen(function* () {
+  const ledger = yield* Ledger;
+
+  return yield* ledger.append("bot/actions", EntryId.make("comment-1"), { type: "CommentPosted", body: { issue: 2411 } });
+}).pipe(Effect.provideService(Asker, Asker.of({ name: "board-token" })));
+// kept metadata: { asker: "board-token" }
+```
+
+- **A tag** is a class made by `LedgerMiddleware.Service<Self, { requires }>()(id, { slot })`. `slot` is a static of the class, and `requires` is the
+  service its layer needs, in the types only. Its service is `{ fill }`: an `Effect` that cannot fail and needs nothing, of a function from an entry to
+  its slot's value, some JSON or none. A package encodes its value with its own schema first, as for a body, and decodes `entry.metadata[Tag.slot]` with
+  it on the way back.
+- **`layer(tag, fill)`** gives the tag's layer. `fill` may need only what the tag declares, and the layer needs exactly that, so an app that leaves out a
+  stamp's layer, or what that layer needs, does not compile. Each call runs `fill` in the caller's context merged over the layer's, so a service the caller
+  provides around a call wins. The span the layer was built in is left out, so `Effect.currentSpan` is the caller's span, and none for a call with none.
+- **`wrap(...tags)`** is a `Layer<Ledger>` over a `Ledger`: every `append`, and every `tx.append` inside a `transaction`, carries each tag's slot. The fills
+  run once per call, in the order given, before the call: once for a plain append and once for a whole transaction, however many appends its step makes.
+  Each tag's function is handed the entry as stamped so far. `read` is not touched. Two tags with one slot, or one tag twice, die when the layer is built,
+  naming the slot.
+- **A slot belongs to its stamp.** What a writer sent under a stamp's slot is replaced, and removed when the stamp answers none, so a forged value never
+  rides through. Every other slot the writer sent stays as it was, and the type and body are not touched.
+- **The caller's entry is read once**, as step 3 of an append reads it. An entry that is no plain object of `type`, `body` and maybe `metadata` is handed
+  on as it came. The metadata is read once, as step 6 reads it, and the stamps set their slots on the plain record that read gives. Metadata step 6 would refuse goes on, unstamped, with the type and body as read and metadata the Ledger refuses, so the Ledger refuses it naming its part, as it does with no stamp, and never reads the caller's entry again.
+- **The Ledger checks the stamped entry.** The size counts the stamps' bytes, a resend compares the type and body only (metadata takes no part), and the
+  entry keeps its first metadata.
+- **A fill that dies, or a function that throws,** is a defect of its package: the call dies and keeps nothing, and a transaction keeps none of its step's
+  appends.
+- **No span of its own.** A stamped append is the provider's one `ledger.append` and a stamped transaction its one `ledger.transaction`. The fills run
+  before the inner call, outside its span, so a trace stamp records the writer's span, and the `ledger.append` span is that span's child. No slot's value
+  goes into a span, a log line or a refusal.
+- **`stamp(tag)`** is one tag's stamp, read now, an `Effect<Stamp>` with `Stamp` the plain `(entry: NewEntry) => NewEntry`: for a package that builds an
+  entry by hand, or a test.
 
 ## Entry ids
 
@@ -78,7 +187,7 @@ setting the schema refuses, such as `0`, `1.5` or `NaN` sent past the types, die
 the layer starts empty.
 
 It keeps each entry's body and metadata as JSON text, as a SQLite row will, and parses them again on the way out, so a caller that changes what it sent or what
-it read changes nothing kept. Its whole state is one value, changed by one `Ref.modify` for each append, so the decision and the keep are one step. It logs
+it read changes nothing kept. Its whole state is one value, changed by one `Ref.modify` for each append and for each whole transaction, so the decision and the keep are one step. It logs
 nothing and raises no `Failure`: nothing in memory can fail to answer.
 
 `read` takes its entries when it runs, so an append made while a caller consumes the stream is not in it. A stream name that no append would take reads
@@ -105,19 +214,21 @@ refusal wins, and a refused append keeps nothing.
 
 ## The laws every provider passes
 
-`@kalfa/ledger/test` gives `suite` and `spans`, which take a `Subject` (how to make an empty ledger of the provider's kind with some settings) and the number of
+`@kalfa/ledger/test` gives `suite`, `transactions`, `spans` and `stamps`, which take a `Subject` (how to make an empty ledger of the provider's kind with some settings) and the number of
 runs and the time limit of each law. `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
-expected revision and the two callers at one head, and that no refusal holds a body or metadata). `spans` holds the span and log laws, which a provider that
-makes its spans on the Ledger's own side runs apart. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
+expected revision and the two callers at one head, and that no refusal holds a body or metadata). `transactions` holds the laws of a transaction (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
+makes its spans on the Ledger's own side runs apart. `stamps` holds the laws of stamps (two slots filled, read once in the caller's context, nothing in the ledger reads a slot, resends, the trace slot, spans, and a wrong build), and wraps the subject's ledger itself, so every provider runs it unchanged. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
 
 ```ts
 LedgerTest.suite("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
+LedgerTest.transactions("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 LedgerTest.spans("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 100, timeout: 60_000 });
+LedgerTest.stamps("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 ```
 
 ## Spans
 
-An append makes one span, `ledger.append`, also when it is refused, and a read makes one, `ledger.read`, with the messaging names of OpenTelemetry
+An append makes one span, `ledger.append`, also when it is refused, a transaction makes one, `ledger.transaction` (see above), and a read makes one, `ledger.read`, with the messaging names of OpenTelemetry
 (`messaging.system.name` `kalfa.ledger`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.name`, `messaging.message.id`,
 `messaging.batch.message_count`) and `kalfa.ledger.*` for the rest (the entry's type, the expected revision, the bytes, the answer, the revision and position,
 the limit, the actual revision, `after` and the types). An attribute is set only once the check for its value has passed, and `error.type` is the refusal's

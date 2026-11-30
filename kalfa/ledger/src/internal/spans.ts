@@ -45,6 +45,15 @@ export const readStart = {
   [Attribute.operationType]: "receive",
 } as const;
 
+/** What a transaction's span holds from its first moment. No operation type: none of the messaging ones fits a transaction, which reads and appends at once. */
+export const transactionStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "transaction",
+} as const;
+
+/** The `error.type` of a call that died, since a defect has no `_tag` of its own: OpenTelemetry's value for an error with no name. */
+export const otherError = "_OTHER";
+
 /**
  * Sets the attributes of the parts a check read and found right: the stream, the id, the type and the expected revision, each only when it is there. It
  * takes what the check read, never the caller's own entry, so a getter on the entry is read once, by the check.

@@ -7,7 +7,14 @@
  * mistake a written declaration can hold. A value that got past them with a cast throws where it is declared, with a message that names the
  * model and the place.
  */
-import { type Declared, declareType, type Rule, type Rules as RuleHelper } from "./internal/declare.ts";
+import {
+  type Declared,
+  declareType,
+  type Literal,
+  remember,
+  type Rule,
+  type Rules as RuleHelper,
+} from "./internal/declare.ts";
 import type { Holds, Relation } from "./Relation.ts";
 
 /**
@@ -28,17 +35,6 @@ export type Types = {
 
 /** A model with nothing declared, and a type with no relations. */
 type Nothing = Record<never, never>;
-
-type IsUnion<U, Each = U> = [U] extends [never]
-  ? false
-  : U extends unknown
-    ? [Each] extends [U]
-      ? false
-      : true
-    : never;
-
-/** A name written in code: one literal word, not a plain text, not a text pattern such as `x${string}` and not a union of words. */
-type Literal<N extends string> = Nothing extends Record<N, 1> ? never : IsUnion<N> extends true ? never : N;
 
 /** A type, relation or permission name: a literal that is not empty and holds no `#`, `:` or space. */
 type Name<N extends string> = [Literal<N>] extends [never]
@@ -72,10 +68,17 @@ export interface Model<T extends Types> {
   ) => Model<T & { readonly [K in N]: { readonly relations: R; readonly permissions: P } }>;
 }
 
-const from = <T extends Types>(name: string, declared: Declared): Model<T> => ({
-  name,
-  type: (type, shape) => from(name, declareType(name, declared, type, shape.relations ?? {}, shape.permissions ?? {})),
-});
+const from = <T extends Types>(name: string, declared: Declared): Model<T> => {
+  const model: Model<T> = {
+    name,
+    type: (type, shape) =>
+      from(name, declareType(name, declared, type, shape.relations ?? {}, shape.permissions ?? {})),
+  };
+
+  remember(model, declared);
+
+  return model;
+};
 
 /**
  * Starts a model with the given name and nothing declared.

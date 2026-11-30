@@ -1,10 +1,12 @@
 /**
- * The root entry point of `@kalfa/permissions`: declare a model of what a subject may do on an object.
+ * The root entry point of `@kalfa/permissions`: declare a model of what a subject may do on an object, check a permission, and guard a step behind it.
  *
  * **Details**
  *
- * This is the first slice: the model and its relations. Checking a permission and guarding a step come in the next slice of the same
- * ticket (https://github.com/kamp-us/tea-fabrika/issues/2092).
+ * A model declares types, their relations and the permissions built from them. A permission class checks one permission of one type: `check` gives a proof
+ * or fails `Denied`, `guard` runs a step only with that proof, and `provide` hands a check's proof to a step. The relationships are read through
+ * `RelationshipStore`, and `@kalfa/permissions/memory` gives one in memory. The package records no decision: both answers carry the subject, the
+ * permission and the object as plain data, for the app to record.
  */
 /**
  * A model of types, their relations and the permissions built from them.
@@ -19,3 +21,32 @@ export * as Model from "./Model.ts";
  * @category models
  */
 export * as Relation from "./Relation.ts";
+
+export {
+  /** @category permissions */
+  Permission,
+} from "./Permission.ts";
+
+export type {
+  /** @category permissions */
+  Proof,
+} from "./Proof.ts";
+
+export type {
+  /** @category models */
+  Reference,
+} from "./Reference.ts";
+
+export {
+  /** @category errors */
+  Denied,
+  /** @category errors */
+  PermissionsUnavailable,
+} from "./Errors.ts";
+
+export {
+  /** @category services */
+  type Relationship,
+  /** @category services */
+  RelationshipStore,
+} from "./Store.ts";

@@ -25,7 +25,7 @@ The public name of a secret or a signing key. It is safe to write anywhere, and 
 _Avoid_: key, id, ref, handle
 
 **Fetch**:
-Getting a secret's value by its name. The value comes back hidden from logs. A name that does not exist is an error, never an empty value. Only a secret can be fetched. Permissions decides whether a sender may, and the allowance must be for this secret and no other. The ledger records each fetch before the value comes back: the name, the sender, and when, never the value.
+Getting a secret's value by its name. The value comes back hidden from logs. A name that does not exist is an error, never an empty value. Only a secret can be fetched. Permissions decides whether a sender may, and the allowance must be for this secret and no other. Secrets records each fetch before the value comes back: the name, the store and the version, never the value. The app records who asked, as its permission decision.
 _Avoid_: get, read, load, resolve
 
 **Sign**:
@@ -55,6 +55,14 @@ _Avoid_: mapping, binding
 **Item**:
 A secret store's own label for the thing a secret name points to, such as an environment variable's name.
 _Avoid_: address, path, ref
+
+**Worker secret**:
+A secret set on one Cloudflare Worker, which the Worker reads on its env by the secret's binding name. The Cloudflare store's item is that name. A person sets it with Wrangler or the dashboard, and nobody can read it back there. Cloudflare calls each env entry a binding; that is the platform's word, never a route.
+_Avoid_: Cloudflare secret (reads as the account's Secrets Store), env var, Worker variable
+
+**Worker version**:
+One upload of a Cloudflare Worker, with its code and its secrets. Changing a Worker secret makes a new one, so its id is the version of every value on that Worker's env.
+_Avoid_: deployment (that picks which versions serve), release, revision
 
 **Generate**:
 Making a new signing key, inside its secret store where the store can, and otherwise in our own process, which writes it to the store at once. Only the public key comes out, so no person or agent ever sees the private key. The store's own login always gates it, and code that acts for a sender also needs Permissions' yes.

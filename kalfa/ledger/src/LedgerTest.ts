@@ -10,16 +10,60 @@ import {
   Effect,
   Exit,
   Inspectable,
-  type Layer,
+  Layer,
   Option,
   Predicate,
+  Redacted,
   References,
+  Result,
   Schema,
+  type Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
-import type { Entry } from "./Entry.ts";
+import type { Entry, NewEntry, Placed } from "./Entry.ts";
+import * as Errors from "./Errors.ts";
 import { EmptyTypes } from "./Errors.ts";
 import {
+  abandonStep,
+  abandons,
+  abandonTexture,
+  addTally,
+  ALL_STREAMS,
+  asId,
+  asyncStep,
+  attempt,
+  effectStep,
+  emptyTally,
+  endStep,
+  ENDS,
+  type End,
+  outcomeStep,
+  throwingThenStep,
+  getterThenStep,
+  REENTRIES,
+  REENTRY_WAYS,
+  reentryStep,
+  reentryTexture,
+  unhandledDuring,
+  type Outcome,
+  endings,
+  guardTexture,
+  heldBefore,
+  lateTexture,
+  LATE_CALLS,
+  type Log,
+  modelAppend,
+  type Op,
+  outcomeTexture,
+  REFUSED_TYPES,
+  refusedCalls,
+  stepTexture,
+  twinHistory,
+  twinShapes,
+  twinSizes,
+  twinTexture,
+  txFlows,
+  walk,
   asRevision,
   BAD_AFTERS,
   BAD_TYPES,
@@ -84,8 +128,35 @@ import {
   watching,
   type Json,
   type Held,
+  Caller,
+  callerLayer,
+  contextTexture,
+  Left,
+  LeftAgain,
+  misbuiltTexture,
+  played,
+  Right,
+  type Script,
+  scriptPairs,
+  scripted,
+  stampedMetadata,
+  stampedMoves,
+  stampedTexture,
+  stampFlows,
+  stampSecret,
+  Trace,
+  type Traced,
+  traced,
+  traceLayer,
+  traceTexture,
+  Who,
+  whoLayer,
+  writerMetadata,
+  leftStamped,
+  metadataShapes,
 } from "./Ledger.test-support.ts";
-import { Ledger } from "./Ledger.ts";
+import { Ledger, type Step, type Transaction } from "./Ledger.ts";
+import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 
 /** A kind of Ledger, as the laws reach it. */
 export interface Subject<E> {
@@ -300,7 +371,8 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
       run,
     );
 
-    // Plant: treat an empty list as every type (v); clamp a bad `after` to 0 (t); throw on a stream name that holds a lone surrogate (u).
+    // Plant: treat an empty list as every type (v); clamp a bad `after` to 0 (t); throw on a stream name that holds a lone surrogate (u); write a bad `after` or `types`
+    // into the defect with `String` (t, v).
     it.effect.prop(
       "A4 a read's own guards: an empty types fails with EmptyTypes and its message, an after through a cast dies with a defect naming after, and a stream name the append refuses reads nothing, and none of them changes what a later read gives",
       { texture: readTexture },
@@ -338,8 +410,10 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
             for (const after of BAD_AFTERS) {
               const exit = yield* Effect.exit(takeRaw(ledger, { stream, after }));
 
-              expect(answerKind(exit), `after ${String(after)}: a defect, no answer and no typed error`).toBe("defect");
-              expect(defectText(exit), `after ${String(after)}: the defect names after`).toContain("after");
+              const shown = Inspectable.toStringUnknown(after);
+
+              expect(answerKind(exit), `after ${shown}: a defect, no answer and no typed error`).toBe("defect");
+              expect(defectText(exit), `after ${shown}: the defect names after`).toContain("after");
             }
 
             // (u) A stream name no append would take: nothing to read, and no error.
@@ -964,6 +1038,657 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
   });
 };
 
+/** What the transaction of each end of a step answers: it returns, dies with an `Error` thrown, or fails with the refusal thrown. */
+const ENDED_AS: Record<End, string> = { returns: "ok", "throws an Error": "defect", "throws a refusal": "IdReused" };
+
+/** A transaction sent as written past the types: a step that answers a Promise or an Effect compiles as a plain function, and the ledger must still refuse it. */
+const sentPast = (
+  ledger: Service,
+  step: (tx: Transaction) => PromiseLike<number> | Effect.Effect<unknown>,
+): Effect.Effect<number, Errors.Refusal | Errors.Failure> =>
+  Effect.suspend(() => Reflect.apply(ledger.transaction, ledger, [step]));
+
+/** The first stream the transaction laws write to. */
+const FIRST = REQUESTS;
+
+/** An append of a twin law, sent as written past the types. */
+const sendOp = (ledger: Service, op: Op) => sendRaw(ledger, { stream: op.stream, id: op.entryId, entry: op.entry });
+
+export const transactions = <E>(name: string, subject: Subject<E>, options: SuiteOptions): void => {
+  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+  const fresh = onFresh(subject);
+
+  describe(`${name}: the transaction laws of a Ledger`, () => {
+    // Plant: let `read` take the state from before the step, so its own appends are missing (a); give `head` the log's position count (a); answer an empty stream's head
+    // with the log head's position (b); look `get` up across every stream (a); take the clock with no max over the last `arrivedAt` (c); keep nothing when the step returns (M1).
+    // The generator ends every step with the same calls, so each class is reached in every run and the law fails when one is not.
+    it.effect.prop(
+      "T2 a step sees the log and its own appends: every read, get and head inside a step answers what a model of the log holds with the step's appends so far, a head is the stream's own revision and the log's position of its newest entry and { 0, 0 } when empty, the transaction answers what the step returned, and a plain read after shows exactly the step's new entries at consecutive positions",
+      { texture: stepTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          // The first run reads a log that holds entries on the streams the step reaches, the second a log that holds entries only elsewhere, so each stream it reaches is empty.
+          for (const loaded of [true, false]) {
+            const tally = emptyTally();
+
+            yield* fresh(
+              Effect.gen(function* () {
+                const ledger = yield* Ledger;
+                const log: Log = [];
+                const base = 1_000_000;
+
+                yield* clock(base);
+
+                for (const each of heldBefore(texture, loaded)) {
+                  modelAppend(log, base, each.stream, each.id, each);
+                  yield* send(ledger, each.stream, each.id, { type: each.type, body: each.body });
+                }
+
+                // The clock goes forward, is held, and goes back, between transactions.
+                const times = [base + texture.forward, base + texture.forward, base + texture.forward - texture.back];
+
+                for (const [round, at] of times.entries()) {
+                  yield* clock(at);
+
+                  const inStep = new Set<string>();
+                  const returned: Array<unknown> = [];
+
+                  const answer = yield* ledger.transaction((tx) => {
+                    const walked = walk(tx, log, at, texture, round, inStep);
+                    returned.push(walked);
+
+                    return walked;
+                  });
+
+                  expect(answer, `round ${round}: the transaction answers what the step returned`).toBe(returned[0]);
+
+                  for (const each of answer.seen) {
+                    expect(each.got, each.label).toEqual(each.expected);
+                  }
+
+                  addTally(tally, answer.tally);
+
+                  for (const stream of ALL_STREAMS) {
+                    expect(
+                      yield* take(ledger, stream, asRevision(0)),
+                      `round ${round}: a plain read of ${stream} shows the model's entries, at consecutive positions`,
+                    ).toEqual(log.filter((entry) => entry.stream === stream));
+                  }
+                }
+              }),
+            );
+
+            expect(
+              Object.entries(tally)
+                .filter(([, count]) => count === 0)
+                .map(([kind]) => kind),
+              `${loaded ? "a loaded" : "an empty"} log: every class of call was reached`,
+            ).toEqual([]);
+          }
+        }),
+      run,
+    );
+
+    // Plant: store the draft before looking at the throw (d); fail with `StorageFailed` for a thrown `Error` (d); die on a thrown refusal, in place of failing with it (d).
+    it.effect.prop(
+      "T3 all or nothing: a step that appends and then throws keeps none of its appends, whatever it throws, a thrown refusal fails the transaction with that refusal and anything else dies as a defect holding what was thrown, and a later plain append takes the place it would have had if the step had never run",
+      { texture: abandonTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const ways = abandons(texture);
+
+          expect(
+            ways.map((way) => way.id),
+            "the generator reaches every way of giving up",
+          ).toHaveLength(4 + 5 + 2);
+
+          for (const way of ways) {
+            yield* fresh(
+              Effect.gen(function* () {
+                const ledger = yield* Ledger;
+
+                for (let at = 0; at < texture.held; at += 1) {
+                  yield* send(ledger, FIRST, `h${at}`, { type: "T", body: { at } });
+                }
+
+                yield* send(ledger, OTHER, "o0", PLAIN);
+
+                const before = yield* everything(ledger, [FIRST, OTHER]);
+                const own: Array<Errors.Refusal> = [];
+
+                const exit = yield* Effect.exit(ledger.transaction(abandonStep(way, texture, own, FIRST, OTHER)));
+
+                if (way.refusal) {
+                  const refusal = way.own === undefined ? way.thrown : own[0];
+
+                  expect(Schema.is(Errors.Refusal)(refusal), `${way.id}: a refusal was thrown`).toBe(true);
+                  expect(
+                    Exit.isFailure(exit) && !Cause.hasDies(exit.cause),
+                    `${way.id}: the transaction fails and does not die`,
+                  ).toBe(true);
+                  expect(answered(exit), `${way.id}: it fails with that refusal`).toBe(
+                    Schema.is(Errors.Refusal)(refusal) ? answered(Exit.fail(refusal)) : "no refusal",
+                  );
+                } else {
+                  const found = Exit.isFailure(exit) ? Cause.findDefect(exit.cause) : Result.fail(undefined);
+
+                  expect(answerKind(exit), `${way.id}: the transaction dies`).toBe("defect");
+                  expect(
+                    Result.isSuccess(found) ? found.success : "no defect",
+                    `${way.id}: the defect holds what was thrown`,
+                  ).toBe(way.thrown);
+                  expect(Exit.isFailure(exit) && Cause.hasFails(exit.cause), `${way.id}: no typed failure`).toBe(false);
+                }
+
+                expect(yield* everything(ledger, [FIRST, OTHER]), `${way.id}: none of its appends was kept`).toEqual(
+                  before,
+                );
+                expect(
+                  answered(yield* Effect.exit(send(ledger, FIRST, "later", PLAIN))),
+                  `${way.id}: the next append takes the place it would have had`,
+                ).toBe(said.placed(texture.held + 1, texture.held + 2));
+              }),
+            );
+          }
+        }),
+      run,
+    );
+
+    // Plant: skip the id check inside the step, so a bad id is kept (e); append again on a resend inside (e); throw on a refusal in place of answering it (e).
+    it.effect.prop(
+      "T4 inside answers as outside: each append of a transaction answers what the same append answers on a twin ledger with the same history, a Placed for a Placed and the same refusal for a refusal, and leaves the same log behind, and a refused append inside keeps nothing while the step goes on",
+      { texture: twinTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const history = twinHistory(texture);
+          const sizes = twinSizes(texture);
+          const everyShape = twinShapes(texture);
+
+          const groups = [
+            {
+              id: "(e) every bad part, each between two appends that are right",
+              limit: ROOMY,
+              ops: everyShape,
+              from: 0,
+              streams: ["s"],
+              refuses: true,
+              places: true,
+            },
+            ...sizes.map((each) => ({
+              id: `(k) ${each.id}`,
+              limit: each.limit,
+              ops: [each.op],
+              from: 0,
+              streams: [String(each.op.stream)],
+              refuses: each.id.startsWith("one over"),
+              places: !each.id.startsWith("one over"),
+            })),
+            {
+              id: "(l) to (p) with the history kept before the transaction",
+              limit: ROOMY,
+              ops: [...history.before, ...history.cases],
+              from: history.before.length,
+              streams: [REQUESTS, OTHER],
+              refuses: true,
+              places: true,
+            },
+            {
+              id: "(l) to (p) with the history inside the transaction too",
+              limit: ROOMY,
+              ops: [...history.before, ...history.cases],
+              from: 0,
+              streams: [REQUESTS, OTHER],
+              refuses: true,
+              places: true,
+            },
+          ];
+
+          for (const group of groups) {
+            const via = (insideStep: boolean) =>
+              fresh(
+                Effect.gen(function* () {
+                  const ledger = yield* Ledger;
+
+                  yield* Effect.forEach(group.ops.slice(0, group.from), (op) => Effect.exit(sendOp(ledger, op)), {
+                    concurrency: 1,
+                  });
+
+                  const rest = group.ops.slice(group.from);
+
+                  const answers = insideStep
+                    ? yield* ledger.transaction((tx) =>
+                        rest.map((op) => {
+                          const result: Result.Result<Placed, Errors.BadEntry | Errors.TooBig | Errors.IdReused> =
+                            Reflect.apply(tx.append, tx, [op.stream, op.entryId, op.entry]);
+
+                          return answered(
+                            Result.isSuccess(result) ? Exit.succeed(result.success) : Exit.fail(result.failure),
+                          );
+                        }),
+                      )
+                    : (yield* Effect.forEach(rest, (op) => Effect.exit(sendOp(ledger, op)), { concurrency: 1 })).map(
+                        answered,
+                      );
+
+                  return { answers, log: yield* everything(ledger, group.streams) };
+                }),
+                group.limit,
+              );
+
+            const inside = yield* via(true);
+            const outside = yield* via(false);
+
+            expect(inside.answers, `${group.id}: each append answers as it does outside`).toEqual(outside.answers);
+            expect(inside.log, `${group.id}: the same log is left behind`).toEqual(outside.log);
+            expect(
+              inside.answers.some((each) => !each.startsWith("placed")),
+              `${group.id}: a refusal was among them, or none was to be`,
+            ).toBe(group.refuses);
+            expect(
+              inside.answers.some((each) => each.startsWith("placed")),
+              `${group.id}: a Placed was among them, or none was to be`,
+            ).toBe(group.places);
+          }
+        }),
+      run,
+    );
+
+    // Plant: leave the handle open after the step (f); keep an async step's draft as it stood when the step returned (g); delete the `Promise` guard (g); drop the rejection handler on the Promise a step answered (g); give it a handler that throws again (g); call a thenable's `then` outside a `try` (g); read a thenable's `then` outside a `try` (g); delete the `Effect` guard (g).
+    it.effect.prop(
+      "T5 a step is synchronous and its handle ends with it: each call of a handle kept past its step throws an Error naming the call and adds nothing, and a step that answers a Promise or an Effect dies with a defect saying a step is synchronous, keeping none of its appends, those made before its await included",
+      { texture: lateTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          // (f) a handle called after the step returned, after it threw an Error, and after it threw a refusal.
+          for (const end of ENDS) {
+            yield* fresh(
+              Effect.gen(function* () {
+                const ledger = yield* Ledger;
+                const handles: Array<Transaction> = [];
+
+                yield* send(ledger, FIRST, "h0", PLAIN);
+
+                const exit = yield* Effect.exit(ledger.transaction(endStep(end, texture, FIRST, handles)));
+
+                expect(answerKind(exit), `${end}: the transaction ended as the step did`).toBe(ENDED_AS[end]);
+
+                const after = yield* take(ledger, FIRST, asRevision(0));
+                const handle = handles[0];
+
+                expect(handle, `${end}: the step ran`).toBeDefined();
+
+                if (handle !== undefined) {
+                  const late = {
+                    read: () => handle.read(FIRST, asRevision(0)),
+                    get: () => handle.get(FIRST, asId("h0")),
+                    head: () => handle.head(FIRST),
+                    append: () => handle.append(FIRST, asId("late"), PLAIN),
+                  };
+
+                  for (const call of LATE_CALLS) {
+                    const outcome = attempt(() => late[call]());
+                    const thrown = outcome.threw ? outcome.value : undefined;
+
+                    expect(thrown, `${end}: a late ${call} throws an Error`).toBeInstanceOf(Error);
+                    expect(
+                      thrown instanceof Error ? thrown.message : "",
+                      `${end}: the Error names the call ${call}`,
+                    ).toContain(call);
+                  }
+                }
+
+                expect(yield* take(ledger, FIRST, asRevision(0)), `${end}: a late call added nothing`).toEqual(after);
+              }),
+            );
+          }
+
+          // (g) a step that answers a Promise, appending before and after its await, and one that answers an Effect that would append.
+          yield* fresh(
+            Effect.gen(function* () {
+              const ledger = yield* Ledger;
+              const later: Array<Outcome> = [];
+              const done: Array<PromiseLike<void>> = [];
+
+              yield* send(ledger, FIRST, "h0", PLAIN);
+
+              const before = yield* take(ledger, FIRST, asRevision(0));
+
+              // The async step's own continuation runs before the law looks: its late append is waited on, and then one turn more, for the process to report a
+              // rejection no one handled.
+              const { answer: exit, unhandled } = yield* unhandledDuring(
+                Effect.exit(sentPast(ledger, asyncStep(texture, FIRST, later, done))).pipe(
+                  Effect.tap(() =>
+                    Effect.forEach(
+                      done,
+                      (each) =>
+                        // oxlint-disable-next-line fabrika/no-promises -- edge: waits on the signal that the late append was made, which never rejects.
+                        Effect.tryPromise({
+                          try: () => each,
+                          catch: (cause) => new Errors.Unreachable({ cause: Redacted.make(cause) }),
+                        }),
+                      { concurrency: 1 },
+                    ).pipe(Effect.orDie),
+                  ),
+                ),
+              );
+
+              expect(answerKind(exit), "an async step: the transaction dies").toBe("defect");
+              expect(defectText(exit), "an async step: the defect says a step is synchronous").toMatch(/synchronous/iu);
+              expect(yield* take(ledger, FIRST, asRevision(0)), "an async step keeps none of its appends").toEqual(
+                before,
+              );
+              expect(
+                later.map((outcome) => outcome.threw),
+                "an async step's append after its await met a closed handle",
+              ).toEqual([true]);
+              // Its promise rejects with that throw, so the ledger must handle it, and its handler must not reject again, or the process dies of an unhandled rejection.
+              expect(unhandled, "no rejection of the async step's promise went unhandled").toBe(0);
+
+              // A thenable whose then throws: the ledger dies saying a step is synchronous, not with what then threw, and the span says it was a defect.
+              const watch = yield* watching;
+
+              const thenThrows = yield* Effect.exit(sentPast(ledger, throwingThenStep(texture, FIRST))).pipe(
+                Effect.withTracer(watch.tracer),
+              );
+
+              expect(answerKind(thenThrows), "a thenable whose then throws: the transaction dies").toBe("defect");
+              expect(
+                defectText(thenThrows),
+                "a thenable whose then throws: the defect says a step is synchronous",
+              ).toMatch(/synchronous/iu);
+              expect(yield* take(ledger, FIRST, asRevision(0)), "a thenable whose then throws keeps nothing").toEqual(
+                before,
+              );
+              expect(
+                watch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                "a thenable whose then throws: its span has error.type _OTHER",
+              ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
+
+              // A thenable whose then is a getter that throws: looking for a then throws, and the ledger still dies saying a step is synchronous, with the span saying a defect.
+              const getterWatch = yield* watching;
+
+              const getterThrows = yield* Effect.exit(
+                Effect.suspend(() => Reflect.apply(ledger.transaction, ledger, [getterThenStep(texture, FIRST)])),
+              ).pipe(Effect.withTracer(getterWatch.tracer));
+
+              expect(answerKind(getterThrows), "a then getter that throws: the transaction dies").toBe("defect");
+              expect(
+                defectText(getterThrows),
+                "a then getter that throws: the defect says a step is synchronous",
+              ).toMatch(/synchronous/iu);
+              expect(yield* take(ledger, FIRST, asRevision(0)), "a then getter that throws keeps nothing").toEqual(
+                before,
+              );
+              expect(
+                getterWatch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                "a then getter that throws: its span has error.type _OTHER",
+              ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
+
+              const answersEffect = yield* Effect.exit(sentPast(ledger, effectStep(FIRST)));
+
+              expect(answerKind(answersEffect), "a step that answers an Effect: the transaction dies").toBe("defect");
+              expect(defectText(answersEffect), "an Effect step: the defect says a step is synchronous").toMatch(
+                /synchronous/iu,
+              );
+              expect(yield* take(ledger, FIRST, asRevision(0)), "an Effect step keeps nothing").toEqual(before);
+            }),
+          );
+        }),
+      run,
+    );
+
+    // Plant: clamp a bad `after` to 0 (h); delete the `after` guard (h); treat an empty `types` as every type (h); delete the `types` guard that reads each item (h); throw on a
+    // stream name the checks refuse in `head` (h); write a bad `after` or `types` into the Error with `String` (h); drop the name check before the map's lookup (h).
+    it.effect.prop(
+      "T6 a read's guards inside a step: a call with a bad after or types throws an Error naming it, so the transaction dies naming it and keeps nothing, and a stream name or id the checks refuse reads nothing, get answers none and head { 0, 0 }, with no change to a later read",
+      { texture: guardTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const refused = refusedCalls(texture);
+
+          const bad = [
+            ...BAD_AFTERS.map((value, at) => ({
+              id: `an after through a cast, ${at}: ${Inspectable.toStringUnknown(value)}`,
+              part: "after",
+              args: [FIRST, value],
+            })),
+            ...REFUSED_TYPES.map(([id, value]) => ({
+              id: `types as ${id}`,
+              part: "types",
+              args: [FIRST, 0, { types: value }],
+            })),
+          ];
+
+          const badRead = (tx: Transaction, args: ReadonlyArray<unknown>): ReadonlyArray<Entry> =>
+            Reflect.apply(tx.read, tx, args);
+
+          for (const each of bad) {
+            yield* fresh(
+              Effect.gen(function* () {
+                const ledger = yield* Ledger;
+
+                yield* send(ledger, FIRST, "h0", { type: "T", body: { leaf: texture.leaf } });
+
+                const before = yield* take(ledger, FIRST, asRevision(0));
+
+                // The step meets the bad call, keeps going and reads again: the bad call changed nothing.
+                const caught = yield* ledger.transaction((tx) => {
+                  const first = tx.read(FIRST, asRevision(0));
+                  const thrown = attempt(() => badRead(tx, each.args));
+
+                  return { first, thrown, again: tx.read(FIRST, asRevision(0)) };
+                });
+
+                const message =
+                  caught.thrown.threw && caught.thrown.value instanceof Error ? caught.thrown.value.message : undefined;
+
+                expect(message, `${each.id}: the call throws an Error`).toBeDefined();
+                expect(message, `${each.id}: the Error names ${each.part}`).toContain(each.part);
+                expect(caught.again, `${each.id}: a later read is the same`).toEqual(caught.first);
+
+                // The step lets it through: the transaction dies naming the part, and the append before it is not kept.
+                const exit = yield* Effect.exit(
+                  ledger.transaction((tx) => {
+                    tx.append(FIRST, asId("g1"), PLAIN);
+
+                    return badRead(tx, each.args);
+                  }),
+                );
+
+                expect(answerKind(exit), `${each.id}: the transaction dies`).toBe("defect");
+                expect(defectText(exit), `${each.id}: the defect names ${each.part}`).toContain(each.part);
+                expect(yield* take(ledger, FIRST, asRevision(0)), `${each.id}: nothing was kept`).toEqual(before);
+              }),
+            );
+          }
+
+          // A stream name or an id the append's checks refuse reads nothing: a read gives none, a get none and a head { 0, 0 }, and nothing is thrown.
+          yield* fresh(
+            Effect.gen(function* () {
+              const ledger = yield* Ledger;
+
+              yield* send(ledger, FIRST, "h0", { type: "T", body: { leaf: texture.leaf } });
+
+              const answer = yield* ledger.transaction((tx) => {
+                const first = tx.read(FIRST, asRevision(0));
+
+                const asked = (call: "read" | "get" | "head", args: ReadonlyArray<unknown>) =>
+                  attempt(() => Reflect.apply(tx[call], tx, args));
+
+                return {
+                  first,
+                  streams: refused.streams.map((each) => ({
+                    id: each.id,
+                    read: asked("read", [each.value, 0]),
+                    get: asked("get", [each.value, asId("h0")]),
+                    head: asked("head", [each.value]),
+                  })),
+                  ids: refused.ids.map((each) => ({ id: each.id, get: asked("get", [FIRST, each.value]) })),
+                  again: tx.read(FIRST, asRevision(0)),
+                };
+              });
+
+              expect(answer.streams.length, "the generator reaches every stream class").toBeGreaterThan(0);
+              expect(answer.ids.length, "the generator reaches every id class").toBeGreaterThan(0);
+
+              for (const each of answer.streams) {
+                expect(each.read, `a read of ${each.id}: nothing`).toEqual({ threw: false, value: [] });
+                expect(each.get, `a get under ${each.id}: none`).toEqual({ threw: false, value: Option.none() });
+                expect(each.head, `a head of ${each.id}: { 0, 0 }`).toEqual({
+                  threw: false,
+                  value: { revision: 0, position: 0 },
+                });
+              }
+
+              for (const each of answer.ids) {
+                expect(each.get, `a get of ${each.id}: none`).toEqual({ threw: false, value: Option.none() });
+              }
+
+              expect(answer.again, "a later read is the same").toEqual(answer.first);
+            }),
+          );
+        }),
+      run,
+    );
+
+    // Plant: in the memory ledger, run the step on `Ref.get`, then `Effect.yieldNow`, then `Ref.set` (i).
+    it.effect.prop(
+      "T7 two callers found one stream: of callers that each append to a stream only if its head revision is 0, on an empty stream exactly one entry is kept and every other caller's step saw it, on a stream that holds entries none is kept, and a read after shows the winner's entry and no other",
+      { texture: conditionTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          // On an empty stream and on one that holds entries.
+          for (const held of [0, Math.max(1, texture.held)]) {
+            yield* fresh(
+              Effect.gen(function* () {
+                const ledger = yield* Ledger;
+
+                for (let at = 0; at < held; at += 1) {
+                  yield* send(ledger, REQUESTS, `h${at}`, PLAIN);
+                }
+
+                const callers = Arr.range(1, texture.callers);
+
+                const answers = yield* Effect.all(
+                  callers.map((caller) =>
+                    ledger.transaction((tx) => {
+                      const head = tx.head(REQUESTS);
+
+                      const sawWinners = callers.filter((other) =>
+                        Option.isSome(tx.get(REQUESTS, asId(`founder${other}`))),
+                      );
+
+                      if (head.revision === 0) {
+                        tx.append(REQUESTS, asId(`founder${caller}`), { type: "Founded", body: { caller } });
+                      }
+
+                      return { caller, founded: head.revision === 0, head, sawWinners };
+                    }),
+                  ),
+                  { concurrency: "unbounded" },
+                );
+
+                const founders = answers.filter((answer) => answer.founded);
+                const entries = yield* take(ledger, REQUESTS, asRevision(held));
+
+                if (held === 0) {
+                  expect(founders, "an empty stream: exactly one caller founds it").toHaveLength(1);
+
+                  for (const other of answers.filter((answer) => !answer.founded)) {
+                    expect(other.head.revision, `caller ${other.caller} saw the stream founded`).toBe(1);
+                    expect(other.sawWinners, `caller ${other.caller} saw the winner's entry by its id`).toEqual(
+                      founders.map((winner) => winner.caller),
+                    );
+                  }
+
+                  expect(
+                    entries.map((entry) => entry.id),
+                    "a read after shows the winner's entry and no other",
+                  ).toEqual(founders.map((winner) => `founder${winner.caller}`));
+                } else {
+                  expect(founders, `${held} held: no caller founds it`).toHaveLength(0);
+                  expect(entries, `${held} held: nothing was kept`).toEqual([]);
+
+                  for (const other of answers) {
+                    expect(other.head.revision, `${held} held: every caller saw the head`).toBe(held);
+                  }
+                }
+              }),
+            );
+          }
+        }),
+      run,
+    );
+
+    // Plant: delete the guard that a plain `append` meets while a step runs (j); delete the guard that a `transaction` meets (j); let the outer transaction keep its draft
+    // after the ledger was called inside its step (j).
+    it.effect.prop(
+      "T10 a step may not call the ledger: a plain append or transaction of the same ledger, run while a step runs, dies with a defect saying a step may not call the ledger and keeps nothing, and the transaction around it dies keeping nothing too, whether the step reads the inner exit or lets it throw",
+      { texture: reentryTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          for (const call of REENTRIES) {
+            for (const way of REENTRY_WAYS) {
+              yield* fresh(
+                Effect.gen(function* () {
+                  const ledger = yield* Ledger;
+                  const inner: Array<Outcome> = [];
+
+                  for (let at = 0; at < texture.held; at += 1) {
+                    yield* send(ledger, FIRST, `h${at}`, PLAIN);
+                  }
+
+                  const before = yield* take(ledger, FIRST, asRevision(0));
+                  const watch = yield* watching;
+
+                  const exit = yield* Effect.exit(
+                    ledger.transaction(reentryStep(ledger, call, way, texture, FIRST, inner)),
+                  ).pipe(Effect.withTracer(watch.tracer));
+
+                  const id = `${call}, the step ${way}`;
+                  const met = inner[0];
+
+                  expect(inner, `${id}: the step made its inner call once`).toHaveLength(1);
+
+                  if (met !== undefined && way === "reads the exit" && Exit.isExit(met.value)) {
+                    expect(answerKind(met.value), `${id}: the inner call dies`).toBe("defect");
+                    expect(
+                      defectText(met.value),
+                      `${id}: the inner defect says a step may not call the ledger`,
+                    ).toMatch(/may not call the ledger/iu);
+                  } else {
+                    expect(met?.threw, `${id}: the inner call threw, or answered an exit`).toBe(true);
+                  }
+
+                  expect(answerKind(exit), `${id}: the transaction dies`).toBe("defect");
+
+                  if (way === "reads the exit") {
+                    expect(defectText(exit), `${id}: the defect says a step may not call the ledger`).toMatch(
+                      /may not call the ledger/iu,
+                    );
+                  }
+
+                  expect(yield* take(ledger, FIRST, asRevision(0)), `${id}: nothing was kept`).toEqual(before);
+                  expect(
+                    watch.spans.filter((span) => span.name === "ledger.transaction").map(ledgerAttributes),
+                    `${id}: the transaction's span has error.type _OTHER`,
+                  ).toStrictEqual([{ ...TRANSACTION, "error.type": "_OTHER" }]);
+
+                  // The ledger is whole after it: a plain append takes the next place.
+                  expect(
+                    answered(yield* Effect.exit(send(ledger, FIRST, "later", PLAIN))),
+                    `${id}: a later append`,
+                  ).toBe(said.placed(texture.held + 1, texture.held + 1));
+                }),
+              );
+            }
+          }
+        }),
+      run,
+    );
+  });
+};
+
 /** What the span laws draw once: where to write, what type, a leaf, a limit and a word. */
 const spanTexture = Arbitrary.all({
   stream: between(0, 4),
@@ -1044,6 +1769,12 @@ const APPEND = {
   "messaging.system.name": "kalfa.ledger",
   "messaging.operation.name": "append",
   "messaging.operation.type": "send",
+} as const;
+
+/** What a transaction's span holds from the start: it has no operation type, since none of the messaging types fits a transaction. */
+const TRANSACTION = {
+  "messaging.system.name": "kalfa.ledger",
+  "messaging.operation.name": "transaction",
 } as const;
 
 /** What a read's span holds from the start. */
@@ -1379,13 +2110,21 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
       run,
     );
 
-    // Plant: turn tracing on again inside `append` with `Effect.withTracerEnabled(true)`.
+    // Plant: turn tracing on again inside `append` with `Effect.withTracerEnabled(true)`; and inside `transaction` (n); and only where a transaction fails with a thrown refusal (n).
     it.effect.prop(
-      "S3 the tracer off: appends and reads under Effect.withTracerEnabled(false) leave the tracer held in memory empty, while the same calls with it on make spans",
-      { texture: interleaving },
-      ({ texture }) =>
+      "S3 the tracer off: appends, reads and transactions under Effect.withTracerEnabled(false) leave the tracer held in memory empty, while the same calls with it on make spans, for a transaction of each ending (n)",
+      { texture: interleaving, outcome: outcomeTexture },
+      ({ texture, outcome }) =>
         Effect.gen(function* () {
           const moves = drawnMoves(texture);
+          const drawn = endings(outcome);
+
+          expect(
+            drawn.map((each) => each.id),
+            "the generator reaches every ending",
+          ).toHaveLength(1 + 5 + 1);
+
+          const scenarios = drawn.flatMap((ending) => [0, 1, outcome.many].map((keeps) => ({ ending, keeps })));
 
           const program = fresh(
             Effect.gen(function* () {
@@ -1394,6 +2133,15 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
               yield* Effect.forEach(streamsWritten(moves), (stream) => take(ledger, stream, asRevision(0)), {
                 concurrency: 1,
               });
+
+              // A transaction that returns, one that throws each refusal and one that dies each make a span of their own, keeping none, one and many.
+              yield* send(ledger, "ci/transactions", "known", { type: "T", body: { leaf: outcome.leaf } });
+
+              for (const [at, scenario] of scenarios.entries()) {
+                yield* Effect.exit(
+                  ledger.transaction(outcomeStep(scenario.keeps, scenario.ending, at, outcome, "ci/transactions")),
+                );
+              }
             }),
           );
 
@@ -1402,10 +2150,13 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
           expect(
             on.spans.filter((span) => span.name === "ledger.append").length,
-            "with tracing on, each append makes a span",
-          ).toBe(moves.length);
+            "with tracing on, each append outside a step makes a span",
+          ).toBe(moves.length + 1);
           expect(on.spans.filter((span) => span.name === "ledger.read").length, "and each read").toBe(
             streamsWritten(moves).length,
+          );
+          expect(on.spans.filter((span) => span.name === "ledger.transaction").length, "and each transaction").toBe(
+            scenarios.length,
           );
 
           const off = yield* watching;
@@ -1415,6 +2166,171 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             off.spans.map((span) => span.name),
             "with tracing off, no span",
           ).toEqual([]);
+        }),
+      run,
+    );
+
+    // Plant: count a resend in `messaging.batch.message_count` (n); set `error.type` on a transaction that returned (n); name the span `ledger.turn` (n); open a `ledger.append` span for each append inside (n).
+    it.effect.prop(
+      "T8 the transaction span: each transaction ends exactly one span named ledger.transaction and no ledger.append span, with the system and the operation name transaction, the count of entries it kept, error.type the thrown refusal's tag or _OTHER for a defect, no other kalfa.ledger or messaging key, and a failed transaction's span ends failed",
+      { texture: outcomeTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const watch = yield* watching;
+          const drawn = endings(texture);
+
+          expect(
+            drawn.map((each) => each.id),
+            "the generator reaches every ending",
+          ).toHaveLength(1 + 5 + 1);
+
+          const scenarios = drawn.flatMap((ending) =>
+            [0, 1, texture.many].map((keeps) => ({ ending, keeps, id: `${ending.id}, keeping ${keeps}` })),
+          );
+
+          yield* fresh(
+            Effect.gen(function* () {
+              const ledger = yield* Ledger;
+
+              yield* send(ledger, REQUESTS, "known", { type: "T", body: { leaf: texture.leaf } });
+
+              const appendsBefore = watch.spans.filter((span) => span.name === "ledger.append").length;
+
+              for (const [at, scenario] of scenarios.entries()) {
+                yield* Effect.exit(
+                  ledger.transaction(outcomeStep(scenario.keeps, scenario.ending, at, texture, REQUESTS)),
+                );
+              }
+
+              expect(
+                watch.spans.filter((span) => span.name === "ledger.append").length,
+                "no append inside a step makes a ledger.append span",
+              ).toBe(appendsBefore);
+            }),
+          ).pipe(Effect.withTracer(watch.tracer));
+
+          const made = watch.spans.filter((span) => span.name === "ledger.transaction");
+
+          expect(made.length, "each transaction ends exactly one span named ledger.transaction").toBe(scenarios.length);
+
+          for (const [at, scenario] of scenarios.entries()) {
+            const span = Arr.getUnsafe(made, at);
+            const { "messaging.batch.message_count": count, ...attributes } = ledgerAttributes(span);
+            const ended = Predicate.isTagged(span.status, "Ended") ? span.status : undefined;
+
+            expect(ended, `${scenario.id}: the span ended`).toBeDefined();
+
+            if (scenario.ending.id === "returns") {
+              expect(
+                attributes,
+                `${scenario.id}: its attributes, and no other kalfa.ledger or messaging key`,
+              ).toStrictEqual(TRANSACTION);
+              expect(count, `${scenario.id}: the entries it kept, and not a resend or a refused append`).toBe(
+                scenario.keeps,
+              );
+              expect(ended !== undefined && Exit.isSuccess(ended.exit), `${scenario.id}: the span did not fail`).toBe(
+                true,
+              );
+            } else {
+              expect(
+                attributes,
+                `${scenario.id}: its attributes, and no other kalfa.ledger or messaging key`,
+              ).toStrictEqual({
+                ...TRANSACTION,
+                "error.type": scenario.ending.refusal?._tag ?? "_OTHER",
+              });
+              // A transaction that gave up kept nothing: it holds no count, or a count of none.
+              expect(count ?? 0, `${scenario.id}: a failed transaction kept none`).toBe(0);
+              expect(ended !== undefined && Exit.isFailure(ended.exit), `${scenario.id}: the span ended failed`).toBe(
+                true,
+              );
+
+              if (scenario.ending.refusal !== undefined) {
+                expect(
+                  Option.map(failedWith(span), (error) => answered(Exit.fail(error))),
+                  `${scenario.id}: the span ends failed with the thrown refusal`,
+                ).toEqual(Option.some(answered(Exit.fail(scenario.ending.refusal))));
+              } else {
+                expect(
+                  ended !== undefined && Exit.isFailure(ended.exit) && Cause.hasDies(ended.exit.cause),
+                  `${scenario.id}: the span ends failed with a defect`,
+                ).toBe(true);
+              }
+            }
+          }
+        }),
+      run,
+    );
+
+    // Plant: annotate the transaction span with the kept entries' bodies (y); `Effect.logDebug` the step's refused entry (y).
+    it.effect.prop(
+      "T9 [secrets] a transaction holds no body or metadata: for every flow, no span name, attribute, event or failure text, no log line at any level, and no text of the transaction's answer or refusal holds the secret in any form",
+      { texture: secretTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const drawn = txFlows(texture);
+
+          expect(
+            drawn.map((flow) => flow.id),
+            "the generator reaches every flow",
+          ).toEqual([
+            "kept",
+            "resent",
+            "refused as IdReused",
+            "refused as TooBig",
+            "refused as BadEntry for its metadata",
+            "thrown as IdReused",
+            "thrown as TooBig",
+            "thrown as BadEntry for its metadata",
+          ]);
+
+          for (const flow of drawn) {
+            const watch = yield* watching;
+            const log = recording();
+
+            const exit = yield* fresh(
+              Effect.gen(function* () {
+                return yield* flow.run(yield* Ledger);
+              }),
+              flow.limit,
+            ).pipe(
+              Effect.provide(log.layer),
+              Effect.provideService(References.MinimumLogLevel, "All"),
+              Effect.withTracer(watch.tracer),
+            );
+
+            expect(answerKind(exit), `${flow.id}: the answer`).toBe(flow.answer);
+            expect(
+              watch.spans.some((span) => span.name === "ledger.transaction"),
+              `${flow.id}: the tracer saw the transaction`,
+            ).toBe(true);
+
+            // What the answer shows: a refusal's own text, or what a step returned (a refusal among it too).
+            const answer = Exit.isFailure(exit)
+              ? (() => {
+                  const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+
+                  return [
+                    Cause.pretty(exit.cause),
+                    ...Cause.prettyErrors(exit.cause).map((each) => `${each.message}\n${each.stack ?? ""}`),
+                    String(error),
+                    JSON.stringify(error),
+                    Inspectable.toStringUnknown(error),
+                    ...(error !== undefined && Predicate.isObject(error) ? reachable(error) : []),
+                  ];
+                })()
+              : [
+                  String(exit.value),
+                  JSON.stringify(exit.value),
+                  Inspectable.toStringUnknown(exit.value),
+                  ...(Predicate.isObject(exit.value) ? reachable(exit.value) : []),
+                ];
+
+            expect(
+              showsAny([...watch.spans.map(spanText), ...log.lines, ...answer], needles(texture)),
+              `${flow.id}: no span, log line or answer holds the secret in any form`,
+            ).toEqual([]);
+          }
         }),
       run,
     );
@@ -1469,6 +2385,1006 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             expect(
               showsAny(log.lines, needles(texture)),
               `${flow.id}: no log line holds the secret in any form`,
+            ).toEqual([]);
+          }
+        }),
+      run,
+    );
+  });
+};
+
+// ---- stamps (ticket 2084): H3 to H9. The laws wrap the subject's ledger themselves, so every provider runs them unchanged.
+
+/** The ledger `inner` with each entry it is handed, plain or inside a transaction, replaced by what `each` makes of it. */
+const handing = (inner: Service, each: (entry: NewEntry) => NewEntry): Service =>
+  Ledger.of({
+    append: (stream, id, entry, options) => Effect.suspend(() => inner.append(stream, id, each(entry), options)),
+    read: inner.read,
+    transaction: <A>(step: Step<A>) =>
+      inner.transaction<A>((tx) =>
+        step({
+          read: tx.read,
+          get: tx.get,
+          head: tx.head,
+          append: (stream, id, entry) => tx.append(stream, id, each(entry)),
+        }),
+      ),
+  });
+
+/** A ledger over the one below that keeps, in order, each entry it is handed: under a wrap, what the stamps made. */
+const spying = (handed: Array<NewEntry>): Layer.Layer<Ledger, never, Ledger> =>
+  Layer.effect(
+    Ledger,
+    Effect.map(Effect.service(Ledger), (inner) =>
+      handing(inner, (entry) => {
+        handed.push(entry);
+
+        return entry;
+      }),
+    ),
+  );
+
+/** A ledger over the one below that sends, in order, the entries a spy kept in place of the ones it is handed: the unwrapped twin, sent what the stamps made. */
+const replaying = (handed: ReadonlyArray<NewEntry>): Layer.Layer<Ledger, never, Ledger> =>
+  Layer.effect(
+    Ledger,
+    Effect.map(Effect.service(Ledger), (inner) => {
+      const next = { at: 0 };
+
+      return handing(inner, () => {
+        next.at += 1;
+
+        return Arr.getUnsafe(handed, next.at - 1);
+      });
+    }),
+  );
+
+/** `Left` and `Right` as two scripts say, each counting what it did. */
+const leftRight = (left: Script, right: Script) => {
+  const seen = { left: played(), right: played() };
+
+  return { seen, layer: Layer.merge(scripted(Left, left, seen.left), scripted(Right, right, seen.right)) };
+};
+
+/** What one run of a program answered, as text, and the log it left on the streams it names. */
+interface Ran {
+  readonly answers: ReadonlyArray<unknown>;
+  readonly log: ReadonlyArray<Entry>;
+}
+
+/** The kinds of answer a run gave that died. */
+const died = (answers: ReadonlyArray<unknown>): ReadonlyArray<number> =>
+  answers.flatMap((answer, at) => (answer === "defect" ? [at] : []));
+
+/** The calls of (b) whose secret ends a run of (y): `Left` holds the secret, `Right` has nothing to say. */
+const secretScripts = (secret: string) => leftRight({ kind: "json", value: secret }, { kind: "none" });
+
+/** Every text an answer shows: a failure's causes and its error's own properties, or a success's value. */
+const answerTexts = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> => {
+  if (Exit.isFailure(exit)) {
+    const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+
+    return [
+      Cause.pretty(exit.cause),
+      ...Cause.prettyErrors(exit.cause).map((each) => `${each.message}\n${each.stack ?? ""}`),
+      String(error),
+      JSON.stringify(error) ?? "",
+      Inspectable.toStringUnknown(error),
+      ...(error !== undefined && Predicate.isObject(error) ? reachable(error) : []),
+    ];
+  }
+
+  return [
+    String(exit.value),
+    JSON.stringify(exit.value) ?? "",
+    Inspectable.toStringUnknown(exit.value),
+    ...(Predicate.isObject(exit.value) ? reachable(exit.value) : []),
+  ];
+};
+
+/** What the twin laws draw once: the appends of (a), the histories, shapes and sizes of (e) and (f), and the steps of (g). */
+const stampTwinTexture = Arbitrary.all({
+  stamped: stampedTexture,
+  twin: twinTexture,
+  step: stepTexture,
+  change: changeTexture,
+});
+
+/** What the span law draws once: the appends of (a), the spans of (d), the steps of (g), and a secret for (y). */
+const stampSpanTexture = Arbitrary.all({
+  stamped: stampedTexture,
+  trace: traceTexture,
+  step: stepTexture,
+  secret: secretTexture,
+});
+
+/** What the read-once law draws once: the appends of (a), the steps of (g) and their abandoned ones, and the callers of (c). */
+const readOnceTexture = Arbitrary.all({
+  stamped: stampedTexture,
+  step: stepTexture,
+  abandon: abandonTexture,
+  context: contextTexture,
+});
+
+/** Three transactions of 2083's steps over a log held before, as T2 runs them, each answering what its walk saw. `afterRound` runs after each one. */
+const walkedSteps = (
+  ledger: Service,
+  texture: Drawn<typeof stepTexture>,
+  afterRound: (round: number) => Effect.Effect<void, Errors.EmptyTypes | Errors.Failure> = () => Effect.void,
+) =>
+  Effect.gen(function* () {
+    const log: Log = [];
+    const base = 1_000_000;
+
+    yield* clock(base);
+
+    for (const each of heldBefore(texture, true)) {
+      modelAppend(log, base, each.stream, each.id, each);
+      yield* send(ledger, each.stream, each.id, { type: each.type, body: each.body });
+    }
+
+    const answers: Array<unknown> = [];
+
+    for (const round of [0, 1, 2]) {
+      const inStep = new Set<string>();
+
+      answers.push(
+        yield* ledger.transaction((tx) => walk(tx, log, base, texture, round, inStep).seen.map((each) => each.got)),
+      );
+      yield* afterRound(round);
+    }
+
+    return answers;
+  });
+
+/** The streams a run of (a) wrote to, each once. */
+const stampedStreams = (moves: ReadonlyArray<{ readonly stream: string }>): ReadonlyArray<string> => [
+  ...new Set(moves.map((move) => move.stream)),
+];
+
+/** What one value of `Arbitrary.all` draws. */
+type Drawn<A> = A extends Arbitrary.Arbitrary<infer B> ? B : never;
+
+export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptions): void => {
+  const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
+
+  /** The subject's ledger under `outer`, with the stamps' layers, and a spy under the wrap that keeps what the stamps made. */
+  const wrapped = <X>(
+    outer: Layer.Layer<Ledger, never, Ledger | X>,
+    stampsLayer: Layer.Layer<X>,
+    bytes: number = ROOMY,
+    handed: Array<NewEntry> = [],
+  ): Layer.Layer<Ledger, E> =>
+    outer.pipe(
+      Layer.provide(
+        Layer.merge(spying(handed).pipe(Layer.provide(subject.ledger(settingsWithLimit(bytes)))), stampsLayer),
+      ),
+    );
+
+  /** The subject's own ledger, unwrapped. */
+  const bare = (bytes: number = ROOMY): Layer.Layer<Ledger, E> => subject.ledger(settingsWithLimit(bytes));
+
+  /** The unwrapped twin: the subject's ledger sent the entries a spy kept, in order. */
+  const twin = (handed: ReadonlyArray<NewEntry>, bytes: number = ROOMY): Layer.Layer<Ledger, E> =>
+    replaying(handed).pipe(Layer.provide(bare(bytes)));
+
+  /** One program run on the wrapped ledger and on its twin: what each answered and the log each left. */
+  const twins = <X>(
+    program: (ledger: Service) => Effect.Effect<ReadonlyArray<unknown>, never>,
+    streams: ReadonlyArray<string>,
+    outer: Layer.Layer<Ledger, never, Ledger | X>,
+    stampsLayer: Layer.Layer<X>,
+    bytes: number = ROOMY,
+  ) =>
+    Effect.gen(function* () {
+      const handed: Array<NewEntry> = [];
+
+      const runOn = (layer: Layer.Layer<Ledger, E>) =>
+        Effect.gen(function* () {
+          const ledger = yield* Ledger;
+          const answers = yield* program(ledger);
+
+          return { answers, log: yield* everything(ledger, streams) };
+        }).pipe(Effect.provide(layer));
+
+      const stamped: Ran = yield* runOn(wrapped(outer, stampsLayer, bytes, handed));
+      const unwrapped: Ran = yield* runOn(twin(handed, bytes));
+
+      return { stamped, unwrapped };
+    });
+
+  describe(`${name}: the stamp laws of a Ledger`, () => {
+    // Plant: merge the writer's metadata over the stamped one (a); apply only the first tag (b); keep the writer's value on none (b); spread `right` into `left`'s slot (b);
+    // make `stamp` answer `entry => entry` (a).
+    it.effect.prop(
+      "H3 two stamps fill two slots: through wrap(Left, Right) every entry read back has left and right exactly as each fill answered for it (absent for none), every other slot the writer sent unchanged, a writer's value under left or right replaced or removed, its type and body as sent, and Right sees Left's slot as stamped before it; and stamp(Left), read now, sets left alone",
+      { texture: stampedTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const moves = stampedMoves(texture);
+
+          expect(
+            new Set(moves.map((move) => move.writer)),
+            "the generator reaches every class of writer's metadata",
+          ).toEqual(new Set(writerMetadata(texture).map((each) => each.id)));
+
+          for (const pair of scriptPairs(texture)) {
+            const scripts = leftRight(pair.left, pair.right);
+
+            yield* Effect.gen(function* () {
+              const ledger = yield* Ledger;
+
+              for (const move of moves) {
+                yield* send(ledger, move.stream, move.id, move.entry);
+              }
+
+              const expected = moves.map((move, at) => ({
+                id: move.id,
+                writer: move.writer,
+                type: move.entry.type,
+                body: JSON.stringify(move.entry.body),
+                metadata: stampedMetadata(move.entry.metadata, pair.left, pair.right, at + 1),
+              }));
+
+              const read = (yield* everything(ledger, stampedStreams(moves))).toSorted(
+                (one, other) => one.position - other.position,
+              );
+
+              expect(read.length, `${pair.id}: every append was kept`).toBe(moves.length);
+
+              for (const [at, entry] of read.entries()) {
+                const want = Arr.getUnsafe(expected, at);
+                const label = `${pair.id}, entry ${want.id} (${want.writer})`;
+
+                expect(entry.id, `${label}: in the order sent`).toBe(want.id);
+                expect(entry.type, `${label}: the type as sent`).toBe(want.type);
+                expect(JSON.stringify(entry.body) === want.body, `${label}: the body as sent`).toBe(true);
+                expect(entry.metadata, `${label}: the stamps' slots, and the writer's others`).toEqual(want.metadata);
+              }
+            }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), scripts.layer)));
+
+            // One tag's stamp, read now with no ledger: it sets `left` as Left answered on its one fill, and changes nothing else.
+            const now = yield* LedgerMiddleware.stamp(Left).pipe(Effect.provide(scripted(Left, pair.left, played())));
+
+            for (const move of moves) {
+              const made = now(move.entry);
+              const label = `${pair.id}, stamp(Left) of ${move.id} (${move.writer})`;
+
+              expect(made.type, `${label}: the type as sent`).toBe(move.entry.type);
+              expect(made.body, `${label}: the body as sent`).toBe(move.entry.body);
+              expect(
+                viaRecord(made.metadata ?? {}),
+                `${label}: left as Left answered, and the writer's others`,
+              ).toEqual(leftStamped(move.entry.metadata, pair.left));
+            }
+          }
+        }),
+      run,
+    );
+
+    // Plant: run the fills inside each `tx.append` (g); run a fill with the layer's context only (c); read the fills once when the layer is built (b).
+    it.effect.prop(
+      "H4 read once, in the caller's context: each plain append runs every fill exactly once and each transaction exactly once, whatever number of appends its step makes, every tx.append of one transaction gets the same values, an abandoned step's transaction runs them once and keeps nothing, and a Caller provided around a call or a transaction wins over the layer's while a call with none gets the layer's",
+      { texture: readOnceTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const counting = leftRight({ kind: "counter" }, { kind: "counter" });
+          const moves = stampedMoves(texture.stamped);
+
+          // (a) and (b): plain appends, each one call.
+          yield* Effect.gen(function* () {
+            const ledger = yield* Ledger;
+
+            for (const [at, move] of moves.entries()) {
+              yield* send(ledger, move.stream, move.id, move.entry);
+
+              expect(
+                [counting.seen.left.fills, counting.seen.right.fills],
+                `append ${at}: each fill ran once for it`,
+              ).toEqual([at + 1, at + 1]);
+            }
+          }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), counting.layer)));
+
+          // (g): 2083's steps, each transaction one call, and one that appends nothing.
+          const stepping = leftRight({ kind: "counter" }, { kind: "counter" });
+
+          yield* Effect.gen(function* () {
+            const ledger = yield* Ledger;
+            const before = heldBefore(texture.step, true).length;
+
+            // The entries each round kept: what the log holds after it that it did not hold before.
+            const rounds: Array<ReadonlyArray<Entry>> = [];
+            // The log's positions only go up, and the entries held before the steps are the first `before` of them.
+            const last = { position: before };
+
+            yield* walkedSteps(ledger, texture.step, () =>
+              Effect.map(everything(ledger, ALL_STREAMS), (log) => {
+                const kept = log.filter((entry) => entry.position > last.position);
+
+                rounds.push(kept);
+                last.position = Math.max(last.position, ...kept.map((entry) => entry.position));
+              }),
+            );
+
+            expect(
+              [stepping.seen.left.fills, stepping.seen.right.fills],
+              "each of the three transactions ran each fill once",
+            ).toEqual([before + 3, before + 3]);
+            expect(rounds.flat().length > 0, "the steps kept entries").toBe(true);
+
+            for (const [round, kept] of rounds.entries()) {
+              for (const entry of kept) {
+                expect(
+                  entry.metadata,
+                  `round ${round}, ${entry.id}: the values its transaction's one call read`,
+                ).toEqual({
+                  left: before + round + 1,
+                  right: before + round + 1,
+                });
+              }
+            }
+
+            yield* ledger.transaction(() => 0);
+
+            expect(stepping.seen.left.fills, "a step that appends nothing still reads each fill once").toBe(before + 4);
+
+            // (d): a step that appends and gives up.
+            const way = Arr.getUnsafe(abandons(texture.abandon), 0);
+            const held = yield* everything(ledger, ALL_STREAMS);
+
+            yield* Effect.exit(
+              ledger.transaction(abandonStep(way, texture.abandon, [], Arr.getUnsafe(ALL_STREAMS, 0), OTHER)),
+            );
+
+            expect(stepping.seen.left.fills, "an abandoned step's transaction reads each fill once").toBe(before + 5);
+            expect(yield* everything(ledger, ALL_STREAMS), "and keeps none of its appends").toEqual(held);
+          }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), stepping.layer)));
+
+          // (c): who asked, from the layer's Caller and from the caller's.
+          const top = `top-${texture.context.top}`;
+          const route = `route-${texture.context.route}`;
+
+          yield* Effect.gen(function* () {
+            const ledger = yield* Ledger;
+
+            yield* send(ledger, REQUESTS, "c1", PLAIN);
+            yield* send(ledger, REQUESTS, "c2", PLAIN).pipe(Effect.provideService(Caller, Caller.of({ name: route })));
+            yield* ledger
+              .transaction((tx) =>
+                Arr.range(1, texture.context.appended).map((at) =>
+                  tx.append(REQUESTS, asId(`c3-${at}`), { type: "T", body: { at } }),
+                ),
+              )
+              .pipe(Effect.provideService(Caller, Caller.of({ name: route })));
+            yield* send(ledger, REQUESTS, "c4", PLAIN);
+
+            expect(
+              (yield* take(ledger, REQUESTS, asRevision(0))).map((entry) => [entry.id, entry.metadata]),
+              "the caller's Caller wins around its call or transaction, and the layer's is the one with none",
+            ).toEqual([
+              ["c1", { who: top }],
+              ["c2", { who: route }],
+              ...Arr.range(1, texture.context.appended).map((at) => [`c3-${at}`, { who: route }]),
+              ["c4", { who: top }],
+            ]);
+          }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Who), whoLayer.pipe(Layer.provide(callerLayer(top))))));
+        }),
+      run,
+    );
+
+    // Plant: spread the caller's entry in `stampAll` without the one read (f); stamp an entry whose metadata is no record (f); drop `options` on the way in (e);
+    // judge metadata with `Schema.is(Metadata)` in place of step 6's read (f); hand on the caller's entry when its metadata is `undefined` (f).
+    it.effect.prop(
+      "H5 nothing in the ledger reads a slot: every call of (a), (e), (f) and (g) through wrap(Left, Right) answers what the same call answers on a twin ledger, unwrapped, sent the entry the stamps made, and the two logs read the same; every bad entry of (f) is refused naming the part it is refused for unwrapped, a size counts the stamps' bytes, metadata that is no record or that turns as it is read (f, z) answers as with no stamp and never carries a writer's left, and no call dies",
+      { texture: stampTwinTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const scripts = () => leftRight({ kind: "counter" }, { kind: "json", value: texture.stamped.right });
+          const moves = stampedMoves(texture.stamped);
+          const history = twinHistory(texture.twin);
+          const shaped = shapes(texture.twin.shape);
+          const sizes = sized(texture.twin.size);
+
+          const appends = (ops: ReadonlyArray<Op>) => (ledger: Service) =>
+            Effect.forEach(ops, (op) => Effect.map(Effect.exit(sendOp(ledger, op)), answered), { concurrency: 1 });
+
+          const groups: ReadonlyArray<{
+            readonly id: string;
+            readonly program: (ledger: Service) => Effect.Effect<ReadonlyArray<unknown>, never>;
+            readonly streams: ReadonlyArray<string>;
+            readonly bytes: number;
+          }> = [
+            {
+              id: "(a) appends of every writer's metadata",
+              program: appends(
+                moves.map((move) => ({ id: move.id, stream: move.stream, entryId: move.id, entry: move.entry })),
+              ),
+              streams: stampedStreams(moves),
+              bytes: ROOMY,
+            },
+            {
+              id: "(e) the histories: resends, JSON-equal resends, reused ids, an id on another stream",
+              program: appends([...history.before, ...history.cases]),
+              streams: [REQUESTS, OTHER],
+              bytes: ROOMY,
+            },
+            {
+              id: "(f) every bad part, between appends that are right",
+              program: (ledger) =>
+                Effect.forEach(
+                  shaped,
+                  (shape) =>
+                    Effect.map(
+                      Effect.exit(
+                        sendRaw(ledger, {
+                          stream: shape.stream,
+                          id: shape.entryId,
+                          entry: shape.entry,
+                          options: shape.options,
+                        }),
+                      ),
+                      answered,
+                    ),
+                  { concurrency: 1 },
+                ),
+              streams: ["s"],
+              bytes: ROOMY,
+            },
+            {
+              id: "(g) 2083's steps",
+              program: (ledger) => Effect.orDie(walkedSteps(ledger, texture.step)),
+              streams: ALL_STREAMS,
+              bytes: ROOMY,
+            },
+          ];
+
+          for (const group of groups) {
+            const ran = yield* twins(
+              group.program,
+              group.streams,
+              LedgerMiddleware.wrap(Left, Right),
+              scripts().layer,
+              group.bytes,
+            );
+
+            expect(ran.stamped.answers, `${group.id}: each call answers as on the unwrapped twin`).toEqual(
+              ran.unwrapped.answers,
+            );
+            expect(ran.stamped.log, `${group.id}: the same log`).toEqual(ran.unwrapped.log);
+            expect(died(ran.stamped.answers), `${group.id}: no call died`).toEqual([]);
+          }
+
+          // (f) each bad part is refused naming the part it is refused for with no stamp at all.
+          const direct = yield* Effect.gen(function* () {
+            const ledger = yield* Ledger;
+
+            return yield* Effect.forEach(
+              shaped,
+              (shape) =>
+                Effect.map(
+                  Effect.exit(
+                    sendRaw(ledger, {
+                      stream: shape.stream,
+                      id: shape.entryId,
+                      entry: shape.entry,
+                      options: shape.options,
+                    }),
+                  ),
+                  answered,
+                ),
+              { concurrency: 1 },
+            );
+          }).pipe(Effect.provide(bare()));
+
+          const throughStamps = yield* Effect.gen(function* () {
+            const ledger = yield* Ledger;
+
+            return yield* Effect.forEach(
+              shaped,
+              (shape) =>
+                Effect.map(
+                  Effect.exit(
+                    sendRaw(ledger, {
+                      stream: shape.stream,
+                      id: shape.entryId,
+                      entry: shape.entry,
+                      options: shape.options,
+                    }),
+                  ),
+                  answered,
+                ),
+              { concurrency: 1 },
+            );
+          }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), scripts().layer)));
+
+          for (const [at, shape] of shaped.entries()) {
+            expect(
+              Arr.getUnsafe(throughStamps, at),
+              `${shape.id}: refused for its ${shape.part}, as with no stamp`,
+            ).toBe(Arr.getUnsafe(direct, at));
+            expect(Arr.getUnsafe(direct, at), `${shape.id}: the refusal names the part`).toBe(
+              said.badEntry(shape.part),
+            );
+          }
+
+          // (f) the three sizes, counted with the stamps' bytes: Left holds a fixed value, Right says nothing.
+          const fixed = { kind: "json", value: texture.stamped.left } as const;
+
+          for (const each of sizes) {
+            const stampedBytes = countBytes(each.stream, each.entryId, each.entry.type, each.entry.body, {
+              ...each.entry.metadata,
+              left: texture.stamped.left,
+            });
+            const extra = stampedBytes - each.bytes;
+            const limit = each.limit + extra;
+
+            const answer = yield* Effect.gen(function* () {
+              const ledger = yield* Ledger;
+
+              return answered(yield* Effect.exit(send(ledger, each.stream, each.entryId, each.entry)));
+            }).pipe(
+              Effect.provide(
+                wrapped(LedgerMiddleware.wrap(Left, Right), leftRight(fixed, { kind: "none" }).layer, limit),
+              ),
+            );
+
+            expect(answer, `${each.id}, counted with the stamps' bytes`).toBe(
+              each.kept ? said.placed(1, 1) : said.tooBig(stampedBytes, limit),
+            );
+          }
+
+          // (f) at the metadata's own level, and (z): values that are no record, or that turn as they are read. Each is made new for each ledger, since
+          // some count their reads: the wrapped ledger answers what the unwrapped one answers, no call dies, and no kept entry holds a writer's left.
+          const levels: ReadonlyArray<{ readonly id: string; readonly made: () => ReadonlyArray<Sample<unknown>> }> = [
+            { id: "(f) metadata", made: () => metadataShapes(texture.stamped.forged, texture.twin.shape.word) },
+            {
+              id: "(z) a value that turns as it is read",
+              made: () => changes(texture.change).map((change) => ({ id: change.id, value: change.entry })),
+            },
+          ];
+
+          for (const level of levels) {
+            const sentOn = (layer: Layer.Layer<Ledger, E>) =>
+              Effect.gen(function* () {
+                const ledger = yield* Ledger;
+                const made = level.made();
+
+                const answers = yield* Effect.forEach(
+                  made,
+                  (each, at) =>
+                    Effect.map(
+                      Effect.exit(sendRaw(ledger, { stream: `m${at}`, id: "e1", entry: each.value })),
+                      answered,
+                    ),
+                  { concurrency: 1 },
+                );
+
+                const read = yield* Effect.exit(
+                  everything(
+                    ledger,
+                    made.map((_, at) => `m${at}`),
+                  ),
+                );
+
+                return { ids: made.map((each) => each.id), answers, read };
+              }).pipe(Effect.provide(layer));
+
+            const unwrapped = yield* sentOn(bare());
+            const stamped = yield* sentOn(
+              wrapped(LedgerMiddleware.wrap(Left, Right), leftRight(fixed, { kind: "none" }).layer),
+            );
+
+            for (const [at, id] of stamped.ids.entries()) {
+              expect(Arr.getUnsafe(stamped.answers, at), `${level.id}, ${id}: answers as with no stamp`).toBe(
+                Arr.getUnsafe(unwrapped.answers, at),
+              );
+            }
+
+            expect(died(stamped.answers), `${level.id}: no call died`).toEqual([]);
+            expect(answerKind(stamped.read), `${level.id}: every stream reads`).toBe("ok");
+
+            const kept = Exit.isSuccess(stamped.read) ? stamped.read.value : [];
+
+            expect(
+              kept.filter(
+                (entry) => JSON.stringify(entry.metadata["left"]) !== JSON.stringify(viaText(texture.stamped.left)),
+              ),
+              `${level.id}: every kept entry holds Left's value, never the writer's`,
+            ).toEqual([]);
+          }
+        }),
+      run,
+    );
+
+    // Plant: in `Checks.decide`, compare the kept metadata too (e); in the wrapper, append under a new child id when the stamps changed (e).
+    it.effect.prop(
+      "H6 metadata takes no part in a resend: each resend of (e) under stamps whose values changed since the first send, the same body, a JSON-equal one and with a stale expectedRevision, plain and inside a transaction, answers the first Placed and keeps nothing new, and the entry keeps its first metadata",
+      { texture: historyTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const scripts = leftRight({ kind: "counter" }, { kind: "counter" });
+          const body = reusable(texture.json, texture.leaf);
+          const resends: ReadonlyArray<Sample<Json>> = [{ id: "the same body", value: body }, ...equalVariants(body)];
+
+          yield* Effect.gen(function* () {
+            const ledger = yield* Ledger;
+            const first = yield* send(ledger, REQUESTS, "r1", { type: "Requested", body });
+            const firstSaid = said.placed(first.revision, first.position);
+
+            for (const move of noiseMoves(texture, REQUESTS, OTHER)) {
+              yield* send(ledger, move.stream, move.id, { type: move.type, body: move.body });
+            }
+
+            const before = yield* everything(ledger, [REQUESTS, OTHER]);
+
+            for (const resend of resends) {
+              const entry = { type: "Requested", body: resend.value };
+
+              expect(
+                answered(yield* Effect.exit(send(ledger, REQUESTS, "r1", entry))),
+                `${resend.id}, plain: the first Placed`,
+              ).toBe(firstSaid);
+              expect(
+                answered(yield* Effect.exit(send(ledger, REQUESTS, "r1", entry, { expectedRevision: 0 }))),
+                `${resend.id}, plain with a stale expectedRevision: the first Placed`,
+              ).toBe(firstSaid);
+
+              const inside = yield* ledger.transaction((tx) => {
+                const result = tx.append(REQUESTS, asId("r1"), entry);
+
+                return Result.isSuccess(result)
+                  ? said.placed(result.success.revision, result.success.position)
+                  : "refused";
+              });
+
+              expect(inside, `${resend.id}, inside a transaction: the first Placed`).toBe(firstSaid);
+            }
+
+            expect(
+              scripts.seen.left.fills > 1 + resends.length,
+              "the stamps' values changed since the first send",
+            ).toBe(true);
+            expect(yield* everything(ledger, [REQUESTS, OTHER]), "nothing new was kept").toEqual(before);
+            expect(
+              Option.map(
+                Arr.findFirst(before, (entry) => entry.id === "r1"),
+                (entry) => entry.metadata,
+              ),
+              "the entry keeps its first metadata",
+            ).toEqual(Option.some({ left: 1, right: 1 }));
+          }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), scripts.layer)));
+        }),
+      run,
+    );
+
+    // Plant: wrap the fills in `Effect.withSpan("ledger.stamp")` (d); read the fills inside the inner append's span (d); write a slot's value as JSON text (d);
+    // keep the build's span in what a layer captures (d).
+    it.effect.prop(
+      "H7 the trace slot comes back whole: each entry's trace slot is exactly the trace id, span id and sampled flag of the innermost span the test opened around its call, and absent with no span, that span is the parent of the call's ledger span, inside a transaction every entry holds the span around the transaction, and a layer built inside a span never writes the build's span",
+      { texture: traceTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const watch = yield* watching;
+          const opened: Array<Traced> = [];
+
+          /** `effect` inside the drawn spans, the innermost one kept. */
+          const within = <A, E2, R>(
+            effect: Effect.Effect<A, E2, R>,
+            depth: number,
+            sampled: ReadonlyArray<number>,
+            at: number,
+          ) =>
+            Arr.range(1, depth).reduce<Effect.Effect<A, E2, R>>(
+              (inner, level) =>
+                inner.pipe(
+                  Effect.withSpan(`test.span.${at}.${level}`, { sampled: Arr.getUnsafe(sampled, level - 1) === 1 }),
+                ),
+              Effect.flatMap(Effect.orDie(Effect.currentSpan), (span) => {
+                opened.push(traced(span));
+
+                return effect;
+              }),
+            );
+
+          const read = yield* Effect.gen(function* () {
+            const ledger = yield* Ledger;
+
+            for (const [at, call] of texture.calls.entries()) {
+              yield* within(send(ledger, "traced", `t${at}`, PLAIN), call.depth, call.sampled, at);
+            }
+
+            yield* send(ledger, "untraced", "u0", PLAIN);
+
+            const last = Arr.getUnsafe(texture.calls, texture.calls.length - 1);
+
+            yield* within(
+              ledger.transaction((tx) =>
+                Arr.range(1, texture.appended).map((at) => tx.append("in/transaction", asId(`x${at}`), PLAIN)),
+              ),
+              last.depth,
+              last.sampled,
+              texture.calls.length,
+            );
+
+            return {
+              traced: yield* take(ledger, "traced", asRevision(0)),
+              untraced: yield* take(ledger, "untraced", asRevision(0)),
+              inside: yield* take(ledger, "in/transaction", asRevision(0)),
+            };
+          }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Trace), traceLayer)), Effect.withTracer(watch.tracer));
+
+          expect(
+            read.traced.map((entry) => entry.metadata),
+            "each entry holds the innermost span around its call, whole",
+          ).toEqual(opened.slice(0, texture.calls.length).map((trace) => ({ trace })));
+          expect(
+            read.untraced.map((entry) => entry.metadata),
+            "a call with no span has no trace slot",
+          ).toEqual([{}]);
+
+          const around = Arr.getUnsafe(opened, texture.calls.length);
+
+          expect(
+            read.inside.map((entry) => entry.metadata),
+            "every entry of the transaction holds the span around it",
+          ).toEqual(Arr.range(1, texture.appended).map(() => ({ trace: around })));
+
+          const ledgerSpans = watch.spans.filter(
+            (span) => span.name === "ledger.append" || span.name === "ledger.transaction",
+          );
+          const parents = ledgerSpans
+            .filter(
+              (span) => span.name === "ledger.transaction" || ledgerSpans.indexOf(span) < texture.calls.length + 1,
+            )
+            .map((span) => Option.getOrUndefined(Option.map(span.parent, (parent) => parent.spanId)));
+
+          expect(parents, "the span around each call is its ledger span's parent").toEqual([
+            ...opened.slice(0, texture.calls.length).map((trace) => trace.spanId),
+            undefined,
+            around.spanId,
+          ]);
+
+          // A layer built inside a span, by Effect.withSpan around its build and by Layer.withSpan: a call with no span has no trace slot, and a call in a span
+          // holds that span, never the build's.
+          const first = Arr.getUnsafe(texture.calls, 0);
+          const sampled = Arr.getUnsafe(first.sampled, 0) === 1;
+
+          const calls = Effect.gen(function* () {
+            const ledger = yield* Ledger;
+
+            yield* send(ledger, "built/none", "n1", PLAIN);
+
+            const span = yield* Effect.gen(function* () {
+              yield* send(ledger, "built/spanned", "s1", PLAIN);
+
+              return traced(yield* Effect.orDie(Effect.currentSpan));
+            }).pipe(Effect.withSpan("test.after.build", { sampled }));
+
+            return {
+              span,
+              none: (yield* take(ledger, "built/none", asRevision(0))).map((entry) => entry.metadata),
+              spanned: (yield* take(ledger, "built/spanned", asRevision(0))).map((entry) => entry.metadata),
+            };
+          });
+
+          const layered = () => wrapped(LedgerMiddleware.wrap(Trace), traceLayer);
+
+          const builds = [
+            {
+              id: "Effect.withSpan around Layer.build",
+              run: Effect.scoped(
+                Effect.flatMap(Layer.build(layered()).pipe(Effect.withSpan("test.build", { sampled })), (built) =>
+                  Effect.provide(calls, built),
+                ),
+              ),
+            },
+            {
+              id: "Layer.withSpan",
+              run: Effect.provide(calls, layered().pipe(Layer.withSpan("test.build", { sampled }))),
+            },
+          ];
+
+          for (const build of builds) {
+            const seen = yield* build.run;
+
+            expect(seen.none, `${build.id}: a call with no span has no trace slot`).toEqual([{}]);
+            expect(seen.spanned, `${build.id}: a call in a span holds that span`).toEqual([{ trace: seen.span }]);
+          }
+        }),
+      run,
+    );
+
+    // Plant: make `wrap`'s `append` an `Effect.fn("ledger.append")` (a); `Effect.annotateCurrentSpan` the stamped metadata (y); `Effect.logDebug` the stamped entry (y).
+    it.effect.prop(
+      "H8 spans: each call of (a), (d) and (g) through the wrapper ends the same spans, by name, count and attributes, as on the unwrapped twin, one ledger span per call and no other; [secrets] for every flow of (y), no span, log line at any level, or text of the answer or refusal holds a slot's secret in any form",
+      { texture: stampSpanTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const moves = stampedMoves(texture.stamped);
+
+          const spanned = (spans: ReadonlyArray<Tracer.Span>) =>
+            spans.map((span) => [span.name, ledgerAttributes(span)] as const);
+
+          const groups: ReadonlyArray<{
+            readonly id: string;
+            readonly program: (ledger: Service) => Effect.Effect<ReadonlyArray<unknown>, never>;
+            readonly streams: ReadonlyArray<string>;
+          }> = [
+            {
+              id: "(a) appends",
+              program: (ledger) =>
+                Effect.forEach(
+                  moves,
+                  (move) => Effect.map(Effect.exit(send(ledger, move.stream, move.id, move.entry)), answered),
+                  {
+                    concurrency: 1,
+                  },
+                ),
+              streams: stampedStreams(moves),
+            },
+            {
+              id: "(d) calls inside the test's spans",
+              program: (ledger) =>
+                Effect.forEach(
+                  texture.trace.calls,
+                  (call, at) =>
+                    Arr.range(1, call.depth).reduce(
+                      (inner, level) => inner.pipe(Effect.withSpan(`test.span.${at}.${level}`)),
+                      Effect.map(Effect.exit(send(ledger, "traced", `t${at}`, PLAIN)), answered),
+                    ),
+                  { concurrency: 1 },
+                ),
+              streams: ["traced"],
+            },
+            {
+              id: "(g) 2083's steps",
+              program: (ledger) => Effect.orDie(walkedSteps(ledger, texture.step)),
+              streams: ALL_STREAMS,
+            },
+          ];
+
+          for (const group of groups) {
+            const handed: Array<NewEntry> = [];
+            const stampedWatch = yield* watching;
+            const twinWatch = yield* watching;
+            const scripts = leftRight({ kind: "counter" }, { kind: "json", value: texture.stamped.right });
+
+            const runOn = (layer: Layer.Layer<Ledger, E>) =>
+              Effect.gen(function* () {
+                return yield* group.program(yield* Ledger);
+              }).pipe(Effect.provide(layer));
+
+            yield* runOn(
+              wrapped(LedgerMiddleware.wrap(Left, Right, Trace), Layer.merge(scripts.layer, traceLayer), ROOMY, handed),
+            ).pipe(Effect.withTracer(stampedWatch.tracer));
+            yield* runOn(twin(handed)).pipe(Effect.withTracer(twinWatch.tracer));
+
+            expect(spanned(stampedWatch.spans), `${group.id}: the same spans as on the twin`).toEqual(
+              spanned(twinWatch.spans),
+            );
+          }
+
+          // (y) the secret is Left's value.
+          const drawn = stampFlows(texture.secret);
+          const secret = stampSecret(texture.secret);
+
+          for (const flow of drawn) {
+            const watch = yield* watching;
+            const log = recording();
+
+            const exit = yield* Effect.gen(function* () {
+              const ledger = yield* Ledger;
+              const answer = yield* flow.run(ledger);
+
+              if (flow.id === "kept") {
+                expect(
+                  (yield* take(ledger, "log/stamped", asRevision(0))).map((entry) => entry.metadata),
+                  "the secret reached the ledger in Left's slot",
+                ).toEqual([{ left: secret }]);
+              }
+
+              return answer;
+            }).pipe(
+              // A span of the caller's own around the flow, so what the wrapper writes on the caller's span is seen too.
+              Effect.withSpan("test.flow"),
+              Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), secretScripts(secret).layer, flow.limit)),
+              Effect.provide(log.layer),
+              Effect.provideService(References.MinimumLogLevel, "All"),
+              Effect.withTracer(watch.tracer),
+            );
+
+            expect(answerKind(exit), `${flow.id}: the answer`).toBe(flow.answer);
+            expect(
+              showsAny([...watch.spans.map(spanText), ...log.lines, ...answerTexts(exit)], needles(texture.secret)),
+              `${flow.id}: no span, log line or answer holds the secret in any form`,
+            ).toEqual([]);
+          }
+        }),
+      run,
+    );
+
+    // Plant: drop the duplicate check (h); catch a throwing function and append unstamped (i).
+    it.effect.prop(
+      "H9 a wrong build and a broken stamp fail loudly: building wrap with two tags of one slot, or one tag twice, dies with a defect naming the slot; a fill that dies, or a per-entry function that throws, makes the call die and keeps nothing, and in a transaction keeps none of the step's appends; no defect holds a slot's value",
+      { texture: misbuiltTexture },
+      ({ texture }) =>
+        Effect.gen(function* () {
+          const secret = stampSecret(texture.secret);
+          const holds = { kind: "json", value: secret } as const;
+
+          // (h) two tags of one slot, and one tag twice.
+          const builds = [
+            {
+              id: "two tags of one slot",
+              layer: LedgerMiddleware.wrap(Left, LeftAgain).pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    bare(),
+                    scripted(Left, holds, played()),
+                    scripted(LeftAgain, { kind: "none" }, played()),
+                  ),
+                ),
+              ),
+            },
+            {
+              id: "one tag twice",
+              layer: LedgerMiddleware.wrap(Left, Left).pipe(
+                Layer.provide(Layer.merge(bare(), scripted(Left, holds, played()))),
+              ),
+            },
+          ];
+
+          for (const build of builds) {
+            const exit = yield* Effect.exit(Effect.scoped(Effect.suspend(() => Layer.build(build.layer))));
+
+            expect(answerKind(exit), `${build.id}: the build dies`).toBe("defect");
+            expect(defectText(exit), `${build.id}: the defect names the slot`).toContain("left");
+            expect(
+              showsAny([defectText(exit) ?? ""], needles(texture.secret)),
+              `${build.id}: and holds no slot's value`,
+            ).toEqual([]);
+          }
+
+          // (i) a fill that dies, and a per-entry function that throws, with Right holding the secret.
+          const broken: ReadonlyArray<{ readonly id: string; readonly left: Script; readonly inStep: boolean }> = [
+            { id: "a fill that dies, on a plain append", left: { kind: "dies" }, inStep: false },
+            { id: "a fill that dies, on a transaction", left: { kind: "dies" }, inStep: true },
+            {
+              id: "a per-entry function that throws, on a plain append",
+              left: { kind: "throws", at: 1 },
+              inStep: false,
+            },
+            {
+              id: "a per-entry function that throws, on the second tx.append of a step",
+              left: { kind: "throws", at: 2 },
+              inStep: true,
+            },
+          ];
+
+          for (const each of broken) {
+            const scripts = leftRight(each.left, holds);
+
+            const ran = yield* Effect.gen(function* () {
+              const ledger = yield* Ledger;
+
+              const call: Effect.Effect<unknown, Errors.Refusal | Errors.Failure> = each.inStep
+                ? ledger.transaction((tx) =>
+                    [1, 2, 3].map((at) =>
+                      tx.append(REQUESTS, asId(`i${at}`), { type: "T", body: { leaf: texture.leaf } }),
+                    ),
+                  )
+                : send(ledger, REQUESTS, "i1", { type: "T", body: { leaf: texture.leaf } });
+
+              const exit = yield* Effect.exit(call);
+
+              return { exit, log: yield* take(ledger, REQUESTS, asRevision(0)) };
+            }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), scripts.layer)));
+
+            expect(answerKind(ran.exit), `${each.id}: the call dies`).toBe("defect");
+            expect(ran.log, `${each.id}: nothing is kept`).toEqual([]);
+            expect(
+              showsAny(answerTexts(ran.exit), needles(texture.secret)),
+              `${each.id}: the defect holds no slot's value`,
             ).toEqual([]);
           }
         }),

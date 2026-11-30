@@ -32,9 +32,8 @@ moves the line here if it does.
 
 ## Contexts
 
-- **fabrikalfa** ([`.kalfa/glossary/fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md)): the app that runs this
-  repo's own work, and the GitHub App identity it acts as. An app, not a kalfa package; its file moves beside the
-  app's code once that has a folder.
+- **fabrikalfa** ([`fabrikalfa/GLOSSARY.md`](../../fabrikalfa/GLOSSARY.md)): the app that runs this repo's own
+  work, and the GitHub App identity it acts as. An app, not a kalfa package.
 - **Shared names** ([`kalfa/GLOSSARY.md`](../../kalfa/GLOSSARY.md)): the few words every context
   uses with one meaning, such as stream, platform and replica. A small shared kernel.
 - **Ledger** ([`kalfa/ledger/GLOSSARY.md`](../../kalfa/ledger/GLOSSARY.md)): the record of facts and the
@@ -53,7 +52,7 @@ moves the line here if it does.
 - **Delivery** ([`kalfa/delivery/GLOSSARY.md`](../../kalfa/delivery/GLOSSARY.md)): getting a change request onto
   main safely, in an order we choose.
 - **CI** ([`kalfa/ci/GLOSSARY.md`](../../kalfa/ci/GLOSSARY.md)): one CI execution for one commit (a build), its
-  pieces (jobs), and choosing which builds start first (priority class, slot, admission, floor, triage).
+  pieces (jobs), and choosing which builds start first (priority class, slot, seating, floor, triage).
 - **Identity** ([`kalfa/identity/GLOSSARY.md`](../../kalfa/identity/GLOSSARY.md)): who is acting:
   keys, clients, and the humans and agents they act for, in one project, and who is behind an outside account.
 - **Transport** ([`kalfa/transport/GLOSSARY.md`](../../kalfa/transport/GLOSSARY.md)): how values
@@ -252,8 +251,8 @@ words are ours. The client names no operation: each entry point declares the Git
   Permissions.
 - **Recovery** means two things: in Program, a process getting back its saved state; in Identity, a
   human getting back in after losing every device.
-- **Admission** means two things: in CI, a waiting build getting a free slot; in the Ledger, a rule
-  that lets an entry in or refuses it, inside the append.
+- **Admission** is the Ledger's word only: a rule that lets an entry in or refuses it, inside the append. CI calls a
+  waiting build getting a free slot **seating**.
 
 ## Open clashes
 

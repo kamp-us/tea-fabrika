@@ -15,6 +15,7 @@
       "mcp__claude-code-remote__list_events",
       "mcp__claude-code-remote__send_later",
       "mcp__claude-code-remote__send_message"
-    ]
+    ],
+    "deny": ["AskUserQuestion"]
   }
 }

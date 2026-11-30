@@ -414,6 +414,12 @@
       "imports": ["next-telemetry", "next-shared", "kalfa-config"]
     },
     {
+      "name": "kalfa-codehost-github",
+      "layer": 3,
+      "paths": ["kalfa/codehost/src/github"],
+      "imports": ["kalfa-codehost", "kalfa-github"]
+    },
+    {
       "name": "kalfa-github",
       "layer": 2,
       "paths": ["kalfa/github/src"],
@@ -424,6 +430,18 @@
       "layer": 2,
       "paths": ["kalfa/cli/src"],
       "imports": ["kalfa-diagnostics"]
+    },
+    {
+      "name": "kalfa-secrets-permissions",
+      "layer": 3,
+      "paths": ["kalfa/secrets/src/Guard*.ts"],
+      "imports": ["kalfa-secrets", "kalfa-permissions"]
+    },
+    {
+      "name": "kalfa-secrets-cloudflare",
+      "layer": 3,
+      "paths": ["kalfa/secrets/src/CloudflareStore*.ts"],
+      "imports": ["kalfa-secrets"]
     },
     {
       "name": "kalfa-secrets",
@@ -448,6 +466,12 @@
       "layer": 2,
       "paths": ["kalfa/config/src/Cli*.ts", "kalfa/config/src/internal/cli"],
       "imports": ["kalfa-config", "kalfa-diagnostics", "next-vitest"]
+    },
+    {
+      "name": "kalfa-permissions",
+      "layer": 2,
+      "paths": ["kalfa/permissions/src"],
+      "imports": ["kalfa-ledger"]
     },
     {
       "name": "kalfa-config",
@@ -512,12 +536,6 @@
       "name": "kalfa-markdown",
       "layer": 0,
       "paths": ["kalfa/markdown/src"],
-      "imports": []
-    },
-    {
-      "name": "kalfa-permissions",
-      "layer": 0,
-      "paths": ["kalfa/permissions/src"],
       "imports": []
     },
     {

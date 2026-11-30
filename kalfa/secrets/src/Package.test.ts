@@ -1,6 +1,6 @@
 // P1 and E1: what the package's own files say. P1 reads the manifest at head, E1 the root entry point. They run in memory on every pull request.
 // The package stands alone (decision on small libraries usable alone): it names two other packages of this repository, the settings engine and the
-// diagnostics package that holds the hidden cause, and no other. The words P1 looks for are written in pieces, so this file does not hold them whole.
+// diagnostics package that holds the hidden cause, and no other, but Permissions, which only its laws import (ticket 2108). The words P1 looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
@@ -19,9 +19,12 @@ import * as Store from "./Store.ts";
 // settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
 const QUALITY = ["@kal", "fa/quality"].join("");
 
-/** The dev dependencies but the shared test settings. */
+// The one package of this repository Secrets' laws may import, and only as a dev dependency: Permissions, whose real proof the guard laws build.
+const PERMISSIONS = ["@kal", "fa/permissions"].join("");
+
+/** The dev dependencies but the shared test settings and Permissions. */
 const devOnly = (deps: Readonly<Record<string, string>>) =>
-  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY));
+  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY && name !== PERMISSIONS));
 
 const root = join(import.meta.dirname, "..");
 
@@ -42,8 +45,10 @@ const manifest = () =>
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // P1. Plant: add `@kalfa/github` to the dependencies; drop `./test` from the exports; make `vitest` a required peer; point `./memory` at another
-// file; move `@kalfa/config` to the dev dependencies; make the package public; drop `@kalfa/diagnostics` from the dependencies.
-it("P1 scenario: the manifest is a private package with two dependencies, the settings engine and the diagnostics package, three peers of which the test tools are optional, and the root, memory, test and manifest exports, each to a file that exists", () => {
+// file; move `@kalfa/config` to the dev dependencies; make the package public; drop `@kalfa/diagnostics` from the dependencies; drop `./cloudflare`
+// from the exports; point `./cloudflare` at `MemoryStore.ts`; add an Alchemy dependency; move `@kalfa/permissions` to the dependencies; add it as a
+// peer too; drop it from the dev dependencies; point it at a registry version.
+it("P1 scenario: the manifest is a private package with two dependencies, the settings engine and the diagnostics package, Permissions as a dev dependency from this workspace and in no other list, three peers of which the test tools are optional, and the root, memory, cloudflare, test and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -75,6 +80,15 @@ it("P1 scenario: the manifest is a private package with two dependencies, the se
     ),
     "and only a dependency",
   ).toEqual([]);
+  expect(found.devDependencies[PERMISSIONS], "Permissions is a dev dependency, from this workspace").toBe(
+    "workspace:*",
+  );
+  expect(
+    [found.dependencies ?? {}, found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
+      Object.keys(each).filter((name) => name === PERMISSIONS),
+    ),
+    "and in no other list",
+  ).toEqual([]);
   expect(Object.keys(found.peerDependencies).toSorted(), "effect and the two test tools are the peers").toEqual([
     "@effect/vitest",
     "effect",
@@ -86,6 +100,7 @@ it("P1 scenario: the manifest is a private package with two dependencies, the se
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
     "./memory": "./src/MemoryStore.ts",
+    "./cloudflare": "./src/CloudflareStore.ts",
     "./test": "./src/StoreTest.ts",
     "./package.json": "./package.json",
   });

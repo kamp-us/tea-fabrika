@@ -21,6 +21,7 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, "**/fixtures/**", "**/dist/**", ".claude/**", ".stryker-tmp/**"],
     projects: [
       "{kalfa,next/packages,next/programs,next/apps}/*/vitest.config.ts",
+      "fabrikalfa/vitest.config.ts",
       "{.github/ci,scripts,.agents/skills/*/scripts}/vitest.config.ts",
       { extends: true, test: { name: "repo", include: ["**/*.repo.test.{ts,tsx}"] } },
       { extends: true, test: { name: "today", include: ["{apps,packages,programs}/*/src/**/*.test.ts"] } },

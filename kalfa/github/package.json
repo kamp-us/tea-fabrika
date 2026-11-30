@@ -10,15 +10,18 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@kalfa/config": "workspace:*"
+    "@kalfa/config": "workspace:*",
+    "@octokit/auth-app": "catalog:"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@kalfa/quality": "workspace:*",
     "@octokit/openapi-types": "catalog:",
     "@rslib/core": "catalog:",
     "@types/node": "catalog:",
+    "alchemy": "catalog:",
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

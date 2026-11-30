@@ -1,5 +1,5 @@
-// The laws of the values (V1 to V6): a repository path, the two numbers, a host account, a change request and its classes, a filter, and the one name
-// no field may have. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
+// The laws of the values (V1 to V7): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
+// no field may have, and the ask of a host commit. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
 import { Equal, Hash, HashMap, Option, Predicate, Result, Schema } from "effect";
@@ -29,6 +29,16 @@ import {
   worldFrom,
 } from "./CodeHost.test-support.ts";
 import * as HostAccount from "./HostAccount.ts";
+import {
+  COMMIT_REACHED,
+  commitScene,
+  commitWorld,
+  encodedAsk,
+  REFUSED_ASK_CLASSES,
+  reachedCommits,
+  refusedAsks,
+} from "./HostCommit.test-support.ts";
+import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
 
@@ -323,3 +333,52 @@ it("V6 scenario: no field of any exported schema of the core, at any depth, is n
     "no field is named by",
   ).toEqual([]);
 });
+
+const decodesAsk = Schema.decodeUnknownResult(HostCommit.HostCommit);
+
+/** An ask as plain data, bytes as numbers, so two asks compare whole with `toEqual`. */
+const plainAsk = (ask: HostCommit.HostCommit) => ({
+  repository: ask.repository,
+  on: { tag: ask.on._tag, branch: ask.on.branch, parent: ask.on.parent },
+  changes: [...ask.changes].map(([at, change]) => [at, change === "absent" ? change : [...change]]),
+  message: ask.message,
+});
+
+// V7. Plant: drop the NUL check from `Message` (v); trim the message (g); key `Changes` by `Schema.String` (v).
+it.prop(
+  "V7 the ask: HostCommit decodes what it encodes, keeps the tag of OnBranch and NewBranch, keeps bytes and message exactly, and refuses each refused class",
+  { drawn: commitScene },
+  ({ drawn }) => {
+    const world = commitWorld(drawn);
+    expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
+
+    const asks = [...world.commits.map((each) => each.ask), world.asks.newFresh, world.asks.eAlone];
+
+    expect(new Set(asks.map((each) => each.on._tag)), "both kinds of branch").toEqual(
+      new Set(["OnBranch", "NewBranch"]),
+    );
+
+    for (const ask of asks) {
+      const decoded = decodesAsk(encodedAsk(ask));
+
+      expect(Result.isSuccess(decoded), `${ask.on._tag}: decodes what it encodes`).toBe(true);
+
+      if (Result.isSuccess(decoded)) {
+        expect(plainAsk(decoded.success), "every field, bytes and message exactly").toEqual(plainAsk(ask));
+        expect(decoded.success.message, "the message, byte for byte").toBe(world.message);
+      }
+    }
+
+    const refused = refusedAsks(world);
+
+    expect(
+      refused.map(([label]) => label),
+      "the generator reaches every refused class",
+    ).toEqual([...REFUSED_ASK_CLASSES]);
+
+    for (const [label, input] of refused) {
+      expect(Result.isFailure(decodesAsk(input)), `${label} is refused`).toBe(true);
+    }
+  },
+  RUNS,
+);
