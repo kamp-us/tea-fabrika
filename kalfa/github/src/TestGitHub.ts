@@ -6,13 +6,16 @@
  *
  * A test module holds a Layer here, since the caller's tests provide it where the live Layer would go. `answer` and `refuse`
  * make the answers, and `layer` finds the first one whose route text is the request's. A request no answer covers dies,
- * naming the route: a test that forgot to declare it has a bug, and a 404 would let it pass as a "not found" case.
+ * naming the route: a test that forgot to declare it has a bug, and a 404 would let it pass as a "not found" case. `httpClient`
+ * takes the same answers one level down, as the HTTP client under the live Layer, so the login runs for real.
  */
-import type { Schema } from "effect";
-import { Duration, Effect, Layer } from "effect";
+import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { KeyFormat, SecureRandom, Signature } from "effect/crypto";
+import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as GitHub from "./GitHub.ts";
 import type * as Check from "./internal/Check.ts";
 import * as limit from "./internal/limit.ts";
+import * as wire from "./internal/wire.ts";
 
 /** The reply's content type: GitHub's JSON. */
 const HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
@@ -285,3 +288,225 @@ export const pages = <Op extends GitHub.AnyRoute, const L extends readonly [Answ
     };
   },
 });
+
+// ---- the stand-in for the HTTP client
+
+/** GitHub's address when a test gives none: `github.api-url`'s default. */
+const API_URL = "https://api.github.com";
+
+/** The media type the live client asks for when a route declares none. */
+const DEFAULT_ACCEPT = "application/vnd.github+json";
+
+/** What GitHub answers a JWT it does not take: 401, in its own words. */
+const UNAUTHORIZED = JSON.stringify({
+  message: "A JSON web token could not be decoded",
+  documentation_url: "https://docs.github.com/rest",
+});
+
+/**
+ * The App whose JWTs `httpClient` takes: its id, and the public half of its key as SPKI PEM text.
+ *
+ * @category models
+ */
+export interface App {
+  readonly appId: number;
+  readonly publicKey: string;
+}
+
+/**
+ * What `httpClient` gives: the Layer that goes where `FetchHttpClient.layer` would, and what it was sent.
+ *
+ * @category models
+ */
+export interface Client {
+  readonly layer: Layer.Layer<HttpClient.HttpClient>;
+  /** Every request it read, in order, refused ones included: a copy each time. */
+  readonly sent: () => ReadonlyArray<GitHub.Request>;
+}
+
+/** A JWT's header, as far as the stand-in reads it: RS256 is the one algorithm an App signs with. */
+const JwtHeader = Schema.fromJsonString(Schema.Struct({ alg: Schema.Literal("RS256") }));
+
+/** A JWT's claims, as far as the stand-in reads them: the App that signed it, as a number or its text. */
+const JwtClaims = Schema.fromJsonString(Schema.Struct({ iss: Schema.Union([Schema.Finite, Schema.String]) }));
+
+/** A JWT's three parts, read: each refuses what is not base64url of what it should hold. */
+const Jwt = Schema.Tuple([
+  Schema.StringFromBase64Url.pipe(Schema.decodeTo(JwtHeader)),
+  Schema.StringFromBase64Url.pipe(Schema.decodeTo(JwtClaims)),
+  Schema.Uint8ArrayFromBase64Url,
+]);
+
+/** The method of a route text: the word before its one space. */
+const methodOf = (route: GitHub.RouteName): string => route.slice(0, route.indexOf(" "));
+
+/** The path template of a route text: what follows its one space. */
+const templateOf = (route: GitHub.RouteName): string => route.slice(route.indexOf(" ") + 1);
+
+/** The method as `GitHub.Request` holds it: one of the five the description uses. */
+const isMethod = Schema.is(GitHub.Method);
+
+/** A request's body as text, empty for none: the live client sends JSON as bytes, and a GET sends none. */
+const bodyText = (request: HttpClientRequest.HttpClientRequest, route: string): Effect.Effect<string> => {
+  const body = request.body;
+
+  return body._tag === "Empty"
+    ? Effect.succeed("")
+    : body._tag === "Uint8Array"
+      ? Effect.succeed(body.text ?? new TextDecoder().decode(body.body))
+      : Effect.die(`the body sent for ${route} is a ${body._tag} body, and the stand-in reads only bytes`);
+};
+
+/** The answer for a method and a path: the most concrete template that matches, and the first in the list on a tie. */
+const answerFor = (answers: ReadonlyArray<Answer>, method: string, path: string) =>
+  answers
+    .filter((each) => methodOf(each.route) === method)
+    .flatMap((each) =>
+      Option.match(wire.match(templateOf(each.route), path), {
+        onNone: () => [],
+        onSome: (params) => [{ answer: each, params }],
+      }),
+    )
+    // `toSorted` is stable, so a tie keeps the list order.
+    .toSorted((a, b) => wire.compareConcrete(templateOf(a.answer.route), templateOf(b.answer.route)))
+    .at(0);
+
+/**
+ * A stand-in for the HTTP client the live Layer sends through: it reads each request back into a `GitHub.Request`, answers it
+ * with the answer for its route, and keeps what it was sent.
+ *
+ * **When to use**
+ *
+ * Use where `FetchHttpClient.layer` goes, under `GitHubLive.layer`, to test a caller below the login: the live client and
+ * auth-app run for real, and the answers are the ones `layer` takes.
+ *
+ * **Details**
+ *
+ * A request must be for `apiUrl` (`https://api.github.com` unless given): its origin, and a path under its path. The rest of the
+ * path is matched against every answer of the request's method, and the most concrete template wins (`/user/repos` before
+ * `/user/{account_id}`), the first in the list on a tie. A request outside `apiUrl`, or one no answer covers, dies naming its
+ * method or origin and its path, never a header. The answer is handed a `GitHub.Request` whose `route` is its own, whose `params`
+ * and `query` are texts (a `k[]` key is the list under `k`), and whose `auth` is `Token` with the bearer text sent, or `None`.
+ * With `app` given, a bearer that is a JWT (two dots) must be RS256, signed by the App's key and name its id as `iss`, or GitHub's
+ * 401 comes back and the answer is not run; any other bearer is not checked, and no JWT's time is. The stand-in waits out no rate
+ * limit and follows no redirect: the live client above it does both. Its Layer needs nothing, and dies when it is built if
+ * `app.publicKey` is not an RSA public key.
+ *
+ * @category layers
+ */
+export const httpClient = (
+  answers: ReadonlyArray<Answer>,
+  options?: {
+    /** GitHub's address, as `github.api-url` says it. `https://api.github.com` when not given. */
+    readonly apiUrl?: string;
+    /** When given, every JWT must verify with this key and name this App, or GitHub's 401 comes back. */
+    readonly app?: App;
+  },
+): Client => {
+  const sent: Array<GitHub.Request> = [];
+  const address = options?.apiUrl ?? API_URL;
+  const api = new URL(address);
+  const apiPath = api.pathname.replace(/\/+$/u, "");
+
+  const layer = Layer.effect(
+    HttpClient.HttpClient,
+    Effect.gen(function* () {
+      const signature = yield* Signature.Signature;
+      const app = options?.app;
+      const publicKey =
+        app === undefined
+          ? undefined
+          : yield* KeyFormat.decodePublic(
+              KeyFormat.pem(KeyFormat.spki),
+              Signature.rsaPkcs1v15Sha256,
+              app.publicKey,
+            ).pipe(
+              Effect.catch(() =>
+                Effect.die(
+                  "the app.publicKey option of GitHubTest.httpClient is not an RSA public key in SPKI PEM text",
+                ),
+              ),
+            );
+
+      /** Whether a JWT is one the App signed: RS256, its id as `iss`, and a signature its key verifies. */
+      const signedByApp = (jwt: string): Effect.Effect<boolean> => {
+        const parts = jwt.split(".");
+        const read = Schema.decodeUnknownOption(Jwt)(parts);
+
+        if (app === undefined || publicKey === undefined || Option.isNone(read)) {
+          return Effect.succeed(false);
+        }
+
+        const [, claims, signed] = read.value;
+
+        return String(claims.iss) !== String(app.appId)
+          ? Effect.succeed(false)
+          : signature
+              .verify(publicKey, signed, new TextEncoder().encode(`${parts[0] ?? ""}.${parts[1] ?? ""}`))
+              .pipe(Effect.orDie);
+      };
+
+      return HttpClient.make((request, url) =>
+        Effect.gen(function* () {
+          const path = url.pathname;
+          const inside = url.origin === api.origin && (path === apiPath || path.startsWith(`${apiPath}/`));
+
+          if (!inside) {
+            return yield* Effect.die(`the stand-in GitHub got a request for ${url.origin}${path}, outside ${address}`);
+          }
+
+          const rest = path.slice(apiPath.length);
+          const found = answerFor(answers, request.method, rest);
+
+          if (found === undefined || !isMethod(request.method)) {
+            return yield* Effect.die(
+              `no answer covers ${request.method} ${rest}: declare one with GitHubTest.answer or GitHubTest.refuse`,
+            );
+          }
+
+          const text = yield* bodyText(request, found.answer.route);
+          const body =
+            text === ""
+              ? undefined
+              : yield* Effect.try({
+                  try: (): Schema.Json => JSON.parse(text),
+                  catch: () => `the body sent for ${found.answer.route} is not JSON`,
+                }).pipe(Effect.orDie);
+          const bearer = /^Bearer (.+)$/u.exec(request.headers["authorization"] ?? "")?.[1];
+          const accept = request.headers["accept"];
+
+          const read: GitHub.Request = {
+            route: found.answer.route,
+            method: request.method,
+            path: rest,
+            params: found.params,
+            query: wire.readQuery(url.searchParams),
+            ...(body === undefined ? {} : { body }),
+            auth: bearer === undefined ? GitHub.Auth.None() : GitHub.Auth.Token({ token: Redacted.make(bearer) }),
+            ...(accept === undefined || accept === DEFAULT_ACCEPT ? {} : { accept }),
+          };
+
+          sent.push(read);
+
+          // Only a JWT is checked: GitHub's tokens have no dot.
+          const refused =
+            app !== undefined &&
+            bearer !== undefined &&
+            bearer.split(".").length === 3 &&
+            !(yield* signedByApp(bearer));
+
+          const reply: GitHub.Reply = refused
+            ? { status: 401, headers: HEADERS, body: UNAUTHORIZED }
+            : yield* Effect.sync(() => found.answer.reply(read));
+
+          return HttpClientResponse.fromWeb(
+            request,
+            new Response(reply.body === "" ? null : reply.body, { status: reply.status, headers: reply.headers }),
+          );
+        }),
+      );
+    }),
+  ).pipe(Layer.provide(Signature.layerWebCrypto), Layer.provide(SecureRandom.layerWebCrypto));
+
+  return { layer, sent: () => [...sent] };
+};

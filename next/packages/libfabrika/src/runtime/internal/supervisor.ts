@@ -11,7 +11,19 @@ import { From } from "../../processes/Mailbox.ts";
 import { canRestart, Start } from "../../processes/Process.ts";
 import { ProcessId } from "../../ProcessId.ts";
 import { Checkpoint } from "../ProcessStore.ts";
-import { AttemptFields, Count, Deliveries, Failure, Millis, Observation, Policy, Receipt, Text } from "./recovery.ts";
+import { crashWord } from "./exitReason.ts";
+import {
+  AttemptFields,
+  Count,
+  Deliveries,
+  Failure,
+  Millis,
+  Observation,
+  Phase,
+  Policy,
+  Receipt,
+  Text,
+} from "./recovery.ts";
 import { Reply } from "./reply.ts";
 
 /** @internal */
@@ -25,7 +37,14 @@ export const defaultPolicy: Policy = {
   backoff: { minMs: 100, maxMs: 800, resetAfterMs: 5000 },
 };
 
-const Attempt = Schema.Struct({ ...AttemptFields, phase: Schema.Literals(["fresh", "saved"]), at: Millis });
+const Attempt = Schema.Struct({ ...AttemptFields, phase: Phase, at: Millis });
+
+/** @internal The failure an attempt's throw becomes: fresh or saved, as the attempt began. */
+export const capture = (attempt: typeof Attempt.Type, error: string): Failure => {
+  const { phase, at: _at, ...fields } = attempt;
+
+  return (phase === "fresh" ? Failure.cases.fresh : Failure.cases.saved).make({ ...fields, error });
+};
 
 const FreshAttempt = Schema.Struct({ ...Attempt.fields, phase: Schema.Literal("fresh") });
 
@@ -160,6 +179,9 @@ export const Supervision = Schema.Struct({
 /** @internal */
 export type Supervision = typeof Supervision.Type;
 
+/** @internal Which delivery limit wins: the program's own, else the policy's. */
+export const deliveryLimit = (s: Supervision): number => s.maxDeliveries ?? s.policy.maxDeliveries;
+
 /** @internal The supervisor's Msgs, each made with `SupervisorMsg.cases.<name>.make`. */
 export const SupervisorMsg = Schema.TaggedUnion({
   swapped: { process: ProcessId, build: Text },
@@ -212,7 +234,11 @@ const DEAD = Schema.TaggedStruct("refused", { reason: Schema.Literal("dead") }).
 const unchanged = (s: Supervision) => [s, []] as const;
 
 const crashReason = (failure: Failure) =>
-  Failure.match(failure, { saved: () => "saved_letter", fresh: () => "step", interrupted: () => "interrupted" });
+  Failure.match(failure, {
+    saved: () => crashWord("saved"),
+    fresh: () => crashWord("fresh"),
+    interrupted: () => "interrupted",
+  });
 
 /** The successor's start request, after the process that ended. */
 const again = (s: Supervision, id: string, after: string, reason: string, code: { program: string; hash: string }) =>
@@ -256,14 +282,9 @@ const failed = (
   reason: ExitReason,
   from: From,
 ): ReturnType<typeof unchanged> => {
-  const { phase, at, ...fields } = attempt;
-
-  const failure = (phase === "fresh" ? Failure.cases.fresh : Failure.cases.saved).make({
-    ...fields,
-    error,
-  });
-
-  const seen = { seq: attempt.seq, process: fields.process, letter: fields.letter, phase, error, at };
+  const failure = capture(attempt, error);
+  const { seq, process, letter, phase, at } = attempt;
+  const seen = { seq, process, letter, phase, error, at };
 
   if (failure._tag !== "fresh") {
     return [observe(s, failure, seen, exiting(failure, reason, from)), []];
@@ -277,7 +298,7 @@ const failed = (
 
   // Observation and the fresh delivery's charge change together, in one saved step.
   const errors = [...old.errors, error];
-  const terminal = errors.length >= (s.maxDeliveries ?? s.policy.maxDeliveries);
+  const terminal = errors.length >= deliveryLimit(s);
 
   const receipt = {
     ...old,

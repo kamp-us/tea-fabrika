@@ -33,7 +33,7 @@ interface Descriptor {
 }
 
 /**
- * What a command does: exit with a code and output (stderr may come in several chunks), never exit, never exit and
+ * What a command does: exit with a code and output (stdout and stderr may come in several chunks), never exit, never exit and
  * ignore the first signal, or fail to start.
  *
  * A child that ignores the first signal ends only when its scope kills it outright, which the scope does after the
@@ -42,7 +42,7 @@ interface Descriptor {
 export type Reply =
   | {
       readonly code: number;
-      readonly stdout?: string | Uint8Array;
+      readonly stdout?: string | Uint8Array | ReadonlyArray<string | Uint8Array>;
       readonly stderr?: string | ReadonlyArray<string | Uint8Array>;
       /** Its stdout ends only once its stderr is being read, and its stderr only once its stdout is, as a child does that fills one pipe while the parent waits on the other. */
       readonly readTogether?: true;

@@ -134,6 +134,16 @@ What runs builds for one repository: it finds or starts a build by its build id,
 repositories never share one.
 _Avoid_: runner, provider, backend, CI vendor
 
+**CI's branch**:
+The branch the GitHub host makes at a build's commit so GitHub starts the build, named from the build id and deleted
+after the build ends.
+_Avoid_: build branch, temp branch, trigger ref
+
+**Look-back**:
+How far before the time asked about the GitHub host reads runs when it lists what changed, so a run started earlier and
+still changing is not missed.
+_Avoid_: window, grace, buffer
+
 **Host build**:
 What the host says about one build now: running, ended with each job's verdict, or canceled.
 _Avoid_: run, workflow run, host status

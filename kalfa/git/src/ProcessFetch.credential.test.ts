@@ -411,9 +411,7 @@ it.effect.prop(
           ({ repo }) => askAs(repo, answer),
         );
 
-      for (const [label, pair] of SECRET_PAIRS(drawn.username, drawn.password, small)) {
-        // A class cut at a code unit (a head of twelve units) can split a four-byte character, which no credential holds, so a lone half becomes U+FFFD.
-        const secrets = pair.map((secret) => secret.replaceAll(/\p{Cs}/gu, "\uFFFD"));
+      for (const [label, secrets] of SECRET_PAIRS(drawn.username, drawn.password, small)) {
         const [user = "", password = ""] = secrets;
         const items = [
           user,
