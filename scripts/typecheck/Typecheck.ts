@@ -103,7 +103,9 @@ const run = Effect.fnUntraced(function* (compiler: string, ci: boolean) {
   // A linked node_modules (a worktree pointed at another checkout's) is never written through: the
   // patch would change the other checkout's compiler, and an install through the link rewrites its
   // install state. Only the link goes, never what it points at, and this worktree gets its own
-  // install from the warm store, with no network.
+  // install from the warm store, with no network. Nothing holds two typechecks in one worktree apart
+  // here: a second run that starts during the first one's install finds no node_modules and fails.
+  // Run it again.
   const linked = (yield* modules.shape) === "link";
 
   if (linked) {
