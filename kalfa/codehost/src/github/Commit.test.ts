@@ -21,6 +21,7 @@ import {
   ROUTES,
   runCommit,
   seededData,
+  setRef,
   stepOf,
   treeId,
   WRITES,
@@ -453,9 +454,11 @@ it.effect.prop(
   RUNS,
 );
 
-// GC8. Plant: count `tryx` for `try` (no `/` in the test); read only page one.
+// GC8. Plant: count `tryx` for `try` (no `/` in the test); read only page one; read the ref in the way as a branch name, so
+// `refs/heads/HEAD` gives HostUnreadable.
 it.effect.prop(
-  "GC8 in the way over pages: a new branch names the first branch in its way by code points though it is on the second page, never a name that only starts with the same text, and a new branch only such names share text with is made",
+  "GC8 in the way over pages: a new branch names the first branch in its way by code points though it is on the second page, never a name that only starts with the same text, a new branch only such names share text with is made, and a new branch HEAD/x names refs/heads/HEAD in its way",
+
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -487,6 +490,22 @@ it.effect.prop(
         refsOf(made.after, world.core.repository).get(`refs/heads/${clear.ask.on.branch}`),
         `${clear.label}: made`,
       ).toBe(Result.getOrUndefined(made.answer));
+
+      const { held } = world.paging;
+      const underHead = yield* runCommit(
+        setRef(start, world.core.repository, held.ref, Option.some(world.core.c1)),
+        held.ask,
+      );
+
+      expect(told(underHead.answer), `${held.label}: RefInTheWay`).toEqual({
+        _tag: "RefInTheWay",
+        ref: `refs/heads/${held.ask.on.branch}`,
+        other: held.ref,
+      });
+      expect(
+        writesOf(underHead.after.sent).filter((step) => step === "postRef"),
+        `${held.label}: no branch made`,
+      ).toEqual([]);
     }),
   RUNS,
 );

@@ -106,6 +106,8 @@ interface GitDataWorld {
     readonly decoys: ReadonlyArray<Ref.BranchName>;
     readonly inTheWay: Labeled & { readonly other: Ref.BranchName };
     readonly clear: Labeled;
+    /** A ref git holds and no branch name can be, `refs/heads/HEAD`, in the way of a new branch below it. */
+    readonly held: Labeled & { readonly ref: string };
   };
   /** (c9): a workflow file on a branch and on a new one, each refused at each likely step with each likely answer. */
   readonly workflows: ReadonlyArray<WorkflowRefused>;
@@ -497,6 +499,11 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         label: "(c8) a new branch only other names start with",
         ask: ask(make(branchOf("try!")), replaced),
       },
+      held: {
+        label: "(c8) a new branch HEAD/<name> below the ref refs/heads/HEAD, which no branch name can be",
+        ask: ask(make(branchOf(`HEAD/${p}`)), replaced),
+        ref: "refs/heads/HEAD",
+      },
     },
     workflows,
   };
@@ -542,7 +549,8 @@ export const reachedGitData = (world: GitDataWorld): string => {
       "c8",
       matching.length > 2 &&
         matching.indexOf(world.paging.inTheWay.other) >= 2 &&
-        world.paging.decoys.every((each) => !each.startsWith(`${world.paging.inTheWay.ask.on.branch}/`)),
+        world.paging.decoys.every((each) => !each.startsWith(`${world.paging.inTheWay.ask.on.branch}/`)) &&
+        world.paging.held.ask.on.branch.startsWith(`${world.paging.held.ref.slice("refs/heads/".length)}/`),
     ],
     [
       "c9",
