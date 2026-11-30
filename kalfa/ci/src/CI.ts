@@ -144,10 +144,10 @@ export const layer = (
         Result.map(folded.slots.apply(fact), (applied) => ({
           ...folded,
           slots: applied.slots,
-          requests:
-            Predicate.isTagged(fact, "Requested") && !folded.requests.has(fact.request)
-              ? new Map(folded.requests).set(fact.request, fact)
-              : folded.requests,
+          // A request is kept under its own id (`fromEntry` reads no other), so the stream holds at most one for each.
+          requests: Predicate.isTagged(fact, "Requested")
+            ? new Map(folded.requests).set(fact.request, fact)
+            : folded.requests,
         }));
 
       const step = (folded: Folded, entry: Entry): Result.Result<Folded, CiUnavailable> => {

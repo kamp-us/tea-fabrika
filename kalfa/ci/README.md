@@ -78,7 +78,7 @@ The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given an
 `Clock`. A `start` of a build it holds under another commit dies, naming the build and both commits, so a host shared by
 mistake fails loudly. Its controls are on their own service, `MemoryBuildHost`, never on `BuildHost`: `hold` a commit from now on,
 `end` a build it started with a report, `fail` one call with an error (or with none, to answer again), and `calls`, the
-calls asked, in order. A failing `changes` also ends every reader that had joined.
+calls asked, in order, each start with the jobs it was asked to run. A failing `changes` also ends every reader that had joined.
 
 `@kalfa/ci/test` holds the laws every host passes: a host's test gives `suite` a `Subject`, which says how to make a
 host that holds some commits, and how that host holds one more commit and ends a build.
@@ -97,8 +97,9 @@ host that holds some commits, and how that host holds one more commit and ends a
 ## The facts and their ids
 
 Each fact is one Ledger entry. The entry's `type` is the fact's tag and its body is the rest of the fact as JSON.
-`toEntry` makes the entry and its id, and `fromEntry` reads a fact back; an entry of another type, or a body that is
-not the fact's, is a `SchemaError`.
+`toEntry` makes the entry and its id, and `fromEntry` reads a fact back; an entry of another type, a body that is not
+the fact's, or a `Requested` under an id that is not its request id, is a `SchemaError`. On CI's stream that is a
+`BadRow`.
 
 | Fact | Entry id | What it holds |
 |---|---|---|

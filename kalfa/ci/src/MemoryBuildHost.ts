@@ -9,6 +9,7 @@
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import {
+  type Array as Arr,
   Context,
   DateTime,
   Effect,
@@ -24,7 +25,7 @@ import {
   Stream,
   type Take,
 } from "effect";
-import type { BuildId, Report } from "./Build.ts";
+import type { BuildId, JobName, Report } from "./Build.ts";
 import { BuildHost, HostCanceled, HostEnded, type HostBuild, HostRunning } from "./BuildHost.ts";
 import type { HostError } from "./Errors.ts";
 
@@ -36,14 +37,13 @@ import type { HostError } from "./Errors.ts";
 export type Call = "holds" | "start" | "cancel" | "list" | "changes";
 
 /**
- * One call the host was asked: which, and what about (the commit, the build, the time, or nothing).
+ * One call the host was asked: which, and what about (the commit, the build, the time, or nothing). A start also keeps the jobs it was asked to run.
  *
  * @category models
  */
-export interface Asked {
-  readonly call: Call;
-  readonly about: string;
-}
+export type Asked =
+  | { readonly call: "start"; readonly about: string; readonly jobs: Arr.NonEmptyReadonlyArray<JobName> }
+  | { readonly call: Exclude<Call, "start">; readonly about: string };
 
 /**
  * The controls of the memory host.
@@ -100,11 +100,11 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
       // One change at a time: the state and the order readers see it in move together.
       const lock = yield* Semaphore.make(1);
 
-      const asked = (call: Call, about: string): Effect.Effect<void, HostError> =>
+      const asked = (one: Asked): Effect.Effect<void, HostError> =>
         Effect.flatMap(
           Ref.modify(state, (now): [Option.Option<HostError>, State] => [
-            HashMap.get(now.failing, call),
-            { ...now, calls: [...now.calls, { call, about }] },
+            HashMap.get(now.failing, one.call),
+            { ...now, calls: [...now.calls, one] },
           ]),
           Option.match({ onNone: () => Effect.void, onSome: Effect.fail }),
         );
@@ -125,13 +125,13 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
       const host = BuildHost.of({
         holds: (commit) =>
           Effect.andThen(
-            asked("holds", commit),
+            asked({ call: "holds", about: commit }),
             Effect.map(Ref.get(state), (now) => HashSet.has(now.held, commit)),
           ),
-        start: (build, commit, _jobs) =>
+        start: (build, commit, jobs) =>
           lock.withPermit(
             Effect.gen(function* () {
-              yield* asked("start", build);
+              yield* asked({ call: "start", about: build, jobs });
               const before = HashMap.get((yield* Ref.get(state)).commits, build);
 
               if (Option.isSome(before) && before.value !== commit) {
@@ -151,7 +151,7 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
         cancel: (build) =>
           lock.withPermit(
             Effect.gen(function* () {
-              yield* asked("cancel", build.build);
+              yield* asked({ call: "cancel", about: build.build });
               const now = yield* current(build.build);
 
               if (Option.isSome(now) && Predicate.isTagged(now.value, "HostRunning")) {
@@ -161,7 +161,7 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
           ),
         list: (since) =>
           Effect.andThen(
-            asked("list", DateTime.formatIso(since)),
+            asked({ call: "list", about: DateTime.formatIso(since) }),
             Effect.map(Ref.get(state), (now) =>
               now.order.flatMap((id) =>
                 Option.match(HashMap.get(now.builds, id), {
@@ -172,7 +172,7 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
             ),
           ),
         changes: Stream.unwrap(
-          Effect.as(asked("changes", ""), Stream.fromPubSubTake(changed)).pipe(
+          Effect.as(asked({ call: "changes", about: "" }), Stream.fromPubSubTake(changed)).pipe(
             Effect.catch((error: HostError) => Effect.succeed(Stream.fail(error))),
           ),
         ),
