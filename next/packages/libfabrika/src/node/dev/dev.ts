@@ -203,7 +203,8 @@ const bucketChecksum = Effect.fn(function* <E>(work: Effect.Effect<unknown, E>) 
  * **Details**
  *
  * `deploy` gets a context that holds the runtime's lifecycle hook and the control plugin, and a
- * scope of its own for the runtime. The driver waits for the control socket to listen, for at most
+ * scope of its own for the runtime. The lifecycle hook also calls the caller's `RuntimeLifecycle`
+ * listener, after the driver's own; a throw from it is logged as a warning and dropped. The driver waits for the control socket to listen, for at most
  * 30 seconds, and for the first start. It saves every start, replace, kill, exit, restart wait,
  * brake and stop as a `BrainEvent` in a durable outbox under `home` and sends them to the project,
  * so an event outlives a crash on either side. Once a second it samples the runtime's memory, and
@@ -245,7 +246,9 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
     ids = yield* ProcessIdGenerator,
     client = yield* HttpClient.HttpClient,
     // The services a binding's Promise call runs on, so it keeps the brain's clock, logger and tracer.
-    context = yield* Effect.context<never>();
+    context = yield* Effect.context<never>(),
+    // A caller's own listener for Alchemy's workerd events. Alchemy's default does nothing.
+    listener = yield* RuntimeLifecycle;
 
   const outbox = yield* brainOutbox(options.home),
     runtimeScope = yield* Scope.make(),
@@ -390,6 +393,16 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
       Effect.provideContext(recording),
     );
 
+  // Alchemy calls the hook inside workerd's start and its restart loop, where a throw fails the start or
+  // ends the loop. So the caller's listener never throws into it: a failure is logged with the caller's
+  // own logger and dropped, and the listener is still called for the next event.
+  const tell = (event: RuntimeEvent) =>
+    Effect.runSyncWith(context)(
+      Effect.sync(() => listener(event)).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("a caller's runtime listener failed", cause)),
+      ),
+    );
+
   const local = Context.empty().pipe(
     Context.add(RuntimeLifecycle, (event) => {
       const observed = { event, cause };
@@ -400,6 +413,7 @@ export const startDev = Effect.fn("brain.instance")(function* <E, R>(
       }
 
       Queue.offerUnsafe(events, observed);
+      tell(event);
     }),
     Context.add(ControlPlugin, {
       sockets: [
