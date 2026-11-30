@@ -1,12 +1,12 @@
 /**
- * The two services of a code host, `CodeHost`, which reads, and `Writer`, which writes, and `make`, which wraps an adapter's reads.
+ * The services of a code host, `CodeHost`, which reads, and one writer for each kind of write, `CommitWriter` and `CommentWriter`, and `make`, which wraps an adapter's reads.
  *
  * **Details**
  *
- * One call each: `get` takes a `Read` and `write` takes a `Write`, and each gives its own type back. A caller yields the service it needs, so a program that only reads cannot write. An adapter is an entry point of this package, and it hands `make` its `Reads`, provides `writerOver` its own adapter values as its `Writer` and provides the adapter service of each kind of write it fills.
+ * One call each: `get` takes a `Read` and `write` takes a `Write` of its writer's kind, and each gives its own type back. A caller yields the service it needs, so a program that only reads cannot write, and one that only comments cannot commit. An adapter is an entry point of this package: it hands `make` its `Reads`, and provides one writer for each kind of write it offers, made by `writerOf` over its own adapter function.
  */
 import { Context, Effect } from "effect";
-import type { ReadError, WriteError } from "./Errors.ts";
+import type { ReadError } from "./Errors.ts";
 import type * as Read from "./Read.ts";
 import type * as Settings from "./Settings.ts";
 import type * as Write from "./Write.ts";
@@ -39,15 +39,27 @@ export const make = (reads: Read.Reads, settings: Settings.Values): CodeHost["Se
 });
 
 /**
- * The service that writes to a code host. A write keeps its kind's adapter service as a requirement, so a write the host does not offer does not compile.
+ * The service that makes host commits on a code host. A host that makes no host commits gives none, so a program that commits over it does not compile.
  *
  * **Details**
  *
- * Every write goes through `write`, so an app that records writes provides a `Writer` built over the adapter's one and sees each of them.
+ * Every host commit goes through `write`, so an app that records writes provides a `CommitWriter` built over the host's one and sees each of them.
  *
  * @category services
  */
-export class Writer extends Context.Service<
-  Writer,
-  { readonly write: <A, E, R>(write: Write.Write<A, E, R>) => Effect.Effect<A, E | WriteError, R> }
->()("@kalfa/codehost/Writer") {}
+export class CommitWriter extends Context.Service<CommitWriter, Write.Writer<"commit">>()(
+  "@kalfa/codehost/CommitWriter",
+) {}
+
+/**
+ * The service that posts comments on a code host. A host that posts no comments gives none, so a program that comments over it does not compile.
+ *
+ * **Details**
+ *
+ * Every comment goes through `write`, so an app that records writes provides a `CommentWriter` built over the host's one and sees each of them.
+ *
+ * @category services
+ */
+export class CommentWriter extends Context.Service<CommentWriter, Write.Writer<"comment">>()(
+  "@kalfa/codehost/CommentWriter",
+) {}
