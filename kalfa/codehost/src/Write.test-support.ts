@@ -1,13 +1,12 @@
 // What a program that holds a value can reach of it: every key of the value and of each prototype up to `Object.prototype`, every key of its
 // class and of each class it extends (its statics), symbols included, and what each call of a function among them gives. The forge laws (F1
-// to F3, F6) read a write, an adapter service's value and every value a layer adds through these, as a program that forged its way to the
+// to F3, F6) read a write, a writer and every value a layer adds through these, as a program that forged its way to the
 // value would.
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type { CommentSeed } from "./Comment.test-support.ts";
 import type { Seed } from "./HostCommit.test-support.ts";
-import { Comments, Commits } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type * as Write from "./Write.ts";
 
@@ -134,11 +133,14 @@ export const probe = (value: unknown, args: ReadonlyArray<unknown>): Effect.Effe
 // A forger: services it declared by hand under the package's key strings, and the whole context
 // ---------------------------------------------------------------------------------------------------------
 
-/** A service a forger declared by hand under the key of the commit's adapter service, with none of the package's classes. */
-class ForgedCommits extends Context.Service<ForgedCommits, unknown>()("@kalfa/codehost/Commits") {}
+/** A service a forger declared by hand under the key of the commit writer, with none of the package's classes. */
+class ForgedCommits extends Context.Service<ForgedCommits, unknown>()("@kalfa/codehost/CommitWriter") {}
 
-/** The same, under the key of the comment's. */
-class ForgedComments extends Context.Service<ForgedComments, unknown>()("@kalfa/codehost/Comments") {}
+/** The same, under the key of the comment writer. */
+class ForgedComments extends Context.Service<ForgedComments, unknown>()("@kalfa/codehost/CommentWriter") {}
+
+/** The keys an older shape of this package gave its write services: none is in a context now. */
+const OLD_KEYS = ["@kalfa/codehost/Writer", "@kalfa/codehost/Commits", "@kalfa/codehost/Comments"];
 
 /** What a forger finds, beside what the package's own keys find in the same context. */
 interface Forged {
@@ -146,6 +148,8 @@ interface Forged {
   readonly comments: Option.Option<unknown>;
   readonly ownCommits: Option.Option<unknown>;
   readonly ownComments: Option.Option<unknown>;
+  /** Each old key that still holds a value. */
+  readonly old: ReadonlyArray<string>;
   /** Every value of the context that is not in `before`, found with no key at all. */
   readonly added: ReadonlyArray<readonly [key: string, value: unknown]>;
 }
@@ -156,7 +160,7 @@ export const contextKeys: Effect.Effect<ReadonlySet<string>> = Effect.map(
   (context) => new Set(context.mapUnsafe.keys()),
 );
 
-/** What a forger finds: by the two key strings, and with no key, every value the layer added. */
+/** What a forger finds: by the two writers' key strings, by the old keys, and with no key, every value the layer added. */
 export const forge = (before: ReadonlySet<string>): Effect.Effect<Forged> =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
@@ -164,14 +168,15 @@ export const forge = (before: ReadonlySet<string>): Effect.Effect<Forged> =>
     return {
       commits: yield* Effect.serviceOption(ForgedCommits),
       comments: yield* Effect.serviceOption(ForgedComments),
-      ownCommits: yield* Effect.serviceOption(Commits),
-      ownComments: yield* Effect.serviceOption(Comments),
+      ownCommits: yield* Effect.serviceOption(CodeHost.CommitWriter),
+      ownComments: yield* Effect.serviceOption(CodeHost.CommentWriter),
+      old: OLD_KEYS.filter((key) => context.mapUnsafe.has(key)),
       added: [...context.mapUnsafe].filter(([key]) => !before.has(key)),
     };
   });
 
 // ---------------------------------------------------------------------------------------------------------
-// The app: memory hosts from a seed, and the README's recorder over a host's Writer
+// The app: memory hosts from a seed, and the README's recorder over a host's writers
 // ---------------------------------------------------------------------------------------------------------
 
 /** A host holding a seed of commits, built through `hold` and `point`. */
@@ -201,14 +206,16 @@ export interface Recorded {
   readonly attributes: Write.Attributes;
 }
 
-/** The README's recorder: a `Writer` built over the context's one, keeping each write it is handed. */
-export const recording = (seen: Array<Recorded>): Layer.Layer<CodeHost.Writer, never, CodeHost.Writer> =>
+/** The README's recorder over the comment writer: one built over the context's, keeping each write it is handed. */
+export const recordingComments = (
+  seen: Array<Recorded>,
+): Layer.Layer<CodeHost.CommentWriter, never, CodeHost.CommentWriter> =>
   Layer.effect(
-    CodeHost.Writer,
+    CodeHost.CommentWriter,
     Effect.gen(function* () {
-      const inner = yield* CodeHost.Writer;
+      const inner = yield* CodeHost.CommentWriter;
 
-      return CodeHost.Writer.of({
+      return CodeHost.CommentWriter.of({
         write: (write) =>
           inner
             .write(write)
@@ -219,9 +226,31 @@ export const recording = (seen: Array<Recorded>): Layer.Layer<CodeHost.Writer, n
     }),
   );
 
-/** A memory host that starts as `host`, with the recorder over its `Writer`. */
+/** The same over the commit writer. */
+const recordingCommits = (seen: Array<Recorded>): Layer.Layer<CodeHost.CommitWriter, never, CodeHost.CommitWriter> =>
+  Layer.effect(
+    CodeHost.CommitWriter,
+    Effect.gen(function* () {
+      const inner = yield* CodeHost.CommitWriter;
+
+      return CodeHost.CommitWriter.of({
+        write: (write) =>
+          inner
+            .write(write)
+            .pipe(
+              Effect.onExit(() => Effect.sync(() => seen.push({ name: write.name, attributes: write.attributes }))),
+            ),
+      });
+    }),
+  );
+
+/** A memory host that starts as `host`, with the recorder over both its writers. */
 export const recordedMemory = (host: MemoryHost.Host, seen: Array<Recorded>) => {
   const memory = MemoryHost.layer(host, withMost(1000));
 
-  return Layer.merge(memory, recording(seen).pipe(Layer.provide(memory)));
+  return Layer.mergeAll(
+    memory,
+    recordingCommits(seen).pipe(Layer.provide(memory)),
+    recordingComments(seen).pipe(Layer.provide(memory)),
+  );
 };

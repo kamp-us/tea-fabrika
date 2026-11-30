@@ -7,14 +7,14 @@ import type * as CommitEdit from "@kalfa/git/CommitEdit";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type * as Ref from "@kalfa/git/Ref";
 import type * as Repository from "@kalfa/git/Repository";
-import { Context, Effect, type Layer, Option } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
-import { writerOver } from "./internal/write.ts";
+import { writerOf } from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
 import type * as MemoryHost from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
@@ -159,36 +159,43 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
   return [badOne, badList, refused];
 };
 
-// T4. Plant: put `update` or `write` on `CodeHost`, and the shape line fails; put `trouble` on `Writer`, and its shape line fails; give the memory host's
-// layer a requirement, or leave `Writer` or `Comments` out of it, and the layer line fails; make `writerOver` give anything but a `Writer`, and its line fails.
+// T4. Plant: put `update` or `write` on `CodeHost`, and the shape line fails; put `trouble` on a writer, and its shape line fails; give the memory host's
+// layer a requirement, or leave a writer out of it, and the layer line fails; make `writerOf` give anything but a writer of its kind, and its line fails.
 const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.CodeHost["Service"]>().toEqualTypeOf<{
     readonly get: <A>(read: Read.Read<A>) => Effect.Effect<A, Errors.ReadError>;
   }>();
-  expectTypeOf<CodeHost.Writer["Service"]>().toEqualTypeOf<{
-    readonly write: <A, E, R>(write: Write.Write<A, E, R>) => Effect.Effect<A, E | Errors.WriteError, R>;
+  expectTypeOf<CodeHost.CommitWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (write: Write.Write<"commit">) => Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>;
   }>();
-  expectTypeOf(writerOver).returns.toEqualTypeOf<CodeHost.Writer["Service"]>();
+  expectTypeOf<CodeHost.CommentWriter["Service"]>().toEqualTypeOf<{
+    readonly write: (
+      write: Write.Write<"comment">,
+    ) => Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>;
+  }>();
+  expectTypeOf(writerOf<"commit">).returns.toEqualTypeOf<CodeHost.CommitWriter["Service"]>();
+  expectTypeOf(writerOf<"comment">).returns.toEqualTypeOf<CodeHost.CommentWriter["Service"]>();
   expectTypeOf(layer).toEqualTypeOf<
-    Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Write.Commits | Write.Comments | MemoryHost.MemoryHost>
+    Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter | MemoryHost.MemoryHost>
   >();
 };
 
 interface WriteParts {
   readonly ask: HostCommit.HostCommit;
-  readonly writer: CodeHost.Writer["Service"];
+  readonly writer: CodeHost.CommitWriter["Service"];
   readonly branch: Ref.BranchName;
   readonly parent: CommitId;
 }
 
 // T5. Plant: make `Write`'s constructor public, and the `new` line compiles; add `WriteMayHaveApplied` to `ReadError`, and the never line fails; type
-// `changes` as `ReadonlyMap<string, …>`, and the edit line fails; type `write` as `(w: Write<unknown, unknown>) => Effect<unknown, …>`, and the answer
-// lines fail.
+// `changes` as `ReadonlyMap<string, …>`, and the edit line fails; type a writer's `write` as taking any `Write<Name>`, and the comment line compiles.
 const writeTypes = ({ ask, writer, branch, parent }: WriteParts) => {
-  expectTypeOf(Write.Write.commit(ask)).toEqualTypeOf<Write.Write<CommitId, HostCommit.Failure, Write.Commits>>();
+  expectTypeOf(Write.Write.commit(ask)).toEqualTypeOf<Write.Write<"commit">>();
   expectTypeOf(writer.write(Write.Write.commit(ask))).toEqualTypeOf<
-    Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError, Write.Commits>
+    Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>
   >();
+  expectTypeOf<Write.Answer<"commit">>().toEqualTypeOf<CommitId>();
+  expectTypeOf<Write.Failure<"commit">>().toEqualTypeOf<HostCommit.Failure>();
   expectTypeOf<Errors.WriteError>().toEqualTypeOf<
     Errors.HostUnavailable | Errors.HostRefused | Errors.WriteMayHaveApplied
   >();
@@ -207,16 +214,14 @@ const writeTypes = ({ ask, writer, branch, parent }: WriteParts) => {
   expectTypeOf<HostCommit.HostCommit["changes"]>().toEqualTypeOf<Repository.Edit>();
 
   // An object made first and passed after, so no check of an object literal's extra keys hides the real one: it is refused only because a write is nominal.
-  const name: Write.Name = "commit";
+  const name = "commit" as const;
   const forged = { name, attributes: {}, answered: (_id: CommitId) => ({}) };
 
   const refused = [
     // @ts-expect-error an object with every public key of a write is no write: only the constructors of Write make one
     writer.write(forged),
-    // @ts-expect-error the constructor is private: a caller cannot make a write of a made-up answer type with `new`
-    new Write.Write<string, never, never>("commit", {}, Effect.succeed("made up"), () => ({})),
-    // @ts-expect-error a commit answers a commit id, never a made-up type
-    writer.write<string, HostCommit.Failure, Write.Commits>(Write.Write.commit(ask)),
+    // @ts-expect-error the constructor is private: a caller cannot make a write with `new`
+    new Write.Write<"commit">("commit", {}, ask, () => ({})),
     // @ts-expect-error a branch the caller saw names where it saw it
     new HostCommit.OnBranch({ branch }),
     // @ts-expect-error a new branch names the parent of its commit
@@ -229,49 +234,49 @@ const writeTypes = ({ ask, writer, branch, parent }: WriteParts) => {
 interface CommentParts {
   readonly on: Comment.Target;
   readonly text: Comment.Text;
-  readonly writer: CodeHost.Writer["Service"];
+  readonly writer: CodeHost.CommentWriter["Service"];
   readonly ask: HostCommit.HostCommit;
-  readonly commenting: Layer.Layer<CodeHost.Writer | Write.Comments>;
+  readonly commenting: Layer.Layer<CodeHost.CommentWriter>;
   readonly issueId: Issue.IssueId;
   readonly changeNumber: ChangeRequest.ChangeNumber;
   readonly repository: RepositoryPath.RepositoryPath;
 }
 
-// T6. Plant: export `Comments` as a value from `Write.ts`, and the module's keys line and its `@ts-expect-error` fail; give `Write.commit` no requirement
-// (`R = never`), and the program that commits runs over a layer with no `Commits`; brand `IssueNumber` as `ChangeNumber`, and the number line compiles.
+// T6. Plant: export `writerOf` from `Write.ts`, and the module's keys line fails; let the comment writer take a commit, and its line compiles; brand
+// `IssueNumber` as `ChangeNumber`, and the number line compiles.
 const commentTypes = ({ on, text, writer, ask, commenting, issueId, changeNumber, repository }: CommentParts) => {
-  expectTypeOf(Write.Write.comment(on, text)).toEqualTypeOf<
-    Write.Write<Comment.Comment, Errors.HostUnreadable, Write.Comments>
-  >();
+  expectTypeOf(Write.Write.comment(on, text)).toEqualTypeOf<Write.Write<"comment">>();
   expectTypeOf(writer.write(Write.Write.comment(on, text))).toEqualTypeOf<
-    Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError, Write.Comments>
+    Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>
   >();
 
-  // A host that offers comments and no commits: a program that comments runs over it, and one that commits still needs `Commits`.
-  const comments = CodeHost.Writer.use((each) => each.write(Write.Write.comment(on, text))).pipe(
+  // A host that offers comments and no commits: a program that comments runs over it, and one that commits still needs a commit writer.
+  const comments = CodeHost.CommentWriter.use((each) => each.write(Write.Write.comment(on, text))).pipe(
     Effect.provide(commenting),
   );
-  const commits = CodeHost.Writer.use((each) => each.write(Write.Write.commit(ask))).pipe(Effect.provide(commenting));
+  const commits = CodeHost.CommitWriter.use((each) => each.write(Write.Write.commit(ask))).pipe(
+    Effect.provide(commenting),
+  );
 
   expectTypeOf(comments).toEqualTypeOf<
     Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError, never>
   >();
-  expectTypeOf(commits).toEqualTypeOf<Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError, Write.Commits>>();
+  expectTypeOf(commits).toEqualTypeOf<
+    Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError, CodeHost.CommitWriter>
+  >();
 
-  // The root's `Write` gives the class and nothing else as a value: no adapter service and no `run`.
+  // The root's `Write` gives the class and nothing else as a value: no writer and no reader of an ask.
   expectTypeOf<keyof typeof Codehost.Write>().toEqualTypeOf<"Write">();
 
   const refused = [
     Effect.runPromise(comments),
-    // @ts-expect-error a program that commits over a host with no `Commits` keeps it as a requirement, so it cannot run
+    // @ts-expect-error a program that commits over a host with no commit writer keeps it as a requirement, so it cannot run
     // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
     Effect.runPromise(commits),
-    // @ts-expect-error the adapter service of a comment is a type of the root's `Write`, never a value a program could call
-    Codehost.Write.Comments,
-    // @ts-expect-error nor is the commit's
-    Codehost.Write.Commits,
-    // @ts-expect-error nor the key a write is carried out by
-    Codehost.Write.run,
+    // @ts-expect-error the comment writer takes a comment, never a commit
+    writer.write(Write.Write.commit(ask)),
+    // @ts-expect-error the root's `Write` gives no way to make a writer
+    Codehost.Write.writerOf,
     // @ts-expect-error a plain string is no comment text: only a value that passed `Comment.Text` is
     Write.Write.comment(on, "a text"),
     // @ts-expect-error a bare issue id is no target: a target says which kind it is on
@@ -283,8 +288,8 @@ const commentTypes = ({ on, text, writer, ask, commenting, issueId, changeNumber
   return refused;
 };
 
-/** A service a forger declared by hand under the key of the comment's adapter service. */
-class Mine extends Context.Service<Mine, unknown>()("@kalfa/codehost/Comments") {}
+/** A service a forger declared by hand under the key of the comment writer. */
+class Mine extends Context.Service<Mine, unknown>()("@kalfa/codehost/CommentWriter") {}
 
 interface ForgeParts {
   readonly layer: ReturnType<typeof MemoryHost.layer>;
@@ -292,27 +297,19 @@ interface ForgeParts {
   readonly text: Comment.Text;
 }
 
-// T7. Plant: make `Comments` a service of `{ comment }` again, and the never line and the object literal's `@ts-expect-error` fail; put `[run]()` back on
-// `Write`, and its keys line fails; export `writer` from `CodeHost.ts` again, and the root's keys line and its `@ts-expect-error` fail; make
-// `CommentsAdapter` an interface with no `#` field, and the object literal compiles.
+// T7. Plant: give `Write` a public `ask` field, and its keys line fails; export `writerOf` from `CodeHost.ts`, and the root's keys line fails; bring
+// `Writer` back on `CodeHost`, and the keys line and its `@ts-expect-error` fail; type a writer's value as any object with `write`, and the literal compiles
+// as a write.
 const forgeTypes = ({ layer, on, text }: ForgeParts) => {
-  expectTypeOf<keyof Write.Comments["Service"]>().toBeNever();
-  expectTypeOf<keyof Write.Commits["Service"]>().toBeNever();
-  expectTypeOf<keyof Write.Write<Comment.Comment, Errors.HostUnreadable, Write.Comments>>().toEqualTypeOf<
-    "name" | "attributes" | "answered"
+  expectTypeOf<keyof Write.Write<"comment">>().toEqualTypeOf<"name" | "attributes" | "answered">();
+  expectTypeOf<keyof Write.Write<"commit">>().toEqualTypeOf<"name" | "attributes" | "answered">();
+  expectTypeOf<keyof typeof Codehost.CodeHost>().toEqualTypeOf<
+    "CodeHost" | "CommitWriter" | "CommentWriter" | "make"
   >();
-  expectTypeOf<keyof Write.Write<CommitId, HostCommit.Failure, Write.Commits>>().toEqualTypeOf<
-    "name" | "attributes" | "answered"
-  >();
-  expectTypeOf<keyof typeof Codehost.CodeHost>().toEqualTypeOf<"CodeHost" | "Writer" | "make">();
+  expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
+  expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();
 
-  // An object made first and given after, so no check of an object literal's extra keys hides the real one.
-  const literal = { comment: (_on: Comment.Target, _text: Comment.Text) => Effect.die("a forger's comment") };
-
-  // @ts-expect-error an object with the adapter's function is no adapter value: only this package makes one
-  const forgedValue: Write.Comments["Service"] = literal;
-
-  // A program that yields a hand-declared service under the comment's key keeps it as its own requirement over the memory host.
+  // A program that yields a hand-declared service under the comment writer's key keeps it as its own requirement over the memory host.
   const forging = Effect.gen(function* () {
     const held = yield* Mine;
 
@@ -322,14 +319,61 @@ const forgeTypes = ({ layer, on, text }: ForgeParts) => {
   expectTypeOf(forging).toEqualTypeOf<Effect.Effect<readonly [unknown, Comment.Target, Comment.Text], never, Mine>>();
 
   const refused = [
-    // @ts-expect-error a program that forged the comment's key still needs its own service, so it cannot run
+    // @ts-expect-error a program that forged the comment writer's key still needs its own service, so it cannot run
     // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
     Effect.runPromise(forging),
-    // @ts-expect-error the root gives no writer: a program writes only through the context's `Writer`
+    // @ts-expect-error the root gives no writer to write past the app's with
     Codehost.CodeHost.writer,
+    // @ts-expect-error nor one `Writer` of every kind
+    Codehost.CodeHost.Writer,
   ];
 
-  return [forgedValue, refused];
+  return refused;
+};
+
+interface ComposedParts {
+  readonly memory: ReturnType<typeof MemoryHost.layer>;
+  readonly github: Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter>;
+  readonly ask: HostCommit.HostCommit;
+  readonly on: Comment.Target;
+  readonly text: Comment.Text;
+}
+
+// T8. Plant: give the comment writer's `write` any `Write<Name>`, and the recheck's forge compiles; give `/github`'s layer a commit writer, and the
+// GitHub-only commit line compiles.
+const composedTypes = ({ memory, github, ask, on, text }: ComposedParts) => {
+  // Two hosts composed: each kind's writer is the one host that gives it, so a commit goes to memory and a comment to GitHub, typed right.
+  const both = Layer.merge(memory, github);
+  const committing = CodeHost.CommitWriter.use((each) => each.write(Write.Write.commit(ask))).pipe(
+    Effect.provide(both),
+  );
+  const commenting = CodeHost.CommentWriter.use((each) => each.write(Write.Write.comment(on, text))).pipe(
+    Effect.provide(both),
+  );
+
+  expectTypeOf(committing).toEqualTypeOf<Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError, never>>();
+  expectTypeOf(commenting).toEqualTypeOf<
+    Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError, never>
+  >();
+
+  // The recheck's forge: a commit carried by the writer GitHub gave, over the two hosts composed. It no longer type-checks.
+  const forged = CodeHost.CommentWriter.use((each) =>
+    // @ts-expect-error GitHub's writer is a comment writer: it takes no commit, so no program commits through it
+    each.write(Write.Write.commit(ask)),
+  ).pipe(Effect.provide(both));
+
+  // Over GitHub alone, a commit keeps the commit writer as a requirement.
+  const gitHubOnly = CodeHost.CommitWriter.use((each) => each.write(Write.Write.commit(ask))).pipe(
+    Effect.provide(github),
+  );
+
+  const refused = [
+    // @ts-expect-error a program that commits over a host with no commit writer cannot run
+    // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
+    Effect.runPromise(gitHubOnly),
+  ];
+
+  return [forged, refused];
 };
 
 it("T1 type: each read gives its own type, and a made-up answer, an object literal, a wrong argument and a missing filter do not compile", () => {
@@ -347,22 +391,27 @@ it("T3 type: an object of the two typed functions is Reads with no cast, and a w
   expectTypeOf(inputTypes).toBeFunction();
 });
 
-it("T4 type: CodeHost is exactly get, Writer exactly a write of any answer, failure and requirement, writerOver gives a Writer, and the memory host's layer is a Layer of CodeHost, Writer, Commits, Comments and MemoryHost with no error and no requirement", () => {
+it("T4 type: CodeHost is exactly get, each writer exactly a write of its own kind, writerOf gives a writer of its kind, and the memory host's layer is a Layer of CodeHost, both writers and MemoryHost with no error and no requirement", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(serviceTypes).toBeFunction();
 });
 
-it("T5 type: a commit write is a Write of a CommitId, its failures and Commits, the writer gives them with WriteError, WriteError is exactly three classes and no read error, an ask's edit is git's Edit, and a made-up write or a branch with no parent does not compile", () => {
+it("T5 type: a commit write is a Write of commit, the commit writer gives a CommitId with its failures and WriteError, WriteError is exactly three classes and no read error, an ask's edit is git's Edit, and a made-up write or a branch with no parent does not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(writeTypes).toBeFunction();
 });
 
-it("T6 type: a comment write is a Write of a Comment, HostUnreadable and Comments, a program that commits over a host of comments only still needs Commits, the root's Write has no service or run value, and a plain string, a bare id or a change request's number does not compile where a comment's text, target or an issue's number goes", () => {
+it("T6 type: a comment write is a Write of comment, a program that commits over a host of comments only still needs the commit writer, the comment writer takes no commit, the root's Write has no writer, and a plain string, a bare id or a change request's number does not compile where a comment's text, target or an issue's number goes", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(commentTypes).toBeFunction();
 });
 
-it("T7 type: the adapter values and a write hold no key a program could call, an object literal is no adapter value, the root's CodeHost has no writer, and a program that forged a write kind's key keeps its own service as a requirement", () => {
+it("T7 type: a write holds no key a program could call but name, attributes and answered, each writer holds only write, the root's CodeHost has no writer or Writer, and a program that forged a writer's key keeps its own service as a requirement", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(forgeTypes).toBeFunction();
+});
+
+it("T8 type: over two hosts composed, a commit and a comment each go through the one host that gives their writer, the recheck's forge of a commit through GitHub's comment writer does not compile, and a commit over GitHub alone keeps its writer as a requirement", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(composedTypes).toBeFunction();
 });

@@ -14,7 +14,7 @@ import { Base64, Base64Url, Hex } from "effect/encoding";
 import { between, path as repositoryPath } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
 import * as HostCommit from "./HostCommit.ts";
-import { type Commits, CommitsAdapter } from "./internal/write.ts";
+import type { Adapter } from "./internal/write.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 
 // ---------------------------------------------------------------------------------------------------------
@@ -788,15 +788,12 @@ export interface Calls {
   readonly asks: Array<HostCommit.HostCommit>;
 }
 
-/** An adapter's commit service that answers `answer` every time, and keeps each ask it was handed. */
-export const countingCommits = (
-  answer: Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>,
-  calls: Calls,
-): Commits["Service"] =>
-  new CommitsAdapter((ask) =>
+/** An adapter's commit function that answers `answer` every time, and keeps each ask it was handed. */
+export const countingCommits =
+  (answer: Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>, calls: Calls): Adapter<"commit"> =>
+  (ask) =>
     Effect.suspend(() => {
       calls.asks.push(ask);
 
       return answer;
-    }),
-  );
+    });

@@ -10,7 +10,7 @@ import type * as ChangeRequest from "./ChangeRequest.ts";
 import { between, changeId, listing, scene, WHITE_SPACE, type World, worldFrom } from "./CodeHost.test-support.ts";
 import * as Comment from "./Comment.ts";
 import * as Errors from "./Errors.ts";
-import { type Comments, CommentsAdapter } from "./internal/write.ts";
+import type { Adapter } from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 
@@ -326,15 +326,15 @@ export interface CommentCalls {
   readonly asks: Array<{ readonly on: Comment.Target; readonly text: Comment.Text }>;
 }
 
-/** An adapter's comment service that answers `answer` every time, and keeps each target and text it was handed. */
-export const countingComments = (
-  answer: Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>,
-  calls: CommentCalls,
-): Comments["Service"] =>
-  new CommentsAdapter((on, text) =>
+/** An adapter's comment function that answers `answer` every time, and keeps each target and text it was handed. */
+export const countingComments =
+  (
+    answer: Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>,
+    calls: CommentCalls,
+  ): Adapter<"comment"> =>
+  ({ on, text }) =>
     Effect.suspend(() => {
       calls.asks.push({ on, text });
 
       return answer;
-    }),
-  );
+    });

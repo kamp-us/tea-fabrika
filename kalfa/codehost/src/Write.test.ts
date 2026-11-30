@@ -1,5 +1,5 @@
-// F3 and F4: a write as a value. F3 holds that a write gives a program nothing to carry it out with but `Writer`; F4 that the
-// README's recorder, a `Writer` built over the context's one, still sees each write once and the host still holds it. F6, that a `Writer`
+// F3 and F4: a write as a value. F3 holds that a write gives a program nothing to carry it out with but a writer of its kind; F4 that the
+// README's recorders, each kind's writer built over the context's one, still see each write once and the host still holds it. F6, that a writer
 // carries a write only to its own layer's host, is in `github/CodeHostGitHub.test.ts`, since it builds GitHub hosts too. They run in
 // memory on every pull request.
 import { expect, it } from "@effect/vitest";
@@ -15,8 +15,8 @@ import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
-// F3. Plant: put `[run]()` back on `Write`; add a public `get effect()` that gives the write's effect; keep the effect in a public field;
-// give `Write` a public `static run(write)` that gives a write's effect.
+// F3. Plant: add a public `get ask()` that gives the write's ask; keep the ask in a public field; give `Write` a public `static run(write)` that
+// gives a write's ask.
 it.effect.prop(
   "F3 a write gives a program nothing to carry it out with: its own keys are name and attributes, its prototype's constructor and answered with no symbol, its class's statics only commit and comment, answered gives no Effect, no key gives one, its statics included, and its constructor is Write",
   { commits: commitScene, comments: commentScene },
@@ -78,7 +78,7 @@ it.effect.prop(
   RUNS,
 );
 
-// F4. Plant: run a comment write's effect when it is made; let `writer` answer without carrying the write out.
+// F4. Plant: let a writer carry each write twice; let the memory host's comment adapter answer without keeping the comment.
 it.effect.prop(
   "F4 the README's recorder over the memory host sees each drawn commit and comment once, with its name and attributes, and the host holds what it wrote",
   { commits: commitScene, comments: commentScene },
@@ -94,7 +94,7 @@ it.effect.prop(
         const write = Write.Write.commit(each.ask);
 
         const { made, after } = yield* Effect.gen(function* () {
-          const writer = yield* CodeHost.Writer;
+          const writer = yield* CodeHost.CommitWriter;
           const made = yield* writer.write(write);
 
           return { made, after: yield* MemoryHost.MemoryHost.use((controls) => controls.get) };
@@ -118,7 +118,7 @@ it.effect.prop(
         const write = Write.Write.comment(target.on, commentWorlds.line);
 
         const { posted, after } = yield* Effect.gen(function* () {
-          const writer = yield* CodeHost.Writer;
+          const writer = yield* CodeHost.CommentWriter;
           const posted = yield* writer.write(write);
 
           return { posted, after: yield* MemoryHost.MemoryHost.use((controls) => controls.get) };
