@@ -220,7 +220,7 @@ const table = (draw: RuleDraw) => `${draw.words[0]}`;
 const key = (draw: RuleDraw) => `${draw.words[1]}`;
 
 /** An author's message with the word "Expected" at its start (n = 0), in its middle (1) and at its end (2). */
-const said = (draw: RuleDraw, n: number) =>
+export const said = (draw: RuleDraw, n: number) =>
   [`Expected ${draw.words[7]}`, `use the Expected ${draw.words[7]}`, `use ${draw.words[7]} Expected`][n] ?? "";
 
 const odd = (n: number) => (n % 2 === 0 ? n + 1 : n);
@@ -230,7 +230,7 @@ const title = (draw: RuleDraw) => `a ${draw.words[2]} ${draw.words[3]}`;
 const description = (draw: RuleDraw) => `Use ${draw.words[4]} ${draw.words[5]}.`;
 
 /** The declared text of (j). */
-const declared = (draw: RuleDraw) => `an even number of ${draw.words[6]}`;
+export const declared = (draw: RuleDraw) => `an even number of ${draw.words[6]}`;
 
 const even = Schema.makeFilter((n: number) => n % 2 === 0);
 

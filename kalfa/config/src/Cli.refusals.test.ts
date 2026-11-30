@@ -22,6 +22,7 @@ import { runsFor } from "@kampus/vitest";
 import { Cause, ConfigProvider, Effect, Exit, Option, Redacted, Schema } from "effect";
 import {
   command,
+  declared,
   denial,
   EnvironmentDraw,
   ENVIRONMENT_SITES,
@@ -60,6 +61,7 @@ import {
   repoPath,
   ruleCases,
   ruleText,
+  said,
   settingName,
   SourceDraw,
   siteWords,
@@ -250,6 +252,78 @@ it.effect.prop(
       const reach = new Reach<ShortId>(SHORT_IDS);
 
       for (const one of shortCases(draw, need, spare)) {
+        const found = refusal(
+          yield* startOn(makeGroup(draw, [one.setting]), {
+            files: { [repoPath(draw)]: fileText(draw, one.raw) },
+            env: { HOME: draw.home },
+            repo: draw.repo,
+          }),
+        );
+
+        expect(found.reason, `(${one.id}) the reason`).toBe("invalid");
+        expect(found.place, `(${one.id}) the place is the repo file at the key's line`).toEqual(
+          filePlace("repo", repoName(draw), keyLine(draw)),
+        );
+        expect(found.message, `(${one.id}) the message`).toBe(
+          `${repoName(draw)}, line ${keyLine(draw)}: ${settingName(draw)} is not ${one.tail}\n  ${draw.app} did not start.`,
+        );
+        reach.mark(one.id);
+      }
+
+      reach.done();
+    }),
+  check,
+);
+
+// ---------------------------------------------------------------------------------------------
+// RF11, a check's own message is said as written
+// ---------------------------------------------------------------------------------------------
+
+// Ticket 3041 (.kalfa/quests/duration-text-message-PLAN.md). A filter's declared `message` is the author's sentence, read
+// before its `expected`, as Effect's own formatter reads it. (dt) is the ticket's case: a checked `DurationText` has no
+// title and no description of its own, so the refusal says the pattern filter's message, never the pattern.
+
+type MessageId = "s1" | "s2" | "s3" | "dt";
+
+const MESSAGE_IDS: ReadonlyArray<MessageId> = ["s1", "s2", "s3", "dt"];
+
+/** Setting.DurationText's rule, written out here from the plan, never read from the code. */
+const DURATION_RULE =
+  "Expected a number above zero, white space and a unit from nanos to weeks, such as 10 seconds or 1.5 hours. Nanos take a whole number, a fraction has at most three places, and a number has a whole part of at most 15 digits.";
+
+/** One case per class: (s1) to (s3) a filter that declares both `expected` and `message`, with "Expected" at the start, middle and end of the message; (dt) a checked `DurationText` given `0 seconds`. */
+const messageCases = (draw: RuleDraw) =>
+  [
+    ...(["s1", "s2", "s3"] as const).map((id, n) => ({
+      id,
+      setting: short(
+        draw,
+        Schema.String.check(Schema.makeFilter(() => false, { expected: declared(draw), message: said(draw, n) })),
+      ),
+      raw: JSON.stringify(draw.secret),
+      tail: `a valid value. ${said(draw, n)}`,
+    })),
+    {
+      id: "dt",
+      setting: short(draw, Setting.DurationText.check(Schema.makeFilter(() => true))),
+      raw: '"0 seconds"',
+      tail: `a valid value. ${DURATION_RULE}`,
+    },
+  ] satisfies ReadonlyArray<{
+    readonly id: MessageId;
+    readonly setting: Setting.Any;
+    readonly raw: string;
+    readonly tail: string;
+  }>;
+
+it.effect.prop(
+  "RF11 a check's own message is said as written: each run builds one group per class (s1), (s2), (s3) and (dt), and each start fails `invalid` at the key's line with the filter's declared message as its author wrote it, never its `expected`, the value or the pattern",
+  { draw: RuleDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const reach = new Reach<MessageId>(MESSAGE_IDS);
+
+      for (const one of messageCases(draw)) {
         const found = refusal(
           yield* startOn(makeGroup(draw, [one.setting]), {
             files: { [repoPath(draw)]: fileText(draw, one.raw) },
