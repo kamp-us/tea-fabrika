@@ -68,20 +68,19 @@ interface CopiesScene {
   readonly name: string;
 }
 
-/** The scenes of two copies for one run: 1 to 3 slots, two classes at least, and a conflict bound of 2 at least, so one conflict reads again. */
+/**
+ * The scenes of two copies for one run: 1 to 3 slots, two classes at least, and the conflict bound drawn from 1 to 40 as the settings draw it. (az) runs
+ * once more at bound 1, so every run reaches the bound a single conflict meets.
+ */
 export const copiesScenes = (texture: CatchUpTexture): ReadonlyArray<CopiesScene> => {
-  const base = settingsFrom({
-    ...texture.settings,
-    classCount: Math.max(2, texture.settings.classCount),
-    conflicts: Math.max(2, texture.settings.conflicts),
-  });
+  const base = settingsFrom({ ...texture.settings, classCount: Math.max(2, texture.settings.classCount) });
   const raw = { ...base, slots: Math.min(3, base.slots) };
 
-  return (["(az) different choices", "(ba) the same choice"] as const).map((label, index) => ({
-    label,
-    raw,
-    name: `${texture.pool.slice(80, 92)}.${index}`,
-  }));
+  return [
+    { label: "(az) different choices", raw, name: `${texture.pool.slice(80, 92)}.0` },
+    { label: "(az) different choices", raw: { ...raw, conflicts: 1 }, name: `${texture.pool.slice(80, 92)}.1` },
+    { label: "(ba) the same choice", raw, name: `${texture.pool.slice(80, 92)}.2` },
+  ];
 };
 
 /** What a two-copies scene saw. */

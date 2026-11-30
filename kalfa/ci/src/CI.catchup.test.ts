@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Option } from "effect";
 import { asBuildId, commitsFrom } from "./BuildHost.test-support.ts";
 import {
+  catchUpSettings,
   catchUpTexture,
   counted,
   downRun,
@@ -17,6 +18,8 @@ import {
   healScenes,
   jobsOf,
   reportOf,
+  STUCK,
+  stuckRun,
 } from "./CI.catchup.test-support.ts";
 import { foldEntries } from "./CI.test-support.ts";
 import { RUNS } from "./CI.world.test-support.ts";
@@ -120,9 +123,10 @@ it.effect.prop(
 );
 
 // C14. Plant: (1) no heal: (bb) red. (2) start every running build: the "never asked" check red. (3) heal after the keeps, from the fold after them: a
-// build a keep's round seated is started twice, red. (4) heal by appending a new Seated in place of a start: red.
+// build a keep's round seated is started twice, red. (4) heal by appending a new Seated in place of a start: red. (5) ignore a failed heal start, so no
+// pass runs again: (bb) with start still failing red.
 it.effect.prop(
-  "C14 a seat with no build is started at restart: each build on record as running that the host does not have is asked start once by the new layer, with its jobs, and then runs on the host once; a running build list gave is never asked start; a waiting build is never started out of turn",
+  "C14 a seat with no build is started at restart: each build on record as running that the host does not have is asked start once by the new layer, with its jobs, and then runs on the host once; when start still fails then, the pass runs again after the wait and starts it once start answers; a running build list gave is never asked start; a waiting build is never started out of turn",
   { drawn: catchUpTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -155,7 +159,7 @@ it.effect.prop(
         }
 
         for (const build of [...seen.onHost, seen.stranger]) {
-          if (startsOf(build).length > 0) {
+          if (seen.everyCall.some((each) => each.call === "start" && each.about === build)) {
             problems.push(`${build}: the host ran it, and the new layer asked start again`);
           }
         }
@@ -234,6 +238,31 @@ it.effect.prop(
 
         expect(problems.join("\n"), scene.label).toBe("");
       }
+    }),
+  RUNS,
+);
+
+// C16. Plant: (1) the layer waits for the first catch-up to end or fail: "list hangs" red. (2) the layer is not released when its first pass fails:
+// "read fails" red.
+it.effect.prop(
+  "C16 a stuck first catch-up never blocks the layer: a new layer started over a running build while the host's list fails, while it never answers, or while the Ledger's read fails, is built, and once the Ledger reads again it answers a request with its build and a get of it",
+  { drawn: catchUpTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+      const raw = { ...catchUpSettings(drawn), slots: Math.min(2, catchUpSettings(drawn).slots) };
+      const values = yield* startedValues(raw);
+      const problems: Array<string> = [];
+
+      for (const [index, stuck] of STUCK.entries()) {
+        const seen = yield* stuckRun(stuck, raw, values, commit, `${drawn.pool.slice(0, 12)}.stuck${index}`);
+
+        if (!seen.built || seen.requested !== seen.asked || !["Running", "Waiting"].includes(seen.read)) {
+          problems.push(`${stuck}: built ${seen.built}, request answered ${seen.requested}, get ${seen.read}`);
+        }
+      }
+
+      expect(problems.join("\n")).toBe("");
     }),
   RUNS,
 );

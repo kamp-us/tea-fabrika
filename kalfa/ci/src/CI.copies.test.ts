@@ -11,9 +11,10 @@ import { Seated, toEntry } from "./Fact.ts";
 import { startedValues } from "./Settings.test-support.ts";
 
 // C13. Plant: (1) append Seated with no expected revision: (az) red. (2) on a conflict, append the same seat again at the new head without folding again:
-// (az) red. (3) start a build when its seat append fails or conflicts: (az) red on the host's list.
+// (az) red. (3) start a build when its seat append fails or conflicts: (az) red on the host's list. (4) drop the bound on conflicts
+// in a row: (az) at bound 1 red.
 it.effect.prop(
-  "C13 two copies: two layers over one ledger and one host, the second copy's read made before the first copy's seat lands, never hold more running builds than ci.slots at any revision of the stream; the stale seat ends RevisionConflict and is never kept; every Seated either copy appended named the head it read; the same choice from both is one entry; the host's list holds each seated build once, and changes reported it running once",
+  "C13 two copies: two layers over one ledger and one host, the second copy's read made before the first copy's seat lands, the second copy's request at ci.conflicts 1 failing CiUnavailable with that RevisionConflict, never hold more running builds than ci.slots at any revision of the stream; the stale seat ends RevisionConflict and is never kept; every Seated either copy appended named the head it read; the same choice from both is one entry; the host's list holds each seated build once, and changes reported it running once",
   { drawn: catchUpTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -76,8 +77,11 @@ it.effect.prop(
             );
           }
 
-          if (seated.some((build) => build === seen.contested) || seen.answered !== seen.contested) {
-            problems.push(`the stale seat is on record, or its request answered ${seen.answered}`);
+          // At bound 1 the one conflict is the last the call takes: copy B's request fails, and its build waits on record.
+          const answer = scene.raw.conflicts === 1 ? "CiUnavailable RevisionConflict" : seen.contested;
+
+          if (seated.some((build) => build === seen.contested) || seen.answered !== answer) {
+            problems.push(`the stale seat is on record, or its request answered ${seen.answered}, not ${answer}`);
           }
         } else {
           const both = seats.filter((each) => each.id === seatId);
