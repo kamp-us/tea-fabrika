@@ -85,7 +85,20 @@ import {
   withResource,
 } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
-import { app, drawn, installation, issuedToken, keyAt, narrowings, readJwt } from "./Login.test-support.ts";
+import {
+  app,
+  atStart,
+  bothTo,
+  drawn,
+  installation,
+  issuedToken,
+  keyAt,
+  MINUTE,
+  moveTo,
+  narrowings,
+  readJwt,
+  START,
+} from "./Login.test-support.ts";
 import { ListBranches } from "./Pages.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
@@ -124,6 +137,10 @@ const standIn = (script: Script) => {
 
     seen.push(entry);
 
+    // A turn of the event loop before each answer, so a law whose code sends again with no wait still lets `bounded`'s real
+    // timer fire: a loop of Promises alone would starve it, and the law would hang with no message.
+    await new Promise((resolve) => setImmediate(resolve));
+
     return script(entry, seen.length - 1);
   };
 
@@ -154,6 +171,18 @@ interface Options {
   /** The longest wait, as the setting's text: `0 seconds` unless given, so a limit fails at once. */
   readonly longestWait?: string;
 }
+
+/** How long, on the real clock, one run may take: a loop that never waits never moves `TestClock`, so it would hang the law. */
+const HUNG = Duration.seconds(10);
+
+/** Runs `effect`, or dies saying it ran on past `HUNG` of real time, so a law fails with a message where it would hang. */
+const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.raceFirst(
+    effect,
+    TestClock.withLive(Effect.sleep(HUNG)).pipe(
+      Effect.andThen(Effect.die("the run did not end within 10 seconds of real time: it loops with no wait")),
+    ),
+  );
 
 /** The live Layer over the real `FetchHttpClient.layer`, for a login's token and the settings. */
 const liveLayer = (options: Options) =>
@@ -201,7 +230,7 @@ const through = <A, E>(
     );
 
     return { exit, seen: stand.seen, spans, logs };
-  });
+  }).pipe(bounded);
 
 const API_VERSION = "2022-11-28";
 
@@ -1566,9 +1595,12 @@ const MOST_WAITS = 10;
 /**
  * Runs `program` in a fiber of its own, on a Clock that tells each wait as it starts, and moves `TestClock` by each wait, so the
  * fiber wakes exactly when its wait ends, until the program ends. A wait is told only once the program has reached it, so a reply
- * read from a Promise (the stand-in's) is read at the time it was sent.
+ * read from a Promise (the stand-in's) is read at the time it was sent. `moved` runs before each move, with its length.
  */
-const drive = <A, E>(program: Effect.Effect<A, E>): Effect.Effect<Driven<A, E>> =>
+const drive = <A, E>(
+  program: Effect.Effect<A, E>,
+  moved: (millis: number) => Effect.Effect<void> = () => Effect.void,
+): Effect.Effect<Driven<A, E>> =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
     const asleep = yield* Queue.unbounded<number>();
@@ -1599,11 +1631,13 @@ const drive = <A, E>(program: Effect.Effect<A, E>): Effect.Effect<Driven<A, E>> 
         return { exit: Exit.die(`still waiting after ${MOST_WAITS} waits`), slept };
       }
 
+      // Anything else that keeps time (auth-app's `Date`, in a law that fakes it) moves first, while the program sleeps.
+      yield* moved(next.value);
       yield* TestClock.adjust(next.value);
     }
 
     return { exit: yield* Fiber.await(fiber), slept };
-  });
+  }).pipe(bounded);
 
 /** What one waited run did: how it ended, its waits, when each request was sent (ms on the Clock) and what it was, and its spans. */
 interface Waited<A, E> extends Driven<A, E> {
@@ -1644,6 +1678,7 @@ const waitedLive = <A, E>(
   program: Effect.Effect<A, E, GitHub.GitHub>,
   options: Options,
   script: Script,
+  moved?: (millis: number) => Effect.Effect<void>,
 ): Effect.Effect<Waited<A, E | GitHub.GitHubError | GitHub.RateLimited>> =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
@@ -1663,6 +1698,7 @@ const waitedLive = <A, E>(
         Effect.provideService(FetchHttpClient.Fetch, fetch),
         Effect.withTracer(tracer),
       ),
+      moved,
     );
 
     return { ...run, sent: stand.seen.map((request, index) => ({ at: times[index] ?? -1, request })), spans };
@@ -1963,6 +1999,30 @@ describe("W6, the span", () => {
             absent: [...WAIT_KEYS, "kalfa.github.resource"],
           },
           {
+            // A primary limit with its resource, waited out, then a bare 429 the call gives up on: the span says the last.
+            name: "gave up on the second limit, the first had a resource",
+            steps: [
+              {
+                ...retryAfter(wait, 403),
+                headers: {
+                  "x-ratelimit-remaining": "0",
+                  "x-ratelimit-reset": String(drawn.now + wait),
+                  "x-ratelimit-resource": "core",
+                },
+              },
+              { name: "a bare 429", status: 429, headers: {}, body: "" },
+              ok,
+            ],
+            longest: (wait + 1 + 60) * 1000,
+            attributes: {
+              "http.response.status_code": 429,
+              "kalfa.github.limit": "secondary",
+              "kalfa.github.until": new Date(now + (wait + 1 + 60) * 1000).toISOString(),
+              "kalfa.github.waits": 1,
+            },
+            absent: ["kalfa.github.resource"],
+          },
+          {
             name: "met no limit",
             steps: [ok],
             longest: DEFAULT_LONGEST,
@@ -2023,10 +2083,11 @@ const branchPage = (page: number, count: number): Response =>
 const pageAsked = (url: string): number => Number(new URL(url).searchParams.get("page") ?? "1");
 
 // W7. Plant: `Stream.retry` on `pages` in place of the wire (the pages before the limited one are asked again); the wait around
-// `call` in GitHub.ts (the installation's token ask waits under two budgets).
+// `call` in GitHub.ts (the pages are not waited); the wait inside the wire, under the login (the check at build waits). Fix round 1
+// of 2730: the check at build no longer waits.
 describe("W7, where it waits", () => {
   it.effect.prop(
-    "only the limited request is sent again: a page of a list, with the pages before it asked once each; a POST, with the same body; a route sent as nobody; and an installation's token ask, after which the Layer builds and its first call succeeds",
+    "only the limited request is sent again: a page of a list, with the pages before it asked once each; a POST, with the same body; a route sent as nobody; and an installation's check at build, which does not wait and fails with the token route's RateLimited",
     { drawn: drawn16 },
     ({ drawn: draw }) =>
       Effect.gen(function* () {
@@ -2163,32 +2224,158 @@ describe("W7, where it waits", () => {
           }
         }
 
-        // An installation whose token ask is limited, then answered: the Layer builds after the one wait, and its call succeeds.
+        // An installation whose check at build is limited: the Layer's own check does not wait (the wait is around each call's
+        // send, above the login), so the Layer fails at once with the token route's RateLimited, though the longest wait fits it.
         const pair = keyAt(draw.login.key);
-        const token = issuedToken(draw.login.appId, 0);
 
         yield* TestClock.setTime(now);
         const logged = yield* waitedLive(
           GitHub.call(GetRepo, { params }),
           { login: "", as: installation(draw.login, pair.privatePem), longestWait: longestText(resend) },
-          (_seen, index) =>
-            index === 0
-              ? reply("{}", 429, { "retry-after": String(wait) })
-              : index === 1
-                ? tokenAnswer(token)
-                : reply(JSON.stringify(REPO_ANSWER)),
+          () => reply("{}", 429, { "retry-after": String(wait) }),
         );
 
-        expect(Exit.isSuccess(logged.exit), "the installation").toBe(true);
+        const held = failure(logged.exit);
+
+        expect(held?._tag, "the installation's check").toBe("RateLimited");
+        expect(held?.operation, "the installation's check").toBe(
+          "POST /app/installations/{installation_id}/access_tokens",
+        );
         expect(
           logged.sent.map(({ at }) => at - now),
-          "the installation: the ask, the ask again at the wake, then the call",
-        ).toStrictEqual([0, resend, resend]);
-        assert.deepStrictEqual(logged.sent[1]?.request, logged.sent[0]?.request, "the same token ask again");
-        expect((logged.sent[2]?.request as Seen | undefined)?.headers.authorization, "the call").toBe(
-          `Bearer ${token}`,
-        );
+          "the installation's check: one ask, no wait",
+        ).toStrictEqual([0]);
       }),
     { arbitrary: { seed: SEED, runs: 10 } },
+  );
+});
+
+/** The token route's answer, made at the faked `Date`: a token GitHub says lasts an hour. */
+const tokenAt = (token: string) =>
+  reply(
+    JSON.stringify({
+      token,
+      expires_at: new Date(Date.now() + 60 * MINUTE).toISOString(),
+      repository_selection: "all",
+    }),
+    201,
+  );
+
+const TOKEN_ROUTE = "/access_tokens";
+
+const drawn17 = Arbitrary.all({ login: drawn, wait: between(1, 120), age: between(50, 58) });
+
+// W8, fix round 1 of 2730. Plant: the wait inside the wire, under the login (the resend carries the old token; the token ask's wait
+// is in the token route's span, not the call's).
+describe("W8, an installation's call waits above its login", () => {
+  it.effect.prop(
+    "a call whose token expires while it waits is sent again with a new token; a call whose token ask is limited waits once, in the call's own span, then asks again and succeeds",
+    { drawn: drawn17 },
+    ({ drawn: draw }) =>
+      atStart(
+        Effect.gen(function* () {
+          const pair = keyAt(draw.login.key);
+          const first = issuedToken(draw.login.appId, 0);
+          const second = issuedToken(draw.login.appId, 1);
+          const as = installation(draw.login, pair.privatePem);
+          const read = GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } });
+          const both = (millis: number) => moveTo(Date.now() - START + millis);
+
+          // (a) The token is `age` minutes old when GitHub's primary limit says to wait 12 minutes: auth-app keeps a token 59
+          // minutes, so the resend needs a new one.
+          let asks = 0;
+          let reads = 0;
+          const reset = Math.floor(START / 1000) + (draw.age + 12) * 60;
+
+          const expiring = yield* waitedLive(
+            Effect.gen(function* () {
+              yield* read;
+              yield* bothTo(draw.age * MINUTE);
+
+              return yield* read;
+            }),
+            { login: "", as, longestWait: "15 minutes" },
+            (seen) => {
+              if (seen.url.endsWith(TOKEN_ROUTE)) {
+                asks += 1;
+
+                return tokenAt(asks === 1 ? first : second);
+              }
+
+              reads += 1;
+
+              return reads === 2
+                ? reply("{}", 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) })
+                : reply(JSON.stringify(REPO_ANSWER));
+            },
+            both,
+          );
+
+          const repoReads = expiring.sent
+            .map(({ request }) => request as Seen)
+            .filter((each) => !each.url.endsWith(TOKEN_ROUTE));
+
+          expect(Exit.isSuccess(expiring.exit), "(a) the call succeeds").toBe(true);
+          expect(asks, "(a) a new token was asked for").toBe(2);
+          expect(
+            repoReads.map((each) => each.headers.authorization),
+            "(a) the resend carries the new token",
+          ).toStrictEqual([`Bearer ${first}`, `Bearer ${first}`, `Bearer ${second}`]);
+
+          // (b) An hour on, the cached token is gone, and the token ask the call needs is limited: one wait, in the call's span.
+          yield* bothTo(0);
+          let limited = false;
+          let tokens = 0;
+
+          const asked = yield* waitedLive(
+            Effect.gen(function* () {
+              yield* read;
+              yield* bothTo(61 * MINUTE);
+
+              return yield* read;
+            }),
+            { login: "", as, longestWait: "15 minutes" },
+            (seen) => {
+              if (seen.url.endsWith(TOKEN_ROUTE)) {
+                if (tokens === 1 && !limited) {
+                  limited = true;
+
+                  return reply("{}", 429, { "retry-after": String(draw.wait) });
+                }
+
+                tokens += 1;
+
+                return tokenAt(tokens === 1 ? first : second);
+              }
+
+              return reply(JSON.stringify(REPO_ANSWER));
+            },
+            both,
+          );
+
+          expect(Exit.isSuccess(asked.exit), "(b) the call succeeds").toBe(true);
+          expect(
+            asked.slept.filter((millis) => millis > 0),
+            "(b) one wait, to one second past the retry-after",
+          ).toStrictEqual([(draw.wait + 1) * 1000]);
+          expect(
+            asked.sent.map(({ request }) => ((request as Seen).url.endsWith(TOKEN_ROUTE) ? "ask" : "read")),
+            "(b) the sends",
+          ).toStrictEqual(["ask", "read", "ask", "ask", "read"]);
+
+          const calls = asked.spans.filter((span) => span.name === "github.call");
+          const waitsOf = (operation: string) =>
+            calls
+              .filter((span) => span.attributes.get("kalfa.github.operation") === operation)
+              .map((span) => span.attributes.get("kalfa.github.waits"));
+
+          expect(waitsOf(GetRepo.route), "(b) the second read's span holds the one wait").toStrictEqual([undefined, 1]);
+          expect(
+            waitsOf("POST /app/installations/{installation_id}/access_tokens").filter((each) => each !== undefined),
+            "(b) no token ask's span holds a wait",
+          ).toStrictEqual([]);
+        }),
+      ),
+    { arbitrary: { seed: SEED, runs: 5 } },
   );
 });
