@@ -6,7 +6,7 @@
 //
 // A generator's reach is part of its law: `reachedGrants` names the classes, each read off the drawn world itself, so a class dropped from the
 // generator fails the law that names it, loudly.
-import { Arbitrary, Context, DateTime, Duration, Effect, Redacted, Schema } from "effect";
+import { Arbitrary, Cause, Context, DateTime, Duration, Effect, Exit, Redacted, Result, Schema } from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
 import * as AccessGrant from "./AccessGrant.ts";
 import { between, path } from "./CodeHost.test-support.ts";
@@ -323,6 +323,21 @@ export const countingRevoke = (
 
     return ends;
   });
+
+/** A day after the start: a host time no law's `lasts` reaches. */
+export const later = (world: GrantWorld) => DateTime.addDuration(world.start, Duration.days(10));
+
+/** The typed error a grant's exit failed with, or none. */
+export const failureOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) =>
+  Exit.isFailure(exit) ? Result.getOrUndefined(Cause.findError(exit.cause)) : undefined;
+
+/** An answer as plain data, all of it but the secret and the revoke. */
+export const plainAnswer = (answer: Omit<AccessGrant.Answer, "secret" | "revoke">) => ({
+  account: [answer.account.id, answer.account.name],
+  repositories: answer.repositories,
+  actions: answer.actions,
+  expires: DateTime.toEpochMillis(answer.expires),
+});
 
 /** A stand-in `give` that keeps what it was handed and answers with `answer`. */
 export const countingGive =

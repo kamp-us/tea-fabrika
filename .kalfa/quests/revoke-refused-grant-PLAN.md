@@ -39,9 +39,12 @@ return yield* check(ask, answer, bounds).pipe(Effect.onError(() => revoked(answe
   (`DELETE /projects/:id/access_tokens/:token_id`), not by the secret. A required field also means no adapter can
   forget it: T13 holds that at compile time. Cost: every place that builds an `Answer` gains one line (four places,
   listed in Files).
-- **Call 2, 90%: `Effect.onError`, not `tapError` or `ensuring`.** `onError` runs on a failure and on an interrupt, and
-  its finalizer is not interrupted (`effect/src/Effect.ts`, `onError`, "The provided effect will not be interrupted").
-  `ensuring` would revoke given grants too. `tapError` would miss an interrupt between the answer and the check.
+- **Call 2, 90%: `Effect.onError`, not `tapError` or `ensuring`.** `onError` runs on a failure and on an interrupt of
+  the effect it wraps, and its finalizer is not interrupted (`effect/src/Effect.ts`, `onError`, "The provided effect will
+  not be interrupted"). `ensuring` would revoke given grants too. **Corrected after review:** `onError` wraps only
+  `check`, so it covers an interrupt during the check, not one after `give` answers and before `check` starts. There the
+  revoke is skipped and the token stays live; the same gap sits between GitHub's token call and its inner `onError`.
+  Ticketed as https://github.com/kamp-us/tea-fabrika/issues/2981.
 - **Call 3, 90%: a revoke never changes the outcome.** A refused grant fails with the very `GrantRefused` it fails with
   today, whether the revoke worked or not. The revoke's outcome is recorded on the `codehost.grant` span:
   `kalfa.codehost.grant.revoked` (`true` or `false`) and, when `false`, `kalfa.codehost.grant.revoke.error` (the
@@ -149,7 +152,7 @@ const revoked = (revoke: Answer["revoke"]) =>
 
 // In make, the last line:
 return yield* check(ask, answer, { gives, asked, lasts, wider: settings.wider }).pipe(
-  // On a refusal or an interrupt, never on a grant: nobody holds a refused answer's secret.
+  // On a refusal, or an interrupt while the check runs, never on a grant (an interrupt before it: issue 2981).
   Effect.onError(() => revoked(answer.revoke)),
 );
 ```
@@ -345,13 +348,15 @@ _Avoid_: cancel, delete, invalidate, expire, kill
 
 ## What this plan cannot tell
 
-- **No law tells `onError` from `tapError`.** They differ only on an interrupt between the answer and the end of
-  `check`, and `check` has no step where a test can interrupt it (it only reads the clock). The choice rests on call 2
-  and Effect's documented behavior, not on a law.
+- **Corrected after review: a law can see the interrupt gap.** The review interrupted a grant whose uninterruptible
+  `give` sleeps 1 s and then answers (w) with `wider` false, at 500 ms: the log was `["answered"]`, so no revoke ran. No
+  law of this plan draws that case; the fix and its law are https://github.com/kamp-us/tea-fabrika/issues/2981.
 - **A token answer GitHub sends but this side cannot decode is still left live.** (k10) "expires soon": GitHub made the
   token, and the client refuses the whole answer, so the token is never read and cannot be revoked. P5 proves a token
   was handed out in each of these cases. See Findings.
 - **A token made while the call was interrupted mid-request** is never seen, so never revoked.
+- **A token read and then interrupted before the revoke's step starts** is left live (between `give` and `check`, and
+  between GitHub's token call and the steps after it). https://github.com/kamp-us/tea-fabrika/issues/2981.
 - **No real GitHub run.** The 204 and 401 come from GitHub's description and the fake. A run against the real API
   would show it (the `CodeHostGitHub.try.integration.test.ts` style), but that needs the App's key and the owner's
   account, and is not planned here.

@@ -386,6 +386,8 @@ const give =
         payload: { repositories: [repo], permissions: needs(asked.actions) },
       }).pipe(Effect.mapError((error) => readError(withoutAnswer(error))));
       const end = revoke(github, answer.token);
+      // An interrupt here, after the token call and before the steps below start, skips the revoke
+      // (https://github.com/kamp-us/tea-fabrika/issues/2981).
 
       return yield* Effect.gen(function* () {
         const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(

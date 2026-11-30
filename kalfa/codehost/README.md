@@ -579,7 +579,9 @@ A failure at any step reads as a read's does (the table above): a 404 (no instal
 the installation lacks) and a 403 are `HostRefused` `denied`, and a 401 is `HostRefused` `login`; a rate limit, a 5xx and no answer are `HostUnavailable`; an unreadable answer is `HostUnreadable`, and an
 unreadable token answer keeps only its message under it. A grant made but never received opens nothing, so a 5xx on the token route is
 `HostUnavailable`, never `WriteMayHaveApplied`. A token this side never read stays live at GitHub until its hour ends, since it cannot be
-revoked: a token answer that cannot be decoded, and a token made while the call was interrupted mid-request.
+revoked: a token answer that cannot be decoded, and a token made while the call was interrupted mid-request. A token that was read is also
+left live when the grant is interrupted after the answer and before the step that would revoke it starts: in the core, between `give` and
+the check; on GitHub, between the token call and the steps after it (https://github.com/kamp-us/tea-fabrika/issues/2981).
 
 **`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
 repository, a host commit needs `push` (GitHub's `contents: write`, which also reads the git data the commit reads), and a comment needs

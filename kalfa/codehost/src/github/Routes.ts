@@ -1,4 +1,5 @@
 import { CommitId } from "@kalfa/git/CommitId";
+import * as Ref from "@kalfa/git/Ref";
 /**
  * GitHub's words: the operations Code hosting declares on GitHub's REST API, with only the fields it reads. Not exported by the
  * package: no route and no Schema of GitHub's leaves the `/github` entry point.
@@ -204,7 +205,7 @@ export const GetRef = GitHub.route("GET /repos/{owner}/{repo}/git/ref/{ref}", {
  * @category routes
  */
 export const MatchingRefs = GitHub.route("GET /repos/{owner}/{repo}/git/matching-refs/{ref}", {
-  success: Schema.Array(Schema.Struct({ ref: Schema.String })),
+  success: Schema.Array(Schema.Struct({ ref: Ref.RefName })),
 });
 
 /**

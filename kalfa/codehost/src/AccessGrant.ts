@@ -330,8 +330,9 @@ const givenFor = (asked: Actions, gives: ReadonlyArray<Action>): boolean =>
  *
  * `gives` must hold every asked action, each once, in the order of `ACTIONS`, and give no request: one that does not is a fault in the adapter, and
  * the grant dies before the proof is read. The proof must be for the ask's object and allow every action the host gives, else the grant dies and
- * the host is never asked. The span holds the repository, the asked actions and what the host gives; on success the opened actions, `expires` as ISO
- * text and whether the grant opens an action outside what the host gives; on a refusal its reason. No span holds the secret or the account.
+ * the host is never asked. Once the proof passes, the span holds the repository, the asked actions and what the host gives; a grant that dies before
+ * that leaves them off. On success the span holds the opened actions, `expires` as ISO text and whether the grant opens an action outside what the
+ * host gives; on a refusal its reason. No span holds the secret or the account.
  * A refused answer is revoked before the refusal returns, and the span says whether that worked (`kalfa.codehost.grant.revoked`) and, when not, the
  * revoke's error (`kalfa.codehost.grant.revoke.error`); the refusal is the same either way.
  *
@@ -354,8 +355,6 @@ export const make = (
         );
       }
 
-      yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives });
-
       const proof = yield* readProof(ask);
 
       if (proof.object !== ask.object) {
@@ -370,12 +369,16 @@ export const make = (
         );
       }
 
+      // Only once the proof passes: before it, the ask is a claim no check has read.
+      yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives });
+
       // Before the host is asked, so a slow answer never makes a grant last longer.
       const asked = yield* DateTime.now;
       const answer = yield* host.give(new Asked({ repository: ask.repository, actions: ask.actions }));
 
       return yield* check(ask, answer, { gives, asked, lasts, wider: settings.wider }).pipe(
-        // On a refusal or an interrupt, never on a grant: nobody holds a refused answer's secret.
+        // On a refusal, or an interrupt while the check runs, never on a grant: nobody holds a refused answer's secret. An interrupt after
+        // `give` answers and before the check starts skips it (https://github.com/kamp-us/tea-fabrika/issues/2981).
         Effect.onError(() => revoked(answer.revoke)),
       );
     }),
