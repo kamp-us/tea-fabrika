@@ -1,26 +1,111 @@
 /**
- * fabrikalfa's own Worker. Its Init reads the commit it runs from `FABRIKALFA_COMMIT`: at deploy, Alchemy reads that name from the deploying
- * shell and binds it on the Worker, and the package's `deploy` script sets it from `git rev-parse HEAD`. A missing or malformed commit fails the
- * deploy before any upload. The runbook is `.kalfa/runbooks/deploy-fabrikalfa.md`.
+ * fabrikalfa's own Worker, and its Ledger object. The runbook is `.kalfa/runbooks/deploy-fabrikalfa.md`.
+ *
+ * **Details**
+ *
+ * Init reads two values, and Alchemy binds each on the Worker at deploy: `FABRIKALFA_COMMIT`, the commit it runs, which the package's
+ * `deploy` script sets from `git rev-parse HEAD`, and `FABRIKALFA_SETTINGS`, the settings snapshot `alchemy.run.ts` takes from the settings
+ * file. Init starts the settings from the snapshot and the relationship store from the settings, so a missing or malformed commit, a
+ * snapshot that does not fit, or a row the model refuses fails the deploy before any upload.
+ *
+ * Each request gets the Worker's env and version, which Secrets' Cloudflare store reads the App's key from and the grant route reads the
+ * askers' hashes from. Every record goes to the app's one Ledger object, `Records`, over its stub.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { Config, Effect } from "effect";
-import { Commit, serve } from "./Health.ts";
+import { type Calls, layer as ledgerLayer, serve as ledgerCalls, stub } from "@kalfa/ledger/cloudflare";
+import { Secrets } from "@kalfa/secrets";
+import * as CloudflareStore from "@kalfa/secrets/cloudflare";
+import * as SecretsLedger from "@kalfa/secrets/ledger";
+import { Config, Effect, Layer, Scope } from "effect";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import { FetchHttpClient, type HttpClient } from "effect/http";
+import * as Grant from "./Grant.ts";
+import { Commit } from "./Health.ts";
+import * as Relationships from "./Relationships.ts";
+import * as Routes from "./Routes.ts";
+import * as Settings from "./Settings.ts";
+
+/**
+ * The app's Ledger object: every record, and Secrets' own facts, are kept here.
+ *
+ * @category resources
+ */
+export class Records extends Cloudflare.DurableObject<Records, Calls>()("FabrikalfaLedger") {}
 
 /**
  * The Worker that answers fabrikalfa's routes.
  *
  * @category resources
  */
-export const Worker = Cloudflare.Worker(
-  "Fabrikalfa",
-  { name: "fabrikalfa", main: import.meta.url, compatibility: { date: "2026-10-12" } },
-  Effect.gen(function* () {
-    const commit = yield* Config.schema(Commit, "FABRIKALFA_COMMIT");
+export class Fabrikalfa extends Cloudflare.Worker<Fabrikalfa, Record<never, never>, Records>()("Fabrikalfa") {}
 
-    return { fetch: serve(commit) };
-  }),
+/** The name of the app's one Ledger object. */
+const LEDGER = "fabrikalfa";
+
+/**
+ * The Ledger object: the full Ledger on its own SQLite, built once for its life, and the calls it hands the platform.
+ *
+ * @category resources
+ */
+export const RecordsLive = Records.make(
+  Effect.succeed(
+    Effect.gen(function* () {
+      const built = yield* Layer.buildWithScope(ledgerLayer(), yield* Scope.make()).pipe(Effect.orDie);
+
+      return yield* ledgerCalls.pipe(Effect.provide(built));
+    }),
+  ),
 );
 
+/**
+ * The Worker's Init over the HTTP client GitHub is reached with: the real Worker's is `fetch`, and a test Worker's is a stand-in.
+ *
+ * @category resources
+ */
+export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
+  Effect.gen(function* () {
+    const commit = yield* Config.schema(Commit, "FABRIKALFA_COMMIT");
+    const snapshot = yield* Config.String("FABRIKALFA_SETTINGS");
+    const ledger = stub(yield* Records.from(Fabrikalfa), LEDGER);
+    const version = yield* Cloudflare.Workers.VersionMetadata();
+
+    // Built once, when the Worker starts: the settings, the store of their relationships, the ledger and the platform's services.
+    const settings = Settings.fromSnapshot(snapshot);
+    const started = yield* Layer.build(
+      Layer.mergeAll(
+        settings,
+        Layer.unwrap(Effect.map(Settings.group, (values) => Relationships.layer(values.relationships))).pipe(
+          Layer.provide(settings),
+        ),
+        ledger,
+        http,
+        SecureRandom.layerWebCrypto,
+      ).pipe(Layer.provideMerge(Digest.layerWebCrypto)),
+    ).pipe(Effect.mapError(Settings.asConfigError));
+
+    return {
+      fetch: Effect.gen(function* () {
+        const env = yield* Cloudflare.WorkerEnvironment;
+        const worker = CloudflareStore.layer({ env, version: yield* version });
+        const secrets = Layer.unwrap(
+          Effect.map(Settings.group, (values) =>
+            Secrets.layer({ stores: [CloudflareStore.store], declared: [Grant.AppKey], settings: values }),
+          ),
+        ).pipe(Layer.provide([SecretsLedger.layer, worker]));
+
+        return yield* Routes.serve(commit).pipe(
+          Effect.provide(Layer.merge(secrets, worker)),
+          Effect.provide(started),
+          // A route that fails or dies is the Worker's own fault: it answers 500 and holds nothing of the request.
+          Effect.catchCause(() => Effect.succeed(Routes.failed)),
+        );
+      }),
+    };
+  }).pipe(Effect.provide(Layer.mergeAll(RecordsLive, Cloudflare.Workers.VersionMetadataBinding)));
+
 // oxlint-disable-next-line import/no-default-export -- edge: Alchemy's generated Worker entry imports `main`'s default export (makeEffectVirtualEntry in @alchemy.run/cloudflare's Workers/Sources/Rolldown.ts)
-export default Worker;
+export default Fabrikalfa.make(
+  { name: "fabrikalfa", main: import.meta.url, compatibility: { date: "2026-10-12" } },
+  program(FetchHttpClient.layer),
+);

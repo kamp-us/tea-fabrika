@@ -12,6 +12,12 @@
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
+    "@kalfa/codehost": "workspace:*",
+    "@kalfa/config": "workspace:*",
+    "@kalfa/github": "workspace:*",
+    "@kalfa/ledger": "workspace:*",
+    "@kalfa/permissions": "workspace:*",
+    "@kalfa/secrets": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },
