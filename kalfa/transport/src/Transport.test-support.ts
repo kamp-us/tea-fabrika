@@ -1512,6 +1512,91 @@ export const connectionCases = (draw: HelloDraw): ReadonlyArray<ConnectionCase> 
   });
 };
 
+/** One hello: a connection case with no values after the answer, since only the chain reads those (H6, O1). */
+type HelloCase = Omit<ConnectionCase, "later" | "sent">;
+
+/** The hellos a drawn run makes: the same cases as `connectionCases`, each with the answer's batch and nothing after it. */
+export const helloCases = (draw: HelloDraw): ReadonlyArray<HelloCase> =>
+  connectionCases(draw).map(({ later: _later, sent: _sent, ...each }) => each);
+
+/** What one hello came to. */
+interface HelloOutcome {
+  readonly version: number;
+  readonly ping: Duration.Duration;
+  readonly answer: unknown;
+  /** What `make` was called with, in order. */
+  readonly made: ReadonlyArray<unknown>;
+  /** The far end's view of the connection, once it ended. */
+  readonly seen: Seen;
+}
+
+/** The far end of a case: the honest gateway, sending the answer's batch and the values after it, then reading `reads`. */
+const gatewayOf = (each: HelloCase, later: ReadonlyArray<Message>, reads: number): Program =>
+  honest({
+    app: each.app,
+    challenge: each.challenge,
+    versions: each.gateway.versions,
+    ping: each.gateway.ping,
+    answer: each.gateway.answer,
+    batch: each.batch,
+    later,
+    reads,
+    closes: each.first === "gateway" ? "after reading" : "never",
+  });
+
+/** The client's `connect` for a case, keeping what `make` is called with in `made`. */
+const connectOf = (each: HelloCase, made: Array<unknown>) =>
+  Transport.connect({
+    versions: each.client.versions,
+    features: each.client.features,
+    challenge: each.app.challenge,
+    hello: {
+      schema: each.app.proof,
+      make: (challenge: Plain["Type"]) => {
+        made.push(challenge);
+
+        return each.app.make(challenge);
+      },
+    },
+    answer: SignInAnswer,
+  });
+
+/** The far end's view of the connection served first after `before`, once it has read to the end. */
+const servedAfter = (harness: Harness, before: number, name: string) =>
+  Effect.gen(function* () {
+    const seen = harness.world.connections[before];
+
+    if (seen === undefined) {
+      return assert.fail(`${name}: no connection was served`);
+    }
+
+    yield* harness.within(Deferred.await(seen.ended));
+
+    return seen;
+  });
+
+/** Runs one hello on a harness: `connect` alone, with no chain after it, and waits for the far end to end. */
+export const runHello = (harness: Harness, each: HelloCase) =>
+  Effect.gen(function* () {
+    const before = harness.world.connections.length;
+
+    yield* harness.serve(gatewayOf(each, [], 0));
+
+    const made: Array<unknown> = [];
+    const connected = yield* harness.within(connectOf(each, made).pipe(Effect.scoped, Effect.provide(harness.client)));
+    const seen = yield* servedAfter(harness, before, each.name);
+
+    const outcome: HelloOutcome = {
+      version: connected.version,
+      ping: connected.ping,
+      answer: connected.answer,
+      made,
+      seen,
+    };
+
+    return outcome;
+  });
+
 /** What one connection came to. */
 interface CaseOutcome {
   readonly version: number;
@@ -1535,38 +1620,13 @@ export const runCase = (harness: Harness, each: ConnectionCase) =>
   Effect.gen(function* () {
     const before = { dials: harness.world.acquisitions, served: harness.world.connections.length };
 
-    yield* harness.serve(
-      honest({
-        app: each.app,
-        challenge: each.challenge,
-        versions: each.gateway.versions,
-        ping: each.gateway.ping,
-        answer: each.gateway.answer,
-        batch: each.batch,
-        later: each.later,
-        reads: each.sent.length,
-        closes: each.first === "gateway" ? "after reading" : "never",
-      }),
-    );
+    yield* harness.serve(gatewayOf(each, each.later, each.sent.length));
 
     const made: Array<unknown> = [];
 
     const run = yield* harness.within(
       Effect.gen(function* () {
-        const connected = yield* Transport.connect({
-          versions: each.client.versions,
-          features: each.client.features,
-          challenge: each.app.challenge,
-          hello: {
-            schema: each.app.proof,
-            make: (challenge: Plain["Type"]) => {
-              made.push(challenge);
-
-              return each.app.make(challenge);
-            },
-          },
-          answer: SignInAnswer,
-        });
+        const connected = yield* connectOf(each, made);
 
         const read = yield* end({
           socket: connected.socket,
@@ -1580,13 +1640,7 @@ export const runCase = (harness: Harness, each: ConnectionCase) =>
       }).pipe(Effect.scoped, Effect.provide(harness.client)),
     );
 
-    const seen = harness.world.connections[before.served];
-
-    if (seen === undefined) {
-      return assert.fail(`${each.name}: no connection was served`);
-    }
-
-    yield* harness.within(Deferred.await(seen.ended));
+    const seen = yield* servedAfter(harness, before.served, each.name);
 
     const gatewayRead = yield* readBy(seen);
 
@@ -2153,7 +2207,7 @@ const equivalenceFor = (schema: Plain) => {
 };
 
 /** H1: the answer comes back whole, with the version the pick gives, the ping, and a `make` called once with the challenge sent. */
-export const checkWhole = (each: ConnectionCase, out: CaseOutcome) => {
+export const checkWhole = (each: HelloCase, out: HelloOutcome) => {
   expect(out.version, `${each.name}: the highest version in both lists`).toBe(each.picked);
   expect(Duration.toMillis(out.ping), `${each.name}: the gateway's ping`).toBe(each.gateway.ping);
   expect(
@@ -2177,6 +2231,8 @@ export const checkOrder = (each: ConnectionCase, out: CaseOutcome) => {
     `${each.name}: what the gateway read, in order`,
   );
   expect(out.gatewayRead.length, `${each.name}: and all of it`).toBe(each.sent.length);
+  // H1 reads the gateway's own failures over the hello alone: this reads them over the values sent after it too.
+  expect(out.seen.errors, `${each.name}: the gateway failed on nothing of its own`).toEqual([]);
 };
 
 /** O1: one dial, one connection served, one challenge sent, and the gateway reads the close 1000. */
