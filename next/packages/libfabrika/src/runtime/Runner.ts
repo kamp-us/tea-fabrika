@@ -90,12 +90,18 @@ import { handsDelivery, Replied } from "./internal/handsDelivery.ts";
 import { type Failure, type Phase, Policy, type Receipt, Work } from "./internal/recovery.ts";
 import { firstPast, found, type Found, otherWriter } from "./internal/resend.ts";
 import {
+  attempting,
   capture,
+  checking,
   defaultPolicy,
   deliveryLimit,
+  idle,
+  Journal,
+  stepping,
   supervisor,
   Supervision,
   SupervisorMsg,
+  swapping,
 } from "./internal/supervisor.ts";
 import { MailDelivery } from "./MailDelivery.ts";
 import { DemonitorInput, MonitorInput } from "./Monitor.ts";
@@ -599,12 +605,12 @@ export class ProgramRunner extends Context.Service<
         // writer's exit is seen at the next step. A read outside a step is always fresh. The writes that
         // drop it are the ones the process table folds into a life's state or restarts: a start, an exit and
         // a down. An ack, a dead letter and a watch write lines that `status` does not read.
-        let stepping: Reading | null = null;
+        let stepReading: Reading | null = null;
 
         const forget = Effect.sync(() => {
-          if (stepping !== null) {
-            stepping.seen = null;
-            stepping.epoch += 1;
+          if (stepReading !== null) {
+            stepReading.seen = null;
+            stepReading.epoch += 1;
           }
         });
 
@@ -690,7 +696,7 @@ export class ProgramRunner extends Context.Service<
             lock.withPermit(
               Effect.suspend(() => {
                 const step: Reading = { seen: null, epoch: 0, open: true };
-                stepping = step;
+                stepReading = step;
 
                 return work.pipe(
                   Effect.provideService(InStep, step),
@@ -698,7 +704,7 @@ export class ProgramRunner extends Context.Service<
                     Effect.sync(() => {
                       step.open = false;
                       step.seen = null;
-                      stepping = null;
+                      stepReading = null;
                     }),
                   ),
                 );
@@ -793,15 +799,18 @@ export class ProgramRunner extends Context.Service<
         const recovering = (s: Supervision | null): boolean => s !== null && !isWork(s.journal);
 
         /** When recovery waits: down's own wait, or a successor's start that is not due yet. */
-        const waitUntil = (s: Supervision | null): number | null => {
-          const j = s?.journal;
-
-          return j?._tag === "writing_down" || j?._tag === "waiting_recovery"
-            ? j.recovery.until
-            : j?._tag === "waiting_start" && j.timing._tag === "scheduled"
-              ? j.timing.until
-              : null;
-        };
+        const waitUntil = (s: Supervision | null): number | null =>
+          s === null
+            ? null
+            : Journal.matchOrElse(
+                s.journal,
+                {
+                  writing_down: ({ recovery }) => recovery.until,
+                  waiting_recovery: ({ recovery }) => recovery.until,
+                  waiting_start: ({ timing }) => (timing._tag === "scheduled" ? timing.until : null),
+                },
+                () => null,
+              );
 
         /** One object alarm: program work is eligible only while live. */
         const setAlarm = Effect.fnUntraced(function* (retryAt?: number) {
@@ -862,7 +871,7 @@ export class ProgramRunner extends Context.Service<
         const finishSwap = Effect.fnUntraced(function* (prepared?: Live) {
           const s = yield* currentRecovery;
 
-          if (s.journal._tag !== "swapping") {
+          if (!swapping(s.journal)) {
             return;
           }
 
@@ -1191,12 +1200,15 @@ export class ProgramRunner extends Context.Service<
           // Another starter placed a successor while this one waited: adopt it.
           const j = supervision.journal;
 
-          const waited =
-            j._tag === "writing_down" || j._tag === "waiting_recovery"
-              ? j.recovery.process
-              : j._tag === "waiting_start" && j.timing._tag === "scheduled"
-                ? j.request.after
-                : null;
+          const waited = Journal.matchOrElse(
+            j,
+            {
+              writing_down: ({ recovery }) => recovery.process,
+              waiting_recovery: ({ recovery }) => recovery.process,
+              waiting_start: ({ timing, request }) => (timing._tag === "scheduled" ? request.after : null),
+            },
+            () => null,
+          );
 
           if (status.state._tag === "live" && waited !== null && status.state.process !== waited) {
             yield* send(
@@ -1212,12 +1224,15 @@ export class ProgramRunner extends Context.Service<
           const resumed = yield* currentRecovery;
           const now = resumed.journal;
 
-          const current =
-            now._tag === "idle"
-              ? now.process
-              : now._tag === "stepping" || now._tag === "checking"
-                ? now.attempt.process
-                : null;
+          const current = Journal.matchOrElse(
+            now,
+            {
+              idle: ({ process }) => process,
+              checking: ({ attempt }) => attempt.process,
+              stepping: ({ attempt }) => attempt.process,
+            },
+            () => null,
+          );
 
           if (current !== null) {
             yield* adopt(current, resumed.build);
@@ -1228,9 +1243,9 @@ export class ProgramRunner extends Context.Service<
             const marker = yield* store.readActivity;
 
             const letter =
-              (now._tag === "stepping" || now._tag === "checking") && now.attempt.process === process.id
+              attempting(now) && now.attempt.process === process.id
                 ? now.attempt.letter
-                : now._tag === "idle" && marker?._tag === "stepping" && marker.process === process.id
+                : idle(now) && marker?._tag === "stepping" && marker.process === process.id
                   ? marker.letter
                   : null;
 
@@ -1254,7 +1269,11 @@ export class ProgramRunner extends Context.Service<
 
           const waiting = (yield* currentRecovery).journal;
 
-          if (time !== undefined && waiting._tag === "waiting_recovery" && status.at >= waiting.recovery.until) {
+          if (
+            time !== undefined &&
+            Journal.isAnyOf(["waiting_recovery"])(waiting) &&
+            status.at >= waiting.recovery.until
+          ) {
             const meta = yield* from(null, yield* traceId);
             yield* send(SupervisorMsg.cases.due.make({ at: status.at, program: process.program, from: meta }));
             yield* continueRecovery();
@@ -1262,7 +1281,7 @@ export class ProgramRunner extends Context.Service<
 
           const latest = yield* currentRecovery;
 
-          if (latest.journal._tag === "idle") {
+          if (idle(latest.journal)) {
             yield* send(SupervisorMsg.cases.healthy.make({ at: status.at }));
           }
 
@@ -1275,7 +1294,7 @@ export class ProgramRunner extends Context.Service<
         const abandon = Effect.suspend(() => {
           const j = supervision?.journal;
 
-          return j?._tag === "stepping" || j?._tag === "checking"
+          return j !== undefined && attempting(j)
             ? complete(SupervisorMsg.cases.abandoned.make({ seq: j.attempt.seq })).pipe(
                 Effect.andThen(continueRecovery()),
               )
@@ -1320,7 +1339,7 @@ export class ProgramRunner extends Context.Service<
           if (j !== undefined && result._tag === "Failure") {
             const failed = Cause.findError(result.cause);
 
-            if (j._tag !== "stepping" && j._tag !== "checking") {
+            if (!attempting(j)) {
               return yield* Effect.failCause(result.cause);
             }
 
@@ -1360,7 +1379,7 @@ export class ProgramRunner extends Context.Service<
             const failure = capture(j.attempt, error);
 
             const msg: SupervisorMsg =
-              j._tag === "checking" && receipt !== undefined
+              checking(j) && receipt !== undefined
                 ? SupervisorMsg.cases.check_threw.make({
                     seq: attempt.seq,
                     receipt,
@@ -1385,7 +1404,7 @@ export class ProgramRunner extends Context.Service<
             return yield* wrapped;
           }
 
-          if (j?._tag === "stepping") {
+          if (j !== undefined && stepping(j)) {
             yield* send(SupervisorMsg.cases.finished.make({ seq: j.attempt.seq }));
           }
 
@@ -1428,7 +1447,7 @@ export class ProgramRunner extends Context.Service<
                   const j = supervision?.journal;
 
                   // `complete` took the begin, and a begin opens only its own letter's attempt (law J14): this narrows the type.
-                  if (j?._tag !== "stepping") {
+                  if (j === undefined || !stepping(j)) {
                     return yield* new LedgerError({ reason: "bad_row", cause: down });
                   }
 
@@ -2673,7 +2692,7 @@ export class ProgramRunner extends Context.Service<
 
                 const journal = supervision?.journal;
 
-                if (journal !== undefined && journal._tag !== "idle") {
+                if (journal !== undefined && !idle(journal)) {
                   yield* Effect.annotateCurrentSpan("outcome", "not_now");
 
                   return { answer: Swapped.cases.not_now.make({ state: journal._tag }), jobs: [] };
@@ -2976,8 +2995,7 @@ export class ProgramRunner extends Context.Service<
                 const j = s.journal;
 
                 const flying =
-                  (j._tag === "writing_exit" || j._tag === "waiting_start" || j._tag === "checkpointing") &&
-                  j.origin._tag === "manual"
+                  Journal.isAnyOf(["writing_exit", "waiting_start", "checkpointing"])(j) && j.origin._tag === "manual"
                     ? j.origin.request
                     : undefined;
 
@@ -3073,7 +3091,7 @@ export class ProgramRunner extends Context.Service<
                   Effect.gen(function* () {
                     const j = (yield* currentRecovery).journal;
 
-                    if (j._tag !== "checking") {
+                    if (!checking(j)) {
                       return yield* new LedgerError({ reason: "bad_row" });
                     }
 
@@ -3154,8 +3172,7 @@ export class ProgramRunner extends Context.Service<
                 terminal !== null &&
                 terminal !== undefined &&
                 supervision !== null &&
-                supervision.journal._tag !== "writing_dead" &&
-                supervision.journal._tag !== "writing_exit"
+                !Journal.isAnyOf(["writing_dead", "writing_exit"])(supervision.journal)
               ) {
                 return { answer: Sent.cases.refused.make({ reason: "dead" }), jobs: [] };
               }
