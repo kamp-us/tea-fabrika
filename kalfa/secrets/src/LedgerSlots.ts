@@ -202,18 +202,57 @@ export const layer: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys, never
 // ---- the keeping slots
 
 /**
- * What the keeping slots hold: before `connect`, the entries kept to send and the keys kept for each name; after it, the ledger and the entries a
- * failed send left.
+ * What the keeping slots keep to send: a `Signed` entry, or a kept public key. A key is sent as the strict slots would keep it, so whether a
+ * `Rotated` goes before it is read from the ledger at `connect`. The store that `Rotated` names is the key's own sign's: the key is kept first, and
+ * its `Signed`, recorded next, gives it the store.
+ */
+type Kept = Data.TaggedEnum<{
+  Use: { readonly pending: Pending };
+  Key: { readonly name: SecretName; readonly key: PublicKey; readonly store: typeof Name.StoreId.Type | undefined };
+}>;
+
+const Kept = Data.taggedEnum<Kept>();
+
+/**
+ * What the keeping slots hold: before `connect`, what was kept to send and the keys kept for each name; after it, the ledger and what a failed send
+ * left.
  */
 type State = Data.TaggedEnum<{
   Keeping: {
-    readonly pending: ReadonlyArray<Pending>;
+    readonly pending: ReadonlyArray<Kept>;
     readonly keys: ReadonlyMap<SecretName, ReadonlyArray<PublicKey>>;
   };
-  Connected: { readonly ledger: RemoteLedger["Service"]; readonly pending: ReadonlyArray<Pending> };
+  Connected: { readonly ledger: RemoteLedger["Service"]; readonly pending: ReadonlyArray<Kept> };
 }>;
 
 const State = Data.taggedEnum<State>();
+
+/**
+ * Sends a key kept before connect as a first sign would have kept it on the ledger: it reads the name's kept keys, and sends `Rotated` first when
+ * older ones are kept and this version is not. The key itself is always sent, so a key whose answer was lost goes again under its id. `Rotated`
+ * names the store of the key's `Signed`; a key whose sign was interrupted between the keep and the record has no store to name and goes without it.
+ * Both ids come from the version, so a resend is answered once.
+ */
+const sendKey = (
+  ledger: RemoteLedger["Service"],
+  name: SecretName,
+  key: PublicKey,
+  store: typeof Name.StoreId.Type | undefined,
+): Effect.Effect<void, Refusal | Failure> =>
+  Effect.gen(function* () {
+    const before = yield* readKeys(ledger, name);
+    const older = before.length > 0 && !before.some((each) => each.version === key.version);
+
+    if (older && store !== undefined) {
+      const rotated = yield* factEntry(new Recorder.Rotated({ name, store, version: key.version }));
+
+      yield* ledger.append(rotated.stream, rotated.id, rotated.entry);
+    }
+
+    const kept = keyEntry(name, key);
+
+    yield* ledger.append(kept.stream, kept.id, kept.entry);
+  });
 
 const isFailure = Schema.is(Failure);
 
@@ -228,9 +267,10 @@ export class Keeping extends Context.Service<
   Keeping,
   {
     /**
-     * Makes both slots strict at once, then appends what was kept, in order, each under the id it was given when kept. A sent entry and a refused one
-     * are dropped; one that failed stays, and the next `connect` sends it again under the same id. It never fails: the first failure or refusal is
-     * written on its span, `secrets.connect`, as `error.type`, and each one is on its own `ledger.append` span.
+     * Makes both slots strict at once, then appends what was kept, in order, each under the id it was given when kept; a kept key goes after a
+     * `Rotated` when the ledger holds older keys of its name. A sent entry and a refused one are dropped; one that failed stays, and the next
+     * `connect` sends it again under the same id. It never fails: the first failure or refusal is written on its span, `secrets.connect`, as
+     * `error.type`, and each one is on its own `ledger.append` span.
      */
     readonly connect: Effect.Effect<void, never, RemoteLedger>;
   }
@@ -267,7 +307,20 @@ export const keeping: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | Ke
           (held) =>
             fact._tag === "Signed"
               ? Effect.map(factEntry(fact), (pending) =>
-                  State.Keeping({ ...held, pending: [...held.pending, pending] }),
+                  State.Keeping({
+                    ...held,
+                    pending: [
+                      ...held.pending.map((each) =>
+                        Kept.$is("Key")(each) &&
+                        each.store === undefined &&
+                        each.name === fact.name &&
+                        each.key.version === fact.version
+                          ? Kept.Key({ ...each, store: fact.store })
+                          : each,
+                      ),
+                      Kept.Use({ pending }),
+                    ],
+                  }),
                 )
               : Effect.fail(notConnected()),
           (slots) => slots.recorder.record(fact),
@@ -284,7 +337,7 @@ export const keeping: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | Ke
               kept.some((each) => each.version === key.version)
                 ? held
                 : State.Keeping({
-                    pending: [...held.pending, keyEntry(name, key)],
+                    pending: [...held.pending, Kept.Key({ name, key, store: undefined })],
                     keys: new Map([...held.keys, [name, [...kept, key]]]),
                   }),
             );
@@ -309,11 +362,16 @@ export const keeping: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | Ke
         State.Connected({ ledger, pending: [] }),
       ]);
 
-      const failed: Array<Pending> = [];
+      const failed: Array<Kept> = [];
       let first: string | undefined;
 
       for (const each of pending) {
-        const sent = yield* Effect.result(ledger.append(each.stream, each.id, each.entry));
+        const sent = yield* Effect.result(
+          Kept.$match(each, {
+            Use: ({ pending: use }) => ledger.append(use.stream, use.id, use.entry),
+            Key: ({ name, key, store }) => sendKey(ledger, name, key, store),
+          }),
+        );
 
         if (Result.isFailure(sent)) {
           first ??= sent.failure._tag;
