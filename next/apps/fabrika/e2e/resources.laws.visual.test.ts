@@ -197,7 +197,7 @@ const leftBehind = (trace: ReadonlyArray<Row>) =>
 /** Wait for the child to note that it holds `at`, then signal it. The child's main Vitest exits at
  *  once, and since vitest 5.1.1 its watchdog then sends the worker SIGKILL, so the worker's own
  *  releases and `exit` listeners never run (CI run 46218044428, a `fh.` home left behind). What the
- *  fixtures own lives in the run's root, which main Vitest's `exit` sweep ends and removes
+ *  fixtures own lives in the suite root, which main Vitest's `exit` sweep ends and removes
  *  (`suite-root.global-setup.ts`). */
 const interrupt = (child: ChildProcess, trace: string, signal: NodeJS.Signals) =>
   Effect.gen(function* () {
