@@ -28,9 +28,9 @@ const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
   readFileSync(join(root, "package.json"), "utf8"),
 );
 
-// The package's files, as the tree shows them, less what a build or an install makes.
+// The package's files, as the tree shows them, less what a build, an install or a test run makes.
 const files = readdirSync(root, { recursive: true, encoding: "utf8" })
-  .filter((path) => !/(^|\/)(node_modules|dist)(\/|$)/u.test(path))
+  .filter((path) => !/(^|\/)(node_modules|dist|\.turbo)(\/|$)/u.test(path))
   .filter((path) => statSync(join(root, path)).isFile())
   .sort();
 
