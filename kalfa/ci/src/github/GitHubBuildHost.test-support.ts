@@ -258,7 +258,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     let sendsStart = options.sendsStart ?? true;
     let candidates = 0;
     let nextRun = 900;
-    const skew = options.skew ?? 0;
+    const { skew = 0, network = 0 } = options;
     // The time of the request being answered on GitHub's clock, written by the wrapper before the fake asks the model.
     let now = 0;
 
@@ -534,8 +534,8 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
             });
           }
 
-          if ((options.network ?? 0) > 0) {
-            yield* Effect.sleep(`${options.network} millis`);
+          if (network > 0) {
+            yield* Effect.sleep(`${network} millis`);
           }
           now = yield* stamp;
 
