@@ -257,11 +257,17 @@ const run = <A>(
     read: (stream, after, options) => {
       guard("read");
 
-      const types = options?.types;
-
       if (!isRevision(after)) {
         throw new Error(`after must be a revision, a whole number from 0: got ${Checks.shown(after)}`);
       }
+
+      const told = Checks.readTypes(options);
+
+      if (Result.isFailure(told)) {
+        throw new Error(told.failure);
+      }
+
+      const types = told.success;
 
       if (types !== undefined && (!isNames(types) || types.length === 0)) {
         throw new Error(`types must be a list of at least one name: got ${Checks.shown(types)}`);
@@ -271,6 +277,11 @@ const run = <A>(
     },
     get: (stream, id) => {
       guard("get");
+
+      // The id check stays: a value past the types whose every look throws reaches the map's hash without it, as a stream name does in `heldBy`.
+      if (!Checks.isEntryId(id)) {
+        return Option.none();
+      }
 
       const held = heldBy(draft, stream);
 
@@ -432,7 +443,13 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger | Remot
           yield* Effect.annotateCurrentSpan(Spans.Attribute.destination, stream);
         }
 
-        const types = options?.types;
+        const told = Checks.readTypes(options);
+
+        if (Result.isFailure(told)) {
+          return yield* Effect.die(new Error(told.failure));
+        }
+
+        const types = told.success;
 
         if (types !== undefined) {
           if (!isNames(types)) {

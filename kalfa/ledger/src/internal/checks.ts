@@ -12,7 +12,7 @@ import { Data, Equal, Inspectable, Option, Predicate, Result, Schema } from "eff
 import { Metadata, type NewEntry, type Placed, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { BadEntry, IdReused, RevisionConflict, TooBig } from "../Errors.ts";
-import type { AppendOptions } from "../Ledger.ts";
+import type { AppendOptions, ReadOptions } from "../Ledger.ts";
 import type { Settings } from "../Settings.ts";
 
 /** An entry that passed every check: what a provider keeps, its body and metadata as JSON text. */
@@ -77,6 +77,26 @@ export const isText = (value: string): boolean => Predicate.isString(value) && !
  * @category checks
  */
 export const isName = (value: string): boolean => isText(value) && value !== "";
+
+/**
+ * An entry id, read with `typeof` and a pattern alone: a value past the types whose every look throws is no id, and this never throws on it. A lookup by id
+ * asks this first, so an id the append refuses finds nothing.
+ *
+ * @category checks
+ */
+export const isEntryId = (value: EntryId): boolean => isId(value);
+
+/**
+ * The `types` a read was told, read once, as a guard's message shows it on the way out: options whose read throws, a getter or a Proxy, are options that
+ * are wrong, and the message names `options`. A plain read and a step's read both ask this, so the two give the same answer. It never throws.
+ *
+ * @category checks
+ */
+export const readTypes = (options: ReadOptions | undefined): Result.Result<ReadOptions["types"], string> =>
+  Result.mapError(
+    Result.try(() => options?.types),
+    () => `options must be a record a read can look at: got ${shown(options)}`,
+  );
 
 /** An object made by `{}` or with no prototype: the shape of JSON the checks read. */
 const isPlain = (value: object | null | undefined): boolean =>
