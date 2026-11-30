@@ -68,7 +68,9 @@ commit is live. This records the deploy first run for real on 2026-11-30, from a
 
   Deploy from one session at a time: the store's source shows no lock, so two deploys at once are not known to be safe.
   Durable Object migrations are read from Cloudflare, not from state. Secrets set outside Alchemy, in the dashboard,
-  survive a deploy.
+  survive a deploy. So do the ones set with `npx wrangler secret put <name> --name fabrikalfa`: the App's key,
+  `GITHUB_APP_KEY` (PKCS#8 PEM text), and each asker's token hash, such as `ASKER_OWNER_SHA256`, named in
+  `fabrikalfa/.fabrikalfa/fabrikalfa.toml`. No agent sets or sees them.
 
 - [ ] **5. Never print** the account ID or the account subdomain in a public place, such as an issue, a commit or a
   pull request. Write `<account-id>` and `<account-subdomain>` instead.

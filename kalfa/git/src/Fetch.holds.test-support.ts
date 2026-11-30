@@ -8,13 +8,11 @@ import { recorder, type Hold, type FetchSubject } from "./Fetch.subject.test-sup
 import { textureArb, refsModel } from "./History.test-support.ts";
 import { settings, expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
+import { settle } from "./Settle.test-support.ts";
 import type { Laws } from "./SharedChecks.test-support.ts";
 
 /** A drawn remote limit in whole seconds, as F18 and F14 draw theirs. */
 const remoteArb = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3600 })));
-
-// Lets every fiber that can run, run, before the clock moves.
-const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
 
 // How long the law waits, in real time, for a cut call to end. It is the most a hung call costs, never a time the call is given: a call that ends
 // ends the wait at once. The test clock cannot bound it, since the call's end is real file work (its fetch folder is removed from the disk), which no

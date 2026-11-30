@@ -9,7 +9,8 @@
  * byte, gets the revision it was first kept at and is kept once, whatever the time. Each try reads `Clock` once, decides with that time and keeps it with the
  * change; a catch-up never reads the clock, so a new service decides as the first one did. The sender the gateway stamped on the input, when the caller hands
  * one over, is kept with the change the same way: a `rotated` is checked against it, now and on every replay. A kept change the project refuses is a broken
- * row: `IdentityUnavailable` with reason `BadRow`, and the good part before it stays held. `changes` gives the project now, then one project per change that
+ * row: `IdentityUnavailable` with reason `BadRow`, and the good part before it stays held. A change the log's admissions refuse is refused `NotAdmitted`,
+ * kept nowhere, and not tried again. `changes` gives the project now, then one project per change that
  * lands, from this service or another on the same log.
  */
 import { Clock, Context, Effect, Layer, Option, PubSub, Result, Semaphore, Stream, SubscriptionRef } from "effect";
@@ -156,9 +157,13 @@ export class Membership extends Context.Service<
           return yield* next.failure;
         }
 
+        // A log with admissions may refuse the change: that is final for this try, and nothing was kept.
         const appended = yield* log.append(kept, held.revision).pipe(
           Effect.asSome,
           Effect.catchTag("RevisionConflict", () => Effect.succeedNone),
+          Effect.tapErrorTag("ChangeRefused", (refused) =>
+            Effect.annotateCurrentSpan({ "kalfa.identity.answer": "refused", "kalfa.identity.reason": refused.reason }),
+          ),
         );
 
         if (Option.isSome(appended)) {

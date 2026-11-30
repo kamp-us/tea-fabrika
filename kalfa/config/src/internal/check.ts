@@ -195,15 +195,18 @@ const expected = (ast: SchemaAST.AST): string => {
 const needed = (ast: SchemaAST.Arrays) => ast.elements.filter((element) => !SchemaAST.isOptional(element)).length;
 
 /**
- * What a refused value had to be, as a sentence, from the declared parts of its issue only: never the input, never a message a check wrote at run time, never a path inside the value.
+ * What a refused value had to be, as a sentence, from the declared parts of its issue only: never the input, never a message a check wrote at run time, never a path inside the value. A filter's declared `message` is fixed when its schema is built, so it is said as written.
  */
 const rule = (issue: SchemaIssue.Issue): Option.Option<string> => {
   switch (issue._tag) {
-    case "Filter":
-      return Option.map(
-        Option.fromNullishOr(issue.filter.annotations?.expected),
-        (declared) => `Expected ${declared}.`,
-      );
+    case "Filter": {
+      const { message, expected: declared } = issue.filter.annotations ?? {};
+
+      // The author's own sentence, said as written, as `expected(ast)` says one; read before `expected`, as Effect reads it.
+      return Predicate.isString(message)
+        ? Option.some(message)
+        : Option.map(Option.fromNullishOr(declared), (text) => `Expected ${text}.`);
+    }
     case "InvalidType":
     case "AnyOf":
     case "OneOf":

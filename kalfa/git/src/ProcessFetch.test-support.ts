@@ -244,10 +244,4 @@ export const ask = (repo: Repository.Repository["Service"], remote: Remote.Remot
 export const folderMade = (events: ReadonlyArray<Event>): string =>
   events.find((event) => event.op === "makeTempDirectory")?.data ?? "";
 
-// Lets every fiber that can run, run, before the clock moves.
-export const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, {
-  concurrency: 1,
-  discard: true,
-});
-
 export const ANSWER: World = { ...GOOD, refs: `${ID} commit  refs/fetched/refs/heads/main\n` };

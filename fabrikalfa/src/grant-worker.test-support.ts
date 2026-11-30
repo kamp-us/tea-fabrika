@@ -1,0 +1,66 @@
+import * as GitHubTest from "@kalfa/github/test";
+// The Worker W1 to W3 (grant.integration.test.ts) talk to: the real fabrikalfa Worker's program, its real Ledger object and Secrets' real
+// Cloudflare store, with one change: GitHub is `GitHubTest.httpClient` over the answers of `github-answers.test-support.ts`, in place of `fetch`. Two routes of its own let the
+// test see inside: `/seen` answers what the stand-in was sent, and `/ledger` every entry the Ledger object holds. Its env holds a throwaway
+// key and an asker's hash, which the test sets before it loads this module. It is bundled by Alchemy and run by workerd with no Node
+// compatibility, so it imports nothing of Node's.
+import { RemoteLedger, Revision } from "@kalfa/ledger";
+import { stub } from "@kalfa/ledger/cloudflare";
+import { Effect, Stream } from "effect";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  APP_ID,
+  ASKER_BINDING,
+  answers,
+  HASH_VARIABLE,
+  INSTALLATION_TOKEN,
+  KEY_VARIABLE,
+  REPOSITORY,
+  seenBy,
+} from "./github-answers.test-support.ts";
+import { Fabrikalfa, program, Records, RecordsLive } from "./worker.ts";
+
+const github = GitHubTest.httpClient(
+  answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
+);
+
+const json = (value: unknown) => HttpServerResponse.text(JSON.stringify(value), { contentType: "application/json" });
+
+// oxlint-disable-next-line import/no-default-export -- edge: Alchemy runs this Worker from main: import.meta.url, and workerd loads a Worker by its default export (0058)
+export default Fabrikalfa.make(
+  {
+    name: "fabrikalfa-laws",
+    main: import.meta.url,
+    compatibility: { date: "2026-10-12" },
+    env: {
+      GITHUB_APP_KEY: process.env[KEY_VARIABLE] ?? "",
+      [ASKER_BINDING]: process.env[HASH_VARIABLE] ?? "",
+    },
+  },
+  Effect.gen(function* () {
+    const app = yield* program(github.layer);
+    const ledger = stub(yield* Records.from(Fabrikalfa), "fabrikalfa");
+
+    return {
+      fetch: Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const path = new URL(request.url, "http://laws").pathname;
+
+        if (path === "/seen") {
+          return json(seenBy(github));
+        }
+
+        if (path === "/ledger") {
+          return yield* RemoteLedger.use((remote) =>
+            remote.streams("").pipe(
+              Stream.flatMap((stream) => remote.read(stream, Revision.make(0))),
+              Stream.runCollect,
+            ),
+          ).pipe(Effect.provide(ledger), Effect.map(json), Effect.orDie);
+        }
+
+        return yield* app.fetch;
+      }),
+    };
+  }).pipe(Effect.provide(RecordsLive)),
+);
