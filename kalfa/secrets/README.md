@@ -3,7 +3,7 @@
 Secrets by name: a value few may read, known to everyone else only by its name. The package so far holds the words a secret store is
 built from, the laws every store passes, declaring, routing and fetching a secret, signing with a given signing key, and two stores:
 memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets (`@kalfa/secrets/cloudflare`). Making and
-replacing a generated key comes in later slices of the same ticket (https://github.com/kamp-us/tea-fabrika/issues/2053). The words
+replacing a generated key is https://github.com/kamp-us/tea-fabrika/issues/2101, not built yet. The words
 are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports `@kalfa/config` and `@kalfa/diagnostics` and no other package of this repository, no Node module and no telemetry. Its laws
