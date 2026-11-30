@@ -57,7 +57,7 @@
       "pure": false
     },
     "kalfa-ci": {
-      "imports": ["next-vitest"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-ledger", "next-vitest"],
       "pure": false
     },
     "kalfa-diagnostics": {
@@ -90,6 +90,10 @@
     },
     "kalfa-permissions": {
       "imports": ["kalfa-ledger"],
+      "pure": false
+    },
+    "kalfa-identity": {
+      "imports": [],
       "pure": false
     },
     "kalfa-program": {
@@ -133,6 +137,7 @@
     "kalfa/codehost": "kalfa-codehost",
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/permissions": "kalfa-permissions",
+    "kalfa/identity": "kalfa-identity",
     "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport",
     "kalfa/turbo-cache": "kalfa-turbo-cache"

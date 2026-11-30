@@ -9,18 +9,25 @@
  * installation or the fake all work. It is the anticorruption layer between GitHub's words and Code hosting's: a pull request is
  * read into the core's encoded form and decoded by the core's own Schemas, and every failure of the client becomes one of the
  * core's errors, holding the client's failure as its hidden cause. No route, Schema or error of the client's leaves it.
+ *
+ * `grants` gives access grants over a service logged in as the App, and `granted` is `layer` sent with one grant's secret.
  */
 import * as GitHub from "@kalfa/github";
-import { Context, Effect, Layer, Match, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import { AccessToken } from "@kalfa/github/AccessToken";
+import { Context, DateTime, Effect, Layer, Match, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import * as AccessGrant from "../AccessGrant.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as CodeHost from "../CodeHost.ts";
 import * as Comment from "../Comment.ts";
 import { HostRefused, HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
-import { Comments } from "../internal/write.ts";
+import { HostAccount } from "../HostAccount.ts";
+import type { Action } from "../internal/action.ts";
+import { writerOf } from "../internal/write.ts";
 import type * as Read from "../Read.ts";
-import type { RepositoryPath } from "../RepositoryPath.ts";
+import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
-import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber } from "./Routes.ts";
+import { gives, needs, opened } from "./Permissions.ts";
+import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 
@@ -227,7 +234,7 @@ const reads = (ask: Ask): Read.Reads => ({
 });
 
 /**
- * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads, the `Writer`, and comments. It sends with
+ * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the comment writer. It sends with
  * whatever login the `GitHub` service has.
  *
  * **Details**
@@ -240,22 +247,182 @@ const reads = (ask: Ask): Read.Reads => ({
  * A comment reads its target first, on the pulls route for a change request and on the issues route for an issue, and then posts
  * `POST /repos/{owner}/{repo}/issues/{issue_number}/comments`. A target that is not there as its kind is `HostRefused`. A 5xx, no
  * answer to a post that left, and an answer to the post it cannot read are `WriteMayHaveApplied`. Every error made from a failure of
- * the client holds that failure as its hidden cause. A host commit is not offered yet: a program that commits over this layer still
- * needs `Commits`, so it does not compile.
+ * the client holds that failure as its hidden cause. A host commit is not offered yet: the layer gives no `CommitWriter`, so a
+ * program that commits over it still needs one and does not compile.
  *
  * @category layers
  */
 export const layer = (
   settings: Settings.Values,
-): Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Comments, never, GitHub.GitHub> =>
+): Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub> =>
   Layer.effectContext(
     GitHub.GitHub.use((github) => {
       const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
 
       return Effect.succeed(
         Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask), settings)).pipe(
-          Context.add(CodeHost.Writer, CodeHost.writer),
-          Context.add(Comments, Comments.of({ comment: (on, text) => ask(comment(on, text)) })),
+          Context.add(
+            CodeHost.CommentWriter,
+            writerOf("comment", ({ on, text }) => ask(comment(on, text))),
+          ),
+        ),
+      );
+    }),
+  );
+
+// ---------------------------------------------------------------------------------------------------------
+// Access grants: an installation token narrowed to one repository and the asked actions, and the layers that use one
+// ---------------------------------------------------------------------------------------------------------
+
+/**
+ * A failure of the token ask, without the answer under it: an `Undecodable` answer keeps only its message, since the failure
+ * under it holds the answer, and so the token.
+ */
+const withoutAnswer = (error: ClientFailure): ClientFailure =>
+  Predicate.isTagged(error, "GitHubError") && Predicate.isTagged(error.reason, "Undecodable")
+    ? new GitHub.GitHubError({
+        operation: error.operation,
+        reason: new GitHub.Undecodable({ side: error.reason.side, message: error.reason.message }),
+      })
+    : error;
+
+type TokenAnswer = GitHub.Success<typeof AccessToken>;
+
+/**
+ * The repositories a token opens, as GitHub wrote them. No list is `"all"` only when GitHub says so. One name that is the asked path
+ * but for letter case is `HostRefused`: GitHub finds a repository in any case, and Code hosting's paths are exact text.
+ */
+const repositoriesOf = (
+  asked: RepositoryPath,
+  answer: TokenAnswer,
+): Effect.Effect<AccessGrant.Answer["repositories"], HostRefused | HostUnreadable> => {
+  if (answer.repositories === undefined) {
+    return answer.repository_selection === "all" ? Effect.succeed("all") : Effect.fail(new HostUnreadable({}));
+  }
+
+  const names = answer.repositories.map((each) => each.full_name);
+  const [only, ...others] = names;
+
+  if (only !== undefined && others.length === 0 && only !== asked && only.toLowerCase() === asked.toLowerCase()) {
+    return Effect.fail(new HostRefused({}));
+  }
+
+  return Schema.decodeUnknownEffect(Schema.Array(RepositoryPath))(names).pipe(
+    Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
+  );
+};
+
+/**
+ * One ask on GitHub, three requests in order: the App's installation on the repository, a token narrowed to that repository and the
+ * asked actions' permissions, and the App's own user, read with the new token. The answer is what GitHub gave, never the ask.
+ */
+const give =
+  (github: GitHub.GitHub["Service"]): AccessGrant.Give =>
+  (asked) =>
+    Effect.gen(function* () {
+      const { owner, repo } = split(asked.repository);
+      const installation = yield* GitHub.call(RepoInstallation, { params: { owner, repo } }).pipe(
+        Effect.mapError(readError),
+      );
+      const answer = yield* GitHub.call(AccessToken, {
+        params: { installation_id: installation.id },
+        payload: { repositories: [repo], permissions: needs(asked.actions) },
+      }).pipe(Effect.mapError((error) => readError(withoutAnswer(error))));
+      const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
+        Effect.mapError(() => new HostUnreadable({})),
+      );
+      const repositories = yield* repositoriesOf(asked.repository, answer);
+      // A JWT reaches only the App's own routes, so the bot is read with the token just given.
+      const bot = yield* GitHub.call(
+        User,
+        { params: { username: `${installation.app_slug}[bot]` } },
+        { token: answer.token },
+      ).pipe(Effect.mapError(readError));
+      const account = yield* Schema.decodeUnknownEffect(HostAccount)({ id: bot.id, name: bot.login }).pipe(
+        Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
+      );
+
+      return { account, repositories, actions, expires: answer.expires_at, secret: answer.token };
+    }).pipe(Effect.provideService(GitHub.GitHub, github));
+
+/**
+ * Access grants on GitHub, over a `GitHub` service logged in as the App (or one of its installations): each grant is an installation
+ * token narrowed to the asked repository and the permissions its actions need.
+ *
+ * **Details**
+ *
+ * An ask sends `GET /repos/{owner}/{repo}/installation` and `POST /app/installations/{installation_id}/access_tokens` as the App,
+ * then `GET /users/<app_slug>[bot]` with the new token, for the account the grant acts as. What it gives for an ask is what the
+ * ask's permissions cover (`open` brings `close`, `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
+ * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
+ * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the
+ * repository, a permission the installation lacks) is `HostRefused`, and an unreadable answer is `HostUnreadable`.
+ *
+ * @category layers
+ */
+export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
+  Layer.effect(
+    AccessGrant.AccessGrants,
+    GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make({ give: give(github), gives }, settings))),
+  );
+
+/** The check before a read or a comment: the grant opens every action on the repository now, or `HostRefused` and nothing is sent. */
+type Guard = (repository: RepositoryPath, actions: ReadonlyArray<Action>) => Effect.Effect<void, HostRefused>;
+
+const guarded =
+  (grant: AccessGrant.AccessGrant): Guard =>
+  (repository, actions) =>
+    Effect.flatMap(DateTime.now, (at) =>
+      actions.every((action) => grant.opens(repository, action, at)) ? Effect.void : Effect.fail(new HostRefused({})),
+    );
+
+/** The reads, each checked for `read` on its repository first. A list checks once, before its first page. */
+const guardedReads = (inner: Read.Reads, guard: Guard): Read.Reads => ({
+  changeRequest: (id) => Effect.andThen(guard(id.repository, ["read"]), inner.changeRequest(id)),
+  changeRequests: (repository, filter, most) =>
+    Effect.andThen(guard(repository, ["read"]), inner.changeRequests(repository, filter, most)),
+});
+
+/** The service, with every request of a login route sent with the grant's secret. `pages` takes no token, so it is put on here. */
+const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service"]): GitHub.GitHub["Service"] => ({
+  poll: github.poll,
+  send: (request) =>
+    github.send(
+      request.auth._tag === "Login" ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) } : request,
+    ),
+});
+
+/**
+ * Code hosting over `@kalfa/github`'s client, sent with one access grant's secret: the same reads and comments as `layer`, refused
+ * before any request when the grant does not open them.
+ *
+ * **Details**
+ *
+ * A read needs `read` on its repository, and a comment needs `read` and `comment` (its target is read first). Each is checked against
+ * the grant, as exact text, at the instant it is asked: a grant that does not open it, or one that has expired, fails `HostRefused`
+ * and sends nothing. A list read checks once, before its first page; a grant that ends while later pages are asked gets GitHub's 401,
+ * which is `HostRefused`.
+ *
+ * @category layers
+ */
+export const granted = (
+  grant: AccessGrant.AccessGrant,
+  settings: Settings.Values,
+): Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub> =>
+  Layer.effectContext(
+    GitHub.GitHub.use((service) => {
+      const github = sendWith(grant, service);
+      const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
+      const guard = guarded(grant);
+
+      return Effect.succeed(
+        Context.make(CodeHost.CodeHost, CodeHost.make(guardedReads(reads(ask), guard), settings)).pipe(
+          Context.add(
+            CodeHost.CommentWriter,
+            writerOf("comment", ({ on, text }) =>
+              Effect.andThen(guard(on.id.repository, ["read", "comment"]), ask(comment(on, text))),
+            ),
+          ),
         ),
       );
     }),

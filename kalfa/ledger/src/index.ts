@@ -3,7 +3,8 @@
  *
  * **Details**
  *
- * It gives the ids, the entries, the settings, the errors, the Ledger service and the `RemoteLedger` (the Ledger without the transaction), each under its own name. The memory ledger is
+ * It gives the ids, the entries, the settings, the errors, the Ledger service and the `RemoteLedger` (the Ledger without the transaction), each under its own
+ * name, and the stamps' and the admissions' modules. The memory ledger is
  * `@kalfa/ledger/memory` and the laws every provider passes are `@kalfa/ledger/test`.
  */
 export * from "./Entry.ts";
@@ -17,3 +18,5 @@ export * from "./Ledger.ts";
 export * from "./Settings.ts";
 
 export * as LedgerMiddleware from "./LedgerMiddleware.ts";
+
+export * as LedgerAdmission from "./LedgerAdmission.ts";

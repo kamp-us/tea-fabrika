@@ -39,8 +39,16 @@ The agent that summoned another agent. When a parent leaves, every agent it summ
 _Avoid_: owner, summoner, supervisor (Program's)
 
 **Created**:
-The first entry of a project, naming its first human and that human's first device key. Every later entry is checked against what it set up.
+The first entry of a project, naming its first human, that human's first device key and the public key of that human's printed recovery sheet. Every later entry is checked against what it set up.
 _Avoid_: founding, founded, init, setup, bootstrap
+
+**Change**:
+One signed fact about a project's members and keys: created, granted or revoked, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
+_Avoid_: event, entry (the Ledger's), operation, fold
+
+**Signer**:
+What a client hands over to sign a change: a key id and a function that signs bytes with that key. Identity calls the function and never holds the private key. Secrets has a Signer service of its own, which signs with a private key it holds; the two live in different packages.
+_Avoid_: sender (Identity's, who an input came from), key, credential
 
 **Invite**:
 A one-time link, also shown as a QR code, that a human makes so another human can join. It is good for one day.
@@ -67,7 +75,7 @@ A client replacing its own key with a new one in one signed entry. The new key k
 _Avoid_: renew, roll, re-key
 
 **Revoke**:
-A signed entry that takes a key out, together with every key it let in and every agent it summoned.
+A signed entry that takes a key out, together with every client key (of kind window, agent, hands or command) it let in and every agent it summoned. A key of kind human it let in stays: the human's own keys are equal roots.
 _Avoid_: drop, remove, delete, ban
 
 **Sender**:

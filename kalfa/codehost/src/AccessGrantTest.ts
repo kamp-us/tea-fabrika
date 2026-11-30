@@ -1,4 +1,4 @@
-// The access grant laws every code host adapter passes, N1 to N7, loaded by the `/test` entry point (`CodeHostTest.accessGrants`). A runner gives a
+// The access grant laws every code host adapter passes, N0 to N7, loaded by the `/test` entry point (`CodeHostTest.accessGrants`). A runner gives a
 // `GrantSubject`: how to make a host from a plain seed and the grant settings, and how the next grants fail. Each law draws a scene, makes the world it
 // describes (every class of the plan's Generators section), puts it in a new host for each case and asks the service, on the test clock. The suite
 // gives each ask a proof of its own stand-in key, so a runner needs no Permissions.
@@ -24,6 +24,7 @@ import {
   grantScene,
   grantSettings,
   grantTroubles,
+  type GivesOf,
   type GrantWorld,
   grantWorld,
   granted,
@@ -33,6 +34,7 @@ import {
   reachedGrants,
   secretNeedles,
   StandInProof,
+  SUBSETS,
 } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import { SEED, shown, traced } from "./CodeHost.test-support.ts";
@@ -62,7 +64,7 @@ export interface GrantSubject<R> {
 }
 
 /** The ids of the access grant laws every suite holds. */
-export const GRANT_LAWS: ReadonlyArray<string> = ["N1", "N2", "N3", "N4", "N5", "N6", "N7"];
+export const GRANT_LAWS: ReadonlyArray<string> = ["N0", "N1", "N2", "N3", "N4", "N5", "N6", "N7"];
 
 export interface GrantSuiteOptions {
   readonly runs: number;
@@ -88,22 +90,25 @@ const outcome = (answer: Outcome): unknown =>
           _tag: "GrantRefused",
           reason: answer.failure.reason,
           asked: answer.failure.asked,
+          gives: answer.failure.gives,
           opened: answer.failure.opened,
           answered: plainAnswered(answer.failure.answered),
         }
       : { _tag: answer.failure._tag };
 
-/** A refusal as `outcome` shows it, of a host of this seed that opened these actions on the asked repository. */
+/** A refusal as `outcome` shows it, of a host of this seed that gives `gives` for the ask and opened these actions on the asked repository. */
 const refusal = (
   world: GrantWorld,
   seed: GrantSeed,
   reason: Errors.GrantRefused["reason"],
   asked: ReadonlyArray<AccessGrant.Action>,
+  gives: ReadonlyArray<AccessGrant.Action>,
   opened: ReadonlyArray<AccessGrant.Action>,
 ) => ({
   _tag: "GrantRefused",
   reason,
   asked,
+  gives,
   opened,
   answered: {
     account: [seed.account.id, seed.account.name],
@@ -114,7 +119,7 @@ const refusal = (
 });
 
 /** The span attributes every grant has, and the ones only a success has. */
-const BASE_KEYS = ["kalfa.codehost.repository", "kalfa.codehost.grant.asked"] as const;
+const BASE_KEYS = ["kalfa.codehost.repository", "kalfa.codehost.grant.asked", "kalfa.codehost.grant.gives"] as const;
 
 const SUCCESS_KEYS = [
   "kalfa.codehost.grant.opened",
@@ -169,15 +174,70 @@ export const grantSuite = <R>(
 
   const plus = (at: DateTime.Utc, millis: number) => DateTime.makeUnsafe(DateTime.toEpochMillis(at) + millis);
 
+  /** What the subject's host gives for an ask, read from its `AccessGrants` service. */
+  const givesOn = (world: GrantWorld) =>
+    onHost(
+      world,
+      seedOf(world),
+      grantSettings(world, false),
+      AccessGrant.AccessGrants.use((grants) =>
+        // No ask holds no action, so nothing is given for none.
+        Effect.succeed<GivesOf>((asked) =>
+          asked.length === 0 ? [] : grants.gives(Schema.decodeSync(AccessGrant.Actions)(asked)),
+        ),
+      ),
+    );
+
   describe(`${name}: the access grant laws of a code host adapter`, () => {
-    // Plant: answer every action in `/memory`; `opens` ignores the repository; `ask` keeps repeats ((b) red).
+    // Plant: give `/memory` a `gives` that drops an asked action, or one that sorts by name (red on (s)).
     it.effect.prop(
-      "N1 a grant: each ask of (a) to (c) answered exactly gives the seed's account, the asked repository, the asked actions in ACTIONS order and a secret, under both settings, and opens each asked action on that repository before it expires and nothing else",
+      "N0 gives: for every set of actions an ask can hold, and each ask of (a) to (c), what the host gives holds the set, is in ACTIONS order with no repeat, is the same when asked again, and gives itself back",
       { drawn: grantScene },
       ({ drawn }) =>
         Effect.gen(function* () {
           const world = grantWorld(drawn);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+          const g = yield* givesOn(world);
+          const sets = [
+            ...SUBSETS.filter((each) => each.length > 0),
+            world.asks.a.actions,
+            world.asks.b.actions,
+            world.asks.c.actions,
+          ];
+
+          expect(sets.length, "(s) every set an ask can hold, and the three asks").toBe(258);
+
+          for (const set of sets) {
+            const label = `[${set.join(", ")}]`;
+            const once = g(set);
+
+            expect(
+              set.filter((action) => !once.includes(action)),
+              `${label}: it holds every asked action`,
+            ).toEqual([]);
+            expect(once, `${label}: in ACTIONS order, no repeat`).toEqual(
+              AccessGrant.ACTIONS.filter((action) => once.includes(action)),
+            );
+            expect(g(set), `${label}: the same when asked again`).toEqual(once);
+            expect(g(once), `${label}: it gives itself back`).toEqual(once);
+          }
+
+          yield* done("N0");
+        }),
+      run,
+    );
+
+    // Plant: answer every action in `/memory`; `opens` ignores the repository; `ask` keeps repeats ((b) red); give `given.gives` as the ask.
+    it.effect.prop(
+      "N1 a grant: each ask of (a) to (c) answered with exactly what the host gives for it gives the seed's account, the asked repository, those actions in ACTIONS order as both what it opens and what the host gives, and a secret, under both settings, and opens each of them on that repository before it expires and nothing else",
+      { drawn: grantScene },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const world = grantWorld(drawn);
+          expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+          const g = yield* givesOn(world);
 
           for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
             for (const wider of [false, true]) {
@@ -202,13 +262,14 @@ export const grantSuite = <R>(
                 world.account.name,
               ]);
               expect(given.repository, `${label}: the asked repository`).toBe(world.repository);
-              expect(given.actions, `${label}: exactly the asked actions, in ACTIONS order`).toEqual(each.actions);
+              expect(given.actions, `${label}: exactly what the host gives, in ACTIONS order`).toEqual(g(each.actions));
+              expect(given.gives, `${label}: what the host gives for the ask`).toEqual(g(each.actions));
               expect(Redacted.value(grant.secret).length, `${label}: a secret`).toBeGreaterThan(0);
 
               const last = plus(given.expires, -1);
 
               for (const action of AccessGrant.ACTIONS) {
-                const asked = each.actions.includes(action);
+                const asked = g(each.actions).includes(action);
 
                 expect(grant.opens(world.repository, action, world.start), `${label}: ${action} at the start`).toBe(
                   asked,
@@ -235,18 +296,21 @@ export const grantSuite = <R>(
 
     // Plant: read `wider` inverted; give the asked actions when wider is allowed.
     it.effect.prop(
-      "N2 wider: an answer that opens one action more than asked fails GrantRefused wider with the asked and opened actions when wider is false, and gives a grant of the opened actions, with wider true on its span, when wider is true",
+      "N2 wider: an answer that opens one action outside what the host gives for the ask fails GrantRefused wider with the asked, given and opened actions when wider is false, and gives a grant of the opened actions, with wider true on its span, when wider is true",
       { drawn: grantScene },
       ({ drawn }) =>
         Effect.gen(function* () {
           const world = grantWorld(drawn);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
-          for (const each of [world.asks.a, world.asks.b]) {
-            const more = opened(world, each).w;
+          const g = yield* givesOn(world);
 
+          for (const each of [world.asks.a, world.asks.b]) {
+            const more = opened(world, each, g).w;
+
+            // The host gives all eight for this ask: no action is outside it.
             if (more === undefined) {
-              return yield* Effect.die("an ask of (a) or (b) leaves an action out");
+              continue;
             }
 
             const seed = seedOf(world, { opens: Option.some(more) });
@@ -255,7 +319,7 @@ export const grantSuite = <R>(
             const refused = yield* grantOn(world, seed, grantSettings(world, false), ask);
 
             expect(outcome(refused), `${each.label} (w) wider false: refused`).toEqual(
-              refusal(world, seed, "wider", each.actions, more),
+              refusal(world, seed, "wider", each.actions, g(each.actions), more),
             );
 
             const allowed = yield* onHost(world, seed, grantSettings(world, true), traced(granted(ask)));
@@ -288,15 +352,18 @@ export const grantSuite = <R>(
           const world = grantWorld(drawn);
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
+          const g = yield* givesOn(world);
+
           for (const each of [world.asks.b, world.asks.c]) {
-            const answers = opened(world, each);
+            const answers = opened(world, each, g);
 
             for (const [label, less] of [
               ["(n)", answers.n],
               ["(n0)", answers.n0],
             ] as const) {
+              // No asked action can be left out of what the host gives: it cannot answer one less.
               if (less === undefined) {
-                return yield* Effect.die("an ask of (b) or (c) has two actions or more");
+                continue;
               }
 
               for (const wider of [false, true]) {
@@ -304,7 +371,7 @@ export const grantSuite = <R>(
                 const answer = yield* grantOn(world, seed, grantSettings(world, wider), askOf(world, each));
 
                 expect(outcome(answer), `${each.label} ${label} wider ${wider}: refused`).toEqual(
-                  refusal(world, seed, "narrower", each.actions, less),
+                  refusal(world, seed, "narrower", each.actions, g(each.actions), less),
                 );
               }
             }
@@ -325,6 +392,8 @@ export const grantSuite = <R>(
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const each = world.asks.a;
+          const g = yield* givesOn(world);
+          const gives = g(each.actions);
 
           for (const [label, host] of hostTimes(world)) {
             const answer = yield* grantOn(
@@ -336,7 +405,7 @@ export const grantSuite = <R>(
 
             if (Duration.isZero(host)) {
               expect(outcome(answer), `${label}: already out of time`).toEqual(
-                refusal(world, seedOf(world, { lasts: host }), "expired", each.actions, each.actions),
+                refusal(world, seedOf(world, { lasts: host }), "expired", each.actions, gives, gives),
               );
               continue;
             }
@@ -356,7 +425,7 @@ export const grantSuite = <R>(
 
             for (const action of AccessGrant.ACTIONS) {
               expect(grant.opens(world.repository, action, plus(expires, -1)), `${label}: ${action} just before`).toBe(
-                each.actions.includes(action),
+                gives.includes(action),
               );
               expect(grant.opens(world.repository, action, expires), `${label}: ${action} at expires`).toBe(false);
               expect(grant.opens(world.repository, action, plus(expires, 1)), `${label}: ${action} after`).toBe(false);
@@ -426,18 +495,27 @@ export const grantSuite = <R>(
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const each = world.asks.b;
-          const more = opened(world, each).w;
+          const g = yield* givesOn(world);
+          const more = opened(world, each, g).w;
           const [, shorter] = hostTimes(world)[1] ?? [];
 
-          if (more === undefined || shorter === undefined) {
-            return yield* Effect.die("the world has a wider answer and a shorter host time");
+          if (shorter === undefined) {
+            return yield* Effect.die("the world has a shorter host time");
           }
 
           const cases = [
             { label: "(e) wider false", seed: seedOf(world), wider: false },
-            { label: "(w) wider true", seed: seedOf(world, { opens: Option.some(more) }), wider: true },
             { label: "(t1) a shorter host time", seed: seedOf(world, { lasts: shorter }), wider: false },
-            { label: "(w) wider false, refused", seed: seedOf(world, { opens: Option.some(more) }), wider: false },
+            ...(more === undefined
+              ? []
+              : [
+                  { label: "(w) wider true", seed: seedOf(world, { opens: Option.some(more) }), wider: true },
+                  {
+                    label: "(w) wider false, refused",
+                    seed: seedOf(world, { opens: Option.some(more) }),
+                    wider: false,
+                  },
+                ]),
           ];
 
           const secrets: Array<string> = [];
@@ -498,10 +576,10 @@ export const grantSuite = <R>(
 
               expect(
                 Object.keys(Predicate.isObject(json) ? json : {}).toSorted(),
-                `${label}: the refusal holds its reason, the actions and the answer`,
-              ).toEqual(["_tag", "answered", "asked", "opened", "reason"]);
+                `${label}: the refusal holds its reason, the actions, what the host gives and the answer`,
+              ).toEqual(["_tag", "answered", "asked", "gives", "opened", "reason"]);
               expect(outcome(answer), `${label}: refused as wider`).toEqual(
-                refusal(world, seed, "wider", each.actions, more),
+                refusal(world, seed, "wider", each.actions, g(each.actions), more ?? []),
               );
             }
 
@@ -513,7 +591,7 @@ export const grantSuite = <R>(
             }
           }
 
-          expect(new Set(secrets).size, "each of the four grants had its own secret").toBe(4);
+          expect(new Set(secrets).size, "each grant had its own secret").toBe(cases.length);
 
           yield* done("N6");
         }),
@@ -530,11 +608,10 @@ export const grantSuite = <R>(
           expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
           const each = world.asks.b;
-          const answers = opened(world, each);
-
-          if (answers.w === undefined || answers.n === undefined) {
-            return yield* Effect.die("the world has a wider and a narrower answer");
-          }
+          const g = yield* givesOn(world);
+          const answers = opened(world, each, g);
+          const wider = answers.w;
+          const narrower = answers.n;
 
           const cases: ReadonlyArray<{
             readonly label: string;
@@ -544,27 +621,35 @@ export const grantSuite = <R>(
             readonly ask: AccessGrant.Ask<StandInProof>;
           }> = [
             { label: "(e)", seed: seedOf(world), wider: false, trouble: Option.none(), ask: askOf(world, each) },
-            {
-              label: "(w) allowed",
-              seed: seedOf(world, { opens: Option.some(answers.w) }),
-              wider: true,
-              trouble: Option.none(),
-              ask: askOf(world, each),
-            },
-            {
-              label: "(w) refused",
-              seed: seedOf(world, { opens: Option.some(answers.w) }),
-              wider: false,
-              trouble: Option.none(),
-              ask: askOf(world, each),
-            },
-            {
-              label: "(n)",
-              seed: seedOf(world, { opens: Option.some(answers.n) }),
-              wider: true,
-              trouble: Option.none(),
-              ask: askOf(world, each),
-            },
+            ...(wider === undefined
+              ? []
+              : [
+                  {
+                    label: "(w) allowed",
+                    seed: seedOf(world, { opens: Option.some(wider) }),
+                    wider: true,
+                    trouble: Option.none(),
+                    ask: askOf(world, each),
+                  },
+                  {
+                    label: "(w) refused",
+                    seed: seedOf(world, { opens: Option.some(wider) }),
+                    wider: false,
+                    trouble: Option.none(),
+                    ask: askOf(world, each),
+                  },
+                ]),
+            ...(narrower === undefined
+              ? []
+              : [
+                  {
+                    label: "(n)",
+                    seed: seedOf(world, { opens: Option.some(narrower) }),
+                    wider: true,
+                    trouble: Option.none(),
+                    ask: askOf(world, each),
+                  },
+                ]),
             {
               label: "(n0)",
               seed: seedOf(world, { opens: Option.some(answers.n0) }),
@@ -614,6 +699,9 @@ export const grantSuite = <R>(
             expect(attributes.get("kalfa.codehost.grant.asked"), `${label}: the asked actions`).toBe(
               String(ask.actions),
             );
+            expect(attributes.get("kalfa.codehost.grant.gives"), `${label}: what the host gives, on every grant`).toBe(
+              String(g(ask.actions)),
+            );
 
             const refused =
               Result.isFailure(answer) && Predicate.isTagged(answer.failure, "GrantRefused")
@@ -639,8 +727,8 @@ export const grantSuite = <R>(
               expect(attributes.get("kalfa.codehost.grant.expires"), `${label}: expires, as ISO text`).toBe(
                 DateTime.formatIso(given.expires),
               );
-              expect(attributes.get("kalfa.codehost.grant.wider"), `${label}: wider`).toBe(
-                String(notIn(ask.actions).some((action) => given.actions.includes(action))),
+              expect(attributes.get("kalfa.codehost.grant.wider"), `${label}: wider, outside what the host gives`).toBe(
+                String(notIn(g(ask.actions)).some((action) => given.actions.includes(action))),
               );
             } else {
               expect(attributes.get("kalfa.codehost.grant.refused"), `${label}: the reason, only on a refusal`).toBe(

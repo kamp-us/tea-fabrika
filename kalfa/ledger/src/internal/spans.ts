@@ -25,6 +25,7 @@ export const Attribute = {
   bytes: "kalfa.ledger.bytes",
   limit: "kalfa.ledger.limit",
   answer: "kalfa.ledger.answer",
+  admission: "kalfa.ledger.admission",
   revision: "kalfa.ledger.revision",
   position: "kalfa.ledger.position",
   after: "kalfa.ledger.after",
