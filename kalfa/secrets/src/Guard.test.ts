@@ -79,8 +79,7 @@ it.effect.prop(
 );
 
 // G3. Plant: in `kalfa/permissions/src/internal/walk.ts` skip the object match ((c) fetches); skip the subject match ((d) fetches); take any
-// relation of the type ((e) fetches); in `Permission.ts` run the step whatever the check answers (the store is asked); in `use.ts` record a
-// `Fetched` before the read (a fact shows).
+// relation of the type ((e) fetches); in `Permission.ts` make `guard` run the step whatever the check answers (the store is asked).
 it.effect.prop(
   "G3 refused: through the guard or a check then provide, a fetch by a subject who holds nothing, reader on another secret only, lister only, or whose secret only another person reads fails Denied with the subject, fetch and this secret's object, asks no store and Secrets writes no fact",
   { drawn: guardDrawn },
@@ -154,9 +153,9 @@ it.effect.prop(
   check,
 );
 
-// W1. Plant: in the support, record the allowed decision after `provide` (the order for (a) is red); in `use.ts` record the fact before the
-// read ((b) to (e) show a fact); in `kalfa/permissions/src/Errors.ts` make `Denied`'s `object` optional and leave it off (the refused line
-// has no object).
+// W1. Plant: in the support, record the allowed decision after `provide` (the order for (a) is red); in `use.ts` record a `Fetched` first
+// thing in `fetch`, before its checks (an extra fact for (a)); in `kalfa/permissions/src/Errors.ts` make `Denied`'s `object` optional and
+// leave it off (the refused line has no object).
 it.effect.prop(
   "W1 record wide: with check, record, provide, the shared log reads the allowed decision then Fetched for a reader, the refused decision alone with no store asked for (b) to (e), and the allowed decision for the other object alone, then a defect, for a proof of another secret",
   { drawn: guardDrawn },
