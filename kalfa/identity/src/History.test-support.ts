@@ -618,3 +618,173 @@ export const signFlows = (scene: Scene) => {
     pairs: Object.values(N).map((n) => ctx.world(n)),
   };
 };
+
+// ---- membership: the answers a service over a log must give, the model with its resends
+
+/** The bytes of a signed value as one text: its key, its body and its signature's numbers. Two signed values are one resend when these are equal. */
+export const bytesOf = (signed: Signed.Signed): string =>
+  `${signed.key}\u0000${signed.body}\u0000${signed.signature.join(",")}`;
+
+/** One value a law submits, and the move it is: `undefined` for the scene's own `created`, key 0 with sheet 1. */
+export interface Submitted {
+  readonly signed: Signed.Signed;
+  readonly move: Move | undefined;
+}
+
+/** What a service must answer: the revision a change is kept or was first kept at, or the reason it is refused. */
+export type Expected =
+  | { readonly _: "kept"; readonly revision: number }
+  | { readonly _: "resent"; readonly revision: number }
+  | { readonly _: "refused"; readonly reason: Reason };
+
+/** The model of what is kept: the project's model (none before the `created`), the head, and the revision each kept value landed at. */
+export interface Book {
+  readonly model: Model | undefined;
+  readonly head: number;
+  readonly kept: ReadonlyMap<string, number>;
+}
+
+export const emptyBook: Book = { model: undefined, head: 0, kept: new Map() };
+
+/** The answer a service must give to one more value, and the book after it. A resend is the same bytes; everything else is the model's. */
+export const bookStep = (book: Book, item: Submitted): readonly [Expected, Book] => {
+  const bytes = bytesOf(item.signed);
+  const first = book.kept.get(bytes);
+
+  if (first !== undefined) {
+    return [{ _: "resent", revision: first }, book];
+  }
+
+  const keep = (model: Model): readonly [Expected, Book] => {
+    const head = book.head + 1;
+
+    return [
+      { _: "kept", revision: head },
+      { model, head, kept: new Map([...book.kept, [bytes, head]]) },
+    ];
+  };
+
+  if (item.move === undefined) {
+    if (book.model !== undefined) {
+      throw new Error("a law submits the scene's created only first, or as a resend");
+    }
+
+    return keep(modelCreated);
+  }
+
+  if (book.model === undefined) {
+    throw new Error("a law submits the scene's created first");
+  }
+
+  const verdict = judge(book.model, item.move);
+
+  return verdict._ === "ok" ? keep(verdict.model) : [{ _: "refused", reason: verdict.reason }, book];
+};
+
+/** A history as values to submit: the scene's `created`, then each move. */
+export const submittedFor = (scene: Scene): { readonly ctx: Ctx; readonly items: ReadonlyArray<Submitted> } => {
+  const { ctx, steps } = historyFor(scene);
+
+  return {
+    ctx,
+    items: [{ signed: createdSigned(ctx), move: undefined }, ...steps.map(({ signed, move }) => ({ signed, move }))],
+  };
+};
+
+/** (r4): the same key and body, with one bit of one signature byte flipped. */
+export const flipped = (signed: Signed.Signed, at: number, bit: number): Signed.Signed => {
+  const signature = Uint8Array.from(signed.signature);
+  const index = at % signature.length;
+  signature[index] = (signature[index] ?? 0) ^ (1 << (bit % 8));
+
+  return new Signed.Signed({ key: signed.key, body: signed.body, signature });
+};
+
+/** The number of a key in a model, by its id. */
+const numberOf = (ctx: Ctx, model: Model, key: Ids.KeyId): number | undefined =>
+  model.rows.find((row) => ctx.world(row.n).key === key)?.n;
+
+/** What a project must answer to (r4), a flipped signature of a kept value: its signer is known, so it is out, or the signature is bad. */
+export const flippedAnswer = (ctx: Ctx, model: Model, signed: Signed.Signed): Reason => {
+  const n = numberOf(ctx, model, signed.key);
+  const row = model.rows.find((each) => each.n === n);
+
+  if (row === undefined) {
+    return "UnknownKey";
+  }
+
+  return row.out === undefined ? "BadSignature" : "KeyOut";
+};
+
+/** A key number no model of a history has used: above every row and every stranger. */
+const freshAfter = (model: Model, step: number): number => Math.max(6000, ...model.rows.map((row) => row.n)) + 1 + step;
+
+/** A key of kind human that is in: one always is, since no key revokes itself. */
+const liveHuman = (model: Model, pick: number): number => {
+  const humans = model.rows.filter((row) => row.out === undefined && row.kind === "human");
+
+  return humans[pick % Math.max(1, humans.length)]?.n ?? 0;
+};
+
+/** (w), (w3): `count` grants of fresh window keys by a human key that is in, each one valid after the one before. */
+export const validGrants = (model: Model, count: number, pick: number): ReadonlyArray<Move> => {
+  const signer = liveHuman(model, pick);
+
+  return Array.from({ length: count }, (_, step): Move => ({
+    _: "grant",
+    signer,
+    target: freshAfter(model, step),
+    kind: "window",
+  }));
+};
+
+/** The races of two services on one log. */
+export const RACES = [
+  "c1: one signed value through both",
+  "c2: two valid changes, one through each",
+  "c3: two humans revoke each other",
+] as const;
+
+type Race = (typeof RACES)[number];
+
+/** A race at a model: the moves that make it possible, kept first, and the two moves sent at once. */
+export const raceAt = (
+  model: Model,
+  race: Race,
+  pick: number,
+): { readonly prep: ReadonlyArray<Move>; readonly first: Move; readonly second: Move } => {
+  const signer = liveHuman(model, pick);
+
+  switch (race) {
+    case "c1: one signed value through both": {
+      const move: Move = { _: "grant", signer, target: freshAfter(model, 0), kind: "agent" };
+
+      return { prep: [], first: move, second: move };
+    }
+    case "c2: two valid changes, one through each":
+      return {
+        prep: [],
+        first: { _: "grant", signer, target: freshAfter(model, 0), kind: "window" },
+        second: { _: "grant", signer, target: freshAfter(model, 1), kind: "hands" },
+      };
+    case "c3: two humans revoke each other": {
+      const other = model.rows.find((row) => row.out === undefined && row.kind === "human" && row.n !== signer)?.n;
+
+      if (other !== undefined) {
+        return {
+          prep: [],
+          first: { _: "revoke", signer, target: other },
+          second: { _: "revoke", signer: other, target: signer },
+        };
+      }
+
+      const fresh = freshAfter(model, 0);
+
+      return {
+        prep: [{ _: "grant", signer, target: fresh, kind: "human" }],
+        first: { _: "revoke", signer, target: fresh },
+        second: { _: "revoke", signer: fresh, target: signer },
+      };
+    }
+  }
+};
