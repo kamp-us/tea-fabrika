@@ -101,6 +101,31 @@ const written = (
  */
 const readsBack = (text: string): boolean => Result.isSuccess(Result.try(() => parsedMetadata(text)));
 
+/** The three parts of a caller's entry, as step 3 read them: none is checked yet. */
+export interface Parts {
+  readonly type: NewEntry["type"];
+  readonly body: NewEntry["body"];
+  /** The metadata sent, or `{}` when the entry has no `metadata` key. */
+  readonly slots: NewEntry["metadata"];
+}
+
+/**
+ * Step 3 of an append: the caller's entry read once, or none when it is no plain object whose own keys are `type`, `body` and maybe `metadata`. A getter or a
+ * Proxy that throws is an entry that is wrong, and every later step uses what was read. A stamp reads the entry here too, so it reads it as the checks do.
+ */
+export const parts = (entry: NewEntry): Option.Option<Parts> => {
+  const read = Result.try(() => ({
+    plain: isPlain(entry) && !Reflect.ownKeys(entry).some((key) => !ENTRY_KEYS.includes(key)),
+    type: entry.type,
+    body: entry.body,
+    slots: Object.hasOwn(entry, "metadata") ? entry.metadata : {},
+  }));
+
+  return Result.isSuccess(read) && read.success.plain
+    ? Option.some({ type: read.success.type, body: read.success.body, slots: read.success.slots })
+    : Option.none();
+};
+
 /** What `expectedRevision` is: left out, a revision, or a part that is wrong. */
 const readExpected = (given: Revision | undefined): Result.Result<Option.Option<Revision>, BadEntry> =>
   Option.match(Option.fromUndefinedOr(given), {
@@ -152,19 +177,13 @@ export const check = (
     return turned(new BadEntry({ part: "id" }), { stream });
   }
 
-  // The caller's entry is read here, once: a getter or a Proxy that throws is an entry that is wrong, and every later step uses what was read.
-  const read = Result.try(() => ({
-    plain: isPlain(entry) && !Reflect.ownKeys(entry).some((key) => !ENTRY_KEYS.includes(key)),
-    type: entry.type,
-    body: entry.body,
-    slots: Object.hasOwn(entry, "metadata") ? entry.metadata : {},
-  }));
+  const read = parts(entry);
 
-  if (Result.isFailure(read) || !read.success.plain) {
+  if (Option.isNone(read)) {
     return turned(new BadEntry({ part: "entry" }), { stream, id });
   }
 
-  const { type, body: sentBody, slots } = read.success;
+  const { type, body: sentBody, slots } = read.value;
 
   if (!isName(type)) {
     return turned(new BadEntry({ part: "type" }), { stream, id });
