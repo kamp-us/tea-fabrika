@@ -12,14 +12,18 @@
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
+    "@kalfa/codehost": "workspace:*",
+    "@kalfa/config": "workspace:*",
+    "@kalfa/github": "workspace:*",
+    "@kalfa/ledger": "workspace:*",
+    "@kalfa/permissions": "workspace:*",
+    "@kalfa/secrets": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@kalfa/codehost": "workspace:*",
-    "@kalfa/permissions": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
