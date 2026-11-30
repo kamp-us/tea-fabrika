@@ -464,7 +464,8 @@ it.prop(
 );
 
 // V9. Plant: lowercase in `object`; sort `ordered` by name (red: postCheck before push); let `Actions` take a repeat; leave `answered` out of
-// `GrantRefused`; drop the list check from `Actions`' guard (null dies); drop its `toCodecJson` link (its JSON Schema is `{}`).
+// `GrantRefused`; drop the list check from `Actions`' guard (null dies); drop its `toCodecJson` link (its JSON Schema is `{}`); decode
+// that link through `ordered` (a JSON repeat is read as one).
 it.prop(
   "V9 the words: ACTIONS is the glossary's eight in order, Actions refuses empty, repeats and another order, and anything that is no list of actions with a typed refusal, never a defect, and its JSON Schema is a non-empty array of the eight, ask orders and drops repeats, object is repository: and the path byte for byte, exactly gives the ask back, and Asked, Given and GrantRefused, each with what the host gives, round trip through JSON and are equal by fields",
   { drawn: grantScene },
@@ -507,6 +508,20 @@ it.prop(
 
       if (rest.length > 0) {
         expect(decodes([...each.actions].toReversed()), `${each.label}: Actions refuses another order`).toBe(false);
+      }
+
+      // Read as JSON, a list with a repeat or in another order is refused too, never put right.
+      const readsJson = (value: unknown) =>
+        Exit.isSuccess(Schema.decodeUnknownExit(Schema.toCodecJson(AccessGrant.Actions))(value));
+
+      expect(readsJson(each.actions), `${each.label}: JSON takes the ordered list`).toBe(true);
+
+      if (first !== undefined) {
+        expect(readsJson([first, ...each.actions]), `${each.label}: JSON refuses a repeat`).toBe(false);
+      }
+
+      if (rest.length > 0) {
+        expect(readsJson([...each.actions].toReversed()), `${each.label}: JSON refuses another order`).toBe(false);
       }
     }
 
