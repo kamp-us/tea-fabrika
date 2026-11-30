@@ -647,6 +647,16 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
 
   kalfa/ci:
+    dependencies:
+      '@kalfa/config':
+        specifier: workspace:*
+        version: link:../config
+      '@kalfa/git':
+        specifier: workspace:*
+        version: link:../git
+      '@kalfa/ledger':
+        specifier: workspace:*
+        version: link:../ledger
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
