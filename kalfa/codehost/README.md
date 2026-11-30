@@ -1,13 +1,14 @@
 # @kalfa/codehost
 
-Read a change request from a code host, and make a commit on a branch through it. The package so far holds two services, one that reads
-and one that writes, the words a change request and a host commit are made of, a host held in memory, and the laws every host adapter
-passes. More writes, reviews and checks come in later tickets (https://github.com/kamp-us/tea-fabrika/issues/1950,
+Read a change request from a code host, make a commit on a branch through it, and comment on a change request or an issue. The package so
+far holds two services, one that reads and one that writes, the words a change request, a host commit and a comment are made of, a host
+held in memory, a host over GitHub, and the laws every host adapter passes. More writes, reviews and checks come in later tickets (https://github.com/kamp-us/tea-fabrika/issues/1950,
 https://github.com/kamp-us/tea-fabrika/issues/2659). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports `@kalfa/git` (a commit id, a branch name, a path, git's `Edit`, its errors and `CommitEdit.check`) and `@kalfa/config` (for its
-one setting), and its `/github` entry point imports `@kalfa/github`, an optional peer that only that entry point needs. It imports no other
-package of this repository, no Node module and no telemetry. It records nothing: a read or a write is asked and answered, and nothing is
+It imports `@kalfa/git` (a commit id, a branch name, a path, git's `Edit`, its errors and `CommitEdit.check`), `@kalfa/config` (for its
+one setting) and `@kalfa/diagnostics` (for `Hidden.Cause`, the hidden cause of an error), and its `/github` entry point imports
+`@kalfa/github`, an optional peer that only that entry point needs. It imports no other package of this repository, no Node module and no
+telemetry. It records nothing: a read or a write is asked and answered, and nothing is
 stored. It never casts a type.
 
 ## Read
@@ -62,7 +63,7 @@ const program = Effect.gen(function* () {
     message: "Update the readme\n",
   });
   return yield* writer.write(Write.Write.commit(ask)); // the CommitId of the new commit
-}); // Effect<CommitId, HostCommit.Failure | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.Writer>
+}); // Effect<CommitId, HostCommit.Failure | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.Writer | Write.Commits>
 ```
 
 - **A host commit** is one commit the host makes on `on.parent` with the edit applied. `OnBranch` moves the branch to it only if the branch
@@ -75,31 +76,71 @@ const program = Effect.gen(function* () {
   changed. A replaced file keeps its mode, a new file is `100644`, and the message is kept byte for byte.
 - **Failures every write shares** are `WriteError`: `HostUnavailable`, `HostRefused` and `WriteMayHaveApplied`. Only `WriteMayHaveApplied`
   means the write may have applied: read back before a retry. A read never fails with it.
-- **A write is a value** (`Write<A, E>`), as a read is, and only the constructors of `Write` make one. `Writer` is its own service beside
+- **A write is a value** (`Write<A, E, R>`), as a read is, and only the constructors of `Write` make one. `Writer` is its own service beside
   `CodeHost`, so a program that only reads cannot write, by type.
+- **Each kind of write is in the program's requirements.** A host commit needs `Write.Commits`, and a comment `Write.Comments`. A host's
+  layer provides the kinds it offers, so a program that commits over a host with no commits keeps `Commits` as a requirement and does not
+  compile. `Write` exports the two as types only: a program names them, and only `Writer.write` carries a write out.
 - **One span for each write, `codehost.commit`,** with `kalfa.codehost.repository`, `vcs.ref.head.name` (the branch),
   `vcs.ref.base.revision` (the parent), `kalfa.codehost.branch.new`, `kalfa.codehost.changes` (how many paths) and, only on success,
   `vcs.ref.head.revision` (the new commit). No path, message or file content is ever an attribute. `Writer` never retries.
 
-### Recording a write
-
-The app records each write; this package does not. Everything a record needs is plain and safe to keep:
+## Write: a comment
 
 ```ts
-const recorded = (write: Write.Write<CommitId, HostCommit.Failure>) =>
+import { CodeHost, Comment, Issue, Write } from "@kalfa/codehost";
+
+const program = Effect.gen(function* () {
+  const writer = yield* CodeHost.Writer;
+  const on = new Comment.OnIssue({ id: new Issue.IssueId({ repository, number }) }); // or new Comment.OnChangeRequest({ id })
+  const text = yield* Schema.decodeUnknownEffect(Comment.Text)(asked); // Markdown, kept byte for byte
+  return yield* writer.write(Write.Write.comment(on, text)); // Comment { id, link }
+}); // Effect<Comment.Comment, HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.Writer | Write.Comments>
+```
+
+- **A comment** is text a host account posts on a change request or an issue. Its target says which kind it is on, `OnChangeRequest` or
+  `OnIssue`, since some hosts keep the two in two number lists. An `IssueNumber` is not a `ChangeNumber`, so a caller always says which.
+- **The text** (`Comment.Text`) holds a character that is not white space (the Unicode White_Space property), and is otherwise kept byte for
+  byte: never trimmed, CRLF kept. The core sets no length limit; a host's own limit is the host's to refuse, as `HostRefused`.
+- **The rule**, the same on every host: the target is there as the kind it names, in its repository, else `HostRefused` and nothing is
+  posted. Then the comment is posted and the host gives it an id and a link (`https://`).
+- **Failures** are the three `WriteError`s and one of a comment's own, `HostUnreadable`: the host's answer about the target could not be
+  read, and nothing was posted. An answer to the post itself it cannot read is `WriteMayHaveApplied`, since the comment may be up.
+- **A retry may post twice.** A comment has no lease and no key the host could tell a retry by, and `Writer` never retries. After
+  `WriteMayHaveApplied`, nothing in this package can read a comment back yet: record the unclear result and do not retry.
+- **One span, `codehost.comment`,** with `kalfa.codehost.repository`, `kalfa.codehost.target` (`issue` or `change_request`), the number as
+  `kalfa.codehost.issue.id` or `vcs.change.id`, `kalfa.codehost.comment.length` (code points) and, only on success,
+  `kalfa.codehost.comment.id` and `kalfa.codehost.comment.link`. The text is never an attribute.
+
+### Recording a write
+
+The app records each write; this package does not. Every write goes through `Writer.write`, so the app provides a `Writer` built over the
+adapter's one, and sees each of them. Everything a record needs is plain and safe to keep: `write.name` and `write.attributes` say what was
+asked, and `write.answered(answer)` what came back, so a recorder that sees the answer only as a type variable still records it. An error is
+a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
+
+```ts
+// The app's code, not this package's.
+const recording = Layer.effect(
+  CodeHost.Writer,
   Effect.gen(function* () {
-    const writer = yield* CodeHost.Writer;
-    const answer = yield* Effect.result(writer.write(write));
-    // write.name, write.attributes, and the answer: a CommitId, or an error whose `_tag` and fields are Schema values
-    return { name: write.name, attributes: write.attributes, answer };
-  });
+    const inner = yield* CodeHost.Writer;
+    const ledger = yield* Ledger; // captured at build, so `write` keeps its own requirement
+    return {
+      write: (write) => inner.write(write).pipe(Effect.onExit((exit) => record(ledger, write, exit))),
+    };
+  }),
+);
 ```
 
 ## An adapter's side
 
+An adapter is an entry point of this package (`/memory`, `/github`), since the adapter services of the kinds of write live in a file no
+entry point exports.
+
 ```ts
-import { CodeHost, Read, Write } from "@kalfa/codehost";
-import * as CommitEdit from "@kalfa/git/CommitEdit";
+import * as CodeHost from "../CodeHost.ts";
+import { Comments, Commits } from "../internal/write.ts";
 
 // One typed function for each kind of read. No switch on a kind, and no cast.
 const reads: Read.Reads = {
@@ -107,14 +148,16 @@ const reads: Read.Reads = {
   changeRequests: (repository, filter, most) => /* Effect<ReadonlyArray<ChangeRequest>, ReadError> */,
 };
 
-// And one for each kind of write. Check the edit with git's own rule, so every host refuses the same paths.
-const writes: Write.Writes = {
-  commit: (ask) => /* CommitEdit.check(ask.changes, at); then Effect<CommitId, HostCommit.Failure | WriteError> */,
-};
-
-CodeHost.make(reads, values); // CodeHost["Service"], with the span, the limit and the guards
-CodeHost.writer(writes); // CodeHost.Writer["Service"], with one span for each write
+Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
+  Context.add(CodeHost.Writer, CodeHost.writer), // the one writer: one span for each write
+  // One service for each kind of write the host offers. Check an edit with git's own rule, so every host refuses the same paths.
+  Context.add(Commits, Commits.of({ commit: (ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */ })),
+  Context.add(Comments, Comments.of({ comment: (on, text) => /* Effect<Comment, HostUnreadable | WriteError> */ })),
+);
 ```
+
+A host that does not offer a kind leaves its service out, and a program that asks it does not compile. A new kind is one more service and
+one more constructor of `Write`, and the hosts that offer it add the service to their layer.
 
 `most` lets an adapter stop paging past `most` and one. The core still counts, so an adapter that forgets cannot give a long list. A write's
 adapter maps a host answer that came after the branch may have moved, such as a timeout on the ref step, to `WriteMayHaveApplied`.
@@ -122,16 +165,22 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 ## The memory host
 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
-for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits) and one service, `MemoryHost`, whose `get` reads the host
-and whose `update` takes one step on it. A step that fails changes nothing. The controls sit on `MemoryHost` and never on `CodeHost` or
-`Writer`, so product code cannot call them. It answers every change request exactly as held and gives an empty list for a repository it
-holds nothing for. `MemoryHost.layer(host, values)` is a `Layer<CodeHost | Writer | MemoryHost>`.
+for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
+service, `MemoryHost`, whose `get` reads the host and whose `update` takes one step on it. A step that fails changes nothing. The controls
+sit on `MemoryHost` and never on `CodeHost` or `Writer`, so product code cannot call them. It answers every change request exactly as held
+and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
+`Layer<CodeHost | Writer | Commits | Comments | MemoryHost>`.
 
 For commits, each repository holds commits by id and branches. `hold` seeds a commit (its parents first), `point` moves, makes or removes a
 branch as a person's push would, with no lease, and `trouble` makes the next commit writes fail: `HostUnavailable`, `HostRefused`, or
 `Unclear({ applies })`, which fails `WriteMayHaveApplied` and keeps the commit only if `applies`. A write the rule refuses gives its own
 failure even then, since the host answered that clearly. `clear` makes writes answer again. A new commit's id is the 40-hex text of how many
 commits the host has made, skipping any id it already holds.
+
+For comments, `file` holds an issue as a person files one, and `comment` posts by the rule: the target is held as the kind it names, in its
+repository, else `HostRefused`. Issues and change requests are two number lists here, as on some hosts. The comments are kept in the order
+posted, each with an id one past how many the host holds, and a link under `https://memory.invalid/`. `trouble` and `clear` take `"comment"`
+as they take `"commit"`, with the same meaning.
 
 ## The laws every adapter passes
 
@@ -153,18 +202,28 @@ A `CommitSubject` says how to make a host from a `Seed` (repositories of commits
 test reads the host, how a person moves a branch, and how the next commit writes fail (a `Trouble`). The suite (H1 to H10) makes commits of
 every kind of edit, holds the lease on stale and new branches, refuses each path git refuses, names the earlier rule when an ask breaks two,
 and checks host failures, an unclear write and its retry, and the span. `Seed`, `Held` and `Trouble` are plain types of `/test`, so a runner
-needs no `/memory`. Both suites write to one tally: `lawsRun(name)` names every law of both that ran.
+needs no `/memory`.
+
+```ts
+CodeHostTest.comments("my host", { host, comments, trouble }, { runs: 100, timeout: 60_000 });
+```
+
+A `CommentSubject` says how to make a host from a `CommentSeed` (change requests and issues), how to read its comments back as a test reads
+the host (`HeldComment`), and how the next comment writes fail. The suite (W1 to W6) comments every kind of text on a change request of each
+state, an issue, and the same number held as the other kind in a look-alike repository; posts the same text twice; is refused on a target
+held as the other kind, only in another repository, or nowhere; and checks host failures, an unclear comment, and the span. The suites write
+to one tally: `lawsRun(name)` names every law of each that ran under that name.
 
 ## On GitHub
 
-`@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same two reads, the same four
-errors. It reads only for now: it gives no `Writer`, and the host commit on GitHub is
-https://github.com/kamp-us/tea-fabrika/issues/2665.
+`@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same comment,
+the same errors. It offers comments and no host commit yet: a program that commits over it still needs `Commits` and does not compile. The
+host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665.
 
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 
-CodeHostGitHub.layer(values); // Layer<CodeHost, never, GitHub.GitHub>
+CodeHostGitHub.layer(values); // Layer<CodeHost | Writer | Comments, never, GitHub.GitHub>
 ```
 
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
@@ -196,10 +255,38 @@ CodeHostGitHub.layer(values); // Layer<CodeHost, never, GitHub.GitHub>
 | any other `ClientError` | `HostRefused` |
 | `Undecodable` answer | `HostUnreadable` |
 | `Undecodable` input (a token no header can carry) | `HostRefused` |
+| `LoginFailed` (the login's token could not be asked again) over a `ServerError` or `Unavailable` | `HostUnavailable` |
+| `LoginFailed` over any other cause (a key that cannot sign, a refused key or App id) | `HostRefused` |
 
 **What it cannot read.** A pull request whose fork was deleted (`head.repo: null`) or whose author was deleted (`user: null`) is
 `HostUnreadable`, since the core's source branch must name a repository and its author must be an account. A list that holds one fails whole,
-as any list with an unreadable item does: a list is never cut. The errors carry no cause yet; the `github.call` child span of `codehost.get`
-holds `http.response.status_code` and `kalfa.github.operation`.
+as any list with an unreadable item does: a list is never cut. The `github.call` child span of `codehost.get` holds
+`http.response.status_code` and `kalfa.github.operation`.
 
-No law reads the real GitHub here: CI's test legs carry no token, and the first real read comes with a real grant.
+**A comment** is GitHub's one comment route, `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` with `{ body: text }`, since every
+pull request is an issue on GitHub. GitHub keeps issues and pull requests in one number list, so the layer first checks the target is the
+kind it names: `GET /repos/{owner}/{repo}/pulls/{pull_number}` for a change request, `GET /repos/{owner}/{repo}/issues/{issue_number}` for
+an issue. An issue answer with `pull_request`, or an answer of another number (a transfer GitHub followed), is `HostRefused`, and nothing is
+posted. The check costs one more request, and the access grant must open the read as well as the comment. The answer's `id` and `html_url`
+are the comment's id and link; the rest is dropped.
+
+| Step | Client answer | Code hosting |
+|---|---|---|
+| check | 2xx, the same number, no `pull_request` on an issue | go on to post |
+| check | 2xx with `pull_request` (asked an issue), or another number | `HostRefused`, nothing posted |
+| check | a rate limit, `ServerError`, `Unavailable` | `HostUnavailable` |
+| check | any other `ClientError` (404 and 410 among them), `Undecodable` input | `HostRefused` |
+| check | `Undecodable` answer | `HostUnreadable` |
+| post | 201 that reads as a `Comment` | the comment |
+| post | a rate limit; `Unavailable` that never left | `HostUnavailable` |
+| post | any other `ClientError` (403 locked, 404, 410, 422 blank or too long), `Undecodable` input | `HostRefused` |
+| check or post | `LoginFailed`: nothing was sent, so as on a read | `HostUnavailable` or `HostRefused` |
+| post | `ServerError` (5xx); `Unavailable` that left; `Undecodable` answer; a 201 whose `id` or `html_url` is no comment's | `WriteMayHaveApplied` |
+
+**Every error holds its cause.** An error the layer makes from a failure of the client, on a read or a comment, holds that very
+`GitHubError` or `RateLimited` as its hidden cause (`Redacted.value(error.cause)`); one made from an answer the core's words refuse holds
+its `SchemaError`. JSON writes `"<redacted>"` for it, and no span or render shows it, so GitHub's text and the caller's input never leave
+the process. A guard of the core (another id, a filter it fails, a deleted fork, a target of the other kind) has no failure under it and
+no cause.
+
+No law reads the real GitHub here: CI's test legs carry no token, and the first real read and comment come with a real grant.

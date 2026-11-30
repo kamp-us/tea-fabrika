@@ -1,7 +1,15 @@
 /**
  * How a read or a write of a host fails. No read failure ever means "empty": a host with nothing to give answers, and a failure is a failure. Only `WriteMayHaveApplied` means a write may have changed something.
+ *
+ * **Details**
+ *
+ * `HostUnavailable`, `HostRefused`, `HostUnreadable` and `WriteMayHaveApplied` may hold the failure under them as a hidden cause (`Hidden.Cause`): an adapter fills it with `Redacted.make(failure)`, a caller reads it on purpose with `Redacted.value`, and JSON writes `"<redacted>"` in its place. A guard of the core, which has no failure under it, gives none. `TooMany` wraps nothing.
  */
+import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Schema } from "effect";
+
+// The failure under an error, if it has one: never shown, and written as `"<redacted>"` in JSON.
+const fields = { cause: Schema.optional(Hidden.Cause) };
 
 /**
  * The host could not answer now. A retry may help.
@@ -10,7 +18,7 @@ import { Schema } from "effect";
  */
 export class HostUnavailable extends Schema.TaggedError<HostUnavailable, { readonly brand: unique symbol }>()(
   "HostUnavailable",
-  {},
+  fields,
 ) {}
 
 /**
@@ -20,7 +28,7 @@ export class HostUnavailable extends Schema.TaggedError<HostUnavailable, { reado
  */
 export class HostRefused extends Schema.TaggedError<HostRefused, { readonly brand: unique symbol }>()(
   "HostRefused",
-  {},
+  fields,
 ) {}
 
 /**
@@ -30,7 +38,7 @@ export class HostRefused extends Schema.TaggedError<HostRefused, { readonly bran
  */
 export class HostUnreadable extends Schema.TaggedError<HostUnreadable, { readonly brand: unique symbol }>()(
   "HostUnreadable",
-  {},
+  fields,
 ) {}
 
 /**
@@ -56,7 +64,7 @@ export type ReadError = HostUnavailable | HostRefused | HostUnreadable | TooMany
  */
 export class WriteMayHaveApplied extends Schema.TaggedError<WriteMayHaveApplied, { readonly brand: unique symbol }>()(
   "WriteMayHaveApplied",
-  {},
+  fields,
 ) {}
 
 /**

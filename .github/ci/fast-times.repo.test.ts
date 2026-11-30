@@ -236,7 +236,8 @@ it.prop(
 // FT4. Every run tables the plain test files of the package tests it ran (CI run 46228752162 tabled none: ledger's test
 // task wrote no report outside the label's path). So a package with its own vitest.config.ts writes a JSON report on
 // every run, under a path the fast-times step's --files glob reaches and that turbo caches with the task, so a replayed
-// task brings its report back too.
+// task brings its report back too. The report is set in the package's config, never by a flag after turbo's `--`:
+// turbo hashes those, so a flag in CI alone would keep an agent box's `turbo run test` from replaying CI's tasks.
 const repo = join(import.meta.dirname, "..", "..");
 
 // Use Vitest's installed matcher, as the root config does.
@@ -248,6 +249,13 @@ const OWN = globSync(["kalfa/*/vitest.config.ts", "next/{packages,programs,apps}
 
 // pinned: CI run 46228752162, @kalfa/ledger#test ran and no file table followed.
 const OWN_DRAWN = [...new Set(["kalfa/ledger", ...OWN])];
+
+/** Each package's own config, as Vitest loads it when turbo runs the package's test script. */
+const CONFIGS = new Map<string, { test?: { reporters?: unknown; outputFile?: unknown } }>(
+  await Promise.all(
+    OWN_DRAWN.map(async (folder) => [folder, (await import(join(repo, folder, "vitest.config.ts"))).default] as const),
+  ),
+);
 
 /** The `--files` globs of check.yaml's fast-times step, as the step passes them. */
 const filesGlobs = (): string[] => {
@@ -273,41 +281,32 @@ const testRuns = (): string[] => {
   return steps.flatMap((step) => (step.run ?? "").split("\n")).filter((line) => /\bturbo run test\b/.test(line));
 };
 
-/** The flags a command hands vitest after turbo's `--`. */
-const passed = (command: string): string[] => {
-  const at = command.indexOf(" -- ");
-
-  return at < 0
-    ? []
-    : command
-        .slice(at + 4)
-        .split(/\s+/)
-        .filter((flag) => flag !== "");
-};
-
 it.prop(
-  "FT4: each turbo run of the package tests tells vitest to write a JSON report, where the fast-times step reads it for every package with its own config and turbo caches it with the test task",
+  "FT4: each package with its own config writes a JSON report on every run, where the fast-times step reads it and turbo caches it with the test task, and the turbo job's test runs pass nothing after `--`",
   { folder: Schema.Literals(OWN_DRAWN) },
   ({ folder }) => {
     ft4.cases++;
     ft4.folders.add(folder);
-    // Plant: drop the reporter flags from the job's affected test run, move its report out of the glob's reach, or
-    // leave it out of the test task's outputs.
+    // Plant: drop the json reporter from the shared config, move its report out of the glob's reach, leave it out of
+    // the test task's outputs, or pass a flag after `--` in the job's affected test run.
     const runs = testRuns();
     expect(runs.length, "the turbo job runs the package tests").toBeGreaterThan(0);
 
     for (const command of runs) {
-      const flags = passed(command);
-      expect(flags, `${command} writes a JSON report`).toContain("--reporter=json");
-      const json = flags.find((flag) => flag.startsWith("--outputFile.json="))?.slice("--outputFile.json=".length);
-      expect(typeof json, `${command} names the report's file`).toBe("string");
-      const path = `${folder}/${String(json)}`;
-      expect(
-        filesGlobs().some((glob) => match.isMatch(path, glob, { dot: true })),
-        `${path} is under a --files glob of the fast-times step`,
-      ).toBe(true);
-      expect(testOutputs(), "turbo caches the report with the test task").toContain(String(json));
+      expect(command, `${command} passes nothing after turbo's --`).not.toContain(" -- ");
     }
+
+    const config = CONFIGS.get(folder)?.test;
+    expect([config?.reporters].flat(), `${folder} writes a JSON report`).toContain("json");
+    const outputFile = config?.outputFile;
+    const json = typeof outputFile === "object" && outputFile !== null ? Reflect.get(outputFile, "json") : undefined;
+    expect(typeof json, `${folder} names the report's file`).toBe("string");
+    const path = `${folder}/${String(json)}`;
+    expect(
+      filesGlobs().some((glob) => match.isMatch(path, glob, { dot: true })),
+      `${path} is under a --files glob of the fast-times step`,
+    ).toBe(true);
+    expect(testOutputs(), "turbo caches the report with the test task").toContain(String(json));
   },
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );

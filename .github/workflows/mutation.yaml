@@ -3,7 +3,8 @@ name: mutation
 # The mutation score of the lines a pull request changes: one plain StrykerJS run, with Stryker's own options
 # only. stryker.config.json holds the vitest runner, `coverageAnalysis: "perTest"` (each mutant runs only the tests
 # that cover it) and `testFiles`, which leaves out the `*.integration.*` and `*.visual.*` tests (real processes and
-# windows), as each package's `test` script does; the flags below add the changed line ranges (`--mutate`), the skip of unchanged work (`--incremental`, its
+# windows), as each package's `test` script does, and today's frozen folders (`packages`, `programs`, `apps`), which
+# CI's turbo job leaves out too (PR 2658: a frozen law failed under the whole suite's load); the flags below add the changed line ranges (`--mutate`), the skip of unchanged work (`--incremental`, its
 # file kept by actions/cache) and `--inPlace` (this checkout is thrown away; Stryker's sandbox copy would read the
 # tsconfig with a TypeScript API that TypeScript 7 no longer has).
 #
@@ -26,7 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     # A first run has no incremental file. Whole files were slow (3,726 mutants of two changed CI files took about 62
     # minutes), so only changed lines are mutated now. The cache saves only when the job ends well, so the limit keeps
-    # room for a big first run.
+    # room for a big first run. A changed module that most tests import (the shared Vitest settings, PR 2658) makes the
+    # initial test run the whole suite: it ran past Stryker's 5 minute default, so stryker.config.json allows 60.
     timeout-minutes: 120
     steps:
       # The merge commit and its first parent, so the diff is what the pull request changes on today's main.

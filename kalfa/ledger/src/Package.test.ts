@@ -127,11 +127,15 @@ it("P1 scenario: the manifest is a private package with two dependencies, the ha
 const unavailable = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
   names.filter((name) => name.endsWith(part("Un", "available")));
 
-// E1. Plant: leave `RevisionConflict` out of `Refusal`; put `EmptyTypes` in `Refusal`; export a copy of `EntryId` (the same schema made again); export a copy of `child`; drop `Placed` from
+// E1 (amended). Plant: export a second `RemoteLedger` made again; leave `RevisionConflict` out of `Refusal`; put `EmptyTypes` in `Refusal`; export a copy of `EntryId` (the same schema made again); export a copy of `child`; drop `Placed` from
 // the root; export `Failure` with two members; name an export `ChatUnavailable`; export a second `Settings` made again; export a copy of `wrap` from the root (2084).
-it("E1 scenario: the root entry point gives the Ledger, the ids, the entries, the settings, the nine errors with the two unions and the stamps' module, the very ones their files make", () => {
+it("E1 scenario: the root entry point gives the Ledger, the RemoteLedger, the ids, the entries, the settings, the nine errors with the two unions and the stamps' module, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(Root.Ledger, "the service").toBe(Ledger.Ledger);
+  expect(Root.RemoteLedger, "the service as a client reaches it").toBe(Ledger.RemoteLedger);
+  expect(Root.RemoteLedger.key, "a service of its own, keyed by its package, file and name").toBe(
+    "@kalfa/ledger/Ledger.RemoteLedger",
+  );
   expect(Root.EntryId, "the entry id").toBe(EntryId.EntryId);
   expect(Root.child, "child").toBe(EntryId.child);
   expect(Root.Settings, "the settings").toBe(Settings.Settings);

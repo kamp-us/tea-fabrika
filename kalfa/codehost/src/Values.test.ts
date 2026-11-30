@@ -1,8 +1,8 @@
-// The laws of the values (V1 to V7): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
-// no field may have, and the ask of a host commit. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
+// The laws of the values (V1 to V8, E1): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
+// no field may have, the ask of a host commit, a comment's values, and the hidden cause of an error. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
-import { Equal, Hash, HashMap, Option, Predicate, Result, Schema } from "effect";
+import { Arbitrary, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   accountId,
@@ -28,6 +28,18 @@ import {
   wordPart,
   worldFrom,
 } from "./CodeHost.test-support.ts";
+import {
+  aroundVisible,
+  blanks,
+  blankTexts,
+  COMMENT_REACHED,
+  commentScene,
+  commentWorld,
+  issueId,
+  reachedComments,
+} from "./Comment.test-support.ts";
+import * as Comment from "./Comment.ts";
+import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import {
   COMMIT_REACHED,
@@ -40,6 +52,7 @@ import {
 } from "./HostCommit.test-support.ts";
 import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
+import * as Issue from "./Issue.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
 
 const RUNS = { arbitrary: { runs: 200, seed: SEED } };
@@ -378,6 +391,155 @@ it.prop(
 
     for (const [label, input] of refused) {
       expect(Result.isFailure(decodesAsk(input)), `${label} is refused`).toBe(true);
+    }
+  },
+  RUNS,
+);
+
+const TextJson = Schema.fromJsonString(Comment.Text);
+const TargetJson = Schema.fromJsonString(Comment.Target);
+const CommentJson = Schema.fromJsonString(Comment.Comment);
+const IssueIdJson = Schema.fromJsonString(Issue.IssueId);
+
+/** Drawn numbers around the edge of "a whole number above 0": 0, negatives, fractions and whole numbers. */
+const edgeNumbers = Arbitrary.all({
+  whole: between(-1000, 1_000_000),
+  tenths: between(1, 9),
+});
+
+// V8. Plant: `Text` as `Schema.NonEmptyString` ((k2), (k3) red); `Text` trims ((k4) red); `IssueNumber` with no `isGreaterThan(0)`; `Link` that takes
+// `http:`.
+it.prop(
+  "V8 a comment's values: Text refuses the blank texts and keeps every other one byte for byte through JSON, IssueNumber and CommentId take only whole numbers above 0, Link only https, Target decodes by its tag, and Comment and IssueId round trip and are equal by their fields",
+  { drawn: commentScene, blank: blanks, number: edgeNumbers },
+  ({ drawn, blank, number }) => {
+    const world = commentWorld(drawn);
+    const decodesText = Schema.decodeUnknownResult(Comment.Text);
+
+    expect(
+      blankTexts(blank).map(([label]) => label),
+      "the generator reaches every blank class",
+    ).toEqual(["(k1) the empty text", "(k2) spaces, tabs and line breaks only", "(k3) white space past ASCII only"]);
+
+    for (const [label, blankText] of blankTexts(blank)) {
+      expect(Result.isFailure(decodesText(blankText)), `${label} is refused: ${JSON.stringify(blankText)}`).toBe(true);
+    }
+
+    for (const [label, kept] of [
+      ["(k4) white space around one visible character", aroundVisible(blank)],
+      ...world.texts.map((each) => [each.label, each.text] as const),
+    ] as const) {
+      const read = Schema.decodeUnknownResult(TextJson)(JSON.stringify(kept));
+
+      expect(Result.getOrUndefined(read), `${label}: kept byte for byte through JSON`).toBe(kept);
+    }
+
+    // After the texts, so a Text that changes its input fails above on what it changed.
+    expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+
+    // The numbers: a whole number above 0 only, for an issue's and a comment's alike.
+    const candidates = [number.whole, -number.whole, number.whole + number.tenths / 10, 0, 1];
+
+    for (const schema of [Issue.IssueNumber, Comment.CommentId]) {
+      for (const candidate of candidates) {
+        expect(
+          Result.isSuccess(Schema.decodeUnknownResult(schema)(candidate)),
+          `${candidate}: taken exactly when it is a whole number above 0`,
+        ).toBe(Number.isInteger(candidate) && candidate > 0);
+      }
+    }
+
+    const links: ReadonlyArray<readonly [string, boolean]> = [
+      [`https://github.com/${world.here}/issues/1#issuecomment-${drawn.id}`, true],
+      [`https://${drawn.word}.invalid/x`, true],
+      [`http://github.com/${world.here}/issues/1`, false],
+      [`ftp://${drawn.word}`, false],
+      ["https://", false],
+      [`https://a ${drawn.word}`, false],
+      [` https://${drawn.word}`, false],
+      [`github.com/${world.here}`, false],
+    ];
+
+    for (const [link, taken] of links) {
+      expect(Result.isSuccess(Schema.decodeUnknownResult(Comment.Link)(link)), `${JSON.stringify(link)}`).toBe(taken);
+    }
+
+    // A target keeps its kind through JSON, though both kinds hold the same fields.
+    for (const each of [...world.held, ...world.unheld]) {
+      const read = Result.getOrUndefined(
+        Schema.decodeUnknownResult(TargetJson)(Schema.encodeSync(TargetJson)(each.on)),
+      );
+
+      expect(read?._tag, `${each.label}: the kind is kept`).toBe(each.on._tag);
+      expect(read !== undefined && Equal.equals(read, each.on), `${each.label}: and it is equal`).toBe(true);
+    }
+
+    const comment = new Comment.Comment({
+      id: Schema.decodeSync(Comment.CommentId)(drawn.id),
+      link: Schema.decodeSync(Comment.Link)(`https://github.com/${world.here}/issues/1#issuecomment-${drawn.id}`),
+    });
+    const issue = issueId(world.here, drawn.base.number + 10);
+
+    expect(
+      Result.map(Schema.decodeUnknownResult(CommentJson)(Schema.encodeSync(CommentJson)(comment)), (each) =>
+        Equal.equals(each, comment),
+      ),
+      "a comment",
+    ).toEqual(Result.succeed(true));
+    expect(
+      Result.map(Schema.decodeUnknownResult(IssueIdJson)(Schema.encodeSync(IssueIdJson)(issue)), (each) =>
+        Equal.equals(each, issue),
+      ),
+      "an issue id",
+    ).toEqual(Result.succeed(true));
+    expect(
+      Equal.equals(new Issue.IssueId({ repository: issue.repository, number: issue.number }), issue),
+      "two issue ids of the same fields are equal",
+    ).toBe(true);
+    expect(Hash.hash(new Issue.IssueId({ repository: issue.repository, number: issue.number })), "and hash alike").toBe(
+      Hash.hash(issue),
+    );
+  },
+  RUNS,
+);
+
+const HIDDEN = [Errors.HostUnavailable, Errors.HostRefused, Errors.HostUnreadable, Errors.WriteMayHaveApplied] as const;
+
+// E1. Plant: `cause: Schema.optional(Schema.Defect())` (the mark in JSON, red).
+it.prop(
+  "E1 the hidden cause: each of HostUnavailable, HostRefused, HostUnreadable and WriteMayHaveApplied takes a hidden cause or none, JSON writes <redacted> or no key, and a raw Error as a cause does not decode",
+  { drawn: commentScene },
+  ({ drawn }) => {
+    const mark = commentWorld(drawn).mark;
+
+    for (const ErrorClass of HIDDEN) {
+      const codec = Schema.toCodecJson(ErrorClass);
+      const raw = new Error(`${mark} the failure under it`);
+      const hidden = new ErrorClass({ cause: Redacted.make(raw) });
+      const bare = new ErrorClass({});
+      const tag = bare._tag;
+
+      expect(Schema.encodeSync(codec)(hidden), `${tag}: a hidden cause is written as <redacted>`).toEqual({
+        _tag: tag,
+        cause: "<redacted>",
+      });
+      expect(Schema.encodeSync(codec)(bare), `${tag}: no cause, no key`).toEqual({ _tag: tag });
+      expect(JSON.stringify(Schema.encodeSync(codec)(hidden)), `${tag}: the JSON holds no word of it`).not.toContain(
+        mark,
+      );
+      expect(String(hidden), `${tag}: and its text holds none`).not.toContain(mark);
+      expect(hidden.cause === undefined ? undefined : Redacted.value(hidden.cause), `${tag}: read on purpose`).toBe(
+        raw,
+      );
+      expect(
+        Result.isFailure(Schema.decodeUnknownResult(ErrorClass)({ _tag: tag, cause: raw })),
+        `${tag}: a raw Error is no cause`,
+      ).toBe(true);
+      expect(
+        // @ts-expect-error a raw Error is no hidden cause: the compiler refuses it, and so does the constructor at run time
+        () => new ErrorClass({ cause: raw }),
+        `${tag}: not even in memory: only a hidden one is`,
+      ).toThrow();
     }
   },
   RUNS,

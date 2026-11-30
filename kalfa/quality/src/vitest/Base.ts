@@ -17,5 +17,10 @@ export const base = defineConfig({
     setupFiles: [join(import.meta.dirname, "Setup.ts")],
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    // Each run writes Vitest's JSON report beside the console's, to the package's `.turbo/test-report.json`, which
+    // turbo keeps with the test task. No run passes a reporter flag, so CI and an agent box run the same `turbo run
+    // test` and share the remote cache: turbo hashes the arguments after `--`.
+    reporters: ["default", "json"],
+    outputFile: { json: ".turbo/test-report.json" },
   },
 });

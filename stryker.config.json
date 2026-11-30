@@ -3,7 +3,11 @@
   "testRunner": "vitest",
   "plugins": ["@stryker-mutator/vitest-runner"],
   "coverageAnalysis": "perTest",
+  "dryRunTimeoutMinutes": 60,
   "allowEmpty": true,
-  "testFiles": ["**/!(*integration*|*visual*).test.{ts,tsx}", ".github/ci/**/!(*integration*|*visual*).test.ts"],
+  "testFiles": [
+    "{kalfa,next,scripts}/**/!(*integration*|*visual*).test.{ts,tsx}",
+    ".github/ci/**/!(*integration*|*visual*).test.ts"
+  ],
   "reporters": ["clear-text", "progress", "html"]
 }

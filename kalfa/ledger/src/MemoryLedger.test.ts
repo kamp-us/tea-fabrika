@@ -1,6 +1,7 @@
-// B3, M1 and M2, and the four suites run on the memory ledger: the memory ledger passes every shared law of a Ledger (A1 to A6, B1, B2, C1 to C3, K1 to K4 and X4 by
-// `LedgerTest.suite`, T2 to T7 and T10 by `LedgerTest.transactions`, S1 to S3, T8, T9, X1 and X2 by `LedgerTest.spans`), refuses a bad setting when it is built, holds its
-// default limit exactly, reads the clock the test sets, and starts empty at each build. All of it runs in memory on every pull request.
+// B3, M1, M2 and M3, and the six suites run on the memory ledger: the memory ledger passes every shared law of a Ledger (A1 to A6, B1, B2, C1 to C3, G1, K1 to K4 and X4
+// by `LedgerTest.suite`, T2 to T7, T10 and T12 by `LedgerTest.transactions`, S1 to S5, T8, T9, X1 and X2 by `LedgerTest.spans`, W1 to W5 by `LedgerTest.waits`, N1
+// to N3 by `LedgerTest.streams`, and the stamp laws by `LedgerTest.stamps`), refuses a bad setting when it is built, holds its default limit exactly, reads the clock
+// the test sets, and starts empty at each build. All of it runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -18,7 +19,7 @@ import {
   take,
   answerKind,
 } from "./Ledger.test-support.ts";
-import { Ledger } from "./Ledger.ts";
+import { Ledger, RemoteLedger } from "./Ledger.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import * as LedgerTest from "./LedgerTest.ts";
 import * as MemoryLedger from "./MemoryLedger.ts";
@@ -31,7 +32,11 @@ LedgerTest.suite("memory", memory, { runs: 200, timeout: 60_000 });
 // scenario: one call of `transactions` on the memory ledger; the suite carries the generated laws.
 LedgerTest.transactions("memory", memory, { runs: 200, timeout: 60_000 });
 
-LedgerTest.spans("memory", memory, { runs: 100, timeout: 60_000 });
+LedgerTest.spans("memory", memory, { runs: 200, timeout: 60_000 });
+
+LedgerTest.waits("memory", memory, { runs: 300, timeout: 60_000 });
+
+LedgerTest.streams("memory", memory, { runs: 300, timeout: 60_000 });
 
 // M1 (amended for 2084). Plant: make the memory ledger keep `{}` for every entry's metadata, so `stamps` fails through this call (H3).
 // scenario: one call of `stamps` on the memory ledger; the suite carries the generated laws.
@@ -48,6 +53,21 @@ LedgerTest.suite("memory under wrap()", wrappedMemory, { runs: 100, timeout: 60_
 LedgerTest.transactions("memory under wrap()", wrappedMemory, { runs: 100, timeout: 60_000 });
 
 LedgerTest.spans("memory under wrap()", wrappedMemory, { runs: 100, timeout: 60_000 });
+
+// M3 (2086). Plant: make wrapRemote's wait never answer, so W1 fails through this call; make its streams list nothing, so N1 fails. scenario: the wait and listing
+// laws on the memory ledger, given as the RemoteLedger alone under `wrapRemote()`, as job 1's stub gives it; the suites carry the generated laws.
+const remoteWrappedMemory: LedgerTest.RemoteSubject<never> = {
+  ledger: (settings) =>
+    LedgerMiddleware.wrapRemote().pipe(
+      Layer.provide(
+        Layer.effect(RemoteLedger, Effect.service(RemoteLedger)).pipe(Layer.provide(MemoryLedger.layer(settings))),
+      ),
+    ),
+};
+
+LedgerTest.waits("memory under wrapRemote()", remoteWrappedMemory, { runs: 100, timeout: 60_000 });
+
+LedgerTest.streams("memory under wrapRemote()", remoteWrappedMemory, { runs: 100, timeout: 60_000 });
 
 /** Settings as a caller from JavaScript may write them: a limit of any value. */
 interface CastSettings {

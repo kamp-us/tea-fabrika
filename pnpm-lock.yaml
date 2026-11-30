@@ -712,6 +712,9 @@ importers:
       '@kalfa/config':
         specifier: workspace:*
         version: link:../config
+      '@kalfa/diagnostics':
+        specifier: workspace:*
+        version: link:../diagnostics
       '@kalfa/git':
         specifier: workspace:*
         version: link:../git

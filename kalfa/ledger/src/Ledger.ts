@@ -1,10 +1,12 @@
 /**
- * The Ledger service: append an entry, read a stream back, and run a step of reads and appends as one transaction.
+ * The Ledger service: append an entry, read a stream back, wait for a stream to grow, list the streams, and run a step of reads and appends as one
+ * transaction. The `RemoteLedger` is the same Ledger without the transaction, as a client reaches it over a connection (decision 0076).
  *
  * **Details**
  *
- * There is no append without an id: the writer makes it, so a writer that lost its answer sends the same entry again and gets the first answer. The memory
- * ledger is `@kalfa/ledger/memory` and the laws every provider passes are `@kalfa/ledger/test`.
+ * There is no append without an id: the writer makes it, so a writer that lost its answer sends the same entry again and gets the first answer. Read code asks
+ * for the `RemoteLedger`, so it runs the same in the app and in a command; a layer that gives the Ledger gives the `RemoteLedger` too, as the same ledger. The
+ * memory ledger is `@kalfa/ledger/memory` and the laws every provider passes are `@kalfa/ledger/test`.
  */
 import { type Array as Arr, Context, type Effect, type Option, type Result, type Stream } from "effect";
 import type { Entry, NewEntry, Placed, Position, Revision } from "./Entry.ts";
@@ -66,12 +68,13 @@ export interface Transaction {
 export type Step<A> = (tx: Transaction) => A extends PromiseLike<unknown> ? never : A;
 
 /**
- * The Ledger.
+ * The Ledger as a client reaches it over a connection: append, read, wait and streams, and no transaction (decision 0076). A package's read code asks for this,
+ * so it runs the same in the app and in a command. A layer that gives the Ledger gives this too, as the same ledger.
  *
  * @category services
  */
-export class Ledger extends Context.Service<
-  Ledger,
+export class RemoteLedger extends Context.Service<
+  RemoteLedger,
   {
     readonly append: (
       stream: string,
@@ -84,6 +87,24 @@ export class Ledger extends Context.Service<
       after: Revision,
       options?: ReadOptions,
     ) => Stream.Stream<Entry, EmptyTypes | Failure>;
+    /**
+     * Answers a revision past `after` once the stream has grown past it, at once when it already has. It answers only once the entry is kept, and an append
+     * never waits on it. It ends otherwise only when its caller interrupts it, so a caller that must not wait long bounds it with `Effect.timeout`.
+     */
+    readonly wait: (stream: string, after: Revision) => Effect.Effect<Revision, Failure>;
+    /** The names of the streams that hold an entry and start with `prefix`, each once, in no promised order. The empty prefix lists every stream. */
+    readonly streams: (prefix: string) => Stream.Stream<string, Failure>;
+  }
+>()("@kalfa/ledger/Ledger.RemoteLedger") {}
+
+/**
+ * The Ledger: everything a `RemoteLedger` has, and a transaction.
+ *
+ * @category services
+ */
+export class Ledger extends Context.Service<
+  Ledger,
+  RemoteLedger["Service"] & {
     /**
      * Runs a plain, synchronous step on the log and keeps every append it made when the step returns, and none when it throws. The answer is what the step
      * returned. A thrown refusal fails the transaction with it; anything else thrown dies. A step that answers a `Promise` or an `Effect` dies, and keeps nothing.
