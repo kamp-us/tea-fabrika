@@ -124,6 +124,8 @@ it("FH2: the browser the real Playwright finds is the same before freshHome and 
         [{ HOME: "/runner" }, 1],
         // pinned: no HOME, so the old home is the account's own.
         [{}, 2],
+        // pinned: only the third name is set, and Playwright uses it.
+        [{ HOME: "/runner", npm_package_config_playwright_browsers_path: "/p" }, 1],
       ],
     },
   );
@@ -131,7 +133,7 @@ it("FH2: the browser the real Playwright finds is the same before freshHome and 
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
 
-it("FH4: a test file run through base finds Playwright's browsers in the cache it had before its home moved", async () => {
+it("pinned: FH4: a test file run through base finds Playwright's browsers in the cache it had before its home moved", async () => {
   const cache = mkdtempSync(join(tmpdir(), "fh4-"));
   const env: NodeJS.ProcessEnv = { ...process.env, XDG_CACHE_HOME: cache };
   delete env[BROWSERS];

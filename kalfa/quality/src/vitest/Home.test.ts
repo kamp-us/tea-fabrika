@@ -49,6 +49,8 @@ it("FH3: browsersPath follows Playwright's rule on every platform, and answers n
           { npm_config_playwright_browsers_path: "", npm_package_config_playwright_browsers_path: "/p" },
           { platform: "linux", homedir: "/h" },
         ],
+        // pinned: only the third name is set, and Playwright uses it.
+        [{ npm_package_config_playwright_browsers_path: "/p" }, { platform: "linux", homedir: "/h" }],
       ],
     },
   );
