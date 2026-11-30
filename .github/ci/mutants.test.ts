@@ -158,8 +158,19 @@ const named = (files: readonly Drawn[]): Named[] =>
 /** What a step is handed: files and pass-through entries, the entries interleaved in a random order (i). */
 type World = { readonly files: readonly Named[]; readonly passthrough: readonly string[]; readonly input: string[] };
 
+/**
+ * A drawn file below a drawn count of lines with no mutant, its ranges moved down to match, so line numbers reach
+ * past one digit as real files' do.
+ */
+const padded = (file: Drawn): fc.Arbitrary<Drawn> =>
+  fc.integer({ min: 0, max: 200 }).map((lead) => ({
+    ...file,
+    lines: [...Array.from({ length: lead }, () => quiet("// lead")), ...file.lines],
+    ranges: file.ranges.map(([from, to]) => [from + lead, to + lead] as const),
+  }));
+
 const worldOf = (files: fc.Arbitrary<Drawn[]>, extra: fc.Arbitrary<string[]> = passthrough): fc.Arbitrary<World> =>
-  fc.tuple(files.map(named), extra).chain(([drawn, through]) => {
+  fc.tuple(files.chain((drawn) => fc.tuple(...drawn.map(padded))).map(named), extra).chain(([drawn, through]) => {
     const all = [...drawn.flatMap((file) => file.entries), ...through];
 
     return fc
@@ -332,6 +343,12 @@ law(
 
       for (const each of found.unread) {
         expect(each.reason.trim(), each.file).not.toBe("");
+      }
+
+      // The reason names its cause: the file system's NotFound for a missing file, the parser's error for a broken one.
+      for (const file of unread) {
+        const reason = found.unread.find((each) => each.file === file.name)?.reason ?? "";
+        expect(reason, file.name).toMatch(file.state === "missing" ? /NotFound/ : /Unexpected token/);
       }
 
       for (const file of unread) {
