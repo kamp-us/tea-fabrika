@@ -76,8 +76,23 @@ export interface Draft {
   readonly last: () => Last;
   /** Keeps one entry, at the place the core gave it. */
   readonly keep: (kept: Kept) => void;
-  /** The names of the streams that hold an entry and start with `prefix`, each once. */
-  readonly names: (prefix: string) => ReadonlyArray<string>;
+  /**
+   * At most `count` names of the streams that start with `prefix` and hold an entry at or under the position `upTo`, each once, all after `after` in the
+   * provider's own order, in that order. `after` undefined starts from the first name.
+   */
+  readonly names: (page: NamesPage) => ReadonlyArray<string>;
+}
+
+/**
+ * Which page of names a list asks for. `count` is 1 or more.
+ *
+ * @category models
+ */
+export interface NamesPage {
+  readonly prefix: string;
+  readonly after: string | undefined;
+  readonly upTo: Position;
+  readonly count: number;
 }
 
 /**
@@ -174,7 +189,7 @@ class Watch implements Draft {
     this.count += 1;
   };
 
-  names = (prefix: string) => this.through(() => this.draft.names(prefix));
+  names = (page: NamesPage) => this.through(() => this.draft.names(page));
 }
 
 /** The stream's head, as the draft holds it: a stream name no append would take has none. */
@@ -230,6 +245,33 @@ const page = (draft: Draft, stream: string, cursor: Cursor, size: number): Page 
   return {
     rows,
     next: at === undefined || at >= head ? Option.none() : Option.some({ _tag: "Next", at, head }),
+  };
+};
+
+/** Where a list stands: from its second page on, the last name it gave and the log's last position at its first page. */
+type NameCursor =
+  | { readonly _tag: "First" }
+  | { readonly _tag: "After"; readonly name: string; readonly upTo: Position };
+
+/** One page of a list: the names it took from storage, and where the next page starts, when there is one. */
+interface NamePage {
+  readonly names: ReadonlyArray<string>;
+  readonly next: Option.Option<NameCursor>;
+}
+
+/**
+ * One page of a list, on the draft: at most `size` names after the cursor, in the provider's order, of streams that held an entry at the first page. The log's
+ * last position is read once, with the first page, so a list gives the log as it stood then. A short page is the last: the cursor only moves forward through
+ * a finite order, so a list always ends.
+ */
+const namePage = (draft: Draft, prefix: string, cursor: NameCursor, size: number): NamePage => {
+  const upTo = cursor._tag === "First" ? draft.last().position : cursor.upTo;
+  const names = draft.names({ prefix, after: cursor._tag === "First" ? undefined : cursor.name, upTo, count: size });
+  const name = names.at(-1);
+
+  return {
+    names,
+    next: name === undefined || names.length < size ? Option.none() : Option.some({ _tag: "After", name, upTo }),
   };
 };
 
@@ -849,7 +891,8 @@ export const make = (
     return revision;
   });
 
-  const list = Effect.fn("ledger.streams")(function* (prefix: string) {
+  // A list's guards, then its pages: each pull of the stream takes one page of names from storage, in its own look, and the span counts what it gave so far.
+  const listed = Effect.fnUntraced(function* (prefix: string) {
     yield* Effect.annotateCurrentSpan(Spans.streamsStart);
 
     const wrongPrefix = Checks.badPrefix(prefix);
@@ -865,19 +908,34 @@ export const make = (
       yield* Effect.annotateCurrentSpan(Spans.Attribute.prefix, prefix);
     }
 
-    const names = text ? yield* look(book, (draft) => draft.names(prefix)) : [];
+    yield* Effect.annotateCurrentSpan(Spans.Attribute.streamCount, 0);
 
-    yield* Effect.annotateCurrentSpan(Spans.Attribute.streamCount, names.length);
+    if (!text) {
+      return Stream.empty;
+    }
 
-    return Stream.fromIterable(names);
+    let given = 0;
+
+    return Stream.paginate<NameCursor, string, Failure>({ _tag: "First" }, (cursor) =>
+      look(book, (draft) => namePage(draft, prefix, cursor, size)).pipe(
+        Effect.flatMap(({ names, next }) => {
+          given += names.length;
+
+          return Effect.as(Effect.annotateCurrentSpan(Spans.Attribute.streamCount, given), [names, next] as const);
+        }),
+      ),
+    );
   });
+
+  // One span for the list's whole life, whatever its page count: it ends when the stream ends, fails or is stopped.
+  const list = (prefix: string) => Stream.unwrap(listed(prefix)).pipe(Stream.withSpan("ledger.streams"));
 
   const ledger = Ledger.of({
     append,
     transaction,
     read,
     wait,
-    streams: (prefix) => Stream.unwrap(list(prefix)),
+    streams: list,
   });
 
   return Context.make(Ledger, ledger).pipe(Context.add(RemoteLedger, ledger));

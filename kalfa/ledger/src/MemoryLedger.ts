@@ -49,6 +49,36 @@ const toEntry = (kept: Provider.Kept): Entry => ({
   metadata: Checks.parsedMetadata(kept.metadata),
 });
 
+/** Whether a stream belongs on a page of names: it starts with the prefix, sorts after the cursor, and held an entry at the list's first page. */
+const onPage = (name: string, held: Held, page: Provider.NamesPage): boolean =>
+  name.startsWith(page.prefix) &&
+  (page.after === undefined || name > page.after) &&
+  (held.entries[0]?.position ?? Number.POSITIVE_INFINITY) <= page.upTo;
+
+/**
+ * One page of names, in JavaScript's string order: one pass over every stream, keeping the `count` least names that belong, so a page copies at most `count`
+ * names. A pass for each page costs time on a big log, which a test ledger can spend.
+ */
+const pageOfNames = (streams: HashMap.HashMap<string, Held>, page: Provider.NamesPage): ReadonlyArray<string> => {
+  const kept: Array<string> = [];
+
+  for (const [name, held] of streams) {
+    const greatest = kept.at(-1);
+
+    if (onPage(name, held, page) && (kept.length < page.count || greatest === undefined || name < greatest)) {
+      const at = kept.findIndex((each) => name < each);
+
+      kept.splice(at === -1 ? kept.length : at, 0, name);
+
+      if (kept.length > page.count) {
+        kept.pop();
+      }
+    }
+  }
+
+  return kept;
+};
+
 /** A draft over one state: it reads the state as kept so far, and each keep makes the next one. Its calls never throw. */
 const drafted = (start: State): { readonly draft: Provider.Draft; readonly state: () => State } => {
   let state = start;
@@ -85,7 +115,7 @@ const drafted = (start: State): { readonly draft: Provider.Draft; readonly state
         }),
       };
     },
-    names: (prefix) => Array.from(HashMap.keys(state.streams)).filter((name) => name.startsWith(prefix)),
+    names: (page) => pageOfNames(state.streams, page),
   };
 
   return { draft, state: () => state };
