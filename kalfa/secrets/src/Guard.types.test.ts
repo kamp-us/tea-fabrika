@@ -11,7 +11,7 @@ import { MayFetchSecret, MayListSecret } from "./Guard.test-support.ts";
 import * as Secret from "./Secret.ts";
 import type * as Secrets from "./Secrets.ts";
 
-// G1. Plant: in `kalfa/permissions/src/Proof.ts` rename `object` to `target` (`Secret.make(..., { fetch: MayFetchSecret })` stops
+// G1. Plant: leave `SecretsRefused` out of `Secret`'s error type; in `kalfa/permissions/src/Proof.ts` rename `object` to `target` (`Secret.make(..., { fetch: MayFetchSecret })` stops
 // compiling, decision 0057); in `Secret.ts` drop `I` from the needs (the "another class" line is red); in `Permission.ts` type `guard`'s
 // needs with `R` in place of `Exclude<R, Self>` (the services line is red).
 const guardTypes = () => {
@@ -23,7 +23,7 @@ const guardTypes = () => {
 
   expectTypeOf<Effect.Success<typeof guarded>>().toEqualTypeOf<Redacted.Redacted<string>>();
   expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<
-    Errors.SecretMissing | Errors.SecretsUnavailable | Denied | PermissionsUnavailable
+    Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused | Denied | PermissionsUnavailable
   >();
   expectTypeOf<Effect.Services<typeof guarded>>().toEqualTypeOf<Secrets.Secrets | RelationshipStore>();
 
@@ -31,7 +31,7 @@ const guardTypes = () => {
 
   expectTypeOf<Effect.Services<ReturnType<typeof provided>>>().toEqualTypeOf<Secrets.Secrets>();
   expectTypeOf<Effect.Error<ReturnType<typeof provided>>>().toEqualTypeOf<
-    Errors.SecretMissing | Errors.SecretsUnavailable
+    Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused
   >();
 
   // A guard of another permission class leaves the proof key in the needs.
