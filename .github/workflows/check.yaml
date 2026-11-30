@@ -31,15 +31,33 @@ permissions:
   contents: read
 
 jobs:
-  # The sev freeze. While the FREEZE repository variable is `true`, this first job fails in seconds for every pull request
-  # and merge queue group that is not a sev fix, so a frozen pull request holds no runner and cannot merge. It fails and
-  # never skips, since a skipped required check counts as passed. A sev fix is a pull request labeled `sev-fix`: a pull
-  # request run reads its labels from the event, and a merge queue run asks GitHub for the labels of the pull request its
-  # branch names (gh-readonly-queue/main/pr-<number>-<sha>). A push to main is never frozen.
-  freeze:
+  # The sev freeze, then the turbo job's numbers. The turbo job waits on this one job alone (ticket 2469).
+  #
+  # The freeze: while the FREEZE repository variable is `true`, the first step fails in seconds for every pull request and
+  # merge queue group that is not a sev fix, so turbo never starts, a frozen pull request holds no turbo runner and it
+  # cannot merge. It fails and never skips, since a skipped required check counts as passed. A sev fix is a pull request
+  # labeled `sev-fix`: a pull request run reads its labels from the event, and a merge queue run asks GitHub for the
+  # labels of the pull request its branch names (gh-readonly-queue/main/pr-<number>-<sha>). A push to main is never
+  # frozen. The token sits on that one step, so config.mjs never sees it.
+  #
+  # The numbers: config.mjs reads the CI_CONFIG repository variable, takes each key it leaves out at the default
+  # config.mjs lists beside it, fails naming the key or the relation when a value is wrong, and writes every resolved
+  # value as this job's outputs. A step's output cannot set its own job's timeout, so this is a job of its own, and
+  # check.yaml writes no number. No install: the runner's own Node runs it, on the CI folder alone.
+  config:
     runs-on: ubuntu-latest
+    # Job permissions replace the workflow's, so contents: read is listed again for the checkout.
     permissions:
+      contents: read
       pull-requests: read
+    outputs:
+      turbo_timeout_minutes: ${{ steps.resolve.outputs.turbo_timeout_minutes }}
+      turbo_run_timeout_minutes: ${{ steps.resolve.outputs.turbo_run_timeout_minutes }}
+      turbo_times_timeout_minutes: ${{ steps.resolve.outputs.turbo_times_timeout_minutes }}
+      turbo_tables_timeout_minutes: ${{ steps.resolve.outputs.turbo_tables_timeout_minutes }}
+      turbo_test_concurrency: ${{ steps.resolve.outputs.turbo_test_concurrency }}
+      turbo_test_max_workers: ${{ steps.resolve.outputs.turbo_test_max_workers }}
+      fast_times_retention_days: ${{ steps.resolve.outputs.fast_times_retention_days }}
     steps:
       - name: frozen?
         if: ${{ vars.FREEZE == 'true' && github.event_name != 'push' && !contains(github.event.pull_request.labels.*.name, 'sev-fix') }}
@@ -57,24 +75,6 @@ jobs:
           fi
           echo "::error::The repo is frozen (the FREEZE repository variable is true). Only a pull request labeled sev-fix runs CI until the sev closes."
           exit 1
-
-  # The turbo job's numbers, resolved: config.mjs reads the CI_CONFIG repository variable, takes each key it leaves out
-  # at the default config.mjs lists beside it, fails naming the key or the relation when a value is wrong, and writes
-  # every resolved value as this job's outputs. A step's output cannot set its own job's timeout, so this is a job of its
-  # own, and check.yaml writes no number. No install: the runner's own Node runs
-  # it, on the CI folder alone.
-  config:
-    needs: [freeze]
-    runs-on: ubuntu-latest
-    outputs:
-      turbo_timeout_minutes: ${{ steps.resolve.outputs.turbo_timeout_minutes }}
-      turbo_run_timeout_minutes: ${{ steps.resolve.outputs.turbo_run_timeout_minutes }}
-      turbo_times_timeout_minutes: ${{ steps.resolve.outputs.turbo_times_timeout_minutes }}
-      turbo_tables_timeout_minutes: ${{ steps.resolve.outputs.turbo_tables_timeout_minutes }}
-      turbo_test_concurrency: ${{ steps.resolve.outputs.turbo_test_concurrency }}
-      turbo_test_max_workers: ${{ steps.resolve.outputs.turbo_test_max_workers }}
-      fast_times_retention_days: ${{ steps.resolve.outputs.fast_times_retention_days }}
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/ci
@@ -189,7 +189,7 @@ jobs:
   # required.mjs fails unless every job it needs ended `success`. No install and no setup: the runner's own Node runs it. It sets no time limit, since check.yaml writes no number and
   # this job must start even when the config job failed, so it cannot read that job's outputs.
   ci-required:
-    needs: [freeze, config, turbo, workflows]
+    needs: [config, turbo, workflows]
     if: always()
     runs-on: ubuntu-latest
     steps:
