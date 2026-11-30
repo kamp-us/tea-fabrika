@@ -211,10 +211,12 @@ const live = Layer.unwrap(
 
 - **The settings** are checked when the app starts, so a wrong value stops it with its file and line. `github.api-url` is an
   https address with no user, password, query or fragment (default `https://api.github.com`, or `https://<host>/api/v3` for
-  GitHub Enterprise Server). `github.poll-interval` is a length of time (default `30 seconds`). `github.redirects` is how many
+  GitHub Enterprise Server). `github.poll-interval` is a length of time above zero, in `@kalfa/config`'s duration text
+  (default `30 seconds`), so zero, a negative one and `Infinity` stop the start. `github.redirects` is how many
   redirects one call follows, 0 to 20 (default 20). `github.longest-wait` is the longest wait: how long one request may wait
-  out GitHub's rate limits, in all, before it fails with `RateLimited` (default `15 minutes`; `0 seconds` never waits). It is a
-  length of time from 0 up, so a negative one and `Infinity` stop the start. The Layer takes only a value that passed, so a
+  out GitHub's rate limits, in all, before it fails with `RateLimited` (default `15 minutes`; `0 seconds` never waits). It is
+  `0 seconds` (a whole zero with any unit) or a length above zero in duration text, so a negative one, `Infinity` and a zero
+  written any other way, as `0.4 nanos` or `-0 seconds`, stop the start. The Layer takes only a value that passed, so a
   plain text does not compile.
 - **The login** is `GitHub.Login.Token`, `GitHub.Login.App` or `GitHub.Login.Installation`. A plain token is held as a
   `Redacted`, and nothing is checked or sent when its Layer is built. An App or installation login is checked when the Layer is
