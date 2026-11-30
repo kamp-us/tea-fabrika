@@ -113,7 +113,8 @@ const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => 
 - **The next page.** After each page the `link` header is read as RFC 8288 writes it. The next request is the same request with
   the query of the `rel="next"` link in place of its own, sent on the route's own path: GitHub writes its links with
   `/repositories/<id>/` in the path, and the token never goes to an address GitHub wrote. No header, or none with a next link,
-  ends the stream. The real GitHub serves the link's query on the route's own path (law I2 reads it).
+  ends the stream. The real GitHub serves the link's query on the route's own path (law I2 reads it). A link's key with `[]`
+  after it is read as the list under the key without it, so a list query goes out on page 2 as it did on page 1.
 - **What fails the stream.** A page that fails, with the error `call` gives for that reply (`RateLimited` as the service gave it);
   a `link` header that cannot be read, or one with two next links; and a next link to a query this stream already sent, which
   would never end. Each header failure is an `Undecodable` answer that names no part of the header, and the page that came with the
@@ -223,7 +224,8 @@ const live = Layer.unwrap(
   built, below.
 - **Each request** goes with `accept` (the route's, else `application/vnd.github+json`), `X-GitHub-Api-Version`
   (`GitHub.apiVersion`), `User-Agent: kalfa-github`, `Authorization: Bearer <token>` unless the route sends nobody, and a JSON
-  body with its content type when it has one. A query list is sent as its key repeated.
+  body with its content type when it has one. A query list is sent as its key with `[]` after it, once per item
+  (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
 - **A token a header cannot carry** (not RFC 6750's `token68`) fails the call as `Undecodable` input, naming no part of it, before
   anything is sent: Node's `fetch` would put the token in its own error message.
 - **A redirect** is followed by the client, never by `fetch`. Once a hop leaves the address's origin (another host, scheme or
