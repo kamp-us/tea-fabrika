@@ -13,7 +13,6 @@
  */
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { type Calls, layer as ledgerLayer, serve as ledgerCalls, stub } from "@kalfa/ledger/cloudflare";
-import { Secrets } from "@kalfa/secrets";
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
 import { Config, Effect, Layer, Scope } from "effect";
@@ -88,11 +87,9 @@ export const program = (http: Layer.Layer<HttpClient.HttpClient>) =>
       fetch: Effect.gen(function* () {
         const env = yield* Cloudflare.WorkerEnvironment;
         const worker = CloudflareStore.layer({ env, version: yield* version });
-        const secrets = Layer.unwrap(
-          Effect.map(Settings.group, (values) =>
-            Secrets.layer({ stores: [CloudflareStore.store], declared: [Grant.AppKey], settings: values }),
-          ),
-        ).pipe(Layer.provide([SecretsLedger.layer, worker]));
+        const secrets = Layer.unwrap(Effect.map(Settings.group, (values) => Grant.secrets(values))).pipe(
+          Layer.provide([SecretsLedger.layer, worker]),
+        );
 
         return yield* Routes.serve(commit).pipe(
           Effect.provide(Layer.merge(secrets, worker)),

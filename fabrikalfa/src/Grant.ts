@@ -19,24 +19,38 @@
 import { AccessGrant, type Errors, RepositoryPath } from "@kalfa/codehost";
 // oxlint-disable-next-line no-restricted-imports -- edge: the one module that joins the GitHub grant adapter (X1)
 import * as CodeHostGitHub from "@kalfa/codehost/github";
+// oxlint-disable-next-line no-restricted-imports -- edge: the one module that builds the App's login (X1)
 import * as GitHub from "@kalfa/github";
+// oxlint-disable-next-line no-restricted-imports -- edge: the one module that logs in as the App (X1)
 import * as GitHubLive from "@kalfa/github/live";
 import type { Failure, Refusal, RemoteLedger } from "@kalfa/ledger";
-import type { Denied, PermissionsUnavailable, RelationshipStore } from "@kalfa/permissions";
-import { Secret, type Secrets, type SecretsRefused, type SecretsUnavailable } from "@kalfa/secrets";
+import { type Denied, Permission, type PermissionsUnavailable, type RelationshipStore } from "@kalfa/permissions";
+import {
+  type PublicKeys,
+  type Recorder,
+  type RouteMissing,
+  type RouteRefused,
+  Secret,
+  Secrets,
+  type SecretsRefused,
+  type SecretsSettings,
+  type SecretsUnavailable,
+} from "@kalfa/secrets";
+import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import { Context, Data, DateTime, Duration, Effect, Layer, Match, Option, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Hex from "effect/encoding/Hex";
 import type { HttpClient } from "effect/http";
 import {
   MayClose,
   MayComment,
-  MayFetch,
   MayOpen,
   MayPostCheck,
   MayPush,
   MayPutHostSettings,
   MayPutRefRule,
   MayRead,
+  model,
 } from "./Model.ts";
 import { AskId, Decided, Granted, GrantFailed, keep, type Record } from "./Record.ts";
 import * as Settings from "./Settings.ts";
@@ -54,11 +68,27 @@ export const Wanted = Schema.Struct({
 export type Wanted = typeof Wanted.Type;
 
 /**
- * The App's key: fetched only with `MayFetch`'s proof (decision 0057), from the store its route names.
+ * The app may fetch a secret: checked for `app:fabrikalfa` before the App's key is read. Not exported: no other module can check it, so
+ * no other module can fetch the key.
+ */
+class MayFetch extends Permission<MayFetch>()("fabrikalfa/MayFetch", { model, on: "secret", permission: "fetch" }) {}
+
+/** The App's key: fetched only with `MayFetch`'s proof (decision 0057), from the store its route names. Not exported, as `MayFetch`. */
+const AppKey = Secret.make("github/app-key", { fetch: MayFetch });
+
+/**
+ * The Secrets service over the Cloudflare store, with the App's key as its one declared secret: the service the grant fetches the key
+ * through. Secrets answers only the declaration it was given, so no other module can fetch the key through it.
  *
  * @category secrets
  */
-export const AppKey = Secret.make("github/app-key", { fetch: MayFetch });
+export const secrets = (
+  settings: SecretsSettings.Values,
+): Layer.Layer<
+  Secrets.Secrets,
+  RouteMissing | RouteRefused,
+  Recorder.Recorder | PublicKeys.PublicKeys | CloudflareStore.WorkerVersion
+> => Secrets.layer({ stores: [CloudflareStore.store], declared: [AppKey], settings });
 
 /** The app itself, as the model names it: the subject of the key's fetch check. */
 const APP = "app:fabrikalfa";
@@ -214,9 +244,7 @@ const unsent: GitHub.GitHub["Service"] = {
 
 /** 128 random bits as 32 lowercase hex digits: one ask's id. */
 const drawId: Effect.Effect<AskId, never, SecureRandom.SecureRandom> = SecureRandom.SecureRandom.use((random) =>
-  Effect.map(random.randomBytes(16), (bytes) =>
-    AskId.make(Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")),
-  ),
+  Effect.map(random.randomBytes(16), (bytes) => AskId.make(Hex.encode(bytes))),
 );
 
 /** Why a grant that every check allowed did not come: the host's refusal or failure, or a login that failed. */

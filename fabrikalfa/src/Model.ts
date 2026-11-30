@@ -4,7 +4,7 @@
  * **Details**
  *
  * One relation per action, so "may open but not close" is a row. An asker holds relations on repositories; the app holds the one relation
- * on its secrets. Relations have no `change`: nothing writes a row while the app runs, the settings file holds them all.
+ * on its secrets, whose fetch check lives in `Grant.ts`, unexported, so only the grant can fetch the App's key. Relations have no `change`: nothing writes a row while the app runs, the settings file holds them all.
  */
 import { Model, Permission, Relation } from "@kalfa/permissions";
 
@@ -99,15 +99,4 @@ export class MayPutHostSettings extends Permission<MayPutHostSettings>()("fabrik
   model,
   on: "repository",
   permission: "putHostSettings",
-}) {}
-
-/**
- * The app may fetch a secret: checked for `app:fabrikalfa` before the App's key is read.
- *
- * @category permissions
- */
-export class MayFetch extends Permission<MayFetch>()("fabrikalfa/MayFetch", {
-  model,
-  on: "secret",
-  permission: "fetch",
 }) {}

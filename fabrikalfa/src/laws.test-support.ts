@@ -432,11 +432,10 @@ const within = <A>(
       Layer.provide(settings),
     );
     const worker = CloudflareStore.layer({ env: world.env, version: { id: "law-version" } });
-    const secrets = Layer.unwrap(
-      Effect.map(Settings.group, (values) =>
-        Secrets.layer({ stores: [CloudflareStore.store], declared: [Grant.AppKey], settings: values }),
-      ),
-    ).pipe(Layer.provide([settings, SecretsLedger.layer, worker]), Layer.provide(ledger));
+    const secrets = Layer.unwrap(Effect.map(Settings.group, (values) => Grant.secrets(values))).pipe(
+      Layer.provide([settings, SecretsLedger.layer, worker]),
+      Layer.provide(ledger),
+    );
 
     const value = yield* program(github.seen).pipe(
       Effect.provide(
