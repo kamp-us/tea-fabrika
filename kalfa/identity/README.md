@@ -4,7 +4,7 @@ A project's keys and agents, each change signed over exact bytes, one pure value
 it finds, and the `Membership` service that keeps the changes in a membership log. The first slice is
 https://github.com/kamp-us/tea-fabrika/issues/2110, the service https://github.com/kamp-us/tea-fabrika/issues/2111, sign-in
 https://github.com/kamp-us/tea-fabrika/issues/2112, invites https://github.com/kamp-us/tea-fabrika/issues/2113, the recovery sheet
-https://github.com/kamp-us/tea-fabrika/issues/2114. The words are in
+https://github.com/kamp-us/tea-fabrika/issues/2114, a client rotating its own key https://github.com/kamp-us/tea-fabrika/issues/2115. The words are in
 [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports no Node module and no telemetry. Of this repository's packages it imports only the Ledger's three failure classes,
@@ -39,7 +39,8 @@ const next = Result.flatMap(started, (project) => project.apply(kept)); // Resul
 - **`project.apply(kept)`** answers the project with one more change, or a `ChangeRefused` that holds only its reason. It never
   changes the project it is called on, and the same value on the same project always gives the same answer. A `Kept` is a signed
   change and the time the membership log kept it at (`keptAt`, whole milliseconds since 1970, as the Ledger's `arrivedAt`). Only an
-  accept reads it, to check the invite's day; `apply` never reads a clock, so a replay decides as the first time did.
+  accept reads it, to check the invite's day; `apply` never reads a clock, so a replay decides as the first time did. A `Kept` also
+  holds `sentBy`, the sender the gateway stamped, when one was handed over; only a `rotated` reads it.
 - **`project.keys`** lists every key in the order it came, in or out. A key that is out stays in the list for good, so it can never
   come back in, by a new grant or by an old one sent again.
 - **`project.agents`** lists every agent in the order it came, with its id, its name, its human and its key. An agent whose key is
@@ -171,8 +172,11 @@ program.pipe(Effect.provide(Membership.layer), Effect.provide(MemoryLog.layer));
 ```
 
 - **`view`** answers the project now, or none before a `created` lands. An empty log is no failure.
-- **`submit(signed)`** answers the revision the change was kept at, or `ChangeRefused` with the project's reason, or
-  `IdentityUnavailable` when the log could not answer. A refused change writes nothing.
+- **`submit(signed, sentBy?)`** answers the revision the change was kept at, or `ChangeRefused` with the project's reason, or
+  `IdentityUnavailable` when the log could not answer. A refused change writes nothing. `sentBy` is the sender the gateway stamped
+  on the input that carried the change: the gateway holds the sender `SignIn.check` gave the connection and hands it over with every
+  signed change that comes on it. It is kept with the change, in `Kept.sentBy`. A caller with no connection, a test or a seed
+  script, gives none; only a `rotated` needs it.
 - **`changes`** gives the project now, if there is one, then one project per change that lands, from this service or another on the
   same log, none skipped and none for a refusal. A failure ends it, after every good project before it.
 - **`project.revision`** is how many changes built the project: the revision of its newest change. `created` gives 1.
@@ -184,7 +188,7 @@ program.pipe(Effect.provide(Membership.layer), Effect.provide(MemoryLog.layer));
 `wait(after)` answers once the log has grown past a revision. A log checks nothing but the revision: what is in it was accepted.
 `RevisionConflict` is Identity's own class with the Ledger's name and fields; no caller of `Membership` ever meets it.
 
-`@kalfa/identity/memory` is a log kept in the process. It keeps each change and its time as one text (`Kept.Json`), so changing a
+`@kalfa/identity/memory` is a log kept in the process. It keeps each change, its time and its stamp as one text (`Kept.Json`), so changing a
 kept value after `append` changes nothing kept. `@kalfa/identity/test` holds the laws every log passes (G1 to G5 on the port, M1 to M9
 through `Membership` over it): `MembershipTest.suite(name, { log: layer }, { runs, timeout })`. It needs `@effect/vitest` and
 `vitest`, both optional peers.
@@ -218,7 +222,7 @@ cause is written as `<redacted>`.
 
 | Span | Attributes |
 |---|---|
-| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.seen` for an `added`, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
+| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.seen` for an `added`, `kalfa.identity.replaces` (the key it replaces) for a `rotated`, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
 | `identity.view` | `kalfa.identity.project` and `kalfa.identity.revision` when a project is held |
 | `identity.changes` | one per catch-up a subscriber's stream runs, with the project and revision after it |
 | `identity.prove` | `kalfa.identity.project` and `kalfa.identity.key`; the signer's span is its child |
@@ -278,6 +282,32 @@ device read, inside the signed text.
 
 A key that is not `in` is out, whichever state: it gets no sender, signs nothing, and never comes back.
 
+## Rotate
+
+A client replaces its own key in one step: the old key is out the moment the new one is in. Secrets makes the new key; the new key
+signs one change that names the old one:
+
+```text
+{"_tag":"rotated","project":"p1","key":"ed25519:<43>","next":"ed25519:<43>"}\n
+```
+
+`key` is the key it replaces and `next` the new key. The change goes over the connection the old key signed in on, so the gateway
+hands over the sender it stamped there: `membership.submit(rotated, sender)`. Both proofs are in one change: the old key proved
+itself at sign-in, and the new key signs the change.
+
+- **Who may rotate.** Only a key that has a sender: kinds `window`, `agent`, `hands` and `command`, while in. A key of kind `human`,
+  a sheet and a passkey never sign in, so no stamp names them. A device's new id would also orphan every key it granted.
+- **The stamp is matched whole.** It must equal `project.sender(key)` field for field: its kind, key, human, and for an agent its id
+  and name. One rule covers a stamp of another key, of the right key with another kind, human or agent name, and a key that is out
+  or has no sender.
+- **What lands.** The old key goes to `rotated { next }`. The new key comes in last, with the old key's kind, human and origin, so
+  a revoke of the device that granted the old key still takes the new one out. An agent whose key it was keeps its place, id and
+  name, with the new key, and `project.sender(next)` is the old sender with its key swapped. Nothing else moves.
+- **A replay.** The stamp is kept with the change (`Kept.sentBy`), so a new service over the same log checks the `rotated` as the
+  first try did. A log that drops it replays a `rotated` with no stamp, and the service fails `BadRow`.
+- **A resend** is found by its bytes before any rule, so the same `rotated` sent again over the new key's connection, or with no
+  stamp, gets its first revision.
+
 ## The exact bytes
 
 A change is written as JSON in its schema's field order, with no spaces, and one line feed at the end:
@@ -303,12 +333,15 @@ never disagree. The check has three steps, in order:
 
 ## What `apply` checks, in order
 
-1. `signed.key` is a key of the project. If not, and the body is an `accepted`, the accept path below runs; else `UnknownKey`.
+1. `signed.key` is a key of the project. If not, and the body is an `accepted`, the accept path below runs; if it is a `rotated`,
+   the rotate path; else `UnknownKey`.
 2. It is in, else `KeyOut`.
 3. The signature checks against it over the body's bytes, else `BadSignature`.
 4. The body reads as a change (its exact text), else `NotAChange`.
 5. The change names this project, else `OtherProject`.
-6. It is not a `created`, else `AlreadyCreated`. It is not an `accepted`, else `KeyKnown`: the accepting key is new.
+6. It is not a `created`, else `AlreadyCreated`. It is not an `accepted` or a `rotated`, else `KeyKnown`: a change that brings a new
+   key is signed by that key, which the project never had. This comes before the kind check, so a window key that signs its own
+   `rotated` is `KeyKnown`.
 7. An `added` signed by a sheet takes the recovery path below, and one signed by a key of kind `human` the new-sheet path; by any other
    kind it is `NotHuman`. Any other change: the signing key is of kind `human`, else `NotHuman`.
 8. A grant with no invite: the key was never used in the project, as a key in or out, an invite, or a waiting key or sheet, else `KeyKnown`. A grant of kind `agent`: its id is no agent's id in the
@@ -339,6 +372,19 @@ the link learns whether an invite exists, is taken or is out of time:
 6. The key and the sheet were never used in the project and are not one key, else `KeyKnown`.
 
 Then the invite is accepted, with the key, its kind and the sheet. Nothing is let in: `SignIn.check` still answers `UnknownKey`.
+
+**The rotate path**, for a `rotated` signed by a key the project does not have. The signature comes first, so nobody without the new
+key learns anything from the stamp rules:
+
+1. The envelope names `next`, and the signature checks against it, else `BadSignature`.
+2. The change names this project, else `OtherProject`.
+3. A stamp came with it (`Kept.sentBy`), else `NoSender`.
+4. The stamp equals the sender the replaced key gets now, `project.sender(key)`, else `OtherSender`. A key that is out, of a kind
+   with no sender, or one the project never had gets no sender, so each stops here.
+5. `next` was never used in the project, as a key in or out, an invite, or a waiting key or sheet, else `KeyKnown`.
+
+Then it lands as "Rotate" says, in one step that counts as a change to that human's keys, so an `added` whose `seen` is before it
+is `KeysChanged`.
 
 **The recovery path**, for an `added` signed by the human's sheet, which is in (a spent or replaced sheet stopped at `KeyOut`):
 
@@ -371,6 +417,9 @@ the device and the signature checks against it), then `KeyKnown` when the device
 | A sheet's 16 bytes, and its seed (the private key) | locals inside `internal/words.ts`, and inside `Sheet.make` and `Sheet.signer` in `src/Sheet.ts`; the seed in the sheet signer's closure | the same list |
 | The label | the caller's argument; HKDF's info | a span (it is not secret, but it says the app's name) |
 | A sheet's public key | `created`, `accepted`, `added`, the project's keys, `spent`, `replaced`, `recovered`, the span's `kalfa.identity.key` | nowhere it is secret: it is public |
+| The replaced key and the new key (public) | `rotated`, `Signed.key`, the project's keys, the state `rotated { next }`, the span's `kalfa.identity.key` and `kalfa.identity.replaces` | nowhere it is secret: they are public |
+| The new key's signature over the `rotated` text | `Signed.signature` only | the project, `ChangeRefused`, a span |
+| The stamp (`Sender`) | `Kept.sentBy`, so the log | a span, `ChangeRefused` |
 
 2111 and 2118 keep `Signed` whole when they store a change: `grantedBy` comes from `Signed.key`, which is outside the signed body, so
 a log of bodies alone could never rebuild the cascade.

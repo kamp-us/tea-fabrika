@@ -43,7 +43,7 @@ The first entry of a project, naming its first human, that human's first device 
 _Avoid_: founding, founded, init, setup, bootstrap
 
 **Change**:
-One signed fact about a project's members and keys: created, granted, revoked, invited, accepted or added, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
+One signed fact about a project's members and keys: created, granted, revoked, invited, accepted, added or rotated, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
 _Avoid_: event, entry (the Ledger's), operation, fold
 
 **Membership**:
@@ -87,7 +87,7 @@ What an invite as the same human does when its key is granted: every key of that
 _Avoid_: reset (the word for recovery is avoided), wipe, re-enroll
 
 **Kept**:
-A signed change with the time the membership log kept it at. Every change the log holds is one, and a project is built from them.
+A signed change with the time the membership log kept it at, and the sender the gateway stamped on it, when one was handed over. Every change the log holds is one, and a project is built from them.
 _Avoid_: stored, saved, entry (the Ledger's), record
 
 **Join**:
@@ -166,6 +166,10 @@ _Avoid_: superseded, rotated (Rotate's), renewed
 **Recovered**:
 A key out because its human got back in with their sheet, naming that sheet.
 _Avoid_: revoked (Revoke's), reset, dropped
+
+**Rotated**:
+A client key out because a new key took its place, naming that key.
+_Avoid_: replaced (a sheet's), revoked (Revoke's), superseded, renewed, expired
 
 **Label**:
 The text a sheet's words are made into a key under, passed by the app (`Sheet.Label`). One label per app, never changed, or every sheet's key changes.
