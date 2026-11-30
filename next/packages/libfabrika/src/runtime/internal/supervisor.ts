@@ -365,8 +365,11 @@ export const supervisor = Machine.make({
         [],
       ];
     },
+    /** A load's build. The machine owns the skip: only an idle journal moves, and a build it already holds changes nothing. */
     swapped: (s, m) =>
-      idle(s.journal) && s.journal.process === m.process ? [{ ...s, build: m.build }, []] : unchanged(s),
+      idle(s.journal) && s.journal.process === m.process && s.build !== m.build
+        ? [{ ...s, build: m.build }, []]
+        : unchanged(s),
     received: (s, m) =>
       Arr.some(s.receipts, (r) => r.letter === m.receipt.letter)
         ? unchanged(s)

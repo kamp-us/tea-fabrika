@@ -1463,18 +1463,17 @@ export class ProgramRunner extends Context.Service<
           const build = "hash" in loaded && Predicate.isString(loaded.hash) ? loaded.hash : recorded;
           process = { ...process, build };
 
-          if (supervision?.journal._tag === "idle" && supervision.build !== build) {
+          const program = loaded.declaration;
+
+          // The machine decides whether each load's build and limit move it; the runner only reports them.
+          if (supervision !== null) {
             // The build names the loader's answer, so its Msg is checked as it is made.
             const swapped = yield* SupervisorMsg.cases.swapped
               .makeEffect({ process: process.id, build })
               .pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
 
             yield* send(swapped);
-          }
 
-          const program = loaded.declaration;
-
-          if (supervision !== null) {
             const limited = yield* SupervisorMsg.cases.limited
               .makeEffect({ maxDeliveries: program.maxDeliveries ?? null })
               .pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
