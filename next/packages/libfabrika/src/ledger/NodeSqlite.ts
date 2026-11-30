@@ -57,8 +57,8 @@ export const nodeSql = (db: DatabaseSync): Sql => {
         // null prototype, so the copy is what makes it a plain object.
         const plain: Record<string, SqlValue> = {};
 
-        for (const key of Object.keys(row)) {
-          plain[key] = value(row[key]);
+        for (const [key, column] of Object.entries(row)) {
+          plain[key] = value(column);
         }
 
         return plain;
