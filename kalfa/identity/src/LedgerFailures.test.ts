@@ -89,5 +89,5 @@ it.effect.prop(
         expect(unavailability(viewed)?.reason._tag, `${row.name}: BadRow`).toBe("BadRow");
       }
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: 20, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );

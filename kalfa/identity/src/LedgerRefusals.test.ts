@@ -45,9 +45,10 @@ const serviceOn = (
 const failureOf = <A, E>(exit: Exit.Exit<A, E>): E | undefined =>
   Exit.isFailure(exit) ? Result.getOrUndefined(Cause.findError(exit.cause)) : undefined;
 
-// LG5. Plant: `AdmissionRefused` dies; `TooBig` answered as `IdentityUnavailable`; `IdReused` always `RevisionConflict` (the stub loops 8 times, not the defect).
+// LG5. Plant: `AdmissionRefused` dies; `TooBig` answered as `IdentityUnavailable`; `IdReused` always `RevisionConflict` (the stub loops 8 times, not the defect);
+// a `Placed` at another revision answered as it is (the race with 1 or 2 kept between dies).
 it.effect.prop(
-  "LG5 the Ledger's refusals: an admission's no is ChangeRefused NotAdmitted that keeps nothing, leaves view the very value and lands nothing; TooBig and BadEntry die naming their part; IdReused with the head moved reads again and answers the first revision, at one millisecond and at two; with the head still it dies at once naming the id",
+  "LG5 the Ledger's refusals: an admission's no is ChangeRefused NotAdmitted that keeps nothing, leaves view the very value and lands nothing; TooBig and BadEntry die naming their part; IdReused, or a resend placed 2 or more past the head read, reads again and answers the first revision, at one millisecond and at two; with the head still it dies at once naming the id",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.gen(function* () {
@@ -120,16 +121,23 @@ it.effect.prop(
         expect(counted.appends, `${answer}: one append, no retry`).toBe(1);
       }
 
-      // (race): two services over two logs on one ledger send one change; the second read the head before the first kept it.
-      const [grantMove] = validGrants(modelCreated, 1, scene.picks[1] ?? 0);
+      // (race): two services over two logs on one ledger send one change G; the second read the head before the first kept it. The first may keep 0 to 2
+      // other grants before G, so the second's resend lands at its first revision, 2 or more past the head the second read.
+      const moves = validGrants(modelCreated, 3, scene.picks[1] ?? 0).map((move) => signedMove(ctx, move));
+      const grant = moves[2];
 
-      if (grantMove === undefined) {
-        return expect.fail("a valid grant");
+      if (grant === undefined) {
+        return expect.fail("three valid grants");
       }
 
-      const grant = signedMove(ctx, grantMove);
+      const races = [
+        { apart: 0, before: 0 },
+        { apart: 1, before: 0 },
+        { apart: 0, before: 1 },
+        { apart: 0, before: 2 },
+      ];
 
-      for (const apart of [0, 1]) {
+      for (const { apart, before } of races) {
         const ledger = yield* Layer.build(identityLedger());
         const a = yield* serviceOn(ledger);
         const gate = yield* Deferred.make<void>();
@@ -164,16 +172,22 @@ it.effect.prop(
           yield* Effect.yieldNow;
         }
 
+        for (const other of moves.slice(0, before)) {
+          yield* a.submit(other);
+        }
+
         const first = yield* a.submit(grant);
 
         yield* TestClock.adjust(apart);
         yield* Deferred.succeed(gate, undefined);
 
-        expect(yield* Fiber.join(second), `${apart} ms apart: the second answers the first revision`).toBe(first);
-        expect((yield* streamOf(Context.get(ledger, RemoteLedger))).length, `${apart} ms apart: kept once`).toBe(2);
+        const label = `${apart} ms apart, ${before} kept between`;
+
+        expect(yield* Fiber.join(second), `${label}: the second answers the first revision`).toBe(first);
+        expect((yield* streamOf(Context.get(ledger, RemoteLedger))).length, `${label}: kept once`).toBe(2 + before);
       }
 
       expect(kept > 1, "an undone append is reached").toBe(true);
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: 20, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );

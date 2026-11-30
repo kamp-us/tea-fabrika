@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, type Tracer } from "effect";
 import { Base64Url } from "effect/encoding";
-import { sceneTexture, submittedFor } from "./History.test-support.ts";
+import { flipped, sceneTexture, submittedFor } from "./History.test-support.ts";
 import { Held } from "./internal/held.ts";
 import { Kept } from "./Kept.ts";
 import { SEED, watched } from "./Keys.test-support.ts";
@@ -32,7 +32,10 @@ it.effect.prop(
       let held = Held.empty;
       const seen = new Set<string>();
 
-      for (const [index, item] of items.entries()) {
+      // A forged created at the end, so a refused value is reached on every history.
+      const forged = items[0] === undefined ? [] : [{ signed: flipped(items[0].signed, 0, 0) }];
+
+      for (const [index, item] of [...items, ...forged].entries()) {
         const value = new Kept({ signed: item.signed, keptAt: 0 });
 
         if (Option.isSome(held.find(value.signed))) {
@@ -88,5 +91,5 @@ it.effect.prop(
 
       expect(seen.has("kept") && seen.has("refused"), "a kept and a refused value are reached").toBe(true);
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: 30, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );

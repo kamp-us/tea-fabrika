@@ -10,13 +10,13 @@ import {
   createdSigned,
   flipped,
   modelCreated,
-  type Move,
   sceneTexture,
   signedMove,
   validGrants,
 } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
 import { Held } from "./internal/held.ts";
+import { inviteHistoryFor } from "./InviteWalk.test-support.ts";
 import { Kept } from "./Kept.ts";
 import { between, SEED } from "./Keys.test-support.ts";
 import {
@@ -155,13 +155,25 @@ it.effect.prop(
   { arbitrary: { runs: 5, seed: SEED }, timeout: 180_000 },
 );
 
+/** Two memory ledgers whose lists hold one build of Identity's admission, shared, as an app that provides one layer to both would make. */
+const sharedPair = Effect.gen(function* () {
+  const shared = yield* Layer.build(MembershipLedger.admission);
+  const ledgerOf = Effect.map(
+    Layer.build(
+      MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(Layer.provide(Layer.succeedContext(shared))),
+    ),
+    (built) => Context.get(built, RemoteLedger),
+  );
+
+  return { first: yield* ledgerOf, second: yield* ledgerOf };
+});
+
 /** What the next append is put through first: nothing, an admission after Identity's that undoes it, or a step that appends it and throws. */
 const MODES = ["plain", "undone", "thrown"] as const;
 
-// LG7. Plant: the cache moves on without the head check (u1, u2: a granted key undone, then granted again, is `KeyKnown`); the cache checks the head's revision
-// only, not its entry (u3).
+// LG7. Plant: the cache moves on without the head check (u1, u2: a granted key undone, then granted again, is `KeyKnown`).
 it.effect.prop(
-  "LG7 the admission's cache: on every walk, after any mix of kept, undone and refused appends, each answer equals the door's on the entries the ledger kept, and with one admission shared by two ledgers, a change on one answers as that ledger's own entries say",
+  "LG7 the admission's cache: on every walk, after any mix of kept, undone and refused appends, each answer equals the door's on the entries the ledger kept",
   { scene: sceneTexture, draw: linkTexture },
   ({ scene, draw }) =>
     Effect.gen(function* () {
@@ -220,17 +232,19 @@ it.effect.prop(
       }
 
       expect([...reached].toSorted(), "a kept change after each mode").toEqual([...MODES].toSorted());
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 5, seed: SEED }, timeout: 180_000 },
+);
 
+// LG15. Plant: the cache checks the head's revision only, not its entry (u3: Z is kept, not NotIn); it skips the revision compare (u4: Z is kept, not
+// NotIn); it skips the text compare (u5: an accept on the late ledger is InviteExpired).
+it.effect.prop(
+  "LG15 one admission, two ledgers: with one admission build shared by two ledgers, a change on one answers as that ledger's own entries say, when the other's last entry differs, sits at another revision, or has the same id and revision with another body",
+  { scene: sceneTexture },
+  ({ scene }) =>
+    Effect.gen(function* () {
       // (u3): one admission build shared by two ledgers. X grants K1 on the first, Y grants K2 on the second at the same revision, then Z revokes K2 on the
       // first: the first holds no K2.
-      const shared = yield* Layer.build(MembershipLedger.admission);
-      const ledgerOf = Effect.map(
-        Layer.build(
-          MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(Layer.provide(Layer.succeedContext(shared))),
-        ),
-        (built) => Context.get(built, RemoteLedger),
-      );
-      const [first, second] = [yield* ledgerOf, yield* ledgerOf];
       const ctx = contextFor(scene);
       const [x, y] = validGrants(modelCreated, 2, scene.picks[3] ?? 0);
 
@@ -238,23 +252,75 @@ it.effect.prop(
         return expect.fail("two valid grants");
       }
 
-      const z: Move = { _: "revoke", signer: x.signer, target: y.target };
       const sent = (signed: Signed) => new Kept({ signed, keptAt: 0 });
       const created = sent(createdSigned(ctx));
+      const [grantX, grantY] = [sent(signedMove(ctx, x)), sent(signedMove(ctx, y))];
+      const revokeY = sent(signedMove(ctx, { _: "revoke", signer: x.signer, target: y.target }));
+      const u3 = yield* sharedPair;
 
-      yield* rawAppend(first, created);
-      yield* rawAppend(second, created);
-      yield* rawAppend(first, sent(signedMove(ctx, x)));
-      yield* rawAppend(second, sent(signedMove(ctx, y)));
-
-      const cold = heldOf([created, sent(signedMove(ctx, x))]);
+      yield* rawAppend(u3.first, created);
+      yield* rawAppend(u3.second, created);
+      yield* rawAppend(u3.first, grantX);
+      yield* rawAppend(u3.second, grantY);
 
       expect(
-        outcome(yield* Effect.exit(rawAppend(first, sent(signedMove(ctx, z))))),
+        outcome(yield* Effect.exit(rawAppend(u3.first, revokeY))),
         "(u3) Z answers as the first ledger's entries",
-      ).toBe(doorStep(cold, sent(signedMove(ctx, z)))[0]);
+      ).toBe(doorStep(heldOf([created, grantX]), revokeY)[0]);
+
+      // (u4): the same entry at two revisions. The first holds created and X; the second created, Y and X, so the shared cache last let in X at revision
+      // 3. Z revokes K2 on the first, which holds no K2.
+      const u4 = yield* sharedPair;
+
+      yield* rawAppend(u4.first, created);
+      yield* rawAppend(u4.first, grantX);
+      yield* rawAppend(u4.second, created);
+      yield* rawAppend(u4.second, grantY);
+      yield* rawAppend(u4.second, grantX);
+
+      expect(
+        outcome(yield* Effect.exit(rawAppend(u4.first, revokeY))),
+        "(u4) Z answers as the first ledger's entries, though its last entry is the cache's at another revision",
+      ).toBe(doorStep(heldOf([created, grantX]), revokeY)[0]);
+
+      // (u5): the same ids at the same revisions with other bodies. The invite walk goes to both ledgers in turn, three days later on the first, so an
+      // accept the first keeps would be InviteExpired on the second's times.
+      const invites = inviteHistoryFor(scene);
+      const values = [
+        new Kept({ signed: createdSigned(invites.ctx), keptAt: invites.steps[0]?.at ?? 0 }),
+        ...invites.steps.map((step) => new Kept({ signed: step.signed, keptAt: step.at })),
+      ];
+      const u5 = yield* sharedPair;
+      const sides = [
+        { name: "late", remote: u5.first, shift: 3 * 86_400_000, held: Held.empty, ids: new Set<string>() },
+        { name: "on time", remote: u5.second, shift: 0, held: Held.empty, ids: new Set<string>() },
+      ];
+
+      for (const [index, value] of values.entries()) {
+        for (const side of sides) {
+          const shifted = new Kept({ signed: value.signed, keptAt: value.keptAt + side.shift });
+
+          if (Option.isSome(side.held.find(value.signed))) {
+            continue;
+          }
+
+          const id = idOf(value.signed, index);
+          const [answer, next] = doorStep(side.held, shifted);
+          const want = answer !== "kept" && side.ids.has(id) ? "IdReused" : answer;
+
+          expect(
+            outcome(yield* Effect.exit(rawAppend(side.remote, shifted, { id }))),
+            `(u5) ${side.name} ${index}`,
+          ).toBe(want);
+
+          if (answer === "kept") {
+            side.held = next;
+            side.ids.add(id);
+          }
+        }
+      }
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: 5, seed: SEED }, timeout: 180_000 },
+  { arbitrary: { runs: 20, seed: SEED }, timeout: 180_000 },
 );
 
 /** A kept value as an entry on its way in. */
@@ -375,6 +441,63 @@ it.effect.prop(
   { arbitrary: { runs: 50, seed: SEED }, timeout: 60_000 },
 );
 
+// LG14. Plant: the admission starts from nothing on every admit (`const base = EMPTY`).
+it.effect.prop(
+  "LG14 a warm admit: after 1 to 6 changes the admission let in itself, its next admit reads no kept entry of the membership stream",
+  { scene: sceneTexture, count: between(1, 6) },
+  ({ scene, count }) =>
+    Effect.gen(function* () {
+      const ctx = contextFor(scene);
+      const sent = (signed: Signed) => new Kept({ signed, keptAt: 0 });
+      const grants = validGrants(modelCreated, count + 2, scene.picks[0] ?? 0).map((move) =>
+        sent(signedMove(ctx, move)),
+      );
+      const values = [sent(createdSigned(ctx)), ...grants.slice(0, count)];
+      const built = yield* Layer.build(MembershipLedger.admission);
+      const identity = Context.get(built, MembershipLedger.Admission);
+      const ledgerBuilt = yield* Layer.build(
+        MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(Layer.provide(Layer.succeedContext(built))),
+      );
+      const remote = Context.get(ledgerBuilt, RemoteLedger);
+      const ledger = Context.get(ledgerBuilt, Ledger);
+
+      for (const value of values) {
+        yield* rawAppend(remote, value);
+      }
+
+      /** Admits `kept` through a handle that counts the membership entries its reads give. */
+      const admitCounting = (kept: Kept) =>
+        ledger.transaction((tx) => {
+          let read = 0;
+          const answer = identity.admit(incomingOf(kept), {
+            ...tx,
+            read: (on, after, options) => {
+              const entries = tx.read(on, after, options);
+              read += on === MembershipLedger.STREAM ? entries.length : 0;
+
+              return entries;
+            },
+          });
+
+          return { answer, read };
+        });
+
+      const next = grants[count];
+
+      if (next === undefined) {
+        return expect.fail("a next valid grant");
+      }
+
+      const warm = yield* admitCounting(next);
+
+      expect(warm, `after ${values.length} changes: let in, no kept entry read`).toEqual({
+        answer: Result.void,
+        read: 0,
+      });
+    }).pipe(Effect.scoped),
+  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
+);
+
 const encodeSender = Schema.encodeSync(Schema.toCodecJson(Sender));
 
 // LG11. Plant: `sentBy` read from the `identity` slot of metadata, by the admission or by the log.
@@ -430,5 +553,5 @@ it.effect.prop(
 
       expect(claimed > 0, "a stamped rotated is reached").toBe(true);
     }).pipe(Effect.scoped),
-  { arbitrary: { runs: 20, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );
