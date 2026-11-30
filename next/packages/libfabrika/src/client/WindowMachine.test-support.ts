@@ -101,8 +101,12 @@ export const Tag = Schema.TaggedUnion({
   wait_ok: {},
 });
 
-/** The key of an answer named from its Cmd, such as `${cmd._tag}_ok`. */
-export const keyed = (name: string) => Schema.TaggedStruct(name, {}).make({});
+const keys = new Map<string, { readonly _tag: string }>();
+
+/** The key of an answer named from its Cmd, such as `${cmd._tag}_ok`. Built once per name: every caller spreads
+ *  it into a new object. */
+export const keyed = (name: string): { readonly _tag: string } =>
+  keys.get(name) ?? keys.set(name, Schema.TaggedStruct(name, {}).make({})).get(name)!;
 
 export const SEED = 119120;
 

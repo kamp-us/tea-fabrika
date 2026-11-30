@@ -179,13 +179,11 @@ const signal = (w: Follow, ref: string, pid: string, reason: typeof Down.Type.re
     body: { m: Down.make({ ref, process: pid, reason, to: clientTo(session) }) },
   });
 
+/** The name's newest trusted life: the same fact `filter(...).at(-1)` found, read from the end. */
 const lastLife = (w: Follow, name: string): string | null => {
-  const lives = Arr.filter(
-    lifeFacts(w, name),
-    (f) => trusted(f.by) && (f._tag === "started" || f._tag === "restarted"),
-  );
-
-  const body = lives.at(-1)?.body;
+  const body = Option.getOrUndefined(
+    Arr.findLast(lifeFacts(w, name), (f) => trusted(f.by) && (f._tag === "started" || f._tag === "restarted")),
+  )?.body;
 
   return body === undefined ? null : String(loose(body).process);
 };
