@@ -14,7 +14,7 @@ import type * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
-import { writer as theWriter } from "./internal/write.ts";
+import { writerOver } from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
 import type * as MemoryHost from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
@@ -160,7 +160,7 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
 };
 
 // T4. Plant: put `update` or `write` on `CodeHost`, and the shape line fails; put `trouble` on `Writer`, and its shape line fails; give the memory host's
-// layer a requirement, or leave `Writer` or `Comments` out of it, and the layer line fails; make the internal `writer` a function again, and its line fails.
+// layer a requirement, or leave `Writer` or `Comments` out of it, and the layer line fails; make `writerOver` give anything but a `Writer`, and its line fails.
 const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.CodeHost["Service"]>().toEqualTypeOf<{
     readonly get: <A>(read: Read.Read<A>) => Effect.Effect<A, Errors.ReadError>;
@@ -168,7 +168,7 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.Writer["Service"]>().toEqualTypeOf<{
     readonly write: <A, E, R>(write: Write.Write<A, E, R>) => Effect.Effect<A, E | Errors.WriteError, R>;
   }>();
-  expectTypeOf(theWriter).toEqualTypeOf<CodeHost.Writer["Service"]>();
+  expectTypeOf(writerOver).returns.toEqualTypeOf<CodeHost.Writer["Service"]>();
   expectTypeOf(layer).toEqualTypeOf<
     Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Write.Commits | Write.Comments | MemoryHost.MemoryHost>
   >();
@@ -347,7 +347,7 @@ it("T3 type: an object of the two typed functions is Reads with no cast, and a w
   expectTypeOf(inputTypes).toBeFunction();
 });
 
-it("T4 type: CodeHost is exactly get, Writer exactly a write of any answer, failure and requirement, writer is a Writer, and the memory host's layer is a Layer of CodeHost, Writer, Commits, Comments and MemoryHost with no error and no requirement", () => {
+it("T4 type: CodeHost is exactly get, Writer exactly a write of any answer, failure and requirement, writerOver gives a Writer, and the memory host's layer is a Layer of CodeHost, Writer, Commits, Comments and MemoryHost with no error and no requirement", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(serviceTypes).toBeFunction();
 });

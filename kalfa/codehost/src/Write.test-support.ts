@@ -1,14 +1,21 @@
-// What a program that holds a value can reach of it: every key of the value and of each prototype up to `Object.prototype`, symbols
-// included, and what each call of a function among them gives. The forge laws (F1 to F3) read a write and an adapter service's value
-// through these, as a program that forged its way to the value would.
-import { Context, Effect, type Option } from "effect";
+// What a program that holds a value can reach of it: every key of the value and of each prototype up to `Object.prototype`, every key of its
+// class and of each class it extends (its statics), symbols included, and what each call of a function among them gives. The forge laws (F1
+// to F3, F6) read a write, an adapter service's value and every value a layer adds through these, as a program that forged its way to the
+// value would.
+import { Context, Effect, Layer, Option, Result } from "effect";
+import { withMost } from "./CodeHost.test-support.ts";
+import * as CodeHost from "./CodeHost.ts";
+import type { CommentSeed } from "./Comment.test-support.ts";
+import type { Seed } from "./HostCommit.test-support.ts";
 import { Comments, Commits } from "./internal/write.ts";
+import * as MemoryHost from "./MemoryHost.ts";
+import type * as Write from "./Write.ts";
 
-/** One key a program reaches on a value: where it sits, its label, and what reading it gives. */
+/** One key a program reaches on a value: its label, what reading it gives, and the object a call of it runs on. */
 interface Reached {
-  readonly depth: number;
   readonly label: string;
   readonly value: unknown;
+  readonly holder: unknown;
 }
 
 /** Whether a program could read keys on `value`: an object or a function. */
@@ -18,39 +25,47 @@ const isObject = (value: unknown): value is object =>
 /** The label of a key: its name, or a symbol's description. */
 const labelOf = (key: PropertyKey): string => (typeof key === "symbol" ? key.toString() : String(key));
 
-/** What reading `key` on `value` gives, a getter run on the value itself; a getter that throws gives its error. */
-const readOf = (value: object, key: PropertyKey): unknown => {
+/** What reading `key` on `holder` gives, a getter run on the holder itself; a getter that throws gives its error. */
+const readOf = (holder: object, key: PropertyKey): unknown => {
   try {
-    return Reflect.get(value, key, value);
+    return Reflect.get(holder, key, holder);
   } catch (error) {
     return error;
   }
 };
 
-/** Every key of `value` and of each prototype up to `Object.prototype`, symbols included, with what reading it on `value` gives. */
-const reachable = (value: unknown): ReadonlyArray<Reached> => {
+/** Every key of `holder` and of each prototype of it up to `stop`, read on `holder`, each label after `prefix`. */
+const walk = (holder: object, stop: object, prefix: string): ReadonlyArray<Reached> => {
   const found: Array<Reached> = [];
+  let at: object | null = holder;
 
-  if (!isObject(value)) {
-    return found;
-  }
-
-  let at: object | null = value;
-  let depth = 0;
-
-  while (at !== null && at !== Object.prototype) {
+  while (at !== null && at !== stop) {
     for (const key of Reflect.ownKeys(at)) {
-      found.push({ depth, label: labelOf(key), value: readOf(value, key) });
+      found.push({ label: `${prefix}${labelOf(key)}`, value: readOf(holder, key), holder });
     }
 
     at = Reflect.getPrototypeOf(at);
-    depth += 1;
   }
 
   return found;
 };
 
-/** The labels a program reaches on `value`, sorted. */
+/**
+ * Every key of `value` and of each prototype up to `Object.prototype`, and, when its `constructor` is a class of its own, every key of that
+ * class and of each class it extends up to `Function.prototype`, labeled `static <key>`. Symbols are included.
+ */
+const reachable = (value: unknown): ReadonlyArray<Reached> => {
+  if (!isObject(value)) {
+    return [];
+  }
+
+  const made = readOf(value, "constructor");
+  const statics = typeof made === "function" && made !== Object ? walk(made, Function.prototype, "static ") : [];
+
+  return [...walk(value, Object.prototype, ""), ...statics];
+};
+
+/** The labels a program reaches on `value`, its statics included, sorted. */
 export const labels = (value: unknown): ReadonlyArray<string> =>
   reachable(value)
     .map((each) => each.label)
@@ -62,22 +77,38 @@ export const labels = (value: unknown): ReadonlyArray<string> =>
  */
 const isRunnable = (value: unknown): value is Effect.Effect<unknown, unknown> => Effect.isEffect(value);
 
-/** What a program gets of a reached value: a function's call with `args`, or the value itself. A call that throws gives nothing to run. */
-const given = (value: unknown, held: unknown, args: ReadonlyArray<unknown>): unknown => {
+/** A call of `held` on `holder` with `args`; a call that throws gives nothing to run. */
+const called = (holder: unknown, held: unknown, args: ReadonlyArray<unknown>): unknown => {
   if (typeof held !== "function") {
     return held;
   }
 
   try {
-    return Reflect.apply(held, value, args);
+    return Reflect.apply(held, holder, args);
   } catch {
     return undefined;
   }
 };
 
 /**
- * Calls every function `value` reaches but `constructor` with `args`, and runs each Effect a call gives and each Effect a key holds, to
- * its end. Answers the labels of the keys that gave an Effect: a key that gives none is no way to a host.
+ * What a program gets of a reached value: the value itself, or a function's call with `args` and with the value first and then `args` (so
+ * a static that reads what a value holds is called with that value). A call that gives a function is called once more, with `args`.
+ */
+const givenAll = (value: unknown, each: Reached, args: ReadonlyArray<unknown>): ReadonlyArray<unknown> => {
+  if (typeof each.value !== "function") {
+    return [each.value];
+  }
+
+  return [args, [value, ...args]].flatMap((asked) => {
+    const got = called(each.holder, each.value, asked);
+
+    return typeof got === "function" ? [got, called(undefined, got, args)] : [got];
+  });
+};
+
+/**
+ * Calls every function `value` reaches but `constructor`, its statics included, as `givenAll` says, and runs each Effect a call gives and
+ * each Effect a key holds, to its end. Answers the labels of the keys that gave an Effect: a key that gives none is no way to a host.
  */
 export const probe = (value: unknown, args: ReadonlyArray<unknown>): Effect.Effect<ReadonlyArray<string>> =>
   Effect.gen(function* () {
@@ -88,15 +119,15 @@ export const probe = (value: unknown, args: ReadonlyArray<unknown>): Effect.Effe
         continue;
       }
 
-      const got = given(value, each.value, args);
-
-      if (isRunnable(got)) {
-        yield* Effect.exit(got);
-        ran.push(each.label);
+      for (const got of givenAll(value, each, args)) {
+        if (isRunnable(got)) {
+          yield* Effect.exit(got);
+          ran.push(each.label);
+        }
       }
     }
 
-    return ran.toSorted();
+    return [...new Set(ran)].toSorted();
   });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -115,7 +146,7 @@ interface Forged {
   readonly comments: Option.Option<unknown>;
   readonly ownCommits: Option.Option<unknown>;
   readonly ownComments: Option.Option<unknown>;
-  /** Every value of the context that is not in `before` and whose key is not in `open`, found with no key at all. */
+  /** Every value of the context that is not in `before`, found with no key at all. */
   readonly added: ReadonlyArray<readonly [key: string, value: unknown]>;
 }
 
@@ -125,8 +156,8 @@ export const contextKeys: Effect.Effect<ReadonlySet<string>> = Effect.map(
   (context) => new Set(context.mapUnsafe.keys()),
 );
 
-/** What a forger finds: by the two key strings, and with no key, every value the layer added but the services `open` names. */
-export const forge = (before: ReadonlySet<string>, open: ReadonlyArray<string>): Effect.Effect<Forged> =>
+/** What a forger finds: by the two key strings, and with no key, every value the layer added. */
+export const forge = (before: ReadonlySet<string>): Effect.Effect<Forged> =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
 
@@ -135,6 +166,62 @@ export const forge = (before: ReadonlySet<string>, open: ReadonlyArray<string>):
       comments: yield* Effect.serviceOption(ForgedComments),
       ownCommits: yield* Effect.serviceOption(Commits),
       ownComments: yield* Effect.serviceOption(Comments),
-      added: [...context.mapUnsafe].filter(([key]) => !before.has(key) && !open.includes(key)),
+      added: [...context.mapUnsafe].filter(([key]) => !before.has(key)),
     };
   });
+
+// ---------------------------------------------------------------------------------------------------------
+// The app: memory hosts from a seed, and the README's recorder over a host's Writer
+// ---------------------------------------------------------------------------------------------------------
+
+/** A host holding a seed of commits, built through `hold` and `point`. */
+export const seeded = (seed: Seed): MemoryHost.Host =>
+  seed.repositories.reduce((host, { repository, commits, branches }) => {
+    const held = commits.reduce(
+      (each, { id, ...commit }) => Result.getOrThrow(MemoryHost.hold(each, repository, id, commit)),
+      host,
+    );
+
+    return branches.reduce(
+      (each, [branch, at]) => Result.getOrThrow(MemoryHost.point(each, repository, branch, Option.some(at))),
+      held,
+    );
+  }, MemoryHost.empty);
+
+/** A host holding a seed of change requests and issues, built through `add` and `file`. */
+export const commentHost = (seed: CommentSeed): MemoryHost.Host =>
+  seed.issues.reduce(
+    (host, id) => Result.getOrThrow(MemoryHost.file(host, id)),
+    seed.changeRequests.reduce((host, each) => Result.getOrThrow(MemoryHost.add(host, each)), MemoryHost.empty),
+  );
+
+/** What a recorder keeps of a write before its answer. */
+export interface Recorded {
+  readonly name: Write.Name;
+  readonly attributes: Write.Attributes;
+}
+
+/** The README's recorder: a `Writer` built over the context's one, keeping each write it is handed. */
+export const recording = (seen: Array<Recorded>): Layer.Layer<CodeHost.Writer, never, CodeHost.Writer> =>
+  Layer.effect(
+    CodeHost.Writer,
+    Effect.gen(function* () {
+      const inner = yield* CodeHost.Writer;
+
+      return CodeHost.Writer.of({
+        write: (write) =>
+          inner
+            .write(write)
+            .pipe(
+              Effect.onExit(() => Effect.sync(() => seen.push({ name: write.name, attributes: write.attributes }))),
+            ),
+      });
+    }),
+  );
+
+/** A memory host that starts as `host`, with the recorder over its `Writer`. */
+export const recordedMemory = (host: MemoryHost.Host, seen: Array<Recorded>) => {
+  const memory = MemoryHost.layer(host, withMost(1000));
+
+  return Layer.merge(memory, recording(seen).pipe(Layer.provide(memory)));
+};

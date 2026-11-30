@@ -651,9 +651,10 @@ it.effect.prop(
 );
 
 // F1. Plant: keep the comment function in a public `readonly post` field of the adapter's value; make `Comments` a service of
-// `{ comment }` again with `Comments.of`; give the adapter's value a public method `post(on, text)`; each also in the commit form.
+// `{ comment }` again with `Comments.of`; give the adapter's value a public method `post(on, text)`; give `CommentsAdapter` a public
+// `static read(held)` that gives its function; each also in the commit form.
 it.effect.prop(
-  "F1 a forger over the memory host: a service declared by hand under each write kind's key, and every value the layer adds found with no key, reach the very values the package's keys find, and none holds a key a program could call: calling each with a drawn ask or a drawn target and text leaves the host as it was",
+  "F1 a forger over the memory host: a service declared by hand under each write kind's key, and every value the layer adds found with no key, reach the very values the package's keys find; calling every key of each, statics included, with a drawn ask or a drawn target and text leaves the host as it was, and the adapter values hold no key a program could call",
   { commits: commitScene, comments: commentScene },
   ({ commits, comments }) =>
     Effect.gen(function* () {
@@ -663,7 +664,6 @@ it.effect.prop(
       expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
 
       const before = yield* contextKeys;
-      const open = [CodeHost.CodeHost.key, CodeHost.Writer.key, MemoryHost.MemoryHost.key];
       const asks: ReadonlyArray<ReadonlyArray<unknown>> = [
         [commitWorlds.asks.a],
         [commentWorlds.targets.b.on, commentWorlds.line],
@@ -676,9 +676,9 @@ it.effect.prop(
       for (const [label, host] of hosts) {
         const seen = yield* Effect.gen(function* () {
           const controls = yield* MemoryHost.MemoryHost;
-          const found = yield* forge(before, open);
+          const found = yield* forge(before);
           const start = yield* controls.get;
-          const ran: Array<string> = [];
+          const ran = new Map<string, Array<string>>();
 
           for (const [key, value] of [
             ["forged Commits", Option.getOrUndefined(found.commits)],
@@ -686,7 +686,7 @@ it.effect.prop(
             ...found.added,
           ] as const) {
             for (const args of asks) {
-              ran.push(...(yield* probe(value, args)).map((each) => `${key} ${each}`));
+              ran.set(key, [...(ran.get(key) ?? []), ...(yield* probe(value, args))]);
             }
           }
 
@@ -706,16 +706,28 @@ it.effect.prop(
         );
         expect(
           seen.found.added.map(([key]) => key).toSorted(),
-          `${label}: with no key, the forge finds the two adapter values`,
-        ).toEqual([Comments.key, Commits.key].toSorted());
+          `${label}: with no key, the forge finds every service the layer gives`,
+        ).toEqual(
+          [CodeHost.CodeHost.key, CodeHost.Writer.key, Comments.key, Commits.key, MemoryHost.MemoryHost.key].toSorted(),
+        );
 
-        expect(seen.end, `${label}: calling what a forged value holds leaves the host as it was`).toBe(seen.start);
-        expect(seen.ran, `${label}: and no key of a forged value gives an Effect`).toEqual([]);
+        // Every value is probed, the three services a program may call included: none of them, handed a drawn ask, target or text, writes.
+        expect(seen.end, `${label}: calling every key of every forged value leaves the host as it was`).toBe(
+          seen.start,
+        );
 
-        for (const [key, value] of seen.found.added) {
-          expect(labels(value), `${label}: ${key} holds no own key, and its prototypes only constructor`).toEqual([
-            "constructor",
-          ]);
+        // Only the adapter values must hold nothing to call at all. The other three are meant to be called: `CodeHost` reads and writes
+        // nothing; `Writer` is the one door a write goes through, and F4 and F6 hold that it carries a write only to its own layer's host;
+        // `MemoryHost`'s controls are the memory host's own and reach only it (the README says a forged key reaches them).
+        for (const key of ["forged Commits", "forged Comments", Commits.key, Comments.key]) {
+          expect(seen.ran.get(key), `${label}: no key of ${key} gives an Effect`).toEqual([]);
+        }
+
+        for (const [key, value] of seen.found.added.filter(([each]) => each === Commits.key || each === Comments.key)) {
+          expect(
+            labels(value),
+            `${label}: ${key} holds no own key, its prototypes only constructor, and its class no static of its own`,
+          ).toEqual(["constructor", "static length", "static name", "static prototype"]);
         }
       }
     }),
