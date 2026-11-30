@@ -56,6 +56,14 @@ _Avoid_: mapping, binding
 A secret store's own label for the thing a secret name points to, such as an environment variable's name.
 _Avoid_: address, path, ref
 
+**Worker secret**:
+A secret set on one Cloudflare Worker, which the Worker reads on its env by the secret's binding name. The Cloudflare store's item is that name. A person sets it with Wrangler or the dashboard, and nobody can read it back there. Cloudflare calls each env entry a binding; that is the platform's word, never a route.
+_Avoid_: Cloudflare secret (reads as the account's Secrets Store), env var, Worker variable
+
+**Worker version**:
+One upload of a Cloudflare Worker, with its code and its secrets. Changing a Worker secret makes a new one, so its id is the version of every value on that Worker's env.
+_Avoid_: deployment (that picks which versions serve), release, revision
+
 **Generate**:
 Making a new signing key, inside its secret store where the store can, and otherwise in our own process, which writes it to the store at once. Only the public key comes out, so no person or agent ever sees the private key. The store's own login always gates it, and code that acts for a sender also needs Permissions' yes.
 _Avoid_: create, mint, issue
