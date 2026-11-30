@@ -38,7 +38,9 @@ same Ledger answers as the old one did.
 `request(ask, id)`, in order:
 
 1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, kept in the setting's order with no repeats,
-   each with whether it counts. A job the setting does not list is `UnknownJob`.
+   each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
+   `NothingCounts`, before anything is read: such a build could never pass or fail. This is the plan's lean, chosen
+   for now; the owner may overturn it for "let it run and answer failed".
 2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
    is `CiRefused` with `IdReused`.
 3. A new one: a class `ci.classes` does not list is `UnknownClass`. Then the host is asked once whether it holds the
@@ -75,7 +77,7 @@ const next = Stream.unwrap(CI.CI.useSync((ci) => ci.endings(Option.some(saved)))
 - `endings(after)` rides the same folds and gives each ending after the number `after`, or every one for none.
 - `CI.verdict(ask, id)` is `request`, then a watch of `Read.build` until it is an ending. A canceled build has no
   verdict, so it fails `BuildCanceled` with the build and its canceler. Asked again under the same id, it answers the
-  same. It adds no error of its own besides `BuildCanceled`.
+  same. It adds no error of its own besides `BuildCanceled`, so `NothingCounts` comes from `request`.
 
 Each reader gets its own reads and waits, and a reader that stops interrupts its wait. Neither stream retries: a failed
 read or wait ends it as `CiUnavailable`. A caller that wants to go on retries with a `Schedule` (`Stream.retry`), and a
@@ -132,7 +134,7 @@ the fact's, or a fact under an id that is not its own (the table below), is a `S
 
 | Fact | Entry id | What it holds |
 |---|---|---|
-| `Requested` | the request id | the request id, commit, class, and each job with whether it counts |
+| `Requested` | the request id | the request id, commit, class, and each job with whether it counts, one at least that counts |
 | `Seated` | `child("seated", build)` | the build |
 | `Ended` | `child("ended", build)` | the build, and the host's verdict for each job |
 | `Canceled` | `child("ended", build)` | the build, and its canceler |
@@ -166,8 +168,7 @@ ending for each build, so a number never changes.
 A `Read` is a question answered from a value of `Slots`. `Read.build(id)` answers where a build stands, and
 `NoSuchBuild` when it is not on record. `Read.slots` answers the fold itself and never fails. A canceled build is
 `Canceled`, never passed or failed. A build passes when every job that counts passed; a counting job missing from
-the host's report failed, and a job that does not count changes nothing. Until the verdict ticket 2157, a request naming
-only jobs that do not count passes whatever they do. `read.answer(slots)` answers a read from any
+the host's report failed, and a job that does not count changes nothing. `read.answer(slots)` answers a read from any
 fold.
 
 ## Errors
@@ -176,6 +177,7 @@ fold.
 |---|---|
 | `UnknownClass` | a class `ci.classes` does not list |
 | `UnknownJob` | a job `ci.jobs` does not list |
+| `NothingCounts` | the named jobs hold none that counts: it names them |
 | `NoSuchCommit` | a commit the host does not hold |
 | `NoSuchBuild` | no build of this id where the ask needs it |
 | `HostError` | the host could not do what it was asked |

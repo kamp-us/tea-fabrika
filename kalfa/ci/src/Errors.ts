@@ -1,5 +1,5 @@
 /**
- * What CI answers with when it does not do what it was asked: five errors of its own, the host's error, and the two that wrap the Ledger's.
+ * What CI answers with when it does not do what it was asked: six errors of its own, the host's error, and the two that wrap the Ledger's.
  *
  * **Details**
  *
@@ -18,7 +18,7 @@ import {
   Unreachable,
 } from "@kalfa/ledger";
 import { Schema } from "effect";
-import { BuildId, Canceler } from "./Build.ts";
+import { BuildId, Canceler, JobName } from "./Build.ts";
 
 /**
  * A build request of a class the settings do not list.
@@ -72,6 +72,18 @@ export class BuildCanceled extends Schema.TaggedError<BuildCanceled, { readonly 
   {
     build: BuildId,
     canceler: Canceler,
+  },
+) {}
+
+/**
+ * A build request whose jobs hold none that counts, so its build could never pass or fail: the jobs it named.
+ *
+ * @category errors
+ */
+export class NothingCounts extends Schema.TaggedError<NothingCounts, { readonly brand: unique symbol }>()(
+  "NothingCounts",
+  {
+    jobs: Schema.NonEmptyArray(JobName),
   },
 ) {}
 

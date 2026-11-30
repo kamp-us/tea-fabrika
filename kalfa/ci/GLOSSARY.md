@@ -42,6 +42,12 @@ _Avoid_: aborted, killed, cut off, timed out
 A build's answer: passed or failed. A canceled build, or one still going, has no verdict, and never counts as either.
 _Avoid_: status, result, conclusion, outcome
 
+**Nothing counts**:
+A build request that names only jobs that do not count. CI refuses it before the build exists, since such a build
+could never pass or fail. This is a call taken for now, and the owner may overturn it for letting the build run and
+answering failed.
+_Avoid_: empty build, no-op build
+
 **Ending**:
 How a build is over: passed, failed or canceled. An ending never changes.
 _Avoid_: result, conclusion, final status

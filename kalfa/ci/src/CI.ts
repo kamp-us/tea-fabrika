@@ -61,6 +61,7 @@ import {
   type HostError,
   NoSuchCommit,
   NoSuchBuild,
+  NothingCounts,
   type UnknownClass,
   UnknownJob,
 } from "./Errors.ts";
@@ -82,7 +83,7 @@ export class CI extends Context.Service<
     readonly request: (
       ask: BuildRequest,
       id: RequestId,
-    ) => Effect.Effect<BuildId, UnknownClass | UnknownJob | NoSuchCommit | CiRefused | CiUnavailable>;
+    ) => Effect.Effect<BuildId, UnknownClass | UnknownJob | NothingCounts | NoSuchCommit | CiRefused | CiUnavailable>;
     /** Answers a read from the facts CI keeps now. */
     readonly get: <A, E>(read: Read<A, E>) => Effect.Effect<A, E | CiUnavailable>;
     /** A read's answer now, then each answer that differs from the last, each time CI's stream grows. It never ends by itself. */
@@ -290,7 +291,9 @@ export const layer = (
         }
       });
 
-      const resolve = (ask: BuildRequest): Result.Result<Arr.NonEmptyReadonlyArray<Job>, UnknownJob> => {
+      const resolve = (
+        ask: BuildRequest,
+      ): Result.Result<Arr.NonEmptyReadonlyArray<Job>, UnknownJob | NothingCounts> => {
         if (ask.jobs === undefined) {
           return Result.succeed(values.jobs);
         }
@@ -302,6 +305,11 @@ export const layer = (
         }
 
         const named = values.jobs.filter((job) => ask.jobs?.includes(job.name));
+
+        // A build of jobs none of which counts could never pass or fail, so it is refused before it exists.
+        if (!named.some((job) => job.counts)) {
+          return Result.fail(new NothingCounts({ jobs: ask.jobs }));
+        }
 
         return Arr.isReadonlyArrayNonEmpty(named) ? Result.succeed(named) : Result.fail(new UnknownJob({ job: "" }));
       };
