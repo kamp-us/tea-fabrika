@@ -17,20 +17,16 @@ import { gitData, recordingCommits, seededData, type GitData } from "./GitData.t
 import { grantOf } from "./Grants.test-support.ts";
 
 /** A host of `/github`, not yet over a `GitHub` service. */
-export type HostLayer = Layer.Layer<
-  CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter,
-  never,
-  GitHub.GitHub
->;
+type HostLayer = Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub>;
 
 /** What `granted` checks for every write, the test's own copy: `read` and `comment` for a comment, `push` for a commit. */
-export const WRITE_ACTIONS: ReadonlyArray<AccessGrant.Action> = ["read", "comment", "push"];
+const WRITE_ACTIONS: ReadonlyArray<AccessGrant.Action> = ["read", "comment", "push"];
 
 /** The grants below end one hour after the test clock's start; the laws run at its start. */
 const EXPIRES = DateTime.makeUnsafe(3_600_000);
 
 /** One host of `/github` the forge laws run on, made for the repository a world writes to. */
-export interface Host {
+interface Host {
   readonly label: "layer" | "granted";
   readonly on: (repository: RepositoryPath) => Effect.Effect<{
     readonly layer: HostLayer;

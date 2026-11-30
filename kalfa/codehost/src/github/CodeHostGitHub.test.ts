@@ -6,20 +6,7 @@ import { expect, it } from "@effect/vitest";
 // export list. They run in memory on every pull request, on `@kalfa/github/test`'s fake, so the client's real decoding runs.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import {
-  Cause,
-  Context,
-  DateTime,
-  Effect,
-  Equal,
-  Exit,
-  Layer,
-  Option,
-  Predicate,
-  Redacted,
-  Result,
-  Schema,
-} from "effect";
+import { Cause, DateTime, Effect, Equal, Exit, Layer, Option, Predicate, Redacted, Result, Schema } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, forms, path, plain, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -34,7 +21,7 @@ import {
 } from "../Comment.test-support.ts";
 import type * as Comment from "../Comment.ts";
 import * as Errors from "../Errors.ts";
-import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits, type Seed } from "../HostCommit.test-support.ts";
+import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
 import * as MemoryHost from "../MemoryHost.ts";
 import * as Read from "../Read.ts";
 import {
