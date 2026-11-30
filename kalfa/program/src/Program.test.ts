@@ -1,4 +1,4 @@
-// R1 to R7, R9 and E1 to E3: what a program does when it runs, checked against a plain model that folds the same steps with no tea and no Effect. They run in
+// R1 to R7, R9 and E1 to E4: what a program does when it runs, checked against a plain model that folds the same steps with no tea and no Effect. They run in
 // memory on every pull request: the only journal is memory, and no law starts anything real. Every drawn run applies every class the plan names (see
 // `Program.test-support.ts`), so no run can pass on less.
 import { isDeepStrictEqual } from "node:util";
@@ -21,6 +21,7 @@ import {
   expected,
   Go,
   handedAnything,
+  hearing,
   type Observed,
   okSteps,
   Plain,
@@ -110,10 +111,12 @@ it.effect.prop(
 const ended = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
   Exit.isFailure(exit) ? reasons(exit.cause) : [];
 
-// E2. Plant: sort `Cause.hasFails` before `Cause.hasDies`, and (m) is red, it is reported and the run goes on; report every failure the engine's sink
-// hears, and (d) is red.
+// E2. Plant: end with the step's Cause untouched, and (m) and (n) are red, a `fail` is left; drop the Fails in place of electing them, and (m) and
+// (n) are red, a reason short; squash the Cause to one defect, and (m) and (n) are red; rebuild the Cause from its Fails and Dies only, and (n) is
+// red, its interrupt is gone; sort `Cause.hasFails` before `Cause.hasDies`, and (m) is red, it is reported and the run goes on; report every failure
+// the engine's sink hears, and (d) is red; elect only the first Fail, and (f) is red, the second typed error is left.
 it.effect.prop(
-  "E2 property: a defect ends the process: a step whose Cause holds a defect, alone or beside a typed error, ends the stream with that step's Cause untouched, no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing",
+  "E2 property: a defect ends the process, and a typed error beside it is a defect too: a step whose Cause holds a defect, alone, beside a typed error and an interrupt, or beside two typed errors, ends the stream with that step's reasons in order, each typed error now a defect that holds the same error, no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -122,7 +125,9 @@ it.effect.prop(
       const ops = endings(draw).die;
 
       const runs = [
-        { ending: "failAndDie", cause: [`fail refused ${id}`, `die defect ${id}`] },
+        { ending: "failAndDie", cause: [`die refused ${id}`, `die defect ${id}`] },
+        { ending: "failInterruptAndDie", cause: [`die refused ${id}`, "interrupt", `die defect ${id}`] },
+        { ending: "failFailAndDie", cause: [`die refused ${id}`, `die refused ${id + 1000}`, `die defect ${id}`] },
         { ending: "die", cause: [`die defect ${id}`] },
         { ending: "throw", cause: [`die Error: defect ${id}`] },
       ] as const;
@@ -133,7 +138,13 @@ it.effect.prop(
         const label = `a step that ends with ${ending}`;
 
         agree(seen, expected("steps", all), label);
-        expect(ended(seen.exit), `${label}: the stream ends with the step's own Cause, untouched`).toEqual(cause);
+        expect(
+          ended(seen.exit),
+          `${label}: the stream ends with the step's reasons in order, each typed error a defect`,
+        ).toEqual(cause);
+        expect(Exit.isFailure(seen.exit) && Cause.hasFails(seen.exit.cause), `${label}: no typed error is left`).toBe(
+          false,
+        );
         expect(seen.outputs.length, `${label}: the steps before it are shown, and it and the one after are not`).toBe(
           prefix.length,
         );
@@ -142,6 +153,72 @@ it.effect.prop(
       }
     }),
   check(100),
+);
+
+/** The typed error of E4's step: the ticket's own. */
+class Busy extends Schema.TaggedError<Busy, { readonly brand: unique symbol }>()("Busy", { id: Schema.Int }) {}
+
+/** E4's program: its one step fails with a typed error beside a defect in one Cause, and keeps the error it made. */
+const busyProgram = (made: Array<Busy>) =>
+  Program.make("busy").pipe(
+    Program.inputs(Schema.Finite, function* () {
+      yield* Plain;
+
+      const busy = new Busy({ id: 1 });
+
+      made.push(busy);
+
+      yield* Effect.failCause(Cause.combine(Cause.fail(busy), Cause.die("bad")));
+    }),
+  );
+
+// E4. Plant: end with the step's Cause untouched, and both are red, each callback gets the `Busy`; elect each Fail to a new `Error` that wraps it,
+// and both are red, the first defect is not the step's own `Busy`.
+it.effect(
+  "scenario: E4, the ticket's own input: a step that fails with a typed error beside a defect never reaches `Stream.mapError` or `Stream.tapError` on the stream, which ends with two defects in order, the very error the step made and then the defect, no typed error, and the reporter hears nothing",
+  () =>
+    Effect.gen(function* () {
+      const tools = {
+        mapError: (seen: Array<unknown>) =>
+          Stream.mapError((error: never) => {
+            seen.push(error);
+
+            return error;
+          }),
+        tapError: (seen: Array<unknown>) =>
+          Stream.tapError((error: never) =>
+            Effect.sync(() => {
+              seen.push(error);
+            }),
+          ),
+      };
+
+      for (const [tool, wrap] of Object.entries(tools)) {
+        const made: Array<Busy> = [];
+        const seen: Array<unknown> = [];
+        const world = recording();
+        const ear = hearing();
+
+        const exit = yield* busyProgram(made)()(Stream.make(0)).pipe(
+          wrap(seen),
+          Stream.runDrain,
+          Effect.provide(world.layer),
+          Effect.provide(ear.layer),
+          Effect.exit,
+        );
+
+        const cause = Exit.isFailure(exit) ? exit.cause : Cause.empty;
+        const defects = cause.reasons.map((reason) => (Cause.isDieReason(reason) ? reason.defect : reason));
+
+        expect(seen, `${tool}: the callback never runs`).toEqual([]);
+        expect(made.length, `${tool}: the step ran once`).toBe(1);
+        expect(defects.length, `${tool}: the stream ends with two reasons`).toBe(2);
+        expect(defects[0], `${tool}: the first is the very error the step made, as a defect`).toBe(made[0]);
+        expect(defects[1], `${tool}: the second is the defect`).toBe("bad");
+        expect(Cause.hasFails(cause), `${tool}: no typed error is left`).toBe(false);
+        expect(ear.heard, `${tool}: the reporter hears nothing`).toEqual([]);
+      }
+    }),
 );
 
 // E3. Plant: keep 2126's guard, which turns an interrupt-only Cause back into an interrupt, and (s) is red, an output follows; tell a self-interrupt by
