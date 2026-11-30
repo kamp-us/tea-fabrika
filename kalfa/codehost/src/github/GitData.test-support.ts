@@ -602,7 +602,10 @@ const fromGitData = (): Layer.Layer<GitHub.GitHub, never, GitDataCell> =>
             Effect.flatMap(
               Cell.modify(cell, (now) => respond(now, request)),
               (answer) =>
-                GitHub.GitHub.use((fake) => fake.send(request)).pipe(Effect.provide(GitHubTest.layer([answer]))),
+                // The trouble's 429 is a rate limit the client gave up on, so it fails at once, as the comment fake's does.
+                GitHub.GitHub.use((fake) => fake.send(request)).pipe(
+                  Effect.provide(GitHubTest.layer([answer], { longestWait: "0 seconds" })),
+                ),
             ),
           poll: Duration.seconds(30),
         }),

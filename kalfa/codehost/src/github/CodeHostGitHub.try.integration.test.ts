@@ -149,6 +149,8 @@ describe.skipIf(MISSING)(
             apiUrl: Schema.decodeUnknownSync(Settings.ApiUrl)("https://api.github.com"),
             pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
             redirects: Schema.decodeUnknownSync(Settings.Redirects)(20),
+            // Well inside the 5 minute cut: a rate limit longer than this fails the step, and the branch is still deleted.
+            longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("1 minute"),
           },
         }).pipe(Layer.provide(FetchHttpClient.layer), Layer.orDie);
         const grantValues = { lasts: Schema.decodeUnknownSync(CodeHostSettings.Lasts)("1 hour"), wider: true };

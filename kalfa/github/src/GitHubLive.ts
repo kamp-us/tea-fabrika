@@ -8,7 +8,9 @@
  * (a token a header cannot carry) sends nothing. No client span is made, so no span holds a path or a query, and no trace header
  * goes to GitHub. `fetch` follows no redirect itself: the client follows each by hand, and drops the token, `proxy-authorization`
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
- * span, no log line and no error.
+ * span, no log line and no error. A rate limit is waited out on the Clock, one second past GitHub's time, and the request sent
+ * again through the login, while all of one request's waiting stays within `github.longest-wait`. A query list goes out as its
+ * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  */
 import { Effect, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient, type HttpClientError, HttpClient, HttpClientRequest, UrlParams } from "effect/http";
@@ -47,7 +49,10 @@ const exchange = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
  * A request that got no answer fails as `Unavailable`, whose cause is what `fetch` raised and never the HTTP client's error,
  * which holds the request's headers. A 3xx past `github.redirects` comes back as the reply. A Layer of a plain token fails
  * with nothing; a Layer of an App or an installation fails with `GitHubError`, whose reason is `LoginFailed`, when the key or
- * the App id is refused, and with `RateLimited` when GitHub says to wait.
+ * the App id is refused, and with `RateLimited` at once when GitHub says to wait: the check at build does not wait. Each
+ * request a call sends that GitHub rate-limits, an installation's token ask included, is sent again one second past the time
+ * GitHub gave, with the login's current token, and the call fails with `RateLimited` only when its waiting would pass
+ * `github.longest-wait`.
  *
  * @category layers
  */
@@ -63,6 +68,8 @@ export const layer = <L extends Login.Login>(options: {
         HttpClient.followRedirects(options.settings.redirects),
       );
 
+      const longest = Schema.decodeSync(Schema.DurationFromString)(options.settings.longestWait);
+
       const send = Effect.fnUntraced(function* (request: Sent) {
         const undecodable = (message: string) =>
           new GitHub.GitHubError({
@@ -77,7 +84,7 @@ export const layer = <L extends Login.Login>(options: {
         }
 
         const built = HttpClientRequest.make(request.method)(request.path, {
-          urlParams: UrlParams.fromInput(request.query),
+          urlParams: UrlParams.make(wire.queryPairs(request.query)),
           headers: {
             accept: request.accept ?? "application/vnd.github+json",
             "x-github-api-version": GitHub.apiVersion,
@@ -111,9 +118,14 @@ export const layer = <L extends Login.Login>(options: {
         return yield* limit.pass(request.route, { status: response.status, headers: response.headers, body });
       });
 
-      return yield* logIn(options.login, {
+      const service = yield* logIn(options.login, {
         send,
         poll: Schema.decodeSync(Schema.DurationFromString)(options.settings.pollInterval),
       });
+
+      // The wait is above the login, so each resend runs the login's send again: a token that expired while it waited is
+      // asked for again, and a limited token ask is waited out here, once, in the call's own span. The login's own check at
+      // build is below it, so it fails at once.
+      return { ...service, send: (request) => limit.sending(service.send(request), longest) };
     }),
   );

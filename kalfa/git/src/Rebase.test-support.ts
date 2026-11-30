@@ -1,5 +1,6 @@
-// The laws of `rebase` (S37 to S41), run on each adapter's store. `RepositoryTest.suite` calls `laws`, so every adapter that runs
-// `/test` runs them: a call written once over the raw calls must give one answer on both adapters. Each law draws one carrier history
+// The laws of `rebase` (S37 to S41), run on each adapter's store, in three groups. `RepositoryTest.suite` runs every group of
+// SharedLaws.test-support.ts, these with them, so every adapter that runs `/test` runs them: a call written once over the raw
+// calls must give one answer on both adapters. Each law draws one carrier history
 // (`rebaseCarrier`) whose every class is reached in every run, seeds it, and holds each answer to `rebaseModel` and to the tree ids of
 // the nodes the carrier made for it.
 import { expect, it } from "@effect/vitest";
@@ -205,7 +206,8 @@ export const seeding = <A, E>(
   check: (seeded: Seeded) => Effect.Effect<A, E>,
 ) => seedEach(subject, [{ label, history }], config, (seeded) => check(seeded));
 
-export const laws = (subject: Subject, run: Run): void => {
+/** S37 and S38: the clean cases and the conflicts. */
+export const clean = (subject: Subject, run: Run): void => {
   // Plant: give each commit `onto` as its parent, (a) red; merge over `onto` and not over the old parent, (a) red; take the
   // committer from the old commit, (d) red; drop a commit whose tree is its tip's tree, (c) red; exclude only `upstream`, (n) red;
   // answer `[commit]` when there is nothing to do, (b) red; read the clock once for each commit while the clock moves, (d) red.
@@ -284,7 +286,10 @@ export const laws = (subject: Subject, run: Run): void => {
       }),
     run,
   );
+};
 
+/** S39 and S40: what cannot be rebased, and the order of the checks. */
+export const checks = (subject: Subject, run: Run): void => {
   // Plant: delete the merge check, so its first parent is used, (f) red; name the merges in walk order, (f) red; check the root before
   // the merge, (g) red; delete the root check, so a root merges over nothing, (g) red; read merge commits below `upstream`, (f) red.
   it.effect.prop(
@@ -511,7 +516,10 @@ export const laws = (subject: Subject, run: Run): void => {
       }),
     run,
   );
+};
 
+/** S41: the span. */
+export const span = (subject: Subject, run: Run): void => {
   // Plant: call the wrapped `walk`, so a child span shows: red; annotate the first conflict path, (e) red; leave `kalfa.git.commit`
   // out: red; annotate a message, a name or an email, or a path: red. Plant (ticket 1936 slice 2, `kalfa.git.replayed`): set it only when true,
   // so a conflict, a refusal and a branch with nothing to do have none: red; set it true on a refusal, (i) red; set it true on a conflict: red;

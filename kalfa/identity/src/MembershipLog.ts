@@ -1,0 +1,46 @@
+/**
+ * The port Membership keeps a project's changes through: read after a revision, append at the revision you read, and wait for the log to grow.
+ *
+ * **Details**
+ *
+ * The words are the Ledger's. A log checks nothing but the revision: what is in it was accepted by `Membership`, which reads, decides and appends once with
+ * the revision it read (decision 0090). Its calls fail with Identity's own `IdentityUnavailable`; only an append that lost the race fails `RevisionConflict`,
+ * and no caller of `Membership` ever meets it.
+ */
+import { Context, Schema, type Effect } from "effect";
+import type { IdentityUnavailable } from "./Errors.ts";
+import { Revision } from "./Ids.ts";
+import type { Signed } from "./Signed.ts";
+
+/**
+ * An append that named the revision it read, and the log has moved: what it expected and the log's head now.
+ *
+ * @category refusals
+ */
+export class RevisionConflict extends Schema.TaggedError<RevisionConflict, { readonly brand: unique symbol }>()(
+  "RevisionConflict",
+  { expected: Revision, actual: Revision },
+) {}
+
+/**
+ * Where a project's accepted changes are kept, in order, one per revision.
+ *
+ * @category services
+ */
+export class MembershipLog extends Context.Service<
+  MembershipLog,
+  {
+    /** Every change kept after `after`, oldest first: the one at after + 1 first. Past the head: none. */
+    readonly read: (after: Revision) => Effect.Effect<ReadonlyArray<Signed>, IdentityUnavailable>;
+    /**
+     * Keeps `signed` at expected + 1 while the head is still `expected`, and answers that revision. Otherwise `RevisionConflict` with the head as `actual`,
+     * and nothing kept. It checks nothing else.
+     */
+    readonly append: (
+      signed: Signed,
+      expected: Revision,
+    ) => Effect.Effect<Revision, RevisionConflict | IdentityUnavailable>;
+    /** Answers a revision past `after` once the log has grown past it, at once if it already has. */
+    readonly wait: (after: Revision) => Effect.Effect<Revision, IdentityUnavailable>;
+  }
+>()("@kalfa/identity/MembershipLog") {}

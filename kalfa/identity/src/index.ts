@@ -1,9 +1,12 @@
 /**
- * The root entry point of `@kalfa/identity`: a project's keys, each change signed over exact bytes, and the pure value that applies them.
+ * The root entry point of `@kalfa/identity`: a project's keys, each change signed over exact bytes, the pure value that applies them, and the
+ * Membership service that keeps them in a membership log.
  *
  * **Details**
  *
- * `Project.created` and `project.apply` are plain calls that answer a `Result`; `Signed.make` is the one Effect, and the signer's own error and needs are its.
+ * `Project.created` and `project.apply` are plain calls that answer a `Result`; `Signed.make` is an Effect whose error and needs are the signer's.
+ * `Membership` reads and submits through a `MembershipLog`; `@kalfa/identity/memory` gives one kept in the process, and `@kalfa/identity/test` the laws
+ * every log passes.
  */
 
 /**
@@ -20,6 +23,12 @@ export {
    * @category refusals
    */
   ChangeRefused,
+  /**
+   * The membership log could not answer: one of the Ledger's own three failures, which is also the cause.
+   *
+   * @category failures
+   */
+  IdentityUnavailable,
 } from "./Errors.ts";
 
 export {
@@ -41,6 +50,12 @@ export {
    * @category models
    */
   ProjectId,
+  /**
+   * A change's place in the membership log, counting up from 1 with no gaps.
+   *
+   * @category models
+   */
+  Revision,
 } from "./Ids.ts";
 
 export {
@@ -66,6 +81,30 @@ export type {
    */
   Key,
 } from "./Key.ts";
+
+export {
+  /**
+   * The one service an app reads a project from and submits signed changes to.
+   *
+   * @category services
+   */
+  Membership,
+} from "./Membership.ts";
+
+export {
+  /**
+   * Where a project's accepted changes are kept, in order, one per revision.
+   *
+   * @category services
+   */
+  MembershipLog,
+  /**
+   * An append that named the revision it read, and the log has moved.
+   *
+   * @category refusals
+   */
+  RevisionConflict,
+} from "./MembershipLog.ts";
 
 export {
   /**
