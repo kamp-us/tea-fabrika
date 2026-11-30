@@ -139,6 +139,9 @@ type Cell = typeof Cell extends fc.Arbitrary<infer A> ? A : never;
 /** @internal */
 export const tapes = fc.array(Cell, { minLength: 1, maxLength: 80 });
 
+/** @internal Long tapes, so a walk reaches the rare journal states (the brake's) often. */
+export const longTapes = fc.array(Cell, { minLength: 60, maxLength: 160 });
+
 const LETTERS = ["l1", "l2", "l3"] as const;
 
 const COMPLETIONS = new Set([
@@ -203,12 +206,12 @@ export const receiptFor = (letter: string, process: string) => ({
   process,
 });
 
-/** Which extra moves a walk offers: P15's `swapped`. */
-type WalkOptions = { readonly swaps?: boolean };
+/** Which extra moves a walk offers: P15's `swapped`, and ticket 2927's `limited` outside idle. */
+type WalkOptions = { readonly swaps?: boolean; readonly limits?: boolean };
 
 /** The moves possible from the current journal and the fold's world, with the extra moves asked for. */
 const moves = (w: World, cell: Cell, options: WalkOptions): ReadonlyArray<Move> => {
-  const all = journalMoves(w, cell);
+  const all = options.limits === true ? [...journalMoves(w, cell), ...busyLimits(w, cell)] : journalMoves(w, cell);
 
   if (options.swaps !== true) {
     return all;
@@ -239,6 +242,19 @@ const moves = (w: World, cell: Cell, options: WalkOptions): ReadonlyArray<Move> 
     { name: "swapped_foreign", msg: { ...Tag.cases.swapped.make({}), process: FOREIGN, build } },
   ];
 };
+
+/** A program limit that differs from the one the model holds, so it passes the reducer's equality check. */
+const differing = (model: Model, cell: Cell): number | null => {
+  const current = model.maxDeliveries ?? null;
+
+  return current !== null && cell.pick % 4 === 0 ? null : 1 + (((current ?? 0) + (cell.gap % 31)) % 32);
+};
+
+/** Ticket 2927: a `limited` sent while the journal holds open work. */
+const busyLimits = (w: World, cell: Cell): ReadonlyArray<Move> =>
+  w.model.journal._tag === "idle"
+    ? []
+    : [{ name: "limited_busy", msg: { ...Tag.cases.limited.make({}), maxDeliveries: differing(w.model, cell) } }];
 
 const journalMoves = (w: World, cell: Cell): ReadonlyArray<Move> => {
   const j = w.model.journal;
