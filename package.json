@@ -37,6 +37,8 @@
     "@demlik/structure-sweep": "catalog:",
     "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
     "@types/node": "catalog:",
     "esbuild": "catalog:",
     "fast-check": "catalog:",

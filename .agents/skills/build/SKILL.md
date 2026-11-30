@@ -48,41 +48,7 @@ for the product code.
    reporter), and put each law's time in your report. Your product code can slow a law the test
    timed, and CI runs at full depth. Fix a law the reporter fails in the product code; bound a law
    that is itself slow in a `tests` commit, keeping its plants red as the tests skill says.
-8. **Run the guard check** once the laws are green, since a guard no law reaches passes every law:
-   `node .agents/skills/mutation/scripts/survivors.ts --out <your scratch folder>/survivors`.
-   It mutates the product files your diff touches, in the mutation container, against the laws
-   that load them, and prints one line per mutant that lived (`lived`, `no law ran`, `no law
-   loads`) with its file, line and what changed. When it refuses the scope as too wide, name the
-   files that hold the guarding checks with `--files`. Answer each survivor in a guarding check:
-   a law is missing, so write it in a `tests` commit with its plant and run the check again;
-   or it guards nothing, so write `Survivor: <file>:<line> <reason> -- <evidence>` in the commit body
-   (`<file>:*` for a whole file), the whole line on one line: the check reads one line. After step
-   9's commit, when the gate finds survivors on committed code, carry all the answers in one empty
-   commit: `git commit --allow-empty -F <file>`. The evidence names its proof, one of three, and the check
-   refuses a line that names none, printing it as `refused`:
-   - `plant: <command> => <result>`: you ran the mutant or the input and a command printed this.
-     `plant: sed -i 's/=== 0/!== 0/' kalfa/git/src/Ref.ts && pnpm exec vitest run kalfa/git/src/Ref.test.ts => 12 passed, still green`
-   - `rg: <search> => <result>`: a search shows no reader.
-     `rg: rg -n "parseRef\(" kalfa --glob '*.ts' => one caller, Repository.ts:40, which never passes a bare name`
-   - `law: <id>`: a law of the plan's laws table already catches it, so the box missed it.
-     `law: R3 fails with the line planted`
-
-   A claim without one of the three ("equivalent", "never", "covered") is a guess. The newest row
-   for a file and line wins, so a refused row is fixed by writing it again with proof in one more
-   empty commit. A row that points at code that has moved, or that you no longer need, is taken
-   back the same way, with `Survivor-withdrawn: <file>:<line> <reason>` (`<file>:*` for a `*`
-   row), on one line, in the empty commit. The place is the row's own. The gate then reads no row
-   for it, so its answer or its `refused` line is gone, and a mutant that still lives there is
-   listed again and needs a new `Survivor:` line. A withdrawal with no reason is `refused` like a
-   row with no proof. A mutant that does not type-check is a kill, since the box type-checks
-   every survivor and counts the ones `tsc` refuses as `CompileError`, so such a mutant needs no line.
-   Leave the `static` lines as they are:
-   code that runs as the module loads, which Stryker skips and the reviewer plants by hand.
-   The step is done when the same command with `--answered --answers <your commit body file>` exits 0:
-   every survivor is killed by a law or carried as a `Survivor:` line. A second call on the same
-   commit and files is instant: it reads the saved run and starts no box, so run it again after each
-   `Survivor:` line.
-9. **Commit, push and report** by the standing rules below.
+8. **Commit, push and report** by the standing rules below.
 
 ## Outside your task
 
@@ -150,8 +116,7 @@ These hold in every build round, so the brief does not repeat them.
   file by file, with each law's full-depth time. Then the tests skill's part (laws, plants, reach
   table), what changed, a line a file; every call you took with its percentage; any law
   you changed after the laws commit and why; any file you needed but may not touch; what the lead's
-  own run must show (Electron, screenshots, a host-only law); each check's result; the guard
-  check's survivor and `static` lines, its run time and what a capped run did not reach; and the new
+  own run must show (Electron, screenshots, a host-only law); each check's result; and the new
   head. If every law was already green at the start and you changed nothing, do not commit: put
   `laws: green <the narrow test paths you ran>` just before the last line. End with one line:
   `answer: done <why>`, or `answer: send plan <why>`.

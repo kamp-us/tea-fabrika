@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.agents/skills/mutation/scripts/heartbeat.ts"]
+      "inputs": ["$TURBO_DEFAULT$"]
     }
   }
 }

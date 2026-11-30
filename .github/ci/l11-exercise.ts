@@ -24,7 +24,38 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Cases from "./l11-cases.ts";
 import { Reason, Phase, Outcome as PhaseOutcome, Model, machine } from "./l11-machine.ts";
 import { Attribution, Metadata } from "./l11-reporter.ts";
-import { diffOptions, unchanged, type Snapshot as PlantSnapshot } from "./plant.ts";
+
+interface PlantSnapshot {
+  readonly bytes: Uint8Array;
+  readonly mode: number;
+  readonly head: string;
+  readonly index: string;
+  readonly status: string;
+  readonly summary: string;
+}
+
+const diffOptions = [
+  "diff",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--no-renames",
+  "--no-color",
+  "--no-relative",
+  "--full-index",
+  "--binary",
+  "--src-prefix=a/",
+  "--dst-prefix=b/",
+  "--unified=3",
+] as const;
+
+/** Head, index, mode and the complete NUL-delimited inventory must agree with the sole expected edit. */
+const unchanged = (before: PlantSnapshot, after: PlantSnapshot, bytes: Uint8Array, file: string) =>
+  before.head === after.head &&
+  before.index === after.index &&
+  before.mode === after.mode &&
+  after.summary === "" &&
+  sameBytes(after.bytes, bytes) &&
+  after.status === (sameBytes(before.bytes, bytes) ? "" : ` M ${file}\0`);
 
 const Nonnegative = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 

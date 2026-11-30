@@ -12,8 +12,7 @@
 // Write plain `node` and `pnpm`: `boxEnv` puts their real bins first when discovery succeeds,
 // using the root package.json's pin. If discovery fails, it reports why and keeps the caller's PATH.
 //
-// Nothing calls this step now that the laptop quest runner is gone; the plant catalog
-// (.github/ci/plants.ts) still breaks it to test its laws. It answers in four verbs:
+// Nothing calls this step now that the laptop quest runner is gone. It answers in four verbs:
 //
 //   skip   no command: the brief has no `## host` section
 //   done   every command exited 0 at the head; any file they changed is one build commit,
