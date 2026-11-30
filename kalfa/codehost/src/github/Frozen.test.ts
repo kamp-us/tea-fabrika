@@ -1,5 +1,5 @@
 // F10, the GitHub half of F9: the writers `/github` gives, over `layer` and over `granted`, are frozen. F9's six moves
-// (`Write.test-support.ts`) run on each host's commit writer and comment writer, and the write after each move still reaches GitHub. It runs
+// (`Moves.test-support.ts`) run on each host's commit writer and comment writer, and the write after each move still reaches GitHub. It runs
 // in memory on every pull request, on `@kalfa/github/test`'s fake and the package's fake Git Data API.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Layer, Schema } from "effect";
@@ -8,7 +8,7 @@ import * as CodeHost from "../CodeHost.ts";
 import { COMMENT_REACHED, commentScene, commentWorld, reachedComments } from "../Comment.test-support.ts";
 import * as Comment from "../Comment.ts";
 import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
-import { MOVES, tampered } from "../Write.test-support.ts";
+import { MOVES, tampered } from "../Moves.test-support.ts";
 import * as Write from "../Write.ts";
 import { HOSTS, posts } from "./Apps.test-support.ts";
 import { recorded } from "./CodeHostGitHub.test-support.ts";

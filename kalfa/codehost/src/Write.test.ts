@@ -2,7 +2,7 @@
 // README's recorders, each kind's writer built over the context's one, still see each write once and the host still holds it; F9 that `Write`
 // and every writer are frozen, so no program re-points a constructor or a writer for the code after it. F6, that a writer
 // carries a write only to its own layer's host, is in `github/CodeHostGitHub.test.ts`, since it builds GitHub hosts too; F10, the GitHub
-// half of F9, is in `github/Frozen.test.ts`. F9's moves are in `Write.test-support.ts`, shared with F10. They run in memory on every pull
+// half of F9, is in `github/Frozen.test.ts`. F9's moves are in `Moves.test-support.ts`, shared with F10. They run in memory on every pull
 // request.
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
@@ -32,16 +32,8 @@ import {
 import * as HostCommit from "./HostCommit.ts";
 import { CommentWrite, CommitWrite, writerOf } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
-import {
-  commentHost,
-  labels,
-  MOVES,
-  probe,
-  type Recorded,
-  recordedMemory,
-  seeded,
-  tampered,
-} from "./Write.test-support.ts";
+import { MOVES, tampered } from "./Moves.test-support.ts";
+import { commentHost, labels, probe, type Recorded, recordedMemory, seeded } from "./Write.test-support.ts";
 import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
