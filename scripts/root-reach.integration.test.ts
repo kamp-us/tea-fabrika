@@ -46,7 +46,6 @@ const FOLDERS = [
 ].toSorted();
 
 it("scenario: the programs that may reach a root file are found", () => {
-  expect(FOLDERS).toContain("oxlint-plugins");
   expect(FOLDERS).toContain(".github/ci");
 });
 

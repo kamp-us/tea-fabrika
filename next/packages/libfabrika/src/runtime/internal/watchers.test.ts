@@ -149,7 +149,7 @@ describe("saved view membership, next/", () => {
               : applyCell(watchers, state, { ...Tag.cases.open.make({}), watch: { ...fresh, client } });
         }
 
-        for (const c of [...clients(state)]) {
+        for (const c of Array.from(clients(state))) {
           [state] = applyCell(watchers, state, { ...Tag.cases.end.make({}), client: c.client });
         }
 

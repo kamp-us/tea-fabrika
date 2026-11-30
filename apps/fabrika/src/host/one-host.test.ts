@@ -203,7 +203,7 @@ describe("one host per home", () => {
   it.each([1, 2])("six apps attaching at once all come up, on one host (part %i)", async () => {
     const seen = await go(rounds(3, appsAtOnce));
     // Each app may start a host; every host started but one exits.
-    expect(seen.map(({ started: _, ...rest }) => rest)).toEqual(seen.map(() => ({ up: N, ...ONE_HOST })));
+    expect(seen.map(({ started: _started, ...rest }) => rest)).toEqual(seen.map(() => ({ up: N, ...ONE_HOST })));
 
     for (const round of seen) {
       expect(round.started).toBeGreaterThanOrEqual(1);

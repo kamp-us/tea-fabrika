@@ -322,7 +322,6 @@ export const settingsWire = <R, E>(context: Effect.Effect<Context.Context<R>, E>
   return {
     contextEffect,
     runPromise: <A, E2>(work: Effect.Effect<A, E2, R>) =>
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC sends only fixed settings failure summaries
       Effect.runPromise(contextEffect.pipe(Effect.flatMap((services) => Effect.provideContext(work, services)))),
   };
 };
@@ -695,7 +694,6 @@ export const checkedPut = Effect.fnUntraced(function* (
   const copy = new Uint8Array(body);
   const crypto = yield* WebCrypto.WebCrypto;
   const fail = (cause: unknown) => new LedgerError({ reason: "crypto", cause });
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes through a Promise
   const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", copy), catch: fail });
   const digest = yield* work;
 
@@ -723,12 +721,8 @@ export const bucketHead = Effect.fn(function* (bucket: R2Bucket, key: string) {
  * @category constructors
  */
 export const bucketCalls = (bucket: R2Bucket): BucketCalls => ({
-  put: (key, body, sha256) =>
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: P37's R2 interface returns a Promise
-    Effect.runPromise(checkedPut(bucket, key, body, sha256)),
-  head: (key) =>
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: P37's R2 interface returns a Promise
-    Effect.runPromise(bucketHead(bucket, key)),
+  put: (key, body, sha256) => Effect.runPromise(checkedPut(bucket, key, body, sha256)),
+  head: (key) => Effect.runPromise(bucketHead(bucket, key)),
 });
 
 const recordLayer = (env: Env, project: string) => RecordManager.remote((name) => recordStub(env, project, name));
@@ -854,7 +848,6 @@ const fingerprint = Effect.fnUntraced(function* (value: string) {
   const crypto = yield* WebCrypto.WebCrypto;
   const fail = (cause: unknown) => new LedgerError({ reason: "crypto", cause });
   // SSH Ed25519 blobs end with the 32 public bytes. P10 uses this same key fingerprint.
-  // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes through a Promise
   const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", bytes), catch: fail });
   const hash = yield* work;
 
@@ -2407,7 +2400,6 @@ export const projectRuntime = (ctx: DurableObjectState, env: Env, options: Proje
     settingsStart: (input: SettingsStart.Input) =>
       minimal.provide(settingsReply(Starts.Starts.use((starts) => local.write(starts.record(input))))),
     settingsRead: (start: string) => minimal.provide(settingsReply(Starts.Starts.use((starts) => starts.read(start)))),
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the object owner closes both runtime scopes
     dispose: () => Effect.runPromise(dispose),
   };
 };

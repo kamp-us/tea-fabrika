@@ -1,13 +1,13 @@
 // T730, P38 slice 2, next/: L1 of the approved plan. Written before the build. L9 called `plant`,
-// which spawns oxlint in a temp folder, which made the file `.integration.` (0584); 0591 moved L9 to
-// oxlint-plugins/settings-imports.test.ts, so the file reaches no real thing and is plain again.
+// which spawns oxlint in a temp folder, which made the file `.integration.` (0584); 0591 moved L9 to a
+// lint rule since deleted (ticket 2619), so the file reaches no real thing and is plain again.
 //
 // The shape these tests hold the app and libfabrika to:
 // - The two schemas and the reference are made from the declarations alone, never from their order,
 //   and a changed doc or default reaches every output that shows that declaration. None of them is
 //   committed: they are made when read.
 // - L9, that only the start files import the TOML adapter and only the adapter imports its parser, is
-//   oxlint's own `no-restricted-imports`; its law is oxlint-plugins/settings-imports.test.ts (0591).
+//   no longer checked: its lint rule went with ticket 2619.
 import { describe, expect, it } from "@effect/vitest";
 import * as Files from "@kalfa/config/Files";
 import * as JsonSchema from "@kalfa/config/JsonSchema";

@@ -106,7 +106,6 @@ export const bundle = Effect.fn("build.bundle")(function* (
     let local = file;
 
     if (url?.protocol === "file:") {
-      // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Rolldown's onLog callback is synchronous
       local = Effect.runSyncWith(context)(path.fromFileUrl(url).pipe(Effect.orElseSucceed(() => url.pathname)));
     }
 
@@ -169,11 +168,8 @@ export const bundle = Effect.fn("build.bundle")(function* (
   const output = { format: "esm" as const, codeSplitting: options.split === true, minify: options.minify === true };
 
   const generate = Effect.acquireUseRelease(
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Rolldown's build API returns a Promise
     Effect.tryPromise({ try: () => rolldown(config), catch: fail }),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Rolldown generates through a Promise
     (b) => Effect.tryPromise({ try: () => b.generate(output), catch: fail }),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Rolldown closes through a Promise
     (b) => Effect.promise(() => b.close()),
   );
 

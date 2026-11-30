@@ -236,7 +236,7 @@ const argsTypes = () => {
   const wrong = () => withArgs({ token: 1 });
 
   // @ts-expect-error `args` in the step of a program with no args
-  const destructured = () => Program.make("n").pipe(Program.inputs(Schema.Finite, (_n, { args: _ }) => Effect.void));
+  const destructured = () => Program.make("n").pipe(Program.inputs(Schema.Finite, (_n, { args: _a }) => Effect.void));
 
   return [given, missing, wrong, destructured];
 };

@@ -675,7 +675,6 @@ describe("T766 LocksFile keeps one holder through takes, releases, kills and reu
   // remove. A scenario, not a property: N3's walk has no gate between two steps of one breaker.
   // Plant: remove the label first and `.child` second, as the first build did: both hold.
   it("scenario: a take between the breaker's two removes keeps the taker's running-child guard", () =>
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest awaits the Promise a test hands back
     Effect.runPromise(
       Effect.gen(function* () {
         const d = disk();
@@ -732,7 +731,6 @@ describe("T766 LocksFile keeps one holder through takes, releases, kills and reu
   // finds A holding, and waits. Plants: break without `.break` (the `stale` order gives two
   // holders); break without looking again under `.break` (the `late` order gives two holders).
   it("scenario: two takers that both read a gone holder's label leave one holder, in either race order", () =>
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest awaits the Promise a test hands back
     Effect.runPromise(
       Effect.forEach(
         ["late", "stale"] as const,
@@ -826,7 +824,6 @@ describe("T766 LocksFile keeps one holder through takes, releases, kills and reu
   // pinned by gates, which N3's walk cannot reach since it kills only holders. Plant (the build's,
   // run once): on the fixed code, put back `fs.remove(breaker)` for a stale `.break`: both hold.
   it("scenario: a .break left by a dead breaker, a gone holder and two live takers leave one holder", () =>
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest awaits the Promise a test hands back
     Effect.runPromise(
       Effect.gen(function* () {
         const d = disk();

@@ -220,7 +220,6 @@ for (const corruption of ["snapshot", ...StartsTest.originKinds] as const) {
                   Effect.provideService(
                     ObjectState,
                     // SAFETY: `ctx` holds the handles `fromDurableObjectState` reads; only the Request brands of the two types differ.
-                    // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Alchemy and the global Worker types disagree on raw Request brands; this double supplies the same storage handles
                     fromDurableObjectState(ctx as unknown as Parameters<typeof fromDurableObjectState>[0]),
                   ),
                 ),

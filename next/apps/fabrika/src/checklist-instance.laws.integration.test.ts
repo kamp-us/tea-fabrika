@@ -249,7 +249,6 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
 
       const loopbacks = { IsolateTail: () => ({ fetch: async () => new Response() }) };
 
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node supplies only the platform handles the real Project reads
       const ctx = {
         id: { name: "project-test" },
         storage: storage(db),
@@ -328,7 +327,6 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
         });
       };
 
-      // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node namespaces call the real services but lack workerd's nominal brands
       const env = {
         INSTANCE: Formatter.formatJson(
           yield* RecordWireTest.settingsFixture({
@@ -406,7 +404,6 @@ const world = (options: { readonly lacks?: string; readonly proof?: Proof } = {}
                 }
               });
 
-              // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node supplies the handles the real Process reads
               const processCtx = {
                 id: { name },
                 storage: handles,

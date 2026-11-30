@@ -39,27 +39,22 @@ export class Project extends DurableObject<Env> implements ProjectBinding {
   readonly runtime = settingsWire(this.owner.contextEffect);
 
   settingsStart(input: SettingsStart.Input) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the trusted Project settings endpoint returns a Promise
     return Effect.runPromise(this.owner.settingsStart(input));
   }
 
   settingsRead(start: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the trusted Project settings endpoint returns a Promise
     return Effect.runPromise(this.owner.settingsRead(start));
   }
 
   target(name: string, code: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.target(name, code)));
   }
 
   clientConnect() {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.connect()));
   }
 
   challenge(client: ConnectionId) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.challenge(client)));
   }
 
@@ -68,214 +63,172 @@ export class Project extends DurableObject<Env> implements ProjectBinding {
     input: Schema.Json | undefined,
     trusted: { url: string; tab: string; name: string; session?: string },
   ) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.initialize(client, input, trusted)));
   }
 
   route(client: ConnectionId, method: string, params: Schema.Json | undefined, reader?: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.route(client, method, params, reader)));
   }
 
   knock(client: ConnectionId, input: { label: string }) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.knock(client, input)));
   }
 
   grant(input: unknown) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.grant(input)));
   }
 
   disconnect(client: ConnectionId) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.disconnect(client)));
   }
 
   register(client: string, gateway: string, session: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.register(client, gateway, session)));
   }
 
   join(row: Parameters<ContextProject["join"]>[0]) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.join(row)));
   }
 
   leave(client: string, session: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.leave(client, session)));
   }
 
   online(key: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.online(key)));
   }
 
   info() {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.info));
   }
 
   start(request: Start, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.start(request, from)));
   }
 
   exit(pid: string, reason: ExitReason, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.exit(pid, reason, from)));
   }
 
   read(stream: string, after: number, reader: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.read(stream, after, reader)));
   }
 
   wait(stream: string, after: number, reader: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.wait(stream, after, reader)));
   }
 
   append(stream: string, id: string, line: unknown) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.append(stream, id, line)));
   }
 
   sign(pid: string, id: string, parent: string, kind: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => signingReply(p.sign(pid, id, parent, kind))));
   }
 
   commit(pid: string, input: Parameters<ContextProject["commit"]>[1]) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => commitReply(p.commit(pid, input))));
   }
 
   own(pid: string, id: string, stream: string, event: unknown, trace?: { traceId: string; spanId: string }) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.own(pid, id, stream, event, trace)));
   }
 
   mail(...args: Parameters<ContextProject["mail"]>) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.mail(...args)));
   }
 
   hands(...args: Parameters<ContextProject["hands"]>) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.hands(...args)));
   }
 
   inbox(pid: string, input: Incoming) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.inbox(pid, input)));
   }
 
   publish(client: string, update: Published) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.publish(client, update)));
   }
 
   code(hash: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.code(hash)));
   }
 
   codeInstall(input: Parameters<ContextProject["codeInstall"]>[0]) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.codeInstall(input)));
   }
 
   codeFailed(input: Parameters<ContextProject["codeFailed"]>[0]) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.codeFailed(input)));
   }
 
   brain(event: Parameters<ContextProject["brain"]>[0]) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.brain(event)));
   }
 
   processObject(pid: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processObject(pid)));
   }
 
   processStart(request: Start, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processStart(request, from)));
   }
 
   processChild(child: Child, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processChild(child, from)));
   }
 
   processStop(stop: ChildStop, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processStop(stop, from)));
   }
 
   /** A program's watch by name, in the Project's write turn; a refusal is reply data. */
   programMonitor(watch: Watch, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.programMonitor(watch, from)));
   }
 
   /** Ends a program's own watch under its ref, in the Project's write turn. */
   programDemonitor(unwatch: Unwatch, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.programDemonitor(unwatch, from)));
   }
 
   processExit(pid: string, reason: ExitReason, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processExit(pid, reason, from)));
   }
 
   processStatus(name: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processStatus(name)));
   }
 
   processResolve(pid: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processResolve(pid)));
   }
 
   processDead(pid: string, dead: Parameters<ContextProject["processDead"]>[1], from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processDead(pid, dead, from)));
   }
 
   processIsLive(pid: string) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processIsLive(pid)));
   }
 
   processAck(pid: string, pos: number, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processAck(pid, pos, from)));
   }
 
   processMonitor(ref: string, pid: string, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processMonitor(ref, pid, from)));
   }
 
   processDemonitor(ref: string, from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processDemonitor(ref, from)));
   }
 
   processDown(pid: string, policy: Parameters<ContextProject["processDown"]>[1], from: From) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processDown(pid, policy, from)));
   }
 
   processReceive(pid: string, after: number) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Durable Object RPC returns a Promise
     return this.runtime.runPromise(ProjectService.use((p) => p.processReceive(pid, after)));
   }
 }
@@ -283,14 +236,11 @@ export class Project extends DurableObject<Env> implements ProjectBinding {
 type ContextProject = (typeof ProjectService)["Service"];
 
 const deployment = Schema.decodeUnknownSync(
-  // oxlint-disable-next-line fabrika/no-stage-word -- edge: these are Alchemy's own runtime binding names
   Schema.Struct({ ALCHEMY_STACK_NAME: Schema.NonEmptyString, ALCHEMY_STAGE: Schema.NonEmptyString }),
 )(env);
 
 const meta = {
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Alchemy's generated entry passes the Worker.make export here (Sources/Rolldown.ts); makeDurableObjectBridge's type names an Effect
   entrypoint: Objects as unknown as Effect.Effect<Record<string, unknown>>,
-  // oxlint-disable-next-line fabrika/no-stage-word -- Alchemy's own key picks its deployment state
   stack: { name: deployment.ALCHEMY_STACK_NAME, stage: deployment.ALCHEMY_STAGE },
 };
 
@@ -332,7 +282,6 @@ export class IsolateTail extends makeWorkerBridge(WorkerEntrypoint, meta) {}
  */
 export class Control extends WorkerEntrypoint<Env, { token: string }> {
   fetch(request: Request) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the private local control socket enters Effect
     return Effect.runPromise(
       control(request, this.env, Redacted.make(this.ctx.props.token), programs).pipe(
         Effect.provide(DispatcherLive.layer),
@@ -341,10 +290,8 @@ export class Control extends WorkerEntrypoint<Env, { token: string }> {
   }
 }
 
-// oxlint-disable-next-line import/no-default-export -- edge: Cloudflare loads a Worker from its default export
 export default {
   fetch(request: Request, env: Env) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a Worker fetch returns a Promise
     return Effect.runPromise(
       fetch(request, env, undefined, assets).pipe(
         Effect.catchCause(() => Effect.succeed(new Response("Settings unavailable", { status: 503 }))),

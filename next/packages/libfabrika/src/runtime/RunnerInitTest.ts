@@ -154,9 +154,7 @@ export const suite = (
   const lastAlarm = (alarms: ReadonlyArray<number | null>) => alarms.at(-1) ?? null;
 
   describe("ticket 762 A2: a process's first turn arms its alarm", () => {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Vitest awaits fast-check's unchanged async property
     it("L8: a start alone, init called 1 to 3 times, arms the first model's wake", async () => {
-      // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async assertion returns a Promise
       await fc.assert(
         fc.asyncProperty(
           fc.record({
@@ -165,9 +163,7 @@ export const suite = (
             // A resent configure may reach the same live object or a fresh wake of it.
             fresh: fc.boolean(),
           }),
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check requires a Promise-returning property
           async ({ wake, calls, fresh }: { wake: number | null; calls: number; fresh: boolean }) =>
-            // oxlint-disable-next-line fabrika/no-promises, fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each generated world
             await Effect.runPromise(
               Effect.gen(function* () {
                 const w = yield* world({ [BUILD]: wake });
@@ -196,15 +192,11 @@ export const suite = (
       );
     });
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Vitest awaits fast-check's unchanged async property
     it("L9: a restart alone, with no later open, msg or due, arms the successor's first wake", async () => {
-      // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async assertion returns a Promise
       await fc.assert(
         fc.asyncProperty(
           fc.record({ wake, id: fc.uuid() }),
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check requires a Promise-returning property
           async ({ wake, id }: { wake: number | null; id: string }) =>
-            // oxlint-disable-next-line fabrika/no-promises, fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each generated world
             await Effect.runPromise(
               Effect.gen(function* () {
                 // The first life wakes elsewhere, so an alarm left from it cannot pass for the successor's.

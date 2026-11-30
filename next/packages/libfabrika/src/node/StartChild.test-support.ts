@@ -59,7 +59,6 @@ export const databases = Effect.gen(function* () {
       return ScopedRef.getUnsafe(found);
     }
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Sql is synchronous, and a part opens on its first call
     const made = Effect.runSync(Scope.provide(scope)(ScopedRef.fromAcquire(connect(part))));
     held.set(part, made);
 
@@ -88,7 +87,6 @@ export const databases = Effect.gen(function* () {
           );
 
           if (size > ROW_BYTES) {
-            // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: synchronous Sql.exec reproduces the platform driver's row-limit exception
             throw new Error("SQLITE_TOOBIG: row exceeds the platform limit");
           }
         }

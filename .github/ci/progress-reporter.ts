@@ -132,7 +132,7 @@ export default class ProgressReporter implements Reporter {
           project: entity.project.name,
           file: module.moduleId,
           id: entity.id,
-          ...(entity.location ?? {}),
+          ...entity.location,
           ...(hook === undefined ? {} : { hook }),
         }),
       )

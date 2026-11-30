@@ -113,9 +113,7 @@ export class Project extends RealProject {
 
   /** Answers one of the three calls in the control door's own shape: `{ value }`, or `{ error }`. */
   fetch(request: Request) {
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a Durable Object fetch returns a Promise
     return Effect.runPromise(
-      // oxlint-disable-next-line fabrika/no-promises -- edge: a Request body returns a Promise
       Effect.tryPromise(() => request.json()).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Call)),
         Effect.flatMap((call): Effect.Effect<unknown, unknown> =>
@@ -146,20 +144,16 @@ export class Control extends RealControl {
     const body = request.clone();
     const granted = request.headers.get("authorization") === `Bearer ${this.ctx.props.token}`;
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the private local control socket returns a Promise
     return Effect.runPromise(
-      // oxlint-disable-next-line fabrika/no-promises -- edge: a Request body returns a Promise
       Effect.tryPromise(() => body.text()).pipe(
         Effect.map(Schema.decodeUnknownOption(ControlCall)),
         Effect.flatMap(
           Option.match({
             // Not one of the three: the real control door answers it, token check and all.
-            // oxlint-disable-next-line fabrika/no-promises -- edge: the real control entrypoint returns a Promise
             onNone: () => Effect.tryPromise(real),
             onSome: (call) =>
               granted
-                ? // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub's fetch returns a Promise
-                  Effect.tryPromise(() =>
+                ? Effect.tryPromise(() =>
                     this.env.PROJECT.getByName(call.project).fetch("http://project/", {
                       method: "POST",
                       body: Formatter.formatJson({ method: call.method, args: call.args }),

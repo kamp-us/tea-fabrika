@@ -26,9 +26,7 @@ import { type AdapterTurn, NO_LIMITS, NonBlank, noReaper, type SystemPrompt } fr
 // system prompt each maker is handed. No test here starts an agent.
 
 /** An SDK message with only the fields `rawOf` reads. */
-const sdk = (m: Record<string, unknown>): SDKMessage =>
-  // oxlint-disable-next-line fabrika/no-type-assertions -- a fixture holds the few fields rawOf reads; the SDK's full type has dozens more
-  m as unknown as SDKMessage;
+const sdk = (m: Record<string, unknown>): SDKMessage => m as unknown as SDKMessage;
 
 describe("claude: SDK messages", () => {
   it("reads text, tool calls and their results, then the turn's tokens, dollars and typed answer", () => {

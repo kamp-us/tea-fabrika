@@ -38,10 +38,7 @@ const S_IFREG = 0o100000;
 const S_IFDIR = 0o040000;
 
 const fail = (tag: PlatformError.SystemErrorTag, method: string, path: string) =>
-  Effect.fail(
-    // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect's PlatformError takes its system error tag as `_tag`
-    PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path }),
-  );
+  Effect.fail(PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path }));
 
 /** A path as the disk keys it: no doubled or trailing slash, and `.` segments dropped. */
 export const normal = (path: string): string => {

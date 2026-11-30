@@ -344,7 +344,6 @@ const exportsWindow = (from: string, selected: ReadonlyArray<{ readonly package:
   );
 
 const localBar = (bar: Bar, digest: string, enforce: boolean, windowed: boolean) => {
-  // oxlint-disable-next-line fabrika/no-stage-word -- saved speed-bar results name experiment 238's driver exactly
   assert.equal(bar.driver, "experiments/238-local-stage-speed-bar.ts");
   assert.match(bar.capsFrom, /experiments?[/ ]241(?!\d)/, "capsFrom must name experiment 241");
   assert.equal(bar.base.length, 4);

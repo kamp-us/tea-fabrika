@@ -543,7 +543,7 @@ const acpIn = (place: "scratch" | "repo") =>
               yield* fold({ type: "cancelling" });
 
               // ACP: a client that cancels answers every ask still open with `cancelled`.
-              for (const ask of [...pending.values()]) {
+              for (const ask of Array.from(pending.values())) {
                 pending.delete(ask.id);
                 ask.answer({ outcome: { outcome: "cancelled" } });
                 yield* fold({ type: "answered", ask: ask.id, answer: "cancelled" });

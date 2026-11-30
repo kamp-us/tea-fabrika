@@ -187,7 +187,7 @@ describe("a claim on a ticket: the ledger's lease on its name", () => {
         Effect.provide(crowded(memory)),
       ),
     );
-    expect([...lanes.slice(0, 2)].sort()).toEqual([L1, L2]);
+    expect(lanes.slice(0, 2).sort()).toEqual([L1, L2]);
     expect(lanes[2]).toBe(L1);
     const again = await Effect.runPromise(
       Effect.all([newLane(T, "lane-a"), newLane(T, "lane-a")], { concurrency: 1 }).pipe(Effect.provide(memory.layer)),

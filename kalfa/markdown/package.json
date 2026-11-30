@@ -6,7 +6,6 @@
   "scripts": {
     "build": "rslib build",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "lint": "node ../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {

@@ -310,9 +310,7 @@ const layer = (sql: Sql, next: Effect.Effect<string>, gate?: Gate, seen?: Seen) 
 const noSenders = Layer.succeed(Senders, { sender: () => Effect.succeedNone });
 
 /** A raw value under `tag`, never made by a schema, so it can hold a shape its schema refuses. */
-const raw = (tag: string, fields: object): object =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- invalid on purpose: no schema maker writes a shape its schema refuses
-  ({ ...fields, _tag: tag });
+const raw = (tag: string, fields: object): object => ({ ...fields, _tag: tag });
 
 /** The item a number picks; never called on an empty list. */
 const choose = <A>(items: ReadonlyArray<A>, pick: number): A => {
@@ -373,7 +371,6 @@ const Tape = fc
     [
       Cell.map((cell): fc.AsyncCommand<object, Walk> => ({
         check: () => true,
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits one real service move
         run: (_model, real) => Effect.runPromise(real.step(cell)),
         toString: () => JSON.stringify(cell),
       })),
@@ -1115,7 +1112,6 @@ const walk = (
       yield* check();
     });
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check owns the generated command walk
     yield* Effect.promise(() => fc.asyncModelRun(() => ({ model: world, real: { step } }), tape));
   });
 
@@ -1135,10 +1131,8 @@ const prop = (
         const done = new Set<Move>();
         const seen: Tally = new Set();
         const law = walk(open, moves, done, seen);
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each tape
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
         const checks = { seed: SEED, numRuns: runsFor(runs), includeErrorInReport: true, endOnFailure: true };
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
         yield* Effect.promise(() => fc.assert(property, checks));
         // An empty walk cannot pass: every move and every answer the law is about was reached.
         expect([...done].sort(), "every move the law is about ran").toEqual(
@@ -1241,9 +1235,7 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
     let finished = 0;
     const total = children.length + plan.exits.length;
 
-    const turn = (label: string) =>
-      // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's scheduler releases each turn as a Promise
-      Effect.promise(() => s.schedule(Promise.resolve(label), label)).pipe(Effect.asVoid);
+    const turn = (label: string) => Effect.promise(() => s.schedule(Promise.resolve(label), label)).pipe(Effect.asVoid);
 
     const tasks = [
       ...children.map(({ child }, index) =>
@@ -1300,7 +1292,6 @@ const race = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
       expect(round, "the race settles").toBeLessThan(20_000);
 
       if (s.count() > 0) {
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's scheduler answers a Promise
         yield* Effect.promise(() => s.waitNext(1));
       } else {
         yield* Effect.sleep("1 millis");
@@ -1595,7 +1586,6 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Tally) =>
       seen.add(move);
     });
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check owns the generated command walk
     yield* Effect.promise(() => fc.asyncModelRun(() => ({ model: { saved, pending, ended }, real: { step } }), tape));
     expect(done.size, "L11: the operation walk was not empty").toBeGreaterThan(0);
   });
@@ -1618,12 +1608,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       "L2: racing starts of one free name make at most one process, and every racer answers by its own last turn",
       () =>
         Effect.gen(function* () {
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's async property runs each case under the test's own services
           const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
           const seen: Tally = new Set();
           const law = race(open, seen);
           const turns = fc.scheduler();
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each race
           const property = fc.asyncProperty(turns, Race, (s, p) => runPromise(Effect.scoped(law(s, p))));
 
           const checks = {
@@ -1634,7 +1622,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             endOnFailure: true,
           };
 
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
           yield* Effect.promise(() => fc.assert(property, checks));
           expect([...seen].sort(), "every answer a race can give was given").toEqual(
             expect.arrayContaining(
@@ -1702,11 +1689,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       "L11: a secret in the input, a storage cause or a defect stays out of answers, error messages, spans and logs",
       () =>
         Effect.gen(function* () {
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's async property runs each case under the test's own services
           const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
           const seen: Tally = new Set();
           const law = secrets(open, seen);
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each case
           const property = fc.asyncProperty(Secret, Tape, (x, tape) => runPromise(Effect.scoped(law(x, tape))));
 
           const checks = {
@@ -1716,7 +1701,6 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             endOnFailure: true,
           };
 
-          // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async property answers a Promise
           yield* Effect.promise(() => fc.assert(property, checks));
           expect([...seen].sort()).toEqual(
             expect.arrayContaining(["answer", "storage", "defect", "retry", "recover", "reopen", "exit"].sort()),

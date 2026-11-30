@@ -11,7 +11,6 @@ import * as fc from "fast-check";
 import type { CheckRun } from "./Ci.ts";
 import { Checks, Ci, CiError, RateLimited, Status, Unavailable } from "./Ci.ts";
 
-// oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check's synchronous command interface
 const sync = <A, E>(effect: Effect.Effect<A, E>) => Effect.runSync(effect);
 
 const item = <A>(items: ReadonlyArray<A>, n: number): A => {
@@ -68,7 +67,6 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
       const failure = (method: "start" | "at") =>
         Effect.suspend(() => {
           const fault = faults[method].shift();
-          // oxlint-disable-next-line fabrika/no-redacted-value -- edge: S1 deliberately puts a made-up token in service failures
           const cause = new Error(options.token === undefined ? "scripted CI failure" : Redacted.value(options.token));
 
           if (fault?.kind === "fault") {

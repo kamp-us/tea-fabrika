@@ -231,9 +231,7 @@ export const livePlanner = (config: PlannerConfig) =>
           try: () => mkdtemp(join(tmpdir(), "plan-")).then((made) => realpath(made)),
           catch: () => ({ _tag: "no_temp_folder" as const }),
         }),
-        (made) =>
-          // oxlint-disable-next-line fabrika/no-effect-promise -- closing a scope has no way to fail with a typed error; a temp folder that cannot be removed is a bug
-          Effect.promise(() => rm(made, { recursive: true, force: true })),
+        (made) => Effect.promise(() => rm(made, { recursive: true, force: true })),
       );
       const trees = new Map<string, string>();
       const treeOf = (commit: string) =>

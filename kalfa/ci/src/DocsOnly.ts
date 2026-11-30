@@ -13,12 +13,10 @@
  */
 
 /**
- * The trees whose Markdown a program or a test reads. vendor/ is here too:
- * oxlint-plugins/vendored.ts hashes vendor/anti-slop/src against its pin in `pnpm lint`, so Markdown
- * there is read. kalfa/ is not: no program or test reads its Markdown, so it is docs but for the
+ * The trees whose Markdown a program or a test reads. kalfa/ is not: no program or test reads its Markdown, so it is docs but for the
  * files `READ_FILES` names.
  */
-const READ_TREES = ["programs/", "fixtures/", "packages/", "next/", "vendor/"];
+const READ_TREES = ["programs/", "fixtures/", "packages/", "next/"];
 
 /**
  * Single Markdown files outside the read trees that a program reads. `pnpm pack` puts a package's
@@ -74,7 +72,6 @@ const isInstructionMap = (path: string): boolean => {
     !inFixtures(path) &&
     !path.startsWith("packages/") &&
     !path.startsWith("programs/") &&
-    !path.startsWith("vendor/") &&
     !isScript(path) &&
     !/^\.claude\/skills\/[^/]+\//.test(path) &&
     !inInputFolder(path)

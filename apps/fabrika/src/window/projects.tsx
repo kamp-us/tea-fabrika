@@ -112,7 +112,6 @@ export function Welcome(props: WelcomeProps): ReactNode {
           }}
         >
           {shown.map((row) => (
-            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the listbox takes the keys (Enter and the arrows); this is its option for the pointer.
             <div
               key={row.id}
               data-row={row.id}
@@ -215,7 +214,6 @@ export function Projects(props: ProjectsProps): ReactNode {
         />
         <div className="list" id={list} role="listbox" aria-label="Projects">
           {props.rows.map((row) => (
-            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- the text box takes the keys (aria-activedescendant); this is its option for the pointer.
             <div
               key={row.id}
               id={optionId(row.id)}

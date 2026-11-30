@@ -34,7 +34,6 @@ export type Seen = {
 export const fresh = (): Seen => ({ commands: [], spawns: 0, closes: 0 });
 
 const spawnFailure = () =>
-  // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect's PlatformError takes its system error tag as `_tag`
   PlatformError.systemError({ _tag: "NotFound", module: "ChildProcess", method: "spawn", pathOrDescriptor: "git" });
 
 /** A spawner that plays `child` for every command, recording what it was given into `seen`. */
