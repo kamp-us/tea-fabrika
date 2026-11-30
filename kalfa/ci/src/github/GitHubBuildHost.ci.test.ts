@@ -2,7 +2,7 @@
 // memory Ledger. The host runs over the stand-in GitHub of `GitHubBuildHost.test-support.ts`, on the test's clock. In memory, on every pull request.
 import { expect, it } from "@effect/vitest";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Array as Arr, Effect, Exit, Layer, Option, Predicate } from "effect";
+import { Array as Arr, Clock, Effect, Exit, Layer, Option, Predicate, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { BuildRequest, type BuildId } from "../Build.ts";
 import { eventually, SEED, toCommit } from "../BuildHost.test-support.ts";
@@ -38,6 +38,10 @@ const SUITE_POLL = "1 millis";
  * moves; so each start and each end moves the clock by one poll, after the host or the stand-in did it, and every reader polls once. The host sends no
  * cancel until ticket 2165 (its `cancel` fails), so the suite's cancel of a running build is a person's cancel on GitHub: the stand-in cancels the run,
  * and the clock moves one poll. H3's clause (w) then checks the half this ticket owns: a run a person canceled reads as `HostCanceled`. 2165 deletes it.
+ *
+ * GitHub's times are whole seconds, so this host tells a change from before a join only to the second, and reports every run of the join's own second
+ * (ticket 2541, G13). So each reader joins on a whole second: before its stream starts, the clock moves to the next one (by 0 on one already), and H3's
+ * clause (v) checks what this host can tell, that nothing from an earlier second reaches a late reader.
  */
 const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) =>
   Layer.effect(
@@ -50,6 +54,12 @@ const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) 
         ...inner,
         start: (build, commit, jobs) => Effect.andThen(inner.start(build, commit, jobs), TestClock.adjust(SUITE_POLL)),
         cancel: (build) => Effect.andThen(standIn.cancel(ciBranch(build.build)), TestClock.adjust(SUITE_POLL)),
+        changes: Stream.unwrap(
+          Effect.as(
+            Effect.flatMap(Clock.currentTimeMillis, (now) => TestClock.adjust((1000 - (now % 1000)) % 1000)),
+            inner.changes,
+          ),
+        ),
       });
     }),
   ).pipe(

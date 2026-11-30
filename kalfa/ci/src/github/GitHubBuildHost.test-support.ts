@@ -1,7 +1,8 @@
-// What the host laws of `@kalfa/ci/github` read (R3, G1 to G11, S1): a stand-in GitHub held in memory (refs, commits, runs, jobs and notes), and the
-// generators of the plan's classes (h) to (r) and (x). The stand-in is a list of `@kalfa/github/test` answers over one model, served by `GitHubTest.layer`,
-// so the host's real calls, decoding and the client's own rate-limit waiting run. A thin wrapper over that layer's `send` records each request, adds what
-// no reply can say (a dropped connection, a failed login) and one turn of the scheduler per request, so calls made at once meet at GitHub.
+// What the host laws of `@kalfa/ci/github` read (R3, G1 to G13, S1): a stand-in GitHub held in memory (refs, commits, runs, jobs and notes), and the
+// generators of the plans' classes (h) to (r), (x) and (y) to (z3). The stand-in is a list of `@kalfa/github/test` answers over one model, served by
+// `GitHubTest.layer`, so the host's real calls, decoding and the client's own rate-limit waiting run. A thin wrapper over that layer's `send` records each
+// request, adds what no reply can say (a dropped connection, a failed login) and one turn of the scheduler per request, so calls made at once meet at
+// GitHub.
 //
 // The route texts the stand-in answers are written here, as GitHub writes them, and not imported from the entry point: a host that sends another route
 // text dies with the fake's "no fake answer covers".
@@ -806,6 +807,27 @@ export const repeatTexture = Arbitrary.all({
   ended: Arbitrary.array(pick([true, false]), { minLength: 1, maxLength: 3 }),
   repeats: between(1, 3),
   // What the reader's first poll meets: a 500, a dropped connection, or a failed login over an outage.
+  trouble: pick<Trouble>([{ kind: "status", status: 500 }, { kind: "drop" }, { kind: "login", over: "Unavailable" }]),
+});
+
+/**
+ * Ticket 2541's classes (y) to (z3): where inside a second a reader joins (a join on a whole second is checked beside it in every run), a millisecond for
+ * each time a build changes against the join (in the second before, in the join's own second before and after the join, in the next second), the
+ * verdicts an ending gives, and what the reader's first poll meets.
+ */
+export const joinSecondTexture = Arbitrary.all({
+  pool: text(HEX, 40, 40),
+  word: text(LOWER, 1, 12),
+  // (y) A join inside a second, at this millisecond.
+  joinMillis: between(1, 998),
+  // (z) Each a millisecond, read against the join's own: the second before, before the join, after the join, the next second.
+  secondBefore: between(0, 999),
+  beforeJoin: between(0, 998),
+  afterJoin: between(0, 998),
+  nextSecond: between(0, 999),
+  // (z2) The verdicts of an ending; a red one ends the run `failure`.
+  verdicts: Arbitrary.array(pick([true, false]), { minLength: 3, maxLength: 3 }),
+  // (z3) What the reader's first poll meets: a 500, a dropped connection, or a failed login over an outage.
   trouble: pick<Trouble>([{ kind: "status", status: 500 }, { kind: "drop" }, { kind: "login", over: "Unavailable" }]),
 });
 
