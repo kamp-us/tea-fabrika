@@ -1,7 +1,7 @@
-// F23, F30 and F31: the two pure parts of the credential's way to git (ticket 1938, slice 2): the bytes a transfer's extra descriptor carries, and the scrub
+// F23, F30, F31 and F35: the two pure parts of the credential's way to git (ticket 1938, slice 2): the bytes a transfer's extra descriptor carries, and the scrub
 // that takes a credential out of what git said, whole (F23, F30) and as it streams in (F31, ticket 2847). The scrub is held to a plain rule written in the law, not to a pattern: every byte any occurrence of
 // any non-empty secret covers, overlapping ones included, becomes a `<redacted>` for each occurrence the cover needs, every other character stays in order,
-// and the cut to a byte count never splits a character.
+// and the cut to a byte count never splits a character. F35 (ticket 2894) holds the classes of secrets the scrub laws draw: each is text a credential can hold.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Redacted, Schema } from "effect";
 import {
@@ -149,11 +149,13 @@ it.prop(
       password: Redacted.make(credential.password),
     });
 
+    // Each check that reads the password is a yes or no, so a failure prints no drawn value.
     for (const [label, at, [protocol, sent]] of open) {
       expect(
-        text.decode(piped(url(at), login)),
+        text.decode(piped(url(at), login)) ===
+          `${protocol}\n${sent}\nusername=${credential.username}\npassword=${credential.password}\n`,
         `${label}: the protocol, the host as git sends it, the user name and the password, each on a line`,
-      ).toBe(`${protocol}\n${sent}\nusername=${credential.username}\npassword=${credential.password}\n`);
+      ).toBe(true);
     }
 
     // The same, for the two empty fields: a line stays where a value is empty.
@@ -162,9 +164,11 @@ it.prop(
       [credential.username, ""],
     ] as const) {
       const empty = new Credentials.Credential({ username, password: Redacted.make(password) });
-      expect(text.decode(piped(url("https://example.test/r.git"), empty)), "an empty field keeps its line").toBe(
-        `https\nexample.test\nusername=${username}\npassword=${password}\n`,
-      );
+      expect(
+        text.decode(piped(url("https://example.test/r.git"), empty)) ===
+          `https\nexample.test\nusername=${username}\npassword=${password}\n`,
+        "an empty field keeps its line",
+      ).toBe(true);
     }
 
     const pairs = SECRET_PAIRS(credential.username, credential.password, small);
@@ -194,6 +198,79 @@ it.prop(
       problems.slice(0, 3),
       "every scrub is the model's text cut, within the bytes asked, with no secret left",
     ).toEqual([]);
+  },
+  RUNS,
+);
+
+/** A four-byte character, from the whole range above the Basic Multilingual Plane. */
+const fourByteArb = int(0x10000, 0x10ffff).pipe(Arbitrary.map((point) => String.fromCodePoint(point)));
+
+// Half of a surrogate pair standing alone, which `Credentials.Credential` refuses: the same rule its `Line` reads.
+const LONE_HALF = /\p{Cs}/u;
+
+// Whether `joined` is `start` and then a non-empty head of `whole` that is shorter than it.
+const endsWithHeadOf = (joined: string, start: string, whole: string): boolean => {
+  const rest = joined.slice(start.length);
+
+  return joined.startsWith(start) && rest !== "" && rest.length < whole.length && whole.startsWith(rest);
+};
+
+const USER_TAIL = "(o) a user name whose tail is the password's head";
+const PASSWORD_TAIL = "(o) a password whose tail is the user name's head";
+
+// Plant (F35): today's `.slice(0, 12)`, so at 11 one-byte characters the head ends in a lone first half; cut 12 bytes of UTF-8 and decode, so U+FFFD stands where the
+// half was and the tail is no longer a head of the other value; `Array.from(text).slice(0, 12)` with no `join`, or the whole value as the head, so it is not shorter.
+it.prop(
+  "F35 every value of every class of SECRET_PAIRS holds no lone surrogate, so a credential can hold it, for drawn credentials and for a four-byte character at every place from 0 to 13 one-byte characters in, around the cut of a head; each (o) class whose value ends with the other's head ends with a non-empty head of it, shorter than it; every class is reached",
+  {
+    drawn: anyCredentialArb,
+    small: Arbitrary.all([smallArb(1, 4), smallArb(1, 4)]),
+    wide: Arbitrary.all([fourByteArb, fourByteArb]),
+  },
+  ({ drawn, small, wide: [userWide, passwordWide] }) => {
+    const credentials: ReadonlyArray<readonly [place: string, user: string, password: string]> = [
+      ["drawn", drawn.username, drawn.password],
+      // A four-byte character after `p` one-byte characters: at 11, a head of 12 code units ends between its halves.
+      ...Array.from(
+        { length: 14 },
+        (_, p) =>
+          [
+            `a four-byte character after ${p} one-byte characters`,
+            `${"u".repeat(p)}${userWide}${drawn.username}`,
+            `${"p".repeat(p)}${passwordWide}${drawn.password}`,
+          ] as const,
+      ),
+    ];
+
+    // Each check is a yes or no with the label as its message, so a failure prints no drawn value.
+    for (const [place, user, password] of credentials) {
+      const pairs = SECRET_PAIRS(user, password, small);
+      expect(
+        pairs.map(([label]) => label),
+        `${place}: the generator reaches every secret class`,
+      ).toEqual(SECRET_CLASSES);
+
+      for (const [label, [first, second]] of pairs) {
+        expect(
+          LONE_HALF.test(first) || LONE_HALF.test(second),
+          `${place}, ${label}: no value holds half of a pair`,
+        ).toBe(false);
+
+        if (label === USER_TAIL) {
+          expect(
+            second === password && endsWithHeadOf(first, user, password),
+            `${place}, ${label}: the user name ends with a head of the password, shorter than it`,
+          ).toBe(true);
+        }
+
+        if (label === PASSWORD_TAIL) {
+          expect(
+            first === user && endsWithHeadOf(second, password, user),
+            `${place}, ${label}: the password ends with a head of the user name, shorter than it`,
+          ).toBe(true);
+        }
+      }
+    }
   },
   RUNS,
 );
