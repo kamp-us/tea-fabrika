@@ -309,8 +309,9 @@ interface ListKeyCase {
 
 /**
  * (r) A next link whose query holds a key with `[]` after it, as GitHub writes a list it was sent (`x%5B%5D=a&x%5B%5D=b`), each
- * beside `per_page` and `page` so it is read past G2's rules: the key twice, once, with its brackets raw and encoded, beside its
- * bare form in either order, and a key that holds `[]` inside its name. Each value is a drawn word with a mark of `PIECES` in it.
+ * beside `per_page` and `page` so it is read past G2's rules: the key twice, and twice with one value (H1 sends a list with a
+ * repeat), once, with its brackets raw and encoded, beside its bare form in either order, and a key that holds `[]` inside its
+ * name. Each value is a drawn word with a mark of `PIECES` in it.
  */
 export const listKeyCases = (base: string, page: number, at: number): ReadonlyArray<ListKeyCase> => {
   const piece = (shift: number): Piece => PIECES[(at + shift) % PIECES.length] ?? { name: "none", raw: "", value: "" };
@@ -330,6 +331,7 @@ export const listKeyCases = (base: string, page: number, at: number): ReadonlyAr
   return [
     write([one, two, three], { x: [one.value, two.value, three.value] }, "r: x[] three times, as GitHub writes it"),
     write([one, two], { x: [one.value, two.value] }, "r: x[] twice"),
+    write([one, { ...one }], { x: [one.value, one.value] }, "r: x[] twice, the same value"),
     write([one], { x: [one.value] }, "r: x[] once, still a list"),
     write([one, raw], { x: [one.value, raw.value] }, "r: x%5B%5D then x[], the brackets encoded and raw"),
     write([raw], { x: [raw.value] }, "r: x[] once, the brackets raw"),

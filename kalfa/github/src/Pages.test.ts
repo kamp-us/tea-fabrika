@@ -614,7 +614,7 @@ describe("G10, the page size is the caller's", () => {
 
 // G11. Plant: keep `nextQuery` as on main ((r)'s `x[]` twice stays under `x[]`); strip `[]` but keep one value as a text ((r)'s `x[]`
 // once); let the `[]` values replace the bare ones ((r)'s bare x then x[] loses the bare value); strip `[]` anywhere in the key
-// ((r)'s `a[]b`).
+// ((r)'s `a[]b`); drop a value given twice ((r)'s `x[]` twice with the same value).
 describe("G11, a list key in a next link", () => {
   it.effect.prop(
     "the request after a page whose next link holds x[] carries the list x, every value in the link's order, even one; a bare x beside an x[] is one list with it; a key with [] inside its name keeps its whole name",
