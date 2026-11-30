@@ -32,19 +32,17 @@ import {
 } from "../../repositories/Repositories.ts";
 import * as Sources from "./Sources.ts";
 
-/** Schema for the fields of one `ls-tree` record before its tab: mode, type and object id. */
-const decodeFields = Schema.decodeUnknownEffect(
-  Schema.Tuple([
-    Schema.Literals(["040000", "100644", "100755", "120000", "160000"]),
-    Schema.Literals(["blob", "tree", "commit"]),
-    ObjectId,
-  ]),
-);
+const Mode = Schema.Literals(["040000", "100644", "100755", "120000", "160000"]);
+
+const ObjectType = Schema.Literals(["blob", "tree", "commit"]);
+
+/** Decodes the fields of one `ls-tree` record before its tab: mode, type and object id. */
+const decodeFields = Schema.decodeUnknownEffect(Schema.Tuple([Mode, ObjectType, ObjectId]));
 
 /** One path's entry in the pinned commit's tree, as `ls-tree` lists it. */
 type Entry = {
-  readonly mode: "040000" | "100644" | "100755" | "120000" | "160000";
-  readonly type: "blob" | "tree" | "commit";
+  readonly mode: typeof Mode.Type;
+  readonly type: typeof ObjectType.Type;
   readonly id: typeof ObjectId.Type;
 };
 
