@@ -33,7 +33,7 @@ export class Signed extends Schema.TaggedClass<Signed, { readonly brand: unique 
 }) {}
 
 /**
- * A signing key's name met a version newer than the ones kept: it was replaced.
+ * A signing key's name met a version newer than the ones kept, or was rotated: it was replaced.
  *
  * @category facts
  */
@@ -44,11 +44,22 @@ export class Rotated extends Schema.TaggedClass<Rotated, { readonly brand: uniqu
 }) {}
 
 /**
+ * A generated signing key was made: its first version.
+ *
+ * @category facts
+ */
+export class Generated extends Schema.TaggedClass<Generated, { readonly brand: unique symbol }>()("Generated", {
+  name: Name.SecretName,
+  store: Name.StoreId,
+  version: Name.Version,
+}) {}
+
+/**
  * Every kind of fact a use can leave.
  *
  * @category facts
  */
-export type Fact = Fetched | Signed | Rotated;
+export type Fact = Fetched | Signed | Rotated | Generated;
 
 /**
  * The slot that takes a fact. An app fills it with a ledger, `@kalfa/secrets/ledger`; the memory store fills it with a list, for tests.

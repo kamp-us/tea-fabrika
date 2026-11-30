@@ -32,11 +32,14 @@ import * as Recorder from "./Recorder.ts";
 import { between, marker, nameTexture, SEED, watched } from "./Secrets.test-support.ts";
 import * as Secrets from "./Secrets.ts";
 import { objectFor, signAs } from "./Sign.test-support.ts";
+import * as Signer from "./Signer.ts";
 
 /** One process whose slots keep until `connect`: `Secrets` over the memory store's `contents`, and the keeping service. */
 const keepingOn = (contents: MemoryStore.Contents["Service"], app: Declared) =>
   Secrets.layer({ stores: [MemoryStore.store], declared: [app.secret, app.key], settings: settings(app.routes) }).pipe(
-    Layer.provideMerge(Layer.mergeAll(Layer.succeed(MemoryStore.Contents, contents), SecretsLedger.keeping)),
+    Layer.provideMerge(
+      Layer.mergeAll(Layer.succeed(MemoryStore.Contents, contents), Signer.layer, SecretsLedger.keeping),
+    ),
   );
 
 const sign = (app: Declared) => signAs(app.key, objectFor(app.keyName), new Uint8Array([1]));
@@ -88,6 +91,7 @@ const sharingOn = (
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(MemoryStore.Contents, contents),
+        Signer.layer,
         Layer.succeed(Recorder.Recorder, recorder),
         Layer.succeed(PublicKeys.PublicKeys, publicKeys),
       ),
