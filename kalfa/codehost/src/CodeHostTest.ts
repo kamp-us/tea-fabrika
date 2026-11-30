@@ -1301,7 +1301,8 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
       run,
     );
 
-    // Plant: annotate the text; annotate the comment id before the answer, so a failure carries one.
+    // Plant: annotate the text; annotate the comment id before the answer, so a failure carries one; add any extra harmless attribute to
+    // `Write.comment`'s attributes.
     it.effect.prop(
       "W6 the span: each comment ends one span codehost.comment with its repository, the target's kind and number, the text's length, and the comment's id and link only on success, and no span, attribute or event holds the text",
       { drawn: commentScene },
@@ -1373,6 +1374,17 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
             );
             expect(attributes["kalfa.codehost.comment.link"], `${label}: the comment's link, only on success`).toBe(
               comment?.link,
+            );
+
+            // The span holds these attributes and no other, so nothing else can ride on it in any form.
+            expect(Object.keys(attributes).toSorted(), `${label}: exactly the attributes the rule names`).toEqual(
+              [
+                "kalfa.codehost.repository",
+                "kalfa.codehost.target",
+                issue ? "kalfa.codehost.issue.id" : "vcs.change.id",
+                "kalfa.codehost.comment.length",
+                ...(comment === undefined ? [] : ["kalfa.codehost.comment.id", "kalfa.codehost.comment.link"]),
+              ].toSorted(),
             );
 
             for (const span of spans) {
