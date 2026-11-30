@@ -1,8 +1,9 @@
 /**
- * A key of a project: what it acts as, whose it is, how it came in and whether it is still in.
+ * A key of a project: what it acts as, whose it is, how it came in and whether it is still in; a human and how they joined; an invite and where it stands;
+ * and an agent of a project.
  */
-import { Schema } from "effect";
-import { type HumanId, KeyId } from "./Ids.ts";
+import { type Array as Arr, type Option, Schema } from "effect";
+import { type AgentId, type AgentName, type HumanId, KeyId } from "./Ids.ts";
 
 /**
  * What a key acts as.
@@ -23,11 +24,16 @@ export const Origin = Schema.TaggedUnion({ created: {}, granted: { grantedBy: Ke
 export type Origin = typeof Origin.Type;
 
 /**
- * Whether a key is in, or out: who signed the revoke, and the key it named, which is the key itself or the key that let this one in.
+ * Whether a key is in, out by a revoke (who signed it, and the key it named: the key itself or the key that let this one in), or out because its human started
+ * over (the key that granted the new device, and the invite it named).
  *
  * @category models
  */
-export const State = Schema.TaggedUnion({ in: {}, out: { revokedBy: KeyId, revokedKey: KeyId } });
+export const State = Schema.TaggedUnion({
+  in: {},
+  out: { revokedBy: KeyId, revokedKey: KeyId },
+  startedOver: { startedOverBy: KeyId, invite: KeyId },
+});
 
 export type State = typeof State.Type;
 
@@ -45,11 +51,87 @@ export interface Key {
 }
 
 /**
- * A human of a project.
+ * How a human came in: with the project, or by an invite, with who invited and who granted the key it brought.
+ *
+ * @category models
+ */
+export const Join = Schema.TaggedUnion({
+  created: {},
+  invited: { invite: KeyId, invitedBy: KeyId, grantedBy: KeyId },
+});
+
+export type Join = typeof Join.Type;
+
+/**
+ * A human of a project and every time they joined, oldest first. A human who started over has one more join.
  *
  * @category models
  */
 export interface Human {
   readonly id: HumanId;
-  readonly origin: typeof Origin.cases.created.Type;
+  readonly joins: Arr.NonEmptyReadonlyArray<Join>;
+}
+
+/**
+ * The kinds of key an invite for a key of one's own may bring: never `agent`, `passkey` or `recovery`.
+ *
+ * @category models
+ */
+export const OwnKind = Schema.Literals(["human", "window", "hands", "command"]);
+
+export type OwnKind = typeof OwnKind.Type;
+
+/**
+ * What an invite brings: a new human, the same human back (they start over), or one more key of the inviter's own.
+ *
+ * @category models
+ */
+export const Brings = Schema.TaggedUnion({
+  newHuman: {},
+  sameHuman: {},
+  ownKey: { kind: OwnKind },
+});
+
+export type Brings = typeof Brings.Type;
+
+/**
+ * Where an invite stands: open, accepted by one key (its kind, and the sheet it carried for a human), or granted, by the key named here.
+ *
+ * @category models
+ */
+export const InviteState = Schema.TaggedUnion({
+  open: {},
+  accepted: { key: KeyId, kind: OwnKind, sheet: Schema.Option(KeyId) },
+  granted: { key: KeyId, kind: OwnKind, sheet: Schema.Option(KeyId), grantedBy: KeyId },
+});
+
+export type InviteState = typeof InviteState.Type;
+
+/**
+ * An invite of a project: its id (the invite key's public key), the human it makes, brings back or adds a key to, what it brings, the key that made it, the
+ * time its change was kept, and where it stands. It may be accepted until one day after `invitedAt`. An invite stays in the project forever.
+ *
+ * @category models
+ */
+export interface Invite {
+  readonly id: KeyId;
+  readonly human: HumanId;
+  readonly brings: Brings;
+  readonly invitedBy: KeyId;
+  /** The `keptAt` of its `invited` change, in milliseconds since 1970. */
+  readonly invitedAt: number;
+  readonly state: InviteState;
+}
+
+/**
+ * An agent of a project: its id, never used again, its name, the human it acts for, and the key it signs in with. A keyed agent's key is always some; an agent
+ * that holds no key has none. An agent stays in the project forever, as a key does.
+ *
+ * @category models
+ */
+export interface Agent {
+  readonly id: AgentId;
+  readonly name: AgentName;
+  readonly human: HumanId;
+  readonly key: Option.Option<KeyId>;
 }

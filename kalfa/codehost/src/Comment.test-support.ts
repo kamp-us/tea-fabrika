@@ -96,6 +96,11 @@ export interface Aimed {
   readonly on: Comment.Target;
 }
 
+/** A target a comment is refused on, and the reason the host gives for it. */
+export interface Unheld extends Aimed {
+  readonly refused: "kind" | "missing";
+}
+
 /** A text with the class it draws. */
 export interface Texted {
   readonly label: string;
@@ -115,20 +120,22 @@ export interface CommentWorld {
     readonly a: ReadonlyArray<Aimed>;
     readonly b: Aimed;
     readonly c: ReadonlyArray<Aimed>;
-    readonly w: ReadonlyArray<Aimed>;
-    readonly m: ReadonlyArray<Aimed>;
-    readonly n: ReadonlyArray<Aimed>;
+    readonly w: ReadonlyArray<Unheld>;
+    readonly m: ReadonlyArray<Unheld>;
+    /** Held in the look-alike `Y` only, as the other kind. */
+    readonly m2: ReadonlyArray<Unheld>;
+    readonly n: ReadonlyArray<Unheld>;
   };
   /** The targets a comment posts on: (a), (b) and (c). */
   readonly held: ReadonlyArray<Aimed>;
-  /** The targets a comment is refused on: (w), (m) and (n). */
-  readonly unheld: ReadonlyArray<Aimed>;
+  /** The targets a comment is refused on: (w), (m), (m2) and (n). */
+  readonly unheld: ReadonlyArray<Unheld>;
   /** (t1) to (t5). */
   readonly texts: ReadonlyArray<Texted>;
   /** The text of (t1), for a law that needs one text. */
   readonly line: Comment.Text;
-  /** (u) and (r). */
-  readonly troubles: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused>;
+  /** (f): the host is down, says no, or answers what cannot be read. */
+  readonly troubles: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>;
   /** (y) and (z): whether an unclear comment applies. */
   readonly unclear: ReadonlyArray<boolean>;
 }
@@ -173,7 +180,7 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
     issues: [issueId(here, n + 10), issueId(here, n + 7), issueId(there, n + 5), issueId(there, n + 20)],
   };
 
-  const targets = {
+  const targets: CommentWorld["targets"] = {
     a: [
       { label: "(a) a Draft", on: onChangeRequest(here, n) },
       { label: "(a) an Open", on: onChangeRequest(here, n + 1) },
@@ -186,16 +193,32 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
       { label: "(c) a change request here, an issue there", on: onChangeRequest(here, n + 5) },
     ],
     w: [
-      { label: "(w) an issue asked of a change request's number", on: onIssue(here, n + 1) },
-      { label: "(w) a change request asked of an issue's number", on: onChangeRequest(here, n + 10) },
+      { label: "(w) an issue asked of a change request's number", on: onIssue(here, n + 1), refused: "kind" },
+      { label: "(w) a change request asked of an issue's number", on: onChangeRequest(here, n + 10), refused: "kind" },
     ],
     m: [
-      { label: "(m) an issue held in the look-alike only", on: onIssue(here, n + 20) },
-      { label: "(m) a change request held in the look-alike only", on: onChangeRequest(here, n + 30) },
+      { label: "(m) an issue held in the look-alike only", on: onIssue(here, n + 20), refused: "missing" },
+      {
+        label: "(m) a change request held in the look-alike only",
+        on: onChangeRequest(here, n + 30),
+        refused: "missing",
+      },
+    ],
+    m2: [
+      {
+        label: "(m2) an issue held in the look-alike only, as a change request",
+        on: onIssue(here, n + 30),
+        refused: "missing",
+      },
+      {
+        label: "(m2) a change request held in the look-alike only, as an issue",
+        on: onChangeRequest(here, n + 20),
+        refused: "missing",
+      },
     ],
     n: [
-      { label: "(n) an issue held nowhere", on: onIssue(here, n + 99) },
-      { label: "(n) a change request held nowhere", on: onChangeRequest(here, n + 99) },
+      { label: "(n) an issue held nowhere", on: onIssue(here, n + 99), refused: "missing" },
+      { label: "(n) a change request held nowhere", on: onChangeRequest(here, n + 99), refused: "missing" },
     ],
   };
 
@@ -210,10 +233,14 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
     mark: world.marker,
     targets,
     held: [...targets.a, targets.b, ...targets.c],
-    unheld: [...targets.w, ...targets.m, ...targets.n],
+    unheld: [...targets.w, ...targets.m, ...targets.m2, ...targets.n],
     texts,
     line: texts[0]?.text ?? commentText(world.marker),
-    troubles: [new Errors.HostUnavailable({}), new Errors.HostRefused({})],
+    troubles: [
+      new Errors.HostUnavailable({}),
+      new Errors.HostRefused({ reason: "denied" }),
+      new Errors.HostUnreadable({}),
+    ],
     unclear: [true, false],
   };
 };
@@ -262,6 +289,17 @@ export const reachedComments = (world: CommentWorld): string => {
           (each) => !heldAs(each.on, here) && !heldAsOther(each.on, here) && heldAs(each.on, there),
         ),
     ],
+    [
+      "m2",
+      new Set(world.targets.m2.map((each) => each.on._tag)).size === 2 &&
+        world.targets.m2.every(
+          (each) =>
+            !heldAs(each.on, here) &&
+            !heldAsOther(each.on, here) &&
+            !heldAs(each.on, there) &&
+            heldAsOther(each.on, there),
+        ),
+    ],
     ["n", world.targets.n.length === 2 && world.targets.n.every((each) => nowhere(each.on))],
     [
       "w",
@@ -279,12 +317,18 @@ export const reachedComments = (world: CommentWorld): string => {
     ],
     ["t4", t4 !== undefined && /^\s/u.test(t4) && /\s$/u.test(t4) && t4.includes("\r\n") && /\r(?!\n)/u.test(t4)],
     ["t5", t5 !== undefined && codePoints(t5).length >= 10_000 && codePoints(t5).length <= 20_000],
+    [
+      "f",
+      ["HostUnavailable", "HostRefused", "HostUnreadable"].every((tag) =>
+        world.troubles.some((each) => each._tag === tag),
+      ),
+    ],
   ];
 
   return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join(" ");
 };
 
-export const COMMENT_REACHED = "a b c m n w t1 t2 t3 t4 t5";
+export const COMMENT_REACHED = "a b c m m2 n w t1 t2 t3 t4 t5 f";
 
 // ---------------------------------------------------------------------------------------------------------
 // Blank texts (k)

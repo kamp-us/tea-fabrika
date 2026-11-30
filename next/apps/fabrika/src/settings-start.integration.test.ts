@@ -27,17 +27,16 @@ import {
   Layer,
   Match,
   Path,
-  Ref,
   Schedule,
   Schema,
-  Stream,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import { ChildProcess } from "effect/process";
 
 import * as fc from "fast-check";
 import { rolldown } from "rolldown";
+import { afterExit, readOutput } from "../e2e/child-output.test-support.ts";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
@@ -60,12 +59,23 @@ const REPO = ".fabrika/fabrika.toml";
 
 const services = Layer.mergeAll(NodeServices.layer, TomlParser.layer, Digest.layerWebCrypto);
 
+/** A folder in the suite root, removed when the scope closes. Main Vitest's sweep removes it if this
+ *  worker is killed first. */
+const folder = Effect.fnUntraced(function* (prefix: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const suite = yield* SuiteRoot.provided;
+
+  return yield* Effect.acquireRelease(suite.folder(prefix), (dir) =>
+    fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
+  );
+});
+
 /** A scoped temp home with the two file places, and a way to write the person's file. */
 const home = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
 
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t664-start-" });
+  const root = yield* folder("t664-start-");
   const person = path.join(root, "fabrika.toml");
 
   const write = (port: number | undefined) =>
@@ -302,7 +312,7 @@ const instrumented = Effect.fnUntraced(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: "t753-worker-" });
+  const home = yield* folder("t753-worker-");
   const port = yield* held;
   const key = yield* SshsigTest.identity;
   const built = yield* build({ out: path.join(home, "dist") });
@@ -511,16 +521,18 @@ it.live("scenario: requests that reach a fresh Worker while its first read of th
   ),
 );
 
-/** One dev.ts in its own scoped home, its output collected as it comes. Scope close kills it. */
+/** One dev.ts in its own home in the suite root, its output read as it comes. Scope close kills it.
+ *  Its home and its pid are the suite root's, so main Vitest sweeps both if this worker is killed. */
 const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<string, string>>) {
-  const fs = yield* FileSystem.FileSystem,
-    path = yield* Path.Path;
+  const path = yield* Path.Path;
 
-  const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t664-dev-" });
+  const root = yield* SuiteRoot.provided;
+  const home = yield* folder("t664-dev-");
   const app = path.resolve(import.meta.dirname, "..");
   const key = yield* SshsigTest.identity;
 
-  const child = yield* ChildProcess.make(
+  // Noted in the suite root as it starts; scope close stops it, then drops the note.
+  const child = yield* root.spawn(
     process.execPath,
     [
       path.join(app, "dev.ts"),
@@ -539,7 +551,7 @@ const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<st
       cwd: app,
       extendEnv: true,
       env: {
-        FABRIKA_HOME: folder,
+        FABRIKA_HOME: home,
         DO_NOT_TRACK: "1",
         TYPESAFE_API_KEY: undefined,
         FABRIKA_FOREGROUND: undefined,
@@ -547,18 +559,14 @@ const dev = Effect.fnUntraced(function* (port: number, extra: Readonly<Record<st
         FABRIKA_INSTANCE_PORT: undefined,
         ...extra,
       },
-      forceKillAfter: "3 seconds",
     },
   );
 
-  const output = yield* Ref.make("");
-  yield* child.all.pipe(
-    Stream.decodeText(),
-    Stream.runForEach((text) => Ref.update(output, (o) => o + text)),
-    Effect.forkScoped,
-  );
+  // stdout and stderr together, read as they come.
+  const output = yield* readOutput(child.all);
 
-  return { child, output: Ref.get(output) };
+  // Its exit code, then its output once the reader has read the last byte, bounded after the exit.
+  return { child, output: output.text, ended: afterExit(child.exitCode, output) };
 });
 
 describe("L12, startup uses the selected port, and a taken port stops naming instance.port", () => {
@@ -582,10 +590,8 @@ describe("L12, startup uses the selected port, and a taken port stops naming ins
       expect(answer.status).toBe(200);
 
       const second = yield* dev(port, { UNRELATED_TOKEN: word });
-      expect(yield* second.child.exitCode).not.toBe(0);
-      // The output stream may still be draining after the exit.
-      yield* Effect.sleep("200 millis");
-      const said = yield* second.output;
+      const { exit: code, text: said } = yield* second.ended;
+      expect(code).not.toBe(0);
       expect(said).toContain("instance.port");
       // It never takes another port in its place.
       expect(said).not.toContain('{"ready":');

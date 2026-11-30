@@ -158,6 +158,13 @@ _Avoid_: commenter, poster, writer (one for every kind), comments service
 A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.
 _Avoid_: unknown, timeout, maybe failed, partial
 
+**Refused**:
+The host's no. It always says why, by one reason: the login was not taken (`login`); the access grant does not open
+it (`grant`) or its time is up (`expired`); it is not there as far as this login can see (`missing`); the target is
+there as the other kind (`kind`); the host answered about another number (`moved`); the repository is held under
+another letter case (`letter_case`); or the host refused it for a reason of its own, kept hidden (`denied`).
+_Avoid_: forbidden, rejected, blocked, error code, reason code
+
 Source control's words (edit, branch, ref, commit, parent) are used as they are. `RefMoved` keeps its Source control
 meaning; there is no new word for the lease.
 

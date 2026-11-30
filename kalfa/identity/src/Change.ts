@@ -7,7 +7,8 @@
  * text, so a change has one text: no spaces, no other key order, no extra key, exactly one line feed.
  */
 import { Result, Schema } from "effect";
-import { HumanId, KeyId, ProjectId } from "./Ids.ts";
+import { AgentId, AgentName, HumanId, KeyId, ProjectId } from "./Ids.ts";
+import { Brings, OwnKind } from "./Key.ts";
 
 /**
  * A project's first change: its human, the device key that signs it and the sheet's key.
@@ -22,7 +23,8 @@ export const Created = Schema.TaggedStruct("created", {
 });
 
 /**
- * A key of a human lets one new key in.
+ * A key of a human lets one new key in. A grant of kind `agent` names the agent, its id and its name, and no other grant names one. A grant that names an invite
+ * lets in the key that accepted it.
  *
  * @category models
  */
@@ -30,7 +32,15 @@ export const Granted = Schema.TaggedStruct("granted", {
   project: ProjectId,
   key: KeyId,
   kind: Schema.Literals(["human", "window", "agent", "hands", "command"]),
-});
+  agent: Schema.optionalKey(Schema.Struct({ id: AgentId, name: AgentName })),
+  invite: Schema.optionalKey(KeyId),
+}).check(
+  Schema.makeFilter(
+    (granted) =>
+      (granted.kind === "agent") === (granted.agent !== undefined) ||
+      "an agent's grant names the agent, and only an agent's",
+  ),
+);
 
 /**
  * A key of a human takes one key out.
@@ -40,11 +50,41 @@ export const Granted = Schema.TaggedStruct("granted", {
 export const Revoked = Schema.TaggedStruct("revoked", { project: ProjectId, key: KeyId });
 
 /**
+ * A key of a human makes an invite: the invite key's public key, which is the invite's id, the human it makes, brings back or adds a key to, and what it
+ * brings.
+ *
+ * @category models
+ */
+export const Invited = Schema.TaggedStruct("invited", {
+  project: ProjectId,
+  invite: KeyId,
+  human: HumanId,
+  brings: Brings,
+});
+
+/**
+ * A new key answers an invite: the key and its kind, the new sheet's public key for a human, and the invite key's signature over the accept text, which only
+ * the holder of the link can make. The new key signs the change.
+ *
+ * @category models
+ */
+export const Accepted = Schema.TaggedStruct("accepted", {
+  project: ProjectId,
+  invite: KeyId,
+  key: KeyId,
+  kind: OwnKind,
+  sheet: Schema.optionalKey(KeyId),
+  inviteSignature: Schema.Uint8ArrayFromBase64Url.check(
+    Schema.makeFilter<Uint8Array>((bytes) => bytes.length === 64 || "a signature is exactly 64 bytes"),
+  ),
+});
+
+/**
  * Every change.
  *
  * @category models
  */
-export const Change = Schema.Union([Created, Granted, Revoked]).pipe(Schema.toTaggedUnion("_tag"));
+export const Change = Schema.Union([Created, Granted, Revoked, Invited, Accepted]).pipe(Schema.toTaggedUnion("_tag"));
 
 export type Change = typeof Change.Type;
 

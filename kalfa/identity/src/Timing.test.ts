@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
+import { Kept } from "./Kept.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
 
@@ -63,7 +64,19 @@ const history = (): ReadonlyArray<Signed.Signed> => {
       entries.push(signedBy(signer, Change.Revoked.make({ project, key: key(last).id })));
     } else {
       const kind = index === 1 ? "human" : (kinds[index % 4] ?? "window");
-      entries.push(signedBy(signer, Change.Granted.make({ project, key: key(fresh).id, kind })));
+      entries.push(
+        signedBy(
+          signer,
+          kind === "agent"
+            ? Change.Granted.make({
+                project,
+                key: key(fresh).id,
+                kind,
+                agent: { id: Ids.AgentId.make(`a${fresh}`), name: Ids.AgentName.make(`n${fresh}`) },
+              })
+            : Change.Granted.make({ project, key: key(fresh).id, kind }),
+        ),
+      );
 
       if (index > 1) {
         clients.push(fresh);
@@ -95,7 +108,7 @@ it("T1 scenario: Project.created and 99 applies of signed grants and revokes tak
   let project = Result.isSuccess(created) ? created.success : undefined;
 
   for (const entry of entries.slice(1)) {
-    const next = project?.apply(entry);
+    const next = project?.apply(new Kept({ signed: entry, keptAt: 0 }));
 
     project = next !== undefined && Result.isSuccess(next) ? next.success : undefined;
   }

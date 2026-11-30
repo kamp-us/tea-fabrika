@@ -7,12 +7,13 @@
 // Each child runs under a small `sh` that waits for it, so the shell, not this process, reaps it while
 // `sweep` blocks this one, and the shell's exit status says how the child ended.
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
+import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Array as Arr, Effect, Exit, Option, Schema } from "effect";
+import { Array as Arr, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import setup from "./suite-root.global-setup.ts";
 import { sweep } from "./suite-root.sweep.ts";
 import { SuiteRoot } from "./suite-root.test-support.ts";
@@ -183,4 +184,58 @@ it.live("R4 scenario: at a plain end, the teardown removes the suite root and ta
       expect(process.listenerCount("exit"), "the teardown took its exit listener off").toBe(before);
     }),
   ),
+);
+
+/** How the child ends on SIGTERM: its note was still there when the stop reached it, or already gone. */
+const STOPPED = { noted: 42, forgotten: 43 } as const;
+
+/** A child that says its own pid, then runs until SIGTERM. Its exit code says whether the root still
+ *  held its note when the stop came. */
+const NOTED = `const { existsSync } = require("node:fs");
+const note = process.argv[1] + "/pids/" + process.pid;
+process.on("SIGTERM", () => process.exit(existsSync(note) ? ${STOPPED.noted} : ${STOPPED.forgotten}));
+process.stdout.write(process.pid + "\\n");
+setInterval(() => {}, 1000);`;
+
+const running = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+it.live(
+  "R7 scenario: a real child started by SuiteRoot.spawn is noted by its own OS pid while it runs; the scope's close stops it with SIGTERM while the note is still there, then drops the note",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { root, path } = yield* scratch;
+        const pids = () => readdirSync(join(path, "pids"));
+
+        const { pid, said, ended } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const child = yield* root.spawn(process.execPath, ["-e", NOTED, path]);
+            // Watched from the outer scope, so its exit is read after this scope has stopped it.
+            const ended = yield* Effect.forkDetach(Effect.exit(child.exitCode));
+            const said = yield* Stream.decodeText(child.stdout).pipe(Stream.splitLines, Stream.runHead);
+
+            expect(pids(), "the note is the child's own OS pid").toEqual([String(child.pid)]);
+            expect(running(child.pid), "the noted pid is running").toBe(true);
+
+            return { pid: child.pid, said, ended };
+          }),
+        );
+
+        expect(said, "the child said the pid the root noted").toEqual(Option.some(String(pid)));
+        const exit = yield* Fiber.join(ended);
+        expect(Exit.isSuccess(exit) ? exit.value : exit, "the child ended on SIGTERM while still noted").toBe(
+          STOPPED.noted,
+        );
+        expect(running(pid), "the child is gone").toBe(false);
+        expect(pids(), "its note is gone").toEqual([]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    ),
 );

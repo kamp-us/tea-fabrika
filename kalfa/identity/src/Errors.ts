@@ -1,5 +1,6 @@
 /**
- * What a project answers with when it does not take a change, and what Membership answers with when its log could not answer.
+ * What a project answers with when it does not take a change, what sign-in answers with when it admits no sender, and what Membership answers with when its
+ * log could not answer.
  *
  * **Details**
  *
@@ -10,9 +11,10 @@
  */
 import { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Redacted, Schema } from "effect";
+import { KeyId } from "./Ids.ts";
 
 /**
- * The twelve reasons a change is refused.
+ * The twenty-four reasons a change is refused.
  *
  * @category models
  */
@@ -29,6 +31,18 @@ export const Reason = Schema.Literals([
   "NotIn",
   "SelfRevoke",
   "SheetNotRevoked",
+  "AgentKnown",
+  "NameTaken",
+  "UnknownInvite",
+  "InviteExpired",
+  "InviteTaken",
+  "NotAccepted",
+  "WrongKind",
+  "NoSheet",
+  "SheetCarried",
+  "OtherHuman",
+  "HumanKnown",
+  "UnknownHuman",
 ]);
 
 export type Reason = typeof Reason.Type;
@@ -63,3 +77,26 @@ export class IdentityUnavailable extends Schema.TaggedError<IdentityUnavailable,
     return new IdentityUnavailable({ reason: new BadRow({ cause: Redacted.make(cause) }) });
   }
 }
+
+/**
+ * A sign-in refused: one answer for every reason, a signature that does not check, a key that is out or a key that never signs in, so it never tells who is in.
+ *
+ * @category refusals
+ */
+export class SignInRefused extends Schema.TaggedError<SignInRefused, { readonly brand: unique symbol }>()(
+  "SignInRefused",
+  {},
+) {
+  override get message(): string {
+    return "sign-in refused";
+  }
+}
+
+/**
+ * A key that proved it holds its private key at sign-in, and that the project never had, in or out. The gateway keeps its connection waiting.
+ *
+ * @category refusals
+ */
+export class UnknownKey extends Schema.TaggedError<UnknownKey, { readonly brand: unique symbol }>()("UnknownKey", {
+  key: KeyId,
+}) {}

@@ -1,21 +1,41 @@
 // The laws every membership log passes, exported as `@kalfa/identity/test`. A runner gives a `Subject`: a layer that builds a new, empty membership log of its
-// own kind. `suite` holds the log's own laws (G1 to G5), through the port alone, and the laws of `Membership` over that log (M1 to M5), each checked against
-// the model of `History.test-support.ts`, the same model `Project` is checked against, with a resend added: the same bytes get their first answer.
+// own kind. `suite` holds the log's own laws (G1 to G5), through the port alone, and the laws of `Membership` over that log (M1 to M9), each checked against
+// the model of `History.test-support.ts`, the same model `Project` is checked against, with a resend added: the same bytes get their first answer. A log keeps
+// each change with the time it was kept at (`Kept`), and G1 to G4 draw those times. M6 to M9 walk an invite through a service, on `TestClock`.
 // Each law draws a history of a `created` and 1 to 40 moves, valid and refused, and applies one value of every class the plan names to it, so every class is
 // reached in every run. Where a law needs two calls to meet, it wraps the subject's log in a gate of its own: the subject's answers are kept as they are.
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Predicate, Result, Stream } from "effect";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
 import {
   type Book,
   bookStep,
   bytesOf,
+  contextFor,
+  createdSigned,
   emptyBook,
   type Expected,
+  fixedAgents,
+  fixedScene,
   flipped,
   flippedAnswer,
   keysFor,
   keysHeld,
   type Move,
+  N,
   RACES,
   raceAt,
   refusedThenValid,
@@ -26,6 +46,22 @@ import {
   validGrants,
 } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
+import {
+  accept,
+  type AnyMove,
+  DAY,
+  H,
+  invite,
+  inviteGrant,
+  invitesHeld,
+  NEW,
+  own,
+  SAME,
+  signedAny,
+  V,
+} from "./Invite.test-support.ts";
+import { Kept } from "./Kept.ts";
+import { State } from "./Key.ts";
 import { SEED } from "./Keys.test-support.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog } from "./MembershipLog.ts";
@@ -66,6 +102,7 @@ const fixedSceneFor = () => ({
   other: "g5",
   human: "g5",
   picks: Array.from({ length: 300 }, (_, index) => index * 7919),
+  ...fixedAgents,
 });
 
 /** The typed failure of an exit, or undefined. */
@@ -89,17 +126,44 @@ const answered = (exit: Exit.Exit<Revision, unknown>): string => {
 const expected = (answer: Expected): string =>
   answer._ === "refused" ? `refused ${answer.reason}` : `revision ${answer.revision}`;
 
-/** The bytes of everything a log keeps, oldest first. */
+/** The bytes of every signed change a log keeps, oldest first. */
 const keptBytes = (log: MembershipLog["Service"]) =>
-  log.read(rev(0)).pipe(Effect.map((list) => list.map((signed) => bytesOf(signed))));
+  log.read(rev(0)).pipe(Effect.map((list) => list.map((kept) => bytesOf(kept.signed))));
+
+/** A kept value's bytes and its time, as one text: two kept values are one when these are equal. */
+const wholeOf = (kept: Kept): string => `${bytesOf(kept.signed)}\u0000${kept.keptAt}`;
+
+/** The bytes and the time of everything a log keeps, oldest first. */
+const keptWhole = (log: MembershipLog["Service"]) => log.read(rev(0)).pipe(Effect.map((list) => list.map(wholeOf)));
+
+/** A history's values as the log keeps them, each at a time drawn from the scene: from 0 to 2^53 - 1, not rising, so a log never reads the times. */
+const keptFor = (
+  scene: { readonly picks: ReadonlyArray<number> },
+  items: ReadonlyArray<Submitted>,
+): ReadonlyArray<Kept> =>
+  items.map(
+    (item, index) =>
+      new Kept({
+        signed: item.signed,
+        keptAt:
+          index === 0 ? Number.MAX_SAFE_INTEGER : ((scene.picks[index] ?? 0) * 9_007_199) % Number.MAX_SAFE_INTEGER,
+      }),
+  );
 
 /** The bytes a book says are kept, by revision. */
 const bookBytes = (book: Book): ReadonlyArray<string> =>
   [...book.kept.entries()].toSorted((a, b) => a[1] - b[1]).map(([bytes]) => bytes);
 
-/** A copy of a signed value with its own signature bytes, so a law can change them. */
-const copied = (signed: Signed): Signed =>
-  new Signed({ key: signed.key, body: signed.body, signature: Uint8Array.from(signed.signature) });
+/** A copy of a kept value with its own signature bytes, so a law can change them. */
+const copied = (kept: Kept): Kept =>
+  new Kept({
+    signed: new Signed({
+      key: kept.signed.key,
+      body: kept.signed.body,
+      signature: Uint8Array.from(kept.signed.signature),
+    }),
+    keptAt: kept.keptAt,
+  });
 
 /** Submits each value through a service, checks each answer against the book, and gives the book after them. */
 const submitAll = (membership: Membership["Service"], start: Book, items: ReadonlyArray<Submitted>, label: string) =>
@@ -213,7 +277,7 @@ const meetingReads = (log: MembershipLog["Service"]) =>
   });
 
 /**
- * The laws every membership log passes: G1 to G5 through the port, and M1 to M5 through `Membership` over it.
+ * The laws every membership log passes: G1 to G5 through the port, and M1 to M9 through `Membership` over it.
  *
  * @category suites
  */
@@ -222,28 +286,26 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
   const half = { ...run, arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round(options.runs / 2)) } };
 
   describe(`${name}: the membership log`, () => {
-    // G1. Plant: answer newest first; answer from `after` itself, not after it.
+    // G1. Plant: answer newest first; answer from `after` itself, not after it; keep `keptAt` as 0.
     it.effect.prop(
-      "G1 read: after any revision, read gives exactly what was kept after it, oldest first, and past the head none",
+      "G1 read: after any revision, read gives exactly what was kept after it, each change with the time it was kept at, oldest first, and past the head none",
       { scene: sceneTexture },
       ({ scene }) =>
         Effect.gen(function* () {
           const log = yield* MembershipLog;
           const { items } = submittedFor(scene);
+          const kept = keptFor(scene, items);
 
-          for (const [index, item] of items.entries()) {
-            yield* log.append(item.signed, rev(index));
+          for (const [index, each] of kept.entries()) {
+            yield* log.append(each, rev(index));
           }
 
-          const all = items.map((item) => bytesOf(item.signed));
+          const all = kept.map(wholeOf);
 
           for (let after = 0; after <= all.length + 2; after++) {
             const read = yield* log.read(rev(after));
 
-            expect(
-              read.map((signed) => bytesOf(signed)),
-              `after ${after} of ${all.length}`,
-            ).toEqual(all.slice(after));
+            expect(read.map(wholeOf), `after ${after} of ${all.length}`).toEqual(all.slice(after));
           }
         }).pipe(Effect.provide(subject.log)),
       run,
@@ -257,9 +319,10 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
         Effect.gen(function* () {
           const log = yield* MembershipLog;
           const { items } = submittedFor(scene);
+          const kept = keptFor(scene, items);
           const reached = { below: 0, above: 0 };
 
-          for (const [head, item] of items.entries()) {
+          for (const [head, item] of kept.entries()) {
             const pick = scene.picks[head] ?? 0;
             const wrong: ReadonlyArray<{ readonly cls: "below" | "above"; readonly at: number }> = [
               ...(head > 0 ? [{ cls: "below" as const, at: pick % head }] : []),
@@ -267,8 +330,8 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
             ];
 
             for (const { cls, at } of wrong) {
-              const before = yield* keptBytes(log);
-              const exit = yield* Effect.exit(log.append(item.signed, rev(at)));
+              const before = yield* keptWhole(log);
+              const exit = yield* Effect.exit(log.append(item, rev(at)));
               const failure = failureOf(exit);
 
               expect(
@@ -277,11 +340,11 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
                   : exit,
                 `${cls} the head: expected ${at}, head ${head}`,
               ).toEqual({ expected: at, actual: head });
-              expect(yield* keptBytes(log), `${cls} the head keeps nothing`).toEqual(before);
+              expect(yield* keptWhole(log), `${cls} the head keeps nothing`).toEqual(before);
               reached[cls] += 1;
             }
 
-            expect(yield* log.append(item.signed, rev(head)), `at the head ${head}`).toBe(head + 1);
+            expect(yield* log.append(item, rev(head)), `at the head ${head}`).toBe(head + 1);
           }
 
           expect(reached.below > 0 && reached.above > 0, "both classes are reached").toBe(true);
@@ -297,9 +360,10 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
         Effect.gen(function* () {
           const log = yield* MembershipLog;
           const { items } = submittedFor(scene);
+          const kept = keptFor(scene, items);
 
-          for (const [index, item] of items.entries()) {
-            yield* log.append(item.signed, rev(index));
+          for (const [index, each] of kept.entries()) {
+            yield* log.append(each, rev(index));
           }
 
           const head = items.length;
@@ -318,13 +382,13 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
           expect(waiting.pollUnsafe(), "no answer while the log is still at after").toBeUndefined();
 
-          const first = items[0];
+          const first = kept[0];
 
           if (first === undefined) {
             return expect.fail("a history has a created change");
           }
 
-          yield* log.append(first.signed, rev(head));
+          yield* log.append(first, rev(head));
 
           expect(yield* Fiber.join(waiting), "the answer once an append lands").toBe(head + 1);
         }).pipe(Effect.provide(subject.log)),
@@ -333,7 +397,7 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
     // G4. Plant: keep the `Signed` object itself; give back the kept list itself.
     it.effect.prop(
-      "G4 kept stays: changing a signed value's signature bytes after append, or the list read gave, changes nothing a later read gives",
+      "G4 kept stays: changing a kept value's signature bytes or time after append, or the list read gave, changes nothing a later read gives",
       { scene: sceneTexture },
       ({ scene }) =>
         Effect.gen(function* () {
@@ -341,25 +405,26 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
           const { items } = submittedFor(scene);
           const want: Array<string> = [];
 
-          for (const [index, item] of items.entries()) {
-            const mine = copied(item.signed);
-            want.push(bytesOf(mine));
+          for (const [index, item] of keptFor(scene, items).entries()) {
+            const mine = copied(item);
+            want.push(wholeOf(mine));
             yield* log.append(mine, rev(index));
-            mine.signature[index % 64] = (mine.signature[index % 64] ?? 0) ^ 0xff;
+            mine.signed.signature[index % 64] = (mine.signed.signature[index % 64] ?? 0) ^ 0xff;
+            Reflect.set(mine, "keptAt", mine.keptAt + 1);
           }
 
-          expect(yield* keptBytes(log), "a signature changed after append").toEqual(want);
+          expect(yield* keptWhole(log), "a signature or a time changed after append").toEqual(want);
 
           const given = yield* log.read(rev(0));
 
-          for (const signed of given) {
-            signed.signature[0] = (signed.signature[0] ?? 0) ^ 0xff;
+          for (const kept of given) {
+            kept.signed.signature[0] = (kept.signed.signature[0] ?? 0) ^ 0xff;
           }
 
           Reflect.set(given, 0, given.at(-1));
           Reflect.set(given, given.length, given[0]);
 
-          expect(yield* keptBytes(log), "a list read gave, changed").toEqual(want);
+          expect(yield* keptWhole(log), "a list read gave, changed").toEqual(want);
         }).pipe(Effect.provide(subject.log)),
       run,
     );
@@ -374,7 +439,7 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
           const first = Context.get(yield* Layer.build(subject.log), MembershipLog);
 
           for (const [index, item] of items.entries()) {
-            yield* first.append(item.signed, rev(index));
+            yield* first.append(new Kept({ signed: item.signed, keptAt: index }), rev(index));
           }
 
           expect((yield* first.read(rev(0))).length, "the first build keeps what it was given").toBe(items.length);
@@ -383,7 +448,9 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
           expect(yield* second.read(rev(0)), "the second build reads nothing").toEqual([]);
 
-          const head = yield* Effect.exit(second.append(items[0]?.signed ?? fail(), rev(1)));
+          const head = yield* Effect.exit(
+            second.append(new Kept({ signed: items[0]?.signed ?? fail(), keptAt: 0 }), rev(1)),
+          );
           const failure = failureOf(head);
 
           expect(Predicate.isTagged(failure, "RevisionConflict") && failure.actual, "its head is 0").toBe(0);
@@ -693,6 +760,168 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
           );
         }).pipe(Effect.provide(subject.log)),
       half,
+    );
+
+    // M6. Plant: answer a resend after the clock moved with a new revision (index by the kept text, with its time); append before `take`.
+    it.effect(
+      "M6 scenario: a new human joins through Membership: invite, accept and grant end with two humans, each with one live sheet, and the accepted change sent again an hour later answers its first revision and the log does not grow",
+      () =>
+        // scenario: why not generated: the classes run on the pure value in I1 to I6; this shows the path through a service and a log, once per log adapter.
+        Effect.gen(function* () {
+          const log = yield* MembershipLog;
+          const membership = yield* Membership.make;
+          const ctx = contextFor(fixedScene(61));
+          const submit = (move: AnyMove) => membership.submit(signedAny(ctx, move));
+
+          yield* TestClock.setTime(1_000_000);
+          yield* membership.submit(createdSigned(ctx));
+          yield* submit(invite(N.D, V.I, H.h2, NEW));
+          yield* TestClock.adjust(Duration.minutes(1));
+
+          const accepted = signedAny(ctx, accept(V.L2, V.I, "human", V.S2));
+          const first = yield* membership.submit(accepted);
+
+          yield* submit(inviteGrant(N.D, V.L2, V.I));
+
+          const length = (yield* log.read(rev(0))).length;
+
+          yield* TestClock.adjust(Duration.hours(1));
+
+          expect(yield* membership.submit(accepted), "the accept sent again an hour later").toBe(first);
+          expect((yield* log.read(rev(0))).length, "and the log does not grow").toBe(length);
+
+          const project = Option.getOrUndefined(yield* membership.view) ?? fail();
+
+          expect(
+            project.humans.map((human) => human.id),
+            "two humans",
+          ).toEqual([ctx.human, `${ctx.human}-1`]);
+
+          for (const human of project.humans) {
+            expect(
+              project.keys.filter(
+                (key) => key.human === human.id && key.kind === "recovery" && State.guards.in(key.state),
+              ).length,
+              `${human.id} has one live sheet`,
+            ).toBe(1);
+          }
+        }).pipe(Effect.provide(subject.log)),
+      options.timeout,
+    );
+
+    // M7. Plant: run the start-over for an own key.
+    it.effect(
+      "M7 scenario: an own key joins through Membership: an accept that carries a sheet is SheetCarried and one of another kind WrongKind, each keeping nothing, and once granted the key is in, beside every earlier key, and the human still has one live sheet",
+      () =>
+        // scenario: as M6.
+        Effect.gen(function* () {
+          const log = yield* MembershipLog;
+          const membership = yield* Membership.make;
+          const ctx = contextFor(fixedScene(62));
+          const submit = (move: AnyMove) => Effect.exit(membership.submit(signedAny(ctx, move)));
+
+          yield* membership.submit(createdSigned(ctx));
+          yield* submit(invite(N.D, V.O, H.h1, own("command")));
+
+          const length = (yield* log.read(rev(0))).length;
+
+          expect(answered(yield* submit(accept(V.FRESH, V.O, "command", V.FRESH + 1))), "a sheet").toBe(
+            "refused SheetCarried",
+          );
+          expect(answered(yield* submit(accept(V.FRESH, V.O, "hands", undefined))), "another kind").toBe(
+            "refused WrongKind",
+          );
+          expect((yield* log.read(rev(0))).length, "each keeps nothing").toBe(length);
+
+          yield* submit(accept(V.FRESH, V.O, "command", undefined));
+          yield* submit(inviteGrant(N.D, V.FRESH, V.O, "command"));
+
+          const project = Option.getOrUndefined(yield* membership.view) ?? fail();
+
+          expect(
+            project.keys.map((key) => [key.id, key.kind, key.state._tag]),
+            "the device and the sheet still in, and the command key in",
+          ).toEqual([
+            [ctx.world(N.D).key, "human", "in"],
+            [ctx.world(N.S).key, "recovery", "in"],
+            [ctx.world(V.FRESH).key, "command", "in"],
+          ]);
+        }).pipe(Effect.provide(subject.log)),
+      options.timeout,
+    );
+
+    // M8. Plant: leave the old sheet in.
+    it.effect(
+      "M8 scenario: the same human starts over through Membership: once the new key is granted, the human's old device and sheet have started over and the new ones are in",
+      () =>
+        // scenario: as M6. 2123 adds the same law for passkeys.
+        Effect.gen(function* () {
+          const membership = yield* Membership.make;
+          const ctx = contextFor(fixedScene(63));
+          const submit = (move: AnyMove) => membership.submit(signedAny(ctx, move));
+
+          yield* membership.submit(createdSigned(ctx));
+          yield* submit(invite(N.D, V.J, H.h1, SAME));
+          yield* submit(accept(V.FRESH, V.J, "human", V.FRESH + 1));
+          yield* submit(inviteGrant(N.D, V.FRESH, V.J));
+
+          const project = Option.getOrUndefined(yield* membership.view) ?? fail();
+          const startedOver = State.cases.startedOver.make({
+            startedOverBy: ctx.world(N.D).key,
+            invite: ctx.world(V.J).key,
+          });
+
+          expect(
+            project.keys.map((key) => [key.id, key.kind, key.state]),
+            "the old two started over, the new two in",
+          ).toEqual([
+            [ctx.world(N.D).key, "human", startedOver],
+            [ctx.world(N.S).key, "recovery", startedOver],
+            [ctx.world(V.FRESH).key, "human", State.cases.in.make({})],
+            [ctx.world(V.FRESH + 1).key, "recovery", State.cases.in.make({})],
+          ]);
+        }).pipe(Effect.provide(subject.log)),
+      options.timeout,
+    );
+
+    // M9. Plant: decide with the clock at catch-up instead of `keptAt` (the new service fails BadRow); read the clock once when the service is made (the late
+    // accept is kept).
+    it.effect(
+      "M9 scenario: time is kept: an accepted change submitted exactly one day after its invite is kept, one a millisecond later is InviteExpired, and a new service over the same log, with the clock two days on, views the same project",
+      () =>
+        // scenario: as M6; the time comes from TestClock.
+        Effect.gen(function* () {
+          const membership = yield* Membership.make;
+          const ctx = contextFor(fixedScene(64));
+          const submit = (move: AnyMove) => Effect.exit(membership.submit(signedAny(ctx, move)));
+
+          yield* membership.submit(createdSigned(ctx));
+          yield* TestClock.setTime(5_000_000);
+          yield* submit(invite(N.D, V.I, H.h2, NEW));
+          yield* submit(invite(N.D, V.J, H.open, NEW));
+          yield* TestClock.adjust(Duration.millis(DAY));
+
+          expect(answered(yield* submit(accept(V.L2, V.I, "human", V.S2))), "exactly one day on").toBe("revision 4");
+
+          yield* TestClock.adjust(Duration.millis(1));
+
+          expect(answered(yield* submit(accept(V.FRESH, V.J, "human", V.FRESH + 1))), "a millisecond later").toBe(
+            "refused InviteExpired",
+          );
+
+          const seen = Option.getOrUndefined(yield* membership.view) ?? fail();
+
+          yield* TestClock.adjust(Duration.days(2));
+
+          const fresh = yield* Membership.make;
+          const viewed = yield* Effect.exit(fresh.view);
+          const again = Exit.isSuccess(viewed) ? Option.getOrUndefined(viewed.value) : undefined;
+
+          expect(again?.revision, "a new service, two days on, at the same revision").toBe(seen.revision);
+          expect(again === undefined ? [] : invitesHeld(again), "with the same invites").toEqual(invitesHeld(seen));
+          expect(again === undefined ? [] : keysHeld(again), "and the same keys").toEqual(keysHeld(seen));
+        }).pipe(Effect.provide(subject.log)),
+      options.timeout,
     );
   });
 };

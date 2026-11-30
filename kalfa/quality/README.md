@@ -125,18 +125,23 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 
 - **The depth and `runsFor({ fast, full })`.** A law reads its case count here, never as a number of its own:
   `fast` on a pull request, `full` on a deeper run. The depth is read once, while the module loads, from
-  `KALFA_QUALITY_VITEST_DEPTH` and from nothing else. Unset is `fast`, `fast` and `full` are the two words, and any
-  other value, the empty string too, fails the import of the test file, so no law runs at a depth nobody asked for.
-  `fast` may not be above `full` or under 3 (or under `full`, when that is smaller), and both must be whole numbers.
+  `KALFA_QUALITY_VITEST_DEPTH` (exported as `DEPTH_VARIABLE`) and from nothing else. Unset is `fast`, `fast` and `full`
+  are the two words, and any other value, the empty string too, fails the import of the test file, so no law runs at a
+  depth nobody asked for. `fast` may not be above `full` or under 3 (or under `full`, when that is smaller), and both
+  must be whole numbers. A Turborepo repo lists the name in `turbo.json`'s `globalEnv`: strict env mode strips any name
+  not listed, and the hash then keeps a fast run's cached result from replaying for a full one.
 - **`Recorder`.** `Recorder.layer(Service, impl, { fails })` provides a service from `impl` and records each run of its
   effectful members as `{ method, args }`, in run order. `Recorder.calls(Service)` reads them back, typed from the
   service's own interface. It starts no span.
 - **`Stub`.** `Stub.make(rest, own)` is a stand-in for a platform object: a member of `own` answers as given, every other
   method name answers `rest(name)`, and `then` and symbol keys answer `undefined`, so awaiting a stub never hangs.
 - **`base`, the test base.** `mergeConfig(base, defineConfig({ test: { ... } }))` gives a package's config one time
-  limit for every test and hook, and a setup file that runs before each test file: a fresh empty `HOME`, no XDG
-  folder, and one seed for fast-check and Effect, so a failing case replays the same way everywhere. A law never sets
-  the seed or its own time limit.
+  limit for every test and hook, a global setup, and a setup file that runs before each test file. The global setup
+  runs in main Vitest: it makes one run folder (`vr-*`) in the temp folder for each project and removes it when the run
+  ends, on a plain end and on Ctrl+C or a kill. The setup file gives each test file a fresh empty `HOME` inside that
+  run folder, no XDG folder, and one seed for fast-check and Effect, so a failing case replays the same way
+  everywhere. A config that loses the base's global setup fails every test file with `RunFolderMissing`; one that adds
+  its own keeps the base's, since `mergeConfig` joins the lists. A law never sets the seed or its own time limit.
 - **`TestDatabase`, on its own subpath.** `make(file)` opens a SQLite file the test owns, with its journal in memory and
   no disk sync; `open(file, { readOnly, wait })` opens one that something else owns and changes nothing in it. Both close
   the connection when the scope closes. It is the one file that imports `node:sqlite`, so the root never loads it, and
@@ -145,11 +150,13 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 | File | Job |
 |---|---|
 | `src/vitest/index.ts` | the root: the depth, `Recorder`, `Stub` and `base` |
-| `src/vitest/Depth.ts` | `depth`, `runsFor`, `runsAt`, `decodeDepth`; reads `KALFA_QUALITY_VITEST_DEPTH` |
+| `src/vitest/Depth.ts` | `depth`, `runsFor`, `runsAt`, `decodeDepth`, `DEPTH_VARIABLE`; reads `KALFA_QUALITY_VITEST_DEPTH` |
 | `src/vitest/Recorder.ts` | the call recorder |
 | `src/vitest/Stub.ts` | the platform-object stand-in |
 | `src/vitest/Base.ts` | `base`, the test base a package's Vitest config merges |
-| `src/vitest/Setup.ts` | the base's setup file: a fresh home, then the seed for both engines |
+| `src/vitest/GlobalSetup.ts` | the base's global setup, in main Vitest: makes, provides and removes the run folder |
+| `src/vitest/RunFolder.ts` | `RunFolder`, the run folder's path, and `provided`, which throws `RunFolderMissing` without one |
+| `src/vitest/Setup.ts` | the base's setup file: a fresh home in the run folder, then the seed for both engines |
 | `src/vitest/Home.ts` | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept |
 | `src/vitest/Seed.ts` | the one seed both property engines draw from |
 | `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite` |

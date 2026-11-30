@@ -26,7 +26,7 @@ import * as Secrets from "./Secrets.ts";
 import { declareKey } from "./Sign.test-support.ts";
 import * as Signature from "./Signature.ts";
 import { standIn } from "./Signer.test-support.ts";
-import type * as Signer from "./Signer.ts";
+import * as Signer from "./Signer.ts";
 import * as Store from "./Store.ts";
 
 // ---- the streams of a name, as the protocol names them
@@ -209,6 +209,8 @@ export const startOn = (
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(MemoryStore.Contents, contents),
+        // The memory store's generates port asks for the `Signer`, though these laws make no key.
+        Signer.layer,
         slots.pipe(Layer.provide(Layer.succeed(RemoteLedger, ledger))),
       ),
     ),

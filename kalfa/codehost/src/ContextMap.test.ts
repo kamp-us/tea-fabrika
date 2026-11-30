@@ -78,7 +78,10 @@ const KEYS: ReadonlyArray<Swapped> = [
     forged: ({ own, mine }) => Reflect.construct(own.constructor, [mine]),
   },
   used(AccessGrant.AccessGrants, ({ settings }) =>
-    AccessGrant.make({ give: () => Effect.fail(new HostRefused({})), gives: AccessGrant.exactly }, settings),
+    AccessGrant.make(
+      { give: () => Effect.fail(new HostRefused({ reason: "denied" })), gives: AccessGrant.exactly },
+      settings,
+    ),
   ),
 ];
 
