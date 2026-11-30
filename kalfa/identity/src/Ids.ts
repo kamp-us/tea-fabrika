@@ -1,5 +1,5 @@
 /**
- * The ids of a project, a human and a key.
+ * The ids of a project, a human, a key, an agent, and an account on another site.
  *
  * **Details**
  *
@@ -19,6 +19,8 @@ const PREFIX = "ed25519:";
 const AGENT_ID = /^[A-Za-z0-9_.:-]{1,255}$/u;
 
 const KEY = /^ed25519:[A-Za-z0-9_-]{43}$/u;
+
+const SITE = /^[a-z][a-z0-9-]{0,31}$/u;
 
 /**
  * A project's id: 1 to 64 letters, digits, `-` and `_`.
@@ -111,3 +113,26 @@ export type AgentId = typeof AgentId.Type;
 export const AgentName = Schema.String.check(Schema.isPattern(NAME)).pipe(Schema.brand("@kalfa/identity/AgentName"));
 
 export type AgentName = typeof AgentName.Type;
+
+/**
+ * A site's short name, as its adapter names it and as Conversation's room text names its provider (decision 0080): `github`. A lowercase letter, then up to 31
+ * lowercase letters, digits and `-`. Identity knows no list of sites: each adapter names its own.
+ *
+ * @category models
+ */
+export const Site = Schema.String.check(Schema.isPattern(SITE)).pipe(Schema.brand("@kalfa/identity/Site"));
+
+export type Site = typeof Site.Type;
+
+/**
+ * A site's own number for an account: a whole number from 1 to 2^53 - 1, the largest a JSON reader keeps exactly. Never a login name, which can change and be
+ * reused.
+ *
+ * @category models
+ */
+export const AccountId = Schema.Int.check(
+  Schema.isGreaterThan(0),
+  Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
+).pipe(Schema.brand("@kalfa/identity/AccountId"));
+
+export type AccountId = typeof AccountId.Type;
