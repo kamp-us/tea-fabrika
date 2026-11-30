@@ -379,7 +379,7 @@ const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
   return {
     rows: () => rows,
     roll,
-    request: (classIndex: number, unnamed = false): void => {
+    request: (classIndex: number, jobs: "drawn" | "none named" | "named" = "drawn"): void => {
       const id = `${pool.slice(roll() % 60, (roll() % 60) + 12 + (roll() % 40))}.${name.length}.${calls.length}`;
 
       const commit = [roll(), roll(), roll(), roll(), roll()]
@@ -391,13 +391,15 @@ const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
       const mask = roll();
       const subset = raw.jobs.filter((_, index) => ((mask >> index) & 1) === 1).map((job) => job.name);
 
-      // Named jobs: none named, the setting's in another order with a repeat, or a drawn few; never an empty list.
+      // Named jobs: none named, the setting's in another order with a repeat, or a drawn few; never an empty list. A named ask with no drawn job
+      // names the setting's first.
+      const few = subset.length === 0 ? [Arr.getUnsafe(raw.jobs, 0).name] : subset;
       const named =
-        unnamed || word === 0 || subset.length === 0
+        jobs === "none named" || (jobs === "drawn" && (word === 0 || subset.length === 0))
           ? undefined
           : word === 1
-            ? [...subset.toReversed(), Arr.getUnsafe(subset, 0)]
-            : subset;
+            ? [...few.toReversed(), Arr.getUnsafe(few, 0)]
+            : few;
 
       const klass = Arr.getUnsafe(raw.classes, rank);
       const play: Play = { kind: "request", id, commit, class: klass, named };
@@ -450,8 +452,9 @@ export const plays = (texture: HistoryTexture): ReadonlyArray<Played> => {
   const raw = settingsFrom(texture.settings);
   const ranked = rankedSettings(texture);
   const drawn = player(raw, texture.rolls, texture.pool, 3, "drawn");
-  // A request that names no jobs, in every drawn play.
-  drawn.request(drawn.roll(), true);
+  // A request that names no jobs and one that names some, in every drawn play.
+  drawn.request(drawn.roll(), "none named");
+  drawn.request(drawn.roll(), "named");
 
   for (let index = 0; index < 6 + texture.count; index += 1) {
     if (drawn.roll() % 3 !== 0 || !drawn.end(drawn.roll())) {
@@ -484,10 +487,11 @@ export const playMissed = (played: Played): string | undefined => {
     const ends = played.calls.filter((call) => call.play.kind === "end").length;
     const waited = played.calls.some((call) => call.after.some((row) => row.state === "waiting"));
     const unnamed = played.calls.some((call) => call.play.kind === "request" && call.play.named === undefined);
+    const named = played.calls.some((call) => call.play.kind === "request" && call.play.named !== undefined);
 
-    return ends > 0 && unnamed
+    return ends > 0 && unnamed && named
       ? undefined
-      : `a drawn play with ${ends} endings, ${waited ? "" : "no "}wait, ${unnamed ? "" : "no "}request that names no jobs`;
+      : `a drawn play with ${ends} endings, ${waited ? "" : "no "}wait, ${unnamed ? "" : "no "}request that names no jobs, ${named ? "" : "no "}request that names some`;
   }
 
   const last = played.calls.at(-1);
