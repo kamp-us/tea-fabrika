@@ -250,6 +250,14 @@ interface Fixtures {
   readonly ov: Overloaded;
   readonly n: { readonly deep: Overloaded };
   readonly k: { readonly 0: Reader };
+  // A reader overloaded beside a junk signature, one step down: each signature's return is read on its own.
+  readonly oa: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): any } };
+  readonly on: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): never } };
+  readonly ok: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): Context.Key<string, never> } };
+  readonly ol: { readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof> } };
+  readonly os: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (ask: Ask<unknown>): any } };
+  // The reader in the middle of three: neither the first nor the last signature.
+  readonly om: { readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof>; (y: number): any } };
 }
 
 /**
@@ -453,6 +461,12 @@ const grantTypes = (
     | ".ov()"
     | ".n.deep()"
     | ".k.0()"
+    | ".oa.deep()"
+    | ".on.deep()"
+    | ".ok.deep()"
+    | ".ol.deep()"
+    | ".os.deep()"
+    | ".om.deep()"
   >();
   expectTypeOf<MustBeNever<ProofKeyPaths<LookAlikes>>>().toEqualTypeOf<never>();
   // The same walk finds a fill of an ask's key in each form, and only there: a place that, handed an ask, drops its key from a program's needs.
