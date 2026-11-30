@@ -36,8 +36,8 @@ import {
 import type { Project } from "./Project.ts";
 import type * as Signed from "./Signed.ts";
 
-/** The clock steps a walker takes between two moves: none, a few minutes, and more than a day. */
-const STEPS = [0, 0, 0, 0, 60_000, 180_000, 600_000, 3_600_000, DAY - 1, DAY + 1, 3 * DAY];
+/** The clock steps a walker takes between two moves: none, a few minutes, more than a day, and back by minutes or a day. */
+const STEPS = [0, 0, 0, 0, 60_000, 180_000, 600_000, 3_600_000, DAY - 1, DAY + 1, 3 * DAY, -600_000, -DAY];
 
 /** The next invite move at a model: valid most of the time, and one of each way to be wrong the rest. */
 const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number) => number): AnyMove => {
@@ -69,13 +69,37 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
     ),
   ];
   const ownKind = OWN_KINDS[next(OWN_KINDS.length)] ?? "window";
-  const roll = next(25);
+  const roll = next(30);
 
   // An accept that fits its invite, with a fresh key and sheet.
   const fitting = (target: InviteRow, bent?: Bent): AnyMove =>
     target.brings._ === "ownKey"
       ? accept(fresh, target.n, target.brings.kind, undefined, bent)
       : accept(fresh, target.n, "human", fresh + 1, bent);
+
+  /** (a2): an accept whose kind or sheet does not fit its invite. */
+  const misfit = (): AnyMove => {
+    // (a2): the kind or the sheet does not fit, and some also name a used key: NoSheet, WrongKind or SheetCarried come before KeyKnown. The kind of
+    // invite is picked first, each a third of the time, so the kinds a history makes less often are reached too.
+    const brings = (["newHuman", "sameHuman", "ownKey"] as const)[next(3)];
+    const kindOf = open.filter((each) => each.brings._ === brings);
+    const target = nth(kindOf.length > 0 ? kindOf : open, next);
+    const device = next(2) === 0 ? fresh : (nth(used, next) ?? fresh);
+
+    if (target === undefined) {
+      return accept(device, fresh + 2, "window", undefined);
+    }
+
+    const brought = target.brings;
+
+    if (brought._ === "ownKey") {
+      return next(2) === 0
+        ? accept(device, target.n, OWN_KINDS.find((kind) => kind !== brought.kind) ?? "hands", undefined)
+        : accept(device, target.n, brought.kind, fresh + 1);
+    }
+
+    return next(2) === 0 ? accept(device, target.n, "window", fresh + 1) : accept(device, target.n, "human", undefined);
+  };
 
   switch (roll) {
     case 0:
@@ -137,27 +161,10 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
 
       return target === undefined || next(3) === 0 ? accept(fresh, fresh + 2, "human", fresh + 1) : fitting(target);
     }
-    case 10: {
-      // (a2): the kind or the sheet does not fit, and some also name a used key: NoSheet, WrongKind or SheetCarried come before KeyKnown. Half pick an own
-      // invite, which a history makes less often.
-      const owned = open.filter((each) => each.brings._ === "ownKey");
-      const target = nth(next(2) === 0 && owned.length > 0 ? owned : open, next);
-      const device = next(2) === 0 ? fresh : (nth(used, next) ?? fresh);
-
-      if (target === undefined) {
-        return accept(device, fresh + 2, "window", undefined);
-      }
-
-      if (target.brings._ === "ownKey") {
-        return next(2) === 0
-          ? accept(device, target.n, OWN_KINDS.find((kind) => kind !== ownKind) ?? "hands", undefined)
-          : accept(device, target.n, target.brings.kind, fresh + 1);
-      }
-
-      return next(2) === 0
-        ? accept(device, target.n, "window", fresh + 1)
-        : accept(device, target.n, "human", undefined);
-    }
+    case 10:
+    case 28:
+    case 29:
+      return misfit();
     case 11: {
       // (a2): the key or the sheet already used, or the sheet the key itself.
       const target = nth(open, next);
@@ -259,6 +266,77 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
         ? inviteGrant(stranger.n, target.state.key, target.n, target.state.kind)
         : inviteGrant(signer.n, target.state.key, target.n, target.state.kind === "human" ? "window" : "human");
     }
+    case 25: {
+      // An own invite and its accept, or a misfit accept, so the own key's refusals at the accept and at the grant have something to work on.
+      const target = nth(
+        open.filter((each) => each.brings._ === "ownKey"),
+        next,
+      );
+
+      if (target === undefined) {
+        return invite(signer.n, fresh, signer.human, own(ownKind));
+      }
+
+      return next(2) === 0 ? fitting(target) : misfit();
+    }
+    case 26: {
+      // (g2): a second grant of a granted invite's key, or an own key granted by another human's key.
+      const granted = model.invites.filter((each) => each.state._ === "granted");
+      // An own key prefers one some other human's key could grant, so OtherHuman is reached.
+      const owned = accepted.filter(
+        (each) => each.brings._ === "ownKey" && humans.some((row) => row.human !== each.human),
+      );
+      const twoHumans = new Set(humans.map((row) => row.human)).size > 1;
+
+      // With two humans and no such key yet, set one up: an own invite, then its accept.
+      if (twoHumans && owned.length === 0 && next(2) === 0) {
+        const pending = nth(
+          open.filter((each) => each.brings._ === "ownKey"),
+          next,
+        );
+
+        return pending === undefined ? invite(signer.n, fresh, signer.human, own(ownKind)) : fitting(pending);
+      }
+
+      const target = nth(next(4) !== 0 && owned.length > 0 ? owned : granted, next);
+
+      if (target === undefined || target.state._ === "open") {
+        return invite(signer.n, fresh, newHuman, NEW);
+      }
+
+      const stranger = nth(
+        humans.filter((row) => row.human !== target.human),
+        next,
+      );
+
+      return inviteGrant(
+        (target.state._ === "accepted" ? (stranger ?? signer) : signer).n,
+        target.state.key,
+        target.n,
+        target.state.kind,
+      );
+    }
+    case 27: {
+      // (g2): a new human made since by another invite: an accepted invite for a human who is in now, or a second invite for a human one already names.
+      const made = accepted.filter(
+        (each) => each.brings._ === "newHuman" && knownHumans.includes(each.human) && each.state._ !== "open",
+      );
+      const target = nth(made, next);
+
+      if (target === undefined || target.state._ === "open") {
+        return invite(
+          signer.n,
+          fresh,
+          nth(
+            pendingNew.filter((h) => !knownHumans.includes(h)),
+            next,
+          ) ?? newHuman,
+          NEW,
+        );
+      }
+
+      return inviteGrant(signer.n, target.state.key, target.n, target.state.kind);
+    }
     case 18: {
       // (g3): a grant with no invite of a waiting key, a waiting sheet or an invite key.
       const waiting = accepted.flatMap((each) =>
@@ -280,7 +358,7 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
 };
 
 /** One step of an invite history: the move, its time, its signed value and the answer it must get. */
-interface TimedStep {
+export interface TimedStep {
   readonly move: AnyMove;
   readonly at: number;
   readonly signed: Signed.Signed;
@@ -300,7 +378,8 @@ export const inviteHistoryFor = (
   let at = next(1_000_000);
 
   for (let index = 0; index < length; index++) {
-    at += STEPS[next(STEPS.length)] ?? 0;
+    // A step back is a clock behind another service's: no rule asks that times rise. The time never goes below 0.
+    at = Math.max(0, at + (STEPS[next(STEPS.length)] ?? 0));
 
     const move = next(4) === 0 ? nextMove(ctx, model, next) : nextInviteMove(ctx, model, at, next);
     const verdict = judgeAny(model, move, at);

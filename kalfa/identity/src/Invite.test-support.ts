@@ -671,7 +671,10 @@ export const withSameInvite = (fx: Fixture & { readonly t0: number }): Fixture &
   t0: fx.t0,
 });
 
-/** (a1): one valid accept of each `brings`, with its time: the new human's at exactly one day after its invite. */
+/**
+ * (a1): one valid accept of each `brings`, with its time: the new human's at exactly one day after its invite. (t): two more kept behind their invite's time,
+ * at 0 and a millisecond before it, since no rule asks that times rise.
+ */
 export const validAccepts = (
   fx: Fixture & { readonly t0: number },
 ): ReadonlyArray<{ readonly note: string; readonly move: InviteMove; readonly at: number }> => {
@@ -681,6 +684,12 @@ export const validAccepts = (
     { note: "a new human, exactly one day after the invite", move: accept(F, V.J, "human", F + 1), at: j + DAY },
     { note: "the same human", move: accept(F, SAME_INVITE, "human", F + 1), at: j + 1 },
     { note: "a key of one's own", move: accept(F, V.O, "command", undefined), at: o },
+    { note: "a new human, kept at 0, behind its invite's time", move: accept(F, V.J, "human", F + 1), at: 0 },
+    {
+      note: "the same human, kept a millisecond before its invite's time",
+      move: accept(F, SAME_INVITE, "human", F + 1),
+      at: j - 1,
+    },
   ];
 };
 
