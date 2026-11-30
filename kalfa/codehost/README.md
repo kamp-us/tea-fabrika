@@ -81,7 +81,8 @@ const program = Effect.gen(function* () {
   `CodeHost`, so a program that only reads cannot write, by type.
 - **Each kind of write is in the program's requirements.** A host commit needs `Write.Commits`, and a comment `Write.Comments`. A host's
   layer provides the kinds it offers, so a program that commits over a host with no commits keeps `Commits` as a requirement and does not
-  compile. `Write` exports the two as types only: a program names them, and only `Writer.write` carries a write out.
+  compile. `Write` exports the two as types only, and the services' values hold nothing a program can call: a program names them, and
+  only `Writer.write` carries a write out.
 - **One span for each write, `codehost.commit`,** with `kalfa.codehost.repository`, `vcs.ref.head.name` (the branch),
   `vcs.ref.base.revision` (the parent), `kalfa.codehost.branch.new`, `kalfa.codehost.changes` (how many paths) and, only on success,
   `vcs.ref.head.revision` (the new commit). No path, message or file content is ever an attribute. `Writer` never retries.
@@ -116,7 +117,8 @@ const program = Effect.gen(function* () {
 ### Recording a write
 
 The app records each write; this package does not. Every write goes through `Writer.write`, so the app provides a `Writer` built over the
-adapter's one, and sees each of them. Everything a record needs is plain and safe to keep: `write.name` and `write.attributes` say what was
+adapter's one, and sees each of them. A program reaches no write but through the `Writer` its context holds: the root exports no writer, a
+write holds nothing but `name`, `attributes` and `answered`, and a service found by forging its key string holds nothing to call. Everything a record needs is plain and safe to keep: `write.name` and `write.attributes` say what was
 asked, and `write.answered(answer)` what came back, so a recorder that sees the answer only as a type variable still records it. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
@@ -206,12 +208,12 @@ checks it, so an adapter never trusts the ask: it answers what the host said. An
 
 ## An adapter's side
 
-An adapter is an entry point of this package (`/memory`, `/github`), since the adapter services of the kinds of write live in a file no
-entry point exports.
+An adapter is an entry point of this package (`/memory`, `/github`), since the adapter services of the kinds of write, their values
+(`CommitsAdapter`, `CommentsAdapter`) and `writer` live in a file no entry point exports.
 
 ```ts
 import * as CodeHost from "../CodeHost.ts";
-import { Comments, Commits } from "../internal/write.ts";
+import { Comments, CommentsAdapter, Commits, CommitsAdapter, writer } from "../internal/write.ts";
 
 // One typed function for each kind of read. No switch on a kind, and no cast.
 const reads: Read.Reads = {
@@ -220,10 +222,11 @@ const reads: Read.Reads = {
 };
 
 Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
-  Context.add(CodeHost.Writer, CodeHost.writer), // the one writer: one span for each write
-  // One service for each kind of write the host offers. Check an edit with git's own rule, so every host refuses the same paths.
-  Context.add(Commits, Commits.of({ commit: (ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */ })),
-  Context.add(Comments, Comments.of({ comment: (on, text) => /* Effect<Comment, HostUnreadable | WriteError> */ })),
+  Context.add(CodeHost.Writer, writer), // the one writer: one span for each write
+  // One service for each kind of write the host offers, its function held where no program reaches it. Check an edit with git's own
+  // rule, so every host refuses the same paths.
+  Context.add(Commits, new CommitsAdapter((ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */)),
+  Context.add(Comments, new CommentsAdapter((on, text) => /* Effect<Comment, HostUnreadable | WriteError> */)),
 );
 ```
 

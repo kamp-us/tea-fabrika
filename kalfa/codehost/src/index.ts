@@ -20,7 +20,7 @@ export * as AccessGrant from "./AccessGrant.ts";
 export * as ChangeRequest from "./ChangeRequest.ts";
 
 /**
- * The services that read from a host and write to it, and `make` and `writer`, which wrap an adapter's reads and writes.
+ * The services that read from a host and write to it, and `make`, which wraps an adapter's reads.
  *
  * @category services
  */
