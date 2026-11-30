@@ -41,7 +41,6 @@ import {
   type BuildId,
   buildFor,
   Canceled,
-  type Ending,
   type EndingNumber,
   Failed,
   type BuildRequest,
@@ -69,7 +68,7 @@ import type { Seated } from "./Fact.ts";
 import { Canceled as CanceledFact, Ended, type Fact, fromEntry, type Job, Requested, toEntry } from "./Fact.ts";
 import { Read } from "./Read.ts";
 import type * as Settings from "./Settings.ts";
-import { Slots, type Start } from "./Slots.ts";
+import { isEnding, Slots, type Start } from "./Slots.ts";
 
 /**
  * CI for one repository.
@@ -96,9 +95,6 @@ export class CI extends Context.Service<
 const KNOWN: ReadonlyArray<string> = ["Requested", "Seated", "Ended", "Canceled"];
 
 const isBuild = Schema.is(Schema.Union([Waiting, Running, Passed, Failed, Canceled]));
-
-const isEnding = (build: Build): build is Ending =>
-  !Predicate.isTagged(build, "Waiting") && !Predicate.isTagged(build, "Running");
 
 const isNoSuchBuild = Schema.is(NoSuchBuild);
 

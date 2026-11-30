@@ -107,7 +107,12 @@ const answer = Match.type<Tracked>().pipe(
   Match.exhaustive,
 );
 
-const isEnding = (build: Build): build is Ending =>
+/**
+ * Whether a build is over: passed, failed or canceled.
+ *
+ * @category guards
+ */
+export const isEnding = (build: Build): build is Ending =>
   !Predicate.isTagged(build, "Waiting") && !Predicate.isTagged(build, "Running");
 
 /**
