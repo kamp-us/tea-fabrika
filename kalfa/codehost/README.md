@@ -250,7 +250,6 @@ CodeHostGitHub.layer(values); // Layer<CodeHost | Writer | Comments, never, GitH
 | Client failure | Code hosting error |
 |---|---|
 | `RateLimited`, `ServerError` (5xx), `Unavailable` | `HostUnavailable` |
-| `ClientError` 429, or 403 whose message starts `API rate limit exceeded` or holds `secondary rate limit` | `HostUnavailable` |
 | `ClientError` 404 | none on the one read, `HostRefused` on a list (a missing repository and a hidden one look the same) |
 | any other `ClientError` | `HostRefused` |
 | `Undecodable` answer | `HostUnreadable` |

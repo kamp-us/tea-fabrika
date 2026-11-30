@@ -286,7 +286,9 @@ const layer = GitHubTest.layer([
   when no body was sent. A route whose only 2xx is not 200 asks for the status: `answer(CancelRun, f, { status: 202 })`. The
   value is part of the description's answer: every key is optional, at any depth, and a key the description lacks does not
   compile. Fields the caller does not read are fine, as GitHub sends them.
-- **`refuse(op, said)`** replies with a 4xx and GitHub's own error body, which `call` reads as it reads GitHub's.
+- **`refuse(op, said)`** replies with a 4xx and GitHub's own error body, which `call` reads as it reads GitHub's. The fake runs
+  the live client's rate-limit rule, so `refuse` with status 429, or a 403 whose message names a secondary rate limit, fails
+  with `RateLimited`.
 - **A login** is not needed: the fake stands where the live Layer goes, so a caller's test never logs in. A request the fake is
   handed says who it would go as in `auth` (`Login`, `App`, `None` or `Token`). This package's own laws log in as the App and as
   an installation over this fake, with throwaway keys, in Node and in workerd.
