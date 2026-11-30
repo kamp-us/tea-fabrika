@@ -10,11 +10,35 @@ import { CommitId } from "@kalfa/git/CommitId";
 import { type BranchName, toRef } from "@kalfa/git/Ref";
 import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
 import type * as Tree from "@kalfa/git/Tree";
-import { Context, Data, Effect, HashMap, HashSet, Layer, Match, Option, Ref, Result, Schema } from "effect";
+import {
+  Context,
+  Data,
+  DateTime,
+  Duration,
+  Effect,
+  HashMap,
+  HashSet,
+  Layer,
+  Match,
+  Option,
+  Redacted,
+  Ref,
+  Result,
+  Schema,
+} from "effect";
+import * as AccessGrant from "./AccessGrant.ts";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as Comment from "./Comment.ts";
-import { HostRefused, type HostUnavailable, type ReadError, type WriteError, WriteMayHaveApplied } from "./Errors.ts";
+import {
+  HostRefused,
+  type HostUnavailable,
+  type HostUnreadable,
+  type ReadError,
+  type WriteError,
+  WriteMayHaveApplied,
+} from "./Errors.ts";
+import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
 import { Comments, Commits } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
@@ -69,6 +93,31 @@ export class Unclear extends Data.TaggedClass("Unclear")<{ readonly applies: boo
 export type Trouble = HostUnavailable | HostRefused | Unclear;
 
 /**
+ * How a grant is made to fail: the host is down, it says no, or it answers what cannot be read.
+ *
+ * @category models
+ */
+export type GrantTrouble = HostUnavailable | HostRefused | HostUnreadable;
+
+/**
+ * How the memory host gives access grants, as plain data.
+ *
+ * **Details**
+ *
+ * `installed` holds the repositories it gives grants for, as exact text. `account` is the account every grant acts as. `opens` is the actions every
+ * grant opens, or none for exactly the asked ones. `lasts` is the host's own time for a grant. `failing` is the failure every grant gives now, or none.
+ *
+ * @category models
+ */
+export interface Access {
+  readonly installed: HashSet.HashSet<RepositoryPath>;
+  readonly account: HostAccount.HostAccount;
+  readonly opens: Option.Option<ReadonlyArray<AccessGrant.Action>>;
+  readonly lasts: Duration.Duration;
+  readonly failing: Option.Option<GrantTrouble>;
+}
+
+/**
  * A comment the memory host holds: its id, its target and its text, byte for byte.
  *
  * @category models
@@ -80,11 +129,13 @@ export interface HeldComment {
 }
 
 /**
- * A host as a plain value: change requests by id and the reads made to fail, repositories of commits and branches and the writes made to fail, how many commits it made, the issues it holds, and its comments in the order posted.
+ * A host as a plain value: change requests by id and the reads made to fail, repositories of commits and branches and the writes made to fail, how many commits it made, the issues it holds, its comments in the order posted, and how it gives access grants.
  *
  * @category models
  */
 export interface Host {
+  /** How the host gives access grants: the repositories it gives them for, as whom, what it opens, for how long, and the failure it gives now. */
+  readonly access: Access;
   readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
   readonly failing: ReadonlyMap<Read.Name, ReadError>;
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
@@ -100,6 +151,13 @@ export interface Host {
  * @category constructors
  */
 export const empty: Host = {
+  access: {
+    installed: HashSet.empty(),
+    account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(1), name: "memory" }),
+    opens: Option.none(),
+    lasts: Duration.hours(1),
+    failing: Option.none(),
+  },
   changeRequests: HashMap.empty(),
   failing: new Map(),
   repositories: HashMap.empty(),
@@ -550,6 +608,102 @@ export const layer = (
         Context.add(Commits, commits),
         Context.add(Comments, comments),
         Context.add(MemoryHost, controls),
+      );
+    }),
+  );
+
+// ---------------------------------------------------------------------------------------------------------
+// Access grants
+// ---------------------------------------------------------------------------------------------------------
+
+const withAccess = (host: Host, access: Partial<Access>): Host => ({ ...host, access: { ...host.access, ...access } });
+
+/**
+ * Installs the host on a repository, so it gives access grants for it. The path is kept as exact text.
+ *
+ * @category constructors
+ */
+export const install = (host: Host, repository: RepositoryPath): Host =>
+  withAccess(host, { installed: HashSet.add(host.access.installed, repository) });
+
+/**
+ * Sets how the host gives access grants from now on: as which account, what each one opens (none for exactly what was asked), and for how long.
+ *
+ * @category constructors
+ */
+export const grantAs = (host: Host, how: Partial<Pick<Access, "account" | "opens" | "lasts">>): Host =>
+  withAccess(host, how);
+
+/**
+ * Makes every access grant fail with this trouble from now on.
+ *
+ * @category constructors
+ */
+export const failGrants = (host: Host, trouble: GrantTrouble): Host =>
+  withAccess(host, { failing: Option.some(trouble) });
+
+/**
+ * Makes access grants answer again.
+ *
+ * @category constructors
+ */
+export const answerGrants = (host: Host): Host => withAccess(host, { failing: Option.none() });
+
+/**
+ * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`.
+ * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time. The secret is the text
+ * `memory-access-grant-<n>`; no key signs anything.
+ *
+ * @category constructors
+ */
+export const give = (
+  host: Host,
+  asked: AccessGrant.Asked,
+  at: DateTime.Utc,
+  n: number,
+): Result.Result<AccessGrant.Answer, GrantTrouble> => {
+  const { access } = host;
+
+  if (Option.isSome(access.failing)) {
+    return Result.fail(access.failing.value);
+  }
+
+  if (!HashSet.has(access.installed, asked.repository)) {
+    return Result.fail(new HostRefused({}));
+  }
+
+  return Result.succeed({
+    account: access.account,
+    repositories: [asked.repository],
+    actions: Option.getOrElse(access.opens, () => asked.actions),
+    expires: DateTime.addDuration(at, access.lasts),
+    secret: Redacted.make(`memory-access-grant-${n}`),
+  });
+};
+
+/**
+ * The memory host's access grants, over the host its controls hold, with the settings the core reads. Each build counts its grants from 1, so each
+ * grant has its own secret. It needs no key and no Secrets.
+ *
+ * @category layers
+ */
+export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.AccessGrants, never, MemoryHost> =>
+  Layer.effect(
+    AccessGrant.AccessGrants,
+    Effect.gen(function* () {
+      const controls = yield* MemoryHost;
+      const count = yield* Ref.make(0);
+
+      return AccessGrant.make(
+        (asked) =>
+          Effect.gen(function* () {
+            const host = yield* controls.get;
+            const at = yield* DateTime.now;
+            const n = yield* Ref.updateAndGet(count, (made) => made + 1);
+
+            return yield* Effect.fromResult(give(host, asked, at, n));
+          }),
+        settings,
       );
     }),
   );

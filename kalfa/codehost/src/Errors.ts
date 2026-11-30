@@ -7,6 +7,7 @@
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Schema } from "effect";
+import { Action } from "./internal/action.ts";
 
 // The failure under an error, if it has one: never shown, and written as `"<redacted>"` in JSON.
 const fields = { cause: Schema.optional(Hidden.Cause) };
@@ -73,3 +74,26 @@ export class WriteMayHaveApplied extends Schema.TaggedError<WriteMayHaveApplied,
  * @category errors
  */
 export type WriteError = HostUnavailable | HostRefused | WriteMayHaveApplied;
+
+/**
+ * The host's access grant is not the one asked: it opens another repository, less or more than was asked, or it is already out of time. It holds the
+ * actions asked and the actions the host opened, and never the secret.
+ *
+ * @category errors
+ */
+export class GrantRefused extends Schema.TaggedError<GrantRefused, { readonly brand: unique symbol }>()(
+  "GrantRefused",
+  {
+    reason: Schema.Literals(["repositories", "narrower", "wider", "expired"]),
+    asked: Schema.Array(Action),
+    opened: Schema.Array(Action),
+  },
+) {}
+
+/**
+ * Every failure of an access grant. A grant reads no list, so it never fails `TooMany`, and a grant made but never received opens nothing, so it
+ * never fails `WriteMayHaveApplied`.
+ *
+ * @category errors
+ */
+export type GrantError = GrantRefused | HostUnavailable | HostRefused | HostUnreadable;
