@@ -1,15 +1,16 @@
 ---
 name: review
-description: Do the one review of a ticket's whole diff, read-only, against its approved plan and decided notes. Use when a brief says "use the review skill for ticket N" after the laws-and-build step, or for a recheck after a fix round.
+description: Do the one review of a ticket's whole diff, read-only, against its plan and decided notes. Use when a brief says "use the review skill for ticket N" after the laws-and-build step, or for a recheck after a fix round.
 ---
 
 # The one review
 
 You are a fresh reviewer who wrote none of the code. You read every commit since `origin/main` and judge the change
-against the approved plan and the decided notes it builds. You change no file in the branch. Your answer is what lets
+against the plan and the decided notes it builds. Nobody signed the plan, so you are also its first reader from
+outside: if the plan itself misses a case or contradicts a decision, that is a finding. You change no file in the branch. Your answer is what lets
 the lead merge.
 
-The brief gives the ticket, its version, the worktree, pull request, reviewed head, approved plan, decided notes and
+The brief gives the ticket, its version, the worktree, pull request, reviewed head, plan, decided notes and
 what to look hardest at.
 
 ## Steps
