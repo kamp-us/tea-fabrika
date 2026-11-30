@@ -52,9 +52,35 @@ same Ledger answers as the old one did.
 `get(read)` reads, folds and answers the read.
 
 The layer owns one fiber that reads the host's `changes`. Each `HostEnded` of a build CI holds as running is kept as
-`Ended`, then the seating rounds run, so the next waiting build starts. An ending of a build that is not running is not
-written. A failed round is logged as a warning and the fiber reads on; when `changes` itself fails, the fiber logs a
+`Ended`, and each `HostCanceled` of one as `Canceled` by `person`, then the seating rounds run, so the next waiting build
+starts. CI sends no cancel of its own yet, so every cancel the host reports is a person's. An ending or a cancel of a
+build that is not running is not written. A failed round is logged as a warning and the fiber reads on; when `changes` itself fails, the fiber logs a
 warning and stops, so endings are not read again until a restart.
+
+## Wait for a verdict, watch a read, read the endings
+
+```ts
+// The verdict: ask for a build and wait for it to end. It needs CI, as Effect's Workflow.execute needs its engine.
+const verdict = CI.verdict({ commit, class: "main" }, requestId) // Passed | Failed, or fails BuildCanceled
+
+// A watch: the answer now, then each answer that differs from the last.
+const page = Stream.unwrap(CI.CI.useSync((ci) => ci.watch(Read.slots))) // Stream<Slots, CiUnavailable>
+
+// The endings: each once, numbered 1, 2, 3 ... with no gaps. A reader saves the last number and resumes after it.
+const next = Stream.unwrap(CI.CI.useSync((ci) => ci.endings(Option.some(saved)))) // Stream<Numbered, CiUnavailable>
+```
+
+- `watch(read)` folds CI's stream, answers the read, then waits with the Ledger's `wait` until the stream grows, reads
+  only what is new, and answers again; an answer equal to the last is dropped. It never ends by itself.
+- `endings(after)` rides the same folds and gives each ending after the number `after`, or every one for none.
+- `CI.verdict(ask, id)` is `request`, then a watch of `Read.build` until it is an ending. A canceled build has no
+  verdict, so it fails `BuildCanceled` with the build and its canceler. Asked again under the same id, it answers the
+  same. It adds no error of its own besides `BuildCanceled`.
+
+Each reader gets its own reads and waits, and a reader that stops interrupts its wait. Neither stream retries: a failed
+read or wait ends it as `CiUnavailable`. A caller that wants to go on retries with a `Schedule` (`Stream.retry`), and a
+reader of the endings resumes after the last number it saw, so a retry loses nothing. No call has a timeout of its own;
+a caller bounds one with `Effect.timeout`.
 
 An entry on CI's stream of a type CI does not know is skipped. One of CI's own types that does not decode, or that the
 fold refuses, fails the call as `CiUnavailable` with a `BadRow`.
@@ -155,6 +181,7 @@ fold.
 | `HostError` | the host could not do what it was asked |
 | `CiRefused` | the Ledger will not keep a fact: its `reason` is `AdmissionRefused`, `TooBig` or `IdReused` |
 | `CiUnavailable` | CI could not answer now: its `reason` is `Unreachable`, `StorageFailed`, `BadRow`, `HostError` or `RevisionConflict` |
+| `BuildCanceled` | `verdict` of a build that was canceled: it names the build and its canceler |
 
 The reason of `CiRefused` and `CiUnavailable` is also their `cause`, so a print names it. A caller that retries reads
 the reason first: a retry never helps after `BadRow`.
@@ -178,7 +205,10 @@ also has `error.type`, the failure's tag.
 | Span | Attributes |
 |---|---|
 | `ci.request` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known |
-| `ci.get` | `cicd.pipeline.run.id`; `cicd.pipeline.run.state` `pending` or `executing`, or `cicd.pipeline.result` `success` or `failure` |
+| `ci.get` | `cicd.pipeline.run.id`; `cicd.pipeline.run.state` `pending` or `executing`, or `cicd.pipeline.result` `success`, `failure` or `cancellation` |
+| `ci.verdict` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known; `cicd.pipeline.result` at the end. It is the parent of its `ci.request` and `ci.watch` |
+| `ci.watch` | `kalfa.ci.read` (`build` or `slots`); `cicd.pipeline.run.id` for a read of one build |
+| `ci.endings` | `kalfa.ci.after`, the number it resumes after, left out for none |
 | `ci.seat` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `kalfa.ci.class`, `kalfa.ci.expected_revision` |
 | `ci.holds` | `vcs.ref.head.revision` |
 | `ci.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision` |
