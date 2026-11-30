@@ -33,6 +33,7 @@ Some procedures you delegate live in other skills, installed beside this one. To
 - **Starts.** A new step-agent session that stays pending has likely failed its environment setup; read its start error (`get_session`, `last_init_error`). After any change to the environment's setup script, start one small probe session and see it run before starting lanes on it.
 - **Heads.** A step agent's report quotes its branch head as the remote sees it (`git ls-remote origin <branch>`); compare it with the head it claims before acting on the report.
 - **Reading results.** Read a step agent's one-line summary from the session list first; pull its full final text only when it has finished.
+- **Archive when done.** When a lane reports merged, or its work is otherwise finished, check it has no unpushed work (`get_session`, `unpushed_work`) and archive it the same turn, so the owner's session list shows only lanes that are working. A follow-up check you still owe goes in a scheduled message to yourself, not in a lane kept open.
 - **Pushes promptly.** A step agent pushes each commit as soon as it is made, so nothing waits in its box.
 
 ## Remember
