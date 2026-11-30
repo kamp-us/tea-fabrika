@@ -1,8 +1,10 @@
 // Today's CI, serving both versions. The turbo job's fast-depth time tables (monorepo M1): one per turbo run, from
 // turbo's own run summary (`--summarize` writes `.turbo/runs/<id>.json`), with each task's seconds and whether the
 // cache replayed it; and one of plain test files, from Vitest JSON reports, with each file's package and seconds and
-// the files over D3's budget counted. They go to the job summary and to a folder the job uploads, with the run
-// summaries beside them. Advice only: a missing or broken input gives an unavailable table, and the program exits 0.
+// the files over D3's budget counted. The files table holds only files this run measured: turbo caches a test task's
+// report with it, so a task the cache replayed brings back an old run's report, and its files are left out and named
+// in one line. They go to the job summary and to a folder the job uploads, with the run summaries beside them. Advice
+// only: a missing or broken input gives an unavailable table, and the program exits 0.
 //
 //   node .github/ci/fast-times.ts --out <folder> [--files <report.json or glob>]...
 import { appendFileSync, copyFileSync, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -79,6 +81,92 @@ const Report = Schema.Struct({
   ),
 });
 
+// The pick's own read of a run summary: each task's folder, the outputs it names from there, when it started and
+// whether the cache replayed it. Turbo 2.11.13 writes `null` outputs for a task that names none, such as a typecheck
+// or the root's `//#check` (folder ""). A summary without these still gives its run table through `Summary`.
+const Writers = Schema.Struct({
+  tasks: Schema.Array(
+    Schema.Struct({
+      taskId: Schema.String,
+      directory: Schema.String,
+      outputs: Schema.NullOr(Schema.Array(Schema.String)),
+      cache: Schema.Struct({ status: Schema.Literals(["HIT", "MISS"]) }),
+      execution: Schema.Struct({ startTime: Schema.Finite }),
+    }),
+  ),
+});
+
+type Writer = (typeof Writers.Type)["tasks"][number];
+
+/** What the files table left out: each replayed report's task and how many files it held, and the unread summaries. */
+export type LeftOut = {
+  readonly replayed: readonly { readonly task: string; readonly files: number }[];
+  readonly unread: number;
+};
+
+/** The files this run measured, and what was left out. A replayed file has no place in `files`. */
+export type Picked = { readonly files: readonly TestFile[]; readonly left: LeftOut };
+
+/**
+ * Whether `task` writes the report at `path`, a path from the root: one of its outputs, from its folder, is that path.
+ * Outputs are compared as literal paths, so a glob output never matches; the test task's one output is the literal
+ * `.turbo/test-report.json` (FT4 pins it). A task with `null` outputs writes nothing.
+ */
+const writes = (task: Writer, path: string): boolean =>
+  (task.outputs ?? []).some((output) => join(task.directory, output) === path);
+
+/**
+ * The task that replayed a report, of the tasks that write it: a hit among those that started last, so the label's
+ * `--force` run after the affected one decides. None when the last ones all missed, or when no task writes it.
+ */
+const replayer = (writers: readonly Writer[]): string | undefined => {
+  const last = Math.max(...writers.map((task) => task.execution.startTime));
+
+  return writers.find((task) => task.execution.startTime === last && task.cache.status === "HIT")?.taskId;
+};
+
+/**
+ * Each report's files, kept when this run measured them: the task that started last of those across `summaries` that
+ * write the report missed the cache, or no task writes it. A report no task writes is a run turbo did not make, such as
+ * the job's direct repo-project run. Gap, local only: an old report with no summary on disk reads as measured; on CI
+ * the checkout is fresh and every turbo test run passes `--summarize`. A summary the pick cannot read counts as unread.
+ */
+export const pick = (
+  reports: readonly { readonly path: string; readonly input: unknown }[],
+  summaries: readonly unknown[],
+  root: string,
+  packageOf: (path: string) => string,
+): Picked => {
+  const decoded = summaries.map((input) => Schema.decodeUnknownResult(Writers)(input));
+  const tasks = decoded.flatMap((summary) => (Result.isSuccess(summary) ? summary.success.tasks : []));
+
+  const read = reports.map(({ path, input }) => {
+    const at = relative(root, resolve(root, path));
+    const files = readTestFiles(input, root, packageOf);
+
+    return {
+      task: replayer(tasks.filter((task) => writes(task, at))),
+      files: files._tag === "read" ? files.rows : [],
+    };
+  });
+
+  const replayed = new Map<string, number>();
+
+  for (const { task, files } of read) {
+    if (task !== undefined) {
+      replayed.set(task, (replayed.get(task) ?? 0) + files.length);
+    }
+  }
+
+  return {
+    files: read.flatMap(({ task, files }) => (task === undefined ? files : [])),
+    left: {
+      replayed: [...replayed].map(([task, files]) => ({ task, files })),
+      unread: decoded.filter(Result.isFailure).length,
+    },
+  };
+};
+
 /** A Vitest JSON report's files, each with the package `packageOf` names for its path from `root`. */
 export const readTestFiles = (input: unknown, root: string, packageOf: (path: string) => string): Section<TestFile> => {
   const decoded = Schema.decodeUnknownResult(Report)(input);
@@ -122,14 +210,40 @@ export const runTable = (run: Run, how: string): string =>
       : `Unavailable: ${cell(run.tasks.reason)}`,
   ].join("\n\n");
 
-/** The plain test files' table, with how many took over the budget and how the numbers were measured. */
-export const filesTable = (files: Section<TestFile>, how: string): string =>
+/** `n` of a thing, in the singular for one. */
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What the table left out, always said, so a missing line never reads as "nothing left out". */
+const leftOutLine = (left: LeftOut): string =>
+  [
+    left.replayed.length === 0
+      ? "Left out: none; every report was measured this run."
+      : `Left out: the ${count(
+          left.replayed.reduce((sum, row) => sum + row.files, 0),
+          "file",
+          "files",
+        )} of ${count(left.replayed.length, "package", "packages")} whose test task turbo replayed from its cache, so this run did not measure them: ${left.replayed
+          .toSorted((a, b) => (a.task < b.task ? -1 : a.task > b.task ? 1 : 0))
+          .map((row) => `${cell(row.task)} (${row.files})`)
+          .join(", ")}.`,
+    ...(left.unread > 0
+      ? [
+          `${count(left.unread, "run summary", "run summaries")} could not be read, so a file above may be a replayed one.`,
+        ]
+      : []),
+  ].join(" ");
+
+/**
+ * The plain test files' table, with how many of the files this run measured took over the budget, what was left out
+ * and how the numbers were measured.
+ */
+export const filesTable = (files: Section<TestFile>, left: LeftOut, how: string): string =>
   [
     "### Plain test files",
     `Measured on ${cell(how)}.`,
     ...(files._tag === "read"
       ? [
-          `${files.rows.filter((row) => row.seconds > BUDGET).length} of ${files.rows.length} files whose tests took over ${BUDGET} s (import and setup not counted), against D3's budget for one plain test file.`,
+          `${files.rows.filter((row) => row.seconds > BUDGET).length} of ${files.rows.length} files measured this run whose tests took over ${BUDGET} s (import and setup not counted), against D3's budget for one plain test file.`,
           table(
             ["File", "Package", "Tests' seconds", `Over ${BUDGET} s`],
             [2],
@@ -142,6 +256,7 @@ export const filesTable = (files: Section<TestFile>, how: string): string =>
           ),
         ]
       : [`Unavailable: ${cell(files.reason)}`]),
+    leftOutLine(left),
   ].join("\n\n");
 
 /** The name of the nearest package above `path`, a path from `root`, or `root` itself when none is. */
@@ -196,11 +311,12 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
     ),
   ];
 
-  const files = reports.flatMap((path) => {
-    const read = readTestFiles(json(resolve(root, path)), root, (file) => packageAt(root, file));
-
-    return read._tag === "read" ? read.rows : [];
-  });
+  const picked = pick(
+    reports.map((path) => ({ path, input: json(resolve(root, path)) })),
+    runs.map(({ input }) => input),
+    root,
+    (file) => packageAt(root, file),
+  );
 
   const text = [
     "## Fast-depth times",
@@ -214,7 +330,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
       ? []
       : [
           filesTable(
-            { _tag: "read", rows: files },
+            { _tag: "read", rows: picked.files },
+            picked.left,
             `${runner}, ${depth}; the root run with ${env["FABRIKA_MAX_WORKERS"] ?? "3"} Vitest workers (FABRIKA_MAX_WORKERS), a package's own run with Vitest's default; a file's time runs from its first test's start to its last test's end, as Vitest's JSON report gives it, so import, collection, the setup file and hooks outside the tests are not counted`,
           ),
         ]),
