@@ -1,4 +1,4 @@
-// The run root's sweep (`run-root.sweep.ts`), on real processes. Main Vitest calls `sweep` on
+// The suite root's sweep (`suite-root.sweep.ts`), on real processes. Main Vitest calls `sweep` on
 // its `exit` and as its teardown: it ends every child process a fixture noted, then removes the root.
 // Here the law makes a root of its own, notes real children in it and calls `sweep` itself; the path
 // through main Vitest's signal handler is held by L16's pinned laws (`resources.laws.visual.test.ts`).
@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Array as Arr, Effect, Option, Schema } from "effect";
-import { sweep } from "./run-root.sweep.ts";
-import { RunRoot } from "./run-root.test-support.ts";
+import { sweep } from "./suite-root.sweep.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 const SEED = 119120;
 
@@ -112,7 +112,7 @@ const one = (c: Case) =>
   Effect.scoped(
     Effect.gen(function* () {
       const path = yield* scratch;
-      const root = yield* RunRoot.from(path);
+      const root = yield* SuiteRoot.from(path);
       const folders = yield* Effect.forEach(c.folders, (prefix) => root.folder(prefix));
       expect(Arr.every(folders, (folder) => folder.startsWith(`${path}/`) && existsSync(folder))).toBe(true);
 

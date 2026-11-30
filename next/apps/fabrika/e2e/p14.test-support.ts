@@ -36,7 +36,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type Browser, type BrowserContext, chromium, type Page, type WebSocket as PageSocket } from "playwright";
 import type { TestContext } from "vitest";
 import { heldPort } from "../src/port.test-support.ts";
-import { RunRoot } from "./run-root.test-support.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 const APP = resolve(import.meta.dirname, "..");
 
@@ -131,8 +131,8 @@ const note = (row: Readonly<Record<string, unknown>>) =>
 /** One owned resource: acquired, noted, then the planted fault if it names this one; released within
  *  10 s by the scope and noted again. The release is registered before the fault can fire. When the
  *  worker is killed first (Vitest sends it SIGKILL once its main process is gone), no release runs:
- *  a home lives in the run root and a child process is noted there, so main Vitest's sweep ends and
- *  removes them (`run-root.global-setup.ts`). */
+ *  a home lives in the suite root and a child process is noted there, so main Vitest's sweep ends and
+ *  removes them (`suite-root.global-setup.ts`). */
 const owned = <A, E, R>(
   at: Resource,
   acquire: Effect.Effect<A, E, R>,
@@ -169,7 +169,7 @@ export const homeWithCredential = (credential: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const root = yield* RunRoot.provided;
+    const root = yield* SuiteRoot.provided;
 
     const dir = yield* owned(
       "home",
@@ -223,7 +223,7 @@ const stop = (c: NodeChildProcess) =>
 /** The real `dev.ts` on a held port in `h`, ready when `/` answers. `env` adds to its environment. */
 export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
-    const root = yield* RunRoot.provided;
+    const root = yield* SuiteRoot.provided;
     const { port } = yield* owned(
       "port",
       heldPort(),

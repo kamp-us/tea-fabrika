@@ -45,7 +45,7 @@ import type { Built } from "../src/build.ts";
 import { heldPort } from "../src/port.test-support.ts";
 import * as RecordWireTest from "../src/record-wire.test-support.ts";
 import { programs } from "../src/table.ts";
-import { RunRoot } from "./run-root.test-support.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 const APP = resolve(import.meta.dirname, ".."),
   ROOT = resolve(APP, "../../..");
@@ -324,7 +324,7 @@ const note = (row: Readonly<Record<string, unknown>>) =>
 
 /** One owned resource: acquired, noted with its facts, released by the scope within 10 s, noted again.
  *  When the worker is killed first (Vitest sends it SIGKILL once its main process is gone), no release
- *  runs: the home lives in the run root, which main Vitest's sweep removes (as p14.test-support.ts's
+ *  runs: the home lives in the suite root, which main Vitest's sweep removes (as p14.test-support.ts's
  *  `owned`). */
 const owned = <A, E, R>(
   at: Resource,
@@ -373,7 +373,7 @@ Object.assign(globalThis, {
 
 /** The whole fixture in the caller's scope: home, the tab build, server, browser, context and page. */
 const servedCounter = Effect.gen(function* () {
-  const root = yield* RunRoot.provided;
+  const root = yield* SuiteRoot.provided;
 
   const home = yield* owned(
     "home",

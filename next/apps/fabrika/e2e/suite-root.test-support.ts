@@ -1,5 +1,5 @@
-// The worker's side of the run root (`run-root.global-setup.ts` says what it is). A fixture makes its
-// temp home inside this run's root and notes each child process it starts there, so main Vitest ends
+// The worker's side of the suite root (`suite-root.global-setup.ts` says what it is). A fixture makes its
+// temp home inside this suite root and notes each child process it starts there, so main Vitest ends
 // and removes them even when this worker is killed. There is no fallback to a bare `/tmp`: a folder
 // made there is one nobody sweeps.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -7,22 +7,22 @@ import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { inject } from "vitest";
 
-/** Main Vitest provided no run root: the package config lost its globalSetup. */
-export class RunRootMissing extends Schema.TaggedError<RunRootMissing, { readonly brand: unique symbol }>()(
-  "RunRootMissing",
+/** Main Vitest provided no suite root: the package config lost its globalSetup. */
+export class SuiteRootMissing extends Schema.TaggedError<SuiteRootMissing, { readonly brand: unique symbol }>()(
+  "SuiteRootMissing",
   {},
 ) {}
 
-/** This run's root, an absolute path. */
-export class RunRoot extends Schema.Class<RunRoot, { readonly brand: unique symbol }>("RunRoot")({
+/** The suite root of this main Vitest process, an absolute path. */
+export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique symbol }>("SuiteRoot")({
   path: Schema.String.check(Schema.isPattern(/^\//)),
 }) {
-  /** The root at `path`, or RunRootMissing when `path` is not an absolute path. */
+  /** The root at `path`, or SuiteRootMissing when `path` is not an absolute path. */
   static readonly from = (path: unknown) =>
-    Schema.decodeUnknownEffect(RunRoot)({ path }).pipe(Effect.mapError(() => RunRootMissing.make({})));
+    Schema.decodeUnknownEffect(SuiteRoot)({ path }).pipe(Effect.mapError(() => SuiteRootMissing.make({})));
 
-  /** The root main Vitest provided this run. */
-  static readonly provided = Effect.suspend(() => RunRoot.from(inject("runRoot")));
+  /** The root main Vitest provided this worker. */
+  static readonly provided = Effect.suspend(() => SuiteRoot.from(inject("suiteRoot")));
 
   /** A new folder in the root, named `prefix` and six random characters. */
   folder(prefix: string) {

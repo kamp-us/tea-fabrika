@@ -1,5 +1,5 @@
-// The run root's sweep: it ends the processes fixtures noted under a run root, then removes the root.
-// Main Vitest runs it from `run-root.global-setup.ts`, inside an `exit` listener, so it is synchronous:
+// The suite root's sweep: it ends the processes fixtures noted under a suite root, then removes the root.
+// Main Vitest runs it from `suite-root.global-setup.ts`, inside an `exit` listener, so it is synchronous:
 // no promise settles there.
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";

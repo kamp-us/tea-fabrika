@@ -74,7 +74,7 @@ const suite = (trace: string, fault: Fault | undefined, target: Target) =>
         [
           VITEST,
           "run",
-          // The package's own config, which makes the run root its fixtures' homes live in.
+          // The package's own config, which makes the suite root its fixtures' homes live in.
           "--config",
           join(APP, "vitest.config.ts"),
           "--root",
@@ -198,7 +198,7 @@ const leftBehind = (trace: ReadonlyArray<Row>) =>
  *  once, and since vitest 5.1.1 its watchdog then sends the worker SIGKILL, so the worker's own
  *  releases and `exit` listeners never run (CI run 46218044428, a `fh.` home left behind). What the
  *  fixtures own lives in the run's root, which main Vitest's `exit` sweep ends and removes
- *  (`run-root.global-setup.ts`). */
+ *  (`suite-root.global-setup.ts`). */
 const interrupt = (child: ChildProcess, trace: string, signal: NodeJS.Signals) =>
   Effect.gen(function* () {
     while (!Arr.some(rows(trace), (r) => r.holding !== undefined)) {
