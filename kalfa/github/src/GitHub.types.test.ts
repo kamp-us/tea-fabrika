@@ -11,6 +11,7 @@ import * as GitHub from "./GitHub.ts";
 import type * as Check from "./internal/Check.ts";
 import type { VECTORS } from "./Octokit.test-support.ts";
 import {
+  BRANCHES,
   CANCEL,
   CHECK_RUNS,
   CONTRIBUTORS,
@@ -723,9 +724,26 @@ const contributors = GitHub.route(CONTRIBUTORS, {
   bodiless: [204],
 });
 
+// A route typed over two GET names, each with a declared answer and no 2xx without a body: read name by name, it passes every
+// check but the one that asks for a single name.
+type TwoNames = GitHub.Route<
+  typeof BRANCHES | typeof CHECK_RUNS,
+  Schema.$Array<Schema.Unknown>,
+  Schema.Struct<Record<never, never>>,
+  never
+>;
+
 // T20. Plant: drop `Pageable` from the parameter, and the `POST` line compiles; check only the method, and the no-success line
-// compiles; read `Pageable` on the union as a whole instead of member by member, and the mixed union compiles.
-const pagesType = (either: boolean, widened: GitHub.AnyRoute) => {
+// compiles; read `Pageable` on the union as a whole instead of member by member, and the mixed union compiles; drop the
+// one-name branch from `Check.Pageable`, and the widened and two-name lines compile; refuse only the full `RouteName`, and the
+// two-name line compiles.
+const pagesType = (
+  either: boolean,
+  widened: GitHub.AnyRoute,
+  wideInput: GitHub.Input<GitHub.AnyRoute>,
+  twoNames: TwoNames,
+  twoInput: GitHub.Input<TwoNames>,
+) => {
   const params = { ...RepoParams, ref: "main" };
   const query = { per_page: 1 };
 
@@ -787,13 +805,32 @@ const pagesType = (either: boolean, widened: GitHub.AnyRoute) => {
     Stream.Stream<GitHub.Success<typeof ListCheckRuns> | GitHub.Success<typeof ListBranches>, Failures, GitHub.GitHub>
   >();
 
+  // A route typed over several route names is refused as a whole, with an input as wide as the route, so only the route can
+  // be refused.
   // @ts-expect-error a widened route says nothing of its method or its answer
-  const loose = GitHub.pages(widened, { params });
+  const loose = GitHub.pages(widened, wideInput);
+  // @ts-expect-error a route typed over two GET names says nothing of which one is sent
+  const twoGets = GitHub.pages(twoNames, twoInput);
 
-  expectTypeOf([same, extra, bare, wrong, post, put, patch, del, unread, empty, explicit, union, loose]).toBeArray();
+  expectTypeOf([
+    same,
+    extra,
+    bare,
+    wrong,
+    post,
+    put,
+    patch,
+    del,
+    unread,
+    empty,
+    explicit,
+    union,
+    loose,
+    twoGets,
+  ]).toBeArray();
 };
 
-it("T20 type: pages gives the success as a Stream that fails as call does, takes call's input, and compiles only for a GET with a declared answer", () => {
+it("T20 type: pages gives the success as a Stream that fails as call does, takes call's input, and compiles only for one GET route with a declared answer", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(pagesType).toBeFunction();
 });

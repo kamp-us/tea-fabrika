@@ -1,12 +1,16 @@
 /**
- * The CI service: ask for a build of a commit, and read where a build stands, over a build host and the Ledger.
+ * The CI service: ask for a build of a commit, read where a build stands, watch a read, read every ending once in order, and wait for a verdict, over a
+ * build host and the Ledger.
  *
  * **Details**
  *
  * CI keeps every fact on the Ledger stream `ci/<repository>` and folds `Slots` from it on every call, so a new layer over the same Ledger answers as the
  * old one did. A request is kept under its own id with no expected revision: it chooses nothing. A seat is a choice, so it is appended with the
  * expected revision of the head CI read, and a conflict reads again, at most `ci.conflicts` times in a row. The host starts a build only after its seat is
- * kept. The layer owns one fiber that reads the host's changes and keeps each ending of a running build.
+ * kept. The layer owns one fiber that reads the host's changes and keeps each ending and each cancel of a running build.
+ *
+ * A watch and the endings ride one stream of folds made fresh for each reader: the fold now, then the Ledger's `wait` until the stream grows, a read of
+ * only what is new, and the fold moved on by it. Neither retries: a failure ends the stream, and a caller retries with a `Schedule`.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import {
@@ -36,29 +40,35 @@ import {
   type Build,
   type BuildId,
   buildFor,
+  Canceled,
+  type EndingNumber,
   Failed,
   type BuildRequest,
+  type Numbered,
   Passed,
   type Repository,
   type RequestId,
   Running,
+  type Verdict,
   Waiting,
 } from "./Build.ts";
-import { BuildHost, type HostEnded } from "./BuildHost.ts";
+import { BuildHost, type HostCanceled, type HostEnded } from "./BuildHost.ts";
 import {
+  BuildCanceled,
   CiRefused,
   CiUnavailable,
   type HostError,
   NoSuchCommit,
   NoSuchBuild,
+  NothingCounts,
   type UnknownClass,
   UnknownJob,
 } from "./Errors.ts";
 import type { Seated } from "./Fact.ts";
-import { Ended, type Fact, fromEntry, type Job, Requested, toEntry } from "./Fact.ts";
-import type { Read } from "./Read.ts";
+import { Canceled as CanceledFact, Ended, type Fact, fromEntry, type Job, Requested, toEntry } from "./Fact.ts";
+import { Read } from "./Read.ts";
 import type * as Settings from "./Settings.ts";
-import { Slots, type Start } from "./Slots.ts";
+import { isEnding, Slots, type Start } from "./Slots.ts";
 
 /**
  * CI for one repository.
@@ -72,15 +82,19 @@ export class CI extends Context.Service<
     readonly request: (
       ask: BuildRequest,
       id: RequestId,
-    ) => Effect.Effect<BuildId, UnknownClass | UnknownJob | NoSuchCommit | CiRefused | CiUnavailable>;
+    ) => Effect.Effect<BuildId, UnknownClass | UnknownJob | NothingCounts | NoSuchCommit | CiRefused | CiUnavailable>;
     /** Answers a read from the facts CI keeps now. */
     readonly get: <A, E>(read: Read<A, E>) => Effect.Effect<A, E | CiUnavailable>;
+    /** A read's answer now, then each answer that differs from the last, each time CI's stream grows. It never ends by itself. */
+    readonly watch: <A, E>(read: Read<A, E>) => Stream.Stream<A, E | CiUnavailable>;
+    /** Every ending kept after the one numbered `after`, or every one for none, each once, numbered from 1 with no gaps. It never ends by itself. */
+    readonly endings: (after: Option.Option<EndingNumber>) => Stream.Stream<Numbered, CiUnavailable>;
   }
 >()("@kalfa/ci/CI") {}
 
-const KNOWN: ReadonlyArray<string> = ["Requested", "Seated", "Ended"];
+const KNOWN: ReadonlyArray<string> = ["Requested", "Seated", "Ended", "Canceled"];
 
-const isBuild = Schema.is(Schema.Union([Waiting, Running, Passed, Failed]));
+const isBuild = Schema.is(Schema.Union([Waiting, Running, Passed, Failed, Canceled]));
 
 const isNoSuchBuild = Schema.is(NoSuchBuild);
 
@@ -90,6 +104,7 @@ const standing: (build: Build) => Readonly<Record<string, string>> = Match.type<
   Match.tag("Running", () => ({ "cicd.pipeline.run.state": "executing" })),
   Match.tag("Passed", () => ({ "cicd.pipeline.result": "success" })),
   Match.tag("Failed", () => ({ "cicd.pipeline.result": "failure" })),
+  Match.tag("Canceled", () => ({ "cicd.pipeline.result": "cancellation" })),
   Match.exhaustive,
 );
 
@@ -118,11 +133,15 @@ const fromLedger: (error: Refusal | Failure) => Effect.Effect<never, CiRefused |
 const sameJobs = (a: ReadonlyArray<Job>, b: ReadonlyArray<Job>): boolean =>
   a.length === b.length && a.every((job, index) => job.name === b[index]?.name && job.counts === b[index]?.counts);
 
+const annotateError = (error: unknown): Effect.Effect<void> =>
+  Predicate.hasProperty(error, "_tag") ? Effect.annotateCurrentSpan("error.type", String(error._tag)) : Effect.void;
+
 /** Annotates the current span with the failure's tag. */
-const tagged = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.tapError(self, (error) =>
-    Predicate.hasProperty(error, "_tag") ? Effect.annotateCurrentSpan("error.type", String(error._tag)) : Effect.void,
-  );
+const tagged = <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => Effect.tapError(self, annotateError);
+
+/** Annotates the stream's span with the failure's tag. */
+const taggedStream = <A, E, R>(self: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
+  Stream.tapError(self, annotateError);
 
 /**
  * CI for one repository, under checked settings, over a build host and a Ledger. It owns the fiber that reads the host's changes.
@@ -164,18 +183,34 @@ export const layer = (
         );
       };
 
-      const fold: Effect.Effect<Folded, CiUnavailable> = ledger.read(stream, Revision.make(0)).pipe(
-        Stream.runCollect,
-        Effect.catchTag("EmptyTypes", Effect.die),
-        Effect.mapError((error) => new CiUnavailable({ reason: error })),
-        Effect.flatMap((entries) =>
-          Effect.fromResult(
-            entries.reduce<Result.Result<Folded, CiUnavailable>>(
-              (folded, entry) => Result.flatMap(folded, (each) => step(each, entry)),
-              Result.succeed({ slots: Slots.empty(values), requests: new Map(), head: Revision.make(0) }),
+      // The fold moved on by every entry after its head.
+      const grow = (from: Folded): Effect.Effect<Folded, CiUnavailable> =>
+        ledger.read(stream, from.head).pipe(
+          Stream.runCollect,
+          Effect.catchTag("EmptyTypes", Effect.die),
+          Effect.mapError((error) => new CiUnavailable({ reason: error })),
+          Effect.flatMap((entries) =>
+            Effect.fromResult(
+              entries.reduce<Result.Result<Folded, CiUnavailable>>(
+                (folded, entry) => Result.flatMap(folded, (each) => step(each, entry)),
+                Result.succeed(from),
+              ),
             ),
           ),
-        ),
+        );
+
+      const fold = grow({ slots: Slots.empty(values), requests: new Map(), head: Revision.make(0) });
+
+      // The fold now, then the fold moved on each time the stream grows past the last one's head.
+      const folds: Stream.Stream<Folded, CiUnavailable> = Stream.unfold(Option.none<Folded>(), (last) =>
+        Option.match(last, {
+          onNone: () => fold,
+          onSome: (folded) =>
+            ledger.wait(stream, folded.head).pipe(
+              Effect.mapError((error) => new CiUnavailable({ reason: error })),
+              Effect.andThen(grow(folded)),
+            ),
+        }).pipe(Effect.map((folded) => [folded, Option.some(folded)] as const)),
       );
 
       const append = (id: Parameters<typeof ledger.append>[1], fact: Fact, expectedRevision?: Revision) => {
@@ -252,7 +287,9 @@ export const layer = (
         }
       });
 
-      const resolve = (ask: BuildRequest): Result.Result<Arr.NonEmptyReadonlyArray<Job>, UnknownJob> => {
+      const resolve = (
+        ask: BuildRequest,
+      ): Result.Result<Arr.NonEmptyReadonlyArray<Job>, UnknownJob | NothingCounts> => {
         if (ask.jobs === undefined) {
           return Result.succeed(values.jobs);
         }
@@ -264,6 +301,11 @@ export const layer = (
         }
 
         const named = values.jobs.filter((job) => ask.jobs?.includes(job.name));
+
+        // A build of jobs none of which counts could never pass or fail, so it is refused before it exists.
+        if (!named.some((job) => job.counts)) {
+          return Result.fail(new NothingCounts({ jobs: ask.jobs }));
+        }
 
         return Arr.isReadonlyArrayNonEmpty(named) ? Result.succeed(named) : Result.fail(new UnknownJob({ job: "" }));
       };
@@ -327,8 +369,33 @@ export const layer = (
         return yield* tagged(Effect.fromResult(answer));
       });
 
-      // The fiber: each ending of a build CI holds as running is kept, then the seating rounds run. A failed round is a warning; a failed stream stops (D4).
-      const ended = (change: HostEnded): Effect.Effect<void, CiRefused | CiUnavailable> =>
+      const watch = <A, E>(read: Read<A, E>): Stream.Stream<A, E | CiUnavailable> =>
+        folds.pipe(
+          Stream.mapEffect((folded) => Effect.fromResult(read.answer(folded.slots))),
+          Stream.changes,
+          taggedStream,
+          Stream.withSpan("ci.watch", { attributes: read.attributes }),
+        );
+
+      const endings = (after: Option.Option<EndingNumber>): Stream.Stream<Numbered, CiUnavailable> =>
+        folds.pipe(
+          Stream.mapAccum(
+            () => after,
+            (seen, folded) => {
+              const items = folded.slots.endings(seen);
+
+              return [Option.orElse(Option.fromUndefinedOr(items.at(-1)?.number), () => seen), items] as const;
+            },
+          ),
+          taggedStream,
+          Stream.withSpan("ci.endings", {
+            attributes: Option.match(after, { onNone: () => ({}), onSome: (number) => ({ "kalfa.ci.after": number }) }),
+          }),
+        );
+
+      // The fiber: each ending or cancel of a build CI holds as running is kept, then the seating rounds run. A failed round is a warning; a failed
+      // stream stops (D4). A host's cancel is a person's: CI sends no cancel of its own yet.
+      const ended = (change: HostEnded | HostCanceled): Effect.Effect<void, CiRefused | CiUnavailable> =>
         Effect.gen(function* () {
           const folded = yield* fold;
           const now = folded.slots.build(change.build);
@@ -337,7 +404,9 @@ export const layer = (
             return;
           }
 
-          const fact = Ended.make({ build: change.build, jobs: change.jobs });
+          const fact: Fact = Predicate.isTagged(change, "HostEnded")
+            ? Ended.make({ build: change.build, jobs: change.jobs })
+            : CanceledFact.make({ build: change.build, canceler: "person" });
 
           yield* append(toEntry(fact).id, fact).pipe(Effect.catchTag("RevisionConflict", Effect.die));
           yield* rounds;
@@ -345,9 +414,9 @@ export const layer = (
 
       yield* host.changes.pipe(
         Stream.runForEach((change) =>
-          Predicate.isTagged(change, "HostEnded")
-            ? ended(change).pipe(Effect.catch((error) => Effect.logWarning("ci: an ending could not be kept", error)))
-            : Effect.void,
+          Predicate.isTagged(change, "HostRunning")
+            ? Effect.void
+            : ended(change).pipe(Effect.catch((error) => Effect.logWarning("ci: an ending could not be kept", error))),
         ),
         Effect.catch((error) =>
           Effect.logWarning("ci: the host's changes failed, and endings are not read until a restart", error),
@@ -356,6 +425,45 @@ export const layer = (
       );
       yield* Effect.yieldNow;
 
-      return CI.of({ request, get });
+      return CI.of({ request, get, watch, endings });
     }),
   );
+
+/**
+ * Asks for a build and waits for its verdict. A canceled build has none, so it fails `BuildCanceled`. Asked again under the same id, it answers the same.
+ *
+ * @category calls
+ */
+export const verdict = Effect.fn("ci.verdict")(function* (ask: BuildRequest, id: RequestId) {
+  yield* Effect.annotateCurrentSpan({
+    "vcs.ref.head.revision": ask.commit,
+    "kalfa.ci.request": id,
+    "kalfa.ci.class": ask.class,
+  });
+
+  return yield* tagged(
+    Effect.gen(function* () {
+      const ci = yield* CI;
+      const build = yield* ci.request(ask, id);
+
+      yield* Effect.annotateCurrentSpan("cicd.pipeline.run.id", build);
+
+      // `request` has just kept the build, so it is on record; and a watch never ends by itself, so it gives an ending or fails.
+      const ending = yield* ci
+        .watch(Read.build(build))
+        .pipe(
+          Stream.filter(isEnding),
+          Stream.runHead,
+          Effect.catchTag("NoSuchBuild", Effect.die),
+          Effect.flatMap(Effect.fromOption),
+          Effect.catchTag("NoSuchElementError", Effect.die),
+        );
+
+      yield* Effect.annotateCurrentSpan(standing(ending));
+
+      return yield* Predicate.isTagged(ending, "Canceled")
+        ? Effect.fail(new BuildCanceled({ build: ending.build, canceler: ending.canceler }))
+        : Effect.succeed<Verdict>(ending);
+    }),
+  );
+});

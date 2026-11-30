@@ -1,15 +1,36 @@
-// C1 to C11 and S1, the laws of the CI service over the memory host and a memory ledger. Each draws its whole class: every run makes one value of each
+// C1 to C11, W1 to W3, V1 to V3, N1 to N3, S1 and S2, the laws of the CI service over the memory host and a memory ledger. Each draws its whole class: every run makes one value of each
 // class the law names, plays it through `CI.request`, `CI.get` and the host's controls, and reads what CI kept on its Ledger stream. A law that waits for
 // CI's fiber reads again after `Effect.yieldNow`, at most 100 times; the clock is the test's own. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { AdmissionRefused, BadEntry, Ledger, LedgerMiddleware, TooBig } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Array as Arr, Cause, Context, Effect, Exit, Layer, Option, Predicate, Result, Schema } from "effect";
-import { type Build, BuildRequest, JobName } from "./Build.ts";
-import { asBuildId, buildText, toJob, toCommit, commitsFrom, SEED } from "./BuildHost.test-support.ts";
-import { BuildHost } from "./BuildHost.ts";
 import {
+  Array as Arr,
+  Cause,
+  Context,
+  DateTime,
+  Effect,
+  Equal,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+  type Tracer,
+} from "effect";
+import { type Build, BuildRequest, EndingNumber, JobName, type Numbered } from "./Build.ts";
+import { asBuildId, buildText, toJob, toCommit, commitsFrom, SEED } from "./BuildHost.test-support.ts";
+import { BuildHost, HostCanceled, HostEnded, HostRunning } from "./BuildHost.ts";
+import {
+  askedBuilds,
+  type Followed,
+  follow,
+  Say,
+  sayingHost,
+  settled,
   toAsk,
   ciAttributes,
   entriesIn,
@@ -32,15 +53,17 @@ import {
   Nonce,
   nonceLayer,
   type Trouble,
+  uncountedAsks,
   unlisted,
+  withCounting,
   waitingFact,
   Watched,
   watchedLedger,
   watching,
 } from "./CI.test-support.ts";
 import * as CI from "./CI.ts";
-import { HostError } from "./Errors.ts";
-import { Ended, Seated, fromEntry, toEntry } from "./Fact.ts";
+import { type CiUnavailable, HostError } from "./Errors.ts";
+import { Canceled as CanceledFact, Ended, Seated, fromEntry, toEntry } from "./Fact.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
 import { Read } from "./Read.ts";
 import { settingsFrom, startedValues } from "./Settings.test-support.ts";
@@ -56,6 +79,7 @@ import {
   requestFact,
   toRequest,
 } from "./Slots.test-support.ts";
+import type { Slots } from "./Slots.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
@@ -126,8 +150,12 @@ const said = (exit: Exit.Exit<unknown, unknown>): string => {
 /** The tag of each answer of `get`, or of its error. */
 const tagSaid = (exit: Exit.Exit<Build, unknown>): string => (Exit.isSuccess(exit) ? exit.value._tag : said(exit));
 
-/** Plays the calls of a play through CI, and checks after each that CI answers each build as the model does; an ending waits for the fiber. */
-const play = (played: Played, problems: Array<string>) =>
+/** Plays the calls of a play through CI, and checks after each that CI answers each build as the model does; an ending or a cancel waits for the fiber. A law may ask in its own way, such as with a verdict. */
+const play = <R = never>(
+  played: Played,
+  problems: Array<string>,
+  asking?: (each: Extract<Played["calls"][number]["play"], { kind: "request" }>) => Effect.Effect<unknown, never, R>,
+) =>
   Effect.gen(function* () {
     for (const [index, { play: each, after }] of played.calls.entries()) {
       const observe = Effect.forEach(after, (row) => Effect.map(Effect.exit(get(row.build)), tagSaid), {
@@ -136,7 +164,9 @@ const play = (played: Played, problems: Array<string>) =>
 
       const want = after.map(expectedTag);
 
-      if (each.kind === "request") {
+      if (each.kind === "request" && asking !== undefined) {
+        yield* asking(each);
+      } else if (each.kind === "request") {
         const answer = yield* Effect.exit(request(toAsk(each), each.id));
 
         if (!Exit.isSuccess(answer) || answer.value !== buildText(each.id)) {
@@ -146,15 +176,19 @@ const play = (played: Played, problems: Array<string>) =>
         // The host ends only a build it runs: one CI did not seat is a problem of the law, and the play goes on without the ending.
         const now = tagSaid(yield* Effect.exit(get(each.build)));
 
-        if (now === "Running") {
+        if (now !== "Running") {
+          problems.push(`${played.name} ${index}: the model ends a running build that CI answers as ${now}`);
+        } else if (each.kind === "end") {
           yield* MemoryBuildHost.MemoryBuildHost.use((controls) => controls.end(asBuildId(each.build), each.report));
         } else {
-          problems.push(`${played.name} ${index}: the model ends a running build that CI answers as ${now}`);
+          // A person cancels it on the host.
+          const at = yield* DateTime.now;
+          yield* BuildHost.use((host) => host.cancel(new HostRunning({ build: asBuildId(each.build), at })));
         }
       }
 
-      // The fiber keeps an ending and seats after it: read again until CI answers as the model does, at most 100 times.
-      for (let tries = 0; tries < 100 && each.kind === "end"; tries += 1) {
+      // The fiber keeps an ending or a cancel and seats after it: read again until CI answers as the model does, at most 100 times.
+      for (let tries = 0; tries < 100 && each.kind !== "request"; tries += 1) {
         if (JSON.stringify(yield* observe) === JSON.stringify(want)) {
           break;
         }
@@ -248,8 +282,10 @@ it.effect.prop(
       const [first, second] = [Arr.getUnsafe(raw.classes, 0), Arr.getUnsafe(raw.classes, 1)];
       const mask = Arr.getUnsafe(drawn.rolls, 0);
       const picked = names.filter((_, index) => ((mask >> index) & 1) === 1);
-      const subset = picked.length === 0 ? [Arr.getUnsafe(names, 0)] : picked;
-      const changedJobs = subset.length === names.length ? [Arr.getUnsafe(names, 0)] : names;
+      // A subset with a job that counts among them, and a changed list that still holds one.
+      const subset = names.filter((name) => withCounting(raw, picked).includes(name));
+      const counting = Arr.getUnsafe(withCounting(raw, []), 0);
+      const changedJobs = subset.length === names.length ? [counting] : names;
       const one = `${drawn.pool.slice(0, 30)}.one`;
       const two = `${drawn.pool.slice(30, 60)}.two`;
 
@@ -280,7 +316,7 @@ it.effect.prop(
           yield* Effect.exit(request(ask(other, first), one)),
           yield* Effect.exit(request(ask(unheld, first), one)),
           yield* Effect.exit(request(ask(held, second), one)),
-          yield* Effect.exit(request(ask(held, first, [Arr.getUnsafe(names, names.length - 1)]), one)),
+          yield* Effect.exit(request(ask(held, first, [counting]), one)),
           yield* Effect.exit(request(ask(held, first, changedJobs), two)),
         ];
 
@@ -1046,9 +1082,10 @@ it.effect.prop(
   RUNS,
 );
 
-// C9. Plant: keep a build's state in the layer, outside the stream, and answer get from it (c) red; start each layer from an empty fold (c) red.
+// C9. Plant: keep a build's state in the layer, outside the stream, and answer get from it (c) red; start each layer from an empty fold (c) red;
+// keep the fold's settings out of `Slots`, read from the layer instead: red; stamp each fold with the time: red.
 it.effect.prop(
-  "C9 restart: a new CI layer over the same ledger and host answers every get as the old one did",
+  "C9 restart: a new CI layer over the same ledger and host answers every get as the old one did, and its get(Read.slots) is Equal to the old one's",
   { drawn: historyTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -1074,6 +1111,12 @@ it.effect.prop(
                 concurrency: 1,
               });
 
+            const whole = (context: Context.Context<CI.CI>) =>
+              Effect.provide(
+                CI.CI.use((ci) => ci.get(Read.slots)),
+                context,
+              );
+
             const before = yield* Effect.scoped(
               Effect.gen(function* () {
                 const old = yield* Layer.build(
@@ -1082,7 +1125,7 @@ it.effect.prop(
 
                 yield* Effect.provide(play(played, problems), Context.merge(shared, old));
 
-                return yield* answers(old);
+                return { gets: yield* answers(old), slots: yield* whole(old) };
               }),
             );
 
@@ -1090,11 +1133,20 @@ it.effect.prop(
               CI.layer(values, REPOSITORY).pipe(Layer.provide(Layer.succeedContext(shared))),
             );
 
-            return { before, after: yield* answers(fresh) };
+            return {
+              before: before.gets,
+              after: yield* answers(fresh),
+              slotsBefore: before.slots,
+              slotsAfter: yield* whole(fresh),
+            };
           }),
         );
 
         expect(problems, `${played.name}: the old layer answers as the model does`).toEqual([]);
+        expect(
+          Equal.equals(seen.slotsBefore, seen.slotsAfter),
+          `${played.name}: the new layer's get(Read.slots) is Equal to the old one's`,
+        ).toBe(true);
         expect(seen.before.at(-1), `${played.name}: a build not on record is NoSuchBuild`).toBe("NoSuchBuild");
         expect(seen.after, `${played.name}: the new layer answers every get as the old one did`).toEqual(seen.before);
       }
@@ -1281,7 +1333,7 @@ it.effect.prop(
       const first = Arr.getUnsafe(raw.classes, 0);
       const mask = Arr.getUnsafe(drawn.rolls, 0);
       const picked = names.filter((_, index) => ((mask >> index) & 1) === 1);
-      const subset = picked.length === 0 ? [Arr.getUnsafe(names, 0)] : picked;
+      const subset = names.filter((name) => withCounting(raw, picked).includes(name));
 
       // (j) under (aa): the rival and CI ask the same thing in two ways, jobs left out against named as the setting lists them, and a subset named
       // in another order with a repeat against it named in order.
@@ -1503,6 +1555,977 @@ it.effect.prop(
         "a seat that met a conflict says RevisionConflict",
       ).toBe(true);
       expect(ids.length, "an id of each length of (i)").toBe(9);
+    }),
+  RUNS,
+);
+
+// ---- watching, endings and verdicts
+
+/** A watch of a read, from CI in the context. */
+const watchOf = <A, E>(read: Read<A, E>) => Stream.unwrap(CI.CI.useSync((ci) => ci.watch(read)));
+
+/** The endings after a number, from CI in the context. */
+const endingsOf = (after: number) =>
+  Stream.unwrap(CI.CI.useSync((ci) => ci.endings(after === 0 ? Option.none() : Option.some(EndingNumber.make(after)))));
+
+/** The calls of a play from one index to another. */
+const part = (played: Played, from: number, to?: number): Played => ({
+  ...played,
+  calls: played.calls.slice(from, to),
+});
+
+/** The revision each wait on the Ledger waited past, in order: the head of each fold a reader made before it waited. */
+const waitHeads = Watched.use((watched) =>
+  Effect.map(watched.log, (log) => log.flatMap((each) => (each.kind === "wait" ? [each.head] : []))),
+);
+
+/** Yields until the one reader on the Ledger waits past the stream's head, so it has folded everything kept; answers whether it did. */
+const caughtUp = Effect.gen(function* () {
+  for (let tries = 0; tries < 100; tries += 1) {
+    const heads = yield* waitHeads;
+
+    if (heads.at(-1) === (yield* stored).length) {
+      return true;
+    }
+
+    yield* Effect.yieldNow;
+  }
+
+  return false;
+});
+
+/** Each value but those Equal to the one before it. */
+const dropRepeats = <A>(items: ReadonlyArray<A>): ReadonlyArray<A> =>
+  items.filter((item, index) => index === 0 || !Equal.equals(item, items[index - 1]));
+
+const allEqual = (a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>): boolean =>
+  a.length === b.length && a.every((item, index) => Equal.equals(item, b[index]));
+
+const heldOf = (played: Played) =>
+  played.calls.flatMap((call) => (call.play.kind === "request" ? [toCommit(call.play.commit)] : []));
+
+/** The builds of each ending fact on a stream, in the order kept. */
+const endingBuilds = (entries: ReadonlyArray<{ readonly type: string; readonly body: unknown }>) =>
+  entries.flatMap((entry) =>
+    entry.type === "Ended" || entry.type === "Canceled"
+      ? [Schema.decodeUnknownSync(Schema.Struct({ build: Schema.String }))(entry.body).build]
+      : [],
+  );
+
+// W1. Plant: drop `Stream.changes`: (ag) red; give nothing until the stream first grows: (ag) red; grow from `Slots.empty` after each wait, so earlier
+// facts are lost: (ag) red.
+it.effect.prop(
+  "W1 watch: for a played history and a watcher joining before any fact, in the middle or after the last, the answers a watch of Read.build and of Read.slots gives are exactly the answers get would give at each head it folded at, each one equal to the one before dropped, the first at the join before the stream grows; and it never ends by itself",
+  { drawn: historyTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      for (const played of plays(drawn)) {
+        const values = yield* startedValues(played.raw);
+        const count = played.calls.length;
+        const mid = 1 + (Arr.getUnsafe(drawn.rolls, 0) % Math.max(1, count - 1));
+
+        const joins = [
+          { at: 0, kind: "slots" },
+          { at: mid, kind: "slots" },
+          { at: mid, kind: "build" },
+          { at: count, kind: "build" },
+        ] as const;
+
+        for (const join of joins) {
+          const asked = askedBuilds(part(played, 0, join.at));
+          const build = asked[Arr.getUnsafe(drawn.rolls, 1) % Math.max(1, asked.length)];
+          const label = `${played.name}, ${join.kind} joined after call ${join.at} of ${count}`;
+          const problems: Array<string> = [];
+
+          if (join.kind === "build" && build === undefined) {
+            return expect.unreachable(`${label}: a build asked before the join`);
+          }
+
+          const read: Read<Build | Slots, unknown> =
+            join.kind === "slots" || build === undefined ? Read.slots : Read.build(build);
+
+          const seen = yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* play(part(played, 0, join.at), problems);
+              const at = (yield* stored).length;
+              const reader = yield* follow(watchOf(read));
+              const first = yield* settled(() => reader.items.length > 0);
+              const firstHeads = yield* waitHeads;
+              yield* play(part(played, join.at), problems);
+              const caught = yield* caughtUp;
+
+              return {
+                at,
+                first,
+                firstHeads,
+                caught,
+                items: [...reader.items],
+                heads: yield* waitHeads,
+                entries: yield* stored,
+                ended: yield* reader.ended,
+              };
+            }),
+          ).pipe(Effect.provide(world(values, heldOf(played))));
+
+          const wanted = dropRepeats(
+            seen.heads.map((head) => Result.getOrThrow(read.answer(foldEntries(seen.entries.slice(0, head), values)))),
+          );
+
+          expect(problems, `${label}: the play`).toEqual([]);
+          expect(
+            [seen.first, seen.firstHeads[0]],
+            `${label}: the first answer comes at the join, before it grows`,
+          ).toEqual([true, seen.at]);
+          expect(seen.caught, `${label}: the watcher reads to the head`).toBe(true);
+          expect(
+            allEqual(seen.items, wanted),
+            `${label}: the answers are get's at each head, repeats dropped (${seen.items.length} for ${wanted.length})`,
+          ).toBe(true);
+          expect(Option.isNone(seen.ended), `${label}: a watch never ends by itself`).toBe(true);
+        }
+      }
+    }),
+  { arbitrary: { runs: 20, seed: SEED }, timeout: 120_000 },
+);
+
+/** Every way a read or a wait fails a stream of CI's, before its first answer and after some, and a foreign `Canceled` CI cannot decode: the plan's (ah) and (ai). */
+const troubles = () => [
+  ...failures().flatMap((failure) => [
+    { label: `the first read fails with ${failure._tag}`, before: { read: failure }, later: undefined, failure },
+    { label: `the first wait fails with ${failure._tag}`, before: { wait: failure }, later: undefined, failure },
+    { label: `a later read fails with ${failure._tag}`, before: {}, later: { read: failure }, failure },
+    { label: `a later wait fails with ${failure._tag}`, before: {}, later: { wait: failure }, failure },
+  ]),
+  { label: "a foreign Canceled CI cannot decode", before: {}, later: "foreign" as const, failure: undefined },
+];
+
+/** Follows a stream of CI's through one trouble: a request first, then the trouble, then another writer's fact to wake it; answers how it ended. */
+const troubled = <A, E>(
+  stream: Stream.Stream<A, E, CI.CI>,
+  trouble: ReturnType<typeof troubles>[number],
+  raw: Settings.Values,
+  commit: CommitId,
+  id: string,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const watched = yield* Watched;
+      yield* request(ask(commit, Arr.getUnsafe(raw.classes, 0)), id);
+      yield* watched.trouble(trouble.before);
+      const reader = yield* follow(stream);
+      yield* settled(() => reader.items.length > 0, 20);
+
+      if (trouble.later !== undefined) {
+        yield* caughtUp;
+        yield* watched.trouble(trouble.later === "foreign" ? {} : trouble.later);
+
+        const { id: other, entry } =
+          trouble.later === "foreign"
+            ? { id: `${id}.foreign`, entry: { type: "Canceled", body: { build: 7 } } }
+            : toEntry(requestFact(`${id}.other`, commit, Arr.getUnsafe(raw.classes, 0), raw.jobs));
+
+        yield* Effect.orDie(watched.inner.append(STREAM, toRequest(other), entry));
+      }
+
+      for (let tries = 0; tries < 100 && Option.isNone(yield* reader.ended); tries += 1) {
+        yield* Effect.yieldNow;
+      }
+
+      return { items: reader.items.length, ended: yield* reader.ended };
+    }),
+  );
+
+/** How a followed stream ended: its error's tag and its reason's tag, the reason itself, or a word. */
+const endedWith = <E>(ended: Option.Option<Exit.Exit<void, E>>) =>
+  Option.match(ended, {
+    onNone: () => ({ said: "still reading", reason: undefined }),
+    onSome: (exit) => {
+      const error = failure(exit);
+
+      return {
+        said: said(exit),
+        reason: Predicate.hasProperty(error, "reason") ? error.reason : undefined,
+      };
+    },
+  });
+
+// W2. Plant: retry `wait` inside the stream: (ah) red; skip an undecodable `Canceled`: (ai) red.
+it.effect.prop(
+  "W2 watch's errors: a watch of Read.build of a build not on record fails NoSuchBuild first; each failure of read or wait, before the first answer or after some, ends the watch as CiUnavailable with that failure as its reason; a foreign Canceled CI cannot decode ends it as CiUnavailable with BadRow; no other error comes out",
+  { drawn: repeatTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const raw = repeatSettings(drawn);
+      const values = yield* startedValues(raw);
+      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+      const id = `${drawn.pool.slice(0, 30)}.watched`;
+
+      const stranger = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const reader = yield* follow(watchOf(Read.build(asBuildId(buildText(`${id}.stranger`)))));
+          yield* settled(() => false, 20);
+
+          return endedWith(yield* reader.ended).said;
+        }),
+      ).pipe(Effect.provide(world(values, [commit])));
+
+      expect(stranger, "a watch of a build not on record").toBe("NoSuchBuild");
+
+      for (const trouble of troubles()) {
+        for (const read of [Read.build(asBuildId(buildText(id))), Read.slots] as const) {
+          const seen = yield* troubled(watchOf<Build | Slots, unknown>(read), trouble, values, commit, id).pipe(
+            Effect.provide(world(values, [commit])),
+          );
+
+          const ended = endedWith(seen.ended);
+
+          expect(ended.said, `${trouble.label}: the watch ends`).toBe(
+            trouble.failure === undefined ? "CiUnavailable BadRow" : `CiUnavailable ${trouble.failure._tag}`,
+          );
+
+          if (trouble.failure !== undefined) {
+            expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(trouble.failure);
+          }
+
+          expect(seen.items > 0, `${trouble.label}: an answer came first exactly when the first read worked`).toBe(
+            !("read" in trouble.before),
+          );
+        }
+      }
+    }),
+  RUNS,
+);
+
+// W3. Plant: answer Read.slots from the layer's first fold: (ab) red.
+it.effect.prop(
+  "W3 Read.slots changes: a watch of Read.slots gives a new Slots as builds are asked for, seated, end and are canceled, the last each time Equal to get(Read.slots) at that head",
+  { drawn: historyTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      for (const played of plays(drawn)) {
+        const values = yield* startedValues(played.raw);
+        const problems: Array<string> = [];
+
+        const seen = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const reader = yield* follow(watchOf(Read.slots));
+            const kinds = new Set<string>();
+
+            for (const [index, call] of played.calls.entries()) {
+              yield* play(part(played, index, index + 1), problems);
+
+              if (!(yield* caughtUp)) {
+                problems.push(`call ${index}: the watcher did not read to the head`);
+              }
+
+              const now = yield* CI.CI.use((ci) => ci.get(Read.slots));
+              const last = reader.items.at(-1);
+
+              if (last === undefined || !Equal.equals(last, now)) {
+                problems.push(`after call ${index} (${call.play.kind}): the last answer is not get(Read.slots)`);
+              }
+
+              for (const build of askedBuilds(played)) {
+                Option.map(now.build(build), (each) => kinds.add(each._tag));
+              }
+            }
+
+            return { kinds, items: reader.items.length };
+          }),
+        ).pipe(Effect.provide(world(values, heldOf(played))));
+
+        expect(problems, played.name).toEqual([]);
+
+        if (played.name === "drawn") {
+          expect(
+            ["Running", "Canceled"].every((each) => seen.kinds.has(each)) &&
+              (seen.kinds.has("Passed") || seen.kinds.has("Failed")),
+            `${played.name}: builds were asked for, seated, ended and canceled`,
+          ).toBe(true);
+        }
+      }
+    }),
+  { arbitrary: { runs: 40, seed: SEED }, timeout: 120_000 },
+);
+
+// V1. Plant: answer the first answer of the watch, `Running`: (c) red; answer `Failed` for a canceled build: (ak) red.
+it.effect.prop(
+  "V1 verdict: for each played history, CI.verdict of a new request answers Passed or Failed exactly as get answers the build once it ends, and never before its ending is kept; of a build canceled on the host it fails BuildCanceled with that build and canceler person; asked again under the same id after the ending, it answers the same",
+  { drawn: historyTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      for (const played of plays(drawn)) {
+        const values = yield* startedValues(played.raw);
+        const problems: Array<string> = [];
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const asked = new Map<string, { readonly ended: Effect.Effect<Option.Option<Exit.Exit<void, unknown>>> }>();
+            const answers = new Map<string, Exit.Exit<Build, unknown>>();
+
+            const asking = (each: Extract<Played["calls"][number]["play"], { kind: "request" }>) =>
+              Effect.gen(function* () {
+                const build = buildText(each.id);
+                const reader = yield* follow(
+                  Stream.fromEffect(
+                    Effect.tap(Effect.exit(CI.verdict(toAsk(each), toRequest(each.id))), (exit) =>
+                      Effect.sync(() => answers.set(build, exit)),
+                    ),
+                  ),
+                );
+
+                asked.set(build, reader);
+
+                // The verdict asks first: once the build is on record, the play goes on.
+                for (
+                  let tries = 0;
+                  tries < 100 && tagSaid(yield* Effect.exit(get(build))) === "NoSuchBuild";
+                  tries += 1
+                ) {
+                  yield* Effect.yieldNow;
+                }
+              });
+
+            const early = () =>
+              Effect.gen(function* () {
+                for (const [build] of asked) {
+                  const now = tagSaid(yield* Effect.exit(get(build)));
+                  const answered = answers.get(build);
+
+                  if (answered !== undefined && (now === "Waiting" || now === "Running")) {
+                    problems.push(`${build}: the verdict answered ${said(answered)} while the build is ${now}`);
+                  }
+                }
+              });
+
+            for (const [index] of played.calls.entries()) {
+              yield* play(part(played, index, index + 1), problems, asking);
+              yield* settled(() => false, 5);
+              yield* early();
+            }
+
+            const rows = Arr.getUnsafe(played.calls, played.calls.length - 1).after;
+            const over = rows.filter((row) => row.state === "ended" || row.state === "canceled");
+            yield* settled(() => over.every((row) => answers.has(row.build)));
+            yield* settled(() => false, 10);
+
+            for (const row of rows) {
+              const exit = answers.get(row.build);
+              const now = yield* Effect.exit(get(row.build));
+              const each = played.calls.find(
+                (call) => call.play.kind === "request" && buildText(call.play.id) === row.build,
+              );
+
+              if (row.state === "waiting" || row.state === "running") {
+                if (exit !== undefined) {
+                  problems.push(`${row.build}: a verdict of a ${row.state} build`);
+                }
+              } else if (row.state === "canceled") {
+                const error = exit === undefined ? undefined : failure(exit);
+
+                if (
+                  !Predicate.isTagged(error, "BuildCanceled") ||
+                  !Predicate.hasProperty(error, "build") ||
+                  error.build !== row.build ||
+                  !Predicate.hasProperty(error, "canceler") ||
+                  error.canceler !== "person"
+                ) {
+                  problems.push(
+                    `${row.build}: a canceled build's verdict is ${exit === undefined ? "none" : said(exit)}`,
+                  );
+                }
+              } else if (
+                exit === undefined ||
+                !Exit.isSuccess(exit) ||
+                !Exit.isSuccess(now) ||
+                !Equal.equals(exit.value, now.value)
+              ) {
+                problems.push(
+                  `${row.build}: the verdict is ${exit === undefined ? "none" : tagSaid(exit)}, get ${tagSaid(now)}`,
+                );
+              }
+
+              if (row.state !== "waiting" && row.state !== "running" && each?.play.kind === "request") {
+                const again = yield* Effect.exit(CI.verdict(toAsk(each.play), toRequest(each.play.id)));
+
+                if (
+                  exit === undefined ||
+                  tagSaid(again) !== tagSaid(exit) ||
+                  (Exit.isSuccess(again) && Exit.isSuccess(exit) && !Equal.equals(again.value, exit.value))
+                ) {
+                  problems.push(`${row.build}: asked again, the verdict is ${tagSaid(again)}`);
+                }
+              }
+            }
+          }),
+        ).pipe(Effect.provide(world(values, heldOf(played))));
+
+        expect(problems, played.name).toEqual([]);
+      }
+    }),
+  { arbitrary: { runs: 30, seed: SEED }, timeout: 120_000 },
+);
+
+// V2. Plant: map `UnknownJob` to `CiUnavailable`: (l) red.
+it.effect.prop(
+  "V2 verdict passes refusals through: each refusal of request (a job not listed, a class not listed, a commit not held, CiRefused with IdReused, CiUnavailable for each Ledger failure) is verdict's failure, unchanged; a NoSuchBuild never comes out of it",
+  { drawn: repeatTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const raw = repeatSettings(drawn);
+      const values = yield* startedValues(raw);
+      const [held, unheld] = commitsFrom(drawn.commits, 2);
+      const strange = unlisted(raw, drawn);
+      const [first, second] = raw.classes;
+
+      if (held === undefined || unheld === undefined || first === undefined || second === undefined) {
+        return expect.unreachable("two commits and two classes");
+      }
+
+      const id = (label: string) => `${drawn.pool.slice(0, 30)}.${label}`;
+
+      const cases = [
+        { label: "a job not listed", ask: ask(held, first, [strange.job]), trouble: {} },
+        { label: "a class not listed", ask: ask(held, strange.class), trouble: {} },
+        { label: "a commit not held", ask: ask(unheld, first), trouble: {} },
+        { label: "a request id kept with another class", ask: ask(held, second), trouble: {}, known: true },
+        ...failures().map((each) => ({
+          label: `a read that fails with ${each._tag}`,
+          ask: ask(held, first),
+          trouble: { read: each },
+        })),
+      ];
+
+      for (const each of cases) {
+        const seen = yield* Effect.gen(function* () {
+          const name = "known" in each ? id("known") : id(each.label.replaceAll(" ", "-"));
+
+          if ("known" in each) {
+            yield* request(ask(held, first), name);
+          }
+
+          yield* trouble(each.trouble);
+          const asked = yield* Effect.exit(request(each.ask, name));
+          const verdict = yield* Effect.exit(CI.verdict(each.ask, toRequest(name)));
+
+          return { asked, verdict };
+        }).pipe(Effect.provide(world(values, [held])));
+
+        expect(Exit.isFailure(seen.asked), `${each.label}: request refuses it`).toBe(true);
+        expect(said(seen.verdict), `${each.label}: verdict fails as request does`).toBe(said(seen.asked));
+        expect(failure(seen.verdict), `${each.label}: with an equal error`).toEqual(failure(seen.asked));
+        expect(said(seen.verdict), `${each.label}: never NoSuchBuild`).not.toBe("NoSuchBuild");
+      }
+    }),
+  RUNS,
+);
+
+// V3. Plant: let such a request through (2156's D7): (af) red; check after the read, so a known id answers as one on record: (af) red.
+it.effect.prop(
+  "V3 nothing counts: a request, and a verdict, whose jobs hold none that counts fails NothingCounts with the asked names, writes nothing and calls no host, for a new request id and a known one; with one counting job among them it is asked as today",
+  { drawn: repeatTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const { raw, refused, taken } = uncountedAsks(drawn);
+      const values = yield* startedValues(raw);
+      const held = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+      const klass = Arr.getUnsafe(raw.classes, 0);
+      const id = (label: string) => `${drawn.pool.slice(0, 30)}.${label.replaceAll(" ", "-").replaceAll(",", "")}`;
+
+      for (const each of refused) {
+        for (const known of [false, true]) {
+          const label = `${each.label}, ${known ? "a known" : "a new"} request id`;
+          const name = id(each.label);
+
+          const seen = yield* Effect.gen(function* () {
+            if (known) {
+              yield* request(ask(held, klass, taken.jobs), name);
+            }
+
+            const before = { kept: yield* stored, asked: yield* calls };
+            const asked = yield* Effect.exit(request(ask(held, klass, each.jobs), name));
+
+            // A verdict let through would wait for an ending that never comes: it is read on its own fiber.
+            const reader = yield* follow(
+              Stream.fromEffect(Effect.exit(CI.verdict(ask(held, klass, each.jobs), toRequest(name)))),
+            );
+
+            yield* settled(() => reader.items.length > 0);
+            const verdict = reader.items[0] ?? Exit.succeed("still waiting");
+
+            return { before, asked, verdict, kept: yield* stored, calls: yield* calls };
+          }).pipe(Effect.scoped, Effect.provide(world(values, [held])));
+
+          for (const [call, exit] of [
+            ["request", seen.asked],
+            ["verdict", seen.verdict],
+          ] as const) {
+            const error = failure(exit);
+
+            expect(said(exit), `${label}: ${call} fails`).toBe("NothingCounts");
+            expect(
+              Predicate.hasProperty(error, "jobs") ? error.jobs : undefined,
+              `${label}: ${call} names the jobs asked`,
+            ).toEqual(each.jobs);
+          }
+
+          expect(seen.kept, `${label}: writes nothing`).toEqual(seen.before.kept);
+          expect(seen.calls, `${label}: calls no host`).toEqual(seen.before.asked);
+        }
+      }
+
+      const answered = yield* Effect.exit(request(ask(held, klass, taken.jobs), id("taken"))).pipe(
+        Effect.provide(world(values, [held])),
+      );
+
+      expect(Exit.isSuccess(answered) ? answered.value : said(answered), `${taken.label}: asked as today`).toBe(
+        buildText(id("taken")),
+      );
+    }),
+  RUNS,
+);
+
+// N1. Plant: number by the Ledger's revision, so seats leave gaps: (aj) red; resume at n, not after it: (aj) red; give every ending of each fold again,
+// with no running count: (aj) red.
+it.effect.prop(
+  "N1 endings: over a played history, endings(none) gives each ending once, numbered 1 to k with no gap, in the order kept; endings(some(n)) gives exactly those after n; a reader that stops after a drawn number and resumes after its last number sees what a reader that never stopped saw; an ending kept while it reads arrives; and it never ends by itself",
+  { drawn: historyTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      for (const played of plays(drawn)) {
+        const values = yield* startedValues(played.raw);
+        const problems: Array<string> = [];
+        const model = played.calls.filter((call) => call.play.kind !== "request").length;
+        const join = 1 + played.calls.findIndex((call) => call.play.kind !== "request");
+        const stopAfter = 1 + (Arr.getUnsafe(drawn.rolls, 2) % Math.max(1, model));
+
+        const seen = yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* play(part(played, 0, join), problems);
+            const always = yield* follow(endingsOf(0));
+            const stopping = yield* follow(endingsOf(0).pipe(Stream.take(stopAfter)));
+            let resumed: Followed<Numbered, CiUnavailable> | undefined = undefined;
+
+            for (let index = join; index <= played.calls.length; index += 1) {
+              if (resumed === undefined && Option.isSome(yield* stopping.ended)) {
+                const last = stopping.items.at(-1)?.number ?? 0;
+                resumed = yield* follow(endingsOf(last));
+              }
+
+              if (index < played.calls.length) {
+                yield* play(part(played, index, index + 1), problems);
+              }
+            }
+
+            for (let tries = 0; tries < 100 && Option.isNone(yield* stopping.ended); tries += 1) {
+              yield* Effect.yieldNow;
+            }
+
+            if (resumed === undefined) {
+              resumed = yield* follow(endingsOf(stopping.items.at(-1)?.number ?? 0));
+            }
+
+            const entries = yield* stored;
+            const kept = endingBuilds(entries);
+            yield* settled(() => always.items.length >= kept.length);
+            yield* settled(() => resumed !== undefined && stopping.items.length + resumed.items.length >= kept.length);
+            yield* settled(() => false, 10);
+
+            // A late reader after each number: none, each number reached, the last and one past it.
+            const late: Array<ReadonlyArray<unknown>> = [];
+
+            for (let after = 0; after <= kept.length + 1; after += 1) {
+              const reader = yield* follow(endingsOf(after));
+              yield* settled(() => reader.items.length >= Math.max(0, kept.length - after));
+              yield* settled(() => false, 5);
+              late.push([...reader.items]);
+            }
+
+            const gets = yield* Effect.forEach(kept, (build) => Effect.exit(get(build)));
+
+            return {
+              kept,
+              always: [...always.items],
+              stopping: [...stopping.items],
+              resumed: [...(resumed?.items ?? [])],
+              late,
+              gets,
+              still:
+                Option.isNone(yield* always.ended) && (resumed === undefined || Option.isNone(yield* resumed.ended)),
+            };
+          }),
+        ).pipe(Effect.provide(world(values, heldOf(played))));
+
+        const label = played.name;
+
+        expect(problems, `${label}: the play`).toEqual([]);
+        expect(seen.kept.length, `${label}: the stream keeps one ending for each ended or canceled build`).toBe(model);
+        expect(
+          seen.always.map((item) => [item.number, item.ending.build]),
+          `${label}: each ending once, numbered 1 to k, in the order kept`,
+        ).toEqual(seen.kept.map((build, index) => [index + 1, build]));
+        expect(
+          allEqual(
+            seen.always.map((item) => item.ending),
+            seen.gets.map((each) => (Exit.isSuccess(each) ? each.value : undefined)),
+          ),
+          `${label}: each ending is where its build stands`,
+        ).toBe(true);
+        expect(seen.stopping.length, `${label}: the stopping reader read its drawn number`).toBe(stopAfter);
+        expect(
+          allEqual([...seen.stopping, ...seen.resumed], seen.always),
+          `${label}: a reader that stops and resumes after its last number sees what one that never stopped saw`,
+        ).toBe(true);
+
+        for (const [after, items] of seen.late.entries()) {
+          expect(allEqual(items, seen.always.slice(after)), `${label}: endings after ${after}`).toBe(true);
+        }
+
+        expect(seen.still, `${label}: endings never end by themselves`).toBe(true);
+      }
+    }),
+  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
+);
+
+// N2 and C10, amended. Plant: key `Canceled` under its own id, so an end after a cancel lands too: (ak) red; keep a cancel of any build on record: (ak) red;
+// skip the round after a cancel: (ak) red.
+it.effect.prop(
+  "N2 an ending never changes, and the fiber keeps a host's cancel: a host's cancel of a running build is kept once as Canceled by person and seats the next waiting build; a cancel and an end of one build in either order, or the same cancel twice, change no ending, write nothing new and log no warning; another writer's ending of a canceled build is refused; two readers at different times give equal items for equal numbers",
+  { drawn: endingTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const raw = { ...endingSettings(drawn), slots: 2 };
+      const values = yield* startedValues(raw);
+      const commit = Arr.getUnsafe(commitsFrom(drawn.commit, 1), 0);
+      const klass = Arr.getUnsafe(raw.classes, 0);
+      const id = (label: string) => `${drawn.pool.slice(0, 20)}.${label}`;
+      const [one, two, three] = [buildText(id("one")), buildText(id("two")), buildText(id("three"))];
+      const report = Arr.getUnsafe(endings(drawn), 0).report;
+      const other = Object.fromEntries(
+        raw.jobs.map((job) => [job.name, report[job.name] === "passed" ? ("failed" as const) : ("passed" as const)]),
+      );
+      const logs = recording();
+
+      const seen = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { say } = yield* Say;
+          const watched = yield* Watched;
+          const at = yield* DateTime.now;
+          const state = (build: string) => Effect.map(Effect.exit(get(build)), tagSaid);
+
+          const until = (build: string, tags: ReadonlyArray<string>) =>
+            Effect.gen(function* () {
+              for (let tries = 0; tries < 100 && !tags.includes(yield* state(build)); tries += 1) {
+                yield* Effect.yieldNow;
+              }
+
+              return yield* state(build);
+            });
+
+          yield* request(ask(commit, klass), id("one"));
+          yield* request(ask(commit, klass), id("two"));
+          yield* request(ask(commit, klass), id("three"));
+          const before = [yield* state(one), yield* state(two), yield* state(three)];
+
+          yield* say(new HostCanceled({ build: asBuildId(one), at }));
+          const canceled = yield* until(one, ["Canceled"]);
+          const seated = yield* until(three, ["Running"]);
+          const early = yield* follow(endingsOf(0));
+          yield* settled(() => early.items.length >= 1);
+
+          // Another writer's ending of the canceled build: the Ledger keeps one ending of either kind for it.
+          const { id: endedId, entry } = toEntry(Ended.make({ build: asBuildId(one), jobs: report }));
+          const foreign = yield* Effect.exit(watched.inner.append(STREAM, endedId, entry));
+
+          yield* say(new HostEnded({ build: asBuildId(one), at, jobs: report }));
+          yield* say(new HostCanceled({ build: asBuildId(one), at }));
+          yield* say(new HostEnded({ build: asBuildId(two), at, jobs: report }));
+          const ended = yield* until(two, ["Passed", "Failed"]);
+          yield* say(new HostCanceled({ build: asBuildId(two), at }));
+          yield* say(new HostEnded({ build: asBuildId(two), at, jobs: other }));
+          yield* say(new HostCanceled({ build: asBuildId(three), at }));
+          yield* say(new HostCanceled({ build: asBuildId(three), at }));
+          yield* until(three, ["Canceled"]);
+          yield* settled(() => false, 20);
+
+          const late = yield* follow(endingsOf(0));
+          yield* settled(() => late.items.length >= 3 && early.items.length >= 3);
+          yield* settled(() => false, 5);
+
+          return {
+            before,
+            canceled,
+            seated,
+            ended,
+            foreign: said(foreign),
+            after: [yield* state(one), yield* state(two), yield* state(three)],
+            early: [...early.items],
+            late: [...late.items],
+            kept: yield* stored,
+          };
+        }),
+      ).pipe(
+        Effect.provide(
+          CI.layer(values, REPOSITORY).pipe(
+            Layer.provideMerge(watchedLedger(values, STREAM, hostCalls)),
+            Layer.provideMerge(sayingHost),
+            Layer.provideMerge(MemoryBuildHost.layer([commit])),
+            Layer.provide(logs.layer),
+          ),
+        ),
+      );
+
+      const under = (build: string) =>
+        seen.kept.filter(
+          (entry) => entry.id === toEntry(CanceledFact.make({ build: asBuildId(build), canceler: "person" })).id,
+        );
+
+      expect(seen.before, "two builds run and one waits").toEqual(["Running", "Running", "Waiting"]);
+      expect([seen.canceled, seen.seated], "a host's cancel is kept, and the waiting build is seated").toEqual([
+        "Canceled",
+        "Running",
+      ]);
+      expect(seen.foreign, "another writer's ending of the canceled build is refused").toBe("IdReused");
+      expect(seen.after, "a later end or cancel changes no ending").toEqual(["Canceled", seen.ended, "Canceled"]);
+      expect(
+        [one, two, three].map((build) => under(build).map((entry) => entry.type)),
+        "each build keeps one ending, the first, under its ending's id",
+      ).toEqual([["Canceled"], ["Ended"], ["Canceled"]]);
+      expect(
+        under(one).map((entry) => entry.body),
+        "the cancel is a person's",
+      ).toEqual([{ build: one, canceler: "person" }]);
+      expect(
+        under(two).map((entry) => (entry.body as { readonly jobs?: unknown }).jobs),
+        "the end keeps its first report",
+      ).toEqual([report]);
+      expect(
+        seen.late.map((item) => [item.number, item.ending._tag, item.ending.build]),
+        "the endings, numbered in the order kept",
+      ).toEqual([
+        [1, "Canceled", one],
+        [2, seen.ended, two],
+        [3, "Canceled", three],
+      ]);
+      expect(allEqual(seen.early, seen.late), "two readers at different times give equal items").toBe(true);
+      expect(
+        logs.lines.filter((line) => line.level !== "Debug" && line.level !== "Info"),
+        "and no warning",
+      ).toEqual([]);
+    }),
+  RUNS,
+);
+
+// N3. Plant: retry `wait` inside the stream: (ah) red.
+it.effect.prop(
+  "N3 endings' errors: each failure of read or wait, before the first item or after some, ends endings as CiUnavailable with that failure as its reason; a foreign Canceled CI cannot decode ends it with BadRow; no other error comes out",
+  { drawn: repeatTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const raw = repeatSettings(drawn);
+      const values = yield* startedValues(raw);
+      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+      const id = `${drawn.pool.slice(0, 30)}.endings`;
+
+      for (const trouble of troubles()) {
+        for (const after of [0, 1]) {
+          const seen = yield* troubled(endingsOf(after), trouble, values, commit, id).pipe(
+            Effect.provide(world(values, [commit])),
+          );
+
+          const ended = endedWith(seen.ended);
+
+          expect(ended.said, `${trouble.label}, after ${after}: endings end`).toBe(
+            trouble.failure === undefined ? "CiUnavailable BadRow" : `CiUnavailable ${trouble.failure._tag}`,
+          );
+
+          if (trouble.failure !== undefined) {
+            expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(trouble.failure);
+          }
+        }
+      }
+    }),
+  RUNS,
+);
+
+/** The tag of a span's typed error, or none: an interrupted stream's span has none. */
+const errorOf = (span: Tracer.Span): string | undefined =>
+  Predicate.isTagged(span.status, "Ended") && Exit.isFailure(span.status.exit)
+    ? Option.match(Cause.findErrorOption(span.status.exit.cause), {
+        onNone: () => undefined,
+        onSome: (error) => (Predicate.hasProperty(error, "_tag") ? String(error._tag) : "unknown"),
+      })
+    : undefined;
+
+/** The keys the new spans hold: always, and when they apply. */
+const STREAM_SPAN_KEYS: Readonly<
+  Record<string, { readonly always: ReadonlyArray<string>; readonly may: ReadonlyArray<string> }>
+> = {
+  "ci.verdict": {
+    always: ["vcs.ref.head.revision", "kalfa.ci.request", "kalfa.ci.class"],
+    may: ["cicd.pipeline.run.id", "cicd.pipeline.result"],
+  },
+  "ci.watch": { always: ["kalfa.ci.read"], may: ["cicd.pipeline.run.id"] },
+  "ci.endings": { always: [], may: ["kalfa.ci.after"] },
+};
+
+// S2. Plant: name the span `ci.wait`: red; put the job list on `ci.verdict`: (i) red; leave `error.type` off a failed watch: (ah) red; leave
+// `error.type` off failed endings: (ah) red.
+it.effect.prop(
+  "S2 spans: ci.verdict, ci.watch and ci.endings each have exactly the attribute keys of the Spans table, error.type on a failure, and no body, job list or setting value; a verdict says its result; ci.get of a canceled build has cicd.pipeline.result cancellation; ci.verdict is the parent of its ci.request and its ci.watch; a failed watch and failed endings each say error.type",
+  { drawn: askTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const base = settingsFrom(drawn.settings);
+      const raw = {
+        ...base,
+        slots: 16,
+        jobs: base.jobs.map((job, index) => ({ ...job, name: `qzjob${index}x${drawn.commit.slice(0, 6)}` })),
+      };
+      const values = yield* startedValues(raw);
+      const commit = toCommit(drawn.commit);
+      const klass = Arr.getUnsafe(raw.classes, 0);
+      const ids = asks(drawn).map((each) => each.id);
+      const watch = yield* watching;
+      const failing = Arr.getUnsafe(failures(), Arr.getUnsafe(drawn.bits, 0) ? 0 : 1);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const controls = yield* MemoryBuildHost.MemoryBuildHost;
+          const host = yield* BuildHost;
+          const at = yield* DateTime.now;
+
+          // A verdict of each id: the first is canceled, the rest end with a report.
+          for (const [index, each] of ids.entries()) {
+            // Every other ask names its jobs, so a job list on a span would be seen.
+            const named = index % 2 === 1 ? raw.jobs.map((job) => job.name) : undefined;
+            const reader = yield* follow(
+              Stream.fromEffect(Effect.exit(CI.verdict(ask(commit, klass, named), toRequest(each)))),
+            );
+            yield* settled(() => false, 5);
+            yield* index === 0
+              ? host.cancel(new HostRunning({ build: asBuildId(buildText(each)), at }))
+              : controls.end(
+                  asBuildId(buildText(each)),
+                  Object.fromEntries(
+                    raw.jobs.map((job) => [job.name, drawn.bits[index % 8] === true ? "passed" : "failed"]),
+                  ),
+                );
+            yield* settled(() => reader.items.length > 0);
+          }
+
+          yield* Effect.exit(CI.verdict(ask(commit, "zq-not-listed"), toRequest("s2.class")));
+          yield* Effect.exit(get(buildText(Arr.getUnsafe(ids, 0))));
+
+          for (const read of [Read.build(asBuildId(buildText(Arr.getUnsafe(ids, 1)))), Read.slots] as const) {
+            const reader = yield* follow(watchOf<Build | Slots, unknown>(read));
+            yield* settled(() => reader.items.length > 0);
+            yield* reader.stop;
+          }
+
+          for (const after of [0, 1]) {
+            const reader = yield* follow(endingsOf(after));
+            yield* settled(() => reader.items.length > 0);
+            yield* reader.stop;
+          }
+
+          yield* trouble({ wait: failing });
+          const broken = yield* follow(watchOf(Read.slots));
+          yield* settled(() => false, 20);
+          yield* broken.stop;
+
+          // The endings under the same failing wait.
+          const brokenEndings = yield* follow(endingsOf(0));
+          yield* settled(() => false, 20);
+          yield* brokenEndings.stop;
+          yield* trouble({});
+        }),
+      ).pipe(Effect.provide(world(values, [commit])), Effect.withTracer(watch.tracer));
+
+      const ours = watch.spans.filter((span) => span.name in STREAM_SPAN_KEYS);
+      const problems: Array<string> = [];
+      const jobs = raw.jobs.map((job) => job.name);
+
+      for (const span of ours) {
+        const attributes = ciAttributes(span);
+        const keys = Object.keys(attributes).filter((key) => key !== "error.type");
+        const shape = STREAM_SPAN_KEYS[span.name];
+        const tag = errorOf(span);
+
+        if (shape === undefined) {
+          continue;
+        }
+
+        const missing = shape.always.filter((key) => !keys.includes(key));
+        const extra = keys.filter((key) => !shape.always.includes(key) && !shape.may.includes(key));
+
+        if (missing.length > 0 || extra.length > 0) {
+          problems.push(`${span.name}: missing ${missing.join(",")}, extra ${extra.join(",")}`);
+        }
+
+        if (attributes["error.type"] !== tag) {
+          problems.push(
+            `${span.name}: error.type ${String(attributes["error.type"])} for a span that failed with ${String(tag)}`,
+          );
+        }
+
+        for (const [key, value] of span.attributes) {
+          const text = Predicate.isString(value) ? value : (JSON.stringify(value) ?? "");
+
+          if (jobs.some((job) => text.includes(job)) || !isScalar(value)) {
+            problems.push(`${span.name}: ${key} holds a job list or a body`);
+          }
+        }
+
+        if (
+          span.name === "ci.watch" &&
+          (attributes["kalfa.ci.read"] === "build") !== keys.includes("cicd.pipeline.run.id")
+        ) {
+          problems.push("ci.watch: a read of a build, and only it, names the build");
+        }
+      }
+
+      const verdicts = ours.filter((span) => span.name === "ci.verdict");
+      const results = verdicts.map((span) => [errorOf(span) ?? "answered", ciAttributes(span)["cicd.pipeline.result"]]);
+      const canceledGet = watch.spans.filter(
+        (span) => span.name === "ci.get" && ciAttributes(span)["cicd.pipeline.result"] === "cancellation",
+      );
+
+      const childrenOf = (parent: Tracer.Span, name: string) =>
+        watch.spans.filter((span) => span.name === name && Option.getOrUndefined(span.parent)?.spanId === parent.spanId)
+          .length;
+
+      expect(problems, "every span holds exactly its attributes").toEqual([]);
+      expect(results.at(0), "a canceled verdict fails BuildCanceled and says cancellation").toEqual([
+        "BuildCanceled",
+        "cancellation",
+      ]);
+      expect(
+        results
+          .slice(1, ids.length)
+          .every(([error, result]) => error === "answered" && (result === "success" || result === "failure")),
+        "an answered verdict says success or failure",
+      ).toBe(true);
+      expect(results.at(-1)?.[0], "a refused verdict says its error").toBe("UnknownClass");
+      expect(canceledGet.length, "ci.get of a canceled build says cancellation").toBeGreaterThan(0);
+      expect(
+        verdicts.slice(0, ids.length).map((span) => [childrenOf(span, "ci.request"), childrenOf(span, "ci.watch")]),
+        "each verdict is the parent of its request and its watch",
+      ).toEqual(ids.map(() => [1, 1]));
+      expect(
+        ours.filter((span) => span.name === "ci.endings").map((span) => ciAttributes(span)["kalfa.ci.after"]),
+        "ci.endings says the number it resumes after, and nothing for none",
+      ).toEqual([undefined, 1, undefined]);
+      expect(
+        ours.some((span) => span.name === "ci.watch" && errorOf(span) === "CiUnavailable"),
+        "the run reaches a failed watch",
+      ).toBe(true);
+      expect(
+        ours
+          .filter((span) => span.name === "ci.endings" && errorOf(span) !== undefined)
+          .map((span) => [errorOf(span), ciAttributes(span)["error.type"]]),
+        "the run reaches failed endings, which say error.type",
+      ).toEqual([["CiUnavailable", "CiUnavailable"]]);
     }),
   RUNS,
 );

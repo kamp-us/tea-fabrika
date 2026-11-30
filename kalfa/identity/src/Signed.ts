@@ -27,6 +27,14 @@ export class Signed extends Schema.Class<Signed, { readonly brand: unique symbol
 }) {}
 
 /**
+ * The one text a signed change is kept as: JSON of its key, its body and its signature in base64url, in that order. A log keeps this text, and a resend is
+ * the same text.
+ *
+ * @category codecs
+ */
+export const Json = Schema.fromJsonString(Signed);
+
+/**
  * What a client hands to `make`: a key id and a function that signs bytes with that key.
  *
  * @category models

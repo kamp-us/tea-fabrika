@@ -239,7 +239,7 @@ export const layer = (
  * a `link` header with `rel="next"` and `rel="last"`, and each page after the first `rel="prev"` and `rel="first"`, each the
  * request's path and query with `page` set, under `https://api.github.com`, as GitHub writes them. A request for a page past the
  * end dies, naming the route and the page. The list holds at least one page, since GitHub answers an empty list with one page of
- * `[]`. A route that is not a GET with a declared answer does not compile, and a key the description's answer lacks does not
+ * `[]`. A route that is not one GET route with a declared answer, a widened one included, does not compile, and a key the description's answer lacks does not
  * either, at any depth. A plain `answer` on a list route sends no `link` header, so `GitHub.pages` reads it as one page.
  *
  * @category constructors

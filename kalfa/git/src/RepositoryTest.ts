@@ -11,6 +11,16 @@ import type * as Settings from "./Settings.ts";
 import { GROUPS, runOf, title } from "./SharedLaws.test-support.ts";
 import type * as Tree from "./Tree.ts";
 
+/** Data with no live part: text, numbers, bytes, and lists and records of them. A fingerprint is one, read fresh. */
+export type Plain =
+  | string
+  | number
+  | boolean
+  | null
+  | Uint8Array
+  | ReadonlyArray<Plain>
+  | { readonly [key: string]: Plain };
+
 /** A seeded store: the service to ask, the id each history commit got, and what the laws may look at. */
 export interface Seeded {
   readonly repository: Repository.Repository["Service"];
@@ -18,8 +28,11 @@ export interface Seeded {
   readonly ids: ReadonlyArray<CommitId.CommitId>;
   /** The tree id of each commit of the history, by index, as the seeder's own store has it. */
   readonly trees: ReadonlyArray<Tree.TreeId>;
-  /** Anything that changes when the store changes: a call must never change it (S10). */
-  readonly fingerprint: Effect.Effect<unknown>;
+  /**
+   * The store read out as plain data when it runs, anything that changes when the store changes: a call must never
+   * change it (S10). Two reads never share a part, so a change made in place shows (M8).
+   */
+  readonly fingerprint: Effect.Effect<Plain>;
   /** Text that must never appear in a span, such as the repository's path. */
   readonly hidden: ReadonlyArray<string>;
 }

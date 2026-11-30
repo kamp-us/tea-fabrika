@@ -80,3 +80,14 @@ export const publicKey = (id: KeyId): Uint8Array => {
 
   return Result.getOrThrow(bytes);
 };
+
+/**
+ * A change's place in the membership log, counting up from 1 with no gaps. 0 is the head of an empty log, and a project's revision is its newest change's.
+ *
+ * @category models
+ */
+export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+  Schema.brand("@kalfa/identity/Revision"),
+);
+
+export type Revision = typeof Revision.Type;
