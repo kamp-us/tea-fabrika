@@ -468,3 +468,38 @@ it.prop(
   },
   F31_RUNS,
 );
+
+// Plant (F34): count a first half as a four-byte pair whenever any unit follows it, without checking that the next unit is a second half, so "\ud800é"
+// counts 4 bytes where TextEncoder writes 5.
+it.prop(
+  "F34 the fold counts its kept bytes as TextEncoder does, for any text: a Reading's bytes equal the UTF-8 size of its kept text for runs of one-, two-, three- and four-byte characters mixed with lone first and second surrogate halves, at either end and side by side, in two chunks that never split a pair",
+  {
+    units: Arbitrary.array(
+      Arbitrary.schema(Schema.Literals(["x", "é", "一", "😀", "\uD800", "\uDBFF", "\uDC00", "\uDFFF"])),
+      { minLength: 0, maxLength: 40 },
+    ),
+    split: int(0, 1000),
+  },
+  ({ units, split }) => {
+    // Lone halves on purpose. The cut never splits a pair, as the decoder never does: a pair cut in two chunks would be two lone halves while it is counted, and
+    // one character once kept. No secret, so every unit is decided at once and kept.
+    const text = units.join("");
+    const drawn = split % (text.length + 1);
+    const at =
+      /[\uD800-\uDBFF]/.test(text[drawn - 1] ?? "") && /[\uDC00-\uDFFF]/.test(text[drawn] ?? "") ? drawn + 1 : drawn;
+    const { empty, step } = scrubber([], byteCount(text) + 1);
+    let so = empty;
+
+    for (const [index, chunk] of [text.slice(0, at), text.slice(at)].entries()) {
+      so = step(so, chunk);
+      expect(so._tag, `after chunk ${index}: still reading`).toBe("Reading");
+
+      if (so._tag === "Reading") {
+        expect(so.bytes, `after chunk ${index}: the kept bytes are counted as TextEncoder writes them`).toBe(
+          byteCount(so.kept),
+        );
+      }
+    }
+  },
+  RUNS,
+);
