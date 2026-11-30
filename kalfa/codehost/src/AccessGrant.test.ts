@@ -1,6 +1,7 @@
 // G5 to G10 and V9 to V11: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give` and `gives`, `make` checks the
 // proof's object and actions before the host is asked or the span names the ask (G5), checks the answer in the rule's order (G6), hands `give` each ask once and counts the
-// expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9). G10 holds why a grant does not open an action. V9 holds
+// expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9); G11,
+// a refused answer's revoke, is in `Revoke.test.ts`. G10 holds why a grant does not open an action. V9 holds
 // the words: the actions, the ask, the object and the Schemas. V10 holds that no reflection on an ask finds its proof key. V11 holds that Actions,
 // Asked and Given draw their own valid values; V13, that an ask is frozen, is in `Frozen.test.ts`. They run in memory on every pull request, on
 // the test clock.
@@ -26,6 +27,7 @@ import {
   askOf,
   type AskCase,
   countingGive,
+  failureOf,
   type GiveCalls,
   GRANT_REACHED,
   grantScene,
@@ -33,8 +35,10 @@ import {
   grantTroubles,
   type GrantWorld,
   grantWorld,
+  later,
   opened,
   pairedGives,
+  plainAnswer,
   proven,
   reachedGrants,
   StandInProof,
@@ -45,9 +49,6 @@ import { between, SEED, traced } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
-
-/** A day after the start: a host time no law's `lasts` reaches. */
-const later = (world: GrantWorld) => DateTime.addDuration(world.start, Duration.days(10));
 
 /** A grant on a stand-in, proven for an object, with the clock at the world's start: its exit, what `give` was handed, and its `codehost.grant` span. */
 const grantOnStandIn = (
@@ -99,22 +100,11 @@ const lookAlike = (world: GrantWorld, ask: AccessGrant.Ask<StandInProof>): Acces
     attributes: { "kalfa.codehost.repository": world.sibling, "kalfa.codehost.grant.asked": ask.actions },
   });
 
-const failureOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) =>
-  Exit.isFailure(exit) ? Result.getOrUndefined(Cause.findError(exit.cause)) : undefined;
-
 const reasonOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) => {
   const failure = failureOf(exit);
 
   return failure !== undefined && failure._tag === "GrantRefused" ? failure.reason : (failure?._tag ?? "a grant");
 };
-
-/** An answer as plain data, all of it but the secret. */
-const plainAnswer = (answer: Omit<AccessGrant.Answer, "secret">) => ({
-  account: [answer.account.id, answer.account.name],
-  repositories: answer.repositories,
-  actions: answer.actions,
-  expires: DateTime.toEpochMillis(answer.expires),
-});
 
 /** What a refusal kept of the host's answer, as plain data, or none for anything but a refusal. */
 const answeredOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) => {

@@ -13,7 +13,8 @@
  *
  * The host's answer is then checked in a fixed order, the same on every host: it opens exactly the asked repository, every asked action, no action
  * outside what the host gives unless `codehost.grant.wider` allows it, and it is not already out of time. Its expiry is the sooner of the host's own and
- * `codehost.grant.lasts` from the moment the grant was asked. The secret sits beside a Schema of everything else, so no codec can write it.
+ * `codehost.grant.lasts` from the moment the grant was asked. The secret sits beside a Schema of everything else, so no codec can write it. An
+ * answer the check refuses is revoked at once with the revoke it carries, since nobody holds its secret; a grant it gives is not.
  */
 import { Context, DateTime, type Duration, Effect, Option, type Redacted, Schema } from "effect";
 import {
@@ -178,8 +179,8 @@ export class AccessGrant {
 }
 
 /**
- * What an adapter answers: the account the grant acts as, the repositories and the actions the host really opened, the host's own expiry, and the
- * secret. `"all"` is the host's word for every repository it can reach.
+ * What an adapter answers: the account the grant acts as, the repositories and the actions the host really opened, the host's own expiry, the
+ * secret, and how to end that secret at the host. `"all"` is the host's word for every repository it can reach.
  *
  * @category models
  */
@@ -189,6 +190,11 @@ export interface Answer {
   readonly actions: ReadonlyArray<Action>;
   readonly expires: DateTime.Utc;
   readonly secret: Redacted.Redacted<string>;
+  /**
+   * Ends this answer's secret at the host. The core runs it once when it refuses the answer, and never on a grant. A host that cannot end a
+   * secret early answers `Effect.void`.
+   */
+  readonly revoke: Effect.Effect<void, HostUnavailable | HostRefused | HostUnreadable>;
 }
 
 /**
@@ -301,6 +307,17 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
   return new AccessGrant({ given, secret: answer.secret });
 });
 
+// A refused answer's revoke, run once. How it ended goes on the span and never changes the refusal: the secret also runs out on its own.
+const revoked = (revoke: Answer["revoke"]) =>
+  Effect.matchEffect(revoke, {
+    onSuccess: () => Effect.annotateCurrentSpan({ "kalfa.codehost.grant.revoked": true }),
+    onFailure: (error) =>
+      Effect.annotateCurrentSpan({
+        "kalfa.codehost.grant.revoked": false,
+        "kalfa.codehost.grant.revoke.error": error._tag,
+      }),
+  });
+
 /** What a host gives for an ask, if it is a host's: every asked action, each once, in the order of `ACTIONS`. */
 const givenFor = (asked: Actions, gives: ReadonlyArray<Action>): boolean =>
   Schema.is(Actions)(gives) && asked.every((action) => gives.includes(action));
@@ -316,6 +333,8 @@ const givenFor = (asked: Actions, gives: ReadonlyArray<Action>): boolean =>
  * the host is never asked. Once the proof passes, the span holds the repository, the asked actions and what the host gives; a grant that dies before
  * that leaves them off. On success the span holds the opened actions, `expires` as ISO text and whether the grant opens an action outside what the
  * host gives; on a refusal its reason. No span holds the secret or the account.
+ * A refused answer is revoked before the refusal returns, and the span says whether that worked (`kalfa.codehost.grant.revoked`) and, when not, the
+ * revoke's error (`kalfa.codehost.grant.revoke.error`); the refusal is the same either way.
  *
  * @category constructors
  */
@@ -357,7 +376,11 @@ export const make = (
       const asked = yield* DateTime.now;
       const answer = yield* host.give(new Asked({ repository: ask.repository, actions: ask.actions }));
 
-      return yield* check(ask, answer, { gives, asked, lasts, wider: settings.wider });
+      return yield* check(ask, answer, { gives, asked, lasts, wider: settings.wider }).pipe(
+        // On a refusal, or an interrupt while the check runs, never on a grant: nobody holds a refused answer's secret. An interrupt after
+        // `give` answers and before the check starts skips it (https://github.com/kamp-us/tea-fabrika/issues/2981).
+        Effect.onError(() => revoked(answer.revoke)),
+      );
     }),
   };
 };

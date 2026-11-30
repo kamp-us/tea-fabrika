@@ -1,4 +1,4 @@
-// The access grant laws every code host adapter passes, N0 to N7, loaded by the `/test` entry point (`CodeHostTest.accessGrants`). A runner gives a
+// The access grant laws every code host adapter passes, N0 to N7 and N9, loaded by the `/test` entry point (`CodeHostTest.accessGrants`). A runner gives a
 // `GrantSubject`: how to make a host from a plain seed and the grant settings, and how the next grants fail. Each law draws a scene, makes the world it
 // describes (every class of the plan's Generators section), puts it in a new host for each case and asks the service, on the test clock. The suite
 // gives each ask a proof of its own stand-in key, so a runner needs no Permissions.
@@ -61,10 +61,12 @@ export interface GrantSubject<R> {
   readonly fail: (trouble: Option.Option<GrantTrouble>) => Effect.Effect<void, never, R>;
   /** Every secret this host has handed out so far, in order, read as a test reads the host: a grant the core refused counts too. */
   readonly secrets: Effect.Effect<ReadonlyArray<Redacted.Redacted<string>>, never, R>;
+  /** Every secret this host has revoked so far, in order, read as a test reads the host: a secret revoked twice shows twice. */
+  readonly revoked: Effect.Effect<ReadonlyArray<Redacted.Redacted<string>>, never, R>;
 }
 
 /** The ids of the access grant laws every suite holds. */
-export const GRANT_LAWS: ReadonlyArray<string> = ["N0", "N1", "N2", "N3", "N4", "N5", "N6", "N7"];
+export const GRANT_LAWS: ReadonlyArray<string> = ["N0", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N9"];
 
 export interface GrantSuiteOptions {
   readonly runs: number;
@@ -601,9 +603,10 @@ export const grantSuite = <R>(
       run,
     );
 
-    // Plant: annotate `opened` before the checks (red on refusals); annotate the account.
+    // Plant: annotate `opened` before the checks (red on refusals); annotate the account; annotate `revoked` on a grant ((e) red) or on a host's
+    // own refusal ((x) red); leave it out ((w) refused red).
     it.effect.prop(
-      "N7 the span: each grant ends one span codehost.grant with its repository and asked actions, on success the opened actions, expires as ISO text and wider, on a refusal its reason and no success attribute, and no attribute holds the account",
+      "N7 the span: each grant ends one span codehost.grant with its repository and asked actions, on success the opened actions, expires as ISO text and wider, on a refusal its reason and no success attribute, and on a refusal whether its secret was revoked, and no attribute holds the account",
       { drawn: grantScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -714,7 +717,7 @@ export const grantSuite = <R>(
             const keys = [
               ...BASE_KEYS,
               ...(Result.isSuccess(answer) ? SUCCESS_KEYS : []),
-              ...(refused === undefined ? [] : ["kalfa.codehost.grant.refused"]),
+              ...(refused === undefined ? [] : ["kalfa.codehost.grant.refused", "kalfa.codehost.grant.revoked"]),
             ];
 
             expect([...attributes.keys()].toSorted(), `${label}: exactly the attributes the rule names`).toEqual(
@@ -737,6 +740,10 @@ export const grantSuite = <R>(
               expect(attributes.get("kalfa.codehost.grant.refused"), `${label}: the reason, only on a refusal`).toBe(
                 refused,
               );
+              expect(
+                refused === undefined ? undefined : attributes.get("kalfa.codehost.grant.revoked"),
+                `${label}: a refused answer's secret was revoked`,
+              ).toBe(refused === undefined ? undefined : "true");
             }
 
             for (const span of spans) {
@@ -748,6 +755,173 @@ export const grantSuite = <R>(
           }
 
           yield* done("N7");
+        }),
+      run,
+    );
+    // Plant: the core never runs `revoke` (every refused case red); `Effect.ensuring` in place of `onError` ((e) red); the core runs it twice ((w)
+    // red: two entries); `/memory`'s revoke keeps a new secret, not the one handed ((w) red); `/github` revokes with the App's login, not the token
+    // (red: the fake keeps none); `/github` answers `revoke: Effect.void` (red).
+    it.effect.prop(
+      "N9 revoke: for each ask of (a) to (c), each answer the core refuses, (w) wider false, (n), (n0) and (t0), is revoked once, with the very secret the host handed out, and fails with the same GrantRefused; a grant, (e), (t1) and (w) wider true, revokes nothing; a host trouble (f) hands out and revokes nothing",
+      { drawn: grantScene },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const world = grantWorld(drawn);
+          expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+          const g = yield* givesOn(world);
+          const [, shorter] = hostTimes(world)[1] ?? [];
+
+          if (shorter === undefined) {
+            return yield* Effect.die("the world has a shorter host time");
+          }
+
+          const reached = new Set<string>();
+
+          for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
+            const answers = opened(world, each, g);
+            const gives = g(each.actions);
+            const cases: ReadonlyArray<{
+              readonly label: string;
+              readonly seed: GrantSeed;
+              readonly wider: boolean;
+              readonly trouble: Option.Option<GrantTrouble>;
+              readonly expected: unknown;
+            }> = [
+              ...(answers.w === undefined
+                ? []
+                : [
+                    {
+                      label: "(w) wider false",
+                      seed: seedOf(world, { opens: Option.some(answers.w) }),
+                      wider: false,
+                      trouble: Option.none(),
+                      expected: refusal(
+                        world,
+                        seedOf(world, { opens: Option.some(answers.w) }),
+                        "wider",
+                        each.actions,
+                        gives,
+                        answers.w,
+                      ),
+                    },
+                    {
+                      label: "(w) wider true",
+                      seed: seedOf(world, { opens: Option.some(answers.w) }),
+                      wider: true,
+                      trouble: Option.none(),
+                      expected: "a grant",
+                    },
+                  ]),
+              ...(answers.n === undefined
+                ? []
+                : [
+                    {
+                      label: "(n)",
+                      seed: seedOf(world, { opens: Option.some(answers.n) }),
+                      wider: true,
+                      trouble: Option.none(),
+                      expected: refusal(
+                        world,
+                        seedOf(world, { opens: Option.some(answers.n) }),
+                        "narrower",
+                        each.actions,
+                        gives,
+                        answers.n,
+                      ),
+                    },
+                  ]),
+              {
+                label: "(n0)",
+                seed: seedOf(world, { opens: Option.some(answers.n0) }),
+                wider: false,
+                trouble: Option.none(),
+                expected: refusal(
+                  world,
+                  seedOf(world, { opens: Option.some(answers.n0) }),
+                  "narrower",
+                  each.actions,
+                  gives,
+                  answers.n0,
+                ),
+              },
+              {
+                label: "(t0)",
+                seed: seedOf(world, { lasts: Duration.zero }),
+                wider: false,
+                trouble: Option.none(),
+                expected: refusal(
+                  world,
+                  seedOf(world, { lasts: Duration.zero }),
+                  "expired",
+                  each.actions,
+                  gives,
+                  gives,
+                ),
+              },
+              { label: "(e)", seed: seedOf(world), wider: false, trouble: Option.none(), expected: "a grant" },
+              {
+                label: "(t1)",
+                seed: seedOf(world, { lasts: shorter }),
+                wider: false,
+                trouble: Option.none(),
+                expected: "a grant",
+              },
+              ...grantTroubles().map((trouble) => ({
+                label: `(f) ${trouble._tag}`,
+                seed: seedOf(world),
+                wider: false,
+                trouble: Option.some(trouble),
+                expected: outcome(Result.fail(trouble)),
+              })),
+            ];
+
+            for (const { label: kind, seed, wider, trouble, expected } of cases) {
+              reached.add(kind);
+              const label = `${each.label} ${kind}`;
+              const seen = yield* onHost(
+                world,
+                seed,
+                grantSettings(world, wider),
+                Effect.gen(function* () {
+                  yield* subject.fail(trouble);
+                  const answer = yield* granted(askOf(world, each));
+
+                  return { answer, handed: yield* subject.secrets, revoked: yield* subject.revoked };
+                }),
+              );
+              const handed = seen.handed.map(Redacted.value);
+              const revoked = seen.revoked.map(Redacted.value);
+
+              expect(outcome(seen.answer), `${label}: the outcome it has with no revoke`).toEqual(expected);
+
+              if (Option.isSome(trouble)) {
+                expect([handed, revoked], `${label}: nothing handed out, nothing revoked`).toEqual([[], []]);
+              } else if (Result.isSuccess(seen.answer)) {
+                expect(handed.length, `${label}: one secret handed out`).toBe(1);
+                expect(revoked, `${label}: a grant revokes nothing`).toEqual([]);
+              } else {
+                expect(handed.length, `${label}: one secret handed out`).toBe(1);
+                expect(revoked, `${label}: revoked once, the very secret handed out`).toEqual(handed);
+              }
+            }
+          }
+
+          // (a) reaches (w) on every host. (n) needs an asked action the host does not bring back, which a coarse host may not have, so it is
+          // reached where there is one, as in N3.
+          expect([...reached].filter((kind) => kind !== "(n)").toSorted(), "every class is reached").toEqual(
+            [
+              "(w) wider false",
+              "(w) wider true",
+              "(n0)",
+              "(t0)",
+              "(e)",
+              "(t1)",
+              ...grantTroubles().map((trouble) => `(f) ${trouble._tag}`),
+            ].toSorted(),
+          );
+
+          yield* done("N9");
         }),
       run,
     );

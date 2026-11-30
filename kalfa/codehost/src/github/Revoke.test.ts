@@ -1,0 +1,233 @@
+// P6: a token nobody holds is revoked on GitHub. A grant the core refuses, and each failure of `give` after the token step, sends
+// `DELETE /installation/token` with that very token, once; a failure before the token step sends none; and a revoke that fails leaves the
+// refusal and the error as they were. It runs in memory on every pull request, on the test clock, over the fake GitHub of
+// Grants.test-support.ts.
+import { expect, it } from "@effect/vitest";
+import type * as GitHub from "@kalfa/github";
+import { DateTime, Duration, Effect, Option, Redacted, Result } from "effect";
+import { askOf, GRANT_REACHED, grantScene, grantWorld, reachedGrants } from "../AccessGrant.test-support.ts";
+import * as AccessGrant from "../AccessGrant.ts";
+import { SEED } from "../CodeHost.test-support.ts";
+import {
+  causeOf,
+  grantWith,
+  leastOpened,
+  permissionsOf,
+  reasonOf,
+  REVOKE_ROUTE,
+  seen,
+  stepFailures,
+  STEPS,
+  USER_ROUTE,
+  without,
+} from "./Grants.test-support.ts";
+
+const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
+
+/** The revoke attributes of the grant's span: `revoked`, and the error's tag when the revoke failed. */
+const revokeSaid = (
+  spans: ReadonlyArray<{ readonly name: string; readonly attributes: ReadonlyMap<string, unknown> }>,
+) => {
+  const attributes = spans.find((span) => span.name === "codehost.grant")?.attributes ?? new Map<string, unknown>();
+
+  return Object.fromEntries(
+    ["kalfa.codehost.grant.revoked", "kalfa.codehost.grant.revoke.error"].flatMap((key) =>
+      attributes.has(key) ? [[key, String(attributes.get(key))] as const] : [],
+    ),
+  );
+};
+
+/** The token a request was sent with, or the kind of login it went as. */
+const sentWith = (request: GitHub.Request | undefined) =>
+  request?.auth._tag === "Token" ? Redacted.value(request.auth.token) : request?.auth._tag;
+
+// Plant: revoke with `Auth.Login` (the shape line red); skip `onError` in `give` ((pt) red); revoke before the bot step (N1 red: the user step
+// gets 401); map 401 to a failure ((rt) 401 red); map a 5xx on the revoke to `HostRefused` ((rt) 500 red); let a failed revoke replace
+// `letter_case` ((pt) (k9) with (rt) red).
+it.effect.prop(
+  "P6 test: a refused grant, (w) wider false, sends a fourth request, DELETE /installation/token, with the very token GitHub gave and no params or body, and GitHub takes the token no more; each failure after the token step, (pt), revokes that token once and fails with the same error as before; a failure at the installation or token step revokes nothing; a revoke GitHub answers 401 counts as revoked, and each other failure of it, (rt), leaves the refusal and the error as they are and marks the span revoked false with the error the plan's table names",
+  { drawn: grantScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = grantWorld(drawn);
+      expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+      const until = DateTime.addDuration(world.start, Duration.minutes(5));
+      const reached = new Set<string>();
+
+      // (w): the ask of (a) and one action GitHub's least answer for it does not open, refused when wider is false.
+      const one = askOf(world, world.asks.a);
+      const outside = AccessGrant.ACTIONS.filter((action) => !leastOpened(one.actions).includes(action));
+      const extra = outside[drawn.add % outside.length];
+
+      if (extra === undefined) {
+        return yield* Effect.die("GitHub's least answer for one action leaves some action out");
+      }
+
+      const wide = { seed: { opens: Option.some([...one.actions, extra]) } };
+      const refused = yield* grantWith(world, one, false, wide);
+      const fourth = refused.now.sent[3];
+      const handed = refused.now.handed.map(Redacted.value);
+
+      expect(seen(refused.answer), "(w) wider false: refused as before").toBe("GrantRefused wider");
+      expect(
+        refused.now.sent.map((request) => request.route),
+        "(w): the three steps, then the revoke",
+      ).toEqual([...STEPS, REVOKE_ROUTE]);
+      expect(
+        [sentWith(fourth), fourth?.params, fourth?.body],
+        "(w): the revoke goes with the very token GitHub gave, no params, no body",
+      ).toEqual([handed[0], {}, undefined]);
+      expect(handed.length, "(w): one token handed out").toBe(1);
+      expect(refused.now.revoked.map(Redacted.value), "(w): GitHub takes that token no more").toEqual(handed);
+      expect(revokeSaid(refused.spans), "(w): the span says revoked").toEqual({
+        "kalfa.codehost.grant.revoked": "true",
+      });
+
+      // (pt): every failure after the token step. Each is run with the revoke answered, and those of the token answer and the bot user with the
+      // revoke broken too, by one drawn failure of it.
+      const ask = askOf(world, world.asks.b);
+      const unnamed = ["members", "secrets", "workflows", "a_new_permission"][drawn.add % 4] ?? "secrets";
+      const revokeFailures = stepFailures(REVOKE_ROUTE, until);
+      const breaking = revokeFailures[drawn.drop % revokeFailures.length];
+
+      if (breaking === undefined) {
+        return yield* Effect.die("the revoke route has failures");
+      }
+
+      const after: ReadonlyArray<
+        readonly [label: string, how: Parameters<typeof grantWith>[3], expected: string, cause: string | undefined]
+      > = [
+        [
+          "(k4) a permission no action names",
+          { token: (written) => ({ ...written, permissions: { ...permissionsOf(written), [unnamed]: "read" } }) },
+          "HostUnreadable",
+          undefined,
+        ],
+        [
+          "(k5) a level none",
+          {
+            token: (written) => ({
+              ...written,
+              permissions: Object.fromEntries(Object.keys(permissionsOf(written)).map((name) => [name, "none"])),
+            }),
+          },
+          "HostUnreadable",
+          undefined,
+        ],
+        ["(k6) no permissions", { token: (written) => without(written, ["permissions"]) }, "HostUnreadable", undefined],
+        [
+          "(k9) the path in another letter case",
+          { token: (written) => ({ ...written, repositories: [{ id: 1, name: "x", full_name: world.folded }] }) },
+          "HostRefused letter_case",
+          undefined,
+        ],
+        [
+          "(ac0) a bot user with id 0",
+          { seed: { account: { id: 0, name: world.account.name } } },
+          "HostUnreadable",
+          undefined,
+        ],
+      ];
+      const atUser = stepFailures(USER_ROUTE, until).map(
+        (failure) =>
+          [
+            `user step ${failure.label}`,
+            { broken: [USER_ROUTE, failure.broken] as const },
+            failure.expected,
+            failure.cause,
+          ] as const,
+      );
+
+      for (const [label, how, expected, cause] of [...after, ...atUser]) {
+        reached.add(label.slice(0, label.indexOf(")") + 1));
+        const run = yield* grantWith(world, ask, true, how);
+        const tokens = run.now.handed.map(Redacted.value);
+
+        expect(seen(run.answer), `${label}: the error as before`).toBe(expected);
+
+        if (cause !== undefined) {
+          expect(
+            reasonOf(Result.isFailure(run.answer) ? causeOf(run.answer.failure) : undefined),
+            `${label}: the client's failure is still its hidden cause`,
+          ).toBe(cause);
+        }
+
+        expect(tokens.length, `${label}: one token handed out`).toBe(1);
+        expect(run.now.revoked.map(Redacted.value), `${label}: that token revoked`).toEqual(tokens);
+        expect(
+          run.now.sent.filter((request) => request.route === REVOKE_ROUTE).map(sentWith),
+          `${label}: one revoke, with that token`,
+        ).toEqual(tokens);
+        expect(revokeSaid(run.spans), `${label}: the adapter's own revoke is on no grant span`).toEqual({});
+
+        if (how?.broken === undefined) {
+          const broken = yield* grantWith(world, ask, true, { ...how, broken: [REVOKE_ROUTE, breaking.broken] });
+
+          expect(seen(broken.answer), `${label} with the revoke ${breaking.label}: the error as before`).toBe(expected);
+          expect(
+            broken.now.sent.map((request) => request.route).at(-1),
+            `${label} with the revoke ${breaking.label}: the revoke was sent`,
+          ).toBe(REVOKE_ROUTE);
+        }
+      }
+
+      // A failure at the installation or the token step: no token was handed out, so nothing is revoked.
+      for (const route of STEPS.slice(0, 2)) {
+        for (const failure of stepFailures(route, until)) {
+          const run = yield* grantWith(world, ask, true, { broken: [route, failure.broken] });
+          const label = `${route} ${failure.label}`;
+
+          expect(seen(run.answer), `${label}: the error as before`).toBe(failure.expected);
+          expect(
+            run.now.sent.filter((request) => request.route === REVOKE_ROUTE).length,
+            `${label}: no revoke is sent`,
+          ).toBe(0);
+          expect(run.now.revoked, `${label}: nothing revoked`).toEqual([]);
+        }
+      }
+
+      // (rt): the revoke itself broken. GitHub's 401 says it takes the token no more, and a 2xx with a body is still a 2xx: both are revoked.
+      for (const failure of revokeFailures) {
+        reached.add("(rt)");
+        const label = `(rt) ${failure.label}`;
+        const run = yield* grantWith(world, one, false, { ...wide, broken: [REVOKE_ROUTE, failure.broken] });
+        const done = failure.label === "(f3) 401" || failure.label === "(f9) an unreadable answer";
+
+        expect(seen(run.answer), `${label}: the refusal as before`).toBe("GrantRefused wider");
+        expect(
+          run.now.sent.map((request) => request.route),
+          `${label}: the revoke was sent once`,
+        ).toEqual([...STEPS, REVOKE_ROUTE]);
+        expect(revokeSaid(run.spans), `${label}: what the span says`).toEqual(
+          done
+            ? { "kalfa.codehost.grant.revoked": "true" }
+            : {
+                "kalfa.codehost.grant.revoked": "false",
+                "kalfa.codehost.grant.revoke.error": failure.expected.split(" ")[0],
+              },
+        );
+      }
+
+      expect([...reached].toSorted(), "every class is reached").toEqual(
+        [
+          "(k4)",
+          "(k5)",
+          "(k6)",
+          "(k9)",
+          "(ac0)",
+          "user step (f1)",
+          "user step (f2)",
+          "user step (f3)",
+          "user step (f6)",
+          "user step (f4)",
+          "user step (f5)",
+          "user step (f7)",
+          "user step (f8)",
+          "user step (f9)",
+          "(rt)",
+        ].toSorted(),
+      );
+    }),
+  RUNS,
+);
