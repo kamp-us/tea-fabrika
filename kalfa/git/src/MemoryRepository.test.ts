@@ -504,24 +504,52 @@ const M8_REF = refNameFrom("refs/M8/Moved");
 const M8_ADDED_REF = refNameFrom("refs/M8/Added");
 const M8_DELETED_REF = refNameFrom("refs/M8/Deleted");
 const M8_PATH = pathFrom("M8-Path");
-const m8Id = (digit: string): string => digit.repeat(40);
+/** A 40-hex id from a short hex text repeated: one digit, or two for the classes that need more ids. */
+const m8Id = (hex: string): string => hex.repeat(40 / hex.length);
 const M8_SIGNATURE = new Commit.Signature({
   name: "M8",
   email: "m8@example.test",
   at: { seconds: 0, offset: "+0000" },
 });
 
-const m8Commit = (id: string, message: string): Commit.Commit =>
-  new Commit.Commit({
-    id: commitIdFrom(id),
-    tree: treeIdFrom(TREE_ID),
-    parents: [],
-    author: M8_SIGNATURE,
-    committer: M8_SIGNATURE,
-    message,
-  });
+const M8_OTHER_SIGNATURE = new Commit.Signature({
+  name: "M8 other",
+  email: "m8@example.test",
+  at: { seconds: 0, offset: "+0000" },
+});
 
-const m8Entry = (blob: string): Tree.Entry => new Tree.Entry({ mode: "100644", blob: blobIdFrom(blob) });
+/** The fields of a commit M8 writes, past its id: each a commit class replaces in turn. */
+type M8Fields = Omit<ConstructorParameters<typeof Commit.Commit>[0], "id">;
+
+const M8_FIELDS: M8Fields = {
+  tree: treeIdFrom(TREE_ID),
+  parents: [],
+  author: M8_SIGNATURE,
+  committer: M8_SIGNATURE,
+  message: "first",
+};
+
+const m8Commit = (id: string, fields: Partial<M8Fields> = {}): Commit.Commit =>
+  new Commit.Commit({ ...M8_FIELDS, ...fields, id: commitIdFrom(id) });
+
+const m8Entry = (blob: string, mode: Tree.Mode = "100644"): Tree.Entry =>
+  new Tree.Entry({ mode, blob: blobIdFrom(blob) });
+
+/** A commit replaced under its own id with one field changed: a class for each field. */
+const replacedCommit = (id: string, fields: Partial<M8Fields>) =>
+  ({
+    quiet: false,
+    setup: ({ commits }: Opened) => commits.set(commitIdFrom(id), m8Commit(id)),
+    change: inPlace(({ commits }) => commits.set(commitIdFrom(id), m8Commit(id, fields))),
+  }) satisfies Omit<ChangeClass, "label">;
+
+/** A tree entry replaced at its own path with one field changed: a class for each field. */
+const replacedEntry = (tree: string, entry: Tree.Entry) =>
+  ({
+    quiet: false,
+    setup: ({ trees }: Opened) => trees.set(treeIdFrom(tree), new Map([[M8_PATH, m8Entry(m8Id("a"))]])),
+    change: inPlace(({ trees }) => trees.get(treeIdFrom(tree))?.set(M8_PATH, entry)),
+  }) satisfies Omit<ChangeClass, "label">;
 
 /**
  * One way a store can change, or stay as it was. `setup` runs before the read the change is measured against, and
@@ -542,10 +570,15 @@ const M8_CLASSES = [
   "(s) a shallow mark added",
   "(u) a shallow mark removed",
   "(c) a commit added under a new id",
-  "(k) a commit replaced under its own id",
+  "(k) a commit replaced under its own id, its tree changed",
+  "(k) a commit replaced under its own id, its parents changed",
+  "(k) a commit replaced under its own id, its author changed",
+  "(k) a commit replaced under its own id, its committer changed",
+  "(k) a commit replaced under its own id, its message changed",
   "(x) a tree added",
   "(e) an entry added to a held tree",
-  "(w) an entry replaced",
+  "(w) an entry replaced, its blob changed",
+  "(w) an entry replaced, its mode changed",
   "(n) a blob added",
   "(b) a byte of a held blob changed",
   "(o) the same content in a new order",
@@ -586,13 +619,27 @@ const changeClasses: ReadonlyArray<ChangeClass> = [
   {
     label: "(c) a commit added under a new id",
     quiet: false,
-    change: inPlace(({ commits }) => commits.set(commitIdFrom(m8Id("5")), m8Commit(m8Id("5"), "added"))),
+    change: inPlace(({ commits }) => commits.set(commitIdFrom(m8Id("5")), m8Commit(m8Id("5")))),
   },
   {
-    label: "(k) a commit replaced under its own id",
-    quiet: false,
-    setup: ({ commits }) => commits.set(commitIdFrom(m8Id("6")), m8Commit(m8Id("6"), "first")),
-    change: inPlace(({ commits }) => commits.set(commitIdFrom(m8Id("6")), m8Commit(m8Id("6"), "second"))),
+    label: "(k) a commit replaced under its own id, its tree changed",
+    ...replacedCommit(m8Id("61"), { tree: treeIdFrom(m8Id("7")) }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its parents changed",
+    ...replacedCommit(m8Id("62"), { parents: [commitIdFrom(m8Id("5"))] }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its author changed",
+    ...replacedCommit(m8Id("63"), { author: M8_OTHER_SIGNATURE }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its committer changed",
+    ...replacedCommit(m8Id("64"), { committer: M8_OTHER_SIGNATURE }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its message changed",
+    ...replacedCommit(m8Id("65"), { message: "second" }),
   },
   {
     label: "(x) a tree added",
@@ -605,12 +652,8 @@ const changeClasses: ReadonlyArray<ChangeClass> = [
     setup: ({ trees }) => trees.set(treeIdFrom(m8Id("8")), new Map()),
     change: inPlace(({ trees }) => trees.get(treeIdFrom(m8Id("8")))?.set(M8_PATH, m8Entry(m8Id("a")))),
   },
-  {
-    label: "(w) an entry replaced",
-    quiet: false,
-    setup: ({ trees }) => trees.set(treeIdFrom(m8Id("9")), new Map([[M8_PATH, m8Entry(m8Id("a"))]])),
-    change: inPlace(({ trees }) => trees.get(treeIdFrom(m8Id("9")))?.set(M8_PATH, m8Entry(m8Id("b")))),
-  },
+  { label: "(w) an entry replaced, its blob changed", ...replacedEntry(m8Id("91"), m8Entry(m8Id("b"))) },
+  { label: "(w) an entry replaced, its mode changed", ...replacedEntry(m8Id("92"), m8Entry(m8Id("a"), "100755")) },
   {
     label: "(n) a blob added",
     quiet: false,
@@ -628,10 +671,14 @@ const changeClasses: ReadonlyArray<ChangeClass> = [
       }
     }),
   },
-  // Last, so it reorders a store that holds several entries of each kind.
+  // Last, so it reorders a store that holds several entries of each kind; its setup makes sure of two shallow marks.
   {
     label: "(o) the same content in a new order",
     quiet: true,
+    setup: ({ shallow }) => {
+      shallow.add(commitIdFrom(m8Id("e")));
+      shallow.add(commitIdFrom(m8Id("f")));
+    },
     change: (opened, current) => current.set(reversed(opened.store)),
   },
 ];
@@ -658,7 +705,8 @@ const M8_SUBJECTS = [
 ] as const;
 
 // Plant: `fingerprint: current.get` in `seedBuilt`, every change class red; the same in `seedFetchBuilt` only, the
-// fetch half red; `held` lists commit ids alone, (k) red; tree ids alone, (e) red; tree paths alone, (w) red; bytes not
+// fetch half red; `held` lists commit ids alone, (k) red; `held` drops a commit's tree, parents, author or committer,
+// that (k) red; it drops an entry's mode, (w) mode red; it drops the sort of the shallow marks, (o) red; tree ids alone, (e) red; tree paths alone, (w) red; bytes not
 // copied, (b) red; ref names alone, (v) red; drop the sort, (o) red; a read counter in `held`, (q) red.
 it.effect.prop(
   "M8 a change made in place moves the fingerprint, on both memory subjects: each change class reads unequal to the read before it, and the quiet classes read equal",
