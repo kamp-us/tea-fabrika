@@ -6,6 +6,7 @@
 // The fake answers by GitHub's route text and reads what each request carried, so a layer that sends another route, another
 // login or another body is seen.
 import * as GitHub from "@kalfa/github";
+import * as GitHubTest from "@kalfa/github/test";
 import { Context, DateTime, Duration, Effect, Hash, Layer, Option, Random, Redacted, Ref, Schema } from "effect";
 import * as AccessGrant from "../AccessGrant.ts";
 import type * as CodeHostTest from "../CodeHostTest.ts";
@@ -242,6 +243,12 @@ const answer = (
 
 const POLL = Duration.seconds(30);
 
+/** A reply sent as `@kalfa/github/test`'s fake sends one, so a reply GitHub marks as a rate limit fails `RateLimited`, as a real service's does. */
+const asGitHub = (request: GitHub.Request, reply: GitHub.Reply) =>
+  GitHub.GitHub.use((github) => github.send(request)).pipe(
+    Effect.provide(GitHubTest.layer([{ route: request.route, reply: () => reply }])),
+  );
+
 /** A `GitHub` service that answers from the cell, keeps each request it is sent, and gives a broken route's failure in its place. */
 const fake: Layer.Layer<GitHub.GitHub, never, Granting> = Layer.effect(
   GitHub.GitHub,
@@ -259,11 +266,11 @@ const fake: Layer.Layer<GitHub.GitHub, never, Granting> = Layer.effect(
               const [, how] = broken.value;
 
               return how._tag === "Reply"
-                ? { status: how.status, headers: JSON_HEADERS, body: how.body }
+                ? yield* asGitHub(request, { status: how.status, headers: JSON_HEADERS, body: how.body })
                 : yield* Effect.fail(how.error);
             }
 
-            return yield* Ref.modify(cell, (held) => answer(held, request, at, token));
+            return yield* asGitHub(request, yield* Ref.modify(cell, (held) => answer(held, request, at, token)));
           }),
         poll: POLL,
       }),
@@ -343,11 +350,12 @@ export const stepFailures = (route: string, until: DateTime.Utc): ReadonlyArray<
     expected: "HostRefused",
     cause: "ClientError",
   },
+  // GitHub's 429 is a rate limit: the client fails `RateLimited` for it (PR 2706), never a `ClientError`.
   {
-    label: "(f3) a 429",
+    label: "(f6) a 429",
     broken: replies(429, { message: "Too many" }),
     expected: "HostUnavailable",
-    cause: "ClientError",
+    cause: "RateLimited",
   },
   { label: "(f4) 500", broken: replies(500, {}), expected: "HostUnavailable", cause: "ServerError" },
   { label: "(f4) 503", broken: replies(503, {}), expected: "HostUnavailable", cause: "ServerError" },
