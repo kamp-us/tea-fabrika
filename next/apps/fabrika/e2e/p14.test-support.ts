@@ -7,7 +7,6 @@
 // `P14_E2E_TRACE` to a file the fixture appends each acquisition (with its pid, port or home) and
 // release to, and `P14_E2E_FAULT` to `{at, kind}`: right after acquiring `at`, fail setup (`setup`),
 // fail the test (`test`), or wait to be interrupted (`hold`). Without them the fixture runs plainly.
-import { type ChildProcess as NodeChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -31,11 +30,12 @@ import {
   Stream,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type Browser, type BrowserContext, chromium, type Page, type WebSocket as PageSocket } from "playwright";
 import type { TestContext } from "vitest";
 import { heldPort } from "../src/port.test-support.ts";
+import { afterExit, readOutput } from "./child-output.test-support.ts";
+import { GRACE } from "./suite-root.sweep.ts";
 import { SuiteRoot } from "./suite-root.test-support.ts";
 
 const APP = resolve(import.meta.dirname, "..");
@@ -168,7 +168,6 @@ const childEnv = (home: string, extra: Readonly<Record<string, string>>) => {
 export const homeWithCredential = (credential: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const root = yield* SuiteRoot.provided;
 
     const dir = yield* owned(
@@ -180,15 +179,16 @@ export const homeWithCredential = (credential: string) =>
 
     const key = join(dir, "person");
 
-    const child = yield* spawner.spawn(
-      ChildProcess.make("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", credential, "-f", key], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      }),
+    // Its own scope, so the note is dropped as soon as ssh-keygen has exited.
+    const exitCode = yield* Effect.scoped(
+      root
+        .spawn("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", credential, "-f", key], {
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+        })
+        .pipe(Effect.flatMap((child) => child.exitCode)),
     );
-
-    const exitCode = yield* child.exitCode;
 
     if (exitCode !== 0) {
       return yield* KeygenFailed.make({ exitCode });
@@ -207,18 +207,12 @@ export const home = homeWithCredential("p14-test");
 
 export type Home = Effect.Success<typeof home>;
 
-/** Sends dev.ts SIGTERM and waits for it to exit, or answers at once when it has. dev.ts exits only
- *  once its scope has ended its detached child's process group (SIGTERM, then SIGKILL after 3 s), and
- *  that child's own scope ends the runtime it started, so after this the instance's home stays still. */
-const stop = (c: NodeChildProcess) =>
-  Effect.callback<void>((resume) => {
-    if (c.exitCode !== null || c.signalCode !== null) {
-      return resume(Effect.void);
-    }
-
-    c.once("exit", () => resume(Effect.void));
-    c.kill("SIGTERM");
-  });
+/** Sends dev.ts's group SIGTERM and waits for dev.ts to exit, SIGKILL after the sweep's GRACE. dev.ts
+ *  exits only once its scope has ended its detached child's process group (SIGTERM, then SIGKILL after
+ *  3 s), and that child's own scope ends the runtime it started, so after this the instance's home stays
+ *  still. A kill fails only once dev.ts has exited, so that failure means it is already stopped. */
+const stop = (child: Effect.Success<ReturnType<SuiteRoot["spawn"]>>) =>
+  child.kill({ forceKillAfter: GRACE }).pipe(Effect.ignore);
 
 /** The real `dev.ts` on a held port in `h`, ready when `/` answers. `env` adds to its environment. */
 export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =>
@@ -232,42 +226,40 @@ export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =
     );
 
     const url = `http://127.0.0.1:${port}`;
-    const out: Array<string> = [];
 
+    // Noted by the suite root as it starts. Released here first, so `released: server` means stopped;
+    // the root's own release then finds it stopped and drops the note.
     const child = yield* owned(
       "server",
-      Effect.sync(() => {
-        const c = spawn(
-          process.execPath,
-          [
-            join(APP, "dev.ts"),
-            "--port",
-            String(port),
-            "--name",
-            "p14-first",
-            "--person",
-            PERSON,
-            "--founder",
-            h.publicKey,
-          ],
-          { env: childEnv(h.dir, env), cwd: APP, stdio: ["ignore", "pipe", "pipe"] },
-        );
-
-        c.stdout?.on("data", (b: Buffer) => out.push(b.toString()));
-        c.stderr?.on("data", (b: Buffer) => out.push(b.toString()));
-
-        return c;
-      }).pipe(Effect.tap((c) => (c.pid === undefined ? Effect.void : root.note(c.pid)))),
-      // Forgotten only once stopped: a dev.ts that outlives its release stays noted for the sweep.
-      (c) => stop(c).pipe(Effect.andThen(c.pid === undefined ? Effect.void : root.forget(c.pid))),
+      root.spawn(
+        process.execPath,
+        [
+          join(APP, "dev.ts"),
+          "--port",
+          String(port),
+          "--name",
+          "p14-first",
+          "--person",
+          PERSON,
+          "--founder",
+          h.publicKey,
+        ],
+        { env: childEnv(h.dir, env), cwd: APP, stdin: "ignore" },
+      ),
+      stop,
       (c) => ({ pid: c.pid, port }),
     );
+
+    // stdout and stderr together, read as they come.
+    const output = yield* readOutput(child.all);
 
     // Ready when the real root answers; a child that exits first fails with what it said.
     yield* Effect.gen(function* () {
       for (;;) {
-        if (child.exitCode !== null) {
-          return yield* DevFailed.make({ output: Arr.join(out, "") });
+        if (!(yield* child.isRunning)) {
+          const { text } = yield* afterExit(Effect.exit(child.exitCode), output);
+
+          return yield* DevFailed.make({ output: text });
         }
 
         // The readiness probe is one HTTP request. A refused connection is "not yet", never a failure.
@@ -286,8 +278,13 @@ export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =
     }).pipe(Effect.timeout("180 seconds"));
 
     // A law that reads the whole home stops the instance first, within the 10 s its release gets.
-    return { url, port, output: () => Arr.join(out, ""), stop: stop(child).pipe(Effect.timeout("10 seconds")) };
-  });
+    return {
+      url,
+      port,
+      output: () => Arr.join(output.chunks, ""),
+      stop: stop(child).pipe(Effect.timeout("10 seconds")),
+    };
+  }).pipe(Effect.provide(NodeServices.layer));
 
 export type Dev = Effect.Success<ReturnType<typeof devServer>>;
 
@@ -402,7 +399,8 @@ const GrantWire = Schema.Struct({ url: Schema.String, signature: Schema.optional
 export const grant = (h: Home, w: Waiting, key = h.key) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const child = yield* ChildProcess.make(
+      const root = yield* SuiteRoot.provided;
+      const child = yield* root.spawn(
         process.execPath,
         [
           "--import",
@@ -479,9 +477,22 @@ export const remove = (h: Home, dev: Dev, t: typeof Target.Type) =>
       sentAt: DateTime.formatIso(yield* DateTime.now),
     });
 
-    const armored = execFileSync("ssh-keygen", ["-Y", "sign", "-n", "fabrika-client", "-f", h.key], {
-      input: text,
-    }).toString();
+    const root = yield* SuiteRoot.provided;
+    // The person's key signs `text` from stdin, as a person signs at a terminal.
+    const armored = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* root.spawn("ssh-keygen", ["-Y", "sign", "-n", "fabrika-client", "-f", h.key], {
+          stdin: Stream.make(new TextEncoder().encode(text)),
+          stderr: "ignore",
+        });
+        const [exitCode, signed] = yield* Effect.all(
+          [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout))],
+          { concurrency: 2 },
+        );
+
+        return exitCode === 0 ? signed : yield* KeygenFailed.make({ exitCode });
+      }),
+    );
 
     const body = Formatter.formatJson({ text, armored });
 
@@ -493,7 +504,7 @@ export const remove = (h: Home, dev: Dev, t: typeof Target.Type) =>
     );
 
     return { ok: r.status >= 200 && r.status <= 299, text, armored };
-  });
+  }).pipe(Effect.provide(NodeServices.layer));
 
 /** What the tab keeps in IndexedDB, read in the page: every value but its keys, as source text so the
  *  page's own Promises stay in the page. */

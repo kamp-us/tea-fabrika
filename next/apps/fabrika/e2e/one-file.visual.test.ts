@@ -3,16 +3,7 @@
 // brain serves every embedded window file from the one copied brain.mjs.
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import {
-  appendFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -91,7 +82,7 @@ describe("P16 real browser from a copied one-file build", () => {
           })
           .map((v) => Arr.join(v, "")),
         async (text) => {
-          const home = mkdtempSync("/tmp/fh."),
+          const home = await Effect.runPromise(SuiteRoot.provided.pipe(Effect.flatMap((root) => root.folder("fh.")))),
             oldHome = process.env.FABRIKA_HOME;
 
           process.env.FABRIKA_HOME = home;
