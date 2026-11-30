@@ -6,14 +6,14 @@
  *
  * The host takes any `GitHub` service and names no login: a push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app gives it a person's
  * or an installation's login. `start` finds the run already on CI's branch, else makes the branch, so a repeat starts nothing. `changes` asks for one page
- * of the workflow's runs every `GitHub.poll` and reports each run on CI's branches whose state changed after the reader joined; GitHub writes its times
- * to the whole second, so a run that changed in the join's own second is reported too. It deletes a build's branch at the poll after it reported the
- * ending. Every GitHub failure is `HostError`, and the span of the step names why. `cancel` fails `HostError` and sends nothing until ticket 2165.
+ * of the workflow's runs every `GitHub.poll` and reports each run on CI's branches whose state changed after the reader joined. It reads the join on
+ * GitHub's clock, the first answer's `date` less the time since the join, so a host whose clock is off misses nothing. GitHub writes its times to the
+ * whole second, so a run that changed in the join's own second is reported too. It deletes a build's branch at the poll after it reported the ending. Every GitHub failure is `HostError`, and the span of the step names why. `cancel` fails `HostError` and sends nothing until ticket 2165.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
 import type { Array as Arr } from "effect";
-import { DateTime, Duration, Effect, Layer, Option, Predicate, Ref, Schedule, Schema, Stream } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option, Predicate, Ref, Schedule, Schema, Stream } from "effect";
 import { type BuildId, JobName } from "../Build.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import { HostError } from "../Errors.ts";
@@ -48,6 +48,16 @@ const runKey = (run: Routes.Run): string =>
 
 /** A time as GitHub's `created` query takes it, to the second. */
 const queryTime = (at: DateTime.Utc): string => DateTime.formatIso(at).replace(/\.\d{3}Z$/u, "Z");
+
+/** One reply GitHub answered with: its `date`, GitHub's clock to the whole second when it reads, and when the host got it on its monotonic clock. */
+interface Answered {
+  readonly date: Option.Option<DateTime.Utc>;
+  readonly tick: bigint;
+}
+
+/** GitHub's `date` header as a time: none when there is none or it does not read. */
+const dateOf = (reply: GitHub.Reply): Option.Option<DateTime.Utc> =>
+  Option.flatMap(Option.fromUndefinedOr(reply.headers["date"]), (text) => DateTime.make(text));
 
 /** Whether GitHub said the thing asked about is not there: a 404, or a 422 (GitHub's "No commit found", "Reference does not exist"). */
 const isMissing = (error: GitHub.GitHubError | GitHub.RateLimited): boolean =>
@@ -289,12 +299,15 @@ export const layer = (options: {
       });
 
       const changes: Stream.Stream<HostBuild, HostError> = Stream.unwrap(
-        Effect.map(DateTime.now, (joinedAt) => {
+        Effect.map(Effect.all([DateTime.now, Clock.monotonicTimeNanos]), ([joinedAt, joinedTick]) => {
           // One reader's own poll: this state lives in the one fiber that pulls its stream, so it is plain locals. The reader joined at `joinedAt`, when
           // its stream started, whatever its first poll answers: a run that changed in its second or after is a change the reader must see.
-          // GitHub writes a run's times to the whole second, so a run updated in the join's own second may have changed just before the join or just
-          // after it. The reader is told it: a repeat of a change it never saw is an equal resend, a lost one a build CI holds as running for ever (2541).
-          const joinSecond = DateTime.startOf(joinedAt, "second");
+          // `updated_at` is GitHub's clock, so the join is read on it too: the first answer's `date` less how long the host waited since it joined, on
+          // the monotonic clock. GitHub writes `date` and a run's times to the whole second, so a run updated in the join's own second (or, as the date
+          // is cut to its second, the one before) may have changed just before the join. The reader is told it: a repeat of a change it never saw is an
+          // equal resend, a lost one a build CI holds as running for ever (2541, 2939). With no `date` that reads, the join stays on the host's clock.
+          // `startedSince` compares this host's own start times with `joinedAt`, both on the host's clock.
+          let joinSecond = DateTime.startOf(joinedAt, "second");
           let joined = false;
           let runKeys: ReadonlyMap<number, string> = new Map();
           let reported: ReadonlyMap<BuildId, HostBuild> = new Map();
@@ -312,10 +325,44 @@ export const layer = (options: {
 
               deletes = kept;
 
+              // The poll's one list goes through the host's own `send`, keeping the `date` of the reply that answered and when it came.
+              let answered: Answered | undefined;
+              const dating = GitHub.GitHub.of({
+                send: (request) =>
+                  Effect.tap(github.send(request), (reply) =>
+                    Effect.map(Clock.monotonicTimeNanos, (tick) => {
+                      answered = { date: dateOf(reply), tick };
+                    }),
+                  ),
+                poll: github.poll,
+              });
+
               const { workflow_runs } = yield* GitHub.call(Routes.ListRuns, {
                 params: runs,
                 query: { event: PUSH, per_page: settings.pageSize },
-              });
+              }).pipe(Effect.provideService(GitHub.GitHub, dating));
+
+              const date = Option.flatMap(Option.fromUndefinedOr(answered), (each) => each.date);
+              const waited = Duration.nanos((answered?.tick ?? joinedTick) - joinedTick);
+
+              if (Option.isSome(date)) {
+                // GitHub's date less the host's wall clock now: the skew, less up to a second (the date's cut) and the reply's time on the network.
+                yield* Effect.annotateCurrentSpan(
+                  "kalfa.ci.github.skew",
+                  DateTime.toEpochMillis(date.value) - DateTime.toEpochMillis(yield* DateTime.now),
+                );
+              }
+
+              // The join's second: on GitHub's clock from the first poll that answers, then kept.
+              const since = joined
+                ? joinSecond
+                : DateTime.startOf(
+                    Option.match(date, {
+                      onNone: () => joinedAt,
+                      onSome: (at) => DateTime.subtractDuration(at, waited),
+                    }),
+                    "second",
+                  );
 
               const changed: Array<{ readonly id: number; readonly build: HostBuild }> = [];
               // How many runs the first poll that answers reports from the join's own second: how often the replay fires.
@@ -338,7 +385,7 @@ export const layer = (options: {
                 if (keys.get(run.id) !== key) {
                   keys.set(run.id, key);
 
-                  if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, joinSecond)) {
+                  if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, since)) {
                     // The first poll sets the baseline: what a run said before the second the reader joined in is not a change it saw happen.
                     if (run.status !== "completed") {
                       Option.map(
@@ -355,7 +402,7 @@ export const layer = (options: {
                       now.set(build, each.value);
                       changed.push({ id: run.id, build: each.value });
 
-                      if (!joined && DateTime.Equivalence(DateTime.startOf(run.updated_at, "second"), joinSecond)) {
+                      if (!joined && DateTime.Equivalence(DateTime.startOf(run.updated_at, "second"), since)) {
                         inJoinSecond += 1;
                       }
                     }
@@ -369,6 +416,7 @@ export const layer = (options: {
 
               // Only a poll that read everything moves the reader's state, so a failed one is asked again whole, from the same join time.
               joined = true;
+              joinSecond = since;
               runKeys = keys;
               reported = now;
 
