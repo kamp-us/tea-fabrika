@@ -29,6 +29,8 @@ export const Attribute = {
   position: "kalfa.ledger.position",
   after: "kalfa.ledger.after",
   types: "kalfa.ledger.types",
+  prefix: "kalfa.ledger.prefix",
+  streamCount: "kalfa.ledger.stream_count",
 } as const;
 
 /** What an append's span holds from its first moment. */
@@ -49,6 +51,21 @@ export const readStart = {
 export const transactionStart = {
   [Attribute.system]: "kalfa.ledger",
   [Attribute.operationName]: "transaction",
+} as const;
+
+/**
+ * What a wait's span holds from its first moment (`kalfa.ledger.after` follows with the revision asked for). No operation type: a wait answers a revision and
+ * no message, so `receive` does not fit it.
+ */
+export const waitStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "wait",
+} as const;
+
+/** What a list of streams' span holds from its first moment. No operation type: a list of names is no messaging operation. */
+export const streamsStart = {
+  [Attribute.system]: "kalfa.ledger",
+  [Attribute.operationName]: "streams",
 } as const;
 
 /** The `error.type` of a call that died, since a defect has no `_tag` of its own: OpenTelemetry's value for an error with no name. */

@@ -65,12 +65,18 @@ export const shown = (value: unknown): string => {
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
 /**
- * Text a store can keep: not empty, and with no lone surrogate. A stream name and an entry type are this.
+ * Text a store can keep: a string with no lone surrogate, the empty one too. A prefix of stream names is this.
  *
  * @category checks
  */
-export const isName = (value: string): boolean =>
-  Predicate.isString(value) && value !== "" && !LONE_SURROGATE.test(value);
+export const isText = (value: string): boolean => Predicate.isString(value) && !LONE_SURROGATE.test(value);
+
+/**
+ * Text a store can keep that is not empty. A stream name and an entry type are this.
+ *
+ * @category checks
+ */
+export const isName = (value: string): boolean => isText(value) && value !== "";
 
 /** An object made by `{}` or with no prototype: the shape of JSON the checks read. */
 const isPlain = (value: object | null | undefined): boolean =>

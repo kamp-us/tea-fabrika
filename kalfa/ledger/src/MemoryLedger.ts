@@ -5,11 +5,26 @@
  *
  * It is the whole protocol with nothing under it: every check of an append, the resend rule, the expected revision, a read by revision and the spans. It
  * holds its entries as JSON text, as a SQLite row will, and parses them again on the way out, so a caller that changes what it sent or what it read changes
- * nothing kept. Its state is one value, changed by one `Ref.modify` for each append and for each whole transaction, so the decision and the keep are one step. A step
- * may not call the ledger it runs in, since that call would keep under the step's own modify and be lost: a gate says while a step runs, and such a call dies. It
- * logs nothing and raises no `Failure`: nothing in memory can fail to answer.
+ * nothing kept. Its state is one value, changed by one `SubscriptionRef.modify` for each append and for each whole transaction, so the decision and the keep are
+ * one step, and each state is published only once it is kept. A wait reads the published states in its own fiber, and takes one turn of the scheduler before it
+ * answers, so no reader's code runs inside an append. A step may not call the ledger it runs in, since that call would keep under the step's own modify and be
+ * lost: a gate says while a step runs, and such a call dies. It logs nothing and raises no `Failure`: nothing in memory can fail to answer. One build gives the
+ * Ledger and the `RemoteLedger`, as one ledger.
  */
-import { Clock, Data, Effect, HashMap, Layer, Option, Predicate, Ref, Result, Schema, Stream } from "effect";
+import {
+  Clock,
+  Context,
+  Data,
+  Effect,
+  HashMap,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { Placed, Position, Revision } from "./Entry.ts";
 import type { Entry, NewEntry } from "./Entry.ts";
 import type { EntryId } from "./EntryId.ts";
@@ -17,7 +32,15 @@ import { EmptyTypes, Refusal } from "./Errors.ts";
 import type { IdReused, RevisionConflict } from "./Errors.ts";
 import * as Checks from "./internal/checks.ts";
 import * as Spans from "./internal/spans.ts";
-import { type AppendOptions, type Head, Ledger, type ReadOptions, type Step, type Transaction } from "./Ledger.ts";
+import {
+  type AppendOptions,
+  type Head,
+  Ledger,
+  type ReadOptions,
+  RemoteLedger,
+  type Step,
+  type Transaction,
+} from "./Ledger.ts";
 import { defaults, Settings } from "./Settings.ts";
 
 /** One entry as the memory ledger holds it: JSON as text, as a SQLite row will. */
@@ -319,19 +342,19 @@ const run = <A>(
 };
 
 /**
- * A new, empty memory ledger. A setting the schema refuses dies when the layer is built, naming `limits.bytes`. Each build starts empty.
+ * A new, empty memory ledger, given as the Ledger and as the `RemoteLedger`, one service under both keys. A setting the schema refuses dies when the layer is
+ * built, naming `limits.bytes`. Each build starts empty.
  *
  * @category layers
  */
-export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
-  Layer.effect(
-    Ledger,
+export const layer = (settings: Settings = defaults): Layer.Layer<Ledger | RemoteLedger> =>
+  Layer.effectContext(
     Effect.gen(function* () {
       if (!isSettings(settings)) {
         return yield* Effect.die(new Error("settings: limits.bytes must be a whole number of 1 or more"));
       }
 
-      const state = yield* Ref.make(EMPTY);
+      const state = yield* SubscriptionRef.make(EMPTY);
       const gate = new Gate();
 
       const calledInside = Effect.annotateCurrentSpan(Spans.Attribute.errorType, Spans.otherError).pipe(
@@ -372,7 +395,7 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
         yield* Effect.annotateCurrentSpan(Spans.Attribute.bytes, checked.success.bytes);
 
         const now = yield* Clock.currentTimeMillis;
-        const decided = yield* Ref.modify(state, (current) => place(current, checked.success, now));
+        const decided = yield* SubscriptionRef.modify(state, (current) => place(current, checked.success, now));
 
         if (Result.isFailure(decided)) {
           yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, decided.failure._tag);
@@ -425,7 +448,7 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
           }
         }
 
-        const given = slice(yield* Ref.get(state), stream, after, types);
+        const given = slice(yield* SubscriptionRef.get(state), stream, after, types);
 
         yield* Effect.annotateCurrentSpan(Spans.Attribute.batchCount, given.length);
 
@@ -442,7 +465,7 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
         const now = yield* Clock.currentTimeMillis;
 
         // A step that called this ledger keeps nothing, whatever it then did: the call died, and the draft may hold what it read before it.
-        const ran = yield* Ref.modify(state, (current) => {
+        const ran = yield* SubscriptionRef.modify(state, (current) => {
           const watched = gate.during(() => run(current, step, now, settings));
 
           return watched.called
@@ -467,10 +490,72 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
         return ran.success.answer;
       });
 
-      return Ledger.of({
+      const wait = Effect.fn("ledger.wait")(function* (stream: string, after: Revision) {
+        yield* Effect.annotateCurrentSpan({ ...Spans.waitStart, [Spans.Attribute.after]: after });
+
+        if (!isRevision(after)) {
+          return yield* Effect.die(
+            new Error(`after must be a revision, a whole number from 0: got ${Checks.shown(after)}`),
+          );
+        }
+
+        // A stream no append would take never grows, so its wait answers only to an interrupt.
+        if (Checks.isName(stream)) {
+          yield* Effect.annotateCurrentSpan(Spans.Attribute.destination, stream);
+        }
+
+        // The state now, then each state once its modify has kept it. Each waiter reads them in its own fiber.
+        const grown = yield* SubscriptionRef.changes(state).pipe(
+          Stream.map((current) => Revision.make(heldBy(current, stream).entries.length)),
+          Stream.filter((head) => head > after),
+          Stream.runHead,
+        );
+
+        // A publish resumes this fiber on the appender's own stack. One turn of the scheduler sends the rest, and the caller's code after the answer, to run
+        // after the append has answered (issue 1876, rule 1).
+        yield* Effect.yieldNow;
+
+        // The ledger never shuts its states, so they never end and `grown` always holds a head.
+        const revision = yield* Option.match(grown, {
+          onNone: () => Effect.die(new Error("the memory ledger's states ended")),
+          onSome: Effect.succeed,
+        });
+
+        yield* Effect.annotateCurrentSpan(Spans.Attribute.revision, revision);
+
+        return revision;
+      });
+
+      const list = Effect.fn("ledger.streams")(function* (prefix: string) {
+        yield* Effect.annotateCurrentSpan(Spans.streamsStart);
+
+        if (!Predicate.isString(prefix)) {
+          return yield* Effect.die(new Error(`prefix must be text: got ${Checks.shown(prefix)}`));
+        }
+
+        // A lone surrogate starts no name a stream can have, since an append refuses those: such a prefix lists nothing.
+        const text = Checks.isText(prefix);
+
+        if (text) {
+          yield* Effect.annotateCurrentSpan(Spans.Attribute.prefix, prefix);
+        }
+
+        const { streams } = yield* SubscriptionRef.get(state);
+        const names = text ? Array.from(HashMap.keys(streams)).filter((name) => name.startsWith(prefix)) : [];
+
+        yield* Effect.annotateCurrentSpan(Spans.Attribute.streamCount, names.length);
+
+        return Stream.fromIterable(names);
+      });
+
+      const ledger = Ledger.of({
         append,
         transaction,
         read: (stream, after, options) => Stream.unwrap(take(stream, after, options)),
+        wait,
+        streams: (prefix) => Stream.unwrap(list(prefix)),
       });
+
+      return Context.make(Ledger, ledger).pipe(Context.add(RemoteLedger, ledger));
     }),
   );

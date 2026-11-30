@@ -37,12 +37,42 @@ const program = Effect.gen(function* () {
 - **`read(stream, after, options?)`** is a stream of the entries with a revision above `after`, oldest first, once. `options.types` keeps the entries whose
   `type` is one of them. It is a non-empty list, or it is left out: a read that asks for types and names none fails as `EmptyTypes`, which keeps no entry, so it is no refusal.
 
+- **`wait(stream, after)`** answers a revision past `after` once the stream has grown past it, at once when it already has. See [Waits and lists](#waits-and-lists).
+- **`streams(prefix)`** is a stream of the names of the streams that hold an entry and start with `prefix`, each once, in no promised order.
 - **`transaction(step)`** runs a plain function on the log and keeps its appends together. See [A transaction](#a-transaction).
+
+The `RemoteLedger` is the same Ledger without `transaction`, as a client reaches it over a connection (decision 0076): `append`, `read`, `wait` and `streams`,
+with the Ledger's types. A package's read code asks for it, so it runs the same in the app and in a command, and `(yield* RemoteLedger).transaction` does not
+compile. Every layer that gives the Ledger gives the `RemoteLedger` too, as the same ledger.
 
 An entry's `type` is open text its writer picks. It is not a `_tag`, which is one name out of a fixed set that Effect writes (see Entry type in `GLOSSARY.md`).
 
 A body and every slot of metadata are JSON (`Schema.Json`), so a body typed as a TypeScript `interface` does not compile, since an interface has no index
 signature. A caller encodes its value with its own schema first, such as `Schema.toCodecJson`.
+
+## Waits and lists
+
+```ts
+const nextResult = (after: Revision) =>
+  Effect.gen(function* () {
+    const ledger = yield* RemoteLedger;
+    const grown = yield* ledger.wait("ci/results", after); // at once, or once ci/results is past `after`
+    const names = yield* Stream.runCollect(ledger.streams("ci/")); // each name once, in no promised order
+
+    return { grown, names };
+  });
+```
+
+- **A wait answers only after the keep.** It answers a revision `r` with `after < r <= head`, once an entry past `after` is kept, by a plain append or by a
+  transaction that returned. An append to another stream (one whose name starts with this one's, too), a refused append, a resend and a transaction that threw
+  answer no wait. The answer may be any revision past `after` up to the head, so a caller reads from `after` to see what came.
+- **An append never waits on a reader, and runs no reader's code.** A woken wait goes on in its own fiber, after the append has answered.
+- **A wait ends otherwise only when its caller interrupts it.** A caller that must not wait long bounds it with `Effect.timeout`. A wait on a stream name no append
+  would take waits until it is interrupted, as such a name reads nothing. An `after` that is no revision, sent past the types, dies with a defect naming `after`.
+- **`streams(prefix)` compares text, character by character.** `%`, `_`, `*`, `?`, `[`, `.` and `\` are plain characters, letter case counts, and the empty prefix
+  lists every stream. A stream exists once it holds an entry: one whose every append was refused is never listed. The names are taken when the list runs, as a
+  read takes its entries. A prefix with a lone surrogate lists nothing, since no stream name holds one; a prefix that is no text, sent past the types, dies with a
+  defect naming `prefix`. The order is no promise, so a caller that needs one sorts.
 
 ## A transaction
 
@@ -128,8 +158,10 @@ setting the schema refuses, such as `0`, `1.5` or `NaN` sent past the types, die
 the layer starts empty.
 
 It keeps each entry's body and metadata as JSON text, as a SQLite row will, and parses them again on the way out, so a caller that changes what it sent or what
-it read changes nothing kept. Its whole state is one value, changed by one `Ref.modify` for each append and for each whole transaction, so the decision and the keep are one step. It logs
-nothing and raises no `Failure`: nothing in memory can fail to answer.
+it read changes nothing kept. Its whole state is one value, changed by one `SubscriptionRef.modify` for each append and for each whole transaction, so the decision and the keep are one step,
+and a state is published only once it is kept: a transaction publishes once, when it keeps, and never its draft. A wait reads the published states in its own
+fiber and takes one turn of the scheduler before it answers, so the caller's code after a wait never runs inside the append that woke it. It logs nothing and
+raises no `Failure`: nothing in memory can fail to answer. One build gives the Ledger and the `RemoteLedger`, one service under both keys.
 
 `read` takes its entries when it runs, so an append made while a caller consumes the stream is not in it. A stream name that no append would take reads
 nothing. A bad `after` or a bad `types` sent past the types dies with a defect naming `after` or `types`.
@@ -155,15 +187,20 @@ refusal wins, and a refused append keeps nothing.
 
 ## The laws every provider passes
 
-`@kalfa/ledger/test` gives `suite`, `transactions` and `spans`, which take a `Subject` (how to make an empty ledger of the provider's kind with some settings) and the number of
-runs and the time limit of each law. `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
-expected revision and the two callers at one head, and that no refusal holds a body or metadata). `transactions` holds the laws of a transaction (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
+`@kalfa/ledger/test` gives `suite`, `transactions` and `spans`, which take a `Subject` (how to make an empty ledger of the provider's kind with some settings,
+given as the Ledger and the `RemoteLedger`) and the number of runs and the time limit of each law, and `waits` and `streams`, which take a `RemoteSubject` (the
+same, given as the `RemoteLedger` alone, as a client over a connection has it; every `Subject` is one). `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
+expected revision and the two callers at one head, that no refusal holds a body or metadata, and that both keys of one build are one ledger). `waits`
+holds the laws of a wait (at once when past, only once grown, many at once, no reader's code inside an append, its guards), and `streams` those of a list
+(each matching name once, only kept streams, its guards). `transactions` holds the laws of a transaction (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
 makes its spans on the Ledger's own side runs apart. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
 
 ```ts
 LedgerTest.suite("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 LedgerTest.transactions("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 LedgerTest.spans("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 100, timeout: 60_000 });
+LedgerTest.waits("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
+LedgerTest.streams("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 ```
 
 ## Spans
@@ -174,3 +211,9 @@ An append makes one span, `ledger.append`, also when it is refused, a transactio
 the limit, the actual revision, `after` and the types). An attribute is set only once the check for its value has passed, and `error.type` is the refusal's
 `_tag` when the call failed. A stream name, an id and a type are names, so they go into spans, and no secret may be one; a body, metadata and a slot never do.
 No log line holds them either. With the tracer off (`Effect.withTracerEnabled(false)`) no span is made.
+
+A wait makes one span, `ledger.wait`, which lasts as long as the wait: `messaging.system.name` `kalfa.ledger`, `messaging.operation.name` `wait`,
+`kalfa.ledger.after`, `messaging.destination.name` when the stream is a name an append would take, and `kalfa.ledger.revision`, the revision answered. An
+interrupted wait ends its span interrupted. A list makes one, `ledger.streams`: `messaging.operation.name` `streams`, `kalfa.ledger.prefix` when the prefix is
+text with no lone surrogate, and `kalfa.ledger.stream_count`, the names given. Neither has an operation type: a wait answers a revision and no message, and a
+list of names is no messaging operation, so `receive` fits neither.
