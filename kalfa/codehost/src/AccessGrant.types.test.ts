@@ -62,7 +62,8 @@ type Returns<V> = V extends {
 
 /**
  * `Path()` when some call signature of `V` returns a key whose service is a proof. Each signature is read on its own, so a sibling that returns
- * `any`, `never` or a `never`-service key hides nothing. Known gap: only the last four signatures, and only their direct return.
+ * `any`, `never` or a `never`-service key hides nothing. Slot 4, the last signature, is also read by the walk's own function branch in `PathsBelow`.
+ * Known gap: only the last four signatures, and only their direct return.
  */
 type ReaderHere<V, Path extends string> = V extends (...args: never) => unknown
   ? Returns<V> extends [infer R1, infer R2, infer R3, infer R4]
