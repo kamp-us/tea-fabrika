@@ -9,6 +9,7 @@ import * as CodeHost from "./CodeHost.ts";
 import { COMMENT_REACHED, commentScene, commentWorld, reachedComments, targetKey } from "./Comment.test-support.ts";
 import * as Comment from "./Comment.ts";
 import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "./HostCommit.test-support.ts";
+import { CommentWrite, CommitWrite } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { commentHost, labels, probe, type Recorded, recordedMemory, seeded } from "./Write.test-support.ts";
 import * as Write from "./Write.ts";
@@ -18,7 +19,7 @@ const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 // F3. Plant: add a public `get ask()` that gives the write's ask; keep the ask in a public field; give `Write` a public `static run(write)` that
 // gives a write's ask.
 it.effect.prop(
-  "F3 a write gives a program nothing to carry it out with: its own keys are name and attributes, its prototype's constructor and answered with no symbol, its class's statics only commit and comment, answered gives no Effect, no key gives one, its statics included, and its constructor is Write",
+  "F3 a write gives a program nothing to carry it out with: its own keys are name and attributes, its prototype's constructor and answered with no symbol, its class has no static of its own, answered gives no Effect, no key gives one, its statics included, and its constructor is its kind's class",
   { commits: commitScene, comments: commentScene },
   ({ commits, comments }) =>
     Effect.gen(function* () {
@@ -55,14 +56,12 @@ it.effect.prop(
         ]);
         expect(
           labels(write),
-          `${label}: and its prototype's are constructor and answered, with no symbol, and its class's statics only its two constructors`,
+          `${label}: and its prototype's are constructor and answered, with no symbol, and its class's statics only what every class has`,
         ).toEqual([
           "answered",
           "attributes",
           "constructor",
           "name",
-          "static comment",
-          "static commit",
           "static length",
           "static name",
           "static prototype",
@@ -72,7 +71,9 @@ it.effect.prop(
           `${label}: no symbol on the prototype`,
         ).toEqual([]);
         expect(Effect.isEffect(answered()), `${label}: answered gives no Effect`).toBe(false);
-        expect(write.constructor, `${label}: its constructor is Write`).toBe(Write.Write);
+        expect(write.constructor, `${label}: its constructor is its kind's class`).toBe(
+          write.name === "commit" ? CommitWrite : CommentWrite,
+        );
       }
     }),
   RUNS,
@@ -80,7 +81,7 @@ it.effect.prop(
 
 // F4. Plant: let a writer carry each write twice; let the memory host's comment adapter answer without keeping the comment.
 it.effect.prop(
-  "F4 the README's recorder over the memory host sees each drawn commit and comment once, with its name and attributes, and the host holds what it wrote",
+  "F4 the README's recorder over the memory host sees each drawn commit and comment once, with its name, attributes and what answered gives of the answer, and the host holds what it wrote",
   { commits: commitScene, comments: commentScene },
   ({ commits, comments }) =>
     Effect.gen(function* () {
@@ -101,7 +102,7 @@ it.effect.prop(
         }).pipe(Effect.provide(recordedMemory(seeded(commitWorlds.seed), seen)));
 
         expect(seen, `${each.label}: the recorder sees the write once, with its name and attributes`).toEqual([
-          { name: "commit", attributes: write.attributes },
+          { name: "commit", attributes: write.attributes, answered: { "vcs.ref.head.revision": made } },
         ]);
         expect(
           Option.isSome(
@@ -125,7 +126,11 @@ it.effect.prop(
         }).pipe(Effect.provide(recordedMemory(commentHost(commentWorlds.seed), seen)));
 
         expect(seen, `${target.label}: the recorder sees the write once, with its name and attributes`).toEqual([
-          { name: "comment", attributes: write.attributes },
+          {
+            name: "comment",
+            attributes: write.attributes,
+            answered: { "kalfa.codehost.comment.id": posted.id, "kalfa.codehost.comment.link": posted.link },
+          },
         ]);
         expect(
           after.comments.map((each) => ({ id: each.id, on: targetKey(each.on), text: each.text })),

@@ -2,7 +2,7 @@
 // class and of each class it extends (its statics), symbols included, and what each call of a function among them gives. The forge laws (F1
 // to F3, F6) read a write, a writer and every value a layer adds through these, as a program that forged its way to the
 // value would.
-import { Context, Effect, Layer, Option, Result } from "effect";
+import { Context, Effect, Exit, Layer, Option, Result } from "effect";
 import { withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type { CommentSeed } from "./Comment.test-support.ts";
@@ -204,6 +204,8 @@ export const commentHost = (seed: CommentSeed): MemoryHost.Host =>
 export interface Recorded {
   readonly name: Write.Name;
   readonly attributes: Write.Attributes;
+  /** What the write's `answered` gave of its answer, on success only. */
+  readonly answered?: Write.Attributes;
 }
 
 /** The README's recorder over the comment writer: one built over the context's, keeping each write it is handed. */
@@ -217,11 +219,17 @@ export const recordingComments = (
 
       return CodeHost.CommentWriter.of({
         write: (write) =>
-          inner
-            .write(write)
-            .pipe(
-              Effect.onExit(() => Effect.sync(() => seen.push({ name: write.name, attributes: write.attributes }))),
+          inner.write(write).pipe(
+            Effect.onExit((exit) =>
+              Effect.sync(() =>
+                seen.push({
+                  name: write.name,
+                  attributes: write.attributes,
+                  ...(Exit.isSuccess(exit) ? { answered: write.answered(exit.value) } : {}),
+                }),
+              ),
             ),
+          ),
       });
     }),
   );
@@ -235,11 +243,17 @@ const recordingCommits = (seen: Array<Recorded>): Layer.Layer<CodeHost.CommitWri
 
       return CodeHost.CommitWriter.of({
         write: (write) =>
-          inner
-            .write(write)
-            .pipe(
-              Effect.onExit(() => Effect.sync(() => seen.push({ name: write.name, attributes: write.attributes }))),
+          inner.write(write).pipe(
+            Effect.onExit((exit) =>
+              Effect.sync(() =>
+                seen.push({
+                  name: write.name,
+                  attributes: write.attributes,
+                  ...(Exit.isSuccess(exit) ? { answered: write.answered(exit.value) } : {}),
+                }),
+              ),
             ),
+          ),
       });
     }),
   );
@@ -254,3 +268,25 @@ export const recordedMemory = (host: MemoryHost.Host, seen: Array<Recorded>) => 
     recordingComments(seen).pipe(Layer.provide(memory)),
   );
 };
+
+// ---------------------------------------------------------------------------------------------------------
+// A forger's write: any value, handed to a writer's `write` as it is
+// ---------------------------------------------------------------------------------------------------------
+
+/** How a value handed to a writer by hand ended: its call threw, it gave no Effect, or the Effect it gave ran to this exit. */
+export type ByHand = "threw" | "no effect" | Exit.Exit<unknown, unknown>;
+
+/**
+ * Hands `value` to `writer.write` as it is, the way a program that built it at run time would, and runs what it gives in the law's own
+ * context (a requirement that context lacks dies, which the exit keeps).
+ */
+export const writeByHand = (writer: object, value: unknown): Effect.Effect<ByHand> =>
+  Effect.gen(function* () {
+    const got = called(writer, readOf(writer, "write"), [value]);
+
+    if (got === undefined) {
+      return "threw" as const;
+    }
+
+    return isRunnable(got) ? yield* Effect.exit(got) : ("no effect" as const);
+  });

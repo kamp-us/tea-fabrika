@@ -218,9 +218,9 @@ it.effect.prop(
   RUNS,
 );
 
-// G3. Plant: wrap the adapter's call in `Effect.retry`; map `WriteMayHaveApplied` to `HostUnavailable`.
+// G3. Plant: wrap the adapter's call in `Effect.retry`; map `WriteMayHaveApplied` to `HostUnavailable`; hand the adapter the caller's own ask, not the package's copy.
 it.effect.prop(
-  "G3 the core writes once: on a stand-in commit service that answers HostUnavailable, an id or WriteMayHaveApplied, write hands it the ask exactly once and gives its answer unchanged",
+  "G3 the core writes once: on a stand-in commit service that answers HostUnavailable, an id or WriteMayHaveApplied, write hands it the ask exactly once, as its own copy, and gives its answer unchanged",
   { drawn: commitScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -244,10 +244,10 @@ it.effect.prop(
         const calls: Calls = { asks: [] };
         const adapter = countingCommits(answer, calls);
 
-        const found = yield* Effect.result(writerOf(adapter).write(Write.Write.commit(world.asks.a)));
+        const found = yield* Effect.result(writerOf("commit", adapter).write(Write.Write.commit(world.asks.a)));
 
         expect(calls.asks, `${label}: the adapter is handed the ask exactly once`).toEqual([world.asks.a]);
-        expect(calls.asks[0], `${label}: the very ask`).toBe(world.asks.a);
+        expect(calls.asks[0], `${label}: a copy the package owns, not the caller's own value`).not.toBe(world.asks.a);
         expect(Result.isSuccess(found), `${label}: the same kind of answer`).toBe(Result.isSuccess(expected));
         expect(
           Result.isSuccess(found) ? found.success : found.failure,
@@ -258,9 +258,9 @@ it.effect.prop(
   RUNS,
 );
 
-// G4. Plant: wrap the adapter's call in `Effect.retry`; tap `answered` before the answer, so a failure carries a comment id.
+// G4. Plant: wrap the adapter's call in `Effect.retry`; tap `answered` before the answer, so a failure carries a comment id; hand the adapter the caller's own target.
 it.effect.prop(
-  "G4 the core comments once: on a stand-in comment service that answers a comment, HostUnavailable, WriteMayHaveApplied or HostUnreadable, write hands it the very target and text exactly once, gives its answer unchanged, and writes the comment's id and link on the span only on success",
+  "G4 the core comments once: on a stand-in comment service that answers a comment, HostUnavailable, WriteMayHaveApplied or HostUnreadable, write hands it the asked target, as its own copy, and the very text exactly once, gives its answer unchanged, and writes the comment's id and link on the span only on success",
   { drawn: commentScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -295,11 +295,14 @@ it.effect.prop(
           const adapter = countingComments(Effect.fromResult(answer), calls);
 
           const { answer: found, spans } = yield* traced(
-            Effect.result(writerOf(adapter).write(Write.Write.comment(target.on, text.text))),
+            Effect.result(writerOf("comment", adapter).write(Write.Write.comment(target.on, text.text))),
           );
 
           expect(calls.asks.length, `${place}: the service is handed the comment exactly once`).toBe(1);
-          expect(calls.asks[0]?.on, `${place}: the very target`).toBe(target.on);
+          expect(calls.asks[0]?.on, `${place}: the asked target`).toEqual(target.on);
+          expect(calls.asks[0]?.on, `${place}: as a copy the package owns, not the caller's own value`).not.toBe(
+            target.on,
+          );
           expect(calls.asks[0]?.text, `${place}: the very text`).toBe(text.text);
           expect(targetKey(calls.asks[0]?.on ?? target.on), `${place}: of the asked kind`).toBe(targetKey(target.on));
           expect(Result.isSuccess(found), `${place}: the same kind of answer`).toBe(Result.isSuccess(answer));

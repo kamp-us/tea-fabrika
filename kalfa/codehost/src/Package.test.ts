@@ -148,7 +148,7 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
 
 // K3. Plant: export a shared writer from `CodeHost.ts`; export `writerOf` at the top of the root entry point; export the reader of a write's ask from
 // `internal/write.ts`; export `writerOf` from `/memory` or `/test`.
-it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the two writers and make and no writer of every kind, Write only the class, and the internal write file Write and writerOf, and no reader", () => {
+it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the two writers and make and no writer of every kind, Write only the class, and the internal write file the two write classes, Write and writerOf, and no reader", () => {
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
   const entries: Readonly<Record<string, readonly [module: object, names: ReadonlyArray<string>]>> = {
     ".": [
@@ -230,6 +230,6 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
   ).toEqual(["CodeHost", "CommentWriter", "CommitWriter", "make"].toSorted());
   expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual(["Write"]);
   expect(Object.keys(InternalWrite).toSorted(), "the internal write file: no reader of what a value holds").toEqual(
-    ["Write", "writerOf"].toSorted(),
+    ["CommentWrite", "CommitWrite", "Write", "writerOf"].toSorted(),
   );
 });

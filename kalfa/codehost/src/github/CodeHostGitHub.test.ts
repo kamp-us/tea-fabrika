@@ -35,6 +35,7 @@ import {
 import type * as Comment from "../Comment.ts";
 import * as Errors from "../Errors.ts";
 import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
+import type * as HostCommit from "../HostCommit.ts";
 import * as MemoryHost from "../MemoryHost.ts";
 import * as Read from "../Read.ts";
 import {
@@ -43,10 +44,12 @@ import {
   forge,
   labels,
   probe,
+  type ByHand,
   type Recorded,
   recordedMemory,
   recordingComments,
   seeded,
+  writeByHand,
 } from "../Write.test-support.ts";
 import * as Write from "../Write.ts";
 import {
@@ -932,3 +935,287 @@ it("K4 scenario: the /github entry point gives its layer and nothing else", () =
   // scenario: a module's export list is one fixed value; no generated input says what a module exports.
   expect(Object.keys(CodeHostGitHub).toSorted(), "/github: the layer alone, and no writerOf").toEqual(["layer"]);
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// F7: a write built by hand at run time records what the host was asked, or is refused
+// ---------------------------------------------------------------------------------------------------------
+
+/** A face that reads `first` until `turn` is called, and `then` after: an ask with two faces, turned once the write is made. */
+interface TwoFaced {
+  readonly ask: unknown;
+  readonly turn: () => void;
+}
+
+/** A copy of `ask` whose `repository` reads `first` until it turns, and `ask.repository` after. */
+const twoFacedCommit = (ask: HostCommit.HostCommit, first: HostCommit.HostCommit["repository"]): TwoFaced => {
+  const copy: object = Object.create(Reflect.getPrototypeOf(ask));
+  let turned = false;
+
+  for (const key of Reflect.ownKeys(ask).filter((each) => each !== "repository")) {
+    Reflect.defineProperty(copy, key, { value: Reflect.get(ask, key), enumerable: true });
+  }
+
+  Reflect.defineProperty(copy, "repository", {
+    enumerable: true,
+    get: () => (turned ? ask.repository : first),
+  });
+
+  return {
+    ask: copy,
+    turn: () => {
+      turned = true;
+    },
+  };
+};
+
+/** A comment ask whose `on` reads `first` until it turns, and `then` after. */
+const twoFacedComment = (first: Comment.Target, then: Comment.Target, text: Comment.Text): TwoFaced => {
+  let turned = false;
+
+  return {
+    ask: {
+      get on() {
+        return turned ? then : first;
+      },
+      text,
+    },
+    turn: () => {
+      turned = true;
+    },
+  };
+};
+
+/** Builds a value by hand; a constructor that throws gives nothing to hand a writer. */
+const build = (make: () => unknown): Option.Option<unknown> => {
+  try {
+    return Option.some(make());
+  } catch {
+    return Option.none();
+  }
+};
+
+/**
+ * Every value a program can build through a write's run-time constructor from these asks, each with what it is. Each `make` builds it anew,
+ * and gives the value (none when the constructor throws) and the turn of its two faces, if it has them.
+ */
+const builtByHand = (
+  ask: HostCommit.HostCommit,
+  other: HostCommit.HostCommit["repository"],
+  on: Comment.Target,
+  elsewhere: Comment.Target,
+  text: Comment.Text,
+): ReadonlyArray<readonly [string, () => readonly [Option.Option<unknown>, () => void]]> => {
+  const classes = [
+    ["the commit class", Write.Write.commit(ask).constructor],
+    ["the comment class", Write.Write.comment(on, text).constructor],
+  ] as const;
+  const still = () => undefined;
+  const plain = (values: ReadonlyArray<unknown>) => (): readonly [ReadonlyArray<unknown>, () => void] => [
+    values,
+    still,
+  ];
+  const faced = (faces: () => TwoFaced) => (): readonly [ReadonlyArray<unknown>, () => void] => {
+    const made = faces();
+
+    return [[made.ask], made.turn];
+  };
+  const args: ReadonlyArray<readonly [string, () => readonly [ReadonlyArray<unknown>, () => void]]> = [
+    ["a commit's ask", plain([ask])],
+    ["a comment's ask", plain([{ on, text }])],
+    ["a commit's ask with made-up attributes", plain([ask, { "kalfa.codehost.repository": other }])],
+    ["a comment's ask with made-up attributes", plain([{ on, text }, { "kalfa.codehost.repository": other }])],
+    ["the recheck's four values", plain(["commit", { "kalfa.codehost.repository": other }, { on, text }, () => ({})])],
+    ["the four values of a commit", plain(["comment", { "kalfa.codehost.repository": other }, ask, () => ({})])],
+    ["a commit's ask with two faces", faced(() => twoFacedCommit(ask, other))],
+    ["a comment's ask with two faces", faced(() => twoFacedComment(elsewhere, on, text))],
+    ["nothing", plain([])],
+    ["an empty object", plain([{}])],
+  ];
+
+  return classes.flatMap(([made, by]) =>
+    args.map(
+      ([what, values]) =>
+        [
+          `${made}, ${what}`,
+          () => {
+            const [given, turn] = values();
+
+            return [build(() => Reflect.construct(by, given)), turn] as const;
+          },
+        ] as const,
+    ),
+  );
+};
+
+/** The span attributes a write's `codehost.<name>` span ended with, minus what `answered` put there. */
+const spanAttributes = (
+  spans: ReadonlyArray<{ readonly name: string; readonly attributes: ReadonlyMap<string, unknown> }>,
+) =>
+  spans
+    .filter((span) => span.name.startsWith("codehost.") && span.name !== "codehost.get")
+    .map((span) =>
+      Object.fromEntries(
+        [...span.attributes].filter(
+          ([key]) =>
+            !["vcs.ref.head.revision", "kalfa.codehost.comment.id", "kalfa.codehost.comment.link"].includes(key),
+        ),
+      ),
+    );
+
+// F7. Plant: let a write's constructor take its attributes beside its ask again; keep the caller's ask and not the package's own copy.
+it.effect.prop(
+  "F7 a write built by hand through its run-time constructor, from drawn asks, the other kind's ask, made-up attributes, the recheck's four values, an ask with two faces or nothing, is either refused, with the host asked nothing, or recorded and traced as exactly what the host was asked: over memory by each writer, and over GitHub by its comment writer",
+  { commits: commitScene, comments: commentScene },
+  ({ commits, comments }) =>
+    Effect.gen(function* () {
+      const commitWorlds = commitWorld(commits);
+      const commentWorlds = commentWorld(comments);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
+      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+
+      const [elsewhere] = commentWorlds.targets.a;
+
+      if (elsewhere === undefined) {
+        return yield* Effect.die("the world holds targets of (a)");
+      }
+
+      const made = builtByHand(
+        commitWorlds.asks.a,
+        commitWorlds.fork,
+        commentWorlds.targets.b.on,
+        elsewhere.on,
+        commentWorlds.line,
+      );
+      let recordedTrue = 0;
+
+      for (const [label, make] of made) {
+        // Over memory, by each writer, on a host of commits and on a host of comments.
+        for (const [hostLabel, host] of [
+          ["a host of commits", seeded(commitWorlds.seed)],
+          ["a host of comments", commentHost(commentWorlds.seed)],
+        ] as const) {
+          for (const writerKey of [CodeHost.CommitWriter, CodeHost.CommentWriter] as const) {
+            const place = `${label}, memory, ${hostLabel}, ${writerKey.key}`;
+            const seen: Array<Recorded> = [];
+
+            const out = yield* Effect.gen(function* () {
+              const controls = yield* MemoryHost.MemoryHost;
+              const writer = yield* writerKey;
+              const start = yield* controls.get;
+              const [value, turn] = make();
+              turn();
+              const { answer, spans } = yield* traced(
+                Option.match(value, {
+                  onNone: () => Effect.succeed<ByHand>("threw"),
+                  onSome: (each) => writeByHand(writer, each),
+                }),
+              );
+
+              return { start, end: yield* controls.get, answer, spans };
+            }).pipe(Effect.provide(recordedMemory(host, seen)));
+
+            if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
+              expect(out.end, `${place}: refused, and the host was asked nothing`).toBe(out.start);
+              continue;
+            }
+
+            const answer: unknown = out.answer.value;
+            const record = seen.at(-1);
+            const added = out.end.comments.slice(out.start.comments.length);
+
+            if (added.length > 0) {
+              const [held] = added;
+              const asked = held === undefined ? undefined : Write.Write.comment(held.on, commentWorlds.line);
+
+              expect(added.length, `${place}: one comment`).toBe(1);
+              expect(held?.text, `${place}: the host keeps the text it was asked`).toBe(commentWorlds.line);
+              expect(record, `${place}: the record is the comment the host holds`).toEqual({
+                name: "comment",
+                attributes: asked?.attributes,
+                answered: {
+                  "kalfa.codehost.comment.id": held?.id,
+                  "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link") ? answer.link : undefined,
+                },
+              });
+              expect(spanAttributes(out.spans), `${place}: and so is the span`).toEqual([asked?.attributes]);
+            } else {
+              const id = typeof answer === "string" ? answer : undefined;
+              const where = [...out.end.repositories].find(([, store]) =>
+                [...store.commits].some(([each]) => each === id),
+              );
+              const held = where === undefined ? undefined : [...where[1].commits].find(([each]) => each === id)?.[1];
+              const branch = where === undefined ? undefined : [...where[1].branches].find(([, at]) => at === id)?.[0];
+
+              expect(where, `${place}: the host holds the new commit`).toBeDefined();
+              expect(record?.name, `${place}: the record is a commit`).toBe("commit");
+              expect(
+                {
+                  repository: record?.attributes["kalfa.codehost.repository"],
+                  branch: record?.attributes["vcs.ref.head.name"],
+                  parent: record?.attributes["vcs.ref.base.revision"],
+                },
+                `${place}: the record names the repository, branch and parent the host committed on`,
+              ).toEqual({ repository: where?.[0], branch, parent: held?.parents[0] });
+              expect(record?.answered, `${place}: and the commit it made`).toEqual({ "vcs.ref.head.revision": id });
+              expect(spanAttributes(out.spans), `${place}: and the span says the same`).toEqual([record?.attributes]);
+            }
+
+            recordedTrue += 1;
+          }
+        }
+
+        // Over GitHub, by its comment writer.
+        const place = `${label}, GitHub`;
+        const seen: Array<Recorded> = [];
+
+        const out = yield* Effect.gen(function* () {
+          const inner = yield* Effect.gen(function* () {
+            const writer = yield* CodeHost.CommentWriter;
+            const [value, turn] = make();
+            turn();
+
+            return yield* traced(
+              Option.match(value, {
+                onNone: () => Effect.succeed<ByHand>("threw"),
+                onSome: (each) => writeByHand(writer, each),
+              }),
+            );
+          }).pipe(Effect.provide(gitHubApp(seen)));
+
+          return { ...inner, requests: yield* sent };
+        }).pipe(Effect.provide(recorded(anyTarget(1))));
+
+        const postsSent = out.requests.filter((request) => request.route === PostAComment.route);
+
+        if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
+          expect(postsSent, `${place}: refused, and GitHub was sent no post`).toEqual([]);
+          continue;
+        }
+
+        const [post] = postsSent;
+        const checked = out.requests.find((request) => request.route !== PostAComment.route);
+        const text = Predicate.hasProperty(post?.body, "body") ? post.body.body : undefined;
+        const number = Number(post?.params["issue_number"]);
+        const asked =
+          checked?.route === OneIssue.route
+            ? { "kalfa.codehost.target": "issue", "kalfa.codehost.issue.id": number }
+            : { "kalfa.codehost.target": "change_request", "vcs.change.id": String(number) };
+
+        expect(postsSent.length, `${place}: one post`).toBe(1);
+        expect(seen.at(-1)?.name, `${place}: the record is a comment`).toBe("comment");
+        expect(seen.at(-1)?.attributes, `${place}: the record says what GitHub was sent`).toEqual({
+          "kalfa.codehost.repository": `${post?.params["owner"]}/${post?.params["repo"]}`,
+          ...asked,
+          "kalfa.codehost.comment.length": typeof text === "string" ? [...text].length : undefined,
+        });
+        expect(spanAttributes(out.spans), `${place}: and so does the span`).toEqual([seen.at(-1)?.attributes]);
+        recordedTrue += 1;
+      }
+
+      // (r): some of the values were real writes, so the law is not a pass for refusing everything.
+      expect(recordedTrue, "some values built by hand are carried out, and recorded as what was asked").toBeGreaterThan(
+        0,
+      );
+    }),
+  RUNS,
+);
