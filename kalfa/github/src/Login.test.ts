@@ -29,6 +29,7 @@ import {
   type Run,
   TOKEN_ROUTE,
   tokenOf,
+  tokenOk,
   Zen,
 } from "./Login.test-support.ts";
 import * as Login from "./Login.ts";
@@ -376,6 +377,124 @@ describe("L5, the login is checked when it is made", () => {
   );
 });
 
+/** Every text a run shows: its failure's reachable texts, the cause rendered, each span's text and each log line. */
+const shown = <A, E>(run: Run<A, E>): ReadonlyArray<string> => [
+  ...(Exit.isFailure(run.exit)
+    ? [
+        Cause.pretty(run.exit.cause),
+        ...Cause.prettyErrors(run.exit.cause).map((error) => `${String(error)}\n${error.stack ?? ""}`),
+        ...reachable(run.exit.cause),
+      ]
+    : []),
+  ...run.spans.map(spanText),
+  ...run.logs,
+];
+
+/** The forms of the secrets a run had: the key, each JWT and token it sent, and each token the fake gave. */
+const secretsOf = (key: string, sent: ReadonlyArray<string | undefined>, extra: ReadonlyArray<string>) =>
+  [...keyForms(key), ...[...sent, ...extra].flatMap((each) => (each === undefined ? [] : tokenForms(each)))].filter(
+    (each) => each.length >= 8,
+  );
+
+// L5b. Plant: name the check route on a refresh (`installationToken(login, check)` in `send`), and the operation is the token
+// route; hand back the token route's own error on a refresh with no LoginFailed, and the reason is the bare cause.
+describe("L5b, a token ask that fails at a later call", () => {
+  it.effect.prop(
+    "after auth-app's window, a token ask that GitHub refuses or does not answer fails that call with GitHubError { operation: the caller's route, reason: LoginFailed { login: installation, cause: what the ask gave } }, an Undecodable cause holds no failure of its own, no secret shows, and the next call asks again and goes with the new token",
+    { draw: drawn },
+    ({ draw }) =>
+      atStart(
+        Effect.gen(function* () {
+          const pair = keyAt(draw.key);
+          const marker = markerOf(draw.marker, draw.length);
+          const classes = [
+            ...refusals(marker).map((each) => ({
+              name: each.name,
+              tokenReply: (index: number) => (index === 1 ? each.reply : undefined),
+              unanswered: false,
+              reason: each.reason,
+              status: each.status,
+            })),
+            {
+              name: "r: no answer",
+              tokenReply: () => undefined,
+              unanswered: true,
+              reason: "Unavailable",
+              status: undefined,
+            },
+          ];
+
+          for (const each of classes) {
+            const program = Effect.gen(function* () {
+              yield* moveTo(61 * MINUTE);
+              const failed = yield* Effect.exit(GitHub.call(GetRepo, { params: REPO }));
+              const next = yield* GitHub.call(GetRepo, { params: REPO });
+
+              return { failed, next };
+            });
+
+            const run = yield* moveTo(0).pipe(
+              Effect.andThen(
+                observe(
+                  installation(draw, pair.privatePem),
+                  {
+                    appId: draw.appId,
+                    publicPem: pair.publicPem,
+                    tokenReply: (index) => each.tokenReply(index) ?? tokenOk(draw.appId, index),
+                    tokenUnanswered: (index) => each.unanswered && index === 1,
+                  },
+                  program,
+                ),
+              ),
+            );
+
+            expect(Exit.isSuccess(run.exit), `${each.name}: the login and the next call succeed`).toBe(true);
+
+            if (Exit.isSuccess(run.exit)) {
+              const failed = loginFailed(failure(run.exit.value.failed));
+
+              expect(failed?.operation, `${each.name}: names the caller's route`).toBe(GetRepo.route);
+              expect(failed?.reason.login, each.name).toBe("installation");
+              expect(failed === undefined ? undefined : causeOf(failed.reason), each.name).toEqual({
+                tag: each.reason,
+                status: each.status,
+              });
+
+              if (each.reason === "Undecodable") {
+                expect(Predicate.hasProperty(failed?.reason.cause, "cause"), `${each.name}: no failure under it`).toBe(
+                  false,
+                );
+              }
+
+              // The failed ask is not kept: the next call asks again, and goes with the token that ask gave.
+              const asks = run.seen.filter((request) => request.route === TOKEN_ROUTE);
+              const repos = run.seen.filter((request) => request.route === GetRepo.route);
+
+              expect(asks, `${each.name}: the login's ask, the failed one, and one more`).toHaveLength(3);
+              expect(repos.map(tokenOf), `${each.name}: only the next call is sent`).toEqual([
+                each.unanswered ? issuedToken(draw.appId, 1) : issuedToken(draw.appId, 2),
+              ]);
+
+              const secrets = secretsOf(pair.privatePem, run.seen.map(tokenOf), [
+                issuedToken(draw.appId, 0),
+                issuedToken(draw.appId, 2),
+                `ghs_${marker}`,
+                marker,
+              ]);
+              const texts = [...shown(run), ...shown({ ...run, exit: run.exit.value.failed })];
+
+              expect(
+                secrets.filter((secret) => texts.some((text) => text.includes(secret))),
+                `${each.name}: nothing shows`,
+              ).toEqual([]);
+            }
+          }
+        }),
+      ),
+    { arbitrary: { seed: SEED, runs: 10 } },
+  );
+});
+
 // L6. Plant: catch the signing failure and send the request with no token (the fake sees a request, and every (w) class goes red).
 describe("L6, a key that cannot sign", () => {
   it.effect.prop(
@@ -409,25 +528,6 @@ describe("L6, a key that cannot sign", () => {
     { arbitrary: { seed: SEED, runs: 10 } },
   );
 });
-
-/** Every text a run shows: its failure's reachable texts, the cause rendered, each span's text and each log line. */
-const shown = <A, E>(run: Run<A, E>): ReadonlyArray<string> => [
-  ...(Exit.isFailure(run.exit)
-    ? [
-        Cause.pretty(run.exit.cause),
-        ...Cause.prettyErrors(run.exit.cause).map((error) => `${String(error)}\n${error.stack ?? ""}`),
-        ...reachable(run.exit.cause),
-      ]
-    : []),
-  ...run.spans.map(spanText),
-  ...run.logs,
-];
-
-/** The forms of the secrets a run had: the key, each JWT and token it sent, and each token the fake gave. */
-const secretsOf = (key: string, sent: ReadonlyArray<string | undefined>, extra: ReadonlyArray<string>) =>
-  [...keyForms(key), ...[...sent, ...extra].flatMap((each) => (each === undefined ? [] : tokenForms(each)))].filter(
-    (each) => each.length >= 8,
-  );
 
 // L7. Plant: put the request's token in a span attribute (the success run goes red). The plan's other plant, keeping the
 // SchemaError under the token route's Undecodable, cannot turn this red on effect 4.1.3, whose SchemaError holds no value of

@@ -156,6 +156,18 @@ const unauthorized = json(
 /** The installation token the fake gives on its `index`th ask. Each is new, and `token68` text. */
 export const issuedToken = (appId: number, index: number): string => `ghs_${appId.toString(36)}x${index}zz`;
 
+/** The token route's 201 as GitHub sends it, with the fake's `index`th token. */
+export const tokenOk = (appId: number, index: number): GitHub.Reply =>
+  json(
+    {
+      token: issuedToken(appId, index),
+      expires_at: "2026-12-01T00:00:00Z",
+      permissions: { metadata: "read" },
+      repository_selection: "all",
+    },
+    201,
+  );
+
 /** What the fake knows: the App's id and public half, and, when given, how it answers the check instead of GitHub's way. */
 interface FakeOptions {
   readonly appId: number;
@@ -164,6 +176,8 @@ interface FakeOptions {
   readonly tokenReply?: (index: number) => GitHub.Reply;
   /** `GET /app`'s reply, once the JWT passed; by default a 200 with the App. */
   readonly appReply?: () => GitHub.Reply;
+  /** When it says so, the token route's `index`th request gets no answer at all, as the live wire fails then. */
+  readonly tokenUnanswered?: (index: number) => boolean;
 }
 
 /** The fake, and what it was sent, in order. */
@@ -181,6 +195,7 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
   Effect.gen(function* () {
     const seen: Array<Sent> = [];
     let asks = 0;
+    let tokenRequests = 0;
 
     const jwtPasses = (request: GitHub.Request): boolean => {
       const jwt =
@@ -207,18 +222,7 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
           const index = asks;
           asks += 1;
 
-          return (
-            options.tokenReply?.(index) ??
-            json(
-              {
-                token: issuedToken(options.appId, index),
-                expires_at: "2026-12-01T00:00:00Z",
-                permissions: { metadata: "read" },
-                repository_selection: "all",
-              },
-              201,
-            )
-          );
+          return options.tokenReply?.(index) ?? tokenOk(options.appId, index);
         },
       },
       { route: GetRepo.route, reply: () => json({ id: 1296269, full_name: "o/r" }, 200) },
@@ -235,6 +239,20 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
         send: (request) =>
           Effect.suspend(() => {
             seen.push(request);
+
+            if (request.route === TOKEN_ROUTE) {
+              const index = tokenRequests;
+              tokenRequests += 1;
+
+              if (options.tokenUnanswered?.(index) === true) {
+                return Effect.fail(
+                  new GitHub.GitHubError({
+                    operation: request.route,
+                    reason: new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error("connection reset") }),
+                  }),
+                );
+              }
+            }
 
             return service.send(request);
           }),
