@@ -15,7 +15,7 @@ export type DurationTextClass = "u" | "d" | "z" | "n" | "r" | "p" | "o" | "e" | 
 export const CLASSES: ReadonlyArray<DurationTextClass> = ["u", "d", "z", "n", "r", "p", "o", "e", "t"];
 
 /** One case: its class, the value, and whether config's rule takes it. */
-export interface Case {
+interface Case {
   readonly id: DurationTextClass;
   readonly value: unknown;
   readonly taken: boolean;
