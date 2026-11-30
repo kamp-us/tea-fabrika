@@ -8,7 +8,7 @@
  * stream being admitted. The draft and its undo stay the provider's: it keeps the draft only when `run` succeeds. Pure but for the admissions' own code, and
  * it never throws.
  */
-import { Context, Data, Effect, Predicate, Result } from "effect";
+import { Array as Arr, Context, Data, Effect, Predicate, Result } from "effect";
 import { AdmissionRefused } from "../Errors.ts";
 import type { Transaction } from "../Ledger.ts";
 import type { AnyAdmission, Incoming, LedgerAdmission } from "../LedgerAdmission.ts";
@@ -29,14 +29,17 @@ export const hold = <const A extends ReadonlyArray<AnyAdmission>>(
   admissions: A,
 ): Effect.Effect<ReadonlyArray<Rule>, never, A[number]["Identifier"]> =>
   Effect.gen(function* () {
-    // A tag made past the types may carry a key that is no text: it would name no admission in a refusal or a defect.
-    const odd = admissions.find((tag) => !Predicate.isString(tag.key));
+    // Each key is read once, and every check and every name uses that one read: a tag made past the types may carry a key that is no text, or one that is
+    // another value each time it is read, and either would name no admission in a refusal or a defect.
+    const keys: ReadonlyArray<unknown> = admissions.map((tag) => tag.key);
+    const odd = keys.findIndex((key) => !Predicate.isString(key));
 
-    if (odd !== undefined) {
-      return yield* Effect.die(new Error(`an admission's key must be text: got ${Checks.shown(odd.key)}`));
+    if (odd !== -1) {
+      return yield* Effect.die(new Error(`an admission's key must be text: got ${Checks.shown(keys[odd])}`));
     }
 
-    const twice = admissions.map((tag) => tag.key).find((key, at, all) => all.indexOf(key) !== at);
+    const names = keys.filter(Predicate.isString);
+    const twice = names.find((key, at, all) => all.indexOf(key) !== at);
 
     if (twice !== undefined) {
       return yield* Effect.die(new Error(`the admission ${JSON.stringify(twice)} is given twice`));
@@ -44,7 +47,7 @@ export const hold = <const A extends ReadonlyArray<AnyAdmission>>(
 
     const context = yield* Effect.context<A[number]["Identifier"]>();
 
-    return admissions.map((tag) => ({ name: tag.key, service: Context.getUnsafe(context, tag) }));
+    return Arr.zip(admissions, names).map(([tag, name]) => ({ name, service: Context.getUnsafe(context, tag) }));
   });
 
 /**
