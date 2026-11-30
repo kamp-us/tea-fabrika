@@ -426,6 +426,9 @@ No new domain word. "Fill" is already `kalfa/codehost/GLOSSARY.md`'s word for wh
   call takes no program and whose inner call takes the program beside other parameters, and drops the value (the
   inner value must then be `Probe`). A run in a shape other than a program, `Fiber`, `Promise` or `Promise<Exit>`,
   such as `Effect.runCallback`'s cancel function.
+- **A `Stream` filler.** A member that takes a `Stream` and gives back
+  `Stream.provideService(self, readProof(ask), proof)` passes the walk: `Drops` and `Ran` name only Effect programs, not
+  streams. A follow-up ticket covers it.
 - **Leaks no types law can see**, as in 2936: a filler typed `any` or `unknown`, cast, set by `Object.defineProperty`,
   or deeper than four steps.
 

@@ -351,6 +351,8 @@ interface FillLookAlikes {
   readonly ay: (x: any) => Context.Context<unknown>;
   // A function that takes no program, though what it gives needs nothing: it ran none.
   readonly ig: <I>(ask: Ask<I>, proof: Proof) => () => Promise<void>;
+  // The same, one call further in.
+  readonly ic: <I>(ask: Ask<I>) => (proof: Proof) => () => Promise<void>;
   // Effect's own fillers take a key, not an ask.
   readonly ps: typeof Effect.provideService;
   readonly ls: typeof Layer.succeed;
