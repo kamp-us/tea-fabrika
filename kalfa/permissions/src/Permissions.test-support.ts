@@ -4,9 +4,24 @@
 // A declaration made of drawn data cannot be typed by literals, so it is made through `Reflect.apply`, which takes any function and any arguments:
 // that is the way a value "past the types" reaches the code in a test, with no cast. Each law applies, to the one value it draws, every class the
 // plan names, so every class is reached in every run and no run can pass on less.
-import { Arbitrary, Array as Arr, Schema } from "effect";
+import { BadRow, type Failure, StorageFailed, Unreachable } from "@kalfa/ledger";
+import {
+  Arbitrary,
+  Array as Arr,
+  Cause,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+  Tracer,
+} from "effect";
 import { expect } from "vitest";
-import { Model, Relation } from "./index.ts";
+import { type Denied, Model, Permission, PermissionsUnavailable, Relation, RelationshipStore } from "./index.ts";
+import * as PermissionsMemory from "./MemoryStore.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
 export const SEED = 209201;
@@ -253,7 +268,7 @@ interface Rules {
 }
 
 /** A model, as the root makes it with nothing declared. */
-type Loose = ReturnType<typeof Model.make>;
+export type Loose = ReturnType<typeof Model.make>;
 
 const relationFrom = (relation: RelationSpec): ReturnType<typeof Relation.one> =>
   Reflect.apply(relation.holds === "one" ? Relation.one : Relation.many, undefined, [
@@ -456,3 +471,564 @@ export const mistakes = (spec: ModelSpec, texture: Texture): ReadonlyArray<Mista
     subject("subject: a permission name", [at(firstType.permissions, 0).name], at(firstType.permissions, 0).name),
   ];
 };
+
+// ---- slice 2: a check, a guard and a proof, over generated models and relationships
+//
+// A model, a seed and the checks asked of it are drawn as numbers and made into plain data, so one value says what a draw holds. The made-up model of a
+// draw is the drawn types of the first slice, then three types of its own that hold the shapes the plan's classes need: a type of subject, another type
+// of subject that may share its ids, and a host with the relations and permissions a check walks. Each draw holds one probe of each class, so no run can
+// pass on less, and every probe is also read against `oracle`, a second walk over the same plain data that shares no code with the package.
+
+/** The messages a class's declaration, a check and a memory seed are refused with, written once so each law reads the same text. */
+export const MESSAGES = {
+  noModel: (id: string) => `permission ${id}: the model is no model Model.make made`,
+  noType: (id: string, model: string, on: string) => `permission ${id}: ${on} is no declared type of model ${model}`,
+  noPermission: (id: string, on: string, permission: string) =>
+    `permission ${id}: ${permission} is no permission of ${on}`,
+  takenId: (id: string) => `permission ${id}: another permission class already has this id`,
+  noReference: (model: string, text: string) => `"${text}" is no reference of model ${model}`,
+  noRelation: (type: string, relation: string) => `memory store: ${type} has no relation ${relation}`,
+  noSubject: (type: string, relation: string, subject: string) =>
+    `memory store: ${relation} of ${type} takes no subject of type ${subject}`,
+  twoHolders: (object: string, relation: string, first: string, second: string) =>
+    `memory store: ${object} has two holders of ${relation}, ${first} and ${second}`,
+  badReference: (model: string, text: string) => `memory store: "${text}" is no reference of model ${model}`,
+  denied: (subject: string, permission: string, object: string) => `${subject} lacks ${permission} on ${object}`,
+  unavailable: (tag: string) => `permissions could not be read: ${tag}`,
+  forged: (id: string) => `${id} was handed a proof no check of it made`,
+} as const;
+
+/** One kept relationship, as plain text. */
+export interface Fact {
+  readonly subject: string;
+  readonly relation: string;
+  readonly object: string;
+}
+
+/** What a passed check gives back that a law reads: the three public fields of a proof. */
+export interface Seal {
+  readonly subject: string;
+  readonly permission: string;
+  readonly object: string;
+}
+
+/**
+ * A permission class made from drawn data, typed as loosely as a value past the types is: the class itself is the proof's key, so it is an Effect of the
+ * proof, and `provide` takes any value, since a forged proof is what some laws hand it.
+ */
+export interface Klass extends Effect.Effect<Seal> {
+  readonly key: string;
+  readonly check: (
+    subject: string,
+    object: string,
+  ) => Effect.Effect<Seal, Denied | PermissionsUnavailable, RelationshipStore>;
+  readonly guard: (
+    subject: string,
+    object: string,
+  ) => <A, E, R>(
+    self: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | Denied | PermissionsUnavailable, R | RelationshipStore>;
+  readonly provide: (proof: Seal) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+}
+
+let classCount = 0;
+
+/** A permission class's id that no other class of the process has. A class's id is its slot, and two classes with one id would share it. */
+const freshId = (): string => `kalfa-test/Made${classCount++}`;
+
+/** A permission class made from drawn data, through the loose door: `on` and `permission` are plain texts, as the types would refuse them. */
+export const classFor = (model: Loose, on: string, permission: string, id: string = freshId()): Klass =>
+  Reflect.apply(Permission(), undefined, [id, { model, on, permission }]);
+
+/** A permission class made from a config that the types refuse, so the check at class creation is the only thing that can say no. */
+export const classWith = (id: string, config: object): object => Reflect.apply(Permission(), undefined, [id, config]);
+
+/** The memory store over a loosely typed seed, as a value past the types reaches it. */
+export const memory = (model: Loose, facts: ReadonlyArray<Fact>): Layer.Layer<RelationshipStore> =>
+  Reflect.apply(PermissionsMemory.layer, undefined, [model, facts]);
+
+// ---- the checks of a draw
+
+/** One check asked of a draw, as plain text, and what the draw says it gives when it was built to know. */
+export interface Probe {
+  readonly id: string;
+  readonly subject: string;
+  readonly permission: string;
+  readonly object: string;
+  readonly objectType: string;
+  /** What the check gives, when the draw builds the probe so that the answer is known by its construction. */
+  readonly expect: boolean | undefined;
+}
+
+/** The classes of probe every draw holds one of at least, in order: the plan's (a) to (f) for checks. */
+export const CHECK_IDS: ReadonlyArray<string> = [
+  "a: a permission reached only through another",
+  "b: a loop of permissions with a relation that holds",
+  "b: a loop of permissions with none",
+  "c: the relation held on another object of the type",
+  "d: the same id of another type",
+  "e: a relation the union does not name",
+  "f: the same fact seeded twice",
+];
+
+interface FactDraw {
+  readonly type: number;
+  readonly relation: number;
+  readonly holder: number;
+  readonly subject: number;
+  readonly object: number;
+}
+
+interface ProbeDraw {
+  readonly type: number;
+  readonly permission: number;
+  readonly subjectType: number;
+  readonly subject: number;
+  readonly object: number;
+}
+
+const factDraw: Arbitrary.Arbitrary<FactDraw> = Arbitrary.all({
+  type: between(0, 50),
+  relation: between(0, 50),
+  holder: between(0, 50),
+  subject: between(0, 50),
+  object: between(0, 50),
+});
+
+const probeDraw: Arbitrary.Arbitrary<ProbeDraw> = Arbitrary.all({
+  type: between(0, 50),
+  permission: between(0, 50),
+  subjectType: between(0, 50),
+  subject: between(0, 50),
+  object: between(0, 50),
+});
+
+/** One drawn value, from which a model, a seed for it and the checks asked of it are made. */
+export interface CheckTexture {
+  readonly texture: Texture;
+  /** The ids the random relationships and checks draw from, few so that they meet. */
+  readonly ids: ReadonlyArray<string>;
+  readonly facts: ReadonlyArray<FactDraw>;
+  readonly probes: ReadonlyArray<ProbeDraw>;
+}
+
+export const checkTextures: Arbitrary.Arbitrary<CheckTexture> = Arbitrary.all({
+  texture: textures,
+  ids: Arbitrary.array(word, { minLength: 2, maxLength: 4 }),
+  facts: Arbitrary.array(factDraw, { maxLength: 24 }),
+  probes: Arbitrary.array(probeDraw, { minLength: 4, maxLength: 10 }),
+});
+
+/** What a draw makes. */
+export interface CheckCase {
+  readonly name: string;
+  readonly model: Loose;
+  readonly types: ReadonlyArray<Declaration>;
+  readonly facts: ReadonlyArray<Fact>;
+  readonly probes: ReadonlyArray<Probe>;
+  /** The names the draw's own types, relations and permissions take, so a law can aim at them. */
+  readonly names: {
+    readonly subject: string;
+    readonly other: string;
+    readonly host: string;
+    readonly ghost: string;
+    readonly solo: string;
+    readonly pair: string;
+    readonly crew: string;
+    readonly aside: string;
+    readonly leaf: string;
+  };
+  /** The permission that holds exactly one relation, by the type and the relation's name. */
+  readonly mirror: (type: string, relation: string) => string;
+  /** Every declared type's name. */
+  readonly typeNames: ReadonlyArray<string>;
+}
+
+/** The text of a reference. */
+export const ref = (type: string, id: string): string => `${type}:${id}`;
+
+/** The type of a reference's text. */
+export const typeName = (text: string): string => text.slice(0, text.indexOf(":"));
+
+/** The types with a permission added for each relation, named for it and holding it alone, so a check can ask whether one relation is held. */
+const withMirrors = (types: ReadonlyArray<Declaration>) => {
+  const names = new Map<string, string>();
+
+  const mirrored = types.map((type) => {
+    const taken = new Set([type.name, ...type.relations.map((r) => r.name), ...type.permissions.map((p) => p.name)]);
+
+    return {
+      ...type,
+      permissions: [
+        ...type.permissions,
+        ...type.relations.map((relation) => {
+          let name = `see_${relation.name}`;
+
+          while (taken.has(name)) {
+            name = `${name}_`;
+          }
+
+          taken.add(name);
+          names.set(`${type.name}|${relation.name}`, name);
+
+          return { name, names: [relation.name] };
+        }),
+      ],
+    };
+  });
+
+  return {
+    types: mirrored,
+    mirror: (type: string, relation: string): string => names.get(`${type}|${relation}`) ?? "",
+  };
+};
+
+/** The model, the seed and the checks of a draw. */
+export const checkCase = (draw: CheckTexture): CheckCase => {
+  const spec = modelFrom(draw.texture);
+  const [subject, other, host, ghost] = [spare(spec, 0), spare(spec, 1), spare(spec, 2), spare(spec, 12)];
+  const [solo, crew, aside, pair] = [spare(spec, 3), spare(spec, 4), spare(spec, 5), spare(spec, 6)];
+
+  const [leaf, chain, ping, pong, spin] = [
+    spare(spec, 7),
+    spare(spec, 8),
+    spare(spec, 9),
+    spare(spec, 10),
+    spare(spec, 11),
+  ];
+
+  const typeA: Declaration = { name: subject, relations: [], permissions: [] };
+  const typeB: Declaration = { name: other, relations: [], permissions: [] };
+
+  const typeH: Declaration = {
+    name: host,
+    relations: [
+      { name: solo, holds: "one", subjects: [subject], change: undefined },
+      { name: pair, holds: "one", subjects: [subject, other], change: undefined },
+      { name: crew, holds: "many", subjects: [subject, other], change: undefined },
+      { name: aside, holds: "many", subjects: [subject, other], change: undefined },
+    ],
+    permissions: [
+      { name: leaf, names: [solo, crew] },
+      { name: chain, names: [leaf] },
+      { name: ping, names: [pong] },
+      { name: pong, names: [ping, solo] },
+      { name: spin, names: [spin] },
+    ],
+  };
+
+  const { types, mirror } = withMirrors([...spec.types, typeA, typeB, typeH]);
+
+  // The ids the draw's own facts use hold a `_`, which no drawn id does, so they never meet a random relationship.
+  const [A, B, H] = [
+    (id: string) => ref(subject, `_${id}`),
+    (id: string) => ref(other, `_${id}`),
+    (id: string) => ref(host, `_${id}`),
+  ];
+
+  const own: ReadonlyArray<Fact> = [
+    { subject: A("s1"), relation: solo, object: H("o1") },
+    { subject: A("s2"), relation: solo, object: H("o2") },
+    { subject: A("s4"), relation: crew, object: H("o3") },
+    { subject: A("s5"), relation: crew, object: H("o6") },
+    { subject: B("s6"), relation: crew, object: H("o7") },
+    { subject: A("s7"), relation: aside, object: H("o8") },
+    { subject: A("s8"), relation: solo, object: H("o9") },
+    { subject: A("s8"), relation: solo, object: H("o9") },
+    { subject: A("s8"), relation: crew, object: H("o9") },
+    { subject: A("s8"), relation: crew, object: H("o9") },
+  ];
+
+  const tail: Fact = { subject: B("tail"), relation: crew, object: H("tail") };
+
+  const probe = (id: string, subjectText: string, permission: string, object: string, expectation: boolean): Probe => ({
+    id,
+    subject: subjectText,
+    permission,
+    object,
+    objectType: host,
+    expect: expectation,
+  });
+
+  const [a = "", looped = "", unlooped = "", c = "", d = "", e = "", f = ""] = CHECK_IDS;
+
+  const fixed: ReadonlyArray<Probe> = [
+    probe(a, A("s1"), chain, H("o1"), true),
+    probe(a, A("s1"), leaf, H("o1"), true),
+    probe(looped, A("s2"), ping, H("o2"), true),
+    probe(looped, A("s2"), pong, H("o2"), true),
+    probe(unlooped, A("s3"), ping, H("o2"), false),
+    probe(unlooped, A("s2"), spin, H("o2"), false),
+    probe(unlooped, A("s3"), pong, H("o1"), false),
+    probe(c, A("s4"), leaf, H("o3"), true),
+    probe(c, A("s4"), leaf, H("o2"), false),
+    probe(d, A("s5"), leaf, H("o6"), true),
+    probe(d, B("s5"), leaf, H("o6"), false),
+    probe(d, B("s6"), leaf, H("o7"), true),
+    probe(d, A("s6"), leaf, H("o7"), false),
+    probe(e, A("s7"), leaf, H("o8"), false),
+    probe(e, A("s7"), mirror(host, aside), H("o8"), true),
+    probe(f, A("s8"), leaf, H("o9"), true),
+    probe(f, A("s8"), chain, H("o9"), true),
+    probe(a, B("tail"), leaf, H("tail"), true),
+  ];
+
+  const pool = Arr.dedupe([...draw.ids, "i1", "i2", "i3"]);
+  const related = spec.types.filter((each) => each.relations.length > 0);
+  const permitted = spec.types.filter((each) => each.permissions.length > 0);
+  const every = types.map((each) => each.name);
+
+  // The random relationships: the type's own relation, a subject of a type the relation lists, and never a second holder of a one-relation.
+  const holders = new Map<string, string>();
+  const random: Array<Fact> = [];
+
+  for (const each of related.length === 0 ? [] : draw.facts) {
+    const type = at(related, each.type);
+    const relation = at(type.relations, each.relation);
+    const object = ref(type.name, at(pool, each.object));
+    const holder = ref(at(relation.subjects, each.subject), at(pool, each.holder));
+    const key = `${object}|${relation.name}`;
+
+    if (relation.holds === "one" && holders.get(key) !== undefined && holders.get(key) !== holder) {
+      continue;
+    }
+
+    holders.set(key, holder);
+    random.push({ subject: holder, relation: relation.name, object });
+  }
+
+  const drawn: ReadonlyArray<Probe> = (permitted.length === 0 ? [] : draw.probes).map((each) => {
+    const type = at(permitted, each.type);
+    const permission = at(type.permissions, each.permission).name;
+
+    return {
+      id: "random",
+      subject: ref(at(every, each.subjectType), at(pool, each.subject)),
+      permission,
+      object: ref(type.name, at(pool, each.object)),
+      objectType: type.name,
+      expect: undefined,
+    };
+  });
+
+  return {
+    name: spec.name,
+    model: declareAll(start(spec.name), types),
+    types,
+    facts: [...random, ...own, tail],
+    probes: [...fixed, ...drawn],
+    names: { subject, other, host, ghost, solo, pair, crew, aside, leaf },
+    mirror,
+    typeNames: every,
+  };
+};
+
+/**
+ * Whether `subject` holds `permission` on `object`, by a plain fixpoint: the relations the facts say the subject holds on the object, then each permission
+ * of the object's type whose union names one that is held, until none is added. It is a second walk over the same data, and it shares no code with the
+ * package.
+ */
+export const oracle = (
+  types: ReadonlyArray<Declaration>,
+  facts: ReadonlyArray<Fact>,
+  probe: { readonly subject: string; readonly permission: string; readonly object: string },
+): boolean => {
+  const type = types.find((each) => each.name === typeName(probe.object));
+
+  const held = new Set(
+    facts.filter((fact) => fact.subject === probe.subject && fact.object === probe.object).map((fact) => fact.relation),
+  );
+
+  let grew = true;
+
+  while (grew) {
+    grew = false;
+
+    for (const rule of type?.permissions ?? []) {
+      if (!held.has(rule.name) && rule.names.some((name) => held.has(name))) {
+        held.add(rule.name);
+        grew = true;
+      }
+    }
+  }
+
+  return held.has(probe.permission);
+};
+
+// ---- references past the types
+
+/** The classes of text that is no reference, in order: the plan's (g) to (k). */
+export const REFERENCE_IDS: ReadonlyArray<string> = [
+  "g: an empty id",
+  "h: an id with whitespace, # or :",
+  "i: an undeclared type",
+  "j: another declared type than on",
+  "k: no colon",
+];
+
+/** Every character a regular expression's `\s` matches under the `u` flag, found by asking it of each code unit. An id holds none of them. */
+const SPACES: ReadonlyArray<string> = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
+  (character) => /\s/u.test(character),
+);
+
+/** One text that is no reference: its class, the slot it is put in and the text. */
+export interface BadReference {
+  readonly id: string;
+  readonly slot: "subject" | "object";
+  readonly text: string;
+}
+
+/** Every text that is no reference, for the subject (any declared type) and for the object (`on`, the host). Each class is made for both slots but (j), which is a good subject. */
+export const badReferences = (made: CheckCase): ReadonlyArray<BadReference> => {
+  const { subject, other, host, ghost } = made.names;
+  const [g = "", h = "", i = "", j = "", k = ""] = REFERENCE_IDS;
+
+  return (["subject", "object"] as const).flatMap((slot) => {
+    const type = slot === "subject" ? subject : host;
+
+    const texts: ReadonlyArray<readonly [string, string]> = [
+      [g, `${type}:`],
+      [h, `${type}:a#b`],
+      [h, `${type}:#`],
+      [h, `${type}:a:b`],
+      [h, `${type}::`],
+      [h, `${type}:a:`],
+      ...SPACES.flatMap((space): ReadonlyArray<readonly [string, string]> => [
+        [h, `${type}:a${space}b`],
+        [h, `${type}:${space}`],
+      ]),
+      [i, `${ghost}:a`],
+      [i, `:a`],
+      [i, `${type.toUpperCase()}:a`],
+      [k, type],
+      [k, `${type} a`],
+      [k, ""],
+      ...(slot === "object"
+        ? ([
+            [j, `${subject}:a`],
+            [j, `${other}:a`],
+          ] as const)
+        : []),
+    ];
+
+    return texts.map(([id, text]) => ({ id, slot, text }));
+  });
+};
+
+/** A text that is a reference of the slot's type, for the slot a bad text is not in. */
+export const goodReference = (made: CheckCase, slot: "subject" | "object"): string =>
+  slot === "subject" ? ref(made.names.subject, "_good") : ref(made.names.host, "_good");
+
+// ---- stores that stand in for the real one
+
+/** A count a stand-in store keeps of its reads. */
+export interface Reads {
+  count: number;
+}
+
+/** A store whose every read fails `PermissionsUnavailable` with `reason`, counting the reads. */
+export const failingStore = (reason: Failure, reads: Reads = { count: 0 }): Layer.Layer<RelationshipStore> =>
+  Layer.succeed(RelationshipStore, {
+    read: Effect.suspend(() => {
+      reads.count += 1;
+
+      return Effect.fail(new PermissionsUnavailable({ reason }));
+    }),
+  });
+
+/** The classes of failure the Ledger gives, in order: the plan's (p), (q) and (r). */
+export const FAILURE_IDS: ReadonlyArray<string> = ["p: Unreachable", "q: StorageFailed", "r: BadRow"];
+
+/** One failure of each class, each with a cause made from a drawn text that is never shown. */
+export const failures = (
+  text: string,
+): ReadonlyArray<{ readonly id: string; readonly tag: string; readonly failure: Failure }> => {
+  const [p = "", q = "", r = ""] = FAILURE_IDS;
+
+  return [
+    { id: p, tag: "Unreachable", failure: new Unreachable({ cause: Redacted.make(new Error(text)) }) },
+    { id: q, tag: "StorageFailed", failure: new StorageFailed({ cause: Redacted.make(new Error(text)) }) },
+    { id: r, tag: "BadRow", failure: new BadRow({ cause: Redacted.make(new Error(text)) }) },
+  ];
+};
+
+/** A drawn text for a failure's cause. */
+export const causeTexts: Arbitrary.Arbitrary<string> = word;
+
+/** The failure a law aims a store at when the reason does not matter: the first one. */
+export const someFailure = (): Failure => new Unreachable({ cause: Redacted.make(new Error("down")) });
+
+// ---- what an exit says
+
+/** The message of the one defect an exit failed with, or undefined when it did not fail with a defect alone. */
+export const defectMessage = <E>(exit: Exit.Exit<unknown, E>): string | undefined => {
+  if (Exit.isSuccess(exit) || Cause.hasFails(exit.cause)) {
+    return undefined;
+  }
+
+  const found = Cause.findDefect(exit.cause);
+
+  return Result.isSuccess(found) &&
+    Predicate.hasProperty(found.success, "message") &&
+    Predicate.isString(found.success.message)
+    ? found.success.message
+    : undefined;
+};
+
+/** What an exit says when it is printed: the pretty cause of a failure, and the empty text for a success. */
+export const shown = <E>(exit: Exit.Exit<unknown, E>): string => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "");
+
+/** The typed failure of an exit, or undefined. */
+export const failureFrom = <E>(exit: Exit.Exit<unknown, E>): E | undefined =>
+  Exit.isFailure(exit) ? Result.getOrUndefined(Cause.findError(exit.cause)) : undefined;
+
+/** The denial an exit failed with, or undefined. */
+export const denial = (exit: Exit.Exit<unknown, Denied | PermissionsUnavailable>): Denied | undefined => {
+  const found = failureFrom(exit);
+
+  return Predicate.isTagged(found, "Denied") ? found : undefined;
+};
+
+/** The unavailability an exit failed with, or undefined. */
+export const unavailability = (
+  exit: Exit.Exit<unknown, Denied | PermissionsUnavailable>,
+): PermissionsUnavailable | undefined => {
+  const found = failureFrom(exit);
+
+  return Predicate.isTagged(found, "PermissionsUnavailable") ? found : undefined;
+};
+
+// ---- watching the spans of a program
+
+/** What one run did: how it ended and every span it made, in the order they started. */
+interface Traced<A, E> {
+  readonly exit: Exit.Exit<A, E>;
+  readonly spans: ReadonlyArray<Tracer.Span>;
+}
+
+/** Runs `program` under a tracer that keeps every span, whatever its name. */
+export const traced = <A, E, R>(program: Effect.Effect<A, E, R>): Effect.Effect<Traced<A, E>, never, R> =>
+  Effect.gen(function* () {
+    const delegate = yield* Tracer.Tracer;
+    const spans: Array<Tracer.Span> = [];
+
+    const tracer = Tracer.make({
+      span(options) {
+        const span = delegate.span(options);
+        spans.push(span);
+
+        return span;
+      },
+    });
+
+    const exit = yield* program.pipe(Effect.withTracer(tracer), Effect.exit);
+
+    return { exit, spans };
+  });
+
+/** Whether a span ended, and how: a failure, a success, or not ended. */
+export const endedAs = (span: Tracer.Span): "failure" | "success" | "open" =>
+  Predicate.isTagged(span.status, "Ended") ? (Exit.isFailure(span.status.exit) ? "failure" : "success") : "open";
+
+/** The id of the span a span began under, or undefined. */
+export const parentId = (span: Tracer.Span): string | undefined => Option.getOrUndefined(span.parent)?.spanId;
