@@ -307,7 +307,6 @@ export const layer = (options: {
           // is cut to its second, the one before) may have changed just before the join. The reader is told it: a repeat of a change it never saw is an
           // equal resend, a lost one a build CI holds as running for ever (2541, 2939). With no `date` that reads, the join stays on the host's clock.
           // `startedSince` compares this host's own start times with `joinedAt`, both on the host's clock.
-          let joinSecond = DateTime.startOf(joinedAt, "second");
           let joined = false;
           let runKeys: ReadonlyMap<number, string> = new Map();
           let reported: ReadonlyMap<BuildId, HostBuild> = new Map();
@@ -353,16 +352,15 @@ export const layer = (options: {
                 );
               }
 
-              // The join's second: on GitHub's clock from the first poll that answers, then kept.
-              const since = joined
-                ? joinSecond
-                : DateTime.startOf(
-                    Option.match(date, {
-                      onNone: () => joinedAt,
-                      onSome: (at) => DateTime.subtractDuration(at, waited),
-                    }),
-                    "second",
-                  );
+              // The join's second, on GitHub's clock, read until a poll reads everything. Nothing keeps it: after that poll every change is told by its
+              // run's key, whatever its time.
+              const joinSecond = DateTime.startOf(
+                Option.match(date, {
+                  onNone: () => joinedAt,
+                  onSome: (at) => DateTime.subtractDuration(at, waited),
+                }),
+                "second",
+              );
 
               const changed: Array<{ readonly id: number; readonly build: HostBuild }> = [];
               // How many runs the first poll that answers reports from the join's own second: how often the replay fires.
@@ -385,7 +383,7 @@ export const layer = (options: {
                 if (keys.get(run.id) !== key) {
                   keys.set(run.id, key);
 
-                  if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, since)) {
+                  if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, joinSecond)) {
                     // The first poll sets the baseline: what a run said before the second the reader joined in is not a change it saw happen.
                     if (run.status !== "completed") {
                       Option.map(
@@ -402,7 +400,7 @@ export const layer = (options: {
                       now.set(build, each.value);
                       changed.push({ id: run.id, build: each.value });
 
-                      if (!joined && DateTime.Equivalence(DateTime.startOf(run.updated_at, "second"), since)) {
+                      if (!joined && DateTime.Equivalence(DateTime.startOf(run.updated_at, "second"), joinSecond)) {
                         inJoinSecond += 1;
                       }
                     }
@@ -416,7 +414,6 @@ export const layer = (options: {
 
               // Only a poll that read everything moves the reader's state, so a failed one is asked again whole, from the same join time.
               joined = true;
-              joinSecond = since;
               runKeys = keys;
               reported = now;
 

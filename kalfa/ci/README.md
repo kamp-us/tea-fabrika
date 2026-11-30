@@ -128,8 +128,8 @@ host that holds some commits, and how that host holds one more commit and ends a
 - **Changes.** `changes` asks for one page of the workflow's push runs every `github.poll-interval` (30 seconds by
   default), and reports each run on CI's branches that changed after the reader joined. GitHub writes its times to the
   whole second, so a reader is also told every run that changed in its join's own second, even just before the join: a
-  repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed in an
-  earlier second is never told, unless this host started its build since the join. The reader's join is read on
+  repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed two or
+  more seconds earlier is never told, unless this host started its build since the join. The reader's join is read on
   GitHub's clock: the first answer's `date` less the time since the join, so a host whose clock is off misses nothing; it
   may also be told the second before its join's. The ticket's `watch` waits on
   `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection,
@@ -170,7 +170,7 @@ An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `
 |---|---|
 | `ci.github.holds` | `vcs.ref.head.revision` |
 | `ci.github.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found |
-| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (ms GitHub's date is ahead of the host's clock) |
+| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (how far GitHub's date is ahead of the host's clock, in milliseconds, unlike `@kalfa/github`'s `kalfa.github.skew`, in seconds) |
 | `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name` |
 
 `@kalfa/github`'s `github.call` and `github.pages` spans are their children.
