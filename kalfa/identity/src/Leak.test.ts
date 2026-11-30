@@ -1,4 +1,4 @@
-// X1, X2 and X3, the laws that nothing carries a private key, a signature or a signed text but `Signed`, and that sign-in carries no private key, proof signature,
+// X1, X2, X3 and X4, the laws that nothing carries a private key, a signature or a signed text but `Signed`, and that sign-in carries no private key, proof signature,
 // sign-in text or challenge. A project is built, signed values of every class are applied and refused, and every change is signed by a
 // stand-in signer that keeps its private key in plain sight, and then the key, each signature and each body are looked for, in every form another system writes them in (as they are, JSON-escaped, base64,
 // base64url, hex, and a byte string's numbers), in every place a value can land: a span's name, attributes, events and end, a log line, a refusal as text, as JSON, as a cause and as `inspect` shows it,
@@ -7,7 +7,35 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate, Result, type Tracer } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
-import { flipped, GRANT_KINDS, N, sceneTexture, signFlows } from "./History.test-support.ts";
+import * as Change from "./Change.ts";
+import {
+  agentFor,
+  changesFor,
+  finalFixture,
+  flipped,
+  GRANT_KINDS,
+  kept,
+  type Move,
+  N,
+  type Scene,
+  sceneTexture,
+  signedMove,
+} from "./History.test-support.ts";
+import {
+  acceptProbes,
+  grantProbes,
+  inviteFixture,
+  inviteProbes,
+  inviteTexture,
+  NEVER,
+  OTHER,
+  probeAnswer,
+  SAME_INVITE,
+  signedAny,
+  V,
+  validAccepts,
+  withSameInvite,
+} from "./Invite.test-support.ts";
 import { failingSigner, Refused, SEED, utf8, watched } from "./Keys.test-support.ts";
 import { brokenLog, counts, failingLog, failures, serviceOver } from "./Log.test-support.ts";
 import { Membership } from "./Membership.ts";
@@ -24,6 +52,48 @@ import {
   wrongLength,
 } from "./SignIn.test-support.ts";
 import * as SignIn from "./SignIn.ts";
+
+// ---- sign flows: what a leak law watches
+
+/** One move of each class the plan names, valid or not: every refusal reason is reached, and a grant and a revoke that are taken. The first two are an agent grant
+ * that names an id used before (`AgentKnown`) and one that names a name in use (`NameTaken`). */
+const PROBE_MOVES: ReadonlyArray<Move> = [
+  { _: "grant", signer: N.D, target: 310, kind: "agent", agent: agentFor(N.R2) },
+  { _: "grant", signer: N.D, target: 311, kind: "agent", agent: { id: agentFor(311).id, name: agentFor(N.A).name } },
+  { _: "grant", signer: N.D, target: 300, kind: "window" },
+  { _: "grant", signer: N.L, target: 301, kind: "human" },
+  { _: "revoke", signer: N.L, target: N.W },
+  { _: "grant", signer: N.Z, target: 302, kind: "window" },
+  { _: "grant", signer: N.P, target: 303, kind: "window" },
+  { _: "grant", signer: N.W, target: 304, kind: "window" },
+  { _: "grant", signer: N.D, target: N.L, kind: "window" },
+  { _: "revoke", signer: N.D, target: N.Z },
+  { _: "revoke", signer: N.D, target: N.D },
+  { _: "revoke", signer: N.D, target: N.S },
+  { _: "swapped", signer: N.D, target: 305 },
+  { _: "forged", envelope: N.L, signedBy: N.D, target: 306 },
+  { _: "form", signer: N.D, target: 307, form: "an extra key" },
+  { _: "kind", signer: N.D, target: 308, kind: "passkey" },
+  { _: "other", signer: N.D, target: 309 },
+  { _: "created", signer: N.D },
+];
+
+/**
+ * The sign flows of a scene: every change it can write, each signed by the device's stand-in Signer and by a Signer that fails, and one signed value of each
+ * class, applied to the final fixture.
+ */
+const signFlows = (scene: Scene) => {
+  const fixture = finalFixture(scene);
+  const { ctx } = fixture;
+
+  return {
+    fixture,
+    signer: ctx.world(N.D),
+    changes: changesFor(scene),
+    applies: PROBE_MOVES.map((move) => signedMove(ctx, move)),
+    pairs: Object.values(N).map((n) => ctx.world(n)),
+  };
+};
 
 /** Everything `inspect` can show, on one line, so a byte string prints its numbers with `, ` between. */
 const WHOLE = { depth: null, showHidden: true, breakLength: Infinity, maxArrayLength: null } as const;
@@ -143,7 +213,7 @@ it.effect.prop(
       let taken = 0;
 
       for (const signed of probes) {
-        const { exit, spans, logs } = yield* watched(Effect.sync(() => fixture.project.apply(signed)));
+        const { exit, spans, logs } = yield* watched(Effect.sync(() => fixture.project.apply(kept(signed))));
 
         printed.push(...spans.map(spanText), ...logs);
 
@@ -344,6 +414,114 @@ it.effect.prop(
         "no signature",
       ).toEqual([]);
       expect(showsAny(printed, texts.flatMap(textForms)), "no sign-in text and no challenge").toEqual([]);
+    }),
+  { arbitrary: { runs: 50, seed: SEED } },
+);
+
+// X4. [secrets] Plant: annotate `identity.accept` with the invite signature; keep the signature on the invite record; put the invite key's private key in the
+// accept span.
+it.effect.prop(
+  "X4 leaks: [secrets] no span, log line, ChangeRefused or field of a project of an accept that succeeds, an accept whose device signer fails, one whose invite signer fails, or an apply of every class of refused invite, accept and invite grant holds an invite key's private key or an invite signature, in any form",
+  { scene: sceneTexture, time: inviteTexture },
+  ({ scene, time }) =>
+    Effect.gen(function* () {
+      const plain = inviteFixture(scene, time.t0);
+      const fx = withSameInvite(plain);
+      const { ctx } = fx;
+      const inviteKeys = [V.I, V.J, V.K, V.O, SAME_INVITE, NEVER, OTHER].map((n) => ctx.world(n));
+      const printed: Array<string> = [];
+      const signatures: Array<Uint8Array> = [];
+
+      /** Keeps the invite signature a signed value carries, if it is an accept. */
+      const keepSignature = (signed: Signed.Signed) => {
+        const read = Change.read(signed.body);
+
+        if (Result.isSuccess(read) && read.success._tag === "accepted") {
+          signatures.push(read.success.inviteSignature);
+        }
+      };
+
+      // The accept flows: one that signs, one whose device signer fails, one whose invite signer fails.
+      for (const { move } of validAccepts(fx)) {
+        if (move._ !== "accept") {
+          return expect.fail("an accept");
+        }
+
+        const device = ctx.world(move.device);
+        const inviteKey = ctx.world(move.invite);
+        const answer = { project: ctx.project, kind: move.kind };
+        const flows = [
+          yield* watched(Signed.accept(answer, device, inviteKey)),
+          yield* watched(
+            Signed.accept(answer, failingSigner(device.key, new Refused({ reason: "locked" })), inviteKey),
+          ),
+          yield* watched(
+            Signed.accept(answer, device, failingSigner(inviteKey.key, new Refused({ reason: "offline" }))),
+          ),
+        ];
+
+        expect(
+          flows.map((flow) => Exit.isSuccess(flow.exit)),
+          "one signs, two fail",
+        ).toEqual([true, false, false]);
+
+        for (const flow of flows) {
+          printed.push(...flow.spans.map(spanText), ...flow.logs);
+
+          if (Exit.isSuccess(flow.exit)) {
+            keepSignature(flow.exit.value);
+          } else {
+            printed.push(Cause.pretty(flow.exit.cause), inspect(flow.exit.cause, WHOLE));
+          }
+        }
+      }
+
+      // The apply flows: every class of refused invite, accept and invite grant, and the valid accepts, each under a watcher.
+      const probes = [...inviteProbes(plain), ...acceptProbes(plain), ...grantProbes(plain)];
+      let refusals = 0;
+
+      for (const probe of probes) {
+        const signed = signedAny(probe.base.ctx, probe.move);
+        keepSignature(signed);
+
+        const { exit, spans, logs } = yield* watched(
+          Effect.sync(() => probe.base.project.apply(kept(signed, probe.at))),
+        );
+
+        printed.push(...spans.map(spanText), ...logs);
+
+        if (Exit.isSuccess(exit) && Result.isFailure(exit.value)) {
+          const error = exit.value.failure;
+          refusals += 1;
+          printed.push(...displays(error), error.message, Cause.pretty(Cause.fail(error)), error.reason);
+        }
+
+        expect(probeAnswer(probe), `${probe.cls} ${probe.note}`).toBe(probe.reason);
+      }
+
+      // Every project an accept or a grant of an invite made, every field of it.
+      for (const signed of fx.signed) {
+        keepSignature(signed);
+      }
+
+      printed.push(
+        ...displays(fx.project),
+        ...displays(fx.project.invites),
+        ...fx.project.invites.flatMap((invite) => [...displays(invite), ...displays(invite.state)]),
+        ...displays(fx.project.humans),
+        ...fx.project.keys.flatMap((key) => displays(key)),
+      );
+
+      expect(refusals, "every probe is refused").toBe(probes.length);
+      expect(signatures.length, "the flows carried invite signatures").toBeGreaterThan(probes.length / 2);
+      expect(
+        showsAny(
+          printed,
+          inviteKeys.flatMap((pair) => byteForms(pair.secret)),
+        ),
+        "no invite key's private key",
+      ).toEqual([]);
+      expect(showsAny(printed, signatures.flatMap(byteForms)), "no invite signature").toEqual([]);
     }),
   { arbitrary: { runs: 50, seed: SEED } },
 );

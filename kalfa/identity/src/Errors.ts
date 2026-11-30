@@ -14,7 +14,7 @@ import { Redacted, Schema } from "effect";
 import { KeyId } from "./Ids.ts";
 
 /**
- * The fourteen reasons a change is refused.
+ * The twenty-four reasons a change is refused.
  *
  * @category models
  */
@@ -33,6 +33,16 @@ export const Reason = Schema.Literals([
   "SheetNotRevoked",
   "AgentKnown",
   "NameTaken",
+  "UnknownInvite",
+  "InviteExpired",
+  "InviteTaken",
+  "NotAccepted",
+  "WrongKind",
+  "NoSheet",
+  "SheetCarried",
+  "OtherHuman",
+  "HumanKnown",
+  "UnknownHuman",
 ]);
 
 export type Reason = typeof Reason.Type;
