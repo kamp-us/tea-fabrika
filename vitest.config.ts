@@ -17,8 +17,8 @@ export default defineConfig({
     // Today's app home, after the shared base's fresh HOME.
     setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(import.meta.dirname, "scripts/vitest.setup.ts")],
     // `fixtures/` holds toy repos whose tests are their subject, not this repo's tests. `.claude/skills` links to
-    // `.agents/skills`.
-    exclude: [...configDefaults.exclude, "**/fixtures/**", "**/dist/**", ".claude/**"],
+    // `.agents/skills`. `.stryker-tmp/` is Stryker's backup copy of the files it mutates in place.
+    exclude: [...configDefaults.exclude, "**/fixtures/**", "**/dist/**", ".claude/**", ".stryker-tmp/**"],
     projects: [
       "{kalfa,next/packages,next/programs,next/apps}/*/vitest.config.ts",
       "{.github/ci,scripts,.agents/skills/*/scripts}/vitest.config.ts",
