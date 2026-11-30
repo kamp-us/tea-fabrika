@@ -307,18 +307,20 @@ Permissions. It writes to the same tally.
 
 `@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same comment,
 the same errors. It offers comments and no host commit yet: a program that commits over it still needs `Commits` and does not compile. The
-host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665. It gives no `AccessGrants` yet: the grant on GitHub, an
-installation token narrowed to the asked repository and actions, is https://github.com/kamp-us/tea-fabrika/issues/2662.
+host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665. It gives access grants, and the same reads and comment sent
+with one grant's secret.
 
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 
 CodeHostGitHub.layer(values); // Layer<CodeHost | Writer | Comments, never, GitHub.GitHub>
+CodeHostGitHub.grants(grantValues); // Layer<AccessGrants, never, GitHub.GitHub>, over a service logged in as the App
+CodeHostGitHub.granted(grant, values); // Layer<CodeHost | Writer | Comments, never, GitHub.GitHub>, sent with the grant's secret
 ```
 
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
-  installation or `@kalfa/github/test`'s fake all work. The entry point exports `layer` and nothing else: no route, Schema or error of the
-  client's leaves it.
+  installation or `@kalfa/github/test`'s fake all work. The entry point exports `layer`, `grants` and `granted`, and nothing else: no
+  route, Schema or error of the client's leaves it.
 - **A one read** is `GET /repos/{owner}/{repo}/pulls/{pull_number}`. GitHub's 404 is none, so an issue's number reads as none too.
 - **A list read** pages through `GET /repos/{owner}/{repo}/pulls`, 100 a page, GitHub's largest. GitHub's `state` query is `open` when the
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The rest of the filter, drafts
@@ -378,5 +380,60 @@ are the comment's id and link; the rest is dropped.
 its `SchemaError`. JSON writes `"<redacted>"` for it, and no span or render shows it, so GitHub's text and the caller's input never leave
 the process. A guard of the core (another id, a filter it fails, a deleted fork, a target of the other kind) has no failure under it and
 no cause.
+
+### Access grants on GitHub
+
+`grants` needs a `GitHub` service logged in as the App (`GitHub.Login.App` or `GitHub.Login.Installation`): a plain token cannot sign as the
+App, and the first grant over one dies. Each ask sends three requests, in order:
+
+1. `GET /repos/{owner}/{repo}/installation`, as the App: the installation's id and the App's slug. A 404 is `HostRefused`.
+2. `POST /app/installations/{installation_id}/access_tokens`, as the App (`@kalfa/github/AccessToken`), with the repository's name alone and
+   the permissions the asked actions need.
+3. `GET /users/<app_slug>[bot]`, with the new token: the account the grant acts as.
+
+What each action needs of GitHub, by GitHub's own permission names (a `write` includes the `read`):
+
+| Action | GitHub permissions |
+|---|---|
+| `read` | `contents`, `pull_requests`, `issues`, `checks`, `statuses`: read |
+| `push` | `contents`: write |
+| `open`, `close` | `pull_requests`: write |
+| `postCheck` | `checks`, `statuses`: write |
+| `comment` | `issues`: write |
+| `putRefRule`, `putHostSettings` | `administration`: write |
+
+The grant opens what GitHub's answer really opens, never the ask. So three kinds of ask come back wider, and `codehost.grant.wider` (false by
+default) refuses them: ask them together.
+
+| The ask holds | GitHub also opens | Ask |
+|---|---|---|
+| `open` or `close`, not both | the other | both |
+| `putRefRule` or `putHostSettings`, not both | the other | both |
+| `push`, `open` or `close`, `comment` and `postCheck`, without `read` | `read` | `read` too |
+
+| GitHub answers | The grant |
+|---|---|
+| `token` | the secret, Redacted from the first read |
+| `expires_at` | the host's expiry (the core takes the sooner of it and `codehost.grant.lasts`) |
+| `permissions`, less `metadata: read` | the actions, by the table above |
+| `permissions` absent, not a record of GitHub's levels, or a permission no action names | `HostUnreadable`, nothing given |
+| `repositories` | each `full_name`, as GitHub wrote it; the core refuses any list but the asked path alone |
+| one `full_name` that is the asked path but for letter case | `HostRefused`: Code hosting's paths are exact text |
+| no `repositories`, `repository_selection: "all"` | `"all"`, which the core refuses |
+| no `repositories`, any other selection | `HostUnreadable` |
+| the bot user's `id` and `login` | the account |
+
+A failure at any step reads as a read's does (the table above): a 404 (no installation), a 422 (a permission the installation lacks), a 403
+and a 401 are `HostRefused`; a rate limit, a 5xx and no answer are `HostUnavailable`; an unreadable answer is `HostUnreadable`, and an
+unreadable token answer keeps only its message under it. A grant made but never received opens nothing, so a 5xx on the token route is
+`HostUnavailable`, never `WriteMayHaveApplied`. A refused or failed grant leaves its token live at GitHub until its hour ends; nothing holds it.
+
+**`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
+repository, and a comment needs `read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
+does not open it, or has expired, fails `HostRefused` and sends nothing. A list read checks once, before its first page.
+
+**The shared grant laws on GitHub.** `Grants.test.ts` runs N7 of the suite on `grants` over a fake GitHub. N1 to N6 wait on the open
+question of how a coarser host reports its actions: each expects a host to open exactly what is asked, and GitHub opens `close` with
+`open`.
 
 No law reads the real GitHub here: CI's test legs carry no token, and the first real read and comment come with a real grant.

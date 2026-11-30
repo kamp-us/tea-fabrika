@@ -81,3 +81,21 @@ export const PostComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{issu
   payload: Schema.Struct({ body: Schema.String }),
   success: Schema.Struct({ id: Schema.Int, html_url: Schema.String }),
 });
+
+/**
+ * The App's installation on one repository: its id, which the token ask names, and the App's slug, which names the App's own user.
+ * Sent as the App. GitHub answers 404 when the App is not installed there.
+ *
+ * @category routes
+ */
+export const RepoInstallation = GitHub.route("GET /repos/{owner}/{repo}/installation", {
+  auth: "app",
+  success: Schema.Struct({ id: Schema.Int, app_slug: Schema.String }),
+});
+
+/**
+ * One user by login: the account an access grant acts as is the App's own user, `<app_slug>[bot]`.
+ *
+ * @category routes
+ */
+export const User = GitHub.route("GET /users/{username}", { success: Account });
