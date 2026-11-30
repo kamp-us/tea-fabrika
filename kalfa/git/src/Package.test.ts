@@ -89,7 +89,7 @@ const WORDS = [`fab${"rika"}`, `kam${"pus"}`, `kamp-${"us"}`, `.kal${"fa/"}`];
 
 const filesUnder = (root: URL): ReadonlyArray<string> =>
   readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((path) => !path.split("/").includes("node_modules"))
+    .filter((path) => !path.split("/").some((part) => part === "node_modules" || part === ".turbo"))
     .map((path) => fileURLToPath(new URL(path, root)))
     .filter((path) => statSync(path).isFile());
 

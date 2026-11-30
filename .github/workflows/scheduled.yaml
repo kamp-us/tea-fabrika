@@ -118,7 +118,7 @@ jobs:
           TASKS: ${{ matrix.shard == 'test' && 'test check' || format('test:{0}', matrix.shard) }}
         run: |-
           # shellcheck disable=SC2086 # TASKS holds one or two task names, split into words on purpose.
-          pnpm exec turbo run $TASKS --continue --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
+          pnpm exec turbo run $TASKS --continue --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
       # Main's full run keeps the tested @kalfa/config archive (SC22): P2 runs on the integration leg, and receipt.ts
       # says kept, absent or refused (the step fails). Right after the tests, so it binds what the law just wrote.
       - name: package receipt

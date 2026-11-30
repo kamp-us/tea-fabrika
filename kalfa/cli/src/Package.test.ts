@@ -126,7 +126,7 @@ it.effect("K15 scenario: no file of the package names this repo", () =>
     const root = yield* packageDir;
 
     const files = (yield* fs.readDirectory(root, { recursive: true })).filter(
-      (file) => !file.split(path.sep).some((part) => part === "node_modules" || part === "dist"),
+      (file) => !file.split(path.sep).some((part) => part === "node_modules" || part === "dist" || part === ".turbo"),
     );
 
     const texts = yield* Effect.forEach(

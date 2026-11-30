@@ -108,10 +108,10 @@ it("P1 scenario: the manifest has one dependency, the settings engine, and one p
   expect(read(join(root, "README.md")), "the README names the version the types come from").toContain(version ?? "");
 });
 
-/** The package's files, as the tree shows them, less what a build or an install makes. */
+/** The package's files, as the tree shows them, less what a build, an install or a test run makes. */
 const files = (): ReadonlyArray<string> =>
   readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((path) => !/(^|\/)(node_modules|dist)(\/|$)/u.test(path))
+    .filter((path) => !/(^|\/)(node_modules|dist|\.turbo)(\/|$)/u.test(path))
     .filter((path) => statSync(join(root, path)).isFile())
     .toSorted();
 

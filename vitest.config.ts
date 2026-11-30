@@ -8,9 +8,12 @@ import { join } from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 import { base } from "./kalfa/quality/src/vitest/index.ts";
 
+// The base's reporters are a package run's; a run from here prints to the console alone, as Vitest's default.
+const { reporters: _reporters, outputFile: _outputFile, ...shared } = base.test ?? {};
+
 export default defineConfig({
   test: {
-    ...base.test,
+    ...shared,
     // Today's app home, after the shared base's fresh HOME.
     setupFiles: [...[base.test?.setupFiles ?? []].flat(), join(import.meta.dirname, "scripts/vitest.setup.ts")],
     // `fixtures/` holds toy repos whose tests are their subject, not this repo's tests. `.claude/skills` links to

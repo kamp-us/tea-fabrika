@@ -89,8 +89,9 @@ jobs:
   # turbo's remote cache (kalfa/turbo-cache; its README is the token's runbook). TURBO_API, TURBO_TEAM and TURBO_TOKEN are
   # Turborepo's own variables; a wrong or missing token gets 401, and turbo then runs every task with no hit. TURBO_SCM_BASE is the event's base
   # commit: a pull request's base, a merge queue group's base, or what main held before a push. The tests run apart from
-  # typecheck because turbo hands the arguments after `--` to every task of its run: each package's test run
-  # writes its JSON report, which fast-times.ts tables and turbo caches with the task (turbo.json's `outputs`). Then
+  # typecheck, and no step passes arguments after `--`: turbo hashes them, and an agent box's `turbo run test` must
+  # hash the same to replay CI's tasks. Vitest reads its workers from VITEST_MAX_WORKERS, and each package's test run
+  # writes its JSON report (the shared base config), which fast-times.ts tables and turbo caches with the task. Then
   # the root's own checks, which read the whole repository and belong to no package.
   turbo:
     needs: [config]
@@ -119,9 +120,9 @@ jobs:
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_run_timeout_minutes) }}
         env:
           CONCURRENCY: ${{ needs.config.outputs.turbo_test_concurrency }}
-          MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
+          VITEST_MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
         run: |-
-          pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
+          pnpm exec turbo run test --affected --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
           pnpm exec turbo run typecheck --affected --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
       # The root's uncached check task (monorepo M4): the whole-repo tests, which read files no package owns, on every run.
       # It has no step limit of its own, so the job's limit (turbo_timeout_minutes) covers it.
@@ -149,10 +150,10 @@ jobs:
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_times_timeout_minutes) }}
         env:
           CONCURRENCY: ${{ needs.config.outputs.turbo_test_concurrency }}
-          MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
+          VITEST_MAX_WORKERS: ${{ needs.config.outputs.turbo_test_max_workers }}
         run: |-
           pnpm exec turbo run typecheck --force --summarize --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
-          pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
+          pnpm exec turbo run test --force --summarize --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
           pnpm exec vitest run --project repo --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/next.json"
       - name: fast times
         if: ${{ !cancelled() }}
