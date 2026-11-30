@@ -1,6 +1,7 @@
 // The laws every Ledger passes, exported as `/test`. A runner gives a `Subject`: how to make an empty ledger of its own kind with some settings, given as the
 // Ledger and the RemoteLedger. `suite` holds the behavior laws (A1 to A6, B1, B2, C1 to C3, G1, K1 to K4, X4), `transactions` the transaction laws (T2 to T7, T10,
-// T12), and `spans` the span and log laws (S1 to S5, T8, T9, X1, X2), which a provider that makes its spans on the Ledger's own side runs apart. `waits` (W1 to W5)
+// T12), `spans` the span and log laws (S1 to S5, T8, T9, X1, X2), which a provider that makes its spans on the Ledger's own side runs apart, and `stamps` the stamp
+// laws (H3 to H9), each through the Ledger and the RemoteLedger of `wrap` and through `wrapRemote` where the plan says. `waits` (W1 to W5)
 // and `streams` (N1 to N3) take a `RemoteSubject`, which gives the RemoteLedger alone, as a client over a connection has it. A ledger that passes these answers as
 // every other one does, through any stub or connection.
 // Each law applies, to each value it draws, one value made for every class the plan names, so every class is reached in every run.
@@ -22,6 +23,7 @@ import {
   Result,
   Scheduler,
   Schema,
+  Stream,
   type Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -178,6 +180,7 @@ import {
   writeNames,
 } from "./Streams.test-support.ts";
 import {
+  appendRaw,
   ELSEWHERE,
   ended,
   entryFor,
@@ -200,9 +203,9 @@ import {
   waitTexture,
   WRITTEN,
 } from "./Wait.test-support.ts";
+import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 
 /** A kind of Ledger, as the laws reach it: a provider that gives the Ledger gives the RemoteLedger too, as the same ledger. */
-import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 export interface Subject<E> {
   /** A new, empty ledger with these settings, under both keys: one for each run of each law. */
   readonly ledger: (settings: Setting) => Layer.Layer<Ledger | RemoteLedger, E>;
@@ -3452,6 +3455,42 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
   /** The subject's own ledger, unwrapped. */
   const bare = (bytes: number = ROOMY): Layer.Layer<Ledger, E> => subject.ledger(settingsWithLimit(bytes));
 
+  /** The subject's ledger as a stub over a connection gives it: the RemoteLedger alone. */
+  const remoteOnly = (bytes: number = ROOMY): Layer.Layer<RemoteLedger, E> =>
+    Layer.effect(RemoteLedger, Effect.service(RemoteLedger)).pipe(Layer.provide(subject.ledger(settingsWithLimit(bytes))));
+
+  /**
+   * The three ways a writer reaches a stamped ledger: the Ledger and the RemoteLedger of `wrap` over the subject, and `wrapRemote` over the RemoteLedger alone.
+   * Each runs `program` on a new ledger with the stamps' layer `stampsLayer()` makes for it.
+   */
+  const throughEach = <X, A, E2>(
+    program: (ledger: Remote, way: string) => Effect.Effect<A, E2, never>,
+    tags: () => {
+      readonly wrap: Layer.Layer<Ledger | RemoteLedger, never, Ledger | X>;
+      readonly wrapRemote: Layer.Layer<RemoteLedger, never, RemoteLedger | X>;
+    },
+    stampsLayer: () => Layer.Layer<X>,
+  ) =>
+    Effect.gen(function* () {
+      const viaLedger = Effect.flatMap(Effect.service(Ledger), (ledger) => program(ledger, "wrap, through the Ledger"));
+      const viaRemote = (way: string) => Effect.flatMap(Effect.service(RemoteLedger), (ledger) => program(ledger, way));
+
+      yield* viaLedger.pipe(Effect.provide(tags().wrap.pipe(Layer.provide(Layer.merge(bare(), stampsLayer())))));
+      yield* viaRemote("wrap, through the RemoteLedger").pipe(
+        Effect.provide(tags().wrap.pipe(Layer.provide(Layer.merge(bare(), stampsLayer())))),
+      );
+      yield* viaRemote("wrapRemote over the RemoteLedger alone").pipe(
+        Effect.provide(tags().wrapRemote.pipe(Layer.provide(Layer.merge(remoteOnly(), stampsLayer())))),
+      );
+    });
+
+  /** Every entry a ledger holds, by the streams a run wrote to, as reads of the RemoteLedger give them. */
+  const everythingOf = (ledger: Remote, streams: ReadonlyArray<string>) =>
+    Effect.map(
+      Effect.forEach(streams, (stream) => Stream.runCollect(ledger.read(stream, asRevision(0))), { concurrency: 1 }),
+      (lists) => lists.flat(),
+    );
+
   /** The unwrapped twin: the subject's ledger sent the entries a spy kept, in order. */
   const twin = (handed: ReadonlyArray<NewEntry>, bytes: number = ROOMY): Layer.Layer<Ledger, E> =>
     replaying(handed).pipe(Layer.provide(bare(bytes)));
@@ -3482,10 +3521,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
     });
 
   describe(`${name}: the stamp laws of a Ledger`, () => {
-    // Plant: merge the writer's metadata over the stamped one (a); apply only the first tag (b); keep the writer's value on none (b); spread `right` into `left`'s slot (b);
+    // Plant: hand wrapRemote's append on unstamped (a); give wrap's RemoteLedger as the inner one, unstamped (a); merge the writer's metadata over the stamped one (a); apply only the first tag (b); keep the writer's value on none (b); spread `right` into `left`'s slot (b);
     // make `stamp` answer `entry => entry` (a).
     it.effect.prop(
-      "H3 two stamps fill two slots: through wrap(Left, Right) every entry read back has left and right exactly as each fill answered for it (absent for none), every other slot the writer sent unchanged, a writer's value under left or right replaced or removed, its type and body as sent, and Right sees Left's slot as stamped before it; and stamp(Left), read now, sets left alone",
+      "H3 two stamps fill two slots: through wrap(Left, Right) every entry read back has left and right exactly as each fill answered for it (absent for none), every other slot the writer sent unchanged, a writer's value under left or right replaced or removed, its type and body as sent, and Right sees Left's slot as stamped before it; the same appends through wrap's RemoteLedger and through wrapRemote over the RemoteLedger alone carry every slot alike; and stamp(Left), read now, sets left alone",
       { texture: stampedTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -3531,6 +3570,34 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               }
             }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), scripts.layer)));
 
+            // The same appends through wrap's RemoteLedger and through wrapRemote over the RemoteLedger alone: each carries every slot as Left and Right answered.
+            yield* throughEach(
+              (ledger, way) =>
+                Effect.gen(function* () {
+                  for (const move of moves) {
+                    yield* appendRaw(ledger, { stream: move.stream, id: move.id, entry: move.entry });
+                  }
+
+                  const read = (yield* everythingOf(ledger, stampedStreams(moves))).toSorted(
+                    (one, other) => one.position - other.position,
+                  );
+
+                  expect(read.length, `${pair.id}, ${way}: every append was kept`).toBe(moves.length);
+
+                  for (const [at, entry] of read.entries()) {
+                    const move = Arr.getUnsafe(moves, at);
+                    const label = `${pair.id}, ${way}, entry ${move.id} (${move.writer})`;
+
+                    expect(entry.id, `${label}: in the order sent`).toBe(move.id);
+                    expect(entry.metadata, `${label}: the stamps' slots, and the writer's others`).toEqual(
+                      stampedMetadata(move.entry.metadata, pair.left, pair.right, at + 1),
+                    );
+                  }
+                }),
+              () => ({ wrap: LedgerMiddleware.wrap(Left, Right), wrapRemote: LedgerMiddleware.wrapRemote(Left, Right) }),
+              () => leftRight(pair.left, pair.right).layer,
+            );
+
             // One tag's stamp, read now with no ledger: it sets `left` as Left answered on its one fill, and changes nothing else.
             const now = yield* LedgerMiddleware.stamp(Left).pipe(Effect.provide(scripted(Left, pair.left, played())));
 
@@ -3550,9 +3617,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
       run,
     );
 
-    // Plant: run the fills inside each `tx.append` (g); run a fill with the layer's context only (c); read the fills once when the layer is built (b).
+    // Plant: run wrapRemote's fills twice per append (a); run the fills inside each `tx.append` (g); run a fill with the layer's context only (c); read the fills once when the layer is built (b).
     it.effect.prop(
-      "H4 read once, in the caller's context: each plain append runs every fill exactly once and each transaction exactly once, whatever number of appends its step makes, every tx.append of one transaction gets the same values, an abandoned step's transaction runs them once and keeps nothing, and a Caller provided around a call or a transaction wins over the layer's while a call with none gets the layer's",
+      "H4 read once, in the caller's context: each plain append runs every fill exactly once, through wrap's Ledger, its RemoteLedger and wrapRemote, and each transaction exactly once, whatever number of appends its step makes, every tx.append of one transaction gets the same values, an abandoned step's transaction runs them once and keeps nothing, and a Caller provided around a call or a transaction wins over the layer's while a call with none gets the layer's",
       { texture: readOnceTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -3572,6 +3639,28 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               ).toEqual([at + 1, at + 1]);
             }
           }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), counting.layer)));
+
+          // (a) and (b) again through wrap's RemoteLedger and through wrapRemote: each plain append runs each fill once.
+          const counted = { fills: () => [0, 0] };
+
+          yield* throughEach(
+            (ledger, way) =>
+              Effect.gen(function* () {
+                for (const [at, move] of moves.entries()) {
+                  yield* appendRaw(ledger, { stream: move.stream, id: move.id, entry: move.entry });
+
+                  expect(counted.fills(), `${way}, append ${at}: each fill ran once for it`).toEqual([at + 1, at + 1]);
+                }
+              }),
+            () => ({ wrap: LedgerMiddleware.wrap(Left, Right), wrapRemote: LedgerMiddleware.wrapRemote(Left, Right) }),
+            () => {
+              const each = leftRight({ kind: "counter" }, { kind: "counter" });
+
+              counted.fills = () => [each.seen.left.fills, each.seen.right.fills];
+
+              return each.layer;
+            },
+          );
 
           // (g): 2083's steps, each transaction one call, and one that appends nothing.
           const stepping = leftRight({ kind: "counter" }, { kind: "counter" });
@@ -4191,9 +4280,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
       run,
     );
 
-    // Plant: drop the duplicate check (h); catch a throwing function and append unstamped (i).
+    // Plant: drop the duplicate check (h); drop it from wrapRemote alone (h); catch a throwing function and append unstamped (i).
     it.effect.prop(
-      "H9 a wrong build and a broken stamp fail loudly: building wrap with two tags of one slot, or one tag twice, dies with a defect naming the slot; a fill that dies, or a per-entry function that throws, makes the call die and keeps nothing, and in a transaction keeps none of the step's appends; no defect holds a slot's value",
+      "H9 a wrong build and a broken stamp fail loudly: building wrap or wrapRemote with two tags of one slot, or one tag twice, dies with a defect naming the slot; a fill that dies, or a per-entry function that throws, makes the call die and keeps nothing, and in a transaction keeps none of the step's appends; no defect holds a slot's value",
       { texture: misbuiltTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -4218,6 +4307,24 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               id: "one tag twice",
               layer: LedgerMiddleware.wrap(Left, Left).pipe(
                 Layer.provide(Layer.merge(bare(), scripted(Left, holds, played()))),
+              ),
+            },
+            {
+              id: "wrapRemote with two tags of one slot",
+              layer: LedgerMiddleware.wrapRemote(Left, LeftAgain).pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    remoteOnly(),
+                    scripted(Left, holds, played()),
+                    scripted(LeftAgain, { kind: "none" }, played()),
+                  ),
+                ),
+              ),
+            },
+            {
+              id: "wrapRemote with one tag twice",
+              layer: LedgerMiddleware.wrapRemote(Left, Left).pipe(
+                Layer.provide(Layer.merge(remoteOnly(), scripted(Left, holds, played()))),
               ),
             },
           ];

@@ -1,12 +1,12 @@
-// H1 and H2, the shapes of a stamp: what a tag, its layer and `wrap` take and answer, and that what a layer requires shows in the types. They are checked by the
+// H1, H2 and H10, the shapes of a stamp: what a tag, its layer and `wrap` take and answer, and that what a layer requires shows in the types. They are checked by the
 // compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake the plan names, and it must stay a compile error.
 // The helpers hold the laws' lines and take their values as parameters, so no value is declared out of thin air, and each `it` only names its helper, so the
 // file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, type Schema } from "effect";
-import type { NewEntry } from "./Entry.ts";
+import { type NewEntry, Revision } from "./Entry.ts";
 import type { Failure } from "./Errors.ts";
-import { Ledger } from "./Ledger.ts";
+import { Ledger, RemoteLedger } from "./Ledger.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import * as MemoryLedger from "./MemoryLedger.ts";
 
@@ -37,7 +37,7 @@ const fromCaller = Effect.map(Effect.service(Caller), (caller) => () => Option.s
 /** A fill that answers a stranger's name: a service the tag did not declare. */
 const fromStranger = Effect.map(Effect.service(Stranger), (stranger) => () => Option.some(stranger.name));
 
-// H1. Plant: give the service a `stamp: Stamp` field (the exact keys line fails); let `fill` fail with `Failure` (the error line fails, and the
+// H1 (amended for 2086: `wrap` gives the RemoteLedger too). Plant: give the service a `stamp: Stamp` field (the exact keys line fails); let `fill` fail with `Failure` (the error line fails, and the
 // failing-fill line compiles); type `wrap`'s requirements as `Ledger` alone (the exact layer line fails).
 const shapes = (entry: NewEntry, failing: Effect.Effect<LedgerMiddleware.Fill, Failure>) => {
   // A stamp is exactly a plain function of an entry to an entry.
@@ -61,22 +61,22 @@ const shapes = (entry: NewEntry, failing: Effect.Effect<LedgerMiddleware.Fill, F
   // @ts-expect-error a fill cannot fail
   const failed = LedgerMiddleware.layer(First, failing);
 
-  // `wrap` needs the Ledger it wraps and each tag it is given, and nothing else, and cannot fail.
+  // `wrap` needs the Ledger it wraps and each tag it is given, and nothing else, gives the Ledger and the RemoteLedger, and cannot fail.
   expectTypeOf(LedgerMiddleware.wrap(First, Second)).toEqualTypeOf<
-    Layer.Layer<Ledger, never, Ledger | First | Second>
+    Layer.Layer<Ledger | RemoteLedger, never, Ledger | First | Second>
   >();
-  expectTypeOf(LedgerMiddleware.wrap()).toEqualTypeOf<Layer.Layer<Ledger, never, Ledger>>();
+  expectTypeOf(LedgerMiddleware.wrap()).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger, never, Ledger>>();
 
   // One tag's stamp, read now, needs that tag.
   expectTypeOf(LedgerMiddleware.stamp(First)).toEqualTypeOf<Effect.Effect<LedgerMiddleware.Stamp, never, First>>();
 
   // The Ledger's service is unchanged by stamps.
-  expectTypeOf<keyof Ledger["Service"]>().toEqualTypeOf<"append" | "read" | "transaction">();
+  expectTypeOf<keyof Ledger["Service"]>().toEqualTypeOf<"append" | "read" | "wait" | "streams" | "transaction">();
 
   return [failed, entry];
 };
 
-it("H1 type: a stamp is exactly entry => entry, a tag's service is exactly fill (an Effect with no error and no requirement), a tag has a static slot of its literal name, a fill with an error is no call, and wrap answers Layer<Ledger, never, Ledger | each tag>", () => {
+it("H1 type: a stamp is exactly entry => entry, a tag's service is exactly fill (an Effect with no error and no requirement), a tag has a static slot of its literal name, a fill with an error is no call, and wrap answers Layer<Ledger | RemoteLedger, never, Ledger | each tag>", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(shapes).toBeFunction();
 });
@@ -120,4 +120,48 @@ const requirements = () => {
 it("H2 type: what a layer requires shows in the types: layer(tag, fill) needs exactly what the tag declares, a fill that needs another service is no call, and a program on wrap without the tag's layer, or without what that layer requires, is no Effect that needs nothing", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(requirements).toBeFunction();
+});
+
+// H10 (2086, after 2084 landed). Plant: type `wrap` as `Layer<Ledger, ...>` (its exact line fails, and the RemoteLedger program needs RemoteLedger); give
+// `wrapRemote` a requirement of `Ledger` (its exact line fails, and the stub line needs a Ledger).
+const remoteWraps = (stub: Layer.Layer<RemoteLedger>) => {
+  // `wrap` gives both keys and needs the Ledger; `wrapRemote` gives the RemoteLedger and needs the RemoteLedger, and no Ledger.
+  expectTypeOf(LedgerMiddleware.wrap(First, Asked)).toEqualTypeOf<
+    Layer.Layer<Ledger | RemoteLedger, never, Ledger | First | Asked>
+  >();
+  expectTypeOf(LedgerMiddleware.wrapRemote(First, Asked)).toEqualTypeOf<
+    Layer.Layer<RemoteLedger, never, RemoteLedger | First | Asked>
+  >();
+
+  const firstLayer = LedgerMiddleware.layer(First, nothing);
+  const reading = Effect.flatMap(Effect.service(RemoteLedger), (ledger) => ledger.wait("s", Revision.make(0)));
+
+  // Read code that asks for the RemoteLedger behind `wrap` needs nothing more.
+  const behindWrap = Effect.provide(
+    reading,
+    LedgerMiddleware.wrap(First).pipe(Layer.provide(Layer.merge(MemoryLedger.layer(), firstLayer))),
+  );
+
+  expectTypeOf(behindWrap).toEqualTypeOf<Effect.Effect<Revision, Failure>>();
+
+  // `wrapRemote` over a stub that gives only the RemoteLedger needs nothing more.
+  const overStub = Effect.provide(
+    reading,
+    LedgerMiddleware.wrapRemote(First).pipe(Layer.provide(Layer.merge(stub, firstLayer))),
+  );
+
+  expectTypeOf(overStub).toEqualTypeOf<Effect.Effect<Revision, Failure>>();
+
+  // A program that asks for the Ledger is no program on `wrapRemote`: it gives no Ledger.
+  const writing = Effect.flatMap(Effect.service(Ledger), (ledger) => ledger.transaction(() => 1));
+  const onStub = LedgerMiddleware.wrapRemote(First).pipe(Layer.provide(Layer.merge(stub, firstLayer)));
+  // @ts-expect-error wrapRemote gives no Ledger
+  const noLedger = Effect.runSync(Effect.provide(writing, onStub));
+
+  return [noLedger];
+};
+
+it("H10 type: wrap gives the Ledger and the RemoteLedger and needs the Ledger, wrapRemote gives the RemoteLedger and needs the RemoteLedger and no Ledger, read code behind either needs nothing more, and a Ledger program on wrapRemote is no call", () => {
+  // These compile-time laws need tsc, which the lead runs after build.
+  expectTypeOf(remoteWraps).toBeFunction();
 });
