@@ -2859,7 +2859,10 @@ export class ProgramRunner extends Context.Service<
                     return { answer: Sent.cases.refused.make({ reason: "id_reused" }), jobs: [] };
                   }
 
-                  return yield* accept(yield* ready(), input);
+                  // A letter found here is handed on, so accept does not read the same entry again.
+                  const known = Option.map(letter, (found) => ({ rev: placed.rev, letter: found }));
+
+                  return yield* accept(yield* ready(), input, Option.getOrUndefined(known));
                 }
 
                 // A life that ended itself steps no later letter.
@@ -3035,10 +3038,14 @@ export class ProgramRunner extends Context.Service<
             ),
         };
 
-        /** A fresh input's turn. The permit is held. */
+        /**
+         * A fresh input's turn. The permit is held. `known` is the letter a caller already found
+         * first past `rev - 1` in the inbox, so a resend reads it once.
+         */
         function accept(
           state: Live,
           input: Delivery,
+          known?: { readonly rev: number; readonly letter: History },
         ): Effect.Effect<{ readonly answer: Sent; readonly jobs: ReadonlyArray<Dispatched> }, RunnerFailure> {
           return Effect.gen(function* () {
             if (
@@ -3051,7 +3058,13 @@ export class ProgramRunner extends Context.Service<
             const prior = (yield* store.placed(input.id)) ?? (yield* store.placedByAny(input.id));
 
             if (prior !== null) {
-              const letter = yield* Stream.runHead(mailbox.read(process.name, prior.rev - 1));
+              // An entry never changes and revs only grow, so a letter found past this placing's
+              // rev - 1 is still the first one there. A read that found nothing is read again: a
+              // later letter may be there now.
+              const letter =
+                known !== undefined && known.rev === prior.rev
+                  ? Option.some(known.letter)
+                  : yield* Stream.runHead(mailbox.read(process.name, prior.rev - 1));
 
               if (
                 Option.exists(
