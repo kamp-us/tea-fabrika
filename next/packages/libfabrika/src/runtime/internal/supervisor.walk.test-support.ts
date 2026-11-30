@@ -206,12 +206,16 @@ export const receiptFor = (letter: string, process: string) => ({
   process,
 });
 
-/** Which extra moves a walk offers: P15's `swapped`, and ticket 2927's `limited` outside idle. */
+/** Which extra moves a walk offers: P15's `swapped`, and ticket 2927's `limited` outside idle with the
+ *  admission exits (`refused`, `abandoned`) that reach writing_reply and clearing_attempt. */
 type WalkOptions = { readonly swaps?: boolean; readonly limits?: boolean };
 
 /** The moves possible from the current journal and the fold's world, with the extra moves asked for. */
 const moves = (w: World, cell: Cell, options: WalkOptions): ReadonlyArray<Move> => {
-  const all = options.limits === true ? [...journalMoves(w, cell), ...busyLimits(w, cell)] : journalMoves(w, cell);
+  const all =
+    options.limits === true
+      ? [...journalMoves(w, cell), ...admissionExits(w, cell), ...busyLimits(w, cell)]
+      : journalMoves(w, cell);
 
   if (options.swaps !== true) {
     return all;
@@ -248,6 +252,44 @@ const differing = (model: Model, cell: Cell): number | null => {
   const current = model.maxDeliveries ?? null;
 
   return current !== null && cell.pick % 4 === 0 ? null : 1 + (((current ?? 0) + (cell.gap % 31)) % 32);
+};
+
+/** Ticket 2927: a refused letter (to writing_reply) and an abandoned attempt (to clearing_attempt), so a
+ *  busy `limited` reaches those journals too. */
+const admissionExits = (w: World, cell: Cell): ReadonlyArray<Move> => {
+  const j = w.model.journal;
+
+  if (j._tag !== "checking" && j._tag !== "stepping") {
+    return [];
+  }
+
+  const abandoned = { name: "abandoned", msg: { ...Tag.cases.abandoned.make({}), seq: j.attempt.seq } };
+
+  if (j._tag === "stepping") {
+    return [abandoned];
+  }
+
+  const meta = from();
+
+  return [
+    abandoned,
+    {
+      name: "refused",
+      msg: {
+        ...Tag.cases.refused.make({}),
+        seq: j.attempt.seq,
+        reply: {
+          name: w.model.name,
+          id: j.attempt.letter,
+          parent: "input_0000000000e008000000000001",
+          by: meta.by,
+          for: meta.for,
+          digest: `sha256:${j.attempt.letter}`,
+          answer: { _tag: "refused", reason: "changed_elsewhere", now: w.at + cell.gap },
+        },
+      },
+    },
+  ];
 };
 
 /** Ticket 2927: a `limited` sent while the journal holds open work. */
