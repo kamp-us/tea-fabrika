@@ -546,3 +546,59 @@ for (const [name, schema] of empties) {
     }
   });
 }
+
+// Ticket 2815, L1: `list` builds each program's tools once per program value, since `read` lists on
+// every call. The memo is keyed by the value: a changed copy lists its own schemas, and a port that
+// fails fails again, so no call reaches it. Plants: rebuild on each call; key by `program.name`;
+// memo only the good ports and skip the rest on a hit.
+it.prop(
+  "L1: the same program value lists the same tools again, a changed copy lists its own schemas, and a failing port fails every list",
+  { declarations: Declarations, description: Arbitrary.schema(Supported) },
+  ({ declarations, description }) => {
+    const declared = declarations.map((ports, i) => declaration(`pack/p${i}`, ports));
+    const programs = declared.map((p) => p.program);
+    const first = Tools.list(programs);
+    const again = Tools.list(programs);
+    expect(Result.isSuccess(first) && Result.isSuccess(again)).toBe(true);
+
+    if (Result.isSuccess(first) && Result.isSuccess(again)) {
+      expect(again.success.map((t) => t.name)).toEqual(first.success.map((t) => t.name));
+
+      for (const [i, tool] of again.success.entries()) {
+        expect(tool, `${tool.name} is the tool listed before`).toBe(first.success[i]);
+      }
+    }
+
+    for (const { program, entries } of declared) {
+      const writes = entries.filter((e) => !e.port.read);
+
+      const msg = Schema.Union([
+        ...writes.map((e) => Schema.TaggedStruct(e.key, { other: Schema.Int })),
+        Schema.TaggedStruct("timer", { at: Schema.Int }),
+      ]);
+
+      const changed = Tools.list([{ ...program, msg }]);
+      expect(Result.isSuccess(changed)).toBe(true);
+
+      if (Result.isSuccess(changed)) {
+        for (const e of writes.filter((e) => !e.port.hidden)) {
+          const tool = changed.success.find((t) => t.name.endsWith(`_${e.key}`));
+          expect(tool?.inputSchema, `${e.key} lists the copy's own field`).toEqual(
+            inputSchema(Schema.Struct({ other: Schema.Int })),
+          );
+        }
+      }
+    }
+
+    const odd = makeForm({ ...description, odd: { schema: openLeaf("map"), port: "write" } });
+
+    for (const _ of [1, 2]) {
+      failure(Tools.list([odd.program]), "unsupported_schema", "drawn_odd");
+    }
+
+    for (const name of ["ps", ...odd.keys.map((key) => `drawn_${key}`)]) {
+      expect(Tools.read([odd.program], name, { value: {} })).toEqual({ _tag: "refused", reason: "unknown_tool" });
+    }
+  },
+  options(100),
+);
