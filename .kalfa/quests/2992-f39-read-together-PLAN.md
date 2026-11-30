@@ -6,8 +6,9 @@ the pull request says `Closes #2992` and `Closes #2949`. Every path is checked a
 Installed: effect 4.1.3 (patched). Ticket 2804 (settings) may run beside this in `@kalfa/git`; this plan touches no
 package config and not `Settings.ts`.
 
-**One call under 80%: the new law F40 (70%).** The ticket asks only for F39 to draw `readTogether`. F40 adds a law that a
-`readTogether` stream waits for the other one. Drop slice 2 if the lead wants the ticket's narrow scope.
+**Amendment (lead): F40 moved to https://github.com/kamp-us/tea-fabrika/issues/3008.** This pull request builds slices 1
+and 3 only: F39 draws `readTogether`, and `Listed`'s doc (2949). Slice 2 (F40, and its local `settle`) is not built here;
+everything below about F40 is kept as the record of the idea and is now 3008's to plan.
 
 ```ts
 // The whole idea, in F39: draw readTogether, and read both streams side by side so a together reply can end.
