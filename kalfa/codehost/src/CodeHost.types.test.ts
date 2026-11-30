@@ -8,6 +8,7 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import type * as Ref from "@kalfa/git/Ref";
 import type * as Repository from "@kalfa/git/Repository";
 import { Context, Effect, Layer, Option, type Ref as EffectRef, Result } from "effect";
+import type * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type * as Comment from "./Comment.ts";
@@ -120,10 +121,27 @@ const refusalTypes = () => {
   expectTypeOf([bare, kind]).toBeArray();
 };
 
-// T12. Plant: `author: Schema.NullOr(HostAccount)` (the author line fails); `repository: Schema.optionalKey(RepositoryPath)` (the repository line fails,
-// and the bare path compiles).
-const goneTypes = (path: RepositoryPath.RepositoryPath, name: Ref.BranchName) => {
-  expectTypeOf<ChangeRequest.ChangeRequest["author"]>().toEqualTypeOf<Option.Option<HostAccount.HostAccount>>();
+// T12. Plant: keep `author: Schema.OptionFromNullOr(HostAccount)` (the author lines fail, and the none line compiles); give `Ghost` a field `account` or
+// `login` (a `not.toHaveProperty` line fails); type `author` as `HostAccount`, the ghost as GitHub's account (the host account line compiles);
+// `repository: Schema.optionalKey(RepositoryPath)` (the repository line fails, and the bare path compiles).
+const goneTypes = (
+  path: RepositoryPath.RepositoryPath,
+  name: Ref.BranchName,
+  author: Author.Author,
+  fields: Fields,
+) => {
+  expectTypeOf<ChangeRequest.ChangeRequest["author"]>().toEqualTypeOf<Author.Author>();
+  expectTypeOf<Author.Author>().toEqualTypeOf<Author.Account | Author.Ghost>();
+  expectTypeOf<Author.Account["account"]>().toEqualTypeOf<HostAccount.HostAccount>();
+  expectTypeOf<Author.Ghost>().not.toHaveProperty("id");
+  expectTypeOf<Author.Ghost>().not.toHaveProperty("name");
+  expectTypeOf<Author.Ghost>().not.toHaveProperty("login");
+  expectTypeOf<Author.Ghost>().not.toHaveProperty("account");
+  expectTypeOf<ChangeRequest.Filter["author"]>().toEqualTypeOf<Author.Author | undefined>();
+  // @ts-expect-error an author is no host account: nothing is granted, mentioned or sent to it before its case is matched
+  const account: HostAccount.HostAccount = author;
+  // @ts-expect-error no author is never said as none: a deleted one is the ghost
+  const none = new ChangeRequest.Draft({ ...fields, author: Option.none() });
   expectTypeOf<ChangeRequest.SourceBranch["repository"]>().toEqualTypeOf<
     Option.Option<RepositoryPath.RepositoryPath>
   >();
@@ -132,7 +150,7 @@ const goneTypes = (path: RepositoryPath.RepositoryPath, name: Ref.BranchName) =>
   const bare = new ChangeRequest.SourceBranch({ repository: path, name });
   const gone = new ChangeRequest.SourceBranch({ repository: Option.none(), name });
 
-  expectTypeOf([bare, gone]).toBeArray();
+  expectTypeOf([bare, gone, account, none]).toBeArray();
 };
 
 interface Fields {
@@ -517,7 +535,7 @@ it("T11 type: a refusal's reason is exactly the eight words, and a refusal with 
   expectTypeOf(refusalTypes).toBeFunction();
 });
 
-it("T12 type: a change request's author and its source's repository are each an Option, none when gone, a filter's source is a source branch or none, and a bare path does not compile as a source repository", () => {
+it("T12 type: a change request's author is exactly an account or the ghost and never none, the ghost holds no id, name, login or account, an author is no host account, a filter's author is an author or none, its source's repository is an Option, none when gone, a filter's source is a source branch or none, and a bare path does not compile as a source repository", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(goneTypes).toBeFunction();
 });

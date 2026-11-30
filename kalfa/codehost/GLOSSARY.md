@@ -15,15 +15,19 @@ when their ids are. Identity says which human or agent is behind it.
 _Avoid_: user, account, login, app, installation
 
 **Gone**:
-What a host no longer has, though a change request still names it: the repository its source branch was in, or the
-account that opened it. The host still answers the change request, and the gone part is an empty `Option`: empty
-means gone. Gone is no failure, and not a refusal. The chief of staff's call on ticket 2678, which the owner may
-overturn.
-_Avoid_: deleted, ghost, unknown, missing (a refusal's reason), null, removed
+The repository a change request's source branch was in, once the host no longer has it. The host still answers the
+change request, and the repository is an empty `Option`. Gone is no failure, and not a refusal.
+_Avoid_: deleted, unknown, missing (a refusal's reason), null, removed
 
 **Author**:
-The host account that opened a change request. It may be gone.
+Who opened a change request: a host account, or the ghost.
 _Avoid_: creator, opener, owner, user
+
+**Ghost**:
+The author of a change request whose account the host no longer has. It holds no name, id or login, so nothing can be
+granted, mentioned or sent to it. Every ghost is the same ghost. On GitHub, a deleted author and GitHub's own `ghost`
+account both read as it.
+_Avoid_: deleted user, gone author, no author, unknown, anonymous, null
 
 **Repository path**:
 The name a host knows a repository by, such as `kamp-us/tea-fabrika`.
