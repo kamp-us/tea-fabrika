@@ -241,12 +241,14 @@ const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.is
 
 /** One Worker's workerd generations and how each ends: it exits and Alchemy restarts it, or a new
  *  start comes with no exit while it still runs (it ends only after the scope closes). The last
- *  generation exits and Alchemy stops the Worker, or it is still running when the scope closes. */
+ *  generation exits and Alchemy stops the Worker; or it is still running when the scope closes; or
+ *  it fails its start after it listened, so Alchemy closes it with no exit event and sends a stop
+ *  (Runtime.ts, `restart_failed`: a plugin's start fails after workerd's `onStart`). */
 const Worker = Schema.Struct({
   earlier: Schema.Array(Schema.Struct({ ends: Schema.Literals(["exits", "replaced"]), lifetime: Lifetime })).check(
     Schema.isMaxLength(3),
   ),
-  last: Schema.Struct({ ends: Schema.Literals(["stopped", "open"]), lifetime: Lifetime }),
+  last: Schema.Struct({ ends: Schema.Literals(["stopped", "open", "failed"]), lifetime: Lifetime }),
 });
 
 /** A start whose pid names no process: zero, negative, fractional or not a number, put at `at`. */
@@ -302,6 +304,8 @@ const plan = (watched: typeof Watched.Type) => {
       } else if (gen.ends === "stopped") {
         steps.push({ event: { type: "exit", worker, exit: EXIT }, ends: pid });
         steps.push({ event: { type: "stop", worker, exit: EXIT, reason: "intensity" } });
+      } else if (gen.ends === "failed") {
+        steps.push({ event: { type: "stop", worker, exit: EXIT, reason: "restart_failed" }, ends: pid });
       }
     }
 

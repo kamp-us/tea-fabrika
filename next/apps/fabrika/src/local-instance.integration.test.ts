@@ -336,10 +336,12 @@ it.live.prop(
   { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 10 }) } },
 );
 
-it.live(
-  "scenario: W2 a caller's RuntimeLifecycle listener hears the workerd start beside libfabrika's, which still starts the brain",
-  () =>
-    // scenario: the stand-in deployment sends one event, the start of pid 27001; W1 holds every kind.
+it.live.prop(
+  "W2 a caller's RuntimeLifecycle listener hears the workerd start beside libfabrika's, which still starts the brain, even when the caller's listener throws",
+  // The stand-in deployment sends one event, the start of pid 27001; W1 holds every kind. What varies
+  // is whether the caller's listener throws on it.
+  { throws: Schema.Boolean },
+  ({ throws }) =>
     Effect.gen(function* () {
       const folder = yield* sandbox;
       // localInstance sets these two for Alchemy; stubbed first, so the scope gives the old values back.
@@ -378,7 +380,13 @@ it.live(
       });
 
       yield* localInstance({ build: "w2", brain: "unused.mjs", programs: {} }, fixture).pipe(
-        Effect.provideService(RuntimeLifecycle, (event) => heard.push(event)),
+        Effect.provideService(RuntimeLifecycle, (event) => {
+          heard.push(event);
+
+          if (throws) {
+            throw new Error("the caller's listener broke");
+          }
+        }),
         // libfabrika's start waits for its own listener's event: a listener put in its place hangs here.
         Effect.timeout("30 seconds"),
         Effect.scoped,
@@ -397,4 +405,5 @@ it.live(
       ).toContain("started");
       expect(kill).not.toHaveBeenCalled();
     }),
+  { arbitrary: { seed: 119120, runs: runsFor({ fast: 4, full: 8 }) } },
 );
