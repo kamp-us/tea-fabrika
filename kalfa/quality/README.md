@@ -141,7 +141,9 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
   ends, on a plain end and on Ctrl+C or a kill. The setup file gives each test file a fresh empty `HOME` inside that
   run folder, no XDG folder, and one seed for fast-check and Effect, so a failing case replays the same way
   everywhere. A config that loses the base's global setup fails every test file with `RunFolderMissing`; one that adds
-  its own keeps the base's, since `mergeConfig` joins the lists. A law never sets the seed or its own time limit.
+  its own keeps the base's, since `mergeConfig` joins the lists. A config's own setup file that makes a home of its
+  own reads the run folder with `provided(inject("runFolder"))` from the root, and makes the home inside it. A law
+  never sets the seed or its own time limit.
 - **`TestDatabase`, on its own subpath.** `make(file)` opens a SQLite file the test owns, with its journal in memory and
   no disk sync; `open(file, { readOnly, wait })` opens one that something else owns and changes nothing in it. Both close
   the connection when the scope closes. It is the one file that imports `node:sqlite`, so the root never loads it, and
@@ -149,7 +151,7 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 
 | File | Job |
 |---|---|
-| `src/vitest/index.ts` | the root: the depth, `Recorder`, `Stub` and `base` |
+| `src/vitest/index.ts` | the root: the depth, `Recorder`, `Stub`, `base`, and `RunFolder` and `provided` |
 | `src/vitest/Depth.ts` | `depth`, `runsFor`, `runsAt`, `decodeDepth`, `DEPTH_VARIABLE`; reads `KALFA_QUALITY_VITEST_DEPTH` |
 | `src/vitest/Recorder.ts` | the call recorder |
 | `src/vitest/Stub.ts` | the platform-object stand-in |
