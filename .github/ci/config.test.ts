@@ -144,7 +144,7 @@ const setting: fc.Arbitrary<Drawn> = fc
 
 const expected = (drawn: Drawn) => ({
   values: { ...DEFAULTS, ...drawn.numbers },
-  optional: drawn.strings,
+  strings: drawn.strings,
   set: KEYS.filter((key) => key in drawn.numbers || key in drawn.strings),
 });
 
@@ -288,7 +288,7 @@ law(
   "C3: the summary is a heading and a table of one row per known key in key order, its value or unset, from CI_CONFIG exactly for the keys set",
   resolving,
   (drawn) => {
-    const { values, optional, set } = expected(drawn);
+    const { values, strings, set } = expected(drawn);
     const { summary } = report(resolve(drawn.text));
     const lines = summary.split("\n");
 
@@ -303,7 +303,7 @@ law(
       ["---", "---", "---"],
       ...KEYS.map((key) => [
         key,
-        key in values ? String(values[key as NumberKey]) : (optional[key as StringKey] ?? "unset"),
+        key in values ? String(values[key as NumberKey]) : (strings[key as StringKey] ?? "unset"),
         set.includes(key) ? "CI_CONFIG" : "default",
       ]),
     ]);
@@ -314,11 +314,11 @@ law(
   "C4: the log holds one config: line per known key, in key order, with its value and where it came from, or unset",
   setting,
   (drawn) => {
-    const { values, optional, set } = expected(drawn);
+    const { values, strings, set } = expected(drawn);
 
     expect(report(resolve(drawn.text)).lines).toEqual(
       KEYS.map((key) => {
-        const value = key in values ? String(values[key as NumberKey]) : optional[key as StringKey];
+        const value = key in values ? String(values[key as NumberKey]) : strings[key as StringKey];
 
         return value === undefined
           ? `config: ${key} unset`
