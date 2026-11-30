@@ -1,4 +1,4 @@
-// K1 and K2: what the package's own files say. K1 reads the manifest at head, K2 the root entry point. They run in memory on every pull request.
+// K1 to K3: what the package's own files say. K1 reads the manifest at head, K2 the root entry point, K3 what the root and the internal write file export. They run in memory on every pull request.
 // The package stands alone (decision on small libraries usable alone): it depends on three other packages of this repository, source control, the
 // settings engine and diagnostics (for the hidden cause of an error), and takes GitHub's client only as an optional peer, for its `/github` entry point
 // (decision 0048). The words K1 looks for are written
@@ -15,6 +15,7 @@ import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
+import * as InternalWrite from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
 import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
@@ -141,4 +142,17 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.Comment, "the comment").toBe(Comment);
   expect(Codehost.Issue, "the issue").toBe(Issue);
   expect(Codehost.AccessGrant, "the access grant").toBe(AccessGrant);
+});
+
+// K3. Plant: export `writer` from `CodeHost.ts` again; export a reader of a write's effect or of an adapter's function from `internal/write.ts`.
+it("K3 scenario: the root's CodeHost gives the two services and make and no writer, Write gives only the class, and the internal write file gives the services, their value classes, Write and writer, and no reader", () => {
+  // scenario: a module's export list is one fixed value; no generated input says what a module exports.
+  expect(
+    Object.keys(Codehost.CodeHost).toSorted(),
+    "the root's CodeHost: no writer a program could write past the app's with",
+  ).toEqual(["CodeHost", "Writer", "make"].toSorted());
+  expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual(["Write"]);
+  expect(Object.keys(InternalWrite).toSorted(), "the internal write file: no reader of what a value holds").toEqual(
+    ["Comments", "CommentsAdapter", "Commits", "CommitsAdapter", "Write", "writer"].toSorted(),
+  );
 });

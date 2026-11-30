@@ -20,7 +20,9 @@ import {
 } from "../Comment.test-support.ts";
 import type * as Comment from "../Comment.ts";
 import * as Errors from "../Errors.ts";
+import { Comments } from "../internal/write.ts";
 import * as Read from "../Read.ts";
+import { contextKeys, forge, labels, probe } from "../Write.test-support.ts";
 import * as Write from "../Write.ts";
 import {
   anyTarget,
@@ -679,6 +681,64 @@ it.effect.prop(
           Result.isFailure(answer) && !Predicate.isTagged(answer.failure, "TooMany") ? answer.failure.cause : undefined;
 
         expect(cause !== undefined && Schema.isSchemaError(Redacted.value(cause)), "holds its SchemaError").toBe(true);
+      }
+    }),
+  RUNS,
+);
+
+// F2. Plant: keep the comment function in a public field of `/github`'s adapter value; make `Comments` a service of `{ comment }`
+// again with `Comments.of`; add a `Commits` stub to `/github`'s layer, so the forge under its key finds one.
+it.effect.prop(
+  "F2 a forger over GitHub: a service declared by hand under the comment's key, and every value the layer adds found with no key, reach the very value the package's key finds, and calling what it holds with a drawn target and text sends GitHub nothing; under the commit's key it finds none",
+  { drawn: commentScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = commentWorld(drawn);
+      expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+
+      const seen = yield* Effect.gen(function* () {
+        const before = yield* contextKeys;
+        const found = yield* Effect.gen(function* () {
+          const forged = yield* forge(before, [CodeHost.CodeHost.key, CodeHost.Writer.key]);
+          const ran: Array<string> = [];
+
+          for (const target of world.held) {
+            for (const [key, value] of [
+              ["forged Comments", Option.getOrUndefined(forged.comments)],
+              ...forged.added,
+            ] as const) {
+              ran.push(...(yield* probe(value, [target.on, world.line])).map((each) => `${key} ${each}`));
+            }
+          }
+
+          return { forged, ran };
+        }).pipe(Effect.provide(CodeHostGitHub.layer(withMost(1000))));
+
+        return { ...found, sent: yield* sent };
+      }).pipe(Effect.provide(recorded(anyTarget(1))));
+
+      // (r) first: the forge truly gets the adapter's value, so what follows is not a pass for finding nothing.
+      expect(Option.isSome(seen.forged.comments), "the forge reaches the adapter's value").toBe(true);
+      expect(Option.getOrUndefined(seen.forged.comments), "the forge reaches the adapter's value").toBe(
+        Option.getOrUndefined(seen.forged.ownComments),
+      );
+      expect(
+        seen.forged.added.map(([key]) => key),
+        "with no key, the forge finds the one adapter value",
+      ).toEqual([Comments.key]);
+      expect(
+        seen.sent.map((request) => request.route).filter((route) => route === PostAComment.route),
+        "calling what a forged value holds posts nothing",
+      ).toEqual([]);
+      expect(seen.ran, "and no key of a forged value gives an Effect").toEqual([]);
+      expect(
+        Option.isNone(seen.forged.commits),
+        "the layer offers no commits: the forge under that key finds none",
+      ).toBe(true);
+      expect(Option.isNone(seen.forged.ownCommits), "nor does the package's own key").toBe(true);
+
+      for (const [key, value] of seen.forged.added) {
+        expect(labels(value), `${key} holds no own key, and its prototypes only constructor`).toEqual(["constructor"]);
       }
     }),
   RUNS,

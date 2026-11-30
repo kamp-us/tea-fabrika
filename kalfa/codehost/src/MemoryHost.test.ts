@@ -31,8 +31,10 @@ import {
   type Trouble,
 } from "./HostCommit.test-support.ts";
 import * as HostCommit from "./HostCommit.ts";
+import { Comments, Commits } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
+import { contextKeys, forge, labels, probe } from "./Write.test-support.ts";
 import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
@@ -644,6 +646,78 @@ it.effect.prop(
         "HostRefused",
       );
       expect(seen.afterRefused.comments.length, "posts nothing").toBe(1);
+    }),
+  RUNS,
+);
+
+// F1. Plant: keep the comment function in a public `readonly post` field of the adapter's value; make `Comments` a service of
+// `{ comment }` again with `Comments.of`; give the adapter's value a public method `post(on, text)`; each also in the commit form.
+it.effect.prop(
+  "F1 a forger over the memory host: a service declared by hand under each write kind's key, and every value the layer adds found with no key, reach the very values the package's keys find, and none holds a key a program could call: calling each with a drawn ask or a drawn target and text leaves the host as it was",
+  { commits: commitScene, comments: commentScene },
+  ({ commits, comments }) =>
+    Effect.gen(function* () {
+      const commitWorlds = commitWorld(commits);
+      const commentWorlds = commentWorld(comments);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
+      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+
+      const before = yield* contextKeys;
+      const open = [CodeHost.CodeHost.key, CodeHost.Writer.key, MemoryHost.MemoryHost.key];
+      const asks: ReadonlyArray<ReadonlyArray<unknown>> = [
+        [commitWorlds.asks.a],
+        [commentWorlds.targets.b.on, commentWorlds.line],
+      ];
+      const hosts = [
+        ["a host of commits, asked (a)", seeded(commitWorlds.seed)],
+        ["a host of comments, asked (b) and (t1)", commentHost(commentWorlds.seed)],
+      ] as const;
+
+      for (const [label, host] of hosts) {
+        const seen = yield* Effect.gen(function* () {
+          const controls = yield* MemoryHost.MemoryHost;
+          const found = yield* forge(before, open);
+          const start = yield* controls.get;
+          const ran: Array<string> = [];
+
+          for (const [key, value] of [
+            ["forged Commits", Option.getOrUndefined(found.commits)],
+            ["forged Comments", Option.getOrUndefined(found.comments)],
+            ...found.added,
+          ] as const) {
+            for (const args of asks) {
+              ran.push(...(yield* probe(value, args)).map((each) => `${key} ${each}`));
+            }
+          }
+
+          return { found, start, end: yield* controls.get, ran };
+        }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
+
+        // (r) first: the forge truly gets the adapter's values, so what follows is not a pass for finding nothing.
+        expect(
+          Option.isSome(seen.found.comments) && Option.isSome(seen.found.commits),
+          `${label}: the forge reaches the adapter's value`,
+        ).toBe(true);
+        expect(Option.getOrUndefined(seen.found.comments), `${label}: the forge reaches the adapter's value`).toBe(
+          Option.getOrUndefined(seen.found.ownComments),
+        );
+        expect(Option.getOrUndefined(seen.found.commits), `${label}: the forge reaches the adapter's value`).toBe(
+          Option.getOrUndefined(seen.found.ownCommits),
+        );
+        expect(
+          seen.found.added.map(([key]) => key).toSorted(),
+          `${label}: with no key, the forge finds the two adapter values`,
+        ).toEqual([Comments.key, Commits.key].toSorted());
+
+        expect(seen.end, `${label}: calling what a forged value holds leaves the host as it was`).toBe(seen.start);
+        expect(seen.ran, `${label}: and no key of a forged value gives an Effect`).toEqual([]);
+
+        for (const [key, value] of seen.found.added) {
+          expect(labels(value), `${label}: ${key} holds no own key, and its prototypes only constructor`).toEqual([
+            "constructor",
+          ]);
+        }
+      }
     }),
   RUNS,
 );

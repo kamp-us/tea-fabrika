@@ -1,4 +1,4 @@
-// T1 to T6, the types of the services: what each read gives back, the four errors, the adapter's functions and the settings values, the shape of the
+// T1 to T7, the types of the services: what each read gives back, the four errors, the adapter's functions and the settings values, the shape of the
 // services and the memory host's layer, and the kinds of write as requirements. They are checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error`
 // below is a mistake the plan names, and it must stay a compile error. Each helper holds a law's lines, and its `it` only names it, so the file also
 // runs under vitest by path and holds no value the types alone could give.
@@ -7,13 +7,14 @@ import type * as CommitEdit from "@kalfa/git/CommitEdit";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type * as Ref from "@kalfa/git/Ref";
 import type * as Repository from "@kalfa/git/Repository";
-import { Effect, type Layer, Option } from "effect";
+import { Context, Effect, type Layer, Option } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
+import { writer as theWriter } from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
 import type * as MemoryHost from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
@@ -159,7 +160,7 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
 };
 
 // T4. Plant: put `update` or `write` on `CodeHost`, and the shape line fails; put `trouble` on `Writer`, and its shape line fails; give the memory host's
-// layer a requirement, or leave `Writer` or `Comments` out of it, and the layer line fails; make `writer` a function again, and its line fails.
+// layer a requirement, or leave `Writer` or `Comments` out of it, and the layer line fails; make the internal `writer` a function again, and its line fails.
 const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.CodeHost["Service"]>().toEqualTypeOf<{
     readonly get: <A>(read: Read.Read<A>) => Effect.Effect<A, Errors.ReadError>;
@@ -167,7 +168,7 @@ const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.Writer["Service"]>().toEqualTypeOf<{
     readonly write: <A, E, R>(write: Write.Write<A, E, R>) => Effect.Effect<A, E | Errors.WriteError, R>;
   }>();
-  expectTypeOf(CodeHost.writer).toEqualTypeOf<CodeHost.Writer["Service"]>();
+  expectTypeOf(theWriter).toEqualTypeOf<CodeHost.Writer["Service"]>();
   expectTypeOf(layer).toEqualTypeOf<
     Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Write.Commits | Write.Comments | MemoryHost.MemoryHost>
   >();
@@ -282,6 +283,55 @@ const commentTypes = ({ on, text, writer, ask, commenting, issueId, changeNumber
   return refused;
 };
 
+/** A service a forger declared by hand under the key of the comment's adapter service. */
+class Mine extends Context.Service<Mine, unknown>()("@kalfa/codehost/Comments") {}
+
+interface ForgeParts {
+  readonly layer: ReturnType<typeof MemoryHost.layer>;
+  readonly on: Comment.Target;
+  readonly text: Comment.Text;
+}
+
+// T7. Plant: make `Comments` a service of `{ comment }` again, and the never line and the object literal's `@ts-expect-error` fail; put `[run]()` back on
+// `Write`, and its keys line fails; export `writer` from `CodeHost.ts` again, and the root's keys line and its `@ts-expect-error` fail; make
+// `CommentsAdapter` an interface with no `#` field, and the object literal compiles.
+const forgeTypes = ({ layer, on, text }: ForgeParts) => {
+  expectTypeOf<keyof Write.Comments["Service"]>().toBeNever();
+  expectTypeOf<keyof Write.Commits["Service"]>().toBeNever();
+  expectTypeOf<keyof Write.Write<Comment.Comment, Errors.HostUnreadable, Write.Comments>>().toEqualTypeOf<
+    "name" | "attributes" | "answered"
+  >();
+  expectTypeOf<keyof Write.Write<CommitId, HostCommit.Failure, Write.Commits>>().toEqualTypeOf<
+    "name" | "attributes" | "answered"
+  >();
+  expectTypeOf<keyof typeof Codehost.CodeHost>().toEqualTypeOf<"CodeHost" | "Writer" | "make">();
+
+  // An object made first and given after, so no check of an object literal's extra keys hides the real one.
+  const literal = { comment: (_on: Comment.Target, _text: Comment.Text) => Effect.die("a forger's comment") };
+
+  // @ts-expect-error an object with the adapter's function is no adapter value: only this package makes one
+  const forgedValue: Write.Comments["Service"] = literal;
+
+  // A program that yields a hand-declared service under the comment's key keeps it as its own requirement over the memory host.
+  const forging = Effect.gen(function* () {
+    const held = yield* Mine;
+
+    return [held, on, text] as const;
+  }).pipe(Effect.provide(layer));
+
+  expectTypeOf(forging).toEqualTypeOf<Effect.Effect<readonly [unknown, Comment.Target, Comment.Text], never, Mine>>();
+
+  const refused = [
+    // @ts-expect-error a program that forged the comment's key still needs its own service, so it cannot run
+    // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
+    Effect.runPromise(forging),
+    // @ts-expect-error the root gives no writer: a program writes only through the context's `Writer`
+    Codehost.CodeHost.writer,
+  ];
+
+  return [forgedValue, refused];
+};
+
 it("T1 type: each read gives its own type, and a made-up answer, an object literal, a wrong argument and a missing filter do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(readTypes).toBeFunction();
@@ -310,4 +360,9 @@ it("T5 type: a commit write is a Write of a CommitId, its failures and Commits, 
 it("T6 type: a comment write is a Write of a Comment, HostUnreadable and Comments, a program that commits over a host of comments only still needs Commits, the root's Write has no service or run value, and a plain string, a bare id or a change request's number does not compile where a comment's text, target or an issue's number goes", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(commentTypes).toBeFunction();
+});
+
+it("T7 type: the adapter values and a write hold no key a program could call, an object literal is no adapter value, the root's CodeHost has no writer, and a program that forged a write kind's key keeps its own service as a requirement", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(forgeTypes).toBeFunction();
 });
