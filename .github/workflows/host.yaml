@@ -62,7 +62,7 @@ jobs:
           launchctl print "gui/$(id -u)" | head -40 || true
           launchctl print "user/$(id -u)" | head -20 || true
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -73,7 +73,7 @@ jobs:
       # Electron fetches its binary the first time it is asked for its path, into this folder.
       # Restored from main's, as the store is.
       - name: restore electron
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/Library/Caches/electron
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -127,7 +127,7 @@ jobs:
           echo "jobs still loaded under fabrika.brain:"
           launchctl print "gui/$(id -u)" 2>/dev/null | grep 'fabrika\.brain\.' || echo none
       - if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: p19-host
           path: runs/p19
@@ -138,7 +138,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/pnpm
@@ -154,7 +154,7 @@ jobs:
             src/worker-supervision.integration.test.ts
       - name: E88 R6 proof
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e88-r6
           path: ${{ runner.temp }}/e88-r6*
@@ -166,7 +166,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/pnpm
@@ -180,7 +180,7 @@ jobs:
             progress-reporter.integration.test.ts
       - name: P8 proof
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: p8
           path: ${{ runner.temp }}/p8*
@@ -193,7 +193,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/pnpm
@@ -207,7 +207,7 @@ jobs:
             src/SettingGroup.live.integration.test.ts
       - name: R3 proof
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: config-watch
           path: ${{ runner.temp }}/config-watch*
