@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import * as Predicate from "effect/Predicate";
 import { ProcessId } from "../../ProcessId.ts";
 
 /** @internal */
@@ -123,16 +124,47 @@ export const JournalState = Schema.Struct({
 });
 
 /**
- * @internal Compares each receipt's text with the text its row holds in `rows`, keyed by letter. A
- * receipt equal to its row is skipped. A changed one adds the difference in bytes, and a new one
- * also adds its key, `name` and letter, as the row's own bytes.
+ * @internal Makes a memo of receipt texts, kept by the object a caller gave. A receipt is an
+ * immutable value, so the same object always has the same text, and it is encoded once. `receipt`
+ * is the checked copy of `given`; a `given` that is not an object is encoded every time.
  */
-export const changes = (name: string, rows: ReadonlyMap<string, string>, receipts: Iterable<Receipt>): Changes => {
+export const receiptTexts = () => {
+  const texts = new WeakMap<object, string>();
+
+  return (given: unknown, receipt: Receipt): string => {
+    if (!Predicate.isObject(given)) {
+      return encodeReceipt(receipt);
+    }
+
+    const known = texts.get(given);
+
+    if (known !== undefined) {
+      return known;
+    }
+
+    const text = encodeReceipt(receipt);
+    texts.set(given, text);
+
+    return text;
+  };
+};
+
+/**
+ * @internal Compares each receipt's text, as `textOf` gives it, with the text its row holds in `rows`,
+ * keyed by letter. A receipt equal to its row is skipped. A changed one adds the difference in
+ * bytes, and a new one also adds its key, `name` and letter, as the row's own bytes.
+ */
+export const changes = (
+  name: string,
+  rows: ReadonlyMap<string, string>,
+  receipts: Iterable<Receipt>,
+  textOf: (receipt: Receipt) => string,
+): Changes => {
   const changed: Array<{ readonly letter: string; readonly text: string }> = [];
   let growth = 0;
 
   for (const receipt of receipts) {
-    const text = encodeReceipt(receipt);
+    const text = textOf(receipt);
     const prior = rows.get(receipt.letter);
 
     if (prior === text) {
