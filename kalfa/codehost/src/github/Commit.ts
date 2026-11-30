@@ -13,7 +13,7 @@ import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
  * then the write: `GET git/ref` then `PATCH git/refs` with `force: false` for a branch it is on, and `GET git/matching-refs` then
  * `POST git/refs` for a new one. GitHub's REST API has no compare-and-swap on a ref, so in the one round trip between the read and
  * the PATCH a person who moves the branch back to an ancestor of the parent loses that move; a move anywhere else is refused. That
- * stays until the ref step moves to GraphQL `updateRefs`, which waits on GraphQL in `@kalfa/github` (ticket 1952).
+ * stays until the ref step moves to GraphQL `updateRefs` (ticket 2824), which waits on GraphQL in `@kalfa/github` (ticket 1952).
  *
  * A failure before the ref step changes nothing anyone can reach, so it is never `WriteMayHaveApplied`: a blob, folder or commit no
  * ref points at is invisible, and a retry makes the same objects again. Only the ref step may have applied.

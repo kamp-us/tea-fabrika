@@ -427,7 +427,8 @@ as `encodeURIComponent` writes it, slashes included, as Octokit does.
 trip between them, a person who moves the branch *back* to an ancestor of the parent loses that move, since the PATCH is then a
 fast-forward. A move anywhere else is refused: GitHub answers 422 "not a fast forward", the branch is read again, and the write fails
 `RefMoved`. GitHub's GraphQL `updateRefs` takes the commit a ref must be at, and would close this window. It waits on GraphQL in
-`@kalfa/github` (https://github.com/kamp-us/tea-fabrika/issues/1952), then on a ticket that moves the ref step to it.
+`@kalfa/github` (https://github.com/kamp-us/tea-fabrika/issues/1952), then on the ticket that moves the ref step to it
+(https://github.com/kamp-us/tea-fabrika/issues/2824).
 
 | Step | Client answer | Code hosting |
 |---|---|---|

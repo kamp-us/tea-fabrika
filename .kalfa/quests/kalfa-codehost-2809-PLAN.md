@@ -2,6 +2,11 @@ Plancheck-Version: 3
 
 # Plan: @kalfa/codehost/github, the commit's lease and workflow files (ticket 2809, parts 1 and 3)
 
+**Lead's call, read first.** The race law (GC10 below) and its class (c9) were dropped: a law that asserts today's wrong outcome
+is not a law of what good looks like. So the plan's GC11 and (c10) were built as GC10 and (c9), and `GIT_DATA_REACHED` is
+`"c1c2c3c4c5c6c7c8c9"`. The follow-up that moves the ref step to GraphQL `updateRefs` is
+https://github.com/kamp-us/tea-fabrika/issues/2824, blocked by 1952. The body below is the plan as approved.
+
 This is the kalfa packages (`kalfa/`), today's tooling: not today's frozen app and not `next/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2809, three findings of 2665's plan
 (https://github.com/kamp-us/tea-fabrika/pull/2765). This pull request takes parts 1 and 3. Part 2 (`HostUnreadable` in a
