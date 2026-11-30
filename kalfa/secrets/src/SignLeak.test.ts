@@ -8,7 +8,7 @@
 // own crypto (few), so a leak in the real read is seen.
 import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Formatter, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { Array as Arr, Cause, Effect, Exit, Formatter, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
 import * as Errors from "./Errors.ts";
 import * as PublicKeys from "./PublicKeys.ts";
@@ -203,7 +203,9 @@ const leakLaws = (
 
         for (const each of classes) {
           const signedBytes = lookedFor(new TextDecoder().decode(each.bytes), each.core);
-          const everything = [...keyValues, ...held, signedBytes];
+          // Every needle of every value, built once for the class and each text once: the forms of one key's core repeat
+          // across its five texts, and every flow and place looks for the same set.
+          const looked = Arr.dedupe([...keyValues, ...held, signedBytes].flatMap(needles));
 
           const input = {
             source: keys,
@@ -297,10 +299,9 @@ const leakLaws = (
             ];
 
             for (const { place, texts: found } of places) {
-              expect(
-                everything.flatMap((value) => showsAny(found, needles(value))),
-                `${each.id}: ${flow.id}: no key, byte or held value in ${place}`,
-              ).toEqual([]);
+              expect(showsAny(found, looked), `${each.id}: ${flow.id}: no key, byte or held value in ${place}`).toEqual(
+                [],
+              );
               expect(showsAny(found, signatureNeedles), `${each.id}: ${flow.id}: no signature in ${place}`).toEqual([]);
             }
 

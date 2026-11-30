@@ -196,7 +196,9 @@ const keeps = (events: ReadonlyArray<Event>) => events.flatMap((event) => (event
 const reads = (events: ReadonlyArray<Event>) => events.filter((event) => event.op === "read").length;
 
 /** The reason of a failed sign, or what else ended it. */
-const ending = <A>(exit: Exit.Exit<A, Errors.SecretMissing | Errors.SecretsUnavailable>): string => {
+const ending = <A>(
+  exit: Exit.Exit<A, Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused>,
+): string => {
   if (Exit.isSuccess(exit)) {
     return "signed";
   }

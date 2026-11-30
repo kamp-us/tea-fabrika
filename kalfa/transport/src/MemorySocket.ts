@@ -61,13 +61,13 @@ export const pair: Effect.Effect<readonly [Socket.Socket, Socket.Socket], never,
       );
 
     const end = (self: 0 | 1, own: Inbox, far: Inbox) => {
-      const refused = new Socket.SocketWriteError({ cause: "the socket is closed" });
-
       // A write that no queue took: dropped when the far end closed, a failure when this end closed.
       const dropped = Effect.flatMap(Ref.get(first), (closed) =>
         Option.exists(closed, (by) => by !== self)
           ? Effect.void
-          : Effect.fail(new Socket.SocketError({ reason: refused })),
+          : Effect.failSync(
+              () => new Socket.SocketError({ reason: new Socket.SocketWriteError({ cause: "the socket is closed" }) }),
+            ),
       );
 
       const writeAll = (chunks: ReadonlyArray<Chunk>) =>
