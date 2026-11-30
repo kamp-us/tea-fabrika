@@ -60,8 +60,18 @@ same Ledger answers as the old one did.
 The layer owns one fiber that reads the host's `changes`. Each `HostEnded` of a build CI holds as running is kept as
 `Ended`, and each `HostCanceled` of one as `Canceled` by `person`, then the seating rounds run, so the next waiting build
 starts. CI sends no cancel of its own yet, so every cancel the host reports is a person's. An ending or a cancel of a
-build that is not running is not written. A failed round is logged as a warning and the fiber reads on; when `changes` itself fails, the fiber logs a
-warning and stops, so endings are not read again until a restart.
+build that is not running is not written. A failed keep or round is logged as a warning and the fiber reads on.
+
+Beside the reader, once it has joined, the fiber catches up. It lists what changed since the whole second the oldest
+running build was seated in, starts each running build the host does not list, keeps each ending and cancel it missed,
+then seats. With nothing running it asks the host nothing. The layer returns once the first catch-up is about to
+list, has ended, or has failed, so a host that never answers `list` never blocks it. When `changes`, `list` or the catch-up's own read fails, the fiber logs one warning and runs the whole pass
+again after a wait: from 1 second, doubling, at most 30 seconds, jittered, for ever. So a lost change waits for the
+next pass, not for a restart.
+
+Two copies of CI over one Ledger stream never both fill the last slot: every `Seated` names the head its copy read, so
+the second one is a `RevisionConflict`, and that copy reads again. When both copies choose the same seat at the same
+head, the second append is the Ledger's resend of the first, and the host's find-or-start runs the build once.
 
 ## Wait for a verdict, watch a read, read the endings
 
@@ -289,6 +299,7 @@ also has `error.type`, the failure's tag.
 | `ci.seat` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `kalfa.ci.class`, `kalfa.ci.expected_revision` |
 | `ci.holds` | `vcs.ref.head.revision` |
 | `ci.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision` |
+| `ci.catchUp` | `kalfa.ci.facts` (endings and cancels it kept), `kalfa.ci.started` (builds it started), `kalfa.ci.listed` (builds the host listed); `kalfa.ci.since` when something ran. Each `ci.start` of a build it starts is its child |
 
 The `cicd.*` and `vcs.*` names are OpenTelemetry's; the core imports no telemetry package.
 

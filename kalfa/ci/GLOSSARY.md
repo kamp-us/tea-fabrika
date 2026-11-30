@@ -161,3 +161,13 @@ _Avoid_: results, summary, check runs
 **Work**:
 What CI must ask of the host after a fact is kept, such as starting a build.
 _Avoid_: command, effect, action, task
+
+**Catch-up**:
+What CI does when it starts, and again after it lost the host's changes: it asks the host what changed since the
+oldest running build was seated, starts each running build the host does not have, and keeps each ending it missed.
+_Avoid_: resync, reconcile, backfill, replay (the Ledger's word for reading a stream again)
+
+**Copy**:
+One running CI for a repository. Two copies keep their facts on the same Ledger stream, and the expected revision on
+each seat puts them in order, so they never both fill the last slot.
+_Avoid_: instance, replica, node, worker, leader
