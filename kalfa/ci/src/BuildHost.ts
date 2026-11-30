@@ -81,7 +81,11 @@ export class BuildHost extends Context.Service<
     ) => Effect.Effect<void, HostError>;
     /** Cancels a build. */
     readonly cancel: (build: HostBuild) => Effect.Effect<void, HostError>;
-    /** Each build whose last change is at or after `since`, once, as it is now. */
+    /**
+     * Each build whose last change is at or after `since`, once, as it is now. An ended or canceled build's `at` is its last change, so it is at or after
+     * `since`. A running build's `at` is its start, and progress the host notes is a change that does not move it, so a listed running build's `at` may be
+     * before `since`: the GitHub host does this, the memory host, which notes no progress, does not.
+     */
     readonly list: (since: DateTime.Utc) => Effect.Effect<ReadonlyArray<HostBuild>, HostError>;
     /** Every change after the reader joined, in order. */
     readonly changes: Stream.Stream<HostBuild, HostError>;

@@ -364,9 +364,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
     );
 
     // Plant: (al) date a running GitHub run by its updated_at; (am) list a running build at the clock's now; (an) on a start of a running build, write
-    // its time again into the host's state without telling readers.
+    // its time again into the host's state without telling readers; (ao) date an ended GitHub run by its run_started_at.
     it.effect.prop(
-      "H5 one time for a running build: at every read while builds start, start again, note progress and end, each build the reader last saw running was reported running once, list(epoch) and list(at) hold it at that same at, the at never moves, and it lies in the second its first start was called in, no later than that start returned",
+      "H5 one time for a running build: at every read while builds start, start again, note progress and end, each build the reader last saw running was reported running once, list(epoch) and list(at) hold it at that same at, the at never moves, and it lies in the second its first start was called in, no later than that start returned; list(since a move) gives a running build at that at, which may be before since, and an ended one at or after since",
       { drawn: runningHostTexture },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -397,6 +397,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
               }
 
               yield* TestClock.adjust(gap(index));
+              // The start of the second the move begins in: GitHub writes its times to the second, so what the move changes, the host changed at or
+              // after it.
+              const moved = DateTime.startOf(DateTime.makeUnsafe(yield* Clock.currentTimeMillis), "second");
 
               if (move.kind === "start") {
                 const before = yield* Clock.currentTimeMillis;
@@ -428,7 +431,16 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
                 }
               }
 
-              reads.push({ index, clock: yield* Clock.currentTimeMillis, changes, epoch, last, atItsTime });
+              reads.push({
+                index,
+                clock: yield* Clock.currentTimeMillis,
+                changes,
+                epoch,
+                last,
+                atItsTime,
+                moved,
+                sinceMove: yield* host.list(moved),
+              });
             }
 
             yield* Fiber.interrupt(watcher.fiber);
@@ -453,6 +465,24 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 
           for (const read of seen.reads) {
             const after = `after move ${read.index} (${scene.moves[read.index]?.kind})`;
+            const since = read.moved;
+
+            // (ao) list(since the move) gives an ended or canceled build at or after since, and a running one at the time changes gave, maybe before.
+            for (const listed of read.sinceMove) {
+              const want = read.last.get(listed.build);
+
+              if (Predicate.isTagged(listed, "HostRunning") && want !== undefined) {
+                expect(
+                  whole(listed),
+                  `${after}: list(since the move) holds ${listed.build} running at the time changes gave`,
+                ).toBe(whole(want));
+              } else if (!Predicate.isTagged(listed, "HostRunning")) {
+                expect(
+                  DateTime.isGreaterThanOrEqualTo(listed.at, since),
+                  `${after}: list(since the move) gives ended ${listed.build} at ${DateTime.formatIso(listed.at)}, at or after ${DateTime.formatIso(since)}`,
+                ).toBe(true);
+              }
+            }
 
             for (const change of read.last.values()) {
               if (!Predicate.isTagged(change, "HostRunning")) {
