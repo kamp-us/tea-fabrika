@@ -148,6 +148,17 @@ const ruled = (check: unknown): boolean =>
     made.has(check.annotations.toJsonSchema)) ||
     (Array.isArray(check.checks) && check.checks.some(ruled)));
 
+/** The parts of an AST node a search reads: its fields, and for a `Schema.suspend` node the node its thunk answers. */
+const parts = (node: unknown): ReadonlyArray<unknown> => {
+  if (Array.isArray(node) || !Predicate.isObject(node)) {
+    return Array.isArray(node) ? node : [];
+  }
+
+  return node._tag === "Suspend" && Predicate.isFunction(node.thunk)
+    ? [...Rec.values(node), node.thunk()]
+    : Rec.values(node);
+};
+
 /** Whether a node, or any node inside it, is decoded from another form, so a check on it reads a value other than the file's. */
 const encodes = (node: unknown, seen: Set<unknown>): boolean => {
   if (!Predicate.isObjectOrArray(node) || seen.has(node)) {
@@ -156,10 +167,7 @@ const encodes = (node: unknown, seen: Set<unknown>): boolean => {
 
   seen.add(node);
 
-  return (
-    (!Array.isArray(node) && node.encoding !== undefined) ||
-    (Array.isArray(node) ? node : Rec.values(node)).some((value) => encodes(value, seen))
-  );
+  return (!Array.isArray(node) && node.encoding !== undefined) || parts(node).some((value) => encodes(value, seen));
 };
 
 /**
@@ -177,7 +185,7 @@ const misread = (ast: unknown, seen: Set<unknown>): boolean => {
     return true;
   }
 
-  return (Array.isArray(ast) ? ast : Rec.values(ast)).some((value) => misread(value, seen));
+  return parts(ast).some((value) => misread(value, seen));
 };
 
 /**
