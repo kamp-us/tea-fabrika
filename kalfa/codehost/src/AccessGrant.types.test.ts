@@ -32,9 +32,10 @@ const grantTypes = (repository: RepositoryPath, grants: AccessGrant.AccessGrants
 
   expectTypeOf(given).toEqualTypeOf<Effect.Effect<AccessGrant.AccessGrant, Errors.GrantError>>();
 
-  // The grant is its own service: neither the reading one nor the writing one can ask for it.
+  // The grant is its own service: neither the reading one nor a writing one can ask for it.
   expectTypeOf<keyof CodeHost.CodeHost["Service"]>().toEqualTypeOf<"get">();
-  expectTypeOf<keyof CodeHost.Writer["Service"]>().toEqualTypeOf<"write">();
+  expectTypeOf<keyof CodeHost.CommitWriter["Service"]>().toEqualTypeOf<"write">();
+  expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof AccessGrant.AccessGrants["Service"]>().toEqualTypeOf<"grant">();
 
   // The failures of a grant: a refusal and the three host failures, no list's TooMany and no write's WriteMayHaveApplied.
@@ -72,7 +73,7 @@ const grantTypes = (repository: RepositoryPath, grants: AccessGrant.AccessGrants
   return [given, refused];
 };
 
-it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, a program with no guard does not run, the grant is on neither CodeHost nor Writer, and a forged ask, no action, a key with no object and TooMany do not compile", () => {
+it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, a program with no guard does not run, the grant is on neither CodeHost nor a writer, and a forged ask, no action, a key with no object and TooMany do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(grantTypes).toBeFunction();
 });

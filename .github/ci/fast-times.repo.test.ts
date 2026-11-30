@@ -271,8 +271,6 @@ const filesGlobs = (): string[] => {
 const testOutputs = (): string[] =>
   JSON.parse(readFileSync(join(repo, "turbo.json"), "utf8"))?.tasks?.test?.outputs ?? [];
 
-const ft4 = { cases: 0, folders: new Set<string>() };
-
 /** The turbo job's commands that run the package tests: its affected run and the label's whole-repo run. */
 const testRuns = (): string[] => {
   const workflow = parse(readFileSync(join(repo, ".github/workflows/check.yaml"), "utf8"));
@@ -281,14 +279,12 @@ const testRuns = (): string[] => {
   return steps.flatMap((step) => (step.run ?? "").split("\n")).filter((line) => /\bturbo run test\b/.test(line));
 };
 
-it.prop(
-  "FT4: each package with its own config writes a JSON report on every run, where the fast-times step reads it and turbo caches it with the test task, and the turbo job's test runs pass nothing after `--`",
-  { folder: Schema.Literals(OWN_DRAWN) },
-  ({ folder }) => {
-    ft4.cases++;
-    ft4.folders.add(folder);
-    // Plant: drop the json reporter from the shared config, move its report out of the glob's reach, leave it out of
-    // the test task's outputs, or pass a flag after `--` in the job's affected test run.
+// The packages with their own config are a short, finite list, so every one is checked on every run: a drawn sample of
+// 100 left one of 26 out (CI run 46367227100 missed kalfa/turbo-cache once @kalfa/identity came in).
+it("FT4: each package with its own config writes a JSON report on every run, where the fast-times step reads it and turbo caches it with the test task, and the turbo job's test runs pass nothing after `--`", () => {
+  // Plant: drop the json reporter from the shared config, move its report out of the glob's reach, leave it out of
+  // the test task's outputs, or pass a flag after `--` in the job's affected test run.
+  for (const folder of OWN_DRAWN) {
     const runs = testRuns();
     expect(runs.length, "the turbo job runs the package tests").toBeGreaterThan(0);
 
@@ -307,17 +303,14 @@ it.prop(
       `${path} is under a --files glob of the fast-times step`,
     ).toBe(true);
     expect(testOutputs(), "turbo caches the report with the test task").toContain(String(json));
-  },
-  { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
-);
+  }
+});
 
 afterAll(() => {
   // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
   expect(ft1.cases).toBe(capped(RUNS));
   expect(ft2.cases).toBe(capped(RUNS));
   expect(ft3.cases).toBe(capped(RUNS));
-  expect(ft4.cases).toBe(capped(RUNS));
-  expect(ft4.cases === RUNS ? [...ft4.folders].toSorted() : OWN_DRAWN.toSorted()).toEqual(OWN_DRAWN.toSorted());
   expect(ft1.cases === RUNS ? [...ft1.kinds].toSorted() : ["hit", "miss", "none"]).toEqual(["hit", "miss", "none"]);
   expect(ft2.cases === RUNS ? [...ft2.kinds].toSorted() : ["on", "over", "under"]).toEqual(["on", "over", "under"]);
 });

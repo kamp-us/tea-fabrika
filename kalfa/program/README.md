@@ -72,10 +72,10 @@ A failed step keeps none of its writes and shows nothing. What happens next depe
 - **A typed error** (an error in the step's type) is reported, and the process goes on. The next message starts from the values before
   the failed step. The error goes to Effect's `ErrorReporter`, so the app hears it through the reporters it provides with
   `ErrorReporter.layer`. The package has no error stream and no `errors` pipe of its own, and the stream's error is the input's alone.
-- **A defect** (`Effect.die`, a throw, a write its schema cannot encode) ends the process. The stream fails with the step's own
-  `Cause`, untouched, and nothing is reported. A defect beside a typed error in one `Cause` is a defect too, and that `Cause` still holds
-  the step's typed error, as `Effect.orDie` leaves one beside a defect: so a `Stream.mapError` or `Stream.tapError` on the stream may see
-  an error of the step's type there, though the stream's error type is the input's alone.
+- **A defect** (`Effect.die`, a throw, a write its schema cannot encode) ends the process. The stream fails with the step's reasons, in
+  order, and nothing is reported. A typed error beside a defect in one `Cause` is a defect too: it becomes a defect that holds the same
+  error value, as `Effect.orDie` does. So the stream's `Cause` holds no typed error of the step, and a `Stream.mapError` or
+  `Stream.tapError` on the stream never sees one.
 - **A step that interrupts itself** (an `Effect.interrupt` in its body, or a child fiber it joins that was interrupted) is a defect,
   since no type expects it. The stream ends with the defect `program <program>: a step interrupted itself`, an `Error` whose `cause` is
   the step's `Cause`.

@@ -192,7 +192,7 @@ export interface Answer {
 export type Give = (asked: Asked) => Effect.Effect<Answer, HostUnavailable | HostRefused | HostUnreadable>;
 
 /**
- * The service that gives access grants. It is its own service, beside `CodeHost` and `Writer`, so a program that only reads or writes cannot ask
+ * The service that gives access grants. It is its own service, beside `CodeHost` and the writers, so a program that only reads or writes cannot ask
  * for one.
  *
  * @category services

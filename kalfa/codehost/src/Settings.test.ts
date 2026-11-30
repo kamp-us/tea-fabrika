@@ -2,7 +2,7 @@
 // `codehost.grant.wider` bound an access grant. Each is plain data, and a setting refuses what could not be its value before any host is asked. They
 // run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import { SettingGroup } from "@kalfa/config";
+import { Setting, SettingGroup } from "@kalfa/config";
 import { Arbitrary, ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { ACCEPTED_LASTS, REFUSED_LASTS } from "./AccessGrant.test-support.ts";
 import { between, refusedMost, SEED } from "./CodeHost.test-support.ts";
@@ -118,6 +118,40 @@ it.effect.prop(
         Exit.isSuccess(set) ? [set.value.lasts, set.value.wider] : undefined,
         "and the values environment variables give",
       ).toEqual([`${hours} hours`, wider]);
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
+// C1 (ticket 2712). Plant: keep codehost's own `Lasts`, a bare `makeFilter` over `Schema.DurationFromString`: `1.5 nanos`
+// is taken by codehost only, and `jsonSchema` throws.
+it.effect.prop(
+  "C1 codehost's lasts is config's duration text: codehost.grant.lasts takes a generated text exactly when Setting.DurationText does, a fraction of a nano, more than three places and more than 15 digits among them, and the editor's JSON Schema of a group joined with all is written for both files",
+  { drawn: Arbitrary.all({ hours: between(1, 1000), digit: between(1, 9) }) },
+  ({ drawn: { hours, digit } }) =>
+    Effect.sync(() => {
+      const texts: ReadonlyArray<unknown> = [
+        ...ACCEPTED_LASTS,
+        ...REFUSED_LASTS.map(([, value]) => value),
+        `${hours} hours`,
+        `${hours}.${digit} minutes`,
+        `0.00${digit} seconds`,
+        // (n) a fraction of a nano, which Effect reads above zero.
+        `${hours}.${digit} nanos`,
+        // (p) more than three places.
+        `${hours}.${digit}${digit}${digit}${digit} seconds`,
+        // (o) more than 15 digits from the first nonzero one.
+        `${hours}${"0".repeat(15)} seconds`,
+      ];
+      const config = Schema.is(Setting.DurationText);
+      const codehost = Schema.is(CodeHostSettings.grantLasts.schema);
+
+      for (const text of texts) {
+        expect(codehost(text), JSON.stringify(text)).toBe(config(text));
+      }
+
+      for (const file of ["repo", "user"] as const) {
+        expect(() => SettingGroup.jsonSchema(group, file), `the ${file} file's schema`).not.toThrow();
+      }
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );
