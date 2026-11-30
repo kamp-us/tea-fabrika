@@ -81,7 +81,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// Plant L1: add the hint for every signal; or print the code for a signal reason.
+// Plant L1: add the hint for every signal; or print the code for a signal reason; or add the hint to exit code 137.
 it("L1 explain gives one line that names the signal or exit code, and says out of memory exactly for SIGKILL", () => {
   fc.assert(
     fc.property(Reasons, (reason) => {
@@ -104,7 +104,14 @@ it("L1 explain gives one line that names the signal or exit code, and says out o
           break;
       }
     }),
-    { examples: [[KILLED], [{ _tag: "signal", signal: "SIGTERM" }], [{ _tag: "code", code: 0 }]] },
+    {
+      examples: [
+        [KILLED],
+        [{ _tag: "signal", signal: "SIGTERM" }],
+        [{ _tag: "code", code: 0 }],
+        [{ _tag: "code", code: 137 }],
+      ],
+    },
   );
 });
 

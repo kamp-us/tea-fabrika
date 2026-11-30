@@ -154,6 +154,16 @@ it("L3 scenario: e3 nothing held and a dead server: close returns, since nothing
   expect(await reaped(pid)).toBe(true);
 });
 
+// Plant L3 (e3, seen): drop `live.size > 0 &&` from close, so a seen death throws with nothing held.
+it("L3 scenario: e3 nothing held and a server Node has seen die: close returns, since nothing was lost", async () => {
+  const { session, pid, program } = openSession();
+  program().close();
+  await killSeen(pid);
+
+  expect(thrownBy(session.close)).toBeUndefined();
+  expect(await reaped(pid)).toBe(true);
+});
+
 // Plant L3 (e4): drop program()'s wrap, so the raw EOF comes out.
 it("L3 scenario: e4 a server dead before program(): program() throws TsgoServerExited", async () => {
   const { session, pid, program } = openSession();
