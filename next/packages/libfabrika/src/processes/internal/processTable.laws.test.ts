@@ -25,7 +25,7 @@ import {
 import { Activity, Down, Owner, ProcessEvent, ProcessTable, Recipient, signalId, Start, State } from "../Process.ts";
 import { processTableFor } from "./processTable.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   recorded: {},
@@ -37,6 +37,8 @@ const NAMES = ["counter:1", "counter:2", "echo:1"];
 
 const REFS = ["watch-a", "watch-b"];
 
+// The table keeps a restart's or down's reason as plain text, so this model's words need not be the supervisor's: it
+// plays no supervisor (processes/RestartReason.test-support.ts).
 const REASONS = ["crashed", "normal", "shutdown"] as const;
 
 /** Each text reason as the exit it names; restarts and downs keep the text. */

@@ -32,6 +32,7 @@ import {
 } from "../../processes/Process.test-support.ts";
 import { brainOnly, canRestart, Dead, ProcessEvent, Start } from "../../processes/Process.ts";
 import { ProcessManager } from "../../processes/ProcessManager.ts";
+import type { RestartRequest } from "../../processes/RestartReason.test-support.ts";
 
 const deadInput = {
   tries: 3,
@@ -116,8 +117,8 @@ const seeded = Effect.fnUntraced(function* (h: History) {
           name: h.names[i]!,
           code: { program: h.programs[i]!, hash: "build-b" },
           after,
-          reason: "crashed",
-        }),
+          reason: "restart",
+        } satisfies RestartRequest),
         from(),
       );
 
