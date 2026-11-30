@@ -42,9 +42,9 @@ const PUSH = "push";
 
 const isJobName = Schema.is(JobName);
 
-/** A run as the poll compares it: a change of any of these is a change of the run. */
+/** A run as the poll compares it: a change of any of these is a change of the run, a start time that moves alone too. */
 const runKey = (run: Routes.Run): string =>
-  `${run.status} ${run.conclusion} ${DateTime.formatIso(run.updated_at)} ${run.run_attempt ?? 1}`;
+  `${run.status} ${run.conclusion} ${DateTime.formatIso(run.updated_at)} ${run.run_attempt ?? 1} ${run.run_started_at === undefined ? "-" : DateTime.formatIso(run.run_started_at)}`;
 
 /** A time as GitHub's `created` query takes it, to the second. */
 const queryTime = (at: DateTime.Utc): string => DateTime.formatIso(at).replace(/\.\d{3}Z$/u, "Z");

@@ -276,8 +276,10 @@ then `nice -n 15 pnpm exec turbo run test typecheck --affected` once at the end.
 `fabrikalfa/kalfa-ci-github-2541`) has only its plan pushed so far. It changes the first poll's baseline in `changes`,
 adds law G13 and generators (y) to (z3), and a README sentence. So:
 
-- **No clash in rules.** This plan changes `inWords` and `Translate`, never the baseline. 2541's G13 computes its
-  expected answer through `Translate.hostBuild`, so the new running time flows into it unchanged.
+- **No clash in rules, one expected time to move.** This plan changes `inWords`, `runKey` and `Translate`, never the
+  baseline. But 2541's G13 builds its expected `HostRunning` by hand, at the time the run moved to running
+  (`GitHubBuildHost.changes.test.ts` on the 2541 branch), not through `Translate.hostBuild`. Whichever lands second
+  dates that case by the run's creation.
 - **Textual neighbors to merge by hand, small:** both add a law and a texture at the ends of `GitHubBuildHost.changes.test.ts`
   and `GitHubBuildHost.test-support.ts`, and both touch `kalfa/ci/README.md`'s GitHub host section and
   `GitHubBuildHost.ts`'s comments. Names do not collide: this plan takes G14 and (e2), (aa) to (ac).
