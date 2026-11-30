@@ -1,0 +1,239 @@
+// C12, C14 and C15, the catch-up laws of the CI service over the memory host and a memory ledger: a new layer keeps what the host did while no layer ran,
+// starts each seat the host never got, and reads the host again after its changes or its list failed. Each draws its whole class, the plan's (au) to (ay),
+// (bb), (bc) and (bd), through the scenes of `CI.catchup.test-support.ts`. They run in memory on every pull request, on the test's own clock.
+import { expect, it } from "@effect/vitest";
+import { Array as Arr, Effect, Option } from "effect";
+import { asBuildId, commitsFrom } from "./BuildHost.test-support.ts";
+import {
+  catchUpTexture,
+  counted,
+  downRun,
+  downScenes,
+  endingsIn,
+  factsIn,
+  failRun,
+  failScenes,
+  healRun,
+  healScenes,
+  jobsOf,
+  reportOf,
+} from "./CI.catchup.test-support.ts";
+import { foldEntries } from "./CI.test-support.ts";
+import { RUNS } from "./CI.world.test-support.ts";
+import { startedValues } from "./Settings.test-support.ts";
+
+// C12. Plant: (1) no catch-up, today's code: (au) red. (2) `since` is the newest `arrivedAt` on record: (ay) red. (3) `since` with no floor to the second:
+// (ax) red. (4) keep a listed ending without the `Running` check: (aw) red. (5) list from the layer's start time: (au) red. (6) list even when nothing
+// runs: the "no list" check red.
+it.effect.prop(
+  "C12 catch-up at start: after an old layer closes and the host ends, cancels or keeps running its builds, a new layer keeps each ending and cancel of a build it holds as running exactly once, keeps none for a build it does not hold as running, leaves a still-running build Running and keeps its later ending from changes, seats the next waiting builds, and endings(none) gives 1 to k with no gap; with nothing running it asks the host no list",
+  { drawn: catchUpTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+      const reached = new Set<string>();
+
+      for (const scene of downScenes(drawn)) {
+        const values = yield* startedValues(scene.raw);
+        const seen = yield* downRun(scene, values, commit, drawn.pool);
+        const problems: Array<string> = [];
+        const endedBefore = endingsIn(seen.before);
+        const endedAfter = endingsIn(seen.after);
+        const endedCaughtUp = endingsIn(seen.caughtUp);
+        const said = (build: string) => endedAfter.filter((each) => each.build === build).map((each) => each.said);
+
+        for (const [index, build] of seen.builds.entries()) {
+          const fate = seen.fates.get(build);
+          const report = JSON.stringify(reportOf(scene.raw, build));
+
+          if (fate !== undefined) {
+            reached.add(fate);
+          }
+
+          if (fate === "end" || fate === "late") {
+            if (JSON.stringify(said(build)) !== JSON.stringify([report])) {
+              problems.push(`${build} (${fate}): kept ${JSON.stringify(said(build))}, not its report once`);
+            }
+            if (fate === "end" && !endedCaughtUp.some((each) => each.build === build)) {
+              problems.push(`${build} (end): not kept by the catch-up, before the host said it again`);
+            }
+          } else if (fate === "cancel") {
+            if (!endedCaughtUp.some((each) => each.build === build)) {
+              problems.push(`${build} (cancel): not kept by the catch-up, before the host said it again`);
+            }
+
+            if (JSON.stringify(said(build)) !== JSON.stringify(["canceled by person"])) {
+              problems.push(`${build} (cancel): kept ${JSON.stringify(said(build))}, not one cancel by a person`);
+            }
+          } else if (fate === "run") {
+            if (said(build).length > 0 || seen.settledTags[index] !== "Running") {
+              problems.push(`${build} (run): ${seen.settledTags[index]} with ${said(build).length} endings kept`);
+            }
+          } else {
+            // Not running at close: whatever the host says of it now, CI keeps nothing more.
+            const before = endedBefore.filter((each) => each.build === build).length;
+
+            if (said(build).length !== before) {
+              problems.push(
+                `${build} (${seen.atClose[index]} at close): ${said(build).length} endings, ${before} before`,
+              );
+            }
+          }
+        }
+
+        for (const stranger of seen.strangers) {
+          if (factsIn(seen.after).some(({ fact }) => "build" in fact && fact.build === stranger)) {
+            problems.push(`${stranger}: a build CI never asked for is on record`);
+          }
+        }
+
+        if (scene.extras && Option.isNone(seen.hostEndedWaiting)) {
+          problems.push("(aw): no build waited at close");
+        }
+
+        const held = counted(foldEntries(seen.after, values));
+
+        if (held.running !== Math.min(scene.raw.slots, held.running + held.waiting)) {
+          problems.push(`a slot is free while ${held.waiting} wait (${held.running} running)`);
+        }
+
+        if (JSON.stringify(seen.numbers) !== JSON.stringify(endedAfter.map((_, index) => index + 1))) {
+          problems.push(`endings(none) gives ${seen.numbers.join(",")} for ${endedAfter.length} endings`);
+        }
+
+        if (scene.endAll) {
+          if (seen.fates.size > 0) {
+            problems.push("nothing runs: a build still ran at close");
+          }
+
+          if (seen.calls.some((each) => each.call === "list")) {
+            problems.push("nothing runs: the new layer asked the host to list");
+          }
+        }
+
+        expect(problems.join("\n"), `${scene.label}`).toBe("");
+      }
+
+      expect([...reached].toSorted(), "every fate is reached").toEqual(["cancel", "end", "late", "run"]);
+    }),
+  RUNS,
+);
+
+// C14. Plant: (1) no heal: (bb) red. (2) start every running build: the "never asked" check red. (3) heal after the keeps, from the fold after them: a
+// build a keep's round seated is started twice, red. (4) heal by appending a new Seated in place of a start: red.
+it.effect.prop(
+  "C14 a seat with no build is started at restart: each build on record as running that the host does not have is asked start once by the new layer, with its jobs, and then runs on the host once; a running build list gave is never asked start; a waiting build is never started out of turn",
+  { drawn: catchUpTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+
+      for (const scene of healScenes(drawn)) {
+        const values = yield* startedValues(scene.raw);
+        const seen = yield* healRun(scene, values, commit);
+        const problems: Array<string> = [];
+        const starts = seen.calls.filter((each) => each.call === "start");
+        const startsOf = (build: string) => starts.filter((each) => each.about === build);
+        const jobs = JSON.stringify(jobsOf(scene.raw));
+        const slots = foldEntries(seen.after, values);
+
+        if (seen.missing.length !== scene.failed) {
+          problems.push(`the scene holds ${seen.missing.length} seats with no host build, not ${scene.failed}`);
+        }
+
+        for (const build of seen.missing) {
+          const asked = startsOf(build);
+          const onHost = seen.hostAfter.filter((each) => each.build === build).map((each) => each._tag);
+
+          if (asked.length !== 1 || asked.some((each) => "jobs" in each && JSON.stringify(each.jobs) !== jobs)) {
+            problems.push(`${build}: asked start ${asked.length} times, not once with its jobs`);
+          }
+
+          if (JSON.stringify(onHost) !== JSON.stringify(["HostRunning"])) {
+            problems.push(`${build}: the host holds it as ${onHost.join(",")}`);
+          }
+        }
+
+        for (const build of [...seen.onHost, seen.stranger]) {
+          if (startsOf(build).length > 0) {
+            problems.push(`${build}: the host ran it, and the new layer asked start again`);
+          }
+        }
+
+        if (startsOf(seen.behind).length !== 1) {
+          problems.push(
+            `${seen.behind}: seated after the missed ending, asked start ${startsOf(seen.behind).length} times`,
+          );
+        }
+
+        for (const each of starts) {
+          const now = slots.build(asBuildId(each.about));
+
+          if (Option.isNone(now) || now.value._tag === "Waiting") {
+            problems.push(`${each.about}: started while CI holds it ${Option.isNone(now) ? "nowhere" : "waiting"}`);
+          }
+        }
+
+        if (!endingsIn(seen.after).some((each) => each.build === seen.missed)) {
+          problems.push(`${seen.missed}: its ending, given while no layer ran, is not kept`);
+        }
+
+        expect(problems.join("\n"), scene.label).toBe("");
+      }
+    }),
+  RUNS,
+);
+
+// C15. Plant: (1) today's stop on a changes failure: (bc) red. (2) join changes again without a list: (bc) with endings in the gap red. (3) retry with no
+// wait: the count before the clock moves red. (4) give up after 2 retries: (bc) with failing steps red. (5) let a list failure stop the fiber: (bd) red.
+it.effect.prop(
+  "C15 a failed changes is read again: when changes fails, each failed pass logs one warning, no pass starts before the retry's wait has passed on the clock, a pass after the host answers again keeps each ending made while it failed exactly once, and endings after that come through changes; a failing list fails the pass the same way; request and get work throughout",
+  { drawn: catchUpTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const commit = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+
+      for (const scene of failScenes(drawn)) {
+        const values = yield* startedValues(scene.raw);
+        const seen = yield* failRun(scene, values, commit);
+        const problems: Array<string> = [];
+        const ended = endingsIn(seen.after);
+        const keptOf = (build: string) => ended.filter((each) => each.build === build).map((each) => each.said);
+
+        if (seen.firstWarnings !== 1 || seen.firstChanges !== 1) {
+          problems.push(
+            `before the clock moved: ${seen.firstWarnings} warnings and ${seen.firstChanges} joins of changes, not 1 and 1`,
+          );
+        }
+
+        if (seen.warnings !== seen.changes - 1) {
+          problems.push(`${seen.warnings} warnings for ${seen.changes - 1} failed passes`);
+        }
+
+        if (scene.steps > 0 && seen.changes < 2 + scene.steps) {
+          problems.push(`${seen.changes} joins of changes after ${scene.steps} failing steps`);
+        }
+
+        for (const build of [...seen.gapEnded, seen.lastEnded]) {
+          if (JSON.stringify(keptOf(build)) !== JSON.stringify([JSON.stringify(reportOf(scene.raw, build))])) {
+            problems.push(`${build}: kept ${JSON.stringify(keptOf(build))}, not its report once`);
+          }
+        }
+
+        if (seen.gapEnded.length !== scene.gap) {
+          problems.push(`${seen.gapEnded.length} endings in the gap, not ${scene.gap}`);
+        }
+
+        if (!seen.lastKept) {
+          problems.push(`${seen.lastEnded}: the ending after the host answered again is not kept from changes`);
+        }
+
+        if (seen.askedMeanwhile !== "answered" || !["Running", "Waiting"].includes(seen.readMeanwhile)) {
+          problems.push(`while it failed: request ${seen.askedMeanwhile}, get ${seen.readMeanwhile}`);
+        }
+
+        expect(problems.join("\n"), scene.label).toBe("");
+      }
+    }),
+  RUNS,
+);
