@@ -1,6 +1,6 @@
-// G3, G4, G6, G9 and G12: the GitHub host's changes, over the stand-in GitHub of `GitHubBuildHost.test-support.ts`: what a reader is told after it
-// joined, how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the poll and the client's waits run on the
-// test's clock. In memory, on every pull request.
+// G3, G4, G6, G9, G12 and G13: the GitHub host's changes, over the stand-in GitHub of `GitHubBuildHost.test-support.ts`: what a reader is told after
+// it joined (in the join's own second too), how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the poll
+// and the client's waits run on the test's clock. In memory, on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, DateTime, Effect, Fiber, Option, Predicate, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -18,6 +18,7 @@ import {
   isPoll,
   JOBS,
   jobsFrom,
+  joinSecondTexture,
   LONGEST_WAIT_MILLIS,
   pollScene,
   pollTexture,
@@ -515,6 +516,155 @@ it.effect.prop(
       }).pipe(Effect.provide(world({ startAs: "in_progress", held: [commit] })));
 
       expect(seen, "no old run is replayed, and the new build is reported").toEqual([`HostRunning ${fresh}`]);
+    }),
+  RUNS,
+);
+
+/** When a law's build changes, against the reader's join. */
+const WHENS = ["the second before", "before the join", "after the join", "the next second"] as const;
+
+/** Which build changes, and how: one this host started before the join, or a run on CI's branch it never started (as after a restart). */
+const WHICHS = [
+  { label: "a build this host started, ending", started: true, ends: true },
+  { label: "a build this host started, from queued to running", started: true, ends: false },
+  { label: "a run this host never started, ending", started: false, ends: true },
+  { label: "a run this host never started, from queued to running", started: false, ends: false },
+] as const;
+
+// G13. Plant: compare updated_at with the join to the millisecond (2164's rule): (z) "after the join" red, and inside a second (z) "before the join" red;
+// floor the instant 1 ms before the join, so a join on a whole second replays the second before: (y) on a whole second with (z) "the second before" red;
+// cut a second earlier: (z) "the second before" red; count every run reported, not only the join second's: (z) "the next second" red on the span.
+it.effect.prop(
+  "G13 the join's own second: a reader whose first poll fails is told, once and as it is now, a build changed in its join's second, before or after the join, and in the next second; it is told nothing of one changed in the second before; on a join exactly on a whole second this holds the same, with the join's own millisecond as the only time before it; the first poll that answers counts the runs of the join's second",
+  { drawn: joinSecondTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const commit = toCommit(commitAt(drawn.pool, 1));
+      const build = buildAt(drawn.word, 0);
+      const report = reportFrom(drawn.verdicts);
+      const conclusion = drawn.verdicts.every(Boolean) ? "success" : "failure";
+
+      const seen: Array<{
+        readonly label: string;
+        readonly got: ReadonlyArray<string>;
+        readonly want: ReadonlyArray<string>;
+        readonly counted: unknown;
+        readonly count: number;
+      }> = [];
+
+      // (y) Where the reader joins in its second: on a whole second, and inside one.
+      for (const join of [0, drawn.joinMillis]) {
+        for (const when of WHENS) {
+          for (const which of WHICHS) {
+            const watch = yield* watching;
+
+            const got = yield* Effect.gen(function* () {
+              const host = yield* BuildHost;
+              const standIn = yield* StandIn;
+
+              if (which.started) {
+                yield* host.start(build, commit, JOBS);
+              } else {
+                const made = DateTime.toEpochMillis(yield* DateTime.now);
+                yield* standIn.add({
+                  event: "push",
+                  workflow: WORKFLOW,
+                  head_branch: ciBranch(build),
+                  head_sha: commit,
+                  status: which.ends ? "in_progress" : "queued",
+                  conclusion: null,
+                  created: made,
+                  updated: made,
+                  started: which.ends ? made : undefined,
+                  attempt: 1,
+                });
+              }
+
+              // The build's run is old by the scene: its second, S, is a whole second well after it was made.
+              yield* tick;
+              const second = Math.ceil(DateTime.toEpochMillis(yield* DateTime.now) / 1000) * 1000 + 10_000;
+              const joinAt = second + join;
+
+              const change = Effect.gen(function* () {
+                const at = DateTime.toEpochMillis(yield* DateTime.now);
+
+                if (which.ends) {
+                  yield* standIn.move(ciBranch(build), "completed", { conclusion, jobs: jobsFrom(report) });
+                } else {
+                  yield* standIn.move(ciBranch(build), "in_progress");
+                }
+
+                return at;
+              });
+
+              let at = 0;
+
+              if (when === "the second before") {
+                yield* TestClock.setTime(second - 1000 + drawn.secondBefore);
+                at = yield* change;
+              } else if (when === "before the join") {
+                // From the second's start up to the join, the join's own millisecond included: on a whole second, only the join's millisecond.
+                yield* TestClock.setTime(second + (drawn.beforeJoin % (join + 1)));
+                at = yield* change;
+              }
+
+              yield* TestClock.setTime(joinAt);
+              yield* standIn.fail(Routes.ListRuns.route, drawn.trouble);
+              const watcher = yield* reader;
+
+              if (when === "after the join") {
+                // After the join and before the next second, while the first poll failed.
+                yield* TestClock.setTime(joinAt + 1 + (drawn.afterJoin % (999 - join)));
+                at = yield* change;
+              } else if (when === "the next second") {
+                yield* TestClock.setTime(second + 1000 + drawn.nextSecond);
+                at = yield* change;
+              }
+
+              yield* tick;
+              yield* tick;
+              yield* tick;
+              const all = yield* Ref.get(watcher.seen);
+              yield* Fiber.interrupt(watcher.fiber);
+
+              return { all: all.filter((each) => each.build === build).map(words), at };
+            }).pipe(
+              Effect.provide(world({ startAs: which.ends ? "in_progress" : "queued", held: [commit] })),
+              Effect.withTracer(watch.tracer),
+            );
+
+            // GitHub writes the change's time to its whole second.
+            const written = DateTime.makeUnsafe(Math.floor(got.at / 1000) * 1000);
+            const told = which.ends
+              ? new HostEnded({ build, at: written, jobs: report })
+              : new HostRunning({ build, at: written });
+            const inSecond = when === "before the join" || when === "after the join";
+
+            // The first poll that answered: the first of the reader's polls with no reason it failed on its span.
+            const answered = watch.spans.find(
+              (span) => span.name === "ci.github.list" && ciAttributes(span)["error.type"] === undefined,
+            );
+
+            seen.push({
+              label: `a join ${join === 0 ? "on a whole second" : `at .${join}`}, ${which.label}, ${when}`,
+              got: got.all,
+              want: when === "the second before" ? [] : [words(told)],
+              counted: answered === undefined ? undefined : ciAttributes(answered)["kalfa.ci.github.join_second"],
+              count: inSecond ? 1 : 0,
+            });
+          }
+        }
+      }
+
+      for (const each of seen) {
+        expect(each.got, `(z) ${each.label}: told once, as it is now, or nothing`).toEqual(each.want);
+      }
+
+      for (const each of seen) {
+        expect(each.counted, `(z) ${each.label}: the first poll that answered counts the join second's runs`).toBe(
+          each.count,
+        );
+      }
     }),
   RUNS,
 );
