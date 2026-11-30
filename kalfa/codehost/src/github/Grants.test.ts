@@ -42,15 +42,8 @@ import {
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
-import {
-  GIT_DATA_REACHED,
-  gitData,
-  gitDataScene,
-  gitDataWorld,
-  held as heldGitData,
-  reachedGitData,
-  seededData,
-} from "./GitData.test-support.ts";
+import { gitData, held as heldGitData, seededData } from "./GitData.test-support.ts";
+import { GIT_DATA_REACHED, gitDataScene, gitDataWorld, reachedGitData } from "./GitDataWorld.test-support.ts";
 import {
   addedByRows,
   type Broken,
