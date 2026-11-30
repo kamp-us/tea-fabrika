@@ -3,24 +3,21 @@
  *
  * **Details**
  *
- * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, reads it and takes a step on it. The controls sit on `MemoryHost` and never on `CodeHost` or `Writer`, so product code cannot call them. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses.
+ * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, reads it and takes a step on it. The controls sit on `MemoryHost` and never on `CodeHost` or `Writer`, so product code cannot call them. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
  */
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";
 import { type BranchName, toRef } from "@kalfa/git/Ref";
 import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
 import type * as Tree from "@kalfa/git/Tree";
-import { Context, Data, Effect, HashMap, Layer, Match, Option, Ref, Result, Schema } from "effect";
+import { Context, Data, Effect, HashMap, HashSet, Layer, Match, Option, Ref, Result, Schema } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
-import {
-  type HostRefused,
-  type HostUnavailable,
-  type ReadError,
-  type WriteError,
-  WriteMayHaveApplied,
-} from "./Errors.ts";
+import * as Comment from "./Comment.ts";
+import { HostRefused, type HostUnavailable, type ReadError, type WriteError, WriteMayHaveApplied } from "./Errors.ts";
 import type * as HostCommit from "./HostCommit.ts";
+import { Comments, Commits } from "./internal/write.ts";
+import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
@@ -72,7 +69,18 @@ export class Unclear extends Data.TaggedClass("Unclear")<{ readonly applies: boo
 export type Trouble = HostUnavailable | HostRefused | Unclear;
 
 /**
- * A host as a plain value: change requests by id and the reads made to fail, repositories of commits and branches and the writes made to fail, and how many commits it made.
+ * A comment the memory host holds: its id, its target and its text, byte for byte.
+ *
+ * @category models
+ */
+export interface HeldComment {
+  readonly id: Comment.CommentId;
+  readonly on: Comment.Target;
+  readonly text: Comment.Text;
+}
+
+/**
+ * A host as a plain value: change requests by id and the reads made to fail, repositories of commits and branches and the writes made to fail, how many commits it made, the issues it holds, and its comments in the order posted.
  *
  * @category models
  */
@@ -82,6 +90,8 @@ export interface Host {
   readonly repositories: HashMap.HashMap<RepositoryPath, Store>;
   readonly troubles: ReadonlyMap<Write.Name, Trouble>;
   readonly made: number;
+  readonly issues: HashSet.HashSet<Issue.IssueId>;
+  readonly comments: ReadonlyArray<HeldComment>;
 }
 
 /**
@@ -95,10 +105,12 @@ export const empty: Host = {
   repositories: HashMap.empty(),
   troubles: new Map(),
   made: 0,
+  issues: HashSet.empty(),
+  comments: [],
 };
 
 /**
- * The failure of `add`, `change`, `hold` and `point`: the id is already held, or it is not.
+ * The failure of `add`, `change`, `file`, `hold` and `point`: the id is already held, or it is not.
  *
  * @category errors
  */
@@ -131,6 +143,16 @@ export const change = (host: Host, changeRequest: ChangeRequest.ChangeRequest): 
         changeRequests: HashMap.set(host.changeRequests, changeRequest.id, changeRequest),
       })
     : Result.fail(new BadHost({ reason: "not held" }));
+
+/**
+ * Holds an issue, as a person files one. It fails `BadHost` with `held` when its id is already held. Issues and change requests are two number lists here, as on some hosts: the same number may be held as both.
+ *
+ * @category constructors
+ */
+export const file = (host: Host, id: Issue.IssueId): Result.Result<Host, BadHost> =>
+  HashSet.has(host.issues, id)
+    ? Result.fail(new BadHost({ reason: "held" }))
+    : Result.succeed({ ...host, issues: HashSet.add(host.issues, id) });
 
 /**
  * Makes one kind of read fail with an error from now on.
@@ -382,8 +404,73 @@ export const commit = (
     return [{ ...next, made: host.made + 1 }, id] as const;
   });
 
+// Whether the host holds a comment's target as the kind it names, in its repository.
+const holds = (host: Host, on: Comment.Target): boolean =>
+  Match.valueTags(on, {
+    OnChangeRequest: ({ id }) => HashMap.has(host.changeRequests, id),
+    OnIssue: ({ id }) => HashSet.has(host.issues, id),
+  });
+
+// Where a person opens a memory comment. `.invalid` is a name no host on the internet has.
+const linkOf = (on: Comment.Target, id: number): Comment.Link =>
+  Schema.decodeSync(Comment.Link)(
+    `https://memory.invalid/${on.id.repository}/${on._tag === "OnIssue" ? "issues" : "change-requests"}/${on.id.number}#comment-${id}`,
+  );
+
+/**
+ * Posts a comment, and answers the host after it and the comment. The target must be held as the kind it names, in its repository, else `HostRefused`, and no host is given, so nothing changes. The comment's id is one past how many the host holds, so it is never one already held.
+ *
+ * @category constructors
+ */
+export const comment = (
+  host: Host,
+  on: Comment.Target,
+  text: Comment.Text,
+): Result.Result<readonly [Host, Comment.Comment], HostRefused> => {
+  if (!holds(host, on)) {
+    return Result.fail(new HostRefused({}));
+  }
+
+  const n = host.comments.length + 1;
+  const id = Schema.decodeSync(Comment.CommentId)(n);
+
+  return Result.succeed([
+    { ...host, comments: [...host.comments, { id, on, text }] },
+    new Comment.Comment({ id, link: linkOf(on, n) }),
+  ] as const);
+};
+
+// A write as the rule makes it on the host as it is now: its answer and the host after it, or its own failure.
+type Rule<A, E> = (now: Host) => Result.Result<readonly [Host, A], E>;
+
 // One step of a write: its answer, and the host after it.
-type Step = readonly [Result.Result<CommitId, HostCommit.Failure | WriteError>, Host];
+type Step<A, E> = readonly [Result.Result<A, E | WriteError>, Host];
+
+// A write runs the rule on the host as it is now. A trouble that is down or says no fails first and changes nothing. An unclear one gives the rule's
+// own failure when it has one, since the host answered that clearly, and else fails `WriteMayHaveApplied`, keeping what it made only if it applies.
+const step =
+  <A, E>(name: Write.Name, rule: Rule<A, E>) =>
+  (now: Host): Step<A, E> => {
+    const kept = (failure: E | WriteError): Step<A, E> => [Result.fail(failure), now];
+
+    return Option.match(Option.fromNullishOr(now.troubles.get(name)), {
+      onNone: () =>
+        Result.match(rule(now), {
+          onSuccess: ([next, answer]): Step<A, E> => [Result.succeed(answer), next],
+          onFailure: kept,
+        }),
+      onSome: (trouble) =>
+        Match.valueTags(trouble, {
+          HostUnavailable: kept,
+          HostRefused: kept,
+          Unclear: ({ applies }) =>
+            Result.match(rule(now), {
+              onSuccess: ([next]): Step<A, E> => [Result.fail(new WriteMayHaveApplied({})), applies ? next : now],
+              onFailure: kept,
+            }),
+        }),
+    });
+  };
 
 /**
  * The controls: read the host, and take one step on it. A step that fails changes nothing.
@@ -399,14 +486,14 @@ export class MemoryHost extends Context.Service<
 >()("@kalfa/codehost/MemoryHost") {}
 
 /**
- * A memory host that starts as `host`, with the settings the core reads: the service and its controls. Each build starts on its own.
+ * A memory host that starts as `host`, with the settings the core reads: both services, the adapter service of each kind of write, and its controls. Each build starts on its own.
  *
  * @category layers
  */
 export const layer = (
   host: Host,
   settings: Settings.Values,
-): Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | MemoryHost> =>
+): Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Commits | Comments | MemoryHost> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const cell = yield* Ref.make(host);
@@ -430,34 +517,21 @@ export const layer = (
           ),
       };
 
-      // A write runs the rule on the host as it is now. A trouble that is down or says no fails first and changes nothing. An unclear one gives the
-      // rule's own failure when it has one, since the host answered that clearly, and else fails `WriteMayHaveApplied`, keeping the commit only if it
-      // applies.
-      const writes: Write.Writes = {
+      const commits = Commits.of({
         commit: (ask) =>
-          Ref.modify(cell, (now) => {
-            const made = () => commit(now, ask);
-            const kept = (failure: HostCommit.Failure | WriteError): Step => [Result.fail(failure), now];
+          Ref.modify(
+            cell,
+            step("commit", (now) => commit(now, ask)),
+          ).pipe(Effect.flatMap(Effect.fromResult)),
+      });
 
-            return Option.match(Option.fromNullishOr(now.troubles.get("commit")), {
-              onNone: () =>
-                Result.match(made(), {
-                  onSuccess: ([next, id]): Step => [Result.succeed(id), next],
-                  onFailure: kept,
-                }),
-              onSome: (trouble) =>
-                Match.valueTags(trouble, {
-                  HostUnavailable: kept,
-                  HostRefused: kept,
-                  Unclear: ({ applies }) =>
-                    Result.match(made(), {
-                      onSuccess: ([next]): Step => [Result.fail(new WriteMayHaveApplied({})), applies ? next : now],
-                      onFailure: kept,
-                    }),
-                }),
-            });
-          }).pipe(Effect.flatMap(Effect.fromResult)),
-      };
+      const comments = Comments.of({
+        comment: (on, text) =>
+          Ref.modify(
+            cell,
+            step("comment", (now) => comment(now, on, text)),
+          ).pipe(Effect.flatMap(Effect.fromResult)),
+      });
 
       const controls: MemoryHost["Service"] = {
         get: Ref.get(cell),
@@ -472,7 +546,9 @@ export const layer = (
       };
 
       return Context.make(CodeHost.CodeHost, CodeHost.make(reads, settings)).pipe(
-        Context.add(CodeHost.Writer, CodeHost.writer(writes)),
+        Context.add(CodeHost.Writer, CodeHost.writer),
+        Context.add(Commits, commits),
+        Context.add(Comments, comments),
         Context.add(MemoryHost, controls),
       );
     }),

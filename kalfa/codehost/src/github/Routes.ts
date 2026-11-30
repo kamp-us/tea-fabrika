@@ -51,3 +51,33 @@ export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
   query: { state: Schema.Literals(["open", "closed", "all"]), per_page: Schema.Int },
   success: Schema.Array(Pull),
 });
+
+/**
+ * The check before a comment on a change request: whether the number is a pull request. Only the number is read, so a pull request with odd
+ * fields still counts as there. GitHub answers 404 for a number it has no pull request of, an issue's number included.
+ *
+ * @category routes
+ */
+export const PullNumber = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+  success: Schema.Struct({ number: Schema.Int }),
+});
+
+/**
+ * The check before a comment on an issue. GitHub answers a pull request here too, with a `pull_request` key, since every pull request is an
+ * issue on GitHub.
+ *
+ * @category routes
+ */
+export const GetIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", {
+  success: Schema.Struct({ number: Schema.Int, pull_request: Schema.optionalKey(Schema.Struct({})) }),
+});
+
+/**
+ * Posts a comment. GitHub's one route for a comment on an issue and on a pull request, answered 201.
+ *
+ * @category routes
+ */
+export const PostComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+  payload: Schema.Struct({ body: Schema.String }),
+  success: Schema.Struct({ id: Schema.Int, html_url: Schema.String }),
+});
