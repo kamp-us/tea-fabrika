@@ -40,7 +40,7 @@ import {
 } from "./CI.test-support.ts";
 import * as CI from "./CI.ts";
 import { HostError } from "./Errors.ts";
-import { Seated, fromEntry, toEntry } from "./Fact.ts";
+import { Ended, Seated, fromEntry, toEntry } from "./Fact.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
 import { Read } from "./Read.ts";
 import { settingsFrom, startedValues } from "./Settings.test-support.ts";
@@ -808,7 +808,7 @@ it.effect.prop(
   RUNS,
 );
 
-// C7. Plant: skip an undecodable Requested (r) red; take a Requested kept under another id (r) red; fail on an entry of a type CI does not know (r) red; skip a seat Slots refuses (r) red; keep the
+// C7. Plant: skip an undecodable Requested (r) red; take a Requested, a Seated or an Ended kept under another id (r) red; fail on an entry of a type CI does not know (r) red; skip a seat Slots refuses (r) red; keep the
 // head where it was when an entry is skipped (r) red.
 it.effect.prop(
   "C7 a broken stream: each entry on CI's stream that CI cannot use fails request and get as CiUnavailable whose reason is a BadRow; an entry of a type CI does not know is skipped, and the head CI reads moves past it",
@@ -855,6 +855,28 @@ it.effect.prop(
           broken: true,
         },
         {
+          // A waiting build another writer asked for, then seated under an id that is not its seat's: a fold that took it would hold the build
+          // running though no host was asked to start it.
+          label: "a Seated kept under an id that is not its own",
+          before: [toEntry(requestFact(`${drawn.pool.slice(80, 100)}.waiting`, commit, klass, raw.jobs))],
+          id: `${drawn.pool.slice(100, 120)}.seat-elsewhere`,
+          entry: toEntry(Seated.make({ build: asBuildId(buildText(`${drawn.pool.slice(80, 100)}.waiting`)) })).entry,
+          broken: true,
+        },
+        {
+          // The ending of CI's running build under an id that is not its ending's: a fold that took it would end the build with a report the host
+          // never gave.
+          label: "an Ended kept under an id that is not its own",
+          id: `${drawn.pool.slice(100, 120)}.end-elsewhere`,
+          entry: toEntry(
+            Ended.make({
+              build: asBuildId(buildText(known)),
+              jobs: Object.fromEntries(raw.jobs.map((job) => [toJob(job.name), "passed" as const])),
+            }),
+          ).entry,
+          broken: true,
+        },
+        {
           label: "an entry of a type CI does not know",
           id: "foreign.note",
           entry: { type: "Note", body: { word: "kept" } },
@@ -865,6 +887,9 @@ it.effect.prop(
       for (const each of foreign) {
         const seen = yield* Effect.gen(function* () {
           const first = yield* Effect.exit(request(ask(commit, klass), known));
+          for (const earlier of "before" in each ? each.before : []) {
+            yield* Watched.use((watched) => Effect.orDie(watched.inner.append(STREAM, earlier.id, earlier.entry)));
+          }
           yield* Watched.use((watched) => Effect.orDie(watched.inner.append(STREAM, toRequest(each.id), each.entry)));
 
           return {

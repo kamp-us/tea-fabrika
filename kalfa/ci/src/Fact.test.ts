@@ -33,9 +33,9 @@ const kept = (id: string, type: string, body: Schema.Json) =>
   });
 
 // A6. Plant: give `Seated` a random id: (i) red; build an id by joining text, so a request id of 255 characters makes no id: (i) red; write the `_tag` into the body; put the type in a
-// field of the body and give the entry another type; leave `counts` out of a job: the fact read back is no fact; take a Requested under another id.
+// field of the body and give the entry another type; leave `counts` out of a job: the fact read back is no fact; take a Requested, a Seated or an Ended under another id.
 it.effect.prop(
-  "A6 facts: fromEntry of toEntry is the fact for every fact, the entry's type is the tag and its body holds no tag, and the ids are the request id, child seated and child ended of the build, which is child build of the request id, short and hashed, and a Requested under an id that is not its request id is no fact",
+  "A6 facts: fromEntry of toEntry is the fact for every fact, the entry's type is the tag and its body holds no tag, and the ids are the request id, child seated and child ended of the build, which is child build of the request id, short and hashed, and a fact under an id that is not its own is no fact",
   { drawn: askTexture },
   ({ drawn }) =>
     Effect.sync(() => {
@@ -100,15 +100,18 @@ it.effect.prop(
           ).toBe(true);
         }
 
-        if (requested !== undefined) {
-          const made = toEntry(requested);
+        // Each fact is read only under its own id: a request under its request id, a seat and an ending under theirs of the build.
+        for (const fact of [requested, seated, ended]) {
+          if (fact !== undefined) {
+            const made = toEntry(fact);
 
-          expect(
-            Result.isFailure(
-              fromEntry(kept(child(name("elsewhere"), decodeId(ask.id)), made.entry.type, made.entry.body)),
-            ),
-            `${ask.label}: a Requested kept under an id that is not its request id is no fact`,
-          ).toBe(true);
+            expect(
+              Result.isFailure(
+                fromEntry(kept(child(name("elsewhere"), decodeId(ask.id)), made.entry.type, made.entry.body)),
+              ),
+              `${ask.label}: a ${fact._tag} kept under an id that is not its own is no fact`,
+            ).toBe(true);
+          }
         }
 
         expect(ids.size, `${ask.label}: the three ids differ`).toBe(3);
