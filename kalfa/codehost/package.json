@@ -12,6 +12,7 @@
     ".": "./src/index.ts",
     "./memory": "./src/MemoryHost.ts",
     "./test": "./src/CodeHostTest.ts",
+    "./github": "./src/github/CodeHostGitHub.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
@@ -20,11 +21,15 @@
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/github": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
     "@effect/vitest": {
+      "optional": true
+    },
+    "@kalfa/github": {
       "optional": true
     },
     "vitest": {
@@ -33,6 +38,7 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@kalfa/github": "workspace:*",
     "@kalfa/quality": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",

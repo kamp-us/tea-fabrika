@@ -42,8 +42,9 @@ const manifest = () =>
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // P1. Plant: add `@kalfa/github` to the dependencies; drop `./test` from the exports; make `vitest` a required peer; point `./memory` at another
-// file; move `@kalfa/config` to the dev dependencies; make the package public; drop `@kalfa/diagnostics` from the dependencies.
-it("P1 scenario: the manifest is a private package with two dependencies, the settings engine and the diagnostics package, three peers of which the test tools are optional, and the root, memory, test and manifest exports, each to a file that exists", () => {
+// file; move `@kalfa/config` to the dev dependencies; make the package public; drop `@kalfa/diagnostics` from the dependencies; drop `./cloudflare`
+// from the exports; point `./cloudflare` at `MemoryStore.ts`; add an Alchemy dependency.
+it("P1 scenario: the manifest is a private package with two dependencies, the settings engine and the diagnostics package, three peers of which the test tools are optional, and the root, memory, cloudflare, test and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -86,6 +87,7 @@ it("P1 scenario: the manifest is a private package with two dependencies, the se
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
     "./memory": "./src/MemoryStore.ts",
+    "./cloudflare": "./src/CloudflareStore.ts",
     "./test": "./src/StoreTest.ts",
     "./package.json": "./package.json",
   });

@@ -1,7 +1,8 @@
 # @kalfa/secrets
 
 Secrets by name: a value few may read, known to everyone else only by its name. The package so far holds the words a secret store is
-built from, the laws every store passes, declaring, routing and fetching a secret, and signing with a given signing key. Making and
+built from, the laws every store passes, declaring, routing and fetching a secret, signing with a given signing key, and two stores:
+memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets (`@kalfa/secrets/cloudflare`). Making and
 replacing a generated key comes in later slices of the same ticket (https://github.com/kamp-us/tea-fabrika/issues/2053). The words
 are in [`GLOSSARY.md`](./GLOSSARY.md).
 
@@ -165,12 +166,47 @@ Each put makes the next version of its item, counted from 1. A seed is what a pe
 is nothing. Two builds of one layer share nothing. `SecretsMemory.recorder` is a recorder that keeps every fact in order, and
 `Recorded` reads them.
 
+## The Cloudflare store
+
+`@kalfa/secrets/cloudflare` is the store `cloudflare`. It reads a Worker's secrets on the env of the Worker version that runs, and it
+imports no other kalfa package and no Cloudflare package. It only holds: it signs nothing, so a route of a signing key to it stops the
+start with `RouteRefused` port `signs`. The app's Worker hands it its env and its running version once, and declares a
+`version_metadata` binding for that.
+
+```ts
+import { env } from "cloudflare:workers";
+import * as SecretsCloudflare from "@kalfa/secrets/cloudflare";
+
+const AppKey = Secret.make("github/app-key", { fetch: MayFetchSecret });
+
+Secrets.layer({ stores: [SecretsCloudflare.store], declared: [AppKey], settings }).pipe(
+  Layer.provide(SecretsCloudflare.layer({ env, version: env.CF_VERSION_METADATA })),
+);
+
+// route: name = "github/app-key", store = "cloudflare", item = "GITHUB_APP_KEY"
+```
+
+- **The item** is the secret's binding name on the Worker, such as `GITHUB_APP_KEY`: a JavaScript identifier in ASCII, as Cloudflare's
+  config asks. A secret's own name pasted there, such as `github/app-key`, stops the start with `RouteRefused` reason `item`.
+- **The owner sets the value** with `wrangler secret put GITHUB_APP_KEY` or the dashboard. Neither shows it again, and no agent sees it.
+- **The version** of every value is the running Worker version's id. Cloudflare keeps no version for one secret, but each change to a
+  secret makes a new Worker version, so a rotation shows in the ledger as a new version from the first fetch after it. A code-only
+  deploy shows a new version too, for a value that did not change. An id `Version` refuses is a broken runtime, so `layer` dies.
+- **What reads `Missing absent`**: no binding of that name, the empty text, and any binding that is not text, such as a KV binding, a
+  JSON variable or the version binding itself.
+- **A plain text variable** of that name reads the same as a secret: to a Worker there is no difference. Cloudflare refuses both under
+  one name in one version, so put a key in a secret, never a variable.
+- **Each fetch reads the env again**: the store keeps nothing. A read that throws dies as `StoreFailed`, as any store's does.
+
 ## The store laws
 
 `@kalfa/secrets/test` gives `suite(name, subject, { runs, timeout })`: the laws every store passes. A runner says how to make an
 empty store of its own kind and how a person puts a value into it. A store that passes them answers as every other one does: a
 value is read back byte for byte and hidden, each put is a new version, an item never put is `Missing absent`, and no answer shows
 a value.
+
+The subject's `versions` says what a version labels: `"each item"`, whose version moves only with its own puts and take-outs, as the
+memory store's does, or `"whole store"`, one version for every item at once, as a Cloudflare Worker version is.
 
 ## What never shows a value
 

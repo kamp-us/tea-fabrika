@@ -697,7 +697,7 @@ export const settingsWithLimit = (bytes: number): Setting => ({ limits: { bytes 
 export const asRevision = Schema.decodeUnknownSync(Entry.Revision);
 
 /** An entry id, made as the schema makes it. */
-const asId = Schema.decodeUnknownSync(EntryId.EntryId);
+export const asId = Schema.decodeUnknownSync(EntryId.EntryId);
 
 /** A call of `append` as a caller from JavaScript may write it: any value in any place, whatever the types say. */
 interface RawAppend {
@@ -1705,8 +1705,16 @@ export const conditionTexture = Arbitrary.all({
 /** What the read laws draw once: an interleaving, and the texture of the shape classes, whose stream classes a read is asked for as well. */
 export const readTexture = Arbitrary.all({ run: interleaving, shape: shapeTexture });
 
-/** The classes of (t): an `after` through a cast that is no revision. */
-export const BAD_AFTERS: ReadonlyArray<unknown> = [-1, 1.5, Number.NaN, "2", Number.POSITIVE_INFINITY, null];
+/** The classes of (t): an `after` through a cast that is no revision, among them a record with no prototype, which `String` cannot turn into text. */
+export const BAD_AFTERS: ReadonlyArray<unknown> = [
+  -1,
+  1.5,
+  Number.NaN,
+  "2",
+  Number.POSITIVE_INFINITY,
+  null,
+  Object.create(null),
+];
 
 /** The classes of (u): every stream the append's step 1 refuses, the stream classes of (e), as a read may be asked for them past the types. */
 export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Sample<unknown>> =>
@@ -1714,8 +1722,8 @@ export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArr
     .filter((shape) => shape.part === "stream")
     .map((shape) => ({ id: shape.id, value: shape.stream }));
 
-/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record and null. */
-export const BAD_TYPES: ReadonlyArray<unknown> = ["Requested", 5, [1, 2], {}, null];
+/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record, null, and a list holding a record with no prototype, which `String` cannot turn into text. */
+export const BAD_TYPES: ReadonlyArray<unknown> = ["Requested", 5, [1, 2], {}, null, [Object.create(null)]];
 
 /** What the setting law draws once: a negative whole number, a fraction, and a text. */
 export const limitTexture = Arbitrary.all({
@@ -1822,3 +1830,935 @@ export const flows = (texture: SecretTexture): ReadonlyArray<Flow> => {
     },
   ];
 };
+
+// ---- transactions: the plan's classes (a) to (c), a step run on the handle and on a model of the log at once
+
+/** The streams a step may reach by index: the package's names and one more. */
+const WORLD: ReadonlyArray<string> = [...STREAMS, "elsewhere"];
+
+/** A stream no step writes to: its head is `{ 0, 0 }` while the log holds entries of other streams. */
+const NEVER = "never/written";
+
+/** The model of a log: every entry kept, in the order of the log, as a read gives it. */
+export type Log = Array<Entry.Entry>;
+
+const asPosition = Schema.decodeUnknownSync(Entry.Position);
+
+/** What a model answers to an append: a new place, the first answer again, or a reused id. */
+interface Modeled {
+  readonly answer: "placed" | "resent" | "reused";
+  /** The entry the answer is about: the new one, or the first one of a resend. */
+  readonly entry?: Entry.Entry;
+  readonly said: string;
+}
+
+/** The entry kept first under an id in a stream, or none. */
+const firstUnder = (log: Log, stream: string, id: string): Entry.Entry | undefined =>
+  log.find((each) => each.stream === stream && each.id === id);
+
+/** The model's append: the plan's steps 9 and 10 on the model, with the clock as the ledger takes it (never below the last arrival). */
+export const modelAppend = (
+  log: Log,
+  now: number,
+  stream: string,
+  id: string,
+  entry: { readonly type: string; readonly body: Json },
+): Modeled => {
+  const first = firstUnder(log, stream, id);
+
+  if (first !== undefined) {
+    return first.type === entry.type && JSON.stringify(first.body) === JSON.stringify(viaText(entry.body))
+      ? { answer: "resent", entry: first, said: said.placed(first.revision, first.position) }
+      : { answer: "reused", said: said.idReused };
+  }
+
+  const kept: Entry.Entry = {
+    id: asId(id),
+    stream,
+    revision: asRevision(log.filter((each) => each.stream === stream).length + 1),
+    position: asPosition(log.length + 1),
+    arrivedAt: Math.max(now, log.at(-1)?.arrivedAt ?? 0),
+    type: entry.type,
+    body: viaText(entry.body),
+    metadata: {},
+  };
+
+  log.push(kept);
+
+  return { answer: "placed", entry: kept, said: said.placed(kept.revision, kept.position) };
+};
+
+/** The model's head of a stream: its newest entry's revision and position, both 0 when there is none. */
+const modelHead = (log: Log, stream: string): { readonly revision: number; readonly position: number } => {
+  const newest = log.findLast((each) => each.stream === stream);
+
+  return { revision: newest?.revision ?? 0, position: newest?.position ?? 0 };
+};
+
+/** The model's read: a stream's entries above `after`, among the types given (every type when none is). */
+const modelRead = (
+  log: Log,
+  stream: string,
+  after: number,
+  types: ReadonlyArray<string> | undefined,
+): ReadonlyArray<Entry.Entry> =>
+  log.filter(
+    (each) => each.stream === stream && each.revision > after && (types === undefined || types.includes(each.type)),
+  );
+
+/** One call of a step, as numbers a generator draws: what the call is, where, how its id is chosen, and what it carries. */
+interface Call {
+  /** 0 read, 1 get, 2 head, 3 append. */
+  readonly kind: number;
+  /** An index into the streams the step reaches; below 0 the stream no step writes to. */
+  readonly stream: number;
+  /** For an append: 0 a new id, 1 the entry of a known id sent again, 2 a known id with another body, 3 an id another stream holds. For a get: 0 a known id, 1 an id another stream holds, 2 an id nothing holds. */
+  readonly mode: number;
+  /** Which known entry, counting from the oldest, or from the newest below 0. */
+  readonly which: number;
+  readonly leaf: number;
+  readonly type: number;
+  readonly after: number;
+  /** For a read: 0 no types, 1 one type, 2 two. */
+  readonly typed: number;
+}
+
+/** What a step reached: each class the plan names, counted, so a law can fail when one was never reached. */
+interface Tally {
+  placed: number;
+  resentInStep: number;
+  resentBefore: number;
+  reused: number;
+  headEmpty: number;
+  headHeld: number;
+  getNone: number;
+  getSome: number;
+  readNone: number;
+  readSome: number;
+}
+
+export const emptyTally = (): Tally => ({
+  placed: 0,
+  resentInStep: 0,
+  resentBefore: 0,
+  reused: 0,
+  headEmpty: 0,
+  headHeld: 0,
+  getNone: 0,
+  getSome: 0,
+  readNone: 0,
+  readSome: 0,
+});
+
+/** Adds what one step reached to a total. */
+export const addTally = (into: Tally, from: Tally): void => {
+  into.placed += from.placed;
+  into.resentInStep += from.resentInStep;
+  into.resentBefore += from.resentBefore;
+  into.reused += from.reused;
+  into.headEmpty += from.headEmpty;
+  into.headHeld += from.headHeld;
+  into.getNone += from.getNone;
+  into.getSome += from.getSome;
+  into.readNone += from.readNone;
+  into.readSome += from.readSome;
+};
+
+/** What one call answered, beside what the model says it must. */
+interface Seen {
+  readonly label: string;
+  readonly got: unknown;
+  readonly expected: unknown;
+}
+
+/** What every run of `steps` draws once: the streams a step reaches, the log before, the calls, and how the clock moves between transactions. */
+export const stepTexture = Arbitrary.all({
+  streams: between(1, 4),
+  held: Arbitrary.array(Arbitrary.all({ stream: between(0, 5), type: between(0, 3), leaf: between(0, 1000) }), {
+    minLength: 0,
+    maxLength: 30,
+  }),
+  others: between(1, 5),
+  calls: Arbitrary.array(
+    Arbitrary.all({
+      kind: between(0, 3),
+      stream: between(0, 3),
+      mode: between(0, 3),
+      which: between(0, 99),
+      leaf: between(0, 1000),
+      type: between(0, 3),
+      after: between(0, 40),
+      typed: between(0, 2),
+    }),
+    { minLength: 0, maxLength: 12 },
+  ),
+  forward: between(1, 100_000),
+  back: between(1, 100_000),
+});
+
+type StepTexture = Drawn<typeof stepTexture>;
+
+const call = (kind: number, stream: number, mode: number, which: number, typed: number = 0): Call => ({
+  kind,
+  stream,
+  mode,
+  which,
+  leaf: 7,
+  type: 0,
+  after: 0,
+  typed,
+});
+
+/**
+ * The calls every step ends with, whatever was drawn, so every class is reached in every run: a new id, the same entry sent again by its newest id and by its oldest,
+ * each id with another body, an id another stream holds, and a head, a get and a read of the streams the step reaches and of the stream no step writes to.
+ */
+const TAIL = (streams: number): ReadonlyArray<Call> => [
+  call(3, 0, 0, 0),
+  call(3, 0, 1, -1),
+  call(3, 0, 2, -1),
+  call(3, 0, 1, 0),
+  call(3, 0, 2, 0),
+  call(3, 1 % streams, 3, 0),
+  ...Arr.range(0, streams - 1).flatMap((stream) => [
+    call(2, stream, 0, 0),
+    call(1, stream, 0, 0),
+    call(1, stream, 1, 0),
+    call(1, stream, 2, 0),
+    call(0, stream, 0, 0, 0),
+    { ...call(0, stream, 0, 0, 1), after: 1 },
+    call(0, stream, 0, 0, 2),
+  ]),
+  call(2, -1, 0, 0),
+  call(1, -1, 0, 0),
+  call(1, -1, 2, 0),
+  call(0, -1, 0, 0),
+];
+
+/** The streams a step of this texture reaches, and the ones it does not. */
+const streamsFor = (texture: StepTexture): ReadonlyArray<string> => WORLD.slice(0, texture.streams);
+
+/** The entries a log holds before the step: on any stream of the world (loaded), or only on streams the step does not reach (empty). */
+export const heldBefore = (
+  texture: StepTexture,
+  loaded: boolean,
+): ReadonlyArray<{ readonly stream: string; readonly id: string; readonly type: string; readonly body: Json }> => {
+  const pool = streamsFor(texture);
+  const outside = WORLD.filter((each) => !pool.includes(each));
+
+  const drawn = loaded
+    ? [
+        // The first stream always holds an entry, so a resend of an entry kept before the step is reached.
+        { stream: Arr.getUnsafe(pool, 0), type: Arr.getUnsafe(TYPES, 0), leaf: 1 },
+        ...texture.held.map((each) => ({
+          stream: Arr.getUnsafe(WORLD, each.stream),
+          type: Arr.getUnsafe(TYPES, each.type),
+          leaf: each.leaf,
+        })),
+      ]
+    : texture.held.map((each) => ({
+        stream: Arr.getUnsafe(outside, each.stream % outside.length),
+        type: Arr.getUnsafe(TYPES, each.type),
+        leaf: each.leaf,
+      }));
+
+  // Streams outside the step's reach hold entries in both, so an empty stream sits in a log that is not empty.
+  const elsewhere = Arr.range(1, texture.others).map((at) => ({
+    stream: Arr.getUnsafe(outside, at % outside.length),
+    type: Arr.getUnsafe(TYPES, at % TYPES.length),
+    leaf: 5000 + at,
+  }));
+
+  return [...drawn, ...elsewhere].map((each, at) => ({
+    stream: each.stream,
+    id: `b${at}`,
+    type: each.type,
+    body: { leaf: each.leaf },
+  }));
+};
+
+/** Every stream of the world, for a read of what the whole log holds. */
+export const ALL_STREAMS: ReadonlyArray<string> = [...WORLD, NEVER];
+
+/**
+ * Runs the step's calls on the handle and on the model together. It answers what each call gave beside what the model says, and counts what it reached.
+ * It runs inside the step and only reads and appends; the laws compare afterwards, so a wrong answer never throws out of the step.
+ */
+export const walk = (
+  tx: Ledger.Transaction,
+  log: Log,
+  now: number,
+  texture: StepTexture,
+  round: number,
+  inStep: Set<string>,
+): { readonly seen: ReadonlyArray<Seen>; readonly tally: Tally } => {
+  const pool = streamsFor(texture);
+  const seen: Array<Seen> = [];
+  const tally = emptyTally();
+
+  for (const [at, each] of [...texture.calls, ...TAIL(texture.streams)].entries()) {
+    const stream = each.stream < 0 ? NEVER : Arr.getUnsafe(pool, each.stream % pool.length);
+    const type = Arr.getUnsafe(TYPES, each.type);
+    const label = `round ${round}, call ${at}: ${["read", "get", "head", "append"][each.kind]} of ${stream}`;
+
+    const known = (from: ReadonlyArray<Entry.Entry>): Entry.Entry | undefined =>
+      from.length === 0 ? undefined : from[((each.which % from.length) + from.length) % from.length];
+
+    const here = known(log.filter((entry) => entry.stream === stream));
+    const elsewhere = known(log.filter((entry) => entry.stream !== stream));
+
+    if (each.kind === 0) {
+      const after = each.after % (log.filter((entry) => entry.stream === stream).length + 2);
+      const second = Arr.getUnsafe(TYPES, (each.type + 1) % TYPES.length);
+
+      const typeLists: ReadonlyArray<Arr.NonEmptyReadonlyArray<string> | undefined> = [
+        undefined,
+        [type],
+        [type, second],
+      ];
+
+      const types = typeLists[each.typed];
+
+      const expected = modelRead(log, stream, after, types);
+
+      seen.push({
+        label,
+        got: tx.read(stream, asRevision(after), types === undefined ? undefined : { types }),
+        expected,
+      });
+
+      if (expected.length === 0) {
+        tally.readNone += 1;
+      } else {
+        tally.readSome += 1;
+      }
+    }
+
+    if (each.kind === 1) {
+      const id = [here?.id, elsewhere?.id, "no.such.id"][each.mode % 3] ?? "no.such.id";
+      const expected = firstUnder(log, stream, id);
+
+      seen.push({ label: `${label} under ${id}`, got: Option.getOrUndefined(tx.get(stream, asId(id))), expected });
+
+      if (expected === undefined) {
+        tally.getNone += 1;
+      } else {
+        tally.getSome += 1;
+      }
+    }
+
+    if (each.kind === 2) {
+      const expected = modelHead(log, stream);
+      const got = tx.head(stream);
+
+      seen.push({ label, got: { ...got }, expected });
+
+      if (expected.revision === 0) {
+        tally.headEmpty += 1;
+      } else {
+        tally.headHeld += 1;
+      }
+    }
+
+    if (each.kind === 3) {
+      const target = each.mode === 1 || each.mode === 2 ? here : each.mode === 3 ? elsewhere : undefined;
+
+      const sent =
+        target === undefined
+          ? { id: `r${round}n${at}`, entry: { type, body: { leaf: each.leaf } } }
+          : {
+              id: target.id,
+              entry: { type: target.type, body: each.mode === 2 ? { other: each.leaf } : target.body },
+            };
+
+      const key = `${stream}|${sent.id}`;
+      const first = firstUnder(log, stream, sent.id);
+      const modeled = modelAppend(log, now, stream, sent.id, sent.entry);
+      const result = tx.append(stream, asId(sent.id), sent.entry);
+
+      seen.push({
+        label: `${label} under ${sent.id}`,
+        got: Result.isSuccess(result)
+          ? said.placed(result.success.revision, result.success.position)
+          : answered(Exit.fail(result.failure)),
+        expected: modeled.said,
+      });
+
+      if (modeled.answer === "placed") {
+        inStep.add(key);
+        tally.placed += 1;
+      } else if (modeled.answer === "reused") {
+        tally.reused += 1;
+      } else if (first !== undefined && inStep.has(key)) {
+        tally.resentInStep += 1;
+      } else {
+        tally.resentBefore += 1;
+      }
+    }
+  }
+
+  return { seen, tally };
+};
+
+// ---- abandoned steps: the plan's class (d), a step that appends and then throws
+
+/** What the abandon law draws once: how many entries the log holds and the step appends, a word, a leaf, a JSON value and the nine errors' fields. */
+export const abandonTexture = Arbitrary.all({
+  held: between(1, 6),
+  appended: between(1, 8),
+  word: textBetween(NAME_CHARS, 1, 20),
+  leaf: between(0, 1000),
+  json: Arbitrary.schema(Schema.Json),
+  errors: errorTexture,
+});
+
+/** One way a step gives up: what it throws, or the refused append of its own whose failure it throws. */
+interface Abandon {
+  readonly id: string;
+  /** What the step throws, when it throws a value it made. */
+  readonly thrown?: unknown;
+  /** The refused append whose failure the step throws, when it throws that. */
+  readonly own?: "an id reused" | "a bad stream";
+  /** Whether the transaction must fail with the thrown value, as a refusal, or die holding it. */
+  readonly refusal: boolean;
+}
+
+/** The ways of (d): one for each kind of thing thrown. */
+export const abandons = (texture: Drawn<typeof abandonTexture>): ReadonlyArray<Abandon> => [
+  { id: "an Error", thrown: new Error(texture.word), refusal: false },
+  { id: "a text", thrown: texture.word, refusal: false },
+  { id: "undefined", thrown: undefined, refusal: false },
+  { id: "a plain object", thrown: { drawn: texture.json }, refusal: false },
+  ...eachError(texture.errors)
+    .slice(0, REFUSAL_TAGS.length)
+    .map((made): Abandon => ({ id: `a ${made.error._tag}`, thrown: made.error, refusal: true })),
+  { id: "the failure of its own refused append, an id reused", own: "an id reused", refusal: true },
+  { id: "the failure of its own refused append, a bad stream", own: "a bad stream", refusal: true },
+];
+
+// ---- twins: the plan's class (e), the same appends inside a transaction and outside it
+
+/** What the twin law draws once: the draws of the shape, size and history laws. */
+export const twinTexture = Arbitrary.all({ shape: shapeTexture, size: sizeTexture, history: historyTexture });
+
+/** One append of a twin law, as a caller from JavaScript may write it. */
+export interface Op {
+  readonly id: string;
+  readonly stream: unknown;
+  readonly entryId: unknown;
+  readonly entry: unknown;
+}
+
+const TWIN_STREAM = "ci/requests";
+
+const TWIN_OTHER = "ci/results";
+
+/** Every shape of (e) to (j) and (c), but the options', since an append inside a transaction takes none, each between two appends that are right. */
+export const twinShapes = (texture: Drawn<typeof twinTexture>): ReadonlyArray<Op> => {
+  const good = (at: number): Op => ({
+    id: `a good append, ${at}`,
+    stream: "s",
+    entryId: `ok${at}`,
+    entry: { type: "T", body: { at } },
+  });
+
+  const refused = shapes(texture.shape)
+    .filter((shape) => shape.part !== "expectedRevision")
+    .map((shape): Op => ({ id: shape.id, stream: shape.stream, entryId: shape.entryId, entry: shape.entry }));
+
+  return [good(0), ...refused.flatMap((op, at) => [op, good(at + 1)])];
+};
+
+/** The three sizes of (k), each alone: one under the limit, at it and one over, with the limit they run under. */
+export const twinSizes = (
+  texture: Drawn<typeof twinTexture>,
+): ReadonlyArray<{ readonly id: string; readonly limit: number; readonly op: Op }> =>
+  sized(texture.size).map((each) => ({
+    id: each.id,
+    limit: each.limit,
+    op: { id: each.id, stream: each.stream, entryId: each.entryId, entry: each.entry },
+  }));
+
+/**
+ * The histories of (l) to (p): `before` is an entry and other appends, and `cases` is each way the first entry can be sent again or reused: its body again, a
+ * JSON-equal body, with other metadata, another body, another type, and its id on another stream.
+ */
+export const twinHistory = (
+  texture: Drawn<typeof twinTexture>,
+): { readonly before: ReadonlyArray<Op>; readonly cases: ReadonlyArray<Op> } => {
+  const body = reusable(texture.history.json, texture.history.leaf);
+  const elsewhere = reusable(texture.history.json, texture.history.leaf + 1);
+
+  const op = (id: string, stream: string, entryId: string, entry: Written): Op => ({ id, stream, entryId, entry });
+
+  const before = [
+    op("the first entry", TWIN_STREAM, "r1", { type: "Requested", body, metadata: { first: true } }),
+    ...noiseMoves(texture.history, TWIN_STREAM, TWIN_OTHER).map((move) =>
+      op(`noise ${move.id}`, move.stream, move.id, { type: move.type, body: move.body }),
+    ),
+  ];
+
+  const resends: ReadonlyArray<Sample<Json>> = [{ id: "the same body", value: body }, ...equalVariants(body)];
+
+  const cases = [
+    ...resends.map((resend) =>
+      op(`a resend, ${resend.id}`, TWIN_STREAM, "r1", {
+        type: "Requested",
+        body: resend.value,
+        metadata: { resent: resend.id },
+      }),
+    ),
+    op("an id reused, one leaf changed", TWIN_STREAM, "r1", { type: "Requested", body: elsewhere }),
+    op("an id reused, another type", TWIN_STREAM, "r1", { type: "Done", body }),
+    op("an id reused, another type and body", TWIN_STREAM, "r1", { type: "Done", body: elsewhere }),
+    op("the id on another stream", TWIN_OTHER, "r1", { type: "Requested", body }),
+    op("the id on another stream, sent again", TWIN_OTHER, "r1", { type: "Requested", body }),
+  ];
+
+  return { before, cases };
+};
+
+// ---- late handles and steps that are not synchronous: the plan's classes (f) and (g)
+
+/** What the late law draws once: a leaf and how many entries the step appends before it gives up. */
+export const lateTexture = Arbitrary.all({
+  leaf: between(0, 1000),
+  appended: between(1, 4),
+  word: textBetween(NAME_CHARS, 1, 20),
+});
+
+/** The four calls of a handle, as a law may call each one late. */
+export const LATE_CALLS = ["read", "get", "head", "append"] as const;
+
+// ---- guards: the plan's class (h), a read's own guards inside a step
+
+/** What the guard law draws once: the shape classes whose stream and id a call is made with, and a leaf. */
+export const guardTexture = Arbitrary.all({ shape: shapeTexture, leaf: between(0, 1000) });
+
+/** Every `types` a read refuses: the empty list, and the classes of (v). */
+export const REFUSED_TYPES: ReadonlyArray<readonly [string, unknown]> = [
+  ["an empty list", []],
+  ...BAD_TYPES.map((value, at): readonly [string, unknown] => [`a bad list ${at}`, value]),
+  ["a list with a number among the names", ["Requested", 5]],
+];
+
+const springTrap = (): never => {
+  throw new Error("a trap of the proxy was sprung");
+};
+
+/** A value past the types whose every look throws: reading a key, asking for one, listing them or its prototype. Only `typeof` reads it without a throw. */
+const sprung: unknown = new Proxy(
+  {},
+  {
+    get: springTrap,
+    has: springTrap,
+    ownKeys: springTrap,
+    getPrototypeOf: springTrap,
+    getOwnPropertyDescriptor: springTrap,
+  },
+);
+
+/** The stream names and the ids a call is told of past the types, and each class's name: one for each class the append's checks refuse. */
+export const refusedCalls = (
+  texture: Drawn<typeof guardTexture>,
+): { readonly streams: ReadonlyArray<Sample<unknown>>; readonly ids: ReadonlyArray<Sample<unknown>> } => ({
+  streams: [...refusedStreams(texture.shape), { id: "(e) a stream whose every read throws", value: sprung }],
+  ids: shapes(texture.shape)
+    .filter((shape) => shape.part === "id")
+    .map((shape) => ({ id: shape.id, value: shape.entryId })),
+});
+
+// ---- outcomes: the plan's class (n), transactions that keep none, one and many, and end three ways
+
+/** What the outcome law draws once: how many entries the many-entry steps keep, a word and a leaf, and the nine errors' fields. */
+export const outcomeTexture = Arbitrary.all({
+  many: between(2, 6),
+  word: textBetween(NAME_CHARS, 1, 20),
+  leaf: between(0, 1000),
+  errors: errorTexture,
+});
+
+/** How a step ends: it returns, it throws a refusal, or it throws an `Error`. */
+interface Ending {
+  readonly id: string;
+  readonly refusal?: Errors.Refusal;
+  readonly error?: Error;
+}
+
+/** The endings of (n): a return, each of the five refusals thrown, and an `Error` thrown. */
+export const endings = (texture: Drawn<typeof outcomeTexture>): ReadonlyArray<Ending> => [
+  { id: "returns" },
+  ...eachError(texture.errors)
+    .slice(0, REFUSAL_TAGS.length)
+    .flatMap((made): ReadonlyArray<Ending> =>
+      Schema.is(Errors.Refusal)(made.error) ? [{ id: `throws ${made.error._tag}`, refusal: made.error }] : [],
+    ),
+  { id: "throws an Error", error: new Error(texture.word) },
+];
+
+// ---- secrets: the plan's (y), a secret inside a transaction, in each way a step can go
+
+/** What one transaction flow is: the setting of the ledger it runs on, and what its answer is. */
+interface TxFlow {
+  readonly id: string;
+  readonly limit: number;
+  readonly answer: string;
+  readonly run: (ledger: Service) => Effect.Effect<Exit.Exit<unknown, Errors.Refusal | Errors.Failure>>;
+}
+
+/** Flows of (y) inside a transaction: a secret in the body and a slot of an entry that is kept, resent, refused as `IdReused`, `TooBig` and `BadEntry`, and each refusal thrown. */
+export const txFlows = (texture: SecretTexture): ReadonlyArray<TxFlow> => {
+  const secret = secretText(texture);
+  const entry = secretEntry(secret);
+  const bytes = countBytes(FLOW_STREAM, "f1", entry.type, entry.body, entry.metadata);
+  const reusedEntry = { ...entry, body: { note: secret, other: secret } };
+  const brokenEntry = { ...entry, metadata: { slot: secret, broken: 1n } };
+  const id = asId("f1");
+
+  /** An append of a step, as written past the types, so a part the types refuse can be sent. */
+  const sendIn = (tx: Ledger.Transaction, sent: Written) => {
+    const result: Result.Result<Entry.Placed, Errors.BadEntry | Errors.TooBig | Errors.IdReused> = Reflect.apply(
+      tx.append,
+      tx,
+      [FLOW_STREAM, id, sent],
+    );
+
+    return result;
+  };
+
+  /** A step that gives up with the failure of an append of its own. */
+  const giving = (tx: Ledger.Transaction, sent: Written) => {
+    tx.append(FLOW_STREAM, id, entry);
+    const result = sendIn(tx, sent);
+
+    if (Result.isFailure(result)) {
+      throw result.failure;
+    }
+
+    return result;
+  };
+
+  const run = (step: (tx: Ledger.Transaction) => object) => (ledger: Service) => Effect.exit(ledger.transaction(step));
+
+  return [
+    { id: "kept", limit: 2_000_000, answer: "ok", run: run((tx) => sendIn(tx, entry)) },
+    {
+      id: "resent",
+      limit: 2_000_000,
+      answer: "ok",
+      run: run((tx) => [sendIn(tx, entry), sendIn(tx, { ...entry, metadata: { slot: secret, again: secret } })]),
+    },
+    {
+      id: "refused as IdReused",
+      limit: 2_000_000,
+      answer: "ok",
+      run: run((tx) => [sendIn(tx, entry), sendIn(tx, reusedEntry)]),
+    },
+    { id: "refused as TooBig", limit: bytes - 1, answer: "ok", run: run((tx) => sendIn(tx, entry)) },
+    {
+      id: "refused as BadEntry for its metadata",
+      limit: 2_000_000,
+      answer: "ok",
+      run: run((tx) => sendIn(tx, brokenEntry)),
+    },
+    {
+      id: "thrown as IdReused",
+      limit: 2_000_000,
+      answer: "IdReused",
+      run: run((tx) => giving(tx, reusedEntry)),
+    },
+    { id: "thrown as TooBig", limit: bytes - 1, answer: "TooBig", run: run((tx) => giving(tx, entry)) },
+    {
+      id: "thrown as BadEntry for its metadata",
+      limit: 2_000_000,
+      answer: "BadEntry",
+      run: run((tx) => giving(tx, brokenEntry)),
+    },
+  ];
+};
+
+// ---- the steps the transaction laws hand the ledger: plain functions, made here so a `throw` is never written inside an Effect
+
+/** What a call made past the types gave: whether it threw, and the value it answered or the value it threw. */
+export interface Outcome {
+  readonly threw: boolean;
+  readonly value: unknown;
+}
+
+/** A call made as a caller from JavaScript may make it: what it answered, or what it threw. */
+export const attempt = <A>(call: () => A): Outcome => {
+  const result = Result.try({ try: call, catch: (error) => error });
+
+  return Result.isFailure(result) ? { threw: true, value: result.failure } : { threw: false, value: result.success };
+};
+
+/** An entry as a step writes it past the types: its parts may be any value. */
+interface Written {
+  readonly type: string;
+  readonly body: unknown;
+  readonly metadata?: unknown;
+}
+
+/** What a step does at its end, for the laws that need it only to end: it returns, throws an `Error`, or throws a refusal. */
+export const ENDS = ["returns", "throws an Error", "throws a refusal"] as const;
+
+export type End = (typeof ENDS)[number];
+
+/** The step of (d): it appends, then gives up the way `way` says. `own` keeps the refusal of an append of its own that the step threw. */
+export const abandonStep =
+  (way: Abandon, texture: Drawn<typeof abandonTexture>, own: Array<Errors.Refusal>, first: string, second: string) =>
+  (tx: Ledger.Transaction): never => {
+    for (let at = 0; at < texture.appended; at += 1) {
+      tx.append(at % 2 === 0 ? first : second, asId(`t${at}`), { type: "T", body: { at } });
+    }
+
+    // The failure of an append of its own: an id kept before the step, sent with another body, or a stream no append takes.
+    if (way.own === "an id reused") {
+      const refused = tx.append(first, asId("h0"), { type: "T", body: { other: texture.leaf } });
+
+      if (Result.isFailure(refused)) {
+        own.push(refused.failure);
+        throw refused.failure;
+      }
+    }
+
+    if (way.own === "a bad stream") {
+      const refused = tx.append("", asId("x"), { type: "T", body: {} });
+
+      if (Result.isFailure(refused)) {
+        own.push(refused.failure);
+        throw refused.failure;
+      }
+    }
+
+    throw way.thrown;
+  };
+
+/** The step of (f): it keeps its handle, appends, and ends the way `end` says. */
+export const endStep =
+  (end: End, texture: Drawn<typeof lateTexture>, stream: string, handles: Array<Ledger.Transaction>) =>
+  (tx: Ledger.Transaction): number => {
+    handles.push(tx);
+
+    for (let at = 0; at < texture.appended; at += 1) {
+      tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
+    }
+
+    if (end === "throws an Error") {
+      throw new Error(texture.word);
+    }
+
+    if (end === "throws a refusal") {
+      throw new Errors.IdReused({});
+    }
+
+    return texture.leaf;
+  };
+
+/**
+ * The step of (g) that is async: it appends, awaits, and appends again after its handle has closed. The late append is not caught, so the step's own promise rejects with
+ * what it threw, and only a handler the ledger gave it keeps that rejection from going unhandled. `later` gets what the late append threw. The promise in `done` settles
+ * once the late append was made, for the law to wait on, and never rejects.
+ */
+export const asyncStep =
+  (texture: Drawn<typeof lateTexture>, stream: string, later: Array<Outcome>, done: Array<PromiseLike<void>>) =>
+  (tx: Ledger.Transaction): Promise<number> => {
+    for (let at = 0; at < texture.appended; at += 1) {
+      tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
+    }
+
+    let release = (): void => {};
+
+    done.push(
+      // oxlint-disable-next-line fabrika/no-promises -- edge: the law waits on this signal, which resolves when the late append was made and never rejects.
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+
+    // oxlint-disable-next-line fabrika/no-promises -- edge: the step this law hands the ledger is the async one it must refuse.
+    const answer = (async () => {
+      // oxlint-disable-next-line fabrika/no-promises -- edge: the await is what makes this step async.
+      await Promise.resolve();
+
+      try {
+        // The handle is closed by now, so this call throws: the throw is kept and then let go, so this promise rejects.
+        tx.append(stream, asId("after-await"), { type: "T", body: {} });
+        later.push({ threw: false, value: undefined });
+      } catch (cause) {
+        later.push({ threw: true, value: cause });
+        throw cause;
+      } finally {
+        release();
+      }
+
+      return texture.leaf;
+    })();
+
+    return answer;
+  };
+
+/**
+ * The step of (g) whose answer is a thenable that throws when its `then` is called: it appends, then answers an object that is no Promise but has a `then`, as a step
+ * written past the types could. The ledger must still die saying a step is synchronous, and not with what `then` threw.
+ */
+export const throwingThenStep =
+  (texture: Drawn<typeof lateTexture>, stream: string) =>
+  (tx: Ledger.Transaction): PromiseLike<number> => {
+    for (let at = 0; at < texture.appended; at += 1) {
+      tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
+    }
+
+    return {
+      // oxlint-disable-next-line unicorn/no-thenable -- edge: the law hands the ledger a thenable on purpose, the one a step written past the types could answer.
+      then: () => {
+        throw new Error(texture.word);
+      },
+    };
+  };
+
+/**
+ * The step of (g) whose answer has a `then` that throws when it is read: it appends, then answers an object whose `then` is a getter that throws, as a step written past
+ * the types could. Only looking for a `then` throws here, so the ledger must look inside the same guard as it calls one.
+ */
+export const getterThenStep =
+  (texture: Drawn<typeof lateTexture>, stream: string) =>
+  (tx: Ledger.Transaction): unknown => {
+    for (let at = 0; at < texture.appended; at += 1) {
+      tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
+    }
+
+    // oxlint-disable-next-line unicorn/no-thenable -- edge: the law hands the ledger a thenable on purpose, one whose `then` throws when it is read.
+    return Object.defineProperty({}, "then", {
+      enumerable: true,
+      get: () => {
+        throw new Error(texture.word);
+      },
+    });
+  };
+
+/** One turn of the event loop: Node reports a rejection no one handled only after the microtasks of a turn have run, so a law waits this long to hear one. */
+const nextTurn: Effect.Effect<void> = Effect.callback<void>((resume) => {
+  const timer = setImmediate(() => resume(Effect.void));
+
+  return Effect.sync(() => clearImmediate(timer));
+});
+
+/**
+ * Runs `effect` and one turn of the event loop after it, and gives what it answered with how many rejections the process reported as unhandled meanwhile. The listener
+ * is on the process only for that time.
+ */
+export const unhandledDuring = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<{ readonly answer: A; readonly unhandled: number }, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const heard = { count: 0 };
+
+      const listener = (): void => {
+        heard.count += 1;
+      };
+
+      process.on("unhandledRejection", listener);
+
+      return { heard, listener };
+    }),
+    ({ heard }) =>
+      effect.pipe(
+        Effect.tap(() => nextTurn),
+        Effect.map((answer) => ({ answer, unhandled: heard.count })),
+      ),
+    ({ listener }) => Effect.sync(() => process.off("unhandledRejection", listener)),
+  );
+
+/** The step of (g) that answers an Effect: the append is inside it, and nothing runs it. */
+export const effectStep =
+  (stream: string) =>
+  (tx: Ledger.Transaction): Effect.Effect<unknown> =>
+    Effect.sync(() => tx.append(stream, asId("effect"), { type: "T", body: {} }));
+
+/** The step of (n): it keeps `keeps` new entries, sends one entry again and refuses two, then ends as `ending` says. */
+export const outcomeStep =
+  (keeps: number, ending: Ending, at: number, texture: Drawn<typeof outcomeTexture>, stream: string) =>
+  (tx: Ledger.Transaction): number => {
+    for (let each = 0; each < keeps; each += 1) {
+      tx.append(stream, asId(`n${at}-${each}`), { type: "T", body: {} });
+    }
+
+    // A resend and two refused appends among them keep nothing and count none.
+    tx.append(stream, asId("known"), { type: "T", body: { leaf: texture.leaf } });
+    tx.append(stream, asId("known"), { type: "T", body: { other: texture.leaf } });
+    Reflect.apply(tx.append, tx, ["", asId("bad"), { type: "T", body: {} }]);
+
+    if (ending.refusal !== undefined) {
+      throw ending.refusal;
+    }
+
+    if (ending.error !== undefined) {
+      throw ending.error;
+    }
+
+    return keeps;
+  };
+
+// ---- a step that calls the ledger: the plain calls of the same ledger, made while a step runs
+
+/** What the re-entry law draws once: how many entries the stream holds, and how many the step appends before and after it calls the ledger. */
+export const reentryTexture = Arbitrary.all({
+  held: between(0, 3),
+  before: between(0, 3),
+  after: between(0, 3),
+  leaf: between(0, 1000),
+});
+
+/** The two calls of the ledger a step may try to make while it runs. */
+export const REENTRIES = ["append", "transaction"] as const;
+
+type Reentry = (typeof REENTRIES)[number];
+
+/** How a step makes the call: it runs it to an exit and reads the exit, or it runs it so a failure throws, and lets that throw through. */
+export const REENTRY_WAYS = ["reads the exit", "lets it throw"] as const;
+
+type ReentryWay = (typeof REENTRY_WAYS)[number];
+
+/**
+ * The step of the re-entry law: it appends `before` entries, calls the same ledger the way `way` says, keeps what that call gave in `inner`, appends `after` entries
+ * and returns. The inner call goes to `inner` as a plain run of the Effect, as code inside a step could make it.
+ */
+export const reentryStep =
+  (
+    ledger: Service,
+    call: Reentry,
+    way: ReentryWay,
+    texture: Drawn<typeof reentryTexture>,
+    stream: string,
+    inner: Array<Outcome>,
+  ) =>
+  (tx: Ledger.Transaction): number => {
+    for (let at = 0; at < texture.before; at += 1) {
+      tx.append(stream, asId(`b${at}`), { type: "T", body: { at } });
+    }
+
+    const made: Effect.Effect<unknown, unknown> =
+      call === "append"
+        ? ledger.append(stream, asId("inner"), { type: "T", body: { leaf: texture.leaf } })
+        : ledger.transaction((nested) => nested.append(stream, asId("inner"), { type: "T", body: {} }));
+
+    if (way === "reads the exit") {
+      inner.push({ threw: false, value: Effect.runSyncExit(made) });
+    } else {
+      const thrown = attempt(() => Effect.runSync(made));
+
+      inner.push(thrown);
+
+      if (thrown.threw) {
+        throw thrown.value;
+      }
+    }
+
+    for (let at = 0; at < texture.after; at += 1) {
+      tx.append(stream, asId(`a${at}`), { type: "T", body: { at } });
+    }
+
+    return texture.leaf;
+  };

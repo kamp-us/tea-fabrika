@@ -81,7 +81,7 @@
       "pure": false
     },
     "kalfa-codehost": {
-      "imports": ["kalfa-git", "kalfa-config"],
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-github"],
       "pure": false
     },
     "kalfa-ledger": {
@@ -89,7 +89,7 @@
       "pure": false
     },
     "kalfa-permissions": {
-      "imports": [],
+      "imports": ["kalfa-ledger"],
       "pure": false
     },
     "kalfa-program": {

@@ -4,6 +4,9 @@ import { expect, it } from "@effect/vitest";
 import {
   declare,
   declareAll,
+  declareKeeping,
+  memory,
+  MESSAGES,
   MISTAKE_IDS,
   mistakes,
   modelFrom,
@@ -106,6 +109,43 @@ it.prop(
 
     expect(() => declare(apart, { name: onlyA, ...none }), "a model begun apart has none of it").not.toThrow();
     expect(() => declare(start(spec.name), known), "an empty model has no type of the others").not.toThrow();
+  },
+  check(100),
+);
+
+// M4. Plant: keep the caller's own subjects list in `declare.ts` (no copy): the pushed type is taken, red; keep the caller's relation object: the changed
+// `holds` is read, red.
+it.prop(
+  "M4 kept apart: a change the caller makes to a relation it declared, after the declaration, reaches nothing the model checks against",
+  { texture: textures },
+  ({ texture }) => {
+    const spec = modelFrom(texture);
+    const [first, second, host, rel] = [spare(spec, 0), spare(spec, 1), spare(spec, 2), spare(spec, 3)];
+    const none = { relations: [], permissions: [] };
+    const before = declareAll(start(spec.name), [...spec.types, { name: first, ...none }, { name: second, ...none }]);
+
+    const { model, relations } = declareKeeping(before, {
+      name: host,
+      relations: [{ name: rel, holds: "one", subjects: [first], change: undefined }],
+      permissions: [],
+    });
+
+    const relation = relations.get(rel);
+
+    expect(relation, "the caller holds the relation it made").toBeDefined();
+
+    // The caller widens the subjects and makes the relation one many may hold, after the model took it.
+    Reflect.apply(Array.prototype.push, relation?.subjects, [second]);
+    Object.assign(relation ?? {}, { holds: "many" });
+
+    const fact = (type: string, id: string) => ({ subject: `${type}:${id}`, relation: rel, object: `${host}:o` });
+
+    expect(() => memory(model, [fact(second, "x")]), "a subject type pushed later is not listed").toThrow(
+      refusal(MESSAGES.noSubject(host, rel, second)),
+    );
+    expect(() => memory(model, [fact(first, "x"), fact(first, "y")]), "and the relation still holds one").toThrow(
+      refusal(MESSAGES.twoHolders(`${host}:o`, rel, `${first}:x`, `${first}:y`)),
+    );
   },
   check(100),
 );

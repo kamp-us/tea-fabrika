@@ -53,7 +53,7 @@ moves the line here if it does.
 - **Delivery** ([`kalfa/delivery/GLOSSARY.md`](../../kalfa/delivery/GLOSSARY.md)): getting a change request onto
   main safely, in an order we choose.
 - **CI** ([`kalfa/ci/GLOSSARY.md`](../../kalfa/ci/GLOSSARY.md)): one CI execution for one commit (a build), its
-  pieces (jobs), and choosing which builds start first (priority class, slot, admission, floor, triage).
+  pieces (jobs), and choosing which builds start first (priority class, slot, seating, floor, triage).
 - **Identity** ([`kalfa/identity/GLOSSARY.md`](../../kalfa/identity/GLOSSARY.md)): who is acting:
   keys, clients, and the humans and agents they act for, in one project, and who is behind an outside account.
 - **Transport** ([`kalfa/transport/GLOSSARY.md`](../../kalfa/transport/GLOSSARY.md)): how values
@@ -252,8 +252,8 @@ words are ours. The client names no operation: each entry point declares the Git
   Permissions.
 - **Recovery** means two things: in Program, a process getting back its saved state; in Identity, a
   human getting back in after losing every device.
-- **Admission** means two things: in CI, a waiting build getting a free slot; in the Ledger, a rule
-  that lets an entry in or refuses it, inside the append.
+- **Admission** is the Ledger's word only: a rule that lets an entry in or refuses it, inside the append. CI calls a
+  waiting build getting a free slot **seating**.
 
 ## Open clashes
 
