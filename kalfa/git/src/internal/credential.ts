@@ -56,7 +56,13 @@ export const piped = (url: Remote.Url, credential: Credentials.Credential): Uint
 
 const REDACTED = "<redacted>";
 
-/** How many bytes of UTF-8 a text takes, counted without encoding it: a surrogate pair is one four-byte character. */
+/** Whether a code unit is the second half of a surrogate pair, where no character starts. */
+const isSecondHalf = (unit: number): boolean => unit >= 0xdc00 && unit < 0xe000;
+
+/**
+ * How many bytes of UTF-8 a text takes, counted without encoding it, as `TextEncoder` writes it: a surrogate pair is one four-byte character, and a lone half
+ * is the three bytes of U+FFFD.
+ */
 const utf8Size = (text: string): number => {
   let size = 0;
 
@@ -67,7 +73,7 @@ const utf8Size = (text: string): number => {
       size += 1;
     } else if (unit < 0x800) {
       size += 2;
-    } else if (unit >= 0xd800 && unit < 0xdc00 && at + 1 < text.length) {
+    } else if (unit >= 0xd800 && unit < 0xdc00 && isSecondHalf(text.charCodeAt(at + 1))) {
       size += 4;
       at += 1;
     } else {
@@ -77,9 +83,6 @@ const utf8Size = (text: string): number => {
 
   return size;
 };
-
-/** Whether a code unit is the second half of a surrogate pair, where no character starts. */
-const isSecondHalf = (unit: number): boolean => unit >= 0xdc00 && unit < 0xe000;
 
 /**
  * What the scrub holds while git's stderr arrives.
