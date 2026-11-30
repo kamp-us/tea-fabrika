@@ -112,6 +112,15 @@ type Follow = World & {
 /** The supervisor's word for a restart: a person's `restart`, or the crash's own phase (its `crashReason`). */
 type RestartReason = "restart" | Extract<ExitReason, { readonly _tag: "crashed" }>["phase"];
 
+/** A brain `restarted` fact's body, so `place` can write no reason but a `RestartReason`. */
+type RestartedBody = {
+  readonly process: string;
+  readonly after: string;
+  readonly name: string;
+  readonly reason: RestartReason;
+  readonly build: string;
+};
+
 const restartReason = (exit: ExitReason, asked: boolean): RestartReason =>
   asked
     ? "restart"
@@ -244,7 +253,7 @@ const place = (w: Follow, name: string, asked = false) => {
       _tag: "restarted",
       by: BRAIN_BY,
       id: JSON.stringify(["restarted", pid]),
-      body: { process: pid, after, name, reason, build: "h" },
+      body: { process: pid, after, name, reason, build: "h" } satisfies RestartedBody,
     });
   }
 
