@@ -34,7 +34,12 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
 
 /** What a failed sign says in a few words: `missing` and why, or the tag. */
 const said = (
-  error: Errors.SecretMissing | Errors.SecretsUnavailable | Errors.RouteMissing | Errors.RouteRefused,
+  error:
+    | Errors.SecretMissing
+    | Errors.SecretsUnavailable
+    | Errors.SecretsRefused
+    | Errors.RouteMissing
+    | Errors.RouteRefused,
 ): string => (Predicate.isTagged(error, "SecretMissing") ? `missing ${error.reason}` : error._tag);
 
 const secretName = (texture: typeof signTexture extends import("effect").Arbitrary.Arbitrary<infer A> ? A : never) =>

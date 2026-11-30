@@ -300,6 +300,113 @@ export const linkCases = (base: string, page: number, at: number): ReadonlyArray
   ];
 };
 
+/** The text between two links that holds `count` empty list elements: one more comma than empties, with spaces and tabs drawn by `at`. */
+const emptiesBetween = (count: number, at: number): string => {
+  const blanks = ["", " ", "\t", "  ", " \t"] as const;
+
+  return `${Array.from({ length: count + 1 }, (_, index) => `${blanks[(at + index) % blanks.length] ?? ""},`).join("")} `;
+};
+
+/**
+ * (p) Headers with empty list elements (stray commas, RFC 9110 section 5.6.1.2): leading, between links, trailing, and all three
+ * at once, each with the query its next link holds, or `undefined` for the one with no next link. `run` is a drawn count of empty
+ * elements in a row, and `at` moves where the next link stands and the space around the commas.
+ */
+export const emptyCases = (base: string, page: number, at: number, run: number): ReadonlyArray<LinkCase> => {
+  const uriFor = (pairs: ReadonlyArray<Pair>) => `${BASE}?${queryText(pairs)}`;
+  const next = pagePairs(page);
+  const nextLink = `<${uriFor(next)}>; rel="next"`;
+  const prev = `<${uriFor(pagePairs(page - 1))}>; rel="prev"`;
+  const first = `<${uriFor(pagePairs(1))}>; rel="first"`;
+  const last = `<${uriFor(pagePairs(99))}>; rel="last"`;
+
+  // The comma piece of (d), and two commas in a row: a reader that drops empty elements by deleting `,,` or by splitting the header
+  // on commas breaks this query.
+  const comma = PIECES[0] ?? { name: "a comma", raw: ",", value: "," };
+  const twoCommas = { name: "two commas", raw: ",,", value: ",," };
+  const commaNext = [...next, piecePair("x", base, comma), piecePair("y", `${base}2`, twoCommas)];
+  const commaLink = `<${uriFor(commaNext)}>; rel="next"`;
+
+  // The links around the next one, the next link put at a place `at` moves.
+  const others = [prev, first, last];
+  const spot = at % (others.length + 1);
+  const placed = [...others.slice(0, spot), nextLink, ...others.slice(spot)];
+  const empties = emptiesBetween(run, at);
+
+  return [
+    { name: "p: leading, a comma and a space", header: `, ${nextLink}`, next },
+    { name: "p: leading, a comma", header: `,${nextLink}`, next },
+    { name: "p: leading, a tab before the comma", header: `\t,  ${nextLink}`, next },
+    { name: "p: leading, a run of empties", header: `, , , ${nextLink}`, next },
+    { name: "p: leading, a drawn run of empties", header: `${empties}${nextLink}`, next },
+    { name: "p: between, one empty", header: `${prev}, , ${nextLink}`, next },
+    { name: "p: between, two commas", header: `${prev},,${nextLink}`, next },
+    { name: "p: between, a space and a tab", header: `${prev} ,\t, ${nextLink}`, next },
+    { name: "p: between, a drawn run of empties", header: `${prev}${empties}${nextLink}`, next },
+    {
+      name: "p: a drawn run between every link, the next link moved",
+      header: placed.join(emptiesBetween(run, at + 1)),
+      next,
+    },
+    { name: "p: trailing, a comma", header: `${nextLink}, ${last},`, next },
+    { name: "p: trailing, a comma and a space", header: `${nextLink}, ${last}, `, next },
+    { name: "p: trailing, two commas", header: `${nextLink}, ${last},,`, next },
+    { name: "p: trailing, the next link alone", header: `${nextLink},`, next },
+    { name: "p: trailing, a drawn run of empties", header: `${nextLink}${empties}`, next },
+    { name: "p: leading, between and trailing at once", header: `, ${prev}, , ${nextLink}, ${last},`, next },
+    { name: "p: the next link after an empty element, then the end", header: `${prev}, , ${nextLink}`, next },
+    {
+      name: "p: a next query that holds commas, two in a row, among empties",
+      header: `, ${prev}, , ${commaLink}${empties}${last}, ,`,
+      next: commaNext,
+    },
+    { name: "p: no next link, among empties", header: `${prev}, , ${first},`, next: undefined },
+  ];
+};
+
+/** A next link case whose query holds a list key, and what the request after it must carry as its query. */
+interface ListKeyCase {
+  readonly name: string;
+  readonly header: string;
+  readonly query: Readonly<Record<string, string | ReadonlyArray<string>>>;
+}
+
+/**
+ * (r) A next link whose query holds a key with `[]` after it, as GitHub writes a list it was sent (`x%5B%5D=a&x%5B%5D=b`), each
+ * beside `per_page` and `page` so it is read past G2's rules: the key twice, and twice with one value (H1 sends a list with a
+ * repeat), once, with its brackets raw and encoded, beside its bare form in either order, and a key that holds `[]` inside its
+ * name. Each value is a drawn word with a mark of `PIECES` in it.
+ */
+export const listKeyCases = (base: string, page: number, at: number): ReadonlyArray<ListKeyCase> => {
+  const piece = (shift: number): Piece => PIECES[(at + shift) % PIECES.length] ?? { name: "none", raw: "", value: "" };
+  const one = piecePair("x%5B%5D", base, piece(0));
+  const two = piecePair("x%5B%5D", `${base}2`, piece(1));
+  const three = piecePair("x%5B%5D", `${base}3`, piece(2));
+  const raw = { ...two, key: "x[]" };
+  const bare = piecePair("x", `${base}4`, piece(3));
+  const sized = { per_page: String(SIZE), page: String(page) };
+
+  const write = (pairs: ReadonlyArray<Pair>, query: ListKeyCase["query"], name: string): ListKeyCase => ({
+    name,
+    header: nextHeader(pagePairs(page, ...pairs)),
+    query: { ...sized, ...query },
+  });
+
+  return [
+    write([one, two, three], { x: [one.value, two.value, three.value] }, "r: x[] three times, as GitHub writes it"),
+    write([one, two], { x: [one.value, two.value] }, "r: x[] twice"),
+    write([one, { ...one }], { x: [one.value, one.value] }, "r: x[] twice, the same value"),
+    write([one], { x: [one.value] }, "r: x[] once, still a list"),
+    write([one, raw], { x: [one.value, raw.value] }, "r: x%5B%5D then x[], the brackets encoded and raw"),
+    write([raw], { x: [raw.value] }, "r: x[] once, the brackets raw"),
+    write([bare, one], { x: [bare.value, one.value] }, "r: a bare x, then x[]"),
+    write([one, bare, two], { x: [one.value, bare.value, two.value] }, "r: x[], a bare x, then x[]"),
+    write([plain("a[]b", "1")], { "a[]b": "1" }, "r: a key with [] inside, raw"),
+    write([plain("a%5B%5Db", "1"), plain("a%5B%5Db", "2")], { "a[]b": ["1", "2"] }, "r: a key with [] inside, twice"),
+    write([plain("a[]b%5B%5D", "1")], { "a[]b": ["1"] }, "r: a key with [] inside and after"),
+  ];
+};
+
 /**
  * (f) A header that cannot be read, each holding `tag`, so a message that shows any part of the header is seen. Each is a header
  * the stand-in sends on a 2xx whose body decodes.
@@ -328,6 +435,17 @@ export const badHeaders = (
       header: `<${uri}>; rel="last", ${other}>; rel="next"`,
     },
     { name: "f: a next link with an empty URI", header: `<>; rel="next"` },
+    // Two links with no comma between: a reader that takes the next `<` as a new link without its comma reads a next link here.
+    { name: "f: two links, no comma between", header: `<${uri}>; rel="last" <${other}>; rel="next"` },
+    { name: "f: two links, no comma and no space between", header: `<${uri}>; rel="last"<${other}>; rel="next"` },
+    // (q) A header with no link in it at all, only empty list elements or nothing: GitHub leaves the header out when there is no
+    // other page, so this is a broken header, never the end of the list. These hold no marker, so the check that the message
+    // names no part of the header is empty for them; the others still bite.
+    { name: "q: an empty header", header: "" },
+    { name: "q: one comma", header: "," },
+    { name: "q: a comma between spaces", header: " , " },
+    { name: "q: two commas", header: ",," },
+    { name: "q: a tab", header: "\t" },
   ];
 };
 
@@ -502,7 +620,12 @@ export const takeDraws = Arbitrary.all({
 });
 
 /** What the law of the link headers draws: a word, the page the next link names, and where it stands. */
-export const linkDraws = Arbitrary.all({ base: word, page: between(2, 40), at: between(0, 1000) });
+export const linkDraws = Arbitrary.all({
+  base: word,
+  page: between(2, 40),
+  at: between(0, 1000),
+  run: between(1, 200),
+});
 
 /** What the laws of a bad header, a loop and a moved link draw. */
 export const oddDraws = Arbitrary.all({
