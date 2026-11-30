@@ -622,13 +622,14 @@ export const call = run as <Op extends AnyRoute>(
 ) => Effect.Effect<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
 
 /**
- * What `pages` takes beside the route: nothing for a GET with a declared answer and no 2xx without a body, and a readable
- * refusal for any other route, so the argument does not compile.
+ * What `pages` takes beside the route: nothing for one GET route with a declared answer and no 2xx without a body, and a
+ * readable refusal for any other route, so the argument does not compile.
  *
  * **Details**
  *
  * Each member of a union of routes is checked on its own and the results are put together by intersection: a plain union of
- * the checks would be `unknown` as soon as one member passes, and a route that must be refused would get through.
+ * the checks would be `unknown` as soon as one member passes, and a route that must be refused would get through. A route
+ * typed over several route names, such as a widened `AnyRoute`, is refused as a whole.
  *
  * @category models
  */
@@ -729,7 +730,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
  *
  * **Details**
  *
- * Only a GET with a declared success and no 2xx without a body compiles; a route forced past the types dies when the stream runs,
+ * Only one GET route with a declared success and no 2xx without a body compiles; a route forced past the types dies when the stream runs,
  * naming the route, before anything is sent. The first request is the one `call` would send. After each page the `link` header
  * is read by RFC 8288, and the next request is the same request with the query of the `rel="next"` link in place of its own, on the
  * route's own path (GitHub writes `/repositories/<id>/` in its links, and the token never goes to an address GitHub wrote). No

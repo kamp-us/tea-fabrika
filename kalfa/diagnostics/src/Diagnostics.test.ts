@@ -276,46 +276,76 @@ const carriedRun = Arbitrary.all({
   once: entry,
   bad: Arbitrary.all({ code: goodCode, fields: goodFields, blanks: blank, parts: placeParts }),
   spot: between(0, 1000),
+  which: between(0, 1000000),
 });
 
-// D30. Plant: (j) widen the carried severity to whatever the fields hold, and a smuggled "warning" is collected as a
-// warning; (h) drop a home place's column in `carry`, and the collected place differs; (i) answer none from
-// `fromError` when the fields would not decode, and the bad one is skipped and the run does not die.
 describe("D30, carried, then reported", () => {
+  // D30. Plant: (j) widen the carried severity to whatever the fields hold, and a smuggled "warning" is collected as a
+  // warning; (h) drop a home place's column in `carry`, and the collected place differs.
   it.effect.prop(
-    "a handler that reads each value with fromError and reports what is carried collects exactly the carried ones, in order, as errors; a carrier of bad fields kills the run with a SchemaError after the good reports before it",
+    "a handler that reads each value with fromError and reports what is carried collects exactly the carried ones, in order, as errors",
     { run: carriedRun },
     ({ run }) =>
       Effect.gen(function* () {
-        const drawn = run.list.map(toStep);
-        const once = everyOnce(run.once);
-
         // The drawn list, and one value of each class (a) to (f).
-        for (const steps of [drawn, once]) {
+        for (const steps of [run.list.map(toStep), everyOnce(run.once)]) {
           const handled = yield* observedCarried(steps.map(({ value }) => value));
 
           expect(Exit.isSuccess(handled.exit)).toBe(true);
           expect(handled.reported).toEqual(steps.flatMap(({ reports }) => reports));
         }
+      }),
+    { arbitrary: { seed: SEED, runs: 100 } },
+  );
 
-        // Each bad set of fields, carried by each class of carrier in turn, at a spot among the good values.
-        const good = [...drawn, ...once];
+  // D30, bad fields. Plant: (i) answer none from `fromError` when the fields would not decode, and the bad one is
+  // skipped and the run does not die.
+  it.effect.prop(
+    "a carrier of each kind of bad fields, handled alone, kills the run with a SchemaError and reports nothing",
+    { run: carriedRun },
+    ({ run }) =>
+      Effect.gen(function* () {
+        const declared = declare(run.bad.code);
+
+        // Every kind of bad fields in every run, each carried alone, the class of carrier turning with it: the reports
+        // before are the next law's job.
+        for (const [index, { name, held }] of badHeld(run.bad).entries()) {
+          const carrier = Arr.getUnsafe(carriers(declared, { ...held, severity: run.bad.fields.severity }), index % 3);
+          const handled = yield* observedCarried([carrier.value]);
+
+          expect(diedOfSchemaError(handled.exit), name).toBe(true);
+          expect(handled.reported, name).toEqual([]);
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 100 } },
+  );
+
+  // D30, the reports before. Plant: a plant of D2, D3, D18, D19 or D20 that refuses a kind of odd good value makes its
+  // report die before the spot, so the list before the spot is short; or drop what the Layer holds when a report
+  // dies, and the list is empty; or (i), and the run does not die.
+  it.effect.prop(
+    "the carried reports before a bad carrier stay, in order, nothing after it is reported, and the run dies with a SchemaError",
+    { run: carriedRun },
+    ({ run }) =>
+      Effect.gen(function* () {
+        const good = [...run.list.map(toStep), ...everyOnce(run.once)];
         const before = good.slice(0, run.spot % (good.length + 1));
         const after = good.slice(before.length);
         const declared = declare(run.bad.code);
+        // One bad case per run, drawn from every kind of bad fields, carried by each class of carrier in turn.
+        const bads = badHeld(run.bad);
+        const { name, held } = Arr.getUnsafe(bads, run.which % bads.length);
 
-        for (const [index, { name, held }] of badHeld(run.bad).entries()) {
-          const carrier = Arr.getUnsafe(carriers(declared, { ...held, severity: run.bad.fields.severity }), index % 3);
-
+        for (const carrier of carriers(declared, { ...held, severity: run.bad.fields.severity })) {
           const handled = yield* observedCarried([
             ...before.map(({ value }) => value),
             carrier.value,
             ...after.map(({ value }) => value),
           ]);
 
-          expect(diedOfSchemaError(handled.exit), name).toBe(true);
+          expect(diedOfSchemaError(handled.exit), `${name}, ${carrier.name}`).toBe(true);
           // The reports before the spot stay, and the bad one is not among them.
-          expect(handled.reported, name).toEqual(before.flatMap(({ reports }) => reports));
+          expect(handled.reported, `${name}, ${carrier.name}`).toEqual(before.flatMap(({ reports }) => reports));
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },

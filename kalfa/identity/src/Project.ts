@@ -10,7 +10,7 @@
 import { Option, Result } from "effect";
 import * as Change from "./Change.ts";
 import { ChangeRefused, type Reason } from "./Errors.ts";
-import { type HumanId, type KeyId, type ProjectId, publicKey } from "./Ids.ts";
+import { type HumanId, type KeyId, type ProjectId, publicKey, Revision } from "./Ids.ts";
 import { verifies } from "./internal/ed25519.ts";
 import { type Human, type Key, type Kind, Origin, State } from "./Key.ts";
 import type { Signed } from "./Signed.ts";
@@ -40,13 +40,22 @@ export class Project {
   readonly id: ProjectId;
   readonly humans: ReadonlyArray<Human>;
   readonly keys: ReadonlyArray<Key>;
+  /** How many changes built it: the revision of its newest change in the membership log. `created` gives 1. */
+  readonly revision: Revision;
 
-  private constructor(token: typeof TOKEN, id: ProjectId, humans: ReadonlyArray<Human>, keys: ReadonlyArray<Key>) {
+  private constructor(
+    token: typeof TOKEN,
+    id: ProjectId,
+    revision: Revision,
+    humans: ReadonlyArray<Human>,
+    keys: ReadonlyArray<Key>,
+  ) {
     if (token !== TOKEN) {
       throw new Error("a project is made only by Project.created and apply");
     }
 
     this.id = id;
+    this.revision = revision;
     this.humans = Object.freeze(humans.map((human) => (Object.isFrozen(human) ? human : Object.freeze({ ...human }))));
     this.keys = Object.freeze(keys.map((key) => (Object.isFrozen(key) ? key : frozen(key))));
     Object.freeze(this);
@@ -81,6 +90,7 @@ export class Project {
       new Project(
         TOKEN,
         change.project,
+        Revision.make(1),
         [{ id: change.human, origin }],
         [
           { id: change.device, kind: "human", human: change.human, origin, state },
@@ -134,6 +144,10 @@ export class Project {
     return Option.fromNullishOr(this.keys.find((key) => key.id === id));
   }
 
+  #next(): Revision {
+    return Revision.make(this.revision + 1);
+  }
+
   #grant(signer: Key, change: { readonly key: KeyId; readonly kind: Kind }): Result.Result<Project, ChangeRefused> {
     if (this.keys.some((key) => key.id === change.key)) {
       return refuse("KeyKnown");
@@ -147,7 +161,7 @@ export class Project {
       state: State.cases.in.make({}),
     };
 
-    return Result.succeed(new Project(TOKEN, this.id, this.humans, [...this.keys, key]));
+    return Result.succeed(new Project(TOKEN, this.id, this.#next(), this.humans, [...this.keys, key]));
   }
 
   #revoke(signer: Key, named: KeyId): Result.Result<Project, ChangeRefused> {
@@ -178,6 +192,7 @@ export class Project {
       new Project(
         TOKEN,
         this.id,
+        this.#next(),
         this.humans,
         this.keys.map((key) => (goes(key) ? { ...key, state: out } : key)),
       ),
