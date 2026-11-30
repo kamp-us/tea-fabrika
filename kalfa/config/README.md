@@ -84,23 +84,21 @@ as text, and decode it where it is read:
 
 ```ts
 import { Setting } from "@kalfa/config";
-import { Option, Schema } from "effect";
 
-// Checked when the app starts, so "ten" stops the start with its file and line.
-const Wait = Schema.String.check(
-  Schema.makeFilter(
-    (text: string) =>
-      Option.isSome(Schema.decodeUnknownOption(Schema.DurationFromString)(text)) || "a length of time, as 10 seconds",
-  ),
-);
-
-export const branchWait = Setting.make("delivery.branch-wait", Wait).pipe(
+// Checked when the app starts, so "ten" or "0 seconds" stops the start with its file and line.
+export const branchWait = Setting.make("delivery.branch-wait", Setting.DurationText).pipe(
   Setting.withDefault("10 seconds"),
   Setting.withDescription("How long a landing waits for its branch."),
 );
 
 // Where it is read: const wait = Schema.decodeSync(Schema.DurationFromString)(values.branchWait)
 ```
+
+`Setting.DurationText` is a length of time above zero, as text: a number, a space and a unit from nanos to weeks,
+such as `10 seconds` or `1.5 hours`. Nanos take a whole number, a fraction has at most three places, and a number at
+most 15 digits. Every text it takes, `Schema.DurationFromString` reads as finite and above zero. It is one pattern, so
+`SettingGroup.jsonSchema` writes it exactly. A check written as a bare `Schema.makeFilter` over
+`Schema.DurationFromString` has no JSON Schema form, and `jsonSchema` throws for it.
 
 A URL works the same way, with `Schema.URLFromString` where it is read.
 

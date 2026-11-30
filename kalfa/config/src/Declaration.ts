@@ -12,6 +12,17 @@ import * as PipeableModule from "effect/Pipeable";
 import type * as Schema from "effect/Schema";
 
 /**
+ * Schema for a length of time a setting holds as text, finite and above zero, such as `"10 seconds"` or `"1.5 hours"`.
+ *
+ * **Details**
+ *
+ * A number above zero, white space and a unit from nanos to weeks, singular or plural. Nanos take a whole number, a fraction has at most three places, and a number at most 15 digits from its first nonzero one. Every text it takes, `Schema.DurationFromString` reads as finite and above zero: decode it with that where it is read. It is one pattern, so `SettingGroup.jsonSchema` writes it exactly.
+ *
+ * @category schemas
+ */
+export { DurationText } from "./internal/duration.ts";
+
+/**
  * One of the two settings files: the repo configuration or the user configuration.
  *
  * @category models
