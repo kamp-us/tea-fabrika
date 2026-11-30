@@ -5,7 +5,7 @@
 import { expect, it, vi } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Arbitrary, Effect, Option, Predicate, Result, Schema, Tracer } from "effect";
-import { isAlias, isCollection, isScalar, parseDocument, visit } from "yaml";
+import { CST, isAlias, isCollection, isScalar, Lexer, parseDocument, visit } from "yaml";
 import * as Support from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
@@ -193,21 +193,30 @@ it.effect("pinned: F1 write then read over the long fixed pieces of every group"
 
 const FENCES = new Set(["---", "---\r", "..."]);
 
+// Whether YAML text holds an anchor or an alias, from yaml's own lexer. Every anchor and alias yaml's reading makes comes
+// from a lexeme of that type; the lexeme right after a scalar mark is that scalar's own text, never one of them.
 const anchored = (yaml: string): boolean => {
-  let found = false;
+  let scalar = false;
 
-  visit(parseDocument(yaml, { version: "1.2", schema: "core" }), {
-    Node(_key, node) {
-      if (isAlias(node) || ((isScalar(node) || isCollection(node)) && node.anchor !== undefined)) {
-        found = true;
-      }
-    },
-  });
+  for (const lexeme of new Lexer().lex(yaml)) {
+    if (scalar) {
+      scalar = false;
+      continue;
+    }
 
-  return found;
+    const type = CST.tokenType(lexeme);
+
+    if (type === "scalar") {
+      scalar = true;
+    } else if (type === "anchor" || type === "alias") {
+      return true;
+    }
+  }
+
+  return false;
 };
 
-// Today's check, read whole by yaml's composer: the reference T4 holds `anchored` to.
+// F2's first check, read whole by yaml's composer: the reference T4 holds `anchored` to.
 const composedAnchor = (yaml: string): boolean => {
   let found = false;
 
