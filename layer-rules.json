@@ -417,7 +417,7 @@
       "name": "kalfa-codehost-github",
       "layer": 3,
       "paths": ["kalfa/codehost/src/github"],
-      "imports": ["kalfa-codehost", "kalfa-github"]
+      "imports": ["kalfa-codehost", "kalfa-github", "kalfa-git"]
     },
     {
       "name": "kalfa-github",
