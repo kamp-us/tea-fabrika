@@ -12,6 +12,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Arbitrary, Context, DateTime, Duration, Effect, Hash, Layer, Match, Option, Ref, Schema } from "effect";
+import * as Author from "../Author.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { between, changeId, scene, type World, worldFrom } from "../CodeHost.test-support.ts";
 import type * as CodeHostTest from "../CodeHostTest.ts";
@@ -127,7 +128,7 @@ export const pullPages = (list: PullPages): GitHubTest.Answer => {
   };
 };
 
-/** GitHub's JSON of a held change request: its own repository in another letter case, a fork's by its exact path, and `null` for a gone part. */
+/** GitHub's JSON of a held change request: its own repository in another letter case, a fork's by its exact path, `null` for a gone fork and for the ghost. */
 export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => {
   const own = { id: repositoryId(changeRequest.id.repository), full_name: otherCase(changeRequest.id.repository) };
   const merged = changeRequest._tag === "Merged";
@@ -141,9 +142,9 @@ export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => 
     merge_commit_sha: changeRequest._tag === "Merged" ? changeRequest.mergedAs : changeRequest.newest,
     title: changeRequest.title,
     body: changeRequest.description === "" ? null : changeRequest.description,
-    user: Option.match(changeRequest.author, {
-      onNone: () => null,
-      onSome: (author) => ({ id: author.id, login: author.name }),
+    user: Author.Author.match(changeRequest.author, {
+      Account: ({ account }) => ({ id: account.id, login: account.name }),
+      Ghost: () => null,
     }),
     head: {
       ref: changeRequest.source.name,
@@ -326,7 +327,7 @@ interface Written {
   readonly mergedAs: string;
   readonly title: string;
   readonly description: string;
-  readonly author: Option.Option<HostAccount.HostAccount>;
+  readonly author: Author.Author;
 }
 
 const written = (spec: Written): ChangeRequest.ChangeRequest => {
@@ -382,8 +383,8 @@ const BODIES = ["null", "empty", "text"] as const;
 /** The sources of (B): the repository itself, which GitHub spells in another case, a fork's, by id, and a fork that is gone (B3). */
 const SOURCES = ["own", "fork", "gone"] as const;
 
-/** The authors of (K): an account, and one that is gone (K1). */
-const AUTHORS = ["account", "gone"] as const;
+/** The authors of (K): an account, and the ghost as `user: null` (K1). GitHub's `ghost` login (K2) and its lookalikes (K3) are GA1's. */
+const AUTHORS = ["account", "ghost"] as const;
 
 /** Every pull of (A) by (B) by (C) by (K), each with the change request written by hand for it, numbered from `from` in `repository`. */
 export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
@@ -422,12 +423,12 @@ export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
             mergedAs,
             title,
             description: body === "text" ? text : "",
-            author: by === "account" ? Option.some(author) : Option.none(),
+            author: by === "account" ? new Author.Account({ account: author }) : Author.ghost,
           };
 
           return {
             spec,
-            label: `${each.label}, from ${FROM[source]}, body ${body}, by ${by === "account" ? "an account" : "a gone account"}`,
+            label: `${each.label}, from ${FROM[source]}, body ${body}, by ${by === "account" ? "an account" : "the ghost (user null)"}`,
             pull: {
               number,
               state: each.state,
