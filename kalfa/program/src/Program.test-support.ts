@@ -5,10 +5,27 @@
 // A drawn run is a list of messages, and each message is a list of operations (read, set, update) and how its step ends. Every run applies every
 // class the plan names (a step that writes then reads, writes twice, sets then updates, writes nothing, reads what no step wrote, an encoded form
 // that differs from the value), so no run can pass on less. The plain model `expected` folds the same messages, and each law compares the real run
-// to it.
+// to it. A step that fails typed drops its writes and the model goes on, as the process does; a defect, a step that interrupts itself among them,
+// ends the fold.
 import { isDeepStrictEqual } from "node:util";
 import type { Store } from "@demlik/tea";
-import { Arbitrary, Cause, Effect, Exit, Layer, Option, Predicate, Result, Schema, Stream, Tracer } from "effect";
+import type { Duration } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Deferred,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Stream,
+  Tracer,
+} from "effect";
 import { Journal, Program, State } from "./index.ts";
 import { fromStore, type Saved, storeIn } from "./internal/journal.ts";
 
@@ -69,11 +86,30 @@ const Operation = Schema.Struct({
 
 type Operation = typeof Operation.Type;
 
+/**
+ * How a step ends: well; with a typed error alone (`fail`), beside an interrupt in one Cause (`failAndInterrupt`), or beside a defect in one Cause
+ * (`failAndDie`); with a defect (`die`), or a throw before its Effect (`throw`); by interrupting itself (`interrupt`), or by joining a
+ * child fiber that interrupted itself (`childInterrupted`); or by waiting, after its writes, for a stop that comes from outside (`wait`).
+ */
+const Ending = Schema.Literals([
+  "ok",
+  "fail",
+  "failAndInterrupt",
+  "failAndDie",
+  "die",
+  "throw",
+  "interrupt",
+  "childInterrupted",
+  "wait",
+]);
+
+type Ending = typeof Ending.Type;
+
 /** One message: its operations, and how its step ends. */
 export const Go = Schema.TaggedStruct("go", {
   id: Schema.Int,
   ops: Schema.Array(Operation),
-  ending: Schema.Literals(["ok", "fail", "die", "throw"]),
+  ending: Ending,
 });
 
 export type Go = typeof Go.Type;
@@ -100,8 +136,53 @@ const throwBefore = (message: Go): void => {
 
 // ---- the programs
 
+/** What a waiting step tells its law: that it has written and waits, and the id of each waiting step whose own `Effect.onInterrupt` ran. */
+interface Hold {
+  readonly entered: Deferred.Deferred<void>;
+  readonly cut: Array<number>;
+}
+
+/** A new hold, nothing entered and nothing cut. */
+export const holding: Effect.Effect<Hold> = Effect.map(Deferred.make<void>(), (entered) => ({ entered, cut: [] }));
+
+/** How a step ends once its operations are done, as its message's `ending` says. */
+const end = (message: Go, hold: Hold | undefined): Effect.Effect<void, Refused> => {
+  const refused = new Refused({ id: message.id });
+
+  switch (message.ending) {
+    case "ok":
+    case "throw":
+      return Effect.void;
+    case "fail":
+      return Effect.fail(refused);
+    case "failAndInterrupt":
+      return Effect.failCause(Cause.combine(Cause.fail(refused), Cause.interrupt()));
+    case "failAndDie":
+      return Effect.failCause(Cause.combine(Cause.fail(refused), Cause.die(defectFor(message.id))));
+    case "die":
+      return Effect.die(defectFor(message.id));
+    case "interrupt":
+      return Effect.interrupt;
+    case "childInterrupted":
+      return Effect.forkChild(Effect.interrupt).pipe(Effect.flatMap(Fiber.join));
+    case "wait":
+      if (hold === undefined) {
+        return Effect.die(new Error("a waiting step needs a hold"));
+      }
+
+      return Deferred.succeed(hold.entered, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            hold.cut.push(message.id);
+          }),
+        ),
+      );
+  }
+};
+
 /** The step: each operation in turn, with a turn given to the other processes between them, then its ending. The reads it made are kept in `reads`. */
-const operate = (message: Go, reads: Array<Array<number>>) =>
+const operate = (message: Go, reads: Array<Array<number>>, hold?: Hold) =>
   Effect.gen(function* () {
     const mine: Array<number> = [];
 
@@ -121,13 +202,7 @@ const operate = (message: Go, reads: Array<Array<number>>) =>
       }
     }
 
-    if (message.ending === "fail") {
-      return yield* new Refused({ id: message.id });
-    }
-
-    if (message.ending === "die") {
-      return yield* Effect.die(defectFor(message.id));
-    }
+    yield* end(message, hold);
   });
 
 /** What the outputs read: all three states. */
@@ -157,6 +232,15 @@ export const effectProgram = (reads: Array<Array<number>>, name = "steps") =>
       throwBefore(message);
 
       return operate(message, reads);
+    }),
+    Program.outputs(Totals, totals),
+  );
+
+/** The steps program whose `wait` steps write, tell `hold` they wait, and wait for a stop from outside. */
+const waitingProgram = (reads: Array<Array<number>>, hold: Hold) =>
+  Program.make("waits").pipe(
+    Program.inputs(Go, function* (message) {
+      yield* operate(message, reads, hold);
     }),
     Program.outputs(Totals, totals),
   );
@@ -260,11 +344,13 @@ export const bareProgram = (given: Given) =>
 
 type Encoded = Readonly<Record<string, unknown>>;
 
-/** How a run ends. */
+/** How a run ends. A typed error is no end: the process goes on. */
 type End =
   | { readonly kind: "done" }
-  | { readonly kind: "fail"; readonly id: number }
   | { readonly kind: "die"; readonly defect: string }
+  | { readonly kind: "failAndDie"; readonly id: number; readonly defect: string }
+  | { readonly kind: "interrupted"; readonly message: string }
+  | { readonly kind: "cut" }
   | { readonly kind: "unencodable" }
   | { readonly kind: "clash"; readonly message: string }
   | { readonly kind: "thrown"; readonly message: string };
@@ -276,6 +362,8 @@ interface Expected {
   readonly reads: ReadonlyArray<ReadonlyArray<number>>;
   /** The saved Model after each step that ended well: one key per state written so far, each in its encoded form. */
   readonly models: ReadonlyArray<Encoded>;
+  /** What the reporters hear, one entry per step that failed typed, in order: the reasons of its Cause, as `reasons` writes them. */
+  readonly reported: ReadonlyArray<ReadonlyArray<string>>;
   readonly end: End;
 }
 
@@ -294,9 +382,10 @@ export const expected = (program: string, messages: ReadonlyArray<Go>): Expected
   const outputs: Array<Totals> = [];
   const reads: Array<Array<number>> = [];
   const models: Array<Encoded> = [];
+  const reported: Array<ReadonlyArray<string>> = [];
   const held: Written = {};
 
-  const finish = (end: End): Expected => ({ outputs, reads, models, end });
+  const finish = (end: End): Expected => ({ outputs, reads, models, reported, end });
 
   /** Whoever touches a declaration first, a step or the outputs, owns its name; a different declaration of that name is a clash at its first touch. */
   const claim = (target: Target): End | undefined => {
@@ -341,12 +430,31 @@ export const expected = (program: string, messages: ReadonlyArray<Go>): Expected
       }
     }
 
+    // A typed error: the step's writes are dropped, its error is reported, and the next message starts from the values before it.
     if (message.ending === "fail") {
-      return finish({ kind: "fail", id: message.id });
+      reported.push([refusal(message.id)]);
+      continue;
+    }
+
+    if (message.ending === "failAndInterrupt") {
+      reported.push([refusal(message.id), "interrupt"]);
+      continue;
+    }
+
+    if (message.ending === "failAndDie") {
+      return finish({ kind: "failAndDie", id: message.id, defect: defectFor(message.id) });
     }
 
     if (message.ending === "die") {
       return finish({ kind: "die", defect: defectFor(message.id) });
+    }
+
+    if (message.ending === "interrupt" || message.ending === "childInterrupted") {
+      return finish({ kind: "interrupted", message: `program ${program}: a step interrupted itself` });
+    }
+
+    if (message.ending === "wait") {
+      return finish({ kind: "cut" });
     }
 
     if (!Number.isInteger(buffer.whole ?? 0)) {
@@ -426,6 +534,38 @@ export const recording = () => {
   return { layer, places };
 };
 
+// ---- the recording reporter: Effect's own `ErrorReporter.make`, noting each Cause it hears
+
+/** How `reasons` writes a typed error of a step. */
+const refusal = (id: number): string => `fail refused ${id}`;
+
+/** A Cause's reasons, in order, as plain words a law compares: `fail refused <id>`, `die <defect>`, `die Error: <message>` or `interrupt`. */
+export const reasons = (cause: Cause.Cause<unknown>): ReadonlyArray<string> =>
+  cause.reasons.map((reason) => {
+    if (Cause.isInterruptReason(reason)) {
+      return "interrupt";
+    }
+
+    if (Cause.isFailReason(reason)) {
+      return Schema.is(Refused)(reason.error) ? refusal(reason.error.id) : `fail ${String(reason.error)}`;
+    }
+
+    return `die ${String(reason.defect)}`;
+  });
+
+/** A reporter in `ErrorReporter.layer`, and every Cause it heard, one entry per report call, in order. */
+const hearing = () => {
+  const heard: Array<Cause.Cause<unknown>> = [];
+
+  const layer = ErrorReporter.layer([
+    ErrorReporter.make(({ cause }) => {
+      heard.push(cause);
+    }),
+  ]);
+
+  return { layer, heard };
+};
+
 // ---- running one program on a list of messages
 
 export interface Observed {
@@ -434,6 +574,8 @@ export interface Observed {
   readonly savedAt: ReadonlyArray<number>;
   readonly saves: ReadonlyArray<Encoded>;
   readonly reads: ReadonlyArray<ReadonlyArray<number>>;
+  /** What the reporters heard: the reasons of each Cause, as `reasons` writes them. */
+  readonly heard: ReadonlyArray<ReadonlyArray<string>>;
   readonly exit: Exit.Exit<void, Refused>;
 }
 
@@ -448,10 +590,14 @@ export const collect = (run: Run, messages: ReadonlyArray<Go>) =>
     Stream.runCollect,
   );
 
-/** Runs one process on `messages` under the recording journal, and notes every output, every save and every read, whatever the process ends with. */
+/**
+ * Runs one process on `messages` under the recording journal and the recording reporter, and notes every output, every save, every read and every
+ * report, whatever the process ends with.
+ */
 export const execute = (make: (reads: Array<Array<number>>) => Run, messages: ReadonlyArray<Go>) =>
   Effect.gen(function* () {
     const world = recording();
+    const ear = hearing();
     const reads: Array<Array<number>> = [];
     const outputs: Array<Totals> = [];
     const savedAt: Array<number> = [];
@@ -465,10 +611,59 @@ export const execute = (make: (reads: Array<Array<number>>) => Run, messages: Re
       ),
       Stream.runDrain,
       Effect.provide(world.layer),
+      Effect.provide(ear.layer),
       Effect.exit,
     );
 
-    return { outputs, savedAt, saves: world.places[0] ?? [], reads, exit } satisfies Observed;
+    return {
+      outputs,
+      savedAt,
+      saves: world.places[0] ?? [],
+      reads,
+      heard: ear.heard.map(reasons),
+      exit,
+    } satisfies Observed;
+  });
+
+/** A process of the waiting program, forked in the caller's scope, and what it showed, saved, read and reported so far. */
+interface Launched {
+  readonly fiber: Fiber.Fiber<void, unknown>;
+  readonly outputs: ReadonlyArray<Totals>;
+  readonly saves: () => ReadonlyArray<Encoded>;
+  readonly reads: ReadonlyArray<ReadonlyArray<number>>;
+  readonly heard: () => ReadonlyArray<ReadonlyArray<string>>;
+}
+
+/** Forks one process of the waiting program on `messages` in the caller's scope, under `Effect.timeout(limit)` when a limit is given. */
+export const launch = (hold: Hold, messages: ReadonlyArray<Go>, limit?: Duration.Duration) =>
+  Effect.gen(function* () {
+    const world = recording();
+    const ear = hearing();
+    const reads: Array<Array<number>> = [];
+    const outputs: Array<Totals> = [];
+
+    const drained = waitingProgram(reads, hold)()(Stream.fromIterable(messages)).pipe(
+      Stream.tap((output) =>
+        Effect.sync(() => {
+          outputs.push(output);
+        }),
+      ),
+      Stream.runDrain,
+    );
+
+    const fiber = yield* (limit === undefined ? drained : drained.pipe(Effect.timeout(limit))).pipe(
+      Effect.provide(world.layer),
+      Effect.provide(ear.layer),
+      Effect.forkScoped,
+    );
+
+    return {
+      fiber,
+      outputs,
+      saves: () => world.places[0] ?? [],
+      reads,
+      heard: () => ear.heard.map(reasons),
+    } satisfies Launched;
   });
 
 /** The error a failed run ended with, and the defect, whichever it holds. */
@@ -504,17 +699,29 @@ export const endedAs = (exit: Exit.Exit<unknown, unknown>, end: End): boolean =>
   switch (end.kind) {
     case "done":
       return Exit.isSuccess(exit);
-    case "fail":
-      return (
-        found.fails &&
-        !found.dies &&
-        Option.match(found.error, {
-          onNone: () => false,
-          onSome: (error) => Schema.is(Refused)(error) && error.id === end.id,
-        })
-      );
     case "die":
       return !found.fails && Option.exists(found.defect, (defect) => defect === end.defect);
+    case "failAndDie":
+      return (
+        found.fails &&
+        Option.exists(found.error, (error) => Schema.is(Refused)(error) && error.id === end.id) &&
+        Option.exists(found.defect, (defect) => defect === end.defect)
+      );
+    case "interrupted":
+      return (
+        !found.fails &&
+        Option.exists(
+          found.defect,
+          (defect) =>
+            Predicate.hasProperty(defect, "message") &&
+            defect.message === end.message &&
+            Predicate.hasProperty(defect, "cause") &&
+            Cause.isCause(defect.cause) &&
+            Cause.hasInterruptsOnly(defect.cause),
+        )
+      );
+    case "cut":
+      return Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause);
     case "unencodable":
       return !found.fails && found.dies;
     case "clash":
@@ -531,21 +738,32 @@ export const endedAs = (exit: Exit.Exit<unknown, unknown>, end: End): boolean =>
 
 // ---- the generators
 
-/** The operations a step may draw on `targets`. */
-const noise = (targets: ReadonlyArray<Target>): Arbitrary.Arbitrary<ReadonlyArray<ReadonlyArray<Operation>>> =>
+/** The operations one step may draw on `targets`. */
+const operations = (targets: ReadonlyArray<Target>): Arbitrary.Arbitrary<ReadonlyArray<Operation>> =>
   Arbitrary.array(
-    Arbitrary.array(
-      Arbitrary.all({ target: pick(targets), kind: pick(["read", "set", "update"] as const), value: between(-9, 9) }),
-      { maxLength: 4 },
-    ),
-    { maxLength: 3 },
+    Arbitrary.all({ target: pick(targets), kind: pick(["read", "set", "update"] as const), value: between(-9, 9) }),
+    { maxLength: 4 },
   );
 
-/** One drawn run: random steps on the first two states before and between the plan's own, random steps on all three after, and the numbers the plan's own steps use. */
+/** The operations of up to three steps on `targets`. */
+const noise = (targets: ReadonlyArray<Target>): Arbitrary.Arbitrary<ReadonlyArray<ReadonlyArray<Operation>>> =>
+  Arbitrary.array(operations(targets), { maxLength: 3 });
+
+/** A random step on all three states that ends well or with a typed error, alone or beside an interrupt. */
+interface Mixed {
+  readonly ops: ReadonlyArray<Operation>;
+  readonly ending: "ok" | "fail" | "failAndInterrupt";
+}
+
+/**
+ * One drawn run: random steps on the first two states before and between the plan's own, random steps on all three after, random steps that end
+ * well or fail typed, and the numbers the plan's own steps use.
+ */
 interface Draw {
   readonly early: ReadonlyArray<ReadonlyArray<Operation>>;
   readonly middle: ReadonlyArray<ReadonlyArray<Operation>>;
   readonly late: ReadonlyArray<ReadonlyArray<Operation>>;
+  readonly mixed: ReadonlyArray<Mixed>;
   readonly spread: ReadonlyArray<number>;
   readonly quiet: boolean;
 }
@@ -554,6 +772,13 @@ export const draws: Arbitrary.Arbitrary<Draw> = Arbitrary.all({
   early: noise(["plain", "text"]),
   middle: noise(["plain", "text"]),
   late: noise(["plain", "text", "whole"]),
+  mixed: Arbitrary.array(
+    Arbitrary.all({
+      ops: operations(["plain", "text", "whole"]),
+      ending: pick(["ok", "fail", "failAndInterrupt"] as const),
+    }),
+    { maxLength: 4 },
+  ),
   spread: Arbitrary.array(between(0, 99), { minLength: 12, maxLength: 12 }),
   quiet: pick([true, false]),
 });
@@ -564,8 +789,7 @@ const op = (target: Target, kind: Operation["kind"], value = 0): Operation => ({
 const number = (draw: Draw, index: number): number => 1000 * (index + 1) + (draw.spread[index] ?? 0);
 
 /** A message, with the id its place in the list gives it. */
-const messageAt = (ops: ReadonlyArray<Operation>, id: number, ending: Go["ending"] = "ok") =>
-  Go.make({ id, ops, ending });
+const messageAt = (ops: ReadonlyArray<Operation>, id: number, ending: Ending = "ok") => Go.make({ id, ops, ending });
 
 /**
  * The operations of a run whose steps all end well: random steps, then one that reads a state no step wrote (g), one that writes then reads (b),
@@ -591,6 +815,37 @@ const messagesFrom = (lists: ReadonlyArray<ReadonlyArray<Operation>>, from = 0):
 /** The steps of a run that all end well. */
 export const okSteps = (draw: Draw): ReadonlyArray<Go> => messagesFrom(okOps(draw));
 
+/**
+ * The steps of a run whose steps end well or fail typed, and that reaches every class the plan names: the steps of `okSteps`, then a typed error
+ * alone that wrote two states (t, w), a step that reads them back (w), a typed error beside an interrupt (i) and a typed error alone in a row (r),
+ * a step that ends well after the two and reads what they wrote (r), the drawn steps that end well or fail typed, and last a typed error the input
+ * ends right after (g).
+ */
+export const typedSteps = (draw: Draw): ReadonlyArray<Go> => {
+  const ok = okOps(draw).map((ops) => ({ ops, ending: "ok" as const }));
+
+  const shaped: ReadonlyArray<Mixed> = [
+    ...ok,
+    { ops: [op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))], ending: "fail" },
+    { ops: [op("plain", "read"), op("text", "read")], ending: "ok" },
+    { ops: [op("plain", "set", number(draw, 9)), op("plain", "read")], ending: "failAndInterrupt" },
+    { ops: [op("whole", "set", number(draw, 10)), op("whole", "read")], ending: "fail" },
+    { ops: [op("plain", "read"), op("whole", "read")], ending: "ok" },
+    ...draw.mixed,
+    { ops: [op("plain", "update", number(draw, 11))], ending: "fail" },
+  ];
+
+  return shaped.map(({ ops, ending }, id) => messageAt(ops, id, ending));
+};
+
+/** A step that ends well, numbered `id`, which moves one state, so its output differs from the one before it, and reads every state. */
+export const lastStep = (id: number): Go =>
+  messageAt([op("whole", "update", 1), op("plain", "read"), op("text", "read"), op("whole", "read")], id);
+
+/** A step that writes two states, then waits for a stop from outside. */
+export const waitingStep = (draw: Draw, id: number): Go =>
+  messageAt([op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))], id, "wait");
+
 /** The steps of one of several processes that run side by side: a first write nobody else makes, then a run whose steps all end well. */
 export const processSteps = (draw: Draw, process: number): ReadonlyArray<Go> => [
   messageAt([op("plain", "set", 100_000 * (process + 1))], 0),
@@ -601,7 +856,7 @@ export const processSteps = (draw: Draw, process: number): ReadonlyArray<Go> => 
 export const endingWith = (
   draw: Draw,
   ops: ReadonlyArray<Operation>,
-  ending: Go["ending"],
+  ending: Ending,
   from: number,
 ): ReadonlyArray<Go> => [messageAt(ops, from, ending), messageAt([op("plain", "set", number(draw, 11))], from + 1)];
 
@@ -662,12 +917,13 @@ export const twinSteps = (draw: Twinning): ReadonlyArray<Go> =>
 
 // ---- an in-memory tracer
 
-/** A span of a run, as the laws read it. */
+/** A span of a run, as the laws read it: `exit` is how it ended, and is undefined while it has not. */
 interface SpanRecord {
   readonly name: string;
   readonly spanId: string;
   readonly parent: string | undefined;
   readonly attributes: ReadonlyMap<string, unknown>;
+  readonly exit: Exit.Exit<unknown, unknown> | undefined;
 }
 
 /** A tracer that keeps every span it makes. */
@@ -690,6 +946,7 @@ export const tracing = () => {
       spanId: span.spanId,
       parent: Option.getOrUndefined(Option.map(span.parent, (found) => found.spanId)),
       attributes: span.attributes,
+      exit: Predicate.isTagged(span.status, "Ended") ? span.status.exit : undefined,
     }));
 
   return { tracer, spans };
