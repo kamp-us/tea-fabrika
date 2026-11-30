@@ -48,9 +48,13 @@ export interface Route {
   readonly item: string;
 }
 
-/** The values the app's own settings group gave for `secrets.routes`, decoded as the group decodes them. */
+/** The values the app's own settings group gave for `secrets.routes`, decoded as the group decodes them: from the table the routes make. */
 export const settings = (routes: ReadonlyArray<Route>): SecretsSettings.Values => ({
-  routes: Schema.decodeUnknownSync(SecretsSettings.routes.schema)(routes),
+  routes: Schema.decodeUnknownSync(SecretsSettings.routes.schema)(
+    Object.fromEntries(routes.map(({ name, store, item }) => [name, { store, item }])),
+    // As the group reads a file: a key the schema refuses is an error, never dropped.
+    { onExcessProperty: "error" },
+  ),
 });
 
 /** The one item the flows use. */

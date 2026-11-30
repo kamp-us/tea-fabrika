@@ -12,6 +12,7 @@ import {
   DateTime,
   Duration,
   Effect,
+  Fiber,
   Hash,
   Layer,
   Option,
@@ -23,7 +24,7 @@ import {
   Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { granted, grantSettings, type GrantWorld, type StandInProof } from "../AccessGrant.test-support.ts";
+import { granted, grantSettings, type GrantWorld, proven, type StandInProof } from "../AccessGrant.test-support.ts";
 import * as AccessGrant from "../AccessGrant.ts";
 import { traced } from "../CodeHost.test-support.ts";
 import type * as CodeHostTest from "../CodeHostTest.ts";
@@ -148,6 +149,8 @@ interface Faked {
   readonly token: (written: TokenJson) => unknown;
   /** The route that fails, and how. */
   readonly broken: Option.Option<readonly [route: string, how: Broken]>;
+  /** The route whose reply is slow, and by how much: the fake updates its cell, then waits, then replies. */
+  readonly slow: Option.Option<readonly [route: string, wait: Duration.Duration]>;
 }
 
 /** The cell the fake answers from, and its controls. */
@@ -311,7 +314,14 @@ const fake: Layer.Layer<GitHub.GitHub, never, Granting> = Layer.effect(
                 : yield* Effect.fail(how.error);
             }
 
-            return yield* asGitHub(request, yield* Ref.modify(cell, (held) => answer(held, request, at, token)));
+            const replied = yield* Ref.modify(cell, (held) => answer(held, request, at, token));
+            const slow = Option.filter(now.slow, ([route]) => route === request.route);
+
+            if (Option.isSome(slow)) {
+              yield* Effect.sleep(slow.value[1]);
+            }
+
+            return yield* asGitHub(request, replied);
           }),
         poll: POLL,
       }),
@@ -319,10 +329,10 @@ const fake: Layer.Layer<GitHub.GitHub, never, Granting> = Layer.effect(
   ),
 );
 
-/** A new cell of this seed: no trouble, nothing handed out or revoked, nothing sent, the token answer as written, and no route broken. */
+/** A new cell of this seed: no trouble, nothing handed out or revoked, nothing sent, the token answer as written, no route broken or slow. */
 const cellOf = (
   seed: CodeHostTest.GrantSeed,
-  how: Partial<Pick<Faked, "token" | "broken">> = {},
+  how: Partial<Pick<Faked, "token" | "broken" | "slow">> = {},
 ): Layer.Layer<Granting> =>
   Layer.effect(
     Granting,
@@ -334,6 +344,7 @@ const cellOf = (
       sent: [],
       token: (written) => written,
       broken: Option.none(),
+      slow: Option.none(),
       ...how,
     }),
   );
@@ -342,7 +353,7 @@ const cellOf = (
 export const grantsOn = (
   seed: CodeHostTest.GrantSeed,
   settings: Settings.GrantValues,
-  how: Partial<Pick<Faked, "token" | "broken">> = {},
+  how: Partial<Pick<Faked, "token" | "broken" | "slow">> = {},
 ): Layer.Layer<AccessGrant.AccessGrants | Granting> =>
   CodeHostGitHub.grants(settings).pipe(Layer.provide(fake), Layer.provideMerge(cellOf(seed, how)));
 
@@ -398,6 +409,43 @@ export const grantWith = (
       }),
     ),
   );
+
+/**
+ * A grant over the fake of this world, with this seed change and one route slow by `wait`, on its own fiber, interrupted at half of `wait`, on the test clock at the
+ * world's start: its exit, how long after its start it ended, and what the fake holds after it.
+ */
+export const grantInterrupted = (
+  world: GrantWorld,
+  ask: AccessGrant.Ask<StandInProof>,
+  wider: boolean,
+  slow: readonly [route: string, wait: Duration.Duration],
+  seed: Partial<CodeHostTest.GrantSeed> = {},
+) =>
+  Effect.gen(function* () {
+    const start = DateTime.toEpochMillis(world.start);
+    let ended: number | undefined;
+
+    yield* TestClock.setTime(start);
+    const fiber = yield* Effect.forkChild(
+      AccessGrant.AccessGrants.use((grants) =>
+        grants.grant(ask).pipe(proven(ask.object, grants.gives(ask.actions))),
+      ).pipe(
+        Effect.onExit(() =>
+          Effect.map(DateTime.now, (now) => {
+            ended = DateTime.toEpochMillis(now) - start;
+          }),
+        ),
+      ),
+    );
+
+    yield* TestClock.adjust(Duration.divideUnsafe(slow[1], 2));
+    // Forked: an interrupt the grant holds must not hold the test's clock with it.
+    yield* Effect.forkChild(Fiber.interrupt(fiber));
+    yield* TestClock.adjust(Duration.times(slow[1], 2));
+    const exit = yield* Fiber.await(fiber);
+
+    return { exit, ended, now: yield* held };
+  }).pipe(Effect.provide(grantsOn(seedOf(world, seed), grantSettings(world, wider), { slow: Option.some(slow) })));
 
 /** What a grant's answer was, in one line: a grant of its actions, a refusal with its reason, or a failure's tag. */
 export const seen = (answer: Result.Result<AccessGrant.AccessGrant, { readonly _tag: string }>) =>

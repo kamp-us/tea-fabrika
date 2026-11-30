@@ -36,7 +36,7 @@ catalog:
   ajv: 8.20.0
   '@demlik/code-graph': 0.15.0
   '@demlik/structure-sweep': 0.4.1
-  # next/ and the root (tooling). 0.28.0 keys a Msg on `_tag` (demlik#966, decision 0569); 0.29.0
+  # next/ and the root (tooling). 0.28.0 keys a Msg on `_tag` (demlik#966); 0.29.0
   # adds eventSourcedStore; 0.30.0 ships `owed()` and `answerTo`, which a local patch carried before.
   '@demlik/tea': 0.31.0
   '@effect/opentelemetry': 4.1.3
@@ -135,7 +135,7 @@ catalog:
 
 catalogs:
   # Today's version (packages/, programs/, apps/), held at the tea it runs on, with
-  # its patch, while next/ moves to `_tag` (decision 0569). Goes when today's version goes.
+  # its patch, while next/ moves to `_tag`. Goes when today's version goes.
   old:
     '@demlik/tea': 0.25.0
 

@@ -1,7 +1,9 @@
 // F39: the stand-in gives a list reply one chunk per read (ticket 2950). A real pipe hands its reader each write in a read of its own, so a
-// law that cuts stdout into chunks (F37) must see the reader take them one pull at a time, not the whole list in one pull.
+// law that cuts stdout into chunks (F37) must see the reader take them one pull at a time, not the whole list in one pull. F39 draws
+// `readTogether` too (ticket 2992), so the branch that makes each stream wait for the other keeps the same one-per-pull read. F40 pins
+// that wait itself (ticket 3008): a together stream read alone gives nothing until the other is read.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Schema, Stream } from "effect";
+import { Arbitrary, Effect, Fiber, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { wideArb } from "./Credential.test-support.ts";
 import { standIn } from "./StandIn.test-support.ts";
@@ -43,22 +45,87 @@ const expectOnePerPull = (
 };
 
 // Plant (F39): today's `Stream.fromIterable(list)` with no `chunkSize`, so the whole list is one pull; `chunkSize: 2`, so chunks come in
-// pairs; `Stream.filter` dropping empty chunks, so an empty chunk is lost.
+// pairs; `Stream.filter` dropping empty chunks, so an empty chunk is lost; `Stream.rechunk(stream, 4096)` inside `withOther`, so a
+// together reply comes in one pull.
 it.effect.prop(
-  "F39 the stand-in gives a list reply's stdout and stderr one chunk per read: for any list of byte and text chunks, empty ones too, each pull holds one chunk, the given bytes themselves or the text's UTF-8, in order",
-  { out: listArb, err: listArb },
-  ({ out, err }) =>
+  "F39 the stand-in gives a list reply's stdout and stderr one chunk per read, with readTogether and without, read side by side: for any list of byte and text chunks, empty ones too, each pull holds one chunk, the given bytes themselves or the text's UTF-8, in order",
+  { out: listArb, err: listArb, together: Arbitrary.schema(Schema.Boolean) },
+  ({ out, err, together }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const stand = yield* standIn(() => ({ code: 0, stdout: out, stderr: err }));
+        const stand = yield* standIn(() => ({
+          code: 0,
+          stdout: out,
+          stderr: err,
+          ...(together ? { readTogether: true } : {}),
+        }));
 
         const handle = yield* Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
           spawner.spawn(ChildProcess.make("git", ["status"])),
         ).pipe(Effect.provide(stand.layer));
 
-        expectOnePerPull(yield* Stream.runCollect(Stream.chunks(handle.stdout)), out, "stdout");
-        expectOnePerPull(yield* Stream.runCollect(Stream.chunks(handle.stderr)), err, "stderr");
+        // A together reply read one stream after the other never ends, so both are read side by side, in both cases.
+        const [outPulls, errPulls] = yield* Effect.all(
+          [Stream.runCollect(Stream.chunks(handle.stdout)), Stream.runCollect(Stream.chunks(handle.stderr))],
+          { concurrency: 2 },
+        );
+
+        expectOnePerPull(outPulls, out, "stdout");
+        expectOnePerPull(errPulls, err, "stderr");
       }),
     ),
   { arbitrary: { runs: 100, seed: 119120 } },
+);
+
+// Lets every fiber that can run, run. The same line as `ProcessFetch.test-support.ts`'s; one home for it is ticket 3009.
+const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
+
+// Plant (F40): `withOther` gives its stream without `Deferred.await(other)`; one side waits and the other does not
+// (`withOther(errOpened, errOpened, ...)` for stderr); `const together = false;`; `withOther` never completes `mine`;
+// `withOther` gives `Stream.empty` after its wait.
+it.effect.prop(
+  "F40 a readTogether reply gives nothing on one stream until the other is being read: read alone, stdout or stderr does not end, and once the other is read too, both end, each with the chunks it was given, one per pull",
+  { out: listArb, err: listArb },
+  ({ out, err }) =>
+    Effect.gen(function* () {
+      const reached: Array<string> = [];
+
+      for (const side of ["stdout", "stderr"] as const) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const stand = yield* standIn(() => ({ code: 0, stdout: out, stderr: err, readTogether: true }));
+
+            const handle = yield* Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
+              spawner.spawn(ChildProcess.make("git", ["status"])),
+            ).pipe(Effect.provide(stand.layer));
+
+            const [first, other] = side === "stdout" ? [handle.stdout, handle.stderr] : [handle.stderr, handle.stdout];
+
+            const firstRead = yield* Effect.forkChild(Stream.runCollect(Stream.chunks(first)));
+            yield* settle;
+            expect(firstRead.pollUnsafe(), `${side} read alone: it waits for the other`).toBeUndefined();
+
+            const otherRead = yield* Effect.forkChild(Stream.runCollect(Stream.chunks(other)));
+            yield* settle;
+            const ended = firstRead.pollUnsafe() !== undefined && otherRead.pollUnsafe() !== undefined;
+
+            if (!ended) {
+              yield* Fiber.interrupt(firstRead);
+              yield* Fiber.interrupt(otherRead);
+            }
+
+            expect(ended, `${side} first: once the other is read, both end`).toBe(true);
+            const firstPulls = yield* Fiber.join(firstRead);
+            const otherPulls = yield* Fiber.join(otherRead);
+            const [outPulls, errPulls] = side === "stdout" ? [firstPulls, otherPulls] : [otherPulls, firstPulls];
+            expectOnePerPull(outPulls, out, `${side} first, stdout`);
+            expectOnePerPull(errPulls, err, `${side} first, stderr`);
+            reached.push(side);
+          }),
+        );
+      }
+
+      expect(reached, "both sides").toEqual(["stdout", "stderr"]);
+    }),
+  { arbitrary: { runs: 50, seed: 119120 } },
 );

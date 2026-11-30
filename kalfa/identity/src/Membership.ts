@@ -57,9 +57,15 @@ const agentOf = (change: Change.Change): Record<string, string> => {
   }
 };
 
+/** The account a `linked` links: its site and its number, which the site shows to anyone, so it may go in a span. */
+const accountOf = (change: Change.Change): Record<string, string | number> =>
+  Change.Change.guards.linked(change)
+    ? { "kalfa.identity.site": change.account.site, "kalfa.identity.account": change.account.id }
+    : {};
+
 /**
  * The attributes a submit's span takes for the change it was handed: its tag and project when the body reads as a change, the invite it names, the revision
- * an `added` saw, the key a `rotated` replaces, the agent a `joined` or a `left` names, and the key.
+ * an `added` saw, the key a `rotated` replaces, the agent a `joined` or a `left` names, the site and the account's number a `linked` names, and the key.
  */
 const changeAttributes = (signed: Signed): Record<string, string | number> =>
   Result.match(Change.read(signed.body), {
@@ -71,6 +77,7 @@ const changeAttributes = (signed: Signed): Record<string, string | number> =>
       ...seenOf(change),
       ...replacesOf(change),
       ...agentOf(change),
+      ...accountOf(change),
       "kalfa.identity.key": signed.key,
     }),
   });

@@ -1,6 +1,5 @@
 // G3, G4, G6, G9, G12, G13 and G14: the GitHub host's changes, over the stand-in GitHub of `GitHubBuildHost.test-support.ts`: what a reader is told
-// after it joined (in the join's own second too), how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the
-// poll and the client's waits run on the test's clock. In memory, on every pull request.
+// after it joined (in the join's own second too), how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the poll and the client's waits run on the test's clock. In memory, on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, DateTime, Effect, Fiber, Option, Predicate, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -34,17 +33,10 @@ import {
   tick,
   type Trouble,
   WORKFLOW,
+  words,
   world,
 } from "./GitHubBuildHost.test-support.ts";
 import * as Routes from "./Routes.ts";
-
-const words = (change: HostBuild): string =>
-  [
-    change._tag,
-    change.build,
-    DateTime.formatIso(change.at),
-    ...(Predicate.isTagged(change, "HostEnded") ? [JSON.stringify(Object.entries(change.jobs).toSorted())] : []),
-  ].join(" ");
 
 // G3. Plant: report every run each poll: (m) red; replay the first poll's runs to a late subscriber: (n) red; read a run on any branch as CI's: (m) red;
 // date a running run by updated_at when there is no run_started_at, so a touch moves its time and it is reported again: (m) red.
