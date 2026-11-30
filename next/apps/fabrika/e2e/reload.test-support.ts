@@ -13,6 +13,7 @@ import {
   pipe,
   Array as Arr,
   Effect,
+  Fiber,
   FileSystem,
   Formatter,
   Option,
@@ -178,17 +179,41 @@ const tail = (text: string) =>
     Arr.join("\n"),
   );
 
+/** What dev wrote to stderr, as the wait reads it. */
+interface DevStderr {
+  /** Everything read so far. */
+  readonly text: Effect.Effect<string>;
+  /** Ends once the reader has read the last byte, or failed. Never ends while any process holds the pipe. */
+  readonly closed: Effect.Effect<void>;
+}
+
+/** Reads dev's stderr in a fiber of the scope. `chunks` grows as the reader reads, and `closed` ends
+ *  with the reader, once the stream has ended or failed. */
+export const readStderr = Effect.fnUntraced(function* <E>(bytes: Stream.Stream<Uint8Array, E>) {
+  const chunks: Array<string> = [];
+  const reader = yield* Effect.forkScoped(
+    Stream.runForEach(Stream.decodeText(bytes), (text) => Effect.sync(() => chunks.push(text))),
+  );
+  const stderr: DevStderr & { readonly chunks: ReadonlyArray<string> } = {
+    chunks,
+    text: Effect.sync(() => Arr.join(chunks, "")),
+    closed: Effect.asVoid(Fiber.await(reader)),
+  };
+
+  return stderr;
+});
+
+/** How long the wait gives dev's stderr reader to finish after dev's exit code arrives. A process dev
+ *  started can hold the pipe open, so the wait never waits for the pipe alone (Go's Cmd.WaitDelay). */
+export const STDERR_GRACE = "1 second";
+
 /** The wait for one of dev's lines. It takes the lines dev printed in order, so a wanted line printed
- *  before the end is always found. Once stdout has ended and every line was taken, it fails at once
- *  with how dev ended, its exit code or why it has none, in place of a timeout that says nothing about why. Both failures name the
- *  tail of dev's stderr. */
+ *  before the end is always found. Once stdout has ended and every line was taken, it fails with how
+ *  dev ended, its exit code or why it has none, in place of a timeout that says nothing about why. It
+ *  fails as soon as stderr's reader ends, or STDERR_GRACE after the exit code, so the tail holds dev's
+ *  last lines. Both failures name the tail of dev's stderr; DevSilent reads it without waiting. */
 export const heard =
-  <E>(
-    lines: Queue.Dequeue<string, Cause.Done>,
-    exit: Effect.Effect<number, E>,
-    stderr: Effect.Effect<string>,
-    ms = 60_000,
-  ) =>
+  <E>(lines: Queue.Dequeue<string, Cause.Done>, exit: Effect.Effect<number, E>, stderr: DevStderr, ms = 60_000) =>
   (accept: (line: string) => boolean): Effect.Effect<string, DevExited | DevSilent> =>
     Effect.gen(function* () {
       while (true) {
@@ -208,12 +233,15 @@ export const heard =
             }),
           );
 
-          return yield* DevExited.make({ end, stderr: tail(yield* stderr) });
+          // dev's exit code can arrive before its last stderr bytes are read (Node's `exit` event).
+          yield* stderr.closed.pipe(Effect.timeoutOption(STDERR_GRACE));
+
+          return yield* DevExited.make({ end, stderr: tail(yield* stderr.text) });
         }),
       ),
       Effect.timeoutOrElse({
         duration: ms,
-        orElse: () => Effect.flatMap(stderr, (text) => DevSilent.make({ stderr: tail(text) })),
+        orElse: () => Effect.flatMap(stderr.text, (text) => DevSilent.make({ stderr: tail(text) })),
       }),
     );
 
@@ -286,7 +314,6 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
 
   const lines = yield* Queue.unbounded<string, Cause.Done>();
   const stdout: Array<string> = [];
-  const stderr: Array<string> = [];
   yield* Effect.forkScoped(
     Stream.splitLines(Stream.decodeText(child.stdout)).pipe(
       Stream.tap((line) => Effect.sync(() => stdout.push(line))),
@@ -294,20 +321,14 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
       Stream.runIntoQueue(lines),
     ),
   );
-  yield* Effect.forkScoped(
-    Stream.runForEach(Stream.decodeText(child.stderr), (text) => Effect.sync(() => stderr.push(text))),
-  );
+  const stderr = yield* readStderr(child.stderr);
 
-  const nextLine = heard(
-    lines,
-    // A signal ends dev with no exit code: exitCode fails then, and the wait names that failure.
-    child.exitCode.pipe(Effect.map(Number)),
-    Effect.sync(() => Arr.join(stderr, "")),
-  );
+  // A signal ends dev with no exit code: exitCode fails then, and the wait names that failure.
+  const nextLine = heard(lines, child.exitCode.pipe(Effect.map(Number)), stderr);
 
   yield* nextLine((line) => pipe(line, Str.startsWith('{"ready":')));
 
-  return { home, founder, stdout, stderr, nextLine, url: `http://127.0.0.1:${port.port}` };
+  return { home, founder, stdout, stderr: stderr.chunks, nextLine, url: `http://127.0.0.1:${port.port}` };
 });
 
 // A flush moves a span while the instance runs: its record writes the row, and only then does the

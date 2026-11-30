@@ -9,7 +9,7 @@
  * its own.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
-import { Duration, Option, Schema } from "effect";
+import { Option, Schema } from "effect";
 
 const ADDRESS = "an https address with no user, password, query or fragment, as https://api.github.com";
 
@@ -37,36 +37,35 @@ export const ApiUrl = Schema.String.check(Schema.makeFilter((text: string) => is
 );
 
 /**
- * A length of time, as `30 seconds`.
+ * A length of time above zero, as `30 seconds`: config's duration text, branded.
  *
  * @category models
  */
-export const PollInterval = Schema.String.check(
-  Schema.makeFilter(
-    (text: string) =>
-      Option.isSome(Schema.decodeUnknownOption(Schema.DurationFromString)(text)) || "a length of time, as 30 seconds",
-  ),
-).pipe(Schema.brand("@kalfa/github/PollInterval"));
+export const PollInterval = Setting.DurationText.pipe(Schema.brand("@kalfa/github/PollInterval"));
+
+// The units config's duration text reads, nanos included.
+const UNITS = "nanos?|micros?|millis?|seconds?|minutes?|hours?|days?|weeks?";
+
+// Never wait: a whole zero and a unit, as `0 seconds`. One pattern, so it has a JSON Schema form; the `u` flag gives it one.
+const NoWait = Schema.String.check(Schema.isPattern(new RegExp(String.raw`^0+\s+(?:${UNITS})$`, "u")));
 
 /**
- * A length of time from 0 up, as `15 minutes`: not negative, and not `Infinity`.
+ * A length of time from 0 up, as `15 minutes`: `0 seconds` never waits, and any other length is config's duration text.
  *
  * **Details**
  *
- * `Schema.DurationFromString` reads `-5 seconds` and `Infinity` too, so this checks the length it read: a request must never wait
- * for ever. The refusal's message names the rule and holds no part of the text.
+ * A request must never wait for ever, so `Infinity` and a negative length are refused, and so is a text Effect reads as zero by
+ * rounding or sign, as `0.4 nanos` or `-0 seconds`: zero is written as a whole zero. The refusal's message names the rule and holds
+ * no part of the text.
  *
  * @category models
  */
-export const LongestWait = Schema.String.check(
-  Schema.makeFilter(
-    (text: string) =>
-      Option.exists(
-        Schema.decodeUnknownOption(Schema.DurationFromString)(text),
-        (length) => Duration.isFinite(length) && !Duration.isNegative(length),
-      ) || "a length of time from 0 up, as 15 minutes",
-  ),
-).pipe(Schema.brand("@kalfa/github/LongestWait"));
+export const LongestWait = Schema.Union([NoWait, Setting.DurationText])
+  .annotate({
+    title: "a length of time from 0 up",
+    description: "Write it as text: 0 seconds to never wait, or a length above zero, such as 15 minutes.",
+  })
+  .pipe(Schema.brand("@kalfa/github/LongestWait"));
 
 /**
  * How many redirects one call follows: from 0 to 20, the most `fetch` follows by itself.

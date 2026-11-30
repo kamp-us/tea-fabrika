@@ -364,6 +364,49 @@ export const emptyCases = (base: string, page: number, at: number, run: number):
   ];
 };
 
+/** A next link case whose query holds a list key, and what the request after it must carry as its query. */
+interface ListKeyCase {
+  readonly name: string;
+  readonly header: string;
+  readonly query: Readonly<Record<string, string | ReadonlyArray<string>>>;
+}
+
+/**
+ * (r) A next link whose query holds a key with `[]` after it, as GitHub writes a list it was sent (`x%5B%5D=a&x%5B%5D=b`), each
+ * beside `per_page` and `page` so it is read past G2's rules: the key twice, and twice with one value (H1 sends a list with a
+ * repeat), once, with its brackets raw and encoded, beside its bare form in either order, and a key that holds `[]` inside its
+ * name. Each value is a drawn word with a mark of `PIECES` in it.
+ */
+export const listKeyCases = (base: string, page: number, at: number): ReadonlyArray<ListKeyCase> => {
+  const piece = (shift: number): Piece => PIECES[(at + shift) % PIECES.length] ?? { name: "none", raw: "", value: "" };
+  const one = piecePair("x%5B%5D", base, piece(0));
+  const two = piecePair("x%5B%5D", `${base}2`, piece(1));
+  const three = piecePair("x%5B%5D", `${base}3`, piece(2));
+  const raw = { ...two, key: "x[]" };
+  const bare = piecePair("x", `${base}4`, piece(3));
+  const sized = { per_page: String(SIZE), page: String(page) };
+
+  const write = (pairs: ReadonlyArray<Pair>, query: ListKeyCase["query"], name: string): ListKeyCase => ({
+    name,
+    header: nextHeader(pagePairs(page, ...pairs)),
+    query: { ...sized, ...query },
+  });
+
+  return [
+    write([one, two, three], { x: [one.value, two.value, three.value] }, "r: x[] three times, as GitHub writes it"),
+    write([one, two], { x: [one.value, two.value] }, "r: x[] twice"),
+    write([one, { ...one }], { x: [one.value, one.value] }, "r: x[] twice, the same value"),
+    write([one], { x: [one.value] }, "r: x[] once, still a list"),
+    write([one, raw], { x: [one.value, raw.value] }, "r: x%5B%5D then x[], the brackets encoded and raw"),
+    write([raw], { x: [raw.value] }, "r: x[] once, the brackets raw"),
+    write([bare, one], { x: [bare.value, one.value] }, "r: a bare x, then x[]"),
+    write([one, bare, two], { x: [one.value, bare.value, two.value] }, "r: x[], a bare x, then x[]"),
+    write([plain("a[]b", "1")], { "a[]b": "1" }, "r: a key with [] inside, raw"),
+    write([plain("a%5B%5Db", "1"), plain("a%5B%5Db", "2")], { "a[]b": ["1", "2"] }, "r: a key with [] inside, twice"),
+    write([plain("a[]b%5B%5D", "1")], { "a[]b": ["1"] }, "r: a key with [] inside and after"),
+  ];
+};
+
 /**
  * (f) A header that cannot be read, each holding `tag`, so a message that shows any part of the header is seen. Each is a header
  * the stand-in sends on a 2xx whose body decodes.

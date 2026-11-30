@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, reads it and takes a step on it. The controls sit on `MemoryHost` and never on `CodeHost` or a writer; a program that forges `MemoryHost`'s key string reaches them, and they reach only this memory host. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
+ * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, through which `get` reads it and `update` takes a step on it. The controls are `get` and `update` of this file, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value holds nothing a program can call, so a forged key or a walk of the context reaches no control; they reach only this memory host. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
  */
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";
@@ -534,18 +534,49 @@ const step =
     });
   };
 
+// The reader of a value's cell. `Controls`'s static block sets it when the class is defined, before any value exists; the file never exports it.
+let open: (controls: Controls) => Ref.Ref<Host>;
+
+/** The memory host's cell, in a `#` field: no reflection reaches it, and no object made by hand is one. Only `get` and `update` open it. */
+class Controls {
+  readonly #cell: Ref.Ref<Host>;
+
+  constructor(cell: Ref.Ref<Host>) {
+    this.#cell = cell;
+  }
+
+  static {
+    open = (controls) => controls.#cell;
+  }
+}
+
 /**
- * The controls: read the host, and take one step on it. A step that fails changes nothing.
+ * The memory host's controls, as a service. Its value holds nothing a program can call: only `get` and `update` of `/memory` open it.
  *
  * @category services
  */
-export class MemoryHost extends Context.Service<
-  MemoryHost,
-  {
-    readonly get: Effect.Effect<Host>;
-    readonly update: (step: (host: Host) => Result.Result<Host, BadHost>) => Effect.Effect<void, BadHost>;
-  }
->()("@kalfa/codehost/MemoryHost") {}
+export class MemoryHost extends Context.Service<MemoryHost, Controls>()("@kalfa/codehost/MemoryHost") {}
+
+/**
+ * Reads the host.
+ *
+ * @category controls
+ */
+export const get: Effect.Effect<Host, never, MemoryHost> = MemoryHost.use((controls) => Ref.get(open(controls)));
+
+/**
+ * Takes one step on the host. A step that fails changes nothing.
+ *
+ * @category controls
+ */
+export const update = (step: (host: Host) => Result.Result<Host, BadHost>): Effect.Effect<void, BadHost, MemoryHost> =>
+  MemoryHost.use((controls) =>
+    Ref.modify(open(controls), (now): [Result.Result<void, BadHost>, Host] => {
+      const next = step(now);
+
+      return Result.isSuccess(next) ? [Result.succeed(undefined), next.success] : [Result.fail(next.failure), now];
+    }).pipe(Effect.flatMap(Effect.fromResult)),
+  );
 
 /**
  * A memory host that starts as `host`, with the settings the core reads: the reads, a writer for each kind of write, and its controls. Each build starts on its own.
@@ -593,22 +624,10 @@ export const layer = (
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
-      const controls: MemoryHost["Service"] = {
-        get: Ref.get(cell),
-        update: (step) =>
-          Ref.modify(cell, (now): [Result.Result<void, BadHost>, Host] => {
-            const next = step(now);
-
-            return Result.isSuccess(next)
-              ? [Result.succeed(undefined), next.success]
-              : [Result.fail(next.failure), now];
-          }).pipe(Effect.flatMap(Effect.fromResult)),
-      };
-
       return Context.make(CodeHost.CodeHost, CodeHost.make(reads, settings)).pipe(
         Context.add(CodeHost.CommitWriter, commits),
         Context.add(CodeHost.CommentWriter, comments),
-        Context.add(MemoryHost, controls),
+        Context.add(MemoryHost, new Controls(cell)),
       );
     }),
   );
@@ -706,19 +725,20 @@ export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.
   Layer.effect(
     AccessGrant.AccessGrants,
     Effect.gen(function* () {
-      const controls = yield* MemoryHost;
+      // Captured at build, since `give` runs in the caller's context, which may not hold `MemoryHost`.
+      const here = Effect.provideService(MemoryHost, yield* MemoryHost);
 
       return AccessGrant.make(
         {
           give: (asked) =>
             Effect.gen(function* () {
-              const host = yield* controls.get;
+              const host = yield* here(get);
               const at = yield* DateTime.now;
               const secret = yield* newSecret;
               const answer = yield* Effect.fromResult(give(host, asked, at, secret));
 
               // Only an answered grant hands out a secret. A step that only appends never fails and loses no other step's secret.
-              yield* Effect.orDie(controls.update((now) => Result.succeed(handOut(now, secret))));
+              yield* Effect.orDie(here(update((now) => Result.succeed(handOut(now, secret)))));
 
               return answer;
             }),

@@ -5,7 +5,7 @@
  *
  * The stream functions of `Transport` ask the `Format` service for every frame, so another format is a Layer in its place and no stream function changes.
  */
-import { Context, Effect, Layer, Option, Schema, Tracer } from "effect";
+import { Context, Effect, Function, Layer, Option, Schema, Tracer } from "effect";
 import type { Frame } from "./Frame.ts";
 import * as JsonRpc from "./internal/jsonRpc.ts";
 
@@ -66,10 +66,15 @@ export class Format extends Context.Service<
    *
    * A frame is one notification of the method the stream functions write, with no `id`. The value is under `params.value`, never spread into `params`, so a bare string or a number has a place. The trace is `params._meta.traceparent` and `params._meta.tracestate`, as MCP carries it, and a frame with no trace holds neither key.
    */
-  static readonly layerJsonRpc: Layer.Layer<Format> = Layer.succeed(
-    Format,
-    Format.of({
-      codecFor: (schema) => Schema.toCodecJson(schema),
+  static readonly layerJsonRpc: Layer.Layer<Format> = Layer.sync(Format, () => {
+    // Each schema's codec, built on its first use and held only while the app holds its schema: a new codec per frame is a new
+    // schema built and thrown away. The holder is this layer's own, since a codec belongs to its format.
+    const jsonCodecs = Function.memoize((schema: Schema.Top) => Schema.toCodecJson(schema));
+
+    return Format.of({
+      // The one cast: the cache cannot carry each key's type, and the codec was built from this very schema.
+      codecFor: <S extends Schema.Top>(schema: S) =>
+        jsonCodecs(schema) as Schema.Codec<S["Type"], unknown, S["DecodingServices"], S["EncodingServices"]>,
       write: ({ method, value, trace }) =>
         Effect.fromResult(
           JsonRpc.write({
@@ -101,6 +106,6 @@ export class Format extends Context.Service<
             ),
           })),
         ),
-    }),
-  );
+    });
+  });
 }
