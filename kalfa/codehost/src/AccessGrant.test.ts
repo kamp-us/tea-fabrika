@@ -2,7 +2,7 @@
 // before the host is asked (G5), checks the answer in the rule's order (G6), hands `give` each ask once and counts the expiry from before the host
 // is asked (G7). V9 holds the words: the actions, the ask, the object and the Schemas. They run in memory on every pull request, on the test clock.
 import { expect, it } from "@effect/vitest";
-import { Cause, DateTime, Duration, Effect, Equal, Exit, Result, Schema } from "effect";
+import { Cause, DateTime, Duration, Effect, Equal, Exit, Predicate, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   answerOf,
@@ -60,6 +60,21 @@ const reasonOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) =
   return failure !== undefined && failure._tag === "GrantRefused" ? failure.reason : (failure?._tag ?? "a grant");
 };
 
+/** An answer as plain data, all of it but the secret. */
+const plainAnswer = (answer: Omit<AccessGrant.Answer, "secret">) => ({
+  account: [answer.account.id, answer.account.name],
+  repositories: answer.repositories,
+  actions: answer.actions,
+  expires: DateTime.toEpochMillis(answer.expires),
+});
+
+/** What a refusal kept of the host's answer, as plain data, or none for anything but a refusal. */
+const answeredOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>) => {
+  const failure = failureOf(exit);
+
+  return failure !== undefined && failure._tag === "GrantRefused" ? plainAnswer(failure.answered) : undefined;
+};
+
 const exactly = (world: GrantWorld, each: AskCase) => () => Effect.succeed(answerOf(world, each.actions, later(world)));
 
 // G5. Plant: compare with `startsWith` ((p5) red); compare lowercased ((p3) red); compare only after the colon ((p4) red); call `give` before the check.
@@ -109,9 +124,10 @@ it.effect.prop(
   RUNS,
 );
 
-// G6. Plant: let `wider: true` pass another repository; check wider before narrower ((nw) red).
+// G6. Plant: let `wider: true` pass another repository; check wider before narrower ((nw) red); keep only the answer's repositories, not its
+// account, actions or expiry, in the refusal.
 it.effect.prop(
-  "G6 the rule's order: an answer for another repository, the path in another case, the path and another, or all fails GrantRefused repositories under both settings, and an answer wrong in two ways fails with the first in the rule's order",
+  "G6 the rule's order: an answer for another repository, the path in another case, the path and another, or all fails GrantRefused repositories under both settings, an answer wrong in two ways fails with the first in the rule's order, and each refusal keeps the whole answer but its secret",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -135,17 +151,23 @@ it.effect.prop(
 
       for (const [label, these] of repositories) {
         for (const wider of [false, true]) {
-          const seen = yield* grantOnStandIn(world, ask, {
-            wider,
-            answer: () => Effect.succeed(answerOf(world, each.actions, later(world), these)),
-          });
+          const answer = answerOf(world, each.actions, later(world), these);
+          const seen = yield* grantOnStandIn(world, ask, { wider, answer: () => Effect.succeed(answer) });
 
           expect(reasonOf(seen.exit), `${label} wider ${wider}`).toBe("repositories");
+          expect(
+            answeredOf(seen.exit),
+            `${label} wider ${wider}: the refusal keeps the whole answer but its secret`,
+          ).toEqual(plainAnswer(answer));
         }
       }
 
       const twice: ReadonlyArray<readonly [string, AccessGrant.Answer, string]> = [
-        ["(r1) with (w)", answerOf(world, answers.w, later(world), [world.sibling]), "repositories"],
+        [
+          "(r1) with (w), the actions as the host wrote them",
+          answerOf(world, [...answers.w].toReversed().concat(answers.w), later(world), [world.sibling]),
+          "repositories",
+        ],
         ["(nw) narrower and wider", answerOf(world, answers.nw, later(world)), "narrower"],
         ["(w) with (t0)", answerOf(world, answers.w, world.start), "wider"],
       ];
@@ -154,6 +176,9 @@ it.effect.prop(
         const seen = yield* grantOnStandIn(world, ask, { answer: () => Effect.succeed(answer) });
 
         expect(reasonOf(seen.exit), label).toBe(reason);
+        expect(answeredOf(seen.exit), `${label}: the refusal keeps the whole answer but its secret`).toEqual(
+          plainAnswer(answer),
+        );
       }
     }),
   RUNS,
@@ -197,7 +222,8 @@ it.effect.prop(
   RUNS,
 );
 
-// V9. Plant: lowercase in `object`; sort `ordered` by name (red: postCheck before push); let `Actions` take a repeat.
+// V9. Plant: lowercase in `object`; sort `ordered` by name (red: postCheck before push); let `Actions` take a repeat; leave `answered` out of
+// `GrantRefused`.
 it.prop(
   "V9 the words: ACTIONS is the glossary's eight in order, Actions refuses empty, repeats and another order, ask orders and drops repeats, object is repository: and the path byte for byte, and Asked, Given and GrantRefused round trip through JSON and are equal by fields",
   { drawn: grantScene },
@@ -268,8 +294,51 @@ it.prop(
     roundTrip(
       "GrantRefused",
       Errors.GrantRefused,
-      () => new Errors.GrantRefused({ reason: "wider", asked: actions, opened: AccessGrant.ACTIONS }),
+      () =>
+        new Errors.GrantRefused({
+          reason: "repositories",
+          asked: actions,
+          opened: AccessGrant.ACTIONS,
+          answered: new AccessGrant.Answered({
+            account: world.account,
+            repositories: "all",
+            actions: [...AccessGrant.ACTIONS, "read"],
+            expires: later(world),
+          }),
+        }),
     );
+
+    const refused = roundTrip(
+      "GrantRefused of another repository",
+      Errors.GrantRefused,
+      () =>
+        new Errors.GrantRefused({
+          reason: "repositories",
+          asked: actions,
+          opened: actions,
+          answered: new AccessGrant.Answered({
+            account: world.account,
+            repositories: [world.repository, world.sibling],
+            actions,
+            expires: world.start,
+          }),
+        }),
+    );
+
+    expect(refused, "GrantRefused: the answer as JSON, every field but a secret").toMatchObject({
+      answered: {
+        account: { id: world.account.id, name: world.account.name },
+        repositories: [world.repository, world.sibling],
+        actions,
+        expires: DateTime.formatIso(world.start),
+      },
+    });
+    expect(
+      Object.keys(
+        Predicate.isObject(refused) && Predicate.isObject(refused["answered"]) ? refused["answered"] : {},
+      ).toSorted(),
+      "and no other field",
+    ).toEqual(["account", "actions", "expires", "repositories"]);
 
     const given = roundTrip(
       "Given",

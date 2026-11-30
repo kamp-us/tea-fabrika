@@ -357,12 +357,14 @@ const shownAccess = (host: MemoryHost.Host) => ({
   opens: Option.getOrUndefined(host.access.opens),
   lasts: Duration.toMillis(host.access.lasts),
   failing: Option.getOrUndefined(Option.map(host.access.failing, (each) => each._tag)),
+  handed: host.access.handed.map(Redacted.value),
 });
 
-// M5. Plant: change `access` in place, so a value read before a control shows the step; give every grant one secret; look `installed` up
+// M5. Plant: change `access` in place, so a value read before a control shows the step; give every grant one secret; count secrets from 1 in each
+// build; forget to keep a handed-out secret; look `installed` up
 // case-insensitively.
 it.effect.prop(
-  "M5 the memory host's access: install, grantAs, failGrants, answerGrants and give leave the host they were given as it was, give refuses a path not installed by exact text, each grant of one layer build has its own secret, and the layer needs no key",
+  "M5 the memory host's access: install, grantAs, failGrants, answerGrants, handOut and give leave the host they were given as it was, give refuses a path not installed by exact text, each grant has its own secret, in one build and across builds, the host keeps each secret it handed out, and the layer needs no key",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -387,13 +389,23 @@ it.effect.prop(
       });
       const failing = MemoryHost.failGrants(host, new HostRefused({}));
       const answering = MemoryHost.answerGrants(failing);
-      const answered = MemoryHost.give(host, asked(world.repository), world.start, 1);
-      const widened = MemoryHost.give(wider, asked(world.repository), world.start, 2);
-      const other = MemoryHost.give(host, asked(world.sibling), world.start, 3);
-      const folded = MemoryHost.give(host, asked(world.folded), world.start, 4);
-      const failed = MemoryHost.give(failing, asked(world.repository), world.start, 5);
+      const answered = MemoryHost.give(host, asked(world.repository), world.start, Redacted.make("s1"));
+      const widened = MemoryHost.give(wider, asked(world.repository), world.start, Redacted.make("s2"));
+      const other = MemoryHost.give(host, asked(world.sibling), world.start, Redacted.make("s3"));
+      const folded = MemoryHost.give(host, asked(world.folded), world.start, Redacted.make("s4"));
+      const failed = MemoryHost.give(failing, asked(world.repository), world.start, Redacted.make("s5"));
+
+      const handed = MemoryHost.handOut(host, Redacted.make("s6"));
 
       expect(shownAccess(host), "every control and give leave the host they were given as it was").toEqual(before);
+      expect(shownAccess(handed).handed, "handOut keeps the secret, after the ones before it").toEqual([
+        ...before.handed,
+        "s6",
+      ]);
+      expect(
+        Result.isSuccess(answered) ? Redacted.value(answered.success.secret) : undefined,
+        "give answers the secret it is handed",
+      ).toBe("s1");
       expect(shownAccess(failing).failing, "failGrants sets the failure").toBe("HostRefused");
       expect(shownAccess(answering), "answerGrants takes it off").toEqual(before);
       expect(shownAccess(installed).installed, "install adds the path").toEqual(
@@ -434,7 +446,8 @@ it.effect.prop(
         Layer.Layer<AccessGrant.AccessGrants, never, MemoryHost.MemoryHost>
       >();
 
-      const secrets = yield* Effect.gen(function* () {
+      /** Three grants on one build, and what the host says it handed out. */
+      const build = Effect.gen(function* () {
         yield* TestClock.setTime(drawn.start);
         const seen: Array<string> = [];
 
@@ -443,10 +456,20 @@ it.effect.prop(
           seen.push(Result.isSuccess(answer) ? Redacted.value(answer.success.secret) : answer.failure._tag);
         }
 
-        return seen;
+        const host = yield* MemoryHost.MemoryHost.use((controls) => controls.get);
+
+        return { seen, handed: host.access.handed.map(Redacted.value) };
       }).pipe(Effect.provide(layer));
 
-      expect(new Set(secrets).size, "three grants of one build, three secrets").toBe(3);
+      const first = yield* build;
+      const second = yield* build;
+
+      expect(new Set(first.seen).size, "three grants of one build, three secrets").toBe(3);
+      expect(first.handed, "and the host keeps each secret it handed out, in order").toEqual(first.seen);
+      expect(
+        second.seen.filter((secret) => first.seen.includes(secret)),
+        "a second build hands out none of the first build's secrets",
+      ).toEqual([]);
     }),
   RUNS,
 );
@@ -468,6 +491,10 @@ CodeHostTest.accessGrants(
           ),
         ),
       ).pipe(Effect.orDie),
+    secrets: Effect.map(
+      MemoryHost.MemoryHost.use((controls) => controls.get),
+      (host) => host.access.handed,
+    ),
   },
   { runs: 100, timeout: 60_000 },
 );

@@ -31,11 +31,12 @@ import {
   notIn,
   opened,
   reachedGrants,
+  secretNeedles,
   StandInProof,
 } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import { SEED, shown, traced } from "./CodeHost.test-support.ts";
-import type * as Errors from "./Errors.ts";
+import * as Errors from "./Errors.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
 
@@ -56,6 +57,8 @@ export interface GrantSubject<R> {
   readonly host: (seed: GrantSeed, settings: Settings.GrantValues) => Layer.Layer<AccessGrant.AccessGrants | R>;
   /** The next grants fail with this trouble, or answer again with none. */
   readonly fail: (trouble: Option.Option<GrantTrouble>) => Effect.Effect<void, never, R>;
+  /** Every secret this host has handed out so far, in order, read as a test reads the host: a grant the core refused counts too. */
+  readonly secrets: Effect.Effect<ReadonlyArray<Redacted.Redacted<string>>, never, R>;
 }
 
 /** The ids of the access grant laws every suite holds. */
@@ -68,6 +71,14 @@ export interface GrantSuiteOptions {
 
 type Outcome = Result.Result<AccessGrant.AccessGrant, Errors.GrantError>;
 
+/** What a host answered, as plain data: the account, the repositories, the actions and its own expiry. */
+const plainAnswered = (answered: Errors.GrantRefused["answered"]) => ({
+  account: [answered.account.id, answered.account.name],
+  repositories: answered.repositories,
+  actions: answered.actions,
+  expires: DateTime.toEpochMillis(answered.expires),
+});
+
 /** A failure as plain data, its tag and the fields a refusal holds, or the word for a grant. */
 const outcome = (answer: Outcome): unknown =>
   Result.isSuccess(answer)
@@ -78,10 +89,14 @@ const outcome = (answer: Outcome): unknown =>
           reason: answer.failure.reason,
           asked: answer.failure.asked,
           opened: answer.failure.opened,
+          answered: plainAnswered(answer.failure.answered),
         }
       : { _tag: answer.failure._tag };
 
+/** A refusal as `outcome` shows it, of a host of this seed that opened these actions on the asked repository. */
 const refusal = (
+  world: GrantWorld,
+  seed: GrantSeed,
   reason: Errors.GrantRefused["reason"],
   asked: ReadonlyArray<AccessGrant.Action>,
   opened: ReadonlyArray<AccessGrant.Action>,
@@ -90,6 +105,12 @@ const refusal = (
   reason,
   asked,
   opened,
+  answered: {
+    account: [seed.account.id, seed.account.name],
+    repositories: [world.repository],
+    actions: opened,
+    expires: DateTime.toEpochMillis(DateTime.addDuration(world.start, seed.lasts)),
+  },
 });
 
 /** The span attributes every grant has, and the ones only a success has. */
@@ -103,7 +124,10 @@ const SUCCESS_KEYS = [
 
 const encodeGiven = Schema.encodeSync(Schema.toCodecJson(AccessGrant.Given));
 
-const encodeRefused = (error: Errors.GrantError) => JSON.stringify(error);
+const encodeError = (error: Errors.GrantError): unknown =>
+  Predicate.isTagged(error, "GrantRefused")
+    ? Schema.encodeSync(Schema.toCodecJson(Errors.GrantRefused))(error)
+    : { _tag: error._tag };
 
 export const grantSuite = <R>(
   name: string,
@@ -231,7 +255,7 @@ export const grantSuite = <R>(
             const refused = yield* grantOn(world, seed, grantSettings(world, false), ask);
 
             expect(outcome(refused), `${each.label} (w) wider false: refused`).toEqual(
-              refusal("wider", each.actions, more),
+              refusal(world, seed, "wider", each.actions, more),
             );
 
             const allowed = yield* onHost(world, seed, grantSettings(world, true), traced(granted(ask)));
@@ -276,15 +300,11 @@ export const grantSuite = <R>(
               }
 
               for (const wider of [false, true]) {
-                const answer = yield* grantOn(
-                  world,
-                  seedOf(world, { opens: Option.some(less) }),
-                  grantSettings(world, wider),
-                  askOf(world, each),
-                );
+                const seed = seedOf(world, { opens: Option.some(less) });
+                const answer = yield* grantOn(world, seed, grantSettings(world, wider), askOf(world, each));
 
                 expect(outcome(answer), `${each.label} ${label} wider ${wider}: refused`).toEqual(
-                  refusal("narrower", each.actions, less),
+                  refusal(world, seed, "narrower", each.actions, less),
                 );
               }
             }
@@ -316,7 +336,7 @@ export const grantSuite = <R>(
 
             if (Duration.isZero(host)) {
               expect(outcome(answer), `${label}: already out of time`).toEqual(
-                refusal("expired", each.actions, each.actions),
+                refusal(world, seedOf(world, { lasts: host }), "expired", each.actions, each.actions),
               );
               continue;
             }
@@ -395,9 +415,10 @@ export const grantSuite = <R>(
       run,
     );
 
-    // Plant: annotate the secret; hold it as a plain string; put it in `Given`.
+    // Plant: annotate the secret; hold it as a plain string; put it in `Given`; log it base64-encoded; log a refused answer's secret; give every
+    // build of `/memory` the same first secret.
     it.effect.prop(
-      "N6 the secret: its text is in no span, log line or error, not in the grant as text, JSON or Node's inspect, and not in the JSON of what was given",
+      "N6 the secret: every secret the host hands out, refused grants included, is its own and shows in no span, log line or error, nor in the grant as text, JSON or Node's inspect, nor in what was given, as plain text, JSON, base64, base64url, hex or percent-encoded",
       { drawn: grantScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -431,15 +452,19 @@ export const grantSuite = <R>(
               );
             });
 
-            const { answer, spans } = yield* onHost(
+            const { answer, spans, handed } = yield* onHost(
               world,
               seed,
               grantSettings(world, wider),
-              traced(granted(askOf(world, each))).pipe(
-                Effect.provide(Logger.layer([logger])),
-                Effect.provideService(References.MinimumLogLevel, "All"),
-              ),
+              Effect.gen(function* () {
+                const seen = yield* traced(granted(askOf(world, each)));
+
+                return { ...seen, handed: yield* subject.secrets };
+              }).pipe(Effect.provide(Logger.layer([logger])), Effect.provideService(References.MinimumLogLevel, "All")),
             );
+
+            expect(handed.length, `${label}: the host handed out one secret, refused or not`).toBe(1);
+            secrets.push(...handed.map(Redacted.value));
 
             const texts = [
               ...spans.flatMap(shown),
@@ -449,7 +474,10 @@ export const grantSuite = <R>(
 
             if (Result.isSuccess(answer)) {
               const grant = answer.success;
-              secrets.push(Redacted.value(grant.secret));
+
+              expect(handed.map(Redacted.value), `${label}: the grant holds the secret the host handed out`).toEqual([
+                Redacted.value(grant.secret),
+              ]);
               texts.push(
                 String(grant),
                 JSON.stringify(grant),
@@ -458,23 +486,34 @@ export const grantSuite = <R>(
               );
             } else {
               const error = answer.failure;
-              texts.push(String(error), error.message, encodeRefused(error), inspect(error, { depth: null }));
+              const json = encodeError(error);
+
+              texts.push(
+                String(error),
+                error.message,
+                JSON.stringify(error),
+                JSON.stringify(json),
+                inspect(error, { depth: null }),
+              );
 
               expect(
-                JSON.parse(encodeRefused(error)),
-                `${label}: the refusal holds its reason and the actions, no more`,
-              ).toEqual(refusal("wider", each.actions, more));
+                Object.keys(Predicate.isObject(json) ? json : {}).toSorted(),
+                `${label}: the refusal holds its reason, the actions and the answer`,
+              ).toEqual(["_tag", "answered", "asked", "opened", "reason"]);
+              expect(outcome(answer), `${label}: refused as wider`).toEqual(
+                refusal(world, seed, "wider", each.actions, more),
+              );
             }
 
             for (const secret of secrets) {
               expect(
-                texts.filter((each) => each.includes(secret)),
-                `${label}: the secret is in no text`,
+                secretNeedles(secret).filter((needle) => texts.some((text) => text.includes(needle))),
+                `${label}: no secret the host handed out is in any text, in any form`,
               ).toEqual([]);
             }
           }
 
-          expect(secrets.length, "three grants were given").toBe(3);
+          expect(new Set(secrets).size, "each of the four grants had its own secret").toBe(4);
 
           yield* done("N6");
         }),

@@ -6,6 +6,7 @@
 // A generator's reach is part of its law: `reachedGrants` names the classes, each read off the drawn world itself, so a class dropped from the
 // generator fails the law that names it, loudly.
 import { Arbitrary, Context, DateTime, Duration, Effect, Redacted, Schema } from "effect";
+import { Base64, Base64Url, Hex } from "effect/encoding";
 import * as AccessGrant from "./AccessGrant.ts";
 import { between, path } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
@@ -306,3 +307,30 @@ export const REFUSED_LASTS: ReadonlyArray<readonly [label: string, value: unknow
 
 /** The accepted texts of `codehost.grant.lasts` (d1). */
 export const ACCEPTED_LASTS: ReadonlyArray<string> = [...LASTS_TEXTS, "500 millis", "10 minutes", "1 week"];
+
+// ---------------------------------------------------------------------------------------------------------
+// Where a secret could show
+// ---------------------------------------------------------------------------------------------------------
+
+/** The forms a text is written in elsewhere: as it is, as JSON text holds it, in base64, in base64url, in hex, and percent-encoded. */
+const forms = (text: string): ReadonlyArray<string> => [
+  text,
+  JSON.stringify(text).slice(1, -1),
+  Base64.encode(text),
+  Base64Url.encode(text),
+  Hex.encode(text),
+  encodeURIComponent(text),
+];
+
+/**
+ * The base64 text a secret makes inside a longer text, at each of the three alignments a base64 writer meets it: the first and last groups are cut
+ * off, since they mix the secret with what is around it, and what stays is the same wherever the secret sits.
+ */
+const inside = (text: string, encode: (input: string) => string): ReadonlyArray<string> =>
+  [0, 1, 2].map((offset) => encode(`${"A".repeat(offset)}${text}`).slice(offset > 0 ? 4 : 0, -4));
+
+/** Every text that shows a secret: its forms, and its base64 and base64url inside a longer text. */
+export const secretNeedles = (secret: string): ReadonlyArray<string> =>
+  [...forms(secret), ...inside(secret, Base64.encode), ...inside(secret, Base64Url.encode)].filter(
+    (each) => each !== "",
+  );
