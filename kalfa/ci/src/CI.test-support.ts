@@ -363,6 +363,12 @@ export interface Played {
   readonly calls: ReadonlyArray<{ readonly play: Play; readonly after: ReadonlyArray<Row> }>;
 }
 
+/** Job names with one that counts among them: the setting's first counting job is added when none of them counts, so a request of them is taken. */
+export const withCounting = (raw: RawSettings, names: ReadonlyArray<string>): ReadonlyArray<string> =>
+  raw.jobs.some((job) => job.counts && names.includes(job.name))
+    ? names
+    : [...names, raw.jobs.find((job) => job.counts)?.name ?? Arr.getUnsafe(raw.jobs, 0).name];
+
 /** The jobs a request runs: the setting's when it names none, and else the named ones in the setting's order, each once. */
 export const resolved = (raw: RawSettings, named: ReadonlyArray<string> | undefined): ReadonlyArray<RawJob> =>
   named === undefined ? raw.jobs : raw.jobs.filter((job) => named.includes(job.name));
@@ -409,9 +415,9 @@ const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
       const mask = roll();
       const subset = raw.jobs.filter((_, index) => ((mask >> index) & 1) === 1).map((job) => job.name);
 
-      // Named jobs: none named, the setting's in another order with a repeat, or a drawn few; never an empty list. A named ask with no drawn job
-      // names the setting's first.
-      const few = subset.length === 0 ? [Arr.getUnsafe(raw.jobs, 0).name] : subset;
+      // Named jobs: none named, the setting's in another order with a repeat, or a drawn few; never an empty list, and one that counts among them.
+      // A named ask with no drawn job counting names the setting's first counting job too.
+      const few = withCounting(raw, subset);
       const named =
         jobs === "none named" || (jobs === "drawn" && (word === 0 || subset.length === 0))
           ? undefined
@@ -739,3 +745,26 @@ export const settled = (check: () => boolean, tries = 100): Effect.Effect<boolea
 /** The build ids a played history asked for, in order. */
 export const askedBuilds = (played: Played): ReadonlyArray<BuildId> =>
   played.calls.flatMap((call) => (call.play.kind === "request" ? [buildFor(toRequest(call.play.id))] : []));
+
+// ---- asks that name only jobs that do not count: the plan's class (af)
+
+/** Settings with one job that counts and two or more that do not, and the asks of (af): one and several uncounted jobs, and one with a counting job among them. */
+export const uncountedAsks = (texture: RepeatTexture) => {
+  const base = repeatSettings(texture);
+  const names = Arr.makeBy(
+    Math.max(3, base.jobs.length),
+    (index) => `j${index}${texture.pool.replaceAll(/[^A-Za-z0-9]/gu, "").slice(0, 4)}`,
+  );
+  const raw: RawSettings = { ...base, jobs: names.map((name, index) => ({ name, counts: index === 0 })) };
+  const rest = names.slice(1);
+
+  return {
+    raw,
+    refused: [
+      { label: "one job that does not count", jobs: rest.slice(0, 1) },
+      { label: "several jobs, none that counts", jobs: rest },
+      { label: "several jobs, none that counts, one named twice", jobs: [...rest, ...rest.slice(0, 1)] },
+    ],
+    taken: { label: "the uncounted jobs and one that counts", jobs: [...rest, Arr.getUnsafe(names, 0)] },
+  };
+};

@@ -13,7 +13,7 @@ import { Read } from "./Read.ts";
 import type * as Settings from "./Settings.ts";
 import type { Slots } from "./Slots.ts";
 
-// T4. Plant: add `IdReused` to `request`'s error: the first line fails; require `Ledger` in place of `RemoteLedger`, or `MemoryBuildHost`, of `CI.layer`:
+// T4. Plant: leave `NothingCounts` out of `request`'s error: the first line fails. Plant: add `IdReused` to `request`'s error: the first line fails; require `Ledger` in place of `RemoteLedger`, or `MemoryBuildHost`, of `CI.layer`:
 // the layer line fails; let `get` drop `CiUnavailable`: the get line fails.
 const service = (
   values: Settings.Values,
@@ -26,7 +26,12 @@ const service = (
   expectTypeOf(CI.CI.use((ci) => ci.request(ask, id))).toEqualTypeOf<
     Effect.Effect<
       Build.BuildId,
-      Errors.UnknownClass | Errors.UnknownJob | Errors.NoSuchCommit | Errors.CiRefused | Errors.CiUnavailable,
+      | Errors.UnknownClass
+      | Errors.UnknownJob
+      | Errors.NothingCounts
+      | Errors.NoSuchCommit
+      | Errors.CiRefused
+      | Errors.CiUnavailable,
       CI.CI
     >
   >();
@@ -48,7 +53,7 @@ const service = (
   >();
 };
 
-it("T4 type: request fails with exactly CI's five errors, get of a build with NoSuchBuild or CiUnavailable, and CI.layer needs only a build host and a RemoteLedger, which the memory Ledger gives and so does wrapRemote over it, and a layer of the Ledger's key alone does not", () => {
+it("T4 type: request fails with exactly CI's six errors, get of a build with NoSuchBuild or CiUnavailable, and CI.layer needs only a build host and a RemoteLedger, which the memory Ledger gives and so does wrapRemote over it, and a layer of the Ledger's key alone does not", () => {
   // type: the compiler checks the lines of `service`; this only names the law.
   expectTypeOf(service).toBeFunction();
 });
@@ -76,6 +81,7 @@ const calls = (
       | Errors.BuildCanceled
       | Errors.UnknownClass
       | Errors.UnknownJob
+      | Errors.NothingCounts
       | Errors.NoSuchCommit
       | Errors.CiRefused
       | Errors.CiUnavailable,
@@ -91,7 +97,7 @@ const calls = (
   expectTypeOf(refused).toBeArray();
 };
 
-it("T5 type: watch of Read.build is a Stream of Build failing NoSuchBuild or CiUnavailable, watch of Read.slots a Stream of Slots failing CiUnavailable, endings takes an Option of EndingNumber and is a Stream of Numbered, and CI.verdict is exactly a Verdict with request's errors and BuildCanceled, needing CI", () => {
+it("T5 type: watch of Read.build is a Stream of Build failing NoSuchBuild or CiUnavailable, watch of Read.slots a Stream of Slots failing CiUnavailable, endings takes an Option of EndingNumber and is a Stream of Numbered, and CI.verdict is exactly a Verdict with request's errors, NothingCounts among them, and BuildCanceled, needing CI", () => {
   // type: the compiler checks the lines of `calls`; this only names the law.
   expectTypeOf(calls).toBeFunction();
 });

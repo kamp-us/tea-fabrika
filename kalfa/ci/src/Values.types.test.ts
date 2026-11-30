@@ -134,7 +134,7 @@ interface Reasons {
   readonly unavailable: Errors.CiUnavailable;
 }
 
-// T3. Plant: add `BadEntry` to `CiRefused`'s reason (the exact-union line fails): red; drop `override readonly cause` from either error (the cause line fails): red; name a reason of `CiUnavailable` `Refused`: red.
+// T3. Plant: make `NothingCounts` a reason of `CiRefused`: red. Plant: add `BadEntry` to `CiRefused`'s reason (the exact-union line fails): red; drop `override readonly cause` from either error (the cause line fails): red; name a reason of `CiUnavailable` `Refused`: red.
 const errorTypes = ({ refusal, unavailable }: Reasons) => {
   // `BuildCanceled` is its own error at the top: not a reason of `CiRefused` or `CiUnavailable`.
   expectTypeOf<Errors.BuildCanceled["_tag"]>().toEqualTypeOf<"BuildCanceled">();
@@ -142,6 +142,13 @@ const errorTypes = ({ refusal, unavailable }: Reasons) => {
   expectTypeOf<Errors.BuildCanceled["build"]>().toEqualTypeOf<Build.BuildId>();
   expectTypeOf<
     Extract<Errors.CiRefused["reason"] | Errors.CiUnavailable["reason"], Errors.BuildCanceled>
+  >().toBeNever();
+
+  // `NothingCounts` too, and it names the jobs that were asked.
+  expectTypeOf<Errors.NothingCounts["_tag"]>().toEqualTypeOf<"NothingCounts">();
+  expectTypeOf<Errors.NothingCounts["jobs"]>().toEqualTypeOf<readonly [Build.JobName, ...Array<Build.JobName>]>();
+  expectTypeOf<
+    Extract<Errors.CiRefused["reason"] | Errors.CiUnavailable["reason"], Errors.NothingCounts>
   >().toBeNever();
 
   expectTypeOf<Errors.CiRefused["reason"]>().toEqualTypeOf<AdmissionRefused | TooBig | IdReused>();
@@ -171,7 +178,7 @@ it("T2 type: Values has exactly classes, slots, jobs and conflicts, a literal an
   expectTypeOf(settingTypes).toBeFunction();
 });
 
-it("T3 type: the reasons of CiRefused and CiUnavailable are exactly the plan's unions, each cause is typed as its reason, and catchReason of IdReused compiles; BuildCanceled is its own error, never a reason", () => {
+it("T3 type: the reasons of CiRefused and CiUnavailable are exactly the plan's unions, each cause is typed as its reason, and catchReason of IdReused compiles; BuildCanceled and NothingCounts are each their own error, never a reason", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(errorTypes).toBeFunction();
 });

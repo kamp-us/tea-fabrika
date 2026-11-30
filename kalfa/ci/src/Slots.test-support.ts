@@ -425,7 +425,8 @@ export const refusedFacts = (history: History, texture: HistoryTexture): Readonl
   }
 
   const stranger = buildText(`${texture.pool.slice(10, 30)}.stranger`);
-  const job = Arr.getUnsafe(history.raw.jobs, 0);
+  // A job that counts, so the unlisted class is the one thing wrong with the request.
+  const job = history.raw.jobs.find((each) => each.counts) ?? Arr.getUnsafe(history.raw.jobs, 0);
   const finished = { [job.name]: "passed" } as const;
 
   const missing = (label: string, fact: Fact, build: string): Refused => ({
@@ -763,6 +764,21 @@ export const asks = (texture: AskTexture): ReadonlyArray<Ask> => {
       ],
     };
   });
+};
+
+// ---- requests with no job that counts: the plan's class (ae)
+
+/** The requests of (ae), each of a valid shape but with no job that counts: one job, and several. */
+export const uncounted = (
+  texture: AskTexture,
+): ReadonlyArray<{ readonly label: string; readonly jobs: ReadonlyArray<RawJob> }> => {
+  const settings = settingsFrom({ ...texture.settings, jobCount: Math.max(2, texture.settings.jobCount) });
+  const none = settings.jobs.map((job) => ({ ...job, counts: false }));
+
+  return [
+    { label: "one job that does not count", jobs: none.slice(0, 1) },
+    { label: "several jobs, none that counts", jobs: none },
+  ];
 };
 
 /** A request id from its text. */

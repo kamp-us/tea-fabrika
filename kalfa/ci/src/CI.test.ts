@@ -1,4 +1,4 @@
-// C1 to C11, W1 to W3, V1, V2, N1 to N3, S1 and S2, the laws of the CI service over the memory host and a memory ledger. Each draws its whole class: every run makes one value of each
+// C1 to C11, W1 to W3, V1 to V3, N1 to N3, S1 and S2, the laws of the CI service over the memory host and a memory ledger. Each draws its whole class: every run makes one value of each
 // class the law names, plays it through `CI.request`, `CI.get` and the host's controls, and reads what CI kept on its Ledger stream. A law that waits for
 // CI's fiber reads again after `Effect.yieldNow`, at most 100 times; the clock is the test's own. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
@@ -53,7 +53,9 @@ import {
   Nonce,
   nonceLayer,
   type Trouble,
+  uncountedAsks,
   unlisted,
+  withCounting,
   waitingFact,
   Watched,
   watchedLedger,
@@ -280,8 +282,10 @@ it.effect.prop(
       const [first, second] = [Arr.getUnsafe(raw.classes, 0), Arr.getUnsafe(raw.classes, 1)];
       const mask = Arr.getUnsafe(drawn.rolls, 0);
       const picked = names.filter((_, index) => ((mask >> index) & 1) === 1);
-      const subset = picked.length === 0 ? [Arr.getUnsafe(names, 0)] : picked;
-      const changedJobs = subset.length === names.length ? [Arr.getUnsafe(names, 0)] : names;
+      // A subset with a job that counts among them, and a changed list that still holds one.
+      const subset = names.filter((name) => withCounting(raw, picked).includes(name));
+      const counting = Arr.getUnsafe(withCounting(raw, []), 0);
+      const changedJobs = subset.length === names.length ? [counting] : names;
       const one = `${drawn.pool.slice(0, 30)}.one`;
       const two = `${drawn.pool.slice(30, 60)}.two`;
 
@@ -312,7 +316,7 @@ it.effect.prop(
           yield* Effect.exit(request(ask(other, first), one)),
           yield* Effect.exit(request(ask(unheld, first), one)),
           yield* Effect.exit(request(ask(held, second), one)),
-          yield* Effect.exit(request(ask(held, first, [Arr.getUnsafe(names, names.length - 1)]), one)),
+          yield* Effect.exit(request(ask(held, first, [counting]), one)),
           yield* Effect.exit(request(ask(held, first, changedJobs), two)),
         ];
 
@@ -1329,7 +1333,7 @@ it.effect.prop(
       const first = Arr.getUnsafe(raw.classes, 0);
       const mask = Arr.getUnsafe(drawn.rolls, 0);
       const picked = names.filter((_, index) => ((mask >> index) & 1) === 1);
-      const subset = picked.length === 0 ? [Arr.getUnsafe(names, 0)] : picked;
+      const subset = names.filter((name) => withCounting(raw, picked).includes(name));
 
       // (j) under (aa): the rival and CI ask the same thing in two ways, jobs left out against named as the setting lists them, and a subset named
       // in another order with a repeat against it named in order.
@@ -2012,6 +2016,71 @@ it.effect.prop(
         expect(failure(seen.verdict), `${each.label}: with an equal error`).toEqual(failure(seen.asked));
         expect(said(seen.verdict), `${each.label}: never NoSuchBuild`).not.toBe("NoSuchBuild");
       }
+    }),
+  RUNS,
+);
+
+// V3. Plant: let such a request through (2156's D7): (af) red; check after the read, so a known id answers as one on record: (af) red.
+it.effect.prop(
+  "V3 nothing counts: a request, and a verdict, whose jobs hold none that counts fails NothingCounts with the asked names, writes nothing and calls no host, for a new request id and a known one; with one counting job among them it is asked as today",
+  { drawn: repeatTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const { raw, refused, taken } = uncountedAsks(drawn);
+      const values = yield* startedValues(raw);
+      const held = Arr.getUnsafe(commitsFrom(drawn.commits, 1), 0);
+      const klass = Arr.getUnsafe(raw.classes, 0);
+      const id = (label: string) => `${drawn.pool.slice(0, 30)}.${label.replaceAll(" ", "-").replaceAll(",", "")}`;
+
+      for (const each of refused) {
+        for (const known of [false, true]) {
+          const label = `${each.label}, ${known ? "a known" : "a new"} request id`;
+          const name = id(each.label);
+
+          const seen = yield* Effect.gen(function* () {
+            if (known) {
+              yield* request(ask(held, klass, taken.jobs), name);
+            }
+
+            const before = { kept: yield* stored, asked: yield* calls };
+            const asked = yield* Effect.exit(request(ask(held, klass, each.jobs), name));
+
+            // A verdict let through would wait for an ending that never comes: it is read on its own fiber.
+            const reader = yield* follow(
+              Stream.fromEffect(Effect.exit(CI.verdict(ask(held, klass, each.jobs), toRequest(name)))),
+            );
+
+            yield* settled(() => reader.items.length > 0);
+            const verdict = reader.items[0] ?? Exit.succeed("still waiting");
+
+            return { before, asked, verdict, kept: yield* stored, calls: yield* calls };
+          }).pipe(Effect.scoped, Effect.provide(world(values, [held])));
+
+          for (const [call, exit] of [
+            ["request", seen.asked],
+            ["verdict", seen.verdict],
+          ] as const) {
+            const error = failure(exit);
+
+            expect(said(exit), `${label}: ${call} fails`).toBe("NothingCounts");
+            expect(
+              Predicate.hasProperty(error, "jobs") ? error.jobs : undefined,
+              `${label}: ${call} names the jobs asked`,
+            ).toEqual(each.jobs);
+          }
+
+          expect(seen.kept, `${label}: writes nothing`).toEqual(seen.before.kept);
+          expect(seen.calls, `${label}: calls no host`).toEqual(seen.before.asked);
+        }
+      }
+
+      const answered = yield* Effect.exit(request(ask(held, klass, taken.jobs), id("taken"))).pipe(
+        Effect.provide(world(values, [held])),
+      );
+
+      expect(Exit.isSuccess(answered) ? answered.value : said(answered), `${taken.label}: asked as today`).toBe(
+        buildText(id("taken")),
+      );
     }),
   RUNS,
 );
