@@ -1,11 +1,13 @@
 // Who a service sends as: a plain token, the App, or one installation of it, over a wire that carries only a token or
 // nobody. `@octokit/auth-app` signs the App's JWT and asks, keeps and renews the installation token; the one request it
-// makes goes through this same service, so it gets the client's headers, redirect rules, spans and test fake. Not
-// exported from the package: the live Layer and the laws use it.
+// makes goes through this same service, so it gets the client's headers, redirect rules, spans and test fake. auth-app's two
+// retries from its `hook`, a JWT GitHub refuses for its time and a new token's first 401, are done here, since the client does
+// not use the hook. Not exported from the package: the live Layer and the laws use it.
 import { createAppAuth } from "@octokit/auth-app";
-import { type Cause, type Duration, Effect, Exit, Predicate, Redacted, Schema } from "effect";
+import { type Cause, DateTime, Duration, Effect, Exit, Option, Predicate, Redacted, Schedule, Schema } from "effect";
 import * as GitHub from "../GitHub.ts";
 import * as Login from "../Login.ts";
+import { errorBody } from "./wire.ts";
 
 /** What a login-aware service hands the wire: a request sent with a token, or with nobody. */
 export type Sent = Omit<GitHub.Request, "auth"> & {
@@ -110,6 +112,43 @@ const asking = <A>(
 
 const bearer = (token: string) => GitHub.Auth.Token({ token: Redacted.make(token) });
 
+// ---- auth-app 8.3.1's two retries, from `hook.js`
+
+/** `hook.js` lines 7-15: GitHub's words for a JWT whose time it does not take. A search, as auth-app's `match` is. */
+const SKEWED: ReadonlyArray<RegExp> = [
+  /'Expiration time' claim \('exp'\) is too far in the future/,
+  /'Expiration time' claim \('exp'\) must be a numeric value representing the future time at which the assertion expires/,
+  /'Issued at' claim \('iat'\) must be an Integer representing the time that the assertion was issued/,
+];
+
+const wholeSeconds = (at: DateTime.DateTime) => Math.floor(DateTime.toEpochMillis(at) / 1000);
+
+/**
+ * How many whole seconds GitHub's clock is ahead of ours, when a reply refuses a JWT for its time and its `date` header says
+ * GitHub's time (`hook.js` lines 22-35). Any status of 400 or more, as `@octokit/request` throws for.
+ */
+const skewOf = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<number> => {
+  const said = errorBody(reply.body).message;
+
+  return reply.status >= 400 && said !== undefined && SKEWED.some((text) => text.test(said))
+    ? Option.fromUndefinedOr(reply.headers["date"]).pipe(
+        Option.flatMap(DateTime.make),
+        Option.map((github) => wholeSeconds(github) - wholeSeconds(now)),
+      )
+    : Option.none();
+};
+
+/**
+ * `hook.js` lines 70-94, auth-app's "token replication delay": a token less than 5 seconds old may not have reached all of
+ * GitHub's servers yet.
+ */
+const REPLICATION_DELAY = Duration.seconds(5);
+
+/** The waits between tries of a token still replicating: 1 s, then 2 s, then 3 s..., as auth-app's `retries * 1e3`. */
+const replicating = Schedule.forever.pipe(
+  Schedule.modifyDelay(({ attempt }) => Effect.succeed(Duration.seconds(attempt))),
+);
+
 /** A plain token: each `login` route goes with it, and an `auth: "app"` route is a mistake in the code. */
 const withToken = (login: Login.Token, wire: Wire): GitHub.GitHub["Service"] => ({
   poll: wire.poll,
@@ -148,22 +187,32 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
       return { data: exit.value };
     });
 
+  const options = {
+    appId: login.appId,
+    privateKey: Redacted.value(login.key),
+    // SAFETY: auth-app 8.3.1 calls its `request` only as `request(route, payload)` for the token route, and reads only
+    // `data` of its answer (`get-installation-authentication.js`); `request` does that, and nothing else of Octokit's
+    // request interface is reached.
+    request: request as NonNullable<Parameters<typeof createAppAuth>[0]["request"]>,
+  };
+
   const auth = yield* Effect.try({
     try: () =>
       createAppAuth({
-        appId: login.appId,
-        privateKey: Redacted.value(login.key),
+        ...options,
         ...(login._tag === "Installation" ? { installationId: login.installationId } : {}),
-        // SAFETY: auth-app 8.3.1 calls its `request` only as `request(route, payload)` for the token route, and reads only
-        // `data` of its answer (`get-installation-authentication.js`); `request` does that, and nothing else of Octokit's
-        // request interface is reached.
-        request: request as NonNullable<Parameters<typeof createAppAuth>[0]["request"]>,
       }),
     catch: (thrown) => asLoginFailure(kind, check)(keyRefused(thrown)),
   });
 
   const jwt = (operation: string) =>
     asking(kind, operation, () => auth({ type: "app" })).pipe(Effect.map((app) => bearer(app.token)));
+
+  /** A JWT signed `seconds` off our clock, by auth-app's own `timeDifference`, as its hook signs the resend. */
+  const skewedJwt = (seconds: number, operation: string) =>
+    asking(kind, operation, () => createAppAuth({ ...options, timeDifference: seconds })({ type: "app" })).pipe(
+      Effect.map((app) => bearer(app.token)),
+    );
 
   const installationToken = (installation: Login.Installation, operation: string) =>
     asking(kind, operation, () =>
@@ -173,17 +222,66 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
         ...(installation.repositories === undefined ? {} : { repositoryNames: [...installation.repositories] }),
         ...(installation.permissions === undefined ? {} : { permissions: { ...installation.permissions } }),
       }),
-    ).pipe(Effect.map((given) => bearer(given.token)));
+    ).pipe(Effect.map((given) => ({ auth: bearer(given.token), createdAt: given.createdAt })));
+
+  /** A request sent with the App's JWT, and once more signed on GitHub's clock when GitHub refuses it for its time. */
+  const asApp = (request: GitHub.Request) =>
+    Effect.gen(function* () {
+      const reply = yield* jwt(request.route).pipe(Effect.flatMap((auth) => wire.send({ ...request, auth })));
+      const skew = skewOf(reply, yield* DateTime.now);
+
+      // Whatever comes back to the resend is the answer, and the difference is not kept, as in auth-app's hook.
+      if (Option.isNone(skew)) {
+        return reply;
+      }
+
+      yield* Effect.annotateCurrentSpan({ "kalfa.github.skew": skew.value });
+
+      return yield* skewedJwt(skew.value, request.route).pipe(
+        Effect.flatMap((auth) => wire.send({ ...request, auth })),
+      );
+    });
+
+  /** A request sent with the installation token, and sent again on a 401 to a try that starts within 5 seconds of its making. */
+  const asInstallation = (installation: Login.Installation, request: GitHub.Request) =>
+    Effect.gen(function* () {
+      const given = yield* installationToken(installation, request.route);
+      const madeAt = DateTime.make(given.createdAt);
+      // How many times the request was sent: this one fiber owns it.
+      let tries = 0;
+
+      // The time is read before each send, as auth-app reads its own before each try. Every try sends the same token.
+      const once = Effect.suspend(() => {
+        tries += 1;
+
+        return Effect.zip(DateTime.now, wire.send({ ...request, auth: given.auth }));
+      });
+
+      const [, reply] = yield* Effect.repeat(once, {
+        schedule: replicating,
+        while: ([sentAt, sent]) =>
+          sent.status === 401 &&
+          Option.exists(madeAt, (made) => Duration.isLessThan(DateTime.distance(made, sentAt), REPLICATION_DELAY)),
+      }).pipe(
+        Effect.ensuring(
+          Effect.suspend(() =>
+            tries > 1 ? Effect.annotateCurrentSpan({ "kalfa.github.retries": tries - 1 }) : Effect.void,
+          ),
+        ),
+      );
+
+      return reply;
+    });
 
   const service: GitHub.GitHub["Service"] = {
     poll: wire.poll,
     send: (request) =>
       GitHub.Auth.$match(request.auth, {
-        Login: () => (login._tag === "App" ? jwt(request.route) : installationToken(login, request.route)),
-        App: () => jwt(request.route),
-        Token: (auth) => Effect.succeed(auth),
-        None: (auth) => Effect.succeed(auth),
-      }).pipe(Effect.flatMap((auth) => wire.send({ ...request, auth }))),
+        Login: () => (login._tag === "App" ? asApp(request) : asInstallation(login, request)),
+        App: () => asApp(request),
+        Token: (auth) => wire.send({ ...request, auth }),
+        None: (auth) => wire.send({ ...request, auth }),
+      }),
   };
 
   // The check, before the service is given: GET /app for the App, the token route for an installation.

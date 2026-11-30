@@ -168,8 +168,10 @@ wrapper for a cause is told, in the lint config and by name, to leave this class
 ## The span
 
 Each call runs in one span, `github.call`, with `http.request.method`, `kalfa.github.operation` (the route text) and, once a
-reply came, `http.response.status_code`. No path, query, header or value is put in it. The package never logs and never
-prints.
+reply came, `http.response.status_code`. A logged-in call that was sent again also has `kalfa.github.skew`, the whole
+seconds GitHub's clock is ahead of ours that the JWT was signed again with, or `kalfa.github.retries`, how many times a 401
+was sent again; each is there only when it happened. No path, query, header or value is put in it. The package never logs
+and never prints.
 
 ## Call the real GitHub
 
@@ -258,6 +260,14 @@ const live = GitHubLive.layer({ login: bot, settings });
   (`GitHub.Login.Permissions`). An empty list, an empty set, an unknown permission and a level GitHub lacks do not build.
 - **auth-app's one request goes through this client**: the token route is sent with `GitHub.call`, so it gets the same
   address, headers, redirect rules, span and errors as any call, and the fake below can answer it.
+- **Clock skew.** When GitHub refuses a request sent with the App's JWT because the JWT's time is off by its clock (its
+  `iat` and `exp` texts, at any status of 400 or more), the request is signed again on GitHub's clock, read from the reply's
+  `date` header, and sent once more; what comes back then is the answer. With no `date` that reads, the call fails with
+  GitHub's own `ClientError`. The difference is not kept, as in auth-app's own `hook`, which this client does not use.
+- **A new token's first 401.** A request sent with the installation token that gets a 401 is sent again with the same token
+  after 1 s, then 2 s, then 3 s..., while each try starts within 5 seconds of the token's making: a new token may not have
+  reached all of GitHub's servers. After the last try the call fails with GitHub's own 401. A call's own `token` and an
+  `auth: "none"` route are never sent again.
 - **What never shows:** no form of the key, a JWT or an installation token is in an error, a span or a log line.
 
 The real GitHub is read once per run by `GitHubLive.integration.test.ts`, anonymously: an anonymous read of a repo, `/zen` and
