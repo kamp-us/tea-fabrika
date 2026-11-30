@@ -1,10 +1,15 @@
 // The comment laws' pieces on GitHub over a plain fake: a fake that holds every number asked, a service that fails one route, and the client
 // failures (e1) to (e10), the posts (e8), the wrong checks (g) and the issues route's answers after the pulls route's 404 (v1) to (v5), each with
-// what a comment gives. `GitDataWorld.test-support.ts` reads the step failures too, for a host commit's steps.
+// what a comment gives; and a comment run through the layer, with what it gave and sent. `GitDataWorld.test-support.ts` reads the step
+// failures too, for a host commit's steps.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Effect, Layer, type Schema } from "effect";
+import { DateTime, Effect, Layer, Result, type Schema } from "effect";
+import { failureWord, withMost } from "../CodeHost.test-support.ts";
+import * as CodeHost from "../CodeHost.ts";
+import type * as Comment from "../Comment.ts";
 import type * as Errors from "../Errors.ts";
+import * as Write from "../Write.ts";
 import {
   failingWithError,
   NEVER_WAIT,
@@ -13,7 +18,34 @@ import {
   PostAComment,
   pullAsIssue,
   raw,
+  recorded,
+  sent,
 } from "./CodeHostGitHub.test-support.ts";
+import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+
+// ---------------------------------------------------------------------------------------------------------
+// A comment through the layer, and what it gave
+// ---------------------------------------------------------------------------------------------------------
+
+/** A comment through the host's comment writer, as a result. */
+export const commentOn = (on: Comment.Target, text: Comment.Text) =>
+  Effect.result(CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))));
+
+/** What a comment gave, as a law compares it: the word for a comment, or its failure's tag and a refusal's reason. */
+export const said = (answer: Result.Result<unknown, { readonly _tag: string }>) =>
+  Result.isSuccess(answer) ? "a comment" : failureWord(answer.failure);
+
+/** A comment over this `GitHub` service, with the requests it sent. */
+export const commentOver = (github: Layer.Layer<GitHub.GitHub>, on: Comment.Target, text: Comment.Text) =>
+  Effect.gen(function* () {
+    const answer = yield* commentOn(on, text);
+
+    return { answer, requests: yield* sent };
+  }).pipe(Effect.provide(CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(recorded(github)))));
+
+/** The route a comment's check reads: the pulls route for a change request, the issues route for an issue. */
+export const checkRoute = (on: Comment.Target): GitHub.RouteName =>
+  on._tag === "OnIssue" ? OneIssue.route : OnePull.route;
 
 // ---------------------------------------------------------------------------------------------------------
 // Comments over a plain fake, and the failures at each step

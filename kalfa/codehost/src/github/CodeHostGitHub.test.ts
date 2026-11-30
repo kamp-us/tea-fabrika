@@ -19,7 +19,6 @@ import {
   onIssue,
   reachedComments,
 } from "../Comment.test-support.ts";
-import type * as Comment from "../Comment.ts";
 import * as Errors from "../Errors.ts";
 import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
 import * as MemoryHost from "../MemoryHost.ts";
@@ -77,8 +76,12 @@ import * as CodeHostGitHub from "./CodeHostGitHub.ts";
 import {
   anyTarget,
   badPosts,
+  checkRoute,
+  commentOn,
+  commentOver,
   fallbacks,
   linkOf,
+  said,
   STEP_FAILURE_CLASSES,
   stepFailures,
   steppedOver,
@@ -437,24 +440,6 @@ it.effect.prop(
 // ---------------------------------------------------------------------------------------------------------
 // Comments: J1 to J3
 // ---------------------------------------------------------------------------------------------------------
-
-const commentOn = (on: Comment.Target, text: Comment.Text) =>
-  Effect.result(CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))));
-
-/** What a comment gave, as a law compares it: the word for a comment, or its failure's tag and a refusal's reason. */
-const said = (answer: Result.Result<unknown, { readonly _tag: string }>) =>
-  Result.isSuccess(answer) ? "a comment" : failureWord(answer.failure);
-
-/** A comment over this `GitHub` service, with the requests it sent. */
-const commentOver = (github: Layer.Layer<GitHub.GitHub>, on: Comment.Target, text: Comment.Text) =>
-  Effect.gen(function* () {
-    const answer = yield* commentOn(on, text);
-
-    return { answer, requests: yield* sent };
-  }).pipe(Effect.provide(CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(recorded(github)))));
-
-/** The route a comment's check reads: the pulls route for a change request, the issues route for an issue. */
-const checkRoute = (on: Comment.Target): GitHub.RouteName => (on._tag === "OnIssue" ? OneIssue.route : OnePull.route);
 
 const Body = Schema.Struct({ body: Schema.String });
 
