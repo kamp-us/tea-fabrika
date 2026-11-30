@@ -42,9 +42,6 @@ const credentialTraits = (text: string): ReadonlyArray<string> =>
     text.includes("#") ? "a hash" : "",
   ].filter((trait) => trait !== "");
 
-/** `text` with the character `bad` put into its middle. */
-export const credentialText = (text: string, bad: string): string => `${text.slice(0, 3)}${bad}${text.slice(3)}`;
-
 /** A drawn credential as plain text, and the classes both of its fields hold. */
 export const credentialArb = Arbitrary.all({ one: partArb, two: partArb, three: partArb }).pipe(
   Arbitrary.map(({ one, two, three }) => {
@@ -67,7 +64,7 @@ export const credentialFrom = (drawn: {
   new Credentials.Credential({ username: drawn.username, password: Redacted.make(drawn.password) });
 
 /** The kinds of character a credential may hold, each a range of code points (a lone surrogate is none of them: a credential refuses it, as F16 holds). */
-export const CODE_POINT_CLASSES = [
+const CODE_POINT_CLASSES = [
   "a one-byte character",
   "a two-byte character",
   "a three-byte character below the surrogates",
