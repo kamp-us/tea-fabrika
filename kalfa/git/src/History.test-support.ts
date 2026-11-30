@@ -11,6 +11,7 @@
 
 export {
   bytesArb,
+  intBetween,
   commitIdArb,
   ID_ACCEPT_CLASSES,
   ID_REFUSE_CLASSES,
