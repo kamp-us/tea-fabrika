@@ -6,10 +6,10 @@
  *
  * A provider gives a `Book`: one call that runs a body on a `Draft` as one atomic change, one that runs a body on the storage as it is kept, and a stream
  * that says when an atomic change kept an entry. `make` builds the Ledger on it, so every rule above the pure checks (`checks.ts`) and the admissions'
- * step (`admissions.ts`) lives here once, and each provider's spans have the same names and attributes by construction. A Draft call may throw a
- * `Fault`, which says its storage failed or a row did not decode: the core records the first one, closes the handle that made the call, and the atomic call
- * answers that failure and keeps nothing, whatever the step or the admission did with the throw. The core checks a stream name and an id before any Draft
- * call, so a value past the types never reaches a provider.
+ * step (`admissions.ts`) lives here once, and each provider's spans have the same names and attributes by construction. A Draft call may throw a `Failed`,
+ * which says its storage failed or a row did not decode: the core records the first one, and from then on no Draft call of that atomic change reaches the
+ * storage, so a database that rolled back by itself takes no write in autocommit. The atomic call answers that failure and keeps nothing, whatever the step or
+ * the admission did with the throw. The core checks a stream name and an id before any Draft call, so a value past the types never reaches a provider.
  */
 import { Clock, Context, Data, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
 import { Placed, Position, Revision } from "../Entry.ts";
@@ -60,7 +60,7 @@ export interface Last {
 
 /**
  * A provider's storage, seen synchronously, inside one atomic call or one look. Each call answers at once, and is only made with a stream name and an id the
- * checks accept. A call may throw only a `Fault`.
+ * checks accept. A call may throw only a `Failed`.
  *
  * @category models
  */
@@ -84,7 +84,7 @@ export interface Draft {
  *
  * @category models
  */
-export class Fault extends Schema.TaggedError<Fault, { readonly brand: unique symbol }>()("Fault", {
+export class Failed extends Schema.TaggedError<Failed, { readonly brand: unique symbol }>()("Failed", {
   failure: Failure,
 }) {}
 
@@ -94,17 +94,17 @@ export class Fault extends Schema.TaggedError<Fault, { readonly brand: unique sy
  * @category models
  */
 export interface Book {
-  /** Runs `body` on a draft as one atomic change: kept when it answers a success, dropped when it answers a failure or throws a `Fault`, which fails it. */
+  /** Runs `body` on a draft as one atomic change: kept when it answers a success, dropped when it answers a failure or throws a `Failed`, which fails it. */
   readonly atomically: <A, B>(
     body: (draft: Draft) => Result.Result<A, B>,
   ) => Effect.Effect<Result.Result<A, B>, Failure>;
-  /** Runs `body` on the storage as it is kept, changing nothing. A `Fault` it throws fails it. */
+  /** Runs `body` on the storage as it is kept, changing nothing. A `Failed` it throws fails it. */
   readonly look: <A>(body: (draft: Draft) => A) => Effect.Effect<A, Failure>;
   /** One value now, then one after each atomic change that kept an entry. A wait reads the head again on each. */
   readonly grown: Stream.Stream<unknown>;
 }
 
-const isFault = Schema.is(Fault);
+const isFailed = Schema.is(Failed);
 
 const isSettings = Schema.is(Settings);
 
@@ -122,11 +122,11 @@ interface Answer {
 }
 
 /**
- * A provider's draft as one atomic call uses it: every call goes through, the first `Fault` any of them throws is recorded, and the entries kept are
- * counted. A handle over it works no more once a fault is recorded.
+ * A provider's draft as one atomic call uses it: every call goes through until one throws a `Failed`, which is recorded, and every call after it throws that
+ * same failure and reaches no storage. The entries kept are counted.
  */
 class Watch implements Draft {
-  private fault: Fault | undefined = undefined;
+  private first: Failed | undefined = undefined;
   private count = 0;
   private readonly draft: Draft;
 
@@ -134,9 +134,9 @@ class Watch implements Draft {
     this.draft = draft;
   }
 
-  /** The first fault a call threw, if one did. */
-  failed(): Fault | undefined {
-    return this.fault;
+  /** The first failure a call threw, if one did. */
+  recorded(): Failed | undefined {
+    return this.first;
   }
 
   /** How many entries this atomic call kept so far, charges included. */
@@ -145,11 +145,16 @@ class Watch implements Draft {
   }
 
   private through<A>(call: () => A): A {
+    // Once the storage failed, nothing more reaches it: SQLite may have rolled the transaction back by itself, and a later write would be kept in autocommit.
+    if (this.first !== undefined) {
+      throw this.first;
+    }
+
     try {
       return call();
     } catch (thrown) {
-      if (isFault(thrown)) {
-        this.fault ??= thrown;
+      if (isFailed(thrown)) {
+        this.first = thrown;
       }
 
       throw thrown;
@@ -253,13 +258,25 @@ interface Ran<A> {
 }
 
 /**
+ * Lets a Promise go, when a value is one: a step, an admission or a database that answered a Promise past its types has its rejection heard, so it does not end
+ * the process.
+ *
+ * @category guards
+ */
+export const letGo = (value: unknown): void => {
+  if (Predicate.isPromiseLike(value)) {
+    // oxlint-disable-next-line fabrika/no-promises -- edge: a Promise answered past the types, and this is the only way to hear its rejection.
+    value.then(undefined, () => undefined);
+  }
+};
+
+/**
  * Whether a step's answer is a plain value: no `Promise`, thenable or `Effect`. A Promise is let go here, so a rejection of it (a call the step made after its handle
  * closed) is heard and does not end the process. It may throw, from a `then` that throws when it is read or called.
  */
 const isPlainAnswer = (answer: unknown): boolean => {
   if (Predicate.isPromiseLike(answer)) {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: the step answered a Promise past its types, and this is the only way to hear its rejection.
-    answer.then(undefined, () => undefined);
+    letGo(answer);
 
     return false;
   }
@@ -312,8 +329,8 @@ class Gate {
 type Keep = (checked: Checks.Checked) => Result.Result<Answer, IdReused | RevisionConflict>;
 
 /**
- * A handle over the draft. Every call reads and writes the draft, and works only until `close`, or until a call of the draft has failed: a call after either
- * throws an `Error` naming the call and saying why, from `closed`. Its appends keep through `keep`.
+ * A handle over the draft. Every call reads and writes the draft, and works only until `close`: a call after it throws an `Error` naming the call and saying
+ * why, from `closed`. Once the storage failed, a call that reaches the draft throws that failure. Its appends keep through `keep`.
  */
 const handle = (
   draft: Watch,
@@ -326,10 +343,6 @@ const handle = (
   const guard = (call: string) => {
     if (!open) {
       throw new Error(`${call} was called after ${closed}`);
-    }
-
-    if (draft.failed() !== undefined) {
-      throw new Error(`${call} was called after the storage under the ledger failed`);
     }
   };
 
@@ -528,7 +541,7 @@ const annotated = <A>(effect: Effect.Effect<A, Failure>): Effect.Effect<A, Failu
   Effect.tapError(effect, (failure) => Effect.annotateCurrentSpan(Spans.Attribute.errorType, failure._tag));
 
 /**
- * Runs `body` on the book's draft as one atomic change, watched: a fault recorded by any Draft call fails the change with that fault, whatever the body did
+ * Runs `body` on the book's draft as one atomic change, watched: a failure recorded by any Draft call fails the change with it, whatever the body did
  * with the throw and whatever it answered, so the change keeps nothing.
  */
 const atomically = <A, B>(book: Book, body: (draft: Watch) => Result.Result<A, B>) =>
@@ -536,10 +549,10 @@ const atomically = <A, B>(book: Book, body: (draft: Watch) => Result.Result<A, B
     book.atomically((draft) => {
       const watched = new Watch(draft);
       const answer = body(watched);
-      const fault = watched.failed();
+      const failed = watched.recorded();
 
-      if (fault !== undefined) {
-        throw fault;
+      if (failed !== undefined) {
+        throw failed;
       }
 
       return answer;

@@ -10,7 +10,7 @@
  * `StorageFailed`, and a row that does not read back answers `BadRow`, each with the thrown value as its hidden cause. A wait hears the appends of its own
  * build only, so two builds over one database are not supported. The ledger never opens or closes the database: the app owns it, its file and its life.
  */
-import { Effect, Layer, Predicate, Redacted, Result, Schema, SubscriptionRef } from "effect";
+import { Effect, Layer, Redacted, Result, Schema, SubscriptionRef } from "effect";
 import { type Entry, Metadata, Position, Revision } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
 import { BadRow, StorageFailed } from "./Errors.ts";
@@ -208,7 +208,7 @@ const NOT_SYNCHRONOUS =
   "a database is synchronous: its run answers a list of rows at once, and its transaction runs its body once and answers what the body returned";
 
 const storageFailed = (cause: unknown) =>
-  new Provider.Fault({ failure: new StorageFailed({ cause: Redacted.make(cause) }) });
+  new Provider.Failed({ failure: new StorageFailed({ cause: Redacted.make(cause) }) });
 
 /** One call of the database, inside a Draft call: what it threw is the storage's failure, and so is an answer that is no list. */
 const rowsOf = (
@@ -234,7 +234,7 @@ const decoded = <A>(read: () => A): A => {
   const answer = Result.try(read);
 
   if (Result.isFailure(answer)) {
-    throw new Provider.Fault({ failure: new BadRow({ cause: Redacted.make(answer.failure) }) });
+    throw new Provider.Failed({ failure: new BadRow({ cause: Redacted.make(answer.failure) }) });
   }
 
   return answer.success;
@@ -298,17 +298,9 @@ const drafted = (database: Database, kept: () => void): Provider.Draft => ({
     rowsOf(database, NAMES, [encoder.encode(prefix).length, prefix]).map((row) => decoded(() => readName(row).stream)),
 });
 
-/** Lets a Promise go, so a rejection of one a database answered past its types is heard and does not end the process. */
-const letGo = (value: unknown): void => {
-  if (Predicate.isPromiseLike(value)) {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: a database answered a Promise past its types, and this is the only way to hear its rejection.
-    value.then(undefined, () => undefined);
-  }
-};
+const isFailed = Schema.is(Provider.Failed);
 
-const isFault = Schema.is(Provider.Fault);
-
-/** What a body threw that is no fault: the core's own defect, kept apart from what the database threw. */
+/** What a body threw that is no failure of the storage: the core's own defect, kept apart from what the database threw. */
 interface Escaped {
   readonly thrown: unknown;
 }
@@ -336,7 +328,7 @@ const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>
           );
 
           if (Result.isFailure(answer)) {
-            if (!isFault(answer.failure)) {
+            if (!isFailed(answer.failure)) {
               left.escaped = { thrown: answer.failure };
             }
 
@@ -372,7 +364,7 @@ const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>
         return Effect.succeed(left.dropped);
       }
 
-      return Effect.fail(isFault(thrown) ? thrown.failure : new StorageFailed({ cause: Redacted.make(thrown) }));
+      return Effect.fail(isFailed(thrown) ? thrown.failure : new StorageFailed({ cause: Redacted.make(thrown) }));
     }),
   look: <A>(body: (draft: Provider.Draft) => A) =>
     Effect.suspend(() => {
@@ -382,10 +374,32 @@ const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>
         return Effect.succeed(answer.success);
       }
 
-      return isFault(answer.failure) ? Effect.fail(answer.failure.failure) : Effect.die(answer.failure);
+      return isFailed(answer.failure) ? Effect.fail(answer.failure.failure) : Effect.die(answer.failure);
     }),
   grown: SubscriptionRef.changes(grown),
 });
+
+/** What a database whose text is not UTF-8 dies with: a list of streams compares a prefix by its UTF-8 bytes. */
+const NOT_UTF8 =
+  "a database keeps its text as UTF-8, since streams(prefix) compares UTF-8 bytes: set PRAGMA encoding = 'UTF-8' before its first table";
+
+/** Checks that the database keeps its text as UTF-8. A database that throws fails with `StorageFailed`; one past its types dies. */
+const encoded = (database: Database): Effect.Effect<void, StorageFailed> =>
+  Effect.suspend(() => {
+    const answer = Result.try(() => database.run("PRAGMA encoding", []));
+
+    if (Result.isFailure(answer)) {
+      return Effect.fail(new StorageFailed({ cause: Redacted.make(answer.failure) }));
+    }
+
+    Provider.letGo(answer.success);
+
+    if (!Array.isArray(answer.success)) {
+      return Effect.die(new Error(NOT_SYNCHRONOUS));
+    }
+
+    return answer.success[0]?.["encoding"] === "UTF-8" ? Effect.void : Effect.die(new Error(NOT_UTF8));
+  });
 
 /**
  * Makes the table when there is none, in one transaction, and checks that the database is synchronous: its `run` answered a list, and its `transaction` ran the
@@ -406,13 +420,13 @@ const made = (database: Database): Effect.Effect<void, StorageFailed> =>
       }),
     );
 
-    letGo(rows);
+    Provider.letGo(rows);
 
     if (Result.isFailure(answer)) {
       return Effect.fail(new StorageFailed({ cause: Redacted.make(answer.failure) }));
     }
 
-    letGo(answer.success);
+    Provider.letGo(answer.success);
 
     return answer.success === token && runs === 1 && Array.isArray(rows)
       ? Effect.void
@@ -422,7 +436,8 @@ const made = (database: Database): Effect.Effect<void, StorageFailed> =>
 /**
  * A Ledger on `database`, given as the Ledger and the RemoteLedger, one service under both keys, with the app's admissions in their order. Building it makes the
  * table when there is none and keeps what the database holds. A bad setting or a tag given twice dies naming it, as the memory ledger's does; a database that
- * throws while the table is made fails the build with `StorageFailed`; one that answers no list, or a Promise, dies saying the database is synchronous.
+ * throws while the table is made fails the build with `StorageFailed`; one that answers no list, or a Promise, dies saying the database is synchronous; one
+ * whose text is not UTF-8 dies saying so.
  *
  * @category layers
  */
@@ -435,6 +450,7 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
     Effect.gen(function* () {
       const rules = yield* Provider.ready(settings, admissions ?? []);
 
+      yield* encoded(database);
       yield* made(database);
 
       const grown = yield* SubscriptionRef.make(0);

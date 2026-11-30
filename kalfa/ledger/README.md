@@ -333,16 +333,16 @@ const program = Effect.gen(function* () {
 - **A `Database`** is what the ledger reaches: `run(query, params)` runs one statement and answers its rows at once, and `transaction(body)` runs `body` as one SQLite
   transaction, committing when it returns and rolling back when it throws. One that answers a Promise or no list, or runs a body more than once, is no
   `Database`: the types refuse it, and one sent past the types dies when the layer is built, saying the database is synchronous. An async SQLite such as D1
-  does not fit.
+  does not fit. A database whose text is not UTF-8 dies when the layer is built, naming UTF-8, since a list compares UTF-8 bytes.
 - **Two adapters** make one: `fromNodeSqlite(db)` takes a `node:sqlite` `DatabaseSync`, and `fromBetterSqlite3(db)` a `better-sqlite3` `Database`. Each is typed
-  by the few calls it makes, so `/sqlite` imports no driver, and each prepares a statement once per database. Any other synchronous SQLite fits the port in
+  by the few calls it makes, so `/sqlite` imports no driver, and each prepares a statement once per database. Any other synchronous SQLite fits the database in
   a few lines of the caller's.
 - **One SQLite transaction per write.** An append, its admissions and their charges are one `transaction` of the database, and so is a whole transaction's step, every
   append and admission inside it. A refusal of steps 1 to 8 reaches no database at all, and a read, a wait and a list run with no transaction.
 - **The ledger never opens or closes the database.** The app owns it, its file and its life.
 - **Two failures the memory ledger never has.** A throw from the database is `StorageFailed`, and a row that does not read back (a body that is no JSON,
   metadata that is no record, an id that is no `EntryId`, an empty type, a revision of 0) is `BadRow`, each holding the thrown value as its hidden cause. A
-  fault keeps nothing: the transaction rolls back, also when the step or an admission caught what the handle threw, and a wait is not woken. A bad row fails
+  failure keeps nothing: the transaction rolls back, also when the step or an admission caught what the handle threw, and a wait is not woken. A bad row fails
   only the call that decodes it: a read of its stream, a resend of its id, a step that reads it, also when it catches. A call's span sets `error.type` to the
   failure's tag and ends failed, and no span or rendering of the failure shows its cause.
 - **Odd text is plain text.** `streams(prefix)` compares UTF-8 bytes, so `%`, `_`, `*`, `?`, `[` and a NUL in a name are plain characters, as they are in
@@ -358,7 +358,7 @@ const program = Effect.gen(function* () {
 in an append, so each provider's spans have the same names and attributes. A provider gives a `Book`: `atomically(body)` runs `body` on a `Draft` as one
 atomic change, kept when it answers a success and dropped when it answers a failure; `look(body)` runs `body` on the storage as kept; and `grown` says when an
 atomic change kept an entry. A `Draft` is the storage seen synchronously (`get`, `head`, `entries`, `last`, `keep`, `names`), and a call of it may throw only a
-`Fault` holding the failure: the core records the first one and the atomic change fails with it, keeping nothing. The core checks a stream name and an id
+`Failed` holding the failure: the core records the first one, lets no later Draft call reach the storage, and the atomic change fails with it, keeping nothing. The core checks a stream name and an id
 before any Draft call, so a value past the types never reaches a provider. The memory ledger is a Draft over its one state, and the SQLite ledger a Draft over
 its statements.
 
