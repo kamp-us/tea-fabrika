@@ -6,7 +6,8 @@ memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets (`@kalfa/secr
 replacing a generated key comes in later slices of the same ticket (https://github.com/kamp-us/tea-fabrika/issues/2053). The words
 are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports `@kalfa/config` and no other package of this repository, no Node module and no telemetry. It never logs and never prints:
+It imports `@kalfa/config` and `@kalfa/diagnostics` and no other package of this repository, no Node module and no telemetry. Its laws
+also import `@kalfa/permissions`, as a dev dependency only. It never logs and never prints:
 a console line is a place a value could land. Effect's `effect/crypto` is reached in one file only, `src/Signer.ts`.
 
 ## Names
@@ -30,7 +31,7 @@ TurnKey.object; // "secret:transport/turn-key", the text the app's guard checks
 
 // Fetched by yielding it, with the app's guard piped on.
 const value = yield* TurnKey.pipe(MayFetchSecret.guard(subject, TurnKey.object));
-// Redacted<string>; fails SecretMissing | SecretsUnavailable (and Denied from the guard)
+// Redacted<string>; fails SecretMissing | SecretsUnavailable (and Denied | PermissionsUnavailable from the guard)
 
 // Wired once. `values` is what the app's own settings group gave for `SecretsSettings.all`.
 Secrets.layer({ stores: [SecretsMemory.store], declared: [TurnKey], settings: values });
@@ -47,7 +48,8 @@ item = "turn-key"
 
 - **A name is written in code.** `Secret.make` takes a literal name: a name typed as plain text, as a union, with a hole of plain text
   or as `any` does not compile, and a name `SecretName` refuses throws when the module that declares it loads.
-- **The proof.** Secrets imports nothing of Permissions. It reads one thing from a proof, its `object`, and that must be
+- **The proof.** The package's code imports nothing of Permissions; only its `Guard*` laws do, and they build a real Permissions proof,
+  so a change on either side that breaks the fit turns a Secrets law red. It reads one thing from a proof, its `object`, and that must be
   `secret:<name>`, which `Name.object` writes. A proof made for another object makes the fetch die, naming both objects, before any
   store is asked. So does a secret that is not in `declared`: it is checked by reference, so a copy of the same name is refused.
 - **The start check.** `Secrets.layer` checks every declared secret before the first use, in the order they are declared, and fails on
@@ -62,6 +64,31 @@ item = "turn-key"
   between fetches. A store that throws instead of failing is a defect of the fetch, and it is re-raised as a `StoreFailed` that holds the thrown error as a hidden cause, so the text it quotes shows nowhere. A fetch is one span, `secrets.fetch`, with `kalfa.secrets.name`, `kalfa.secrets.store` and, on success,
   `kalfa.secrets.version`.
 - **`secrets.routes`** is the one setting: the routes, at most one for each name.
+
+### With Permissions
+
+The app opens a fetch with its Permissions guard, piped on, on the secret's own object. The guard's errors join the fetch's, and its
+`RelationshipStore` takes the place of the proof key:
+
+```ts
+const value = yield* TurnKey.pipe(MayFetchSecret.guard("person:ann", TurnKey.object));
+// fails SecretMissing | SecretsUnavailable | Denied | PermissionsUnavailable; needs Secrets | RelationshipStore
+```
+
+Secrets records only what a fetch did: `Fetched`, with the name, the store and the version. It records nothing for a refused check,
+since no fetch ran. The app records who asked, as its own decision, allowed and refused, with check, record, `provide`, the shape
+Permissions' README gives:
+
+```ts
+MayFetchSecret.check("person:ann", TurnKey.object).pipe(
+  Effect.tap(({ subject, permission, object }) => record({ subject, permission, object, result: "allowed" })),
+  Effect.tapErrorTag("Denied", ({ subject, permission, object }) => record({ subject, permission, object, result: "refused" })),
+  Effect.flatMap((proof) => TurnKey.pipe(MayFetchSecret.provide(proof))),
+);
+```
+
+The decision comes first, then Secrets' `Fetched`. A proof for another secret passes the check, so its decision reads allowed, and then
+the fetch dies, naming both objects, before any store is asked.
 
 ## Sign with a given key
 
@@ -111,7 +138,8 @@ rendering of it, `JSON.stringify` and `util.inspect` included, shows only its al
 
 ### Effect's crypto
 
-`effect/crypto` is unstable. This package reaches it in `src/Signer.ts` only, through a lint rule, so a change of Effect shows in one file:
+`effect/crypto` is unstable. This package reaches it in `src/Signer.ts` only, so a change of Effect shows in one file. No lint rule holds
+that line now, so review does:
 `Signature.all` holds our algorithms as plain data, and a pinned law checks each name against Effect's value of that name. A bump of
 Effect that moves a name, a format or a signature fails that law and the vector laws, which sign a known payload with a known key and
 compare the signature byte for byte.
