@@ -187,6 +187,10 @@ export interface DevStderr {
   readonly closed: Effect.Effect<void>;
 }
 
+/** How long the wait gives dev's stderr reader to finish after dev's exit code arrives. A process dev
+ *  started can hold the pipe open, so the wait never waits for the pipe alone (Go's Cmd.WaitDelay). */
+export const STDERR_GRACE = "1 second";
+
 /** The wait for one of dev's lines. It takes the lines dev printed in order, so a wanted line printed
  *  before the end is always found. Once stdout has ended and every line was taken, it fails at once
  *  with how dev ended, its exit code or why it has none, in place of a timeout that says nothing about why. Both failures name the
