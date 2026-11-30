@@ -93,11 +93,19 @@ export const Added = Schema.TaggedStruct("added", {
 });
 
 /**
+ * A client replaces its own key: the key it replaces and the next key. The next key signs it, and it goes over the connection the replaced key opened, so the
+ * sender the gateway stamped there names the replaced key.
+ *
+ * @category models
+ */
+export const Rotated = Schema.TaggedStruct("rotated", { project: ProjectId, key: KeyId, next: KeyId });
+
+/**
  * Every change.
  *
  * @category models
  */
-export const Change = Schema.Union([Created, Granted, Revoked, Invited, Accepted, Added]).pipe(
+export const Change = Schema.Union([Created, Granted, Revoked, Invited, Accepted, Added, Rotated]).pipe(
   Schema.toTaggedUnion("_tag"),
 );
 

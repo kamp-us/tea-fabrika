@@ -27,7 +27,7 @@ export type Origin = typeof Origin.Type;
 /**
  * Whether a key is in, out by a revoke (who signed it, and the key it named: the key itself or the key that let this one in), out because its human started
  * over (the key that granted the new device, and the invite it named), out because its human recovered with a sheet, a sheet spent on the device it let in,
- * or a sheet a new one replaced (the key that signed, and the new sheet).
+ * a sheet a new one replaced (the key that signed, and the new sheet), or a client key its client rotated (the next key, which took its place).
  *
  * @category models
  */
@@ -38,6 +38,7 @@ export const State = Schema.TaggedUnion({
   recovered: { sheet: KeyId },
   spent: { device: KeyId },
   replaced: { replacedBy: KeyId, sheet: KeyId },
+  rotated: { next: KeyId },
 });
 
 export type State = typeof State.Type;

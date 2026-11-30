@@ -14,7 +14,7 @@ import { Redacted, Schema } from "effect";
 import { KeyId } from "./Ids.ts";
 
 /**
- * The twenty-eight reasons a change is refused.
+ * The thirty reasons a change is refused.
  *
  * @category models
  */
@@ -47,6 +47,8 @@ export const Reason = Schema.Literals([
   "DeviceCarried",
   "SeenAhead",
   "KeysChanged",
+  "NoSender",
+  "OtherSender",
 ]);
 
 export type Reason = typeof Reason.Type;
