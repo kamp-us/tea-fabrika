@@ -3,11 +3,11 @@
 // adapters are made by hand here, past the types where a broken one would be. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Option, Redacted, Stream } from "effect";
-import { accountNumber, displays, secretForms, showsAny, tokenText } from "./Accounts.test-support.ts";
+import { accountNumber, displays, secretForms, showsAny, spanText, tokenText } from "./Accounts.test-support.ts";
 import { Accounts, type Authorizing, type OutsideAccount } from "./Accounts.ts";
 import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
 import { AccountId, Site } from "./Ids.ts";
-import { SEED } from "./Keys.test-support.ts";
+import { SEED, watched } from "./Keys.test-support.ts";
 
 const texture = Arbitrary.all({ id: accountNumber, token: tokenText, code: tokenText });
 
@@ -22,13 +22,29 @@ const runWrapped = (adapter: Accounts["Service"]) =>
     return { seen, exit };
   });
 
+/** A wrapped adapter's run as `runWrapped` gives it, with the text of every span and log line it made, and its failure shown every way. */
+const runWatched = (adapter: Accounts["Service"]) =>
+  Effect.gen(function* () {
+    const run = yield* watched(runWrapped(adapter));
+
+    if (Exit.isFailure(run.exit)) {
+      return yield* Effect.die(new Error("a wrapped run is never failed itself"));
+    }
+
+    const { seen, exit } = run.exit.value;
+    const failure = Exit.isFailure(exit) ? [...displays(Cause.squash(exit.cause)), Cause.pretty(exit.cause)] : [];
+
+    return { seen, exit, printed: [...run.spans.map(spanText), ...run.logs, ...seen.flatMap(displays), ...failure] };
+  });
+
 /** Whether a stream died: a defect, and no typed failure. */
 const died = (exit: Exit.Exit<void, unknown>): boolean =>
   Exit.isFailure(exit) && Cause.hasDies(exit.cause) && Option.isNone(Cause.findErrorOption(exit.cause));
 
-// AC6. Plant: take the values as given (the order lines land); forward the adapter's account object (the token stays on it).
+// AC6. Plant: take the values as given (the order lines land); forward the adapter's account object (the token stays on it); drop the catch of the adapter's
+// defects (the token shows in the failure and the span); fail with the adapter's own error (the token shows, and the keys hold it).
 it.effect.prop(
-  "AC6 make refuses a broken adapter: an authorized with no show, two shows, two authorized, a value after authorized, an account of another site, a failure naming another site, a failure after authorized, and an end before authorized each die, with no value past the fault reaching the caller; an account with a token hung on it comes out as exactly its site and id, and the token shows nowhere",
+  "AC6 make refuses a broken adapter: an authorized with no show, two shows, two authorized, a value after authorized, an account of another site, a failure naming another site, a failure after authorized, and an end before authorized each die, with no value past the fault reaching the caller; an account with a token hung on it comes out as exactly its site and id; an adapter that dies with the token in an Error or a plain object dies with no cause of its own; a NotAuthorized and an AccountsUnavailable with the token hung on them reach the caller with exactly _tag, site and reason; and in none of these does the token show in a value, the failure, a span or a log line",
   { drawn: texture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -104,6 +120,45 @@ it.effect.prop(
         id,
       });
       expect(showsAny(seen.flatMap(displays), secretForms(drawn.token)), "the token shows nowhere").toEqual([]);
+
+      // An adapter that dies, past the types, with the token in what it dies with.
+      const tokens = secretForms(drawn.token);
+
+      for (const [note, defect] of [
+        ["a defect that is an Error naming the token", new Error(`token response ${drawn.token} did not parse`)],
+        ["a defect that is a plain object holding the token", { token: drawn.token, reason: "bad json" }],
+      ] as const) {
+        const ran = yield* runWatched({ site, authorize: Stream.concat(values(show), Stream.die(defect)) });
+
+        expect(died(ran.exit), `${note}: it dies`).toBe(true);
+        expect(
+          ran.seen.map((value) => value._tag),
+          `${note}: the show only`,
+        ).toEqual(["show"]);
+        expect(showsAny(ran.printed, tokens), `${note}: the token shows nowhere`).toEqual([]);
+      }
+
+      // A failure with the token hung on an extra key, past the types.
+      for (const [note, error] of [
+        ["a NotAuthorized", Object.assign(new NotAuthorized({ site, reason: "denied" }), { token: drawn.token })],
+        [
+          "an AccountsUnavailable",
+          Object.assign(new AccountsUnavailable({ site, reason: "rateLimited" }), { token: drawn.token }),
+        ],
+      ] as const) {
+        const ran = yield* runWatched({ site, authorize: Stream.concat(values(show), Stream.fail(error)) });
+        const found = Exit.isFailure(ran.exit) ? Cause.findErrorOption(ran.exit.cause) : Option.none();
+
+        expect(
+          Option.map(found, (each) => ({ ...each })),
+          `${note}: the caller's error holds its tag, site and reason`,
+        ).toEqual(Option.some({ _tag: error._tag, site, reason: error.reason }));
+        expect(
+          Option.map(found, (each) => Object.keys(each).toSorted()),
+          `${note}: and no other key`,
+        ).toEqual(Option.some(["_tag", "reason", "site"]));
+        expect(showsAny(ran.printed, tokens), `${note}: the token shows nowhere`).toEqual([]);
+      }
     }),
   { arbitrary: { runs: 5, seed: SEED } },
 );
