@@ -1,10 +1,11 @@
 # @kalfa/ledger
 
 The Ledger: an append-only log of entries kept in named streams. The package holds the shapes every user of the Ledger types against, the errors it
-answers with, the memory ledger (`@kalfa/ledger/memory`) and the laws every provider passes (`@kalfa/ledger/test`)
-(https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+answers with, the memory ledger (`@kalfa/ledger/memory`), the SQLite ledger (`@kalfa/ledger/sqlite`) and the laws every provider passes
+(`@kalfa/ledger/test`) (https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports one other package of this repository, `@kalfa/diagnostics`, for the hidden cause its failures hold (`Hidden.Cause`), and no Node module and no telemetry. Its other dependency is a hash, `fast-sha256`, used in one file.
+The SQLite ledger's one driver that is no part of Node, `better-sqlite3`, is an optional peer: only an app that makes one loads it.
 
 ## The calls
 
@@ -253,8 +254,9 @@ const ledger = MemoryLedger.layer(defaults, [Quota]).pipe(Layer.provide(quota));
   `kalfa.ledger.admission` to the key, ends failed, and has no answer, revision or position; a refused transaction's `ledger.transaction` span sets the same
   two. A broken one sets `error.type` `_OTHER`. The reason goes into no span and no log line: it is a package's text, and the refusal carries it to the caller.
   A transaction's `messaging.batch.message_count` counts its charges, since they are entries.
-- **For a provider:** `internal/admissions.ts` holds step 11 for every provider. Its layer calls `hold(admissions)` once when it is built, and each append calls
-  `run(held, checked, open)` between `decide` and its keep, with an `open` that makes a handle over its own draft. The draft and its undo are the provider's.
+- **For a provider:** `internal/admissions.ts` holds step 11 and `internal/provider.ts` calls it for every provider: `ready(settings, admissions)` reads the
+  list once when the layer is built, and each append runs the admissions between `decide` and its keep, on the provider's own draft. A provider gives only a
+  synchronous view of its storage (see [For a provider](#for-a-provider)).
 
 ## Entry ids
 
@@ -301,6 +303,64 @@ inside the modify, on a draft, so their charges are kept with the entry or not a
 
 `read` takes its entries when it runs, so an append made while a caller consumes the stream is not in it. A stream name that no append would take reads
 nothing. A bad `after` or a bad `types` sent past the types dies with a defect naming `after` or `types`.
+
+## The SQLite ledger
+
+```ts
+import { DatabaseSync } from "node:sqlite";
+import Database from "better-sqlite3";
+import { Effect, Layer } from "effect";
+import { defaults, EntryId, Ledger } from "@kalfa/ledger";
+import * as SqliteLedger from "@kalfa/ledger/sqlite";
+
+// The app owns the database and its file; the ledger gets the database. `Quota` and `quota` are the admission above.
+const app = SqliteLedger.layer(SqliteLedger.fromNodeSqlite(new DatabaseSync("app.db")), defaults, [Quota]).pipe(Layer.provide(quota));
+const spans = SqliteLedger.layer(SqliteLedger.fromBetterSqlite3(new Database("spans.db")));
+
+// Two ledgers in one app: each part is handed its own.
+const program = Effect.gen(function* () {
+  const ledger = yield* Ledger;
+
+  return yield* ledger.append("ci/requests", EntryId.make("req-1"), { type: "Requested", body: { commit: "abc" } });
+}).pipe(Effect.provide(app));
+// Placed { revision: 1, position: 1 }, and the row is in app.db, never in spans.db
+```
+
+- **`layer(database, settings?, admissions?)`** is a Ledger on a database, given as the Ledger and the `RemoteLedger`, with the app's admissions in their
+  order. Building it makes its one table, `ledger_entries`, when there is none, and keeps what the database holds, so a file closed and opened again reads as
+  it did. A bad setting or a tag given twice dies as the memory ledger's does. A database that throws while the table is made fails the build with
+  `StorageFailed`.
+- **A `Database`** is what the ledger reaches: `run(query, params)` runs one statement and answers its rows at once, and `transaction(body)` runs `body` as one SQLite
+  transaction, committing when it returns and rolling back when it throws. One that answers a Promise or no list, or runs a body more than once, is no
+  `Database`: the types refuse it, and one sent past the types dies when the layer is built, saying the database is synchronous. An async SQLite such as D1
+  does not fit.
+- **Two adapters** make one: `fromNodeSqlite(db)` takes a `node:sqlite` `DatabaseSync`, and `fromBetterSqlite3(db)` a `better-sqlite3` `Database`. Each is typed
+  by the few calls it makes, so `/sqlite` imports no driver, and each prepares a statement once per database. Any other synchronous SQLite fits the port in
+  a few lines of the caller's.
+- **One SQLite transaction per write.** An append, its admissions and their charges are one `transaction` of the database, and so is a whole transaction's step, every
+  append and admission inside it. A refusal of steps 1 to 8 reaches no database at all, and a read, a wait and a list run with no transaction.
+- **The ledger never opens or closes the database.** The app owns it, its file and its life.
+- **Two failures the memory ledger never has.** A throw from the database is `StorageFailed`, and a row that does not read back (a body that is no JSON,
+  metadata that is no record, an id that is no `EntryId`, an empty type, a revision of 0) is `BadRow`, each holding the thrown value as its hidden cause. A
+  fault keeps nothing: the transaction rolls back, also when the step or an admission caught what the handle threw, and a wait is not woken. A bad row fails
+  only the call that decodes it: a read of its stream, a resend of its id, a step that reads it, also when it catches. A call's span sets `error.type` to the
+  failure's tag and ends failed, and no span or rendering of the failure shows its cause.
+- **Odd text is plain text.** `streams(prefix)` compares UTF-8 bytes, so `%`, `_`, `*`, `?`, `[` and a NUL in a name are plain characters, as they are in
+  the memory ledger.
+- **A wait hears its own build.** Each build has its own gate, statement cache and count of kept changes, so two layers on two databases share nothing, and a
+  step of one may append to the other. Two builds over the *same* database are not supported: each would hear only its own appends in `wait`, and nothing
+  catches it.
+- **Reads are not paged.** A read takes every matching entry of its stream in one `SELECT`, as the memory ledger takes its whole slice.
+
+### For a provider
+
+`internal/provider.ts` builds the Ledger for every provider: the five calls and their spans, the gate, the step runner, the handle and the admissions' place
+in an append, so each provider's spans have the same names and attributes. A provider gives a `Book`: `atomically(body)` runs `body` on a `Draft` as one
+atomic change, kept when it answers a success and dropped when it answers a failure; `look(body)` runs `body` on the storage as kept; and `grown` says when an
+atomic change kept an entry. A `Draft` is the storage seen synchronously (`get`, `head`, `entries`, `last`, `keep`, `names`), and a call of it may throw only a
+`Fault` holding the failure: the core records the first one and the atomic change fails with it, keeping nothing. The core checks a stream name and an id
+before any Draft call, so a value past the types never reaches a provider. The memory ledger is a Draft over its one state, and the SQLite ledger a Draft over
+its statements.
 
 ## One append, step by step
 

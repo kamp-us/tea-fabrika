@@ -3,10 +3,10 @@
  *
  * **Details**
  *
- * The ledger reaches the database through a small port, `Database`: one call that runs a statement and answers its rows at once, and one that runs a body as
+ * The ledger reaches the database through a small interface, `Database`: one call that runs a statement and answers its rows at once, and one that runs a body as
  * one SQLite transaction. Two adapters make one from a `node:sqlite` `DatabaseSync` and from a `better-sqlite3` `Database`; each is typed by the few calls it
  * makes, so this file imports no driver and no Node module, and a driver loads only where the app made one. It is the shared core (`internal/provider.ts`)
- * on that port: an append, its admissions and their charges are one SQLite transaction, and so is a whole transaction's step. A database that throws answers
+ * on that database: an append, its admissions and their charges are one SQLite transaction, and so is a whole transaction's step. A database that throws answers
  * `StorageFailed`, and a row that does not read back answers `BadRow`, each with the thrown value as its hidden cause. A wait hears the appends of its own
  * build only, so two builds over one database are not supported. The ledger never opens or closes the database: the app owns it, its file and its life.
  */
@@ -88,7 +88,7 @@ const cached = <S>(prepare: (query: string) => S): ((query: string) => S) => {
 };
 
 /**
- * The port over a node:sqlite `DatabaseSync`. A transaction begins with `BEGIN IMMEDIATE`, and rolls back on a throw only while one is open, since SQLite undoes
+ * The database over a node:sqlite `DatabaseSync`. A transaction begins with `BEGIN IMMEDIATE`, and rolls back on a throw only while one is open, since SQLite undoes
  * some failures itself.
  *
  * @category adapters
@@ -119,7 +119,7 @@ export const fromNodeSqlite = (db: NodeSqlite): Database => {
 };
 
 /**
- * The port over a better-sqlite3 `Database`. A statement that answers rows runs with `all`, any other with `run`, since better-sqlite3 refuses `all` on a
+ * The database over a better-sqlite3 `Database`. A statement that answers rows runs with `all`, any other with `run`, since better-sqlite3 refuses `all` on a
  * write; a transaction is its own `transaction(body).immediate()`.
  *
  * @category adapters
@@ -203,14 +203,14 @@ const readLast = Schema.decodeUnknownSync(LastRow);
 
 const readName = Schema.decodeUnknownSync(NameRow);
 
-/** What a port past its types dies with: one that answers a Promise, a value that is no list, or runs a body more than once. */
+/** What a database past its types dies with: one that answers a Promise, a value that is no list, or runs a body more than once. */
 const NOT_SYNCHRONOUS =
   "a database is synchronous: its run answers a list of rows at once, and its transaction runs its body once and answers what the body returned";
 
 const storageFailed = (cause: unknown) =>
   new Provider.Fault({ failure: new StorageFailed({ cause: Redacted.make(cause) }) });
 
-/** One call of the port, inside a Draft call: what it threw is the storage's failure, and so is an answer that is no list. */
+/** One call of the database, inside a Draft call: what it threw is the storage's failure, and so is an answer that is no list. */
 const rowsOf = (
   database: Database,
   query: string,
@@ -298,27 +298,27 @@ const drafted = (database: Database, kept: () => void): Provider.Draft => ({
     rowsOf(database, NAMES, [encoder.encode(prefix).length, prefix]).map((row) => decoded(() => readName(row).stream)),
 });
 
-/** Lets a Promise go, so a rejection of one a port answered past its types is heard and does not end the process. */
+/** Lets a Promise go, so a rejection of one a database answered past its types is heard and does not end the process. */
 const letGo = (value: unknown): void => {
   if (Predicate.isPromiseLike(value)) {
-    // oxlint-disable-next-line fabrika/no-promises -- edge: a port answered a Promise past its types, and this is the only way to hear its rejection.
+    // oxlint-disable-next-line fabrika/no-promises -- edge: a database answered a Promise past its types, and this is the only way to hear its rejection.
     value.then(undefined, () => undefined);
   }
 };
 
 const isFault = Schema.is(Provider.Fault);
 
-/** What a body threw that is no fault: the core's own defect, kept apart from what the port threw. */
+/** What a body threw that is no fault: the core's own defect, kept apart from what the database threw. */
 interface Escaped {
   readonly thrown: unknown;
 }
 
-/** The book on the port: an atomic change is one port `transaction`, a look runs with none, and a change that kept an entry moves `grown` once it committed. */
+/** The book on the database: an atomic change is one `transaction`, a look runs with none, and a change that kept an entry moves `grown` once it committed. */
 const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>): Provider.Book => ({
   atomically: <A, B>(body: (draft: Provider.Draft) => Result.Result<A, B>) =>
     Effect.suspend(() => {
       let kept = 0;
-      // What the body left behind, read once the port's transaction has thrown: a failure it answered, or what it threw that is no fault.
+      // What the body left behind, read once the database's transaction has thrown: a failure it answered, or what it threw that is no fault.
       const left: { dropped: Result.Result<A, B> | undefined; escaped: Escaped | undefined } = {
         dropped: undefined,
         escaped: undefined,
@@ -388,8 +388,8 @@ const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>
 });
 
 /**
- * Makes the table when there is none, in one transaction, and checks that the port is synchronous: its `run` answered a list, and its `transaction` ran the
- * body once and answered what it returned. A port that throws fails with `StorageFailed`; one past its types dies.
+ * Makes the table when there is none, in one transaction, and checks that the database is synchronous: its `run` answered a list, and its `transaction` ran the
+ * body once and answered what it returned. A database that throws fails with `StorageFailed`; one past its types dies.
  */
 const made = (database: Database): Effect.Effect<void, StorageFailed> =>
   Effect.suspend(() => {
@@ -422,7 +422,7 @@ const made = (database: Database): Effect.Effect<void, StorageFailed> =>
 /**
  * A Ledger on `database`, given as the Ledger and the RemoteLedger, one service under both keys, with the app's admissions in their order. Building it makes the
  * table when there is none and keeps what the database holds. A bad setting or a tag given twice dies naming it, as the memory ledger's does; a database that
- * throws while the table is made fails the build with `StorageFailed`; a port that answers no list, or a Promise, dies saying the port is synchronous.
+ * throws while the table is made fails the build with `StorageFailed`; one that answers no list, or a Promise, dies saying the database is synchronous.
  *
  * @category layers
  */
