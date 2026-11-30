@@ -379,28 +379,108 @@ export const nextQuery = (link: string | undefined): Result.Result<Option.Option
       return Result.fail("the next link is not a URL");
     }
 
-    const grouped = new Map<string, { readonly values: Array<string>; list: boolean }>();
+    return Result.succeed(Option.some(readQuery(parsed.searchParams)));
+  });
+};
 
-    for (const [written, value] of parsed.searchParams) {
-      const list = written.endsWith("[]");
-      const key = list ? written.slice(0, -2) : written;
-      const group = grouped.get(key) ?? { values: [], list: false };
+/**
+ * A URL's query as a `QueryRecord`, the way `queryPairs` writes one: a key that ends in `[]` is the list under the key without
+ * it, even with one value. A bare key is a text when given once and a list when given twice. A bare key and its `[]` form make
+ * one list, in the URL's order.
+ */
+export const readQuery = (params: URLSearchParams): QueryRecord => {
+  const grouped = new Map<string, { readonly values: Array<string>; list: boolean }>();
 
-      group.values.push(value);
-      group.list ||= list;
-      grouped.set(key, group);
+  for (const [written, value] of params) {
+    const list = written.endsWith("[]");
+    const key = list ? written.slice(0, -2) : written;
+    const group = grouped.get(key) ?? { values: [], list: false };
+
+    group.values.push(value);
+    group.list ||= list;
+    grouped.set(key, group);
+  }
+
+  return Object.fromEntries(
+    [...grouped].map(
+      ([key, { values, list }]) => [key, list || values.length > 1 ? values : (values[0] ?? "")] as const,
+    ),
+  );
+};
+
+// ---- reading a path back into its template
+
+/** The pattern one template segment matches a path segment with: each `{name}` takes text up to the literal after it. */
+const segmentPattern = (segment: string): RegExp =>
+  new RegExp(
+    `^${segment
+      .split(NAME)
+      // `split` with a group gives literal, name, literal, name...: odd places are names.
+      .map((part, index) => (index % 2 === 1 ? "(.+?)" : part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")))
+      .join("")}$`,
+    "u",
+  );
+
+const namesOf = (segment: string): ReadonlyArray<string> =>
+  Array.from(segment.matchAll(NAME), (found) => found[1] ?? "");
+
+/**
+ * The values of a path for a route template, or none when the path is not the template's. Each `{name}` takes one segment or
+ * part of one (`{base}...{head}`, split at the first `...`), read back with `decodeURIComponent`; a value that does not decode,
+ * or is empty, is no match.
+ */
+export const match = (template: string, path: string): Option.Option<Readonly<Record<string, string>>> => {
+  const wanted = template.split("/");
+  const given = path.split("/");
+
+  if (wanted.length !== given.length) {
+    return Option.none();
+  }
+
+  const values: Array<readonly [string, string]> = [];
+
+  for (const [index, segment] of wanted.entries()) {
+    const found = segmentPattern(segment).exec(given[index] ?? "");
+
+    if (found === null) {
+      return Option.none();
     }
 
-    return Result.succeed(
-      Option.some(
-        Object.fromEntries(
-          [...grouped].map(
-            ([key, { values, list }]) => [key, list || values.length > 1 ? values : (values[0] ?? "")] as const,
-          ),
-        ),
-      ),
-    );
-  });
+    for (const [at, name] of namesOf(segment).entries()) {
+      const decoded = Result.try({ try: () => decodeURIComponent(found[at + 1] ?? ""), catch: () => "not decodable" });
+
+      if (Result.isFailure(decoded)) {
+        return Option.none();
+      }
+
+      values.push([name, decoded.success]);
+    }
+  }
+
+  return Option.some(Object.fromEntries(values));
+};
+
+/** The literal text of a template segment: what is left with each `{name}` taken out. */
+const literal = (segment: string): number => segment.replace(NAME, "").length;
+
+/**
+ * How two templates that matched the same path rank: at the first segment where their literal text differs in length, the one
+ * with more comes first (a negative number when `a` is the more concrete), as OpenAPI ranks a concrete path before a templated
+ * one. 0 when they tie, so a stable sort keeps the list order.
+ */
+export const compareConcrete = (a: string, b: string): number => {
+  const left = a.split("/");
+  const right = b.split("/");
+
+  for (const [index, segment] of left.entries()) {
+    const difference = literal(right[index] ?? "") - literal(segment);
+
+    if (difference !== 0) {
+      return difference;
+    }
+  }
+
+  return 0;
 };
 
 /** One text per query, the same for the same keys and values in any order of the keys. */
