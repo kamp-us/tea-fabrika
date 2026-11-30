@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Read a change request from a code host and write to it: two services, a host held in memory, and the laws every host adapter passes.",
+  "description": "Read a change request from a code host, write to it, and ask it for an access grant: three services, a host held in memory, and the laws every host adapter passes.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."

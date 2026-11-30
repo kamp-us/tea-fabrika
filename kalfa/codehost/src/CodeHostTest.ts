@@ -8,6 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Effect, Equal, type Layer, Option, Predicate, Result, type Tracer } from "effect";
+import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   byNumber,
@@ -93,6 +94,16 @@ export const lawsRun = (name: string): ReadonlyArray<string> => [...(finished.ge
 
 /** The ids of the laws every suite holds. */
 export const LAWS: ReadonlyArray<string> = ["C1", "C2", "C3", "C4", "C5", "C6", "C7"];
+
+export { GRANT_LAWS, type GrantSeed, type GrantSubject, type GrantTrouble } from "./AccessGrantTest.ts";
+
+/** Runs the access grant laws, N1 to N7, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
+export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options: GrantSuiteOptions): void =>
+  grantSuite(name, subject, options, (id) =>
+    Effect.sync(() => {
+      finished.set(name, (finished.get(name) ?? new Set<string>()).add(id));
+    }),
+  );
 
 const ask = <A>(read: Read.Read<A>) => CodeHost.CodeHost.use((host) => host.get(read));
 
