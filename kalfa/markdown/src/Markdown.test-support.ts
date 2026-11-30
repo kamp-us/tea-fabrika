@@ -182,11 +182,12 @@ export const plain = (root: Nodes): string =>
     .map(({ node }) => (node.type === "text" || node.type === "inlineCode" ? node.value : ""))
     .join("");
 
+// Built once: a decoder built on each call was a tenth of M3's time.
+const fromJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
+
 /** The document as JSON with every `position` removed, so two documents compare by what they hold and not by where it sits. */
 export const withoutPosition = (document: Root): typeof Schema.JsonObject.Type =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(
-    JSON.stringify(document, (key, value: Base.Json) => (key === "position" ? undefined : value)),
-  );
+  fromJson(JSON.stringify(document, (key, value: Base.Json) => (key === "position" ? undefined : value)));
 
 /** Text without a leading U+FEFF, which micromark skips: every offset and column of the tree counts from after it. */
 const withoutBom = (text: string): string => (text.startsWith(Base.BOM) ? text.slice(1) : text);
