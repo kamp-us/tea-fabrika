@@ -25,5 +25,6 @@ keeps a caller from telling a retryable failure from a broken row.
 - Both cores now rank above the Ledger in the import order (decision 0049). The Ledger's core imports no kalfa package,
   so no cycle forms.
 - Permissions still imports nothing from Identity, and Identity nothing from Permissions.
-- Program and Transport are not covered. Their cores stay free of the other four.
+- Program and Transport are not covered. Their cores stay free of the other four. Secrets, not one of the five, takes
+  the same rule for its own core in [decision 0105](./0105-secrets-core-may-import-the-ledgers-error-classes.md).
 - A change to the Ledger's error classes now reaches both cores, so renaming one is a change to three packages.

@@ -31,13 +31,16 @@ export interface Use {
   readonly fetch: (
     secret: Secret.Any,
     proof: Name.Proof,
-  ) => Effect.Effect<Redacted.Redacted<string>, Errors.SecretMissing | Errors.SecretsUnavailable>;
+  ) => Effect.Effect<
+    Redacted.Redacted<string>,
+    Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused
+  >;
   /** Signs bytes with a declared signing key for a proof of the permission to sign with it. */
   readonly sign: <A extends Signature.Algorithm>(
     key: SigningKey.Any<A, any, any>,
     proof: Name.Proof,
     bytes: Uint8Array,
-  ) => Effect.Effect<SigningKey.Signed<A>, Errors.SecretMissing | Errors.SecretsUnavailable>;
+  ) => Effect.Effect<SigningKey.Signed<A>, Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused>;
   /** The public key a declared signing key's store holds now. */
   readonly publicKey: (
     key: SigningKey.Any<Signature.Algorithm, any, any>,
