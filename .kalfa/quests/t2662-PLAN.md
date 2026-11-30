@@ -22,7 +22,200 @@ CodeHostGitHub.grants(grantValues); // Layer<AccessGrants, never, GitHub.GitHub>
 CodeHostGitHub.granted(grant, values); // Layer<CodeHost | Writer | Comments, never, GitHub.GitHub>
 ```
 
-## Doubts, read first
+## Amended: what the host gives, and the calls taken since (overrides older text below)
+
+The owner answered the first doubt yes, with a rule: **a grant records what the host really opens for an ask
+(`gives`), and the permission check runs on that whole set.** An ask is refused unless the asker is allowed every
+action in `gives`, and the record carries `gives`. Two more calls were taken since this plan was first written:
+
+- **The token route is `@kalfa/github`'s own.** `kalfa/github/src/AccessToken.ts`, the `./AccessToken` entry of
+  `@kalfa/github` (ticket 1954, on this branch at 132807a), declares `POST /app/installations/{installation_id}/access_tokens`
+  with `token` Redacted at decode, `expires_at` as an instant and `permissions` read whole as `unknown`;
+  `internal/login.ts` imports it. `/github` declares no token route: `give` calls `GitHub.call(AccessToken, ...)`
+  from `@kalfa/github/AccessToken`. `Routes.ts` gains only `RepoInstallation` and `User`. The second doubt below is
+  closed.
+- **PR 2707 has merged.** Nothing here depended on it.
+- **Stay out of `kalfa/codehost/src/Write.ts`** (PR 2714). Nothing below touches it.
+
+Where this section and older text disagree, this section wins. Older text it replaces: "Doubts, read first" (both
+items, now settled); the `AccessToken` route sketch under "Routes"; the "Honest actions" call's cost line (an ask of
+`["open"]` is no longer refused as wider, see below); the "ask together" table's last column; `GrantSubject.gives`
+in the Files table and Size slice 1 (it moves into the product, below); the N1 to N4 row of the Laws table.
+
+### Where `gives` lives: the core's `AccessGrant.ts`
+
+```ts
+// Sketch. kalfa/codehost/src/AccessGrant.ts (adds and changes).
+
+/**
+ * What a host gives for an ask: the asked actions and every one it cannot give apart from them, in ACTIONS order.
+ * Pure, and known before the host is asked, so the app's permission check runs on all of it. `/memory` gives exactly
+ * what was asked; `/github` gives what GitHub's permissions for the ask cover.
+ */
+export type Gives = (asked: Actions) => Actions;
+
+/** The identity: a host that can give any set of actions exactly. `/memory` passes it. */
+export const exactly: Gives = (asked) => asked;
+
+/** What the app's proof now holds: the object, as before, and the actions its check allowed. */
+export interface Proof {
+  readonly object: string;
+  readonly actions: ReadonlyArray<Action>;
+}
+
+export class AccessGrants extends Context.Service<
+  AccessGrants,
+  {
+    /** What this host gives for these actions, before it is asked: the set the app checks. */
+    readonly gives: (asked: Actions) => Actions;
+    readonly grant: <I>(ask: Ask<I>) => Effect.Effect<AccessGrant, GrantError, I>;
+  }
+>()("@kalfa/codehost/AccessGrants") {}
+
+// `make` takes the host's `gives` beside its `give`. Required, not defaulted: an adapter states it.
+export const make = (host: { readonly give: Give; readonly gives: Gives }, settings: Settings.GrantValues): AccessGrants["Service"];
+
+// `Given` gains `gives`; `actions` stays what the host really opened.
+export class Given extends Schema.Class<Given, { readonly brand: unique symbol }>("@kalfa/codehost/AccessGrant/Given")({
+  account: HostAccount.HostAccount,
+  repository: RepositoryPath,
+  gives: Actions,
+  actions: Actions,
+  expires: Schema.DateTimeUtc,
+}) {}
+```
+
+`Ask` does not change: it holds the asked actions, the object and the proof key, and needs no host to be made.
+`Asked` (what `give` is handed) does not change either: on GitHub `needs(gives(S))` is `needs(S)`, so the adapter
+needs only the asked actions.
+
+**The rule, in its new order.** `grant(ask)` computes `gives = host.gives(ask.actions)` once, then:
+
+1. `gives` holds every asked action and is a valid `Actions` (no repeat, ACTIONS order), else the grant dies: a wrong
+   `gives` is a fault in the adapter.
+2. The proof: `object` is `object(repository)` exactly (as today), and `proof.actions` holds every action in `gives`,
+   else the grant dies naming the object and the missing actions, and the host is never asked (decision 0057's rule,
+   widened from the object to the actions).
+3. The clock is read, then the host is asked.
+4. Repositories: exactly the asked one (`repositories`), as today.
+5. Narrower: the answer opens every **asked** action (`narrower`), as today.
+6. Wider: the answer opens no action outside **`gives`**, unless `codehost.grant.wider` is true (`wider`). An action in
+   `gives` the answer leaves out is no refusal when every asked one is there: the grant opens less than `gives` but all
+   that was asked and checked.
+7. Expired, as today.
+8. The grant: `given.gives` is `gives`, `given.actions` the opened actions.
+
+`GrantRefused` gains `gives: Schema.Array(Action)` beside `asked` and `opened`. The span gains
+`kalfa.codehost.grant.gives` from the start (it is known before the host is asked), and
+`kalfa.codehost.grant.wider` becomes "opens an action outside `gives`". `Ask.attributes` stays as it is.
+
+**`/memory`** passes `AccessGrant.exactly`: `MemoryHost.grants(settings)` becomes
+`AccessGrant.make({ give, gives: AccessGrant.exactly }, settings)`. With the identity, step 6 is today's wider check
+word for word, so every memory run gives the same outcome it gives now. Only the record gains a field equal to `asked`.
+
+**`/github`** passes `gives = (asked) => opened(needs(asked))` from `Permissions.ts`, pure, with no request. An ask of
+`["open"]` now gives `["open", "close"]`, the app checks both, and GitHub's answer is a grant, not a refusal. The "ask
+together" table's last column becomes "the app must be allowed both".
+
+### How the ask, the proof and the record change (README and glossary)
+
+- `kalfa/codehost/README.md`, "Access grants": the proof bullet says the proof holds the object and the actions its
+  check allowed, which must cover `grants.gives(ask.actions)`; the rule bullet takes the eight steps above; the
+  "What is given" bullet names `given.gives`; the span bullet names `kalfa.codehost.grant.gives` and the new meaning of
+  `wider`.
+- "Recording an access grant and its permission decision": the sketch reads `gives` first and checks each action, and
+  records each decision:
+
+  ```ts
+  // Sketch: the app's code.
+  const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
+    AccessGrant.AccessGrants.use((grants) => {
+      const gives = grants.gives(ask.actions);
+      return Effect.forEach(gives, (action) => checks[action](subject, ask.object).pipe(recordDecision(action))).pipe(
+        Effect.flatMap(() => grants.grant(ask)),
+        Effect.onExit((exit) => recordGrant(subject, { ...ask.attributes, gives }, Exit.map(exit, (grant) => grant.given))),
+        Effect.provideService(ask.proof, { object: ask.object, actions: gives }),
+      );
+    });
+  ```
+
+  A record of a grant keeps `given` (now with `gives`); a record of a refusal keeps `GrantRefused` (now with `gives`).
+- "An adapter's grants": `AccessGrant.make({ give, gives }, grantValues)`, and one line on what `gives` must be (pure,
+  holds the ask, no request).
+- "On GitHub": the action table, and that `gives` is what GitHub's permissions for the ask cover.
+- `kalfa/codehost/GLOSSARY.md`, "Access":
+  - **Action**: add "A host may not be able to give some actions apart; what it gives for an ask is known before it is
+    asked, and the asker must be allowed all of it."
+  - **Wider**: becomes "An access grant that opens an action outside what the host gives for the ask. It is refused
+    unless `codehost.grant.wider` allows it, and it never opens another repository." _Avoid_ as today.
+  - New, **Gives**: "What a host opens for an ask: the asked actions and every one it cannot give apart from them,
+    known before it is asked. The permission check and the record cover all of it. _Avoid_: closure, implied actions,
+    scope, extra."
+- `.kalfa/glossary/GLOSSARY-MAP.md:182-183` ("Code hosting takes a Permissions proof by its object"): add "and the
+  actions it allowed".
+
+### N1 to N4, restated (`src/AccessGrantTest.ts`, `src/AccessGrant.test-support.ts`)
+
+The suite reads `gives` from the `AccessGrants` service the subject's layer gives, not from a subject field:
+`GrantSubject` does not change. The GitHub-specific law P1 pins `/github`'s `gives` to the test's own table, so a wrong
+row cannot hide behind the suite reading the product's function. The suite's stand-in proof becomes
+`{ object, actions: gives }`. With `g(S)` the service's `gives`:
+
+| Id | Restated |
+|---|---|
+| N0 (new) | For every asked class `(a)` to `(c)` and every subset `S` of `ACTIONS` (256, listed): `g(S)` holds `S`, is in ACTIONS order with no repeat, and `g(g(S))` is `g(S)`; two calls give the same. Plant: a `gives` that drops an asked action; one that sorts by name. |
+| N1 | An answer that opens exactly `g(ask)` gives, under both settings, a grant whose `given.actions` and `given.gives` are `g(ask)`; `opens` is true for each action in `g(ask)` before `expires`, false for every other and for `(r1)`, `(r2)`. Plant: today's, and give `given.gives` as the ask. |
+| N2 | `(w)`: the host opens `g(ask) ∪ g({x})` for one `x` outside `g(ask)`, picked by the drawn index (skipped when `g(ask)` is all eight). Under wider false `GrantRefused` `wider` with `asked`, `gives` and `opened`; under wider true a grant of the opened set, `wider` true on the span. Plant: judge wider against the ask (red on `/github`: `(a)` open); read wider inverted. |
+| N3 | `(n0)`: the host opens nothing; `(n)`: it opens `g(ask minus d)` for an asked `d` with `d` not in `g(ask minus d)`, picked by the drawn index, skipped when none. Both fail `GrantRefused` `narrower` under both settings. Plant: judge narrower against `gives` (red: a host that opens all asked actions but not all of `gives` is refused); skip the narrower check. |
+| N4 | The ask is `(a)`; the host opens `g(a)`; the expiry rule as today, `opens` checked over `g(a)`. Plant: today's. |
+| N4b (new) | The host opens every asked action and less than `g(ask)` (built as `ask ∪ (g(ask) minus one action not asked)`, skipped when `g(ask)` is the ask): a grant of what it opened, `given.gives` still `g(ask)`. Plant: refuse it as narrower. On `/memory` it is always skipped, so the plan's reach check counts it only on `/github`. |
+| N6, N7 | N6 adds `given.gives` to the texts it searches; N7's attribute list gains `kalfa.codehost.grant.gives` on every grant, success and refusal alike. |
+| G5 (core, `src/AccessGrant.test.ts`) | Adds `(p6)`: a proof for the right object whose `actions` leave out one action of `gives` dies naming it, and `give` is never called. Plant: check `proof.actions` against the ask, not `gives`. |
+| G8 (core, new) | A `gives` that drops an asked action or repeats one makes the grant die before the proof check. Plant: trust `gives`. |
+| T7, V9 (updated) | `Proof` without `actions` does not compile as a proof key; `make` without `gives` does not compile; `Given` and `GrantRefused` round trip with `gives`. |
+
+`AccessGrant.test-support.ts` changes: `opened(world, each)` takes `g` and returns `w`, `n`, `n0` and the N4b set as
+above; `reachedGrants` counts N4b's class only when `g` is not the identity; the stand-in proof holds `actions`.
+
+`/memory` uses `AccessGrant.exactly`, so every memory run of N1 to N7 reaches the same answers as today; only the
+record gains `gives`, equal to `asked`.
+
+### Files this adds to the Files table
+
+| File | What changes | Product lines expected |
+|---|---|---|
+| `kalfa/codehost/src/AccessGrant.ts` | `Gives`, `exactly`, `Proof.actions`, `AccessGrants.gives`, `make({ give, gives }, ...)`, `Given.gives`, the new steps 1, 2 and 6, the `gives` span attribute | about 40 |
+| `kalfa/codehost/src/Errors.ts` | `GrantRefused.gives` | about 3 |
+| `kalfa/codehost/src/MemoryHost.ts` | `make({ give, gives: AccessGrant.exactly }, ...)` (the grants lines only, `:703-730`; PR 2714 changes its write lines) | about 2 |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts` | `grants` passes `gives` from `Permissions.ts`; `give` calls `@kalfa/github/AccessToken` | net about 5 fewer than planned |
+| `kalfa/codehost/src/github/Routes.ts` | `RepoInstallation` and `User` only | about 25 |
+| `kalfa/codehost/src/AccessGrantTest.ts`, `AccessGrant.test-support.ts`, `AccessGrant.test.ts`, `AccessGrant.types.test.ts`, `Values.test.ts` | the restated laws above | 0 (test, about 140) |
+| `kalfa/codehost/README.md`, `kalfa/codehost/GLOSSARY.md`, `.kalfa/glossary/GLOSSARY-MAP.md` | as above | prose, about 35 |
+
+Size slice 1 becomes: **`gives` in the core** (the core files above, `/memory`'s one line, the restated laws), about
+45 product and 140 test lines, one agent hour, landing whole with `/memory` green. Slices 2 to 5 stand, with `grants`
+passing `gives`.
+
+### Calls in this section
+
+- **`gives` is a service member and a `make` argument, not a field of `Ask` (85%).** An ask is made with no host at
+  hand (`AccessGrant.ask` is a plain value), and the app reads `grants.gives(...)` from the very service that grants,
+  so the set checked and the set judged cannot come from two hosts.
+- **The proof carries the actions its check allowed, and the core dies unless they cover `gives` (75%).** This is
+  what makes "refused unless allowed every action in `gives`" hold in the core and not only in the app's sketch. It
+  widens what the core reads of a proof from `object` to `object` and `actions`; the 1967 plan's call "Codehost reads
+  only `object`, never `permission`" still holds, since no permission name is read. The doubt is the open question.
+- **Narrower stays against the ask, wider moves to `gives` (85%).** The asker checked `gives`, so anything inside it
+  is allowed; missing an asked action still fails the job, so it is still refused.
+- **`codehost.grant.wider` true still lets past actions nobody checked (as today).** The owner's rule covers `gives`;
+  a host that opens beyond it is the case this setting was made for. No change.
+
+### Open question
+
+1. Proof gains `actions`, core dies unless they cover `gives`? Lean yes, 75%. Else the check on `gives` lives only in the app's code (ticket 2667).
+
+
+## Doubts, read first (settled: see the amended section above)
 
 1. **The shared grant laws cannot pass on GitHub as written (needs an answer, lean 85%).** N1 to N4 in
    `kalfa/codehost/src/AccessGrantTest.ts` assume a host can give any set of the eight actions exactly. GitHub
@@ -451,8 +644,9 @@ One pull request: about 230 product lines and 780 test lines, about four and a h
 
 ## Open questions
 
-1. Grant suite: add `gives` to `GrantSubject`, restate N1-N4 (core `AccessGrantTest.ts`, `AccessGrant.test-support.ts`)? Lean yes, 85%.
-2. Token route declared in `/github` over an App login, not via `@kalfa/github`'s installation login? Lean yes, 80%. No `kalfa/github` change.
+Both first questions are answered (see the amended section): `gives` is yes, in the core; the token route is `@kalfa/github/AccessToken`.
+
+1. Proof gains `actions`, core dies unless they cover `gives`? Lean yes, 75%.
 
 ## Findings
 
