@@ -575,6 +575,7 @@ const M8_CLASSES = [
   "(k) a commit replaced under its own id, its author changed",
   "(k) a commit replaced under its own id, its committer changed",
   "(k) a commit replaced under its own id, its message changed",
+  "(k) a commit replaced under its own id, its id changed",
   "(x) a tree added",
   "(e) an entry added to a held tree",
   "(w) an entry replaced, its blob changed",
@@ -642,6 +643,12 @@ const changeClasses: ReadonlyArray<ChangeClass> = [
     ...replacedCommit(m8Id("65"), { message: "second" }),
   },
   {
+    label: "(k) a commit replaced under its own id, its id changed",
+    quiet: false,
+    setup: ({ commits }) => commits.set(commitIdFrom(m8Id("66")), m8Commit(m8Id("66"))),
+    change: inPlace(({ commits }) => commits.set(commitIdFrom(m8Id("66")), m8Commit(m8Id("67")))),
+  },
+  {
     label: "(x) a tree added",
     quiet: false,
     change: inPlace(({ trees }) => trees.set(treeIdFrom(m8Id("7")), new Map())),
@@ -706,7 +713,7 @@ const M8_SUBJECTS = [
 
 // Plant: `fingerprint: current.get` in `seedBuilt`, every change class red; the same in `seedFetchBuilt` only, the
 // fetch half red; `held` lists commit ids alone, (k) red; `held` drops a commit's tree, parents, author or committer,
-// that (k) red; it drops an entry's mode, (w) mode red; it drops the sort of the shallow marks, (o) red; tree ids alone, (e) red; tree paths alone, (w) red; bytes not
+// that (k) red; it drops a commit's id, (k) id red; it drops an entry's mode, (w) mode red; it drops the sort of the shallow marks, (o) red; tree ids alone, (e) red; tree paths alone, (w) red; bytes not
 // copied, (b) red; ref names alone, (v) red; drop the sort, (o) red; a read counter in `held`, (q) red.
 it.effect.prop(
   "M8 a change made in place moves the fingerprint, on both memory subjects: each change class reads unequal to the read before it, and the quiet classes read equal",
