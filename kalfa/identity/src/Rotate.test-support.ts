@@ -8,6 +8,7 @@ import { Option, Result } from "effect";
 import * as Change from "./Change.ts";
 import type { ChangeRefused, Reason } from "./Errors.ts";
 import {
+  type AgentHeld,
   answer,
   type Ctx,
   humanId,
@@ -22,7 +23,6 @@ import {
 import { AgentId, AgentName } from "./Ids.ts";
 import { invite, own } from "./Invite.test-support.ts";
 import { Kept } from "./Kept.ts";
-import type { Agent } from "./Key.ts";
 import type { Project } from "./Project.ts";
 import {
   added,
@@ -207,10 +207,10 @@ export const verdictOf = (verdict: Verdict): string => (verdict._ === "ok" ? "ok
 /**
  * The agents a project must hold for a model, in the order they came: one for each agent id, at the place of its first row, with the key of its newest row.
  */
-export const agentsForX = (ctx: Ctx, model: Model): ReadonlyArray<Agent> => {
+export const agentsForX = (ctx: Ctx, model: Model): ReadonlyArray<AgentHeld> => {
   const ids = [...new Set(model.rows.flatMap((row) => (row.agent === undefined ? [] : [row.agent.id])))];
 
-  return ids.flatMap((id): ReadonlyArray<Agent> => {
+  return ids.flatMap((id): ReadonlyArray<AgentHeld> => {
     const rows = model.rows.filter((row) => row.agent?.id === id);
     const first = rows[0];
     const newest = rows.at(-1);

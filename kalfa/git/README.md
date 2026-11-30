@@ -34,7 +34,8 @@ const program = Effect.gen(function* () {
 
 - `readCommit(id)` answers the commit, or `NoSuchCommit` when the repository holds no commit with that id.
 - `readRefs(under)` answers the ref `under` and every ref below `under/`, sorted by UTF-8 bytes, as git sorts. A ref
-  that only shares text (`refs/heads/main-2`) is not below `refs/heads/main`.
+  that only shares text (`refs/heads/main-2`) is not below `refs/heads/main`. `Ref.Order` is that order, and
+  `Ref.inTheWay(ref, among)` answers the first ref of `among`, by it, in the way of `ref`.
 - `walk({ include, exclude })` answers every commit an `include` commit reaches that no `exclude` commit reaches,
   oldest first. Each commit comes after its parents.
 - `mergeBases(a, b)` answers the best common ancestors, sorted by id.
@@ -529,7 +530,7 @@ holds. `bytes` is the most bytes one commit object holds, to read or to write, a
 longest one call may take, except a call that reaches a remote (so far only `fetch`). `remote` is the longest one such call may
 take. It can carry a whole repository's objects, so it is usually far longer than `time`. `kill` is how long git has to stop, once a call has run out of time, before it is killed. `stale` is how old a leftover fetch folder must be, by its mtime, before a layer that opens removes it. It must be above `remote` plus two `kill` waits, the longest a fetch holds its folder, and the settings refuse a smaller one naming `limits.stale`, so a fetch that another process runs with the same or shorter limits is never removed. A stow that runs past `stale` is the one case no limit covers: it is never cut, so its folder can be removed by another process's open. `committer` is the name and email every commit the package writes names as its
 committer. A name takes what a signature's name takes (no `<`, `>`, line break or NUL) and an email what its email
-takes. A setting's value is plain data, so a time is duration text, which the package decodes. When a
+takes. A setting's value is plain data, so a time is duration text, by the same rule as `@kalfa/config`'s `Setting.DurationText`, which the package decodes; git keeps an equal copy of that rule, since it imports no kalfa package. When a
 call runs out of time, git is asked to stop, and a git that ignores that is killed `limits.kill` later, so the
 call always ends.
 

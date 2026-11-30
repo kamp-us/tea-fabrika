@@ -35,11 +35,12 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
   hand `get` a made-up answer type. A sixth kind of read is one more constructor of the same shape.
 - **A change request** is a `Draft`, `Open`, `Merged` or `Closed`, told apart by `_tag`. Only a `Merged` holds the commit it was merged as. Its
   `id` is a `ChangeRequestId` (a `RepositoryPath` and a number), its source branch says which repository it is in, or that the repository is
-  gone, its target branch sits in the id's repository, and its author is a `HostAccount`, equal to another by the host's numeric id and never
-  by its name, or none when the host no longer has that account. A `description` the host has none of is the empty text.
-- **Gone is an empty `Option`.** `source.repository` and `author` are each an `Option`: none means gone, and it encodes as `null`. A gone
-  part is a fact of the answer, never a failure. A filter may name a gone source: it passes the change requests whose source repository is
-  gone too and whose branch has the same name.
+  gone, its target branch sits in the id's repository, and its author is an `Author`. A `description` the host has none of is the empty text.
+- **A gone fork is an empty `Option`.** `source.repository` is none when the host deleted the repository; it encodes as `null`. A filter may
+  name a gone source: it passes the change requests whose source repository is gone too and whose branch has the same name.
+- **A deleted author is the ghost.** `author` is `Author.Account`, holding a `HostAccount` (equal to another by the host's numeric id and
+  never by its name), or `Author.ghost`, which holds nothing, so nothing can be granted, mentioned or sent to it. A filter may name either.
+  Neither is a failure.
 - **A repository path** such as `kamp-us/tea-fabrika` is two parts or more, kept exactly as written, letter case included: this package does
   not know that a host may read two cases as one repository, so an adapter builds each id from the path it was asked, never from the host's
   own spelling. No part is empty, `.` or `..`, and no part holds a control character, a lone surrogate, or a character a Permissions reference id
@@ -402,7 +403,7 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 - **What it reads of a pull request:** its number, state, `draft`, `merged_at`, `merge_commit_sha`, title, body, author, and the branch, newest
   commit and repository of its head and base. The id is the path asked, never GitHub's spelling. A pull from the repository itself, told by
   GitHub's numeric repository id, has the asked path as its source; a fork's has GitHub's `full_name`. A `null` body is the empty description,
-  a `null` `head.repo` (a deleted fork) is a source whose repository is none, and a `null` `user` an author that is none.
+  a `null` `head.repo` (a deleted fork) is a source whose repository is none, and a `null` `user`, or GitHub's `ghost` stand-in, the ghost.
   The result is decoded by the core's own Schemas, so every check of a branch name, commit id and path runs.
 
 | GitHub | Change request |
@@ -426,8 +427,9 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 | `LoginFailed` over any other cause (a key that cannot sign, a refused key or App id) | `HostRefused` `login` |
 
 **What is gone.** A pull request whose fork was deleted (`head.repo: null`) is read with a source whose repository is none, and the branch
-name GitHub still sends. One whose author was deleted (`user: null`) is read with an author that is none. A list that holds either is given
-whole. GitHub's `ghost` stand-in account is read as the account it is. The `github.call` child span of `codehost.get` holds
+name GitHub still sends. One whose author was deleted is read by the ghost, whether GitHub says `user: null` or names its `ghost` stand-in
+account: both give the same change request. Only the exact login `ghost` is the stand-in; `ghost-7` is an account. A list that holds
+either is given whole. The `github.call` child span of `codehost.get` holds
 `http.response.status_code` and `kalfa.github.operation`.
 
 **A comment** is GitHub's one comment route, `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` with `{ body: text }`, since every

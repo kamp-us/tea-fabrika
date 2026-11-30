@@ -3,23 +3,37 @@
  *
  * **Details**
  *
- * Every value is required, with no default: the app gives each one where it builds the layer. A setting's value is plain data, so a time limit is duration text such as `"10 seconds"`, and `timeLimit` and `remoteLimit` decode them.
+ * Every value is required, with no default: the app gives each one where it builds the layer. A setting's value is plain data, so a time limit is duration text such as `"10 seconds"`, by the same rule as `@kalfa/config`'s `Setting.DurationText`, and `timeLimit` and `remoteLimit` decode them.
  */
 import { Duration, Option, Schema } from "effect";
 import * as Commit from "./Commit.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
-// Duration text is text that `Schema.DurationFromString` decodes to a finite length of time above zero.
-const isDurationText = (text: string): boolean =>
-  Option.match(Option.getSuccess(Schema.decodeUnknownResult(Schema.DurationFromString)(text)), {
-    onNone: () => false,
-    onSome: (duration) => Duration.isFinite(duration) && Duration.isPositive(duration),
-  });
+// Duration text, by the same rule as `@kalfa/config`'s `Setting.DurationText`, copied as it is: one pattern, so it has a JSON Schema form, and every
+// text it takes `Schema.DurationFromString` reads as finite and above zero. Git keeps its own copy because it imports no kalfa package
+// (`kalfa/AGENTS.md`; K1 in `Package.test.ts`). C2 in `kalfa/codehost/src/DurationText.test.ts`, which imports both, holds the two equal: change both
+// together.
 
-const TimeText = Schema.String.check(
-  Schema.makeFilter((text: string) => isDurationText(text) || "Expected duration text above zero, such as 10 seconds"),
-);
+// The units Effect reads (its Duration.ts DURATION_REGEXP), but nanos, which take a whole number.
+const UNITS = "micros?|millis?|seconds?|minutes?|hours?|days?|weeks?";
+
+// A whole number from 1, at most 15 digits from its first nonzero one. Leading zeros are allowed, as Effect allows them.
+const WHOLE = String.raw`0*[1-9]\d{0,14}`;
+
+// A number above zero and below one, with one to three places: 0.5, 0.05, 0.005.
+const PART = String.raw`0+\.(?:[1-9]\d{0,2}|0[1-9]\d?|00[1-9])`;
+
+// The `u` flag is what gives the pattern a JSON Schema form.
+const PATTERN = new RegExp(String.raw`^(?:(?:${WHOLE}(?:\.\d{1,3})?|${PART})\s+(?:${UNITS})|${WHOLE}\s+nanos?)$`, "u");
+
+const RULE =
+  "a number above zero, white space and a unit from nanos to weeks, such as 10 seconds or 1.5 hours. Nanos take a whole number, a fraction has at most three places, and a number has a whole part of at most 15 digits";
+
+const DurationText = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${RULE}` })).annotate({
+  title: "a length of time above zero",
+  description: `Write it as text: ${RULE}.`,
+});
 
 /**
  * Schema for the limits of one repository's calls.
@@ -37,10 +51,10 @@ export const Limits = Schema.Struct({
   files: Count,
   diff: Count,
   blob: Count,
-  time: TimeText,
-  remote: TimeText,
-  kill: TimeText,
-  stale: TimeText,
+  time: DurationText,
+  remote: DurationText,
+  kill: DurationText,
+  stale: DurationText,
 }).check(
   Schema.makeFilter((limits) => {
     const millis = (text: string): number =>

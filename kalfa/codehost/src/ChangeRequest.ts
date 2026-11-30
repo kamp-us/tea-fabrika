@@ -5,12 +5,14 @@
  *
  * A change request is `Draft`, `Open`, `Merged` or `Closed`, one class each, told apart by `_tag`. Only a `Merged` holds the commit it was merged as. The target branch sits in the id's repository, and a source branch says which repository it is in, since a fork's is not the target's, or that it is gone. Every class is equal to another by its fields.
  *
- * A part the host no longer has is gone, and an `Option` that is none: the repository of a source branch, and the author. A gone part is a fact of the answer, never a failure. It encodes as `null`.
+ * A part the host no longer has is gone, and an `Option` that is none: the repository of a source branch. A gone part is a fact of the answer, never a failure. It encodes as `null`.
+ *
+ * An author the host no longer has is the ghost, a case of `Author` of its own, never none.
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 import { Equal, Schema } from "effect";
-import { HostAccount } from "./HostAccount.ts";
+import * as Author from "./Author.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
 
 /**
@@ -57,8 +59,8 @@ const fields = {
   title: Schema.String,
   // The empty text when the host has none.
   description: Schema.String,
-  // The host account that opened it, or none when the host no longer has that account.
-  author: Schema.OptionFromNullOr(HostAccount),
+  // Who opened it: an account, or the ghost when the host no longer has that account.
+  author: Author.Author,
 };
 
 /**
@@ -116,15 +118,17 @@ export const State = Schema.Literals(["Draft", "Open", "Merged", "Closed"]);
 export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>("@kalfa/codehost/Filter")({
   states: Schema.optionalKey(Schema.NonEmptyArray(State)),
   source: Schema.optionalKey(SourceBranch),
+  author: Schema.optionalKey(Author.Author),
 }) {
   /**
-   * Whether a change request passes: its state is listed, or no states are, and its source is the filter's (the same repository, or both
-   * gone, and the same name), or none is.
+   * Whether a change request passes: its state is listed, or no states are; its source is the filter's (the same repository, or both
+   * gone, and the same name), or none is; and its author is the filter's (the same account by id, or both the ghost), or none is.
    */
   matches(changeRequest: ChangeRequest): boolean {
     return (
       (this.states === undefined || this.states.includes(changeRequest._tag)) &&
-      (this.source === undefined || Equal.equals(this.source, changeRequest.source))
+      (this.source === undefined || Equal.equals(this.source, changeRequest.source)) &&
+      (this.author === undefined || Equal.equals(this.author, changeRequest.author))
     );
   }
 }

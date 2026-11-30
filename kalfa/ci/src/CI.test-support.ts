@@ -1,6 +1,6 @@
-// What the laws of the CI service share (`CI.test.ts`): a Ledger around the memory ledger that puts trouble in CI's way and logs what CI did, what a
-// run of CI saw (its spans and log lines), the plays CI is driven by, a host that says what a law tells it, a reader that follows a stream, and the
-// plan's classes (j) to (r), (x) to (z) and (af) to (ak). Every value goes through its
+// What the laws of the CI service share (the `CI.<group>.test.ts` files): a Ledger around the memory ledger that puts trouble in CI's way and logs
+// what CI did, what a run of CI saw (its spans and log lines), the plays CI is driven by, a host that says what a law tells it, a reader that follows a
+// stream, and the plan's classes (j) to (r), (x) to (z) and (af) to (ak). Every value goes through its
 // schema, so a made id, commit or name is a real one. Each law applies, to each value it draws, one made for every class the plan names, so every
 // class is reached in every run and no run can pass on less.
 import {

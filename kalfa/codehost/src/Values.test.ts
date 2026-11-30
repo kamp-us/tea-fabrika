@@ -3,6 +3,7 @@
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
+import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   accountId,
@@ -211,9 +212,10 @@ it.prop(
 );
 
 // V4. Plant: tag `Closed` as `Merged` (d); give `ref` the bare name (s); fill the source's repository from the id's (e, e2); drop `mergedAs` from the encoding (c);
-// `Schema.Option` for `OptionFromNullOr`, so a gone part encodes as an `Option` and not `null` (e2, l2).
+// `Schema.Option` for `OptionFromNullOr`, so a gone source repository encodes as an `Option` and not `null` (e2); give `Ghost` a defaulted `login: "ghost"`
+// field (l2); decode `{ _tag: "Ghost" }` to an `Account` of a fixed id (l2).
 it.prop(
-  "V4 change requests: every class decodes what it encodes and keeps its tag, source.ref is refs/heads/ then the name, a fork's source keeps its own repository, and a gone source repository or author encodes as null and decodes back to none",
+  "V4 change requests: every class decodes what it encodes and keeps its tag, source.ref is refs/heads/ then the name, a fork's source keeps its own repository, a gone source repository encodes as null and decodes back to none, and an author encodes as exactly its account or exactly the ghost and decodes back to it",
   { drawn: scene },
   ({ drawn }) => {
     const world = worldFrom(drawn);
@@ -234,13 +236,17 @@ it.prop(
       expect(encoded.source.repository, "a gone source repository encodes as null").toBe(
         Option.getOrNull(held.source.repository),
       );
-      expect(encoded.author === null, "a gone author encodes as null, and only a gone one").toBe(
-        Option.isNone(held.author),
+      expect(encoded.author, "an author encodes as exactly its account, and the ghost as exactly its tag").toEqual(
+        Author.Author.match(held.author, {
+          Account: ({ account }) => ({ _tag: "Account", account: { id: account.id, name: account.name } }),
+          Ghost: () => ({ _tag: "Ghost" }),
+        }),
       );
       expect(Option.isNone(decoded.source.repository), "a gone source repository decodes to none").toBe(
         Option.isNone(held.source.repository),
       );
-      expect(Option.isNone(decoded.author), "a gone author decodes to none").toBe(Option.isNone(held.author));
+      expect(decoded.author._tag, "an author decodes to its own case").toBe(held.author._tag);
+      expect(Equal.equals(decoded.author, held.author), "and is equal to it").toBe(true);
 
       if (Predicate.isTagged(held, "Merged") && Predicate.isTagged(decoded, "Merged")) {
         expect(Object.keys(encoded), "the commit it was merged as is in the encoding").toContain("mergedAs");
@@ -269,9 +275,10 @@ it.prop(
 const masks = { mask: between(1, 15) };
 
 // V5. Plant: ignore `states` in `matches`, so a state filter passes every class (p); compare the source branch's name only, so another repository's branch of
-// the same name passes (q); compare names when either repository is gone, or take a gone repository as any, so a gone source and a named one of one name pass (q2).
+// the same name passes (q); compare names when either repository is gone, or take a gone repository as any, so a gone source and a named one of one name pass (q2);
+// ignore `author` (u2, u3); compare accounts by name (u); take the ghost filter as any author (u2); join the checks with `||` (u3).
 it.prop(
-  "V5 filters: Filter.matches passes a change request exactly when its tag is listed or no list is given and its source equals the filter's or none is given",
+  "V5 filters: Filter.matches passes a change request exactly when its tag is listed or no list is given, its source equals the filter's or none is given, and its author is the filter's (one account by id, or both the ghost) or none is given",
   { drawn: scene, ...masks },
   ({ drawn, mask }) => {
     const world = worldFrom(drawn);
@@ -282,6 +289,7 @@ it.prop(
 
     const drawnStates = first === undefined ? [] : [new ChangeRequest.Filter({ states: [first, ...rest] })];
     const sources = [...new Set(world.held.map((each) => each.source))];
+    const authors = [...new Set(world.held.map((each) => each.author))];
 
     const filters = [
       ...filtersFor(world).map(([, filter]) => filter),
@@ -290,6 +298,12 @@ it.prop(
         new ChangeRequest.Filter({ source }),
         ...drawnStates.map((each) =>
           each.states === undefined ? each : new ChangeRequest.Filter({ states: each.states, source }),
+        ),
+      ]),
+      ...authors.flatMap((author) => [
+        new ChangeRequest.Filter({ author }),
+        ...drawnStates.map((each) =>
+          each.states === undefined ? each : new ChangeRequest.Filter({ states: each.states, author }),
         ),
       ]),
     ];
@@ -342,7 +356,7 @@ const propertyNames = (json: Schema.Json): ReadonlyArray<string> => {
   ]);
 };
 
-// V6. Plant: rename `author` to `by` in the fields every class has.
+// V6. Plant: rename `author` to `by` in the fields every class has; type `author` as a bare union of the two tags, so the account is dropped.
 it("V6 scenario: no field of any exported schema of the core, at any depth, is named by", () => {
   // scenario: the core's exported schemas at head, walked field by field; no generated input says what a module exports.
   const schemas = Object.entries(Codehost).flatMap(([module, exported]) =>
@@ -362,6 +376,12 @@ it("V6 scenario: no field of any exported schema of the core, at any depth, is n
   for (const field of ["author", "repository", "number", "mergedAs", "most"]) {
     expect(names.has(field), `the walk reaches ${field}`).toBe(true);
   }
+
+  const ofChangeRequests = new Set(
+    fields.filter((each) => each.place === "ChangeRequest.ChangeRequest").map((each) => each.field),
+  );
+
+  expect(ofChangeRequests.has("account"), "a change request's author holds an account").toBe(true);
 
   expect(
     fields.filter((each) => each.field === "by"),

@@ -48,7 +48,8 @@ An entry's place in the whole log, across every stream. Positions only go up.
 _Avoid_: Rev, offset, sequence number
 
 **Head**:
-A stream's newest entry, given as both its revision and its position.
+A stream's newest entry, given as both its revision and its position. A stream with no entry has the head
+`{ revision: 0, position: 0 }`, so a writer can name revision 0 as the expected revision of an empty stream.
 _Avoid_: Top, tail, latest, end
 
 **Append**:
@@ -133,8 +134,8 @@ every transaction and admission, and answers other objects only with data.
 _Avoid_: Referee (today's name), project object, store object, ledger class (the class is the app's)
 
 **Page**:
-The most entries a read takes from storage at once. A read takes one page each time its caller pulls, and stops at the
-head it saw with its first page; its size follows from the entry size limit.
+The most entries a read, or names a list, takes from storage at once. A read or a list takes one page each time its
+caller pulls, and gives the log as it stood at its first page; its size follows from the entry size limit.
 _Avoid_: Batch (OpenTelemetry's `messaging.batch.message_count` counts the whole read), chunk (Effect's word for what a
 stream pulls), window, slice
 

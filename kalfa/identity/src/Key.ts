@@ -1,6 +1,6 @@
 /**
  * A key of a project: what it acts as, whose it is, how it came in and whether it is still in; a human and how they joined; an invite and where it stands;
- * and an agent of a project.
+ * and an agent of a project, keyed or summoned.
  */
 import { type Array as Arr, type Option, Schema } from "effect";
 import { type AgentId, type AgentName, type HumanId, KeyId } from "./Ids.ts";
@@ -130,14 +130,36 @@ export interface Invite {
 }
 
 /**
- * An agent of a project: its id, never used again, its name, the human it acts for, and the key it signs in with. A keyed agent's key is always some; an agent
- * that holds no key has none. An agent stays in the project forever, as a key does.
- *
- * @category models
+ * An agent that dials in on its own with a key of kind `agent`, let in by a grant. It is here while its key is in; a rotate moves it to the next key.
  */
-export interface Agent {
+interface Keyed {
+  readonly _tag: "keyed";
   readonly id: AgentId;
   readonly name: AgentName;
   readonly human: HumanId;
+  /** Always some: the key it signs in with. */
   readonly key: Option.Option<KeyId>;
 }
+
+/**
+ * An agent a key of kind `human` summoned with a `joined`. It holds no key. It is here while the key that summoned it is in and no `left` named it.
+ */
+interface Summoned {
+  readonly _tag: "summoned";
+  readonly id: AgentId;
+  readonly name: AgentName;
+  readonly human: HumanId;
+  /** Only none fits: a summoned agent holds no key (decision 0054). */
+  readonly key: Option.Option<never>;
+  readonly summonedBy: KeyId;
+  /** The key that signed its `left`, once one did. */
+  readonly leftBy: Option.Option<KeyId>;
+}
+
+/**
+ * An agent of a project: keyed or summoned, with its id, never used again, its name, the human it acts for, and its key, if it holds one. An agent stays in
+ * the project forever, as a key does.
+ *
+ * @category models
+ */
+export type Agent = Keyed | Summoned;

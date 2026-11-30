@@ -45,9 +45,21 @@ const seenOf = (change: Change.Change): Record<string, number> =>
 const replacesOf = (change: Change.Change): Record<string, string> =>
   Change.Change.guards.rotated(change) ? { "kalfa.identity.replaces": change.key } : {};
 
+/** The agent a `joined` summons or a `left` makes leave. */
+const agentOf = (change: Change.Change): Record<string, string> => {
+  switch (change._tag) {
+    case "joined":
+      return { "kalfa.identity.agent": change.agent.id };
+    case "left":
+      return { "kalfa.identity.agent": change.agent };
+    default:
+      return {};
+  }
+};
+
 /**
  * The attributes a submit's span takes for the change it was handed: its tag and project when the body reads as a change, the invite it names, the revision
- * an `added` saw, the key a `rotated` replaces, and the key.
+ * an `added` saw, the key a `rotated` replaces, the agent a `joined` or a `left` names, and the key.
  */
 const changeAttributes = (signed: Signed): Record<string, string | number> =>
   Result.match(Change.read(signed.body), {
@@ -58,6 +70,7 @@ const changeAttributes = (signed: Signed): Record<string, string | number> =>
       ...inviteOf(change),
       ...seenOf(change),
       ...replacesOf(change),
+      ...agentOf(change),
       "kalfa.identity.key": signed.key,
     }),
   });
