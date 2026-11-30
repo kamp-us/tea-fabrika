@@ -197,16 +197,22 @@ _Avoid_: token, access token, credential, key, grant (Identity's word)
 
 **Action**:
 One thing an access grant lets its holder do: read, push, open a change request, close one, post a check, comment, put a ref
-rule, put host settings. A grant says which actions it really opens.
+rule, put host settings. A grant says which actions it really opens. A host may not be able to give some actions apart; what it
+gives for an ask is known before it is asked, and the asker must be allowed all of it.
 _Avoid_: permission, scope
+
+**Gives**:
+What a host opens for an ask: the asked actions and every one it cannot give apart from them, known before it is asked. The
+permission check and the record cover all of it.
+_Avoid_: closure, implied actions, scope, extra
 
 **Expires**:
 What an access grant does when its time is up. After that it opens nothing.
 _Avoid_: times out, revoked, invalid
 
 **Wider**:
-An access grant that opens an action that was not asked. It is refused unless `codehost.grant.wider` allows it, and
-it never opens another repository.
+An access grant that opens an action outside what the host gives for the ask. It is refused unless `codehost.grant.wider`
+allows it, and it never opens another repository.
 _Avoid_: broader, extra, over-scoped, escalated
 
 **Narrower**:
