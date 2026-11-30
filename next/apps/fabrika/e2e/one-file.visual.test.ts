@@ -3,16 +3,7 @@
 // brain serves every embedded window file from the one copied brain.mjs.
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import {
-  appendFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -45,6 +36,7 @@ import type { Built } from "../src/build.ts";
 import { heldPort } from "../src/port.test-support.ts";
 import * as RecordWireTest from "../src/record-wire.test-support.ts";
 import { programs } from "../src/table.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 const APP = resolve(import.meta.dirname, ".."),
   ROOT = resolve(APP, "../../..");
@@ -90,7 +82,7 @@ describe("P16 real browser from a copied one-file build", () => {
           })
           .map((v) => Arr.join(v, "")),
         async (text) => {
-          const home = mkdtempSync("/tmp/fh."),
+          const home = await Effect.runPromise(SuiteRoot.provided.pipe(Effect.flatMap((root) => root.folder("fh.")))),
             oldHome = process.env.FABRIKA_HOME;
 
           process.env.FABRIKA_HOME = home;
@@ -166,10 +158,12 @@ describe("P16 real browser from a copied one-file build", () => {
             );
 
             const raw = generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x!;
-            const { localInstance } = await import("../src/local-instance.ts");
             const { localState } = await import("alchemy/State/LocalState");
+            const root = await Effect.runPromise(SuiteRoot.provided);
 
-            const instance = await Effect.runPromise(
+            // Through the suite root, which notes its workerd so main Vitest's sweep ends it if this
+            // worker is killed.
+            const { instance } = await Effect.runPromise(
               RecordWireTest.startupFixture({
                 home,
                 name: "p16-browser",
@@ -178,7 +172,7 @@ describe("P16 real browser from a copied one-file build", () => {
                 window: null,
                 port,
               }).pipe(
-                Effect.flatMap((fixture) => localInstance({ ...built, brain: join(alone, "brain.mjs") }, fixture)),
+                Effect.flatMap((fixture) => root.instance({ ...built, brain: join(alone, "brain.mjs") }, fixture)),
                 Effect.provideService(Scope.Scope, scope),
                 Effect.provide(
                   localState().pipe(
@@ -322,37 +316,18 @@ const note = (row: Readonly<Record<string, unknown>>) =>
   });
 
 /** One owned resource: acquired, noted with its facts, released by the scope within 10 s, noted again.
- *  `undo`, if given, is the same release done synchronously on the worker's `exit` until the scope's
- *  release has run: Vitest's fork worker exits at its first send once its parent is gone, which can
- *  land in the middle of the releases (as p14.test-support.ts's `owned`). */
+ *  When the worker is killed first (Vitest sends it SIGKILL once its main process is gone), no release
+ *  runs: the home lives in the suite root, which main Vitest's sweep removes (as p14.test-support.ts's
+ *  `owned`). */
 const owned = <A, E, R>(
   at: Resource,
   acquire: Effect.Effect<A, E, R>,
   release: (a: A) => Effect.Effect<unknown, unknown>,
   facts: (a: A) => Readonly<Record<string, unknown>> = () => ({}),
-  undo?: (a: A) => void,
 ) =>
-  Effect.acquireRelease(
-    acquire.pipe(
-      Effect.tap((a) => note({ acquired: at, ...facts(a) })),
-      Effect.flatMap((a) =>
-        Effect.sync(() => {
-          const last = () => undo?.(a);
-          process.on("exit", last);
-
-          return { a, off: () => process.off("exit", last) };
-        }),
-      ),
-    ),
-    ({ a, off }) =>
-      release(a).pipe(
-        Effect.timeout("10 seconds"),
-        Effect.ignore,
-        Effect.andThen(Effect.sync(off)),
-        Effect.andThen(note({ released: at })),
-      ),
+  Effect.acquireRelease(acquire.pipe(Effect.tap((a) => note({ acquired: at, ...facts(a) }))), (a) =>
+    release(a).pipe(Effect.timeout("10 seconds"), Effect.ignore, Effect.andThen(note({ released: at }))),
   ).pipe(
-    Effect.map(({ a }) => a),
     Effect.tap(() =>
       fault?.at !== at
         ? Effect.void
@@ -391,12 +366,13 @@ Object.assign(globalThis, {
 
 /** The whole fixture in the caller's scope: home, the tab build, server, browser, context and page. */
 const servedCounter = Effect.gen(function* () {
+  const root = yield* SuiteRoot.provided;
+
   const home = yield* owned(
     "home",
-    Effect.sync(() => mkdtempSync("/tmp/fh.")),
+    root.folder("fh."),
     (h) => Effect.sync(() => rmSync(h, { recursive: true, force: true })),
     (h) => ({ home: h }),
-    (h) => rmSync(h, { recursive: true, force: true }),
   );
 
   mkdirSync(join(home, "node_modules"), { recursive: true });
@@ -443,10 +419,9 @@ const servedCounter = Effect.gen(function* () {
   // (finalizers run in reverse).
   const { port } = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
   const raw = generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x!;
-  const { localInstance } = yield* Effect.promise(() => import("../src/local-instance.ts"));
   const { localState } = yield* Effect.promise(() => import("alchemy/State/LocalState"));
 
-  const instance = yield* owned(
+  const { instance } = yield* owned(
     "server",
     RecordWireTest.startupFixture({
       home,
@@ -456,14 +431,15 @@ const servedCounter = Effect.gen(function* () {
       window: null,
       port,
     }).pipe(
-      Effect.flatMap((fixture) => localInstance(built, fixture)),
+      Effect.flatMap((fixture) => root.instance(built, fixture)),
       Effect.provide(
         localState().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer)),
       ),
     ),
-    // localInstance registers its own release on this scope; the instance's port is what must close.
+    // The instance registers its own release on this scope; its port and its workerd are what must end.
+    // The workerd is noted in the suite root, so main Vitest's sweep ends it if this worker is killed.
     () => Effect.void,
-    (s) => ({ port: Number(new URL(s.url).port) }),
+    (s) => ({ port: Number(new URL(s.instance.url).port), pid: s.workerd()[0] }),
   );
 
   // Headless always: the fixture opens no visible window.

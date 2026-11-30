@@ -6,9 +6,9 @@
  *
  * The host takes any `GitHub` service and names no login: a push made with a workflow's own `GITHUB_TOKEN` starts no run, so the app gives it a person's
  * or an installation's login. `start` finds the run already on CI's branch, else makes the branch, so a repeat starts nothing. `changes` asks for one page
- * of the workflow's runs every `GitHub.poll` and reports each run on CI's branches whose state changed after the reader joined; it deletes a build's
- * branch at the poll after it reported the ending. Every GitHub failure is `HostError`, and the span of the step names why. `cancel` fails `HostError` and
- * sends nothing until ticket 2165.
+ * of the workflow's runs every `GitHub.poll` and reports each run on CI's branches whose state changed after the reader joined; GitHub writes its times
+ * to the whole second, so a run that changed in the join's own second is reported too. It deletes a build's branch at the poll after it reported the
+ * ending. Every GitHub failure is `HostError`, and the span of the step names why. `cancel` fails `HostError` and sends nothing until ticket 2165.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
@@ -291,7 +291,10 @@ export const layer = (options: {
       const changes: Stream.Stream<HostBuild, HostError> = Stream.unwrap(
         Effect.map(DateTime.now, (joinedAt) => {
           // One reader's own poll: this state lives in the one fiber that pulls its stream, so it is plain locals. The reader joined at `joinedAt`, when
-          // its stream started, whatever its first poll answers: a run that changed at or after it is a change the reader must see.
+          // its stream started, whatever its first poll answers: a run that changed in its second or after is a change the reader must see.
+          // GitHub writes a run's times to the whole second, so a run updated in the join's own second may have changed just before the join or just
+          // after it. The reader is told it: a repeat of a change it never saw is an equal resend, a lost one a build CI holds as running for ever (2541).
+          const joinSecond = DateTime.startOf(joinedAt, "second");
           let joined = false;
           let runKeys: ReadonlyMap<number, string> = new Map();
           let reported: ReadonlyMap<BuildId, HostBuild> = new Map();
@@ -315,6 +318,8 @@ export const layer = (options: {
               });
 
               const changed: Array<{ readonly id: number; readonly build: HostBuild }> = [];
+              // How many runs the first poll that answers reports from the join's own second: how often the replay fires.
+              let inJoinSecond = 0;
               const keys = new Map(runKeys);
               const now = new Map(reported);
 
@@ -333,8 +338,8 @@ export const layer = (options: {
                 if (keys.get(run.id) !== key) {
                   keys.set(run.id, key);
 
-                  if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, joinedAt)) {
-                    // The first poll sets the baseline: what a run said before the reader joined is not a change it saw happen.
+                  if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, joinSecond)) {
+                    // The first poll sets the baseline: what a run said before the second the reader joined in is not a change it saw happen.
                     if (run.status !== "completed") {
                       Option.map(
                         Translate.hostBuild({ build, run, jobs: [], timedOut: new Set(), asked: [] }),
@@ -349,9 +354,17 @@ export const layer = (options: {
                     if (Option.isSome(each) && (before === undefined || inWords(before) !== inWords(each.value))) {
                       now.set(build, each.value);
                       changed.push({ id: run.id, build: each.value });
+
+                      if (!joined && DateTime.Equivalence(DateTime.startOf(run.updated_at, "second"), joinSecond)) {
+                        inJoinSecond += 1;
+                      }
                     }
                   }
                 }
+              }
+
+              if (!joined) {
+                yield* Effect.annotateCurrentSpan("kalfa.ci.github.join_second", inJoinSecond);
               }
 
               // Only a poll that read everything moves the reader's state, so a failed one is asked again whole, from the same join time.

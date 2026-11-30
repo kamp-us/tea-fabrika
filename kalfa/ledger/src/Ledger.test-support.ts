@@ -680,9 +680,9 @@ export const reachable = (root: object): ReadonlyArray<string> => {
   return found;
 };
 
-// ---- the calls, sent past the types: what a caller from JavaScript can write, and what the laws read
-
+// ---- the calls, sent past the types: what a caller from JavaScript can write, and what the laws read. A call that needs no step takes the RemoteLedger.
 export type Service = Ledger.Ledger["Service"];
+type Remote = Ledger.RemoteLedger["Service"];
 
 /** A JSON value: what a body and a slot hold. */
 export type Json = typeof Schema.Json.Type;
@@ -715,7 +715,7 @@ interface RawAppend {
  * defect of the Effect, so a ledger that throws on a bad value is caught here and never crashes the law.
  */
 export const sendRaw = (
-  ledger: Service,
+  ledger: Remote,
   call: RawAppend,
 ): Effect.Effect<Entry.Placed, Errors.Refusal | Errors.Failure> =>
   Effect.suspend((): Effect.Effect<Entry.Placed, Errors.Refusal | Errors.Failure> =>
@@ -742,7 +742,7 @@ interface SentOptions {
 
 /** An append whose parts are what the laws mean to write, as plain text and JSON; the ledger types the id and the revision, which a law has no reason to brand. */
 export const send = (
-  ledger: Service,
+  ledger: Remote,
   stream: string,
   id: string,
   entry: SentEntry,
@@ -758,7 +758,7 @@ interface RawRead {
 
 /** A read run to its end, sent as written past the types: the entries it gave, oldest first. */
 export const takeRaw = (
-  ledger: Service,
+  ledger: Remote,
   call: RawRead,
 ): Effect.Effect<ReadonlyArray<Entry.Entry>, Errors.EmptyTypes | Errors.Failure> =>
   Stream.runCollect(
@@ -780,7 +780,7 @@ interface SentTypes {
 
 /** A read run to its end: the entries it gave, oldest first. */
 export const take = (
-  ledger: Service,
+  ledger: Remote,
   stream: string,
   after: number,
   options?: SentTypes,
@@ -1659,7 +1659,7 @@ export const streamsWritten = (moves: ReadonlyArray<Move>): ReadonlyArray<string
 ];
 
 /** Appends a run of moves in order, moving the test clock to a place before each (never below 0), and answers the placements. */
-export const play = (ledger: Service, moves: ReadonlyArray<Move>, clock: (at: number) => Effect.Effect<void>) =>
+export const play = (ledger: Remote, moves: ReadonlyArray<Move>, clock: (at: number) => Effect.Effect<void>) =>
   Effect.gen(function* () {
     const placed: Array<Entry.Placed> = [];
     let now = 1_000_000;
@@ -1774,7 +1774,7 @@ interface Flow {
   readonly id: string;
   readonly limit: number;
   readonly answer: string;
-  readonly run: (ledger: Service) => Effect.Effect<Exit.Exit<Entry.Placed, Errors.Refusal | Errors.Failure>>;
+  readonly run: (ledger: Remote) => Effect.Effect<Exit.Exit<Entry.Placed, Errors.Refusal | Errors.Failure>>;
 }
 
 const FLOW_STREAM = "log/flows";
@@ -1788,7 +1788,7 @@ export const flows = (texture: SecretTexture): ReadonlyArray<Flow> => {
   const entry = secretEntry(secret);
   const bytes = countBytes(FLOW_STREAM, "f1", entry.type, entry.body, entry.metadata);
 
-  const first = (ledger: Service) => send(ledger, FLOW_STREAM, "f1", entry);
+  const first = (ledger: Remote) => send(ledger, FLOW_STREAM, "f1", entry);
 
   return [
     {

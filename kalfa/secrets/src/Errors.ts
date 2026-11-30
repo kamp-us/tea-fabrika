@@ -1,7 +1,7 @@
 /**
  * The failures of a secret's use and of an app's start. A store that cannot answer and a recorder that cannot write come first, as the
- * store's side has them. A caller then meets a secret that is missing, a secret that is unavailable, a use the ledger refused, and a route
- * that stops the start.
+ * store's side has them. A caller then meets a secret that is missing, a secret that is unavailable, a use the ledger refused, a generate
+ * whose item is taken, a store that will not make a key, and a route that stops the start.
  *
  * **Details**
  *
@@ -51,6 +51,30 @@ export class SecretMissing extends Schema.TaggedError<SecretMissing, { readonly 
     reason: Schema.Literals(["absent", "kind", "algorithm"]),
   },
 ) {}
+
+/**
+ * A generate found the routed item holding something already: a value, a key a person put there, or a key made before. It names the
+ * secret, the store and the item, which are public, and holds no value. Nothing was made.
+ *
+ * @category errors
+ */
+export class NameTaken extends Schema.TaggedError<NameTaken, { readonly brand: unique symbol }>()("NameTaken", {
+  secret: Name.SecretName,
+  store: Name.StoreId,
+  item: Schema.String,
+}) {}
+
+/**
+ * The store answered a generate or a rotate and will not do it, and a retry will not help: its own login does not allow it (`login`), or
+ * it cannot make a key of the algorithm (`algorithm`). Nothing was made.
+ *
+ * @category errors
+ */
+export class StoreCannot extends Schema.TaggedError<StoreCannot, { readonly brand: unique symbol }>()("StoreCannot", {
+  secret: Name.SecretName,
+  store: Name.StoreId,
+  reason: Schema.Literals(["login", "algorithm"]),
+}) {}
 
 /**
  * What a slot fails with when it cannot write or read: its own failure, or the Ledger's.
@@ -124,8 +148,9 @@ export class RouteMissing extends Schema.TaggedError<RouteMissing, { readonly br
 
 /**
  * A route that cannot work, found when the app starts. The reason says what is wrong: `store` for a store no one listed, `item` for an
- * item the store does not read, `port` for a store that cannot do what the secret needs, which the `port` names, and `place` for a
- * signing key whose store sits in a place looser than the key accepts, which the `place` names.
+ * item the store does not read, `port` for a store that cannot do what the secret needs, which the `port` names (`generates` for a
+ * generated key whose store cannot make keys), and `place` for a signing key whose store sits in a place looser than the key accepts,
+ * which the `place` names.
  *
  * @category errors
  */
@@ -135,7 +160,7 @@ export class RouteRefused extends Schema.TaggedError<RouteRefused, { readonly br
     secret: Name.SecretName,
     store: Name.StoreId,
     reason: Schema.Literals(["store", "item", "port", "place"]),
-    port: Schema.optional(Schema.Literals(["holds", "signs"])),
+    port: Schema.optional(Schema.Literals(["holds", "signs", "generates"])),
     place: Schema.optional(Schema.Literals(["store", "runtime", "memory"])),
   },
 ) {}

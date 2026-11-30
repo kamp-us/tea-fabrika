@@ -370,9 +370,10 @@ const SPAN_KEYS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "ci.github.delete": ["cicd.pipeline.run.id", "vcs.ref.head.name"],
 };
 
-/** The keys a span may add to its table's: why it failed, and on a start, the run found. */
+/** The keys a span may add to its table's: why it failed, on a start the run found, and on a reader's first poll that answers the join second's runs. */
 const MAY_ADD: Readonly<Record<string, ReadonlyArray<string>>> = {
   "ci.github.start": ["kalfa.ci.github.run"],
+  "ci.github.list": ["kalfa.ci.github.join_second"],
 };
 
 // S1. Plant: put the branch name in ci.github.list: red; name the start span ci.github.begin: red; drop error.type on a 500: (o) red;

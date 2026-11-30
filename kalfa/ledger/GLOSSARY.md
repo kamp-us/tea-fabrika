@@ -121,3 +121,24 @@ _Avoid_: Candidate (Delivery's word), draft, pending entry, proposal
 **Refusal** and **failure**:
 An error that says the Ledger will not keep an entry, and one that says it could not answer at all.
 _Avoid_: Rejection, fault, outage
+
+**Database**:
+A synchronous SQLite as the SQLite ledger reaches it: one call that runs a statement and answers its rows at once, and
+one that runs a body as one transaction. The app owns it and its file; the ledger never opens or closes one.
+_Avoid_: Sql (today's name), connection, driver, store, port
+
+**Ledger object**:
+The Durable Object the Ledger runs in on Cloudflare, apart from every program: it keeps the log in its own SQLite, runs
+every transaction and admission, and answers other objects only with data.
+_Avoid_: Referee (today's name), project object, store object, ledger class (the class is the app's)
+
+**Page**:
+The most entries a read takes from storage at once. A read takes one page each time its caller pulls, and stops at the
+head it saw with its first page; its size follows from the entry size limit.
+_Avoid_: Batch (OpenTelemetry's `messaging.batch.message_count` counts the whole read), chunk (Effect's word for what a
+stream pulls), window, slice
+
+**Stub**:
+What another object holds to reach the Ledger object: a remote ledger over the object call, which checks each call before
+it sends it and each answer before its caller sees it.
+_Avoid_: Proxy, client, handle, connection (Transport's)

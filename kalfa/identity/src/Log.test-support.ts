@@ -5,6 +5,7 @@ import { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Cause, Effect, Exit, Redacted, Result, Schema } from "effect";
 import { IdentityUnavailable } from "./Errors.ts";
 import { Revision } from "./Ids.ts";
+import { Kept } from "./Kept.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog, RevisionConflict } from "./MembershipLog.ts";
 import * as MemoryLog from "./MemoryLog.ts";
@@ -60,8 +61,7 @@ export const failingLog = (
 
         return fails("read") ? unavailable : inner.read(after);
       }),
-    append: (signed, expected) =>
-      Effect.suspend(() => (fails("append") ? unavailable : inner.append(signed, expected))),
+    append: (kept, expected) => Effect.suspend(() => (fails("append") ? unavailable : inner.append(kept, expected))),
     wait: (after) => Effect.suspend(() => (fails("wait") ? unavailable : inner.wait(after))),
   });
 };
@@ -81,7 +81,7 @@ export const brokenLog = (good: ReadonlyArray<Signed>, bad: Signed) =>
     const log = yield* MemoryLog.make;
 
     for (const [index, signed] of [...good, bad].entries()) {
-      yield* log.append(signed, Revision.make(index));
+      yield* log.append(new Kept({ signed, keptAt: 0 }), Revision.make(index));
     }
 
     return log;
@@ -91,8 +91,8 @@ export const brokenLog = (good: ReadonlyArray<Signed>, bad: Signed) =>
 export const wrongRevisionLog = (inner: MembershipLog["Service"], off: number): MembershipLog["Service"] =>
   MembershipLog.of({
     ...inner,
-    append: (signed, expected) =>
-      inner.append(signed, expected).pipe(Effect.map((revision) => Revision.make(Math.max(0, revision + off)))),
+    append: (kept, expected) =>
+      inner.append(kept, expected).pipe(Effect.map((revision) => Revision.make(Math.max(0, revision + off)))),
   });
 
 /** (b8): a log whose append answers `RevisionConflict` for its first `times` calls, keeping nothing, then appends. */
@@ -103,13 +103,13 @@ export const conflictingLog = (
 ): MembershipLog["Service"] =>
   MembershipLog.of({
     ...inner,
-    append: (signed, expected) =>
+    append: (kept, expected) =>
       Effect.suspend(() => {
         counted.append += 1;
 
         return counted.append <= times
           ? Effect.fail(new RevisionConflict({ expected, actual: Revision.make(expected + 1) }))
-          : inner.append(signed, expected);
+          : inner.append(kept, expected);
       }),
   });
 

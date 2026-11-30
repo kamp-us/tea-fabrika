@@ -10,6 +10,7 @@ import { Arbitrary, Option, Result, Schema } from "effect";
 import type { Nodes, Parents, Root } from "mdast";
 import * as Base from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
+import type * as Markdown from "./Markdown.ts";
 
 type Point = NonNullable<Root["position"]>["start"];
 
@@ -182,11 +183,21 @@ export const plain = (root: Nodes): string =>
     .map(({ node }) => (node.type === "text" || node.type === "inlineCode" ? node.value : ""))
     .join("");
 
+// Built once: a decoder built on each call was a tenth of M3's time.
+const fromJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
+
 /** The document as JSON with every `position` removed, so two documents compare by what they hold and not by where it sits. */
 export const withoutPosition = (document: Root): typeof Schema.JsonObject.Type =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))(
-    JSON.stringify(document, (key, value: Base.Json) => (key === "position" ? undefined : value)),
-  );
+  fromJson(JSON.stringify(document, (key, value: Base.Json) => (key === "position" ? undefined : value)));
+
+export const runs = (count: number) => ({ arbitrary: { runs: count } });
+
+// A body or a file, cut short for a message.
+export const short = (text: string): string => JSON.stringify(text).slice(0, 120);
+
+// The first child of the root that is a heading of depth 1: the line a caller writes, as the README says.
+export const firstTitle = (document: Markdown.Document) =>
+  document.children.find((part) => part.type === "heading" && part.depth === 1);
 
 /** Text without a leading U+FEFF, which micromark skips: every offset and column of the tree counts from after it. */
 const withoutBom = (text: string): string => (text.startsWith(Base.BOM) ? text.slice(1) : text);

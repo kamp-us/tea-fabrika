@@ -23,9 +23,9 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 const badRow = (detail: string) => new RepliesError({ reason: "bad_row", cause: new Error(detail) });
 
-/** The stored reply under this key as the machine's Model; a row that fails throws `bad_row`. */
+/** The stored reply under this key as the machine's Model; a row that fails throws `bad_row`. The
+ *  table must exist. */
 const load = (sql: Sql, name: string, id: string): typeof Model.Type => {
-  sql.exec(TABLE);
   const [row] = sql.exec("SELECT value FROM process_replies WHERE name=? AND id=?", name, id);
 
   if (row === undefined) {
@@ -107,22 +107,41 @@ export const layer = (
   sql: Sql,
   limits: { readonly capacity: number; readonly accounting?: Accounting },
 ): Layer.Layer<Replies> =>
-  Layer.succeed(Replies, {
-    reply: Effect.fn("replies.reply")(function* (name: string, id: string) {
-      const model = yield* stored(() => load(sql, name, id));
+  Layer.sync(Replies, () => {
+    let ready = false;
 
-      return model._tag === "remembered" ? model.reply : null;
-    }),
-    rememberReply: Effect.fn("replies.remember")(function* (reply: typeof Reply.Type) {
-      return yield* Effect.clockWith((clock) =>
-        stored(() => {
-          const save = () =>
-            sql.transaction(() =>
-              remember(sql, limits.capacity, reply, limits.accounting, clock.currentTimeMillisUnsafe()),
-            );
+    // Made before any transaction: a CREATE inside one that rolls back would leave `ready` true and
+    // no table. A call that fails first leaves `ready` false.
+    const tables = () => {
+      if (!ready) {
+        sql.exec(TABLE);
+        ready = true;
+      }
+    };
 
-          return limits.accounting === undefined ? save() : limits.accounting.protect(save);
-        }),
-      );
-    }),
+    return {
+      reply: Effect.fn("replies.reply")(function* (name: string, id: string) {
+        const model = yield* stored(() => {
+          tables();
+
+          return load(sql, name, id);
+        });
+
+        return model._tag === "remembered" ? model.reply : null;
+      }),
+      rememberReply: Effect.fn("replies.remember")(function* (reply: typeof Reply.Type) {
+        return yield* Effect.clockWith((clock) =>
+          stored(() => {
+            tables();
+
+            const save = () =>
+              sql.transaction(() =>
+                remember(sql, limits.capacity, reply, limits.accounting, clock.currentTimeMillisUnsafe()),
+              );
+
+            return limits.accounting === undefined ? save() : limits.accounting.protect(save);
+          }),
+        );
+      }),
+    };
   });

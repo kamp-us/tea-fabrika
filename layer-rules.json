@@ -224,6 +224,27 @@
       ]
     },
     {
+      "name": "next-runner-world",
+      "layer": 7,
+      "paths": [
+        "next/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts",
+        "next/packages/libfabrika/src/runtime/RunnerResend.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerFreshLetter.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerPhase.laws.test.ts"
+      ],
+      "imports": [
+        "next-runtime",
+        "next-runtime-coordination",
+        "next-id-test-support",
+        "next-ledger",
+        "next-processes",
+        "next-settings",
+        "next-telemetry",
+        "next-shared",
+        "next-vitest"
+      ]
+    },
+    {
       "name": "next-runtime",
       "layer": 6,
       "paths": ["next/packages/libfabrika/src/runtime", "next/packages/libfabrika/src/Testing.ts"],

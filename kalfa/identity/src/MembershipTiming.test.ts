@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
+import { Kept } from "./Kept.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog } from "./MembershipLog.ts";
 import * as MemoryLog from "./MemoryLog.ts";
@@ -60,7 +61,19 @@ const history = (): ReadonlyArray<Signed.Signed> => {
       entries.push(signedBy(signer, Change.Revoked.make({ project, key: key(last).id })));
     } else {
       const kind = index === 1 ? "human" : (kinds[index % 4] ?? "window");
-      entries.push(signedBy(signer, Change.Granted.make({ project, key: key(fresh).id, kind })));
+      entries.push(
+        signedBy(
+          signer,
+          kind === "agent"
+            ? Change.Granted.make({
+                project,
+                key: key(fresh).id,
+                kind,
+                agent: { id: Ids.AgentId.make(`a${fresh}`), name: Ids.AgentName.make(`n${fresh}`) },
+              })
+            : Change.Granted.make({ project, key: key(fresh).id, kind }),
+        ),
+      );
 
       if (index > 1) {
         clients.push(fresh);
@@ -83,7 +96,7 @@ it.effect(
       const log = yield* MemoryLog.make;
 
       for (const [index, entry] of entries.slice(0, 100).entries()) {
-        yield* log.append(entry, Ids.Revision.make(index));
+        yield* log.append(new Kept({ signed: entry, keptAt: 0 }), Ids.Revision.make(index));
       }
 
       const membership = yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));

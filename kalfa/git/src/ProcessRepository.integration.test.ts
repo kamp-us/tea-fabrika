@@ -1171,10 +1171,10 @@ const wayIn = (
 // pins only, and group `programs` fails on "no program of the config ran", the `uploadpack` program having left its mark; read `ls-remote --get-url` for
 // the URL, and group `rewrite` fails on "the given remote's refs", the `insteadOf` rewrite having sent the fetch to the other repository; drop
 // `transfer.unpackLimit=1` from the transfer's pins, and group `limits` fails on the read back of an answered commit, a small fetch having been
-// unpacked into loose objects and no pack renamed in. The credential helper and `core.askPass` can only act over HTTP, which F20 of slice 2 covers,
-// and the alternate-ref keys act only on a remote that has alternates: none of the three is seen here.
+// unpacked into loose objects and no pack renamed in. The credential helper and `core.askPass` act only over HTTP, which F28 reaches with the same keys set
+// (ProcessRepository.credential.integration.test.ts), and the alternate-ref keys act only on a remote that has alternates, which neither law reaches.
 it.effect.prop(
-  "F12 scenario: with a program to run for the remote, a rewrite of its URL, unpack limits and a pack hook in the repository's config, and all of them again in an included file, each kind alone and then all of them, a fetch by name and by URL ran no program of the config, answers the given remote's refs, and each answered commit and its history reads back as the remote's; the login helper, ask-pass and alternate-ref keys are set too, but only act over HTTP or on a remote with alternates, which this file does not reach",
+  "F12 scenario: with a program to run for the remote, a rewrite of its URL, unpack limits and a pack hook in the repository's config, and all of them again in an included file, each kind alone and then all of them, a fetch by name and by URL ran no program of the config, answers the given remote's refs, and each answered commit and its history reads back as the remote's; the login helper, ask-pass and alternate-ref keys are set too, but they act only over HTTP, which F28 reaches, or on a remote with alternates, which no law here reaches",
   { texture: textureArb },
   ({ texture }) =>
     Effect.scoped(

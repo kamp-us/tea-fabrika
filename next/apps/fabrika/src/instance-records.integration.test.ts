@@ -102,7 +102,7 @@ const world = async (
   noTracking();
   const { localState } = await import("alchemy/State/LocalState");
   const { build } = await import("./build.ts");
-  const { localInstance } = await import("./local-instance.ts");
+  const { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
 
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -209,7 +209,7 @@ const world = async (
         yield* instrumentBrain(built.brain, home);
       }
 
-      const instance = yield* localInstance(
+      const { instance } = yield* SuiteRoot.instance(
         built,
         yield* RecordWireTest.startupFixture({
           home,

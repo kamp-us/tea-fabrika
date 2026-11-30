@@ -35,3 +35,12 @@ export * as Stub from "./Stub.ts";
  * @category config
  */
 export * from "./Base.ts";
+
+/**
+ * The run folder main Vitest makes for a project and removes when it ends: `RunFolder`, its path, and `provided`, which
+ * a config's own setup file calls as `provided(inject("runFolder"))` to make a home inside it. It throws
+ * `RunFolderMissing` when the config lost the base's `globalSetup`.
+ *
+ * @category config
+ */
+export * from "./RunFolder.ts";

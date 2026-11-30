@@ -1,9 +1,11 @@
 /**
- * The memory host, the `@kalfa/codehost/memory` entry point: a code host held as a plain value, and the controls to change it.
+ * The memory host, the `@kalfa/codehost/memory` entry point: a code host held as a plain value, and the controls to change it. A test tool:
+ * oxlint refuses an import of this entry point, or of this file, outside test, test support, `*Test.ts` and fixture files (the root
+ * `.oxlintrc.json`).
  *
  * **Details**
  *
- * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, through which `get` reads it and `update` takes a step on it. The controls are `get` and `update` of this file, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value holds nothing a program can call, so a forged key or a walk of the context reaches no control; they reach only this memory host. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
+ * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, through which `get` reads it and `update` takes a step on it. The controls are `get` and `update` of this file, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value holds nothing a program can call, so a forged key or a walk of the context reaches no control; they reach only this memory host. A write to the context's map changes what the lookups after it give, not the host: the reads, writers and grants hold the host's cell from the layer's build. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
  */
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";
@@ -87,11 +89,11 @@ export interface Store {
 export class Unclear extends Data.TaggedClass("Unclear")<{ readonly applies: boolean }> {}
 
 /**
- * How one kind of write is made to fail: the host is down, it says no, or it does not answer clearly.
+ * How one kind of write is made to fail: the host is down, it says no, it answers what cannot be read, or it does not answer clearly.
  *
  * @category models
  */
-export type Trouble = HostUnavailable | HostRefused | Unclear;
+export type Trouble = HostUnavailable | HostRefused | HostUnreadable | Unclear;
 
 /**
  * How a grant is made to fail: the host is down, it says no, or it answers what cannot be read.
@@ -466,12 +468,18 @@ export const commit = (
     return [{ ...next, made: host.made + 1 }, id] as const;
   });
 
-// Whether the host holds a comment's target as the kind it names, in its repository.
-const holds = (host: Host, on: Comment.Target): boolean =>
-  Match.valueTags(on, {
-    OnChangeRequest: ({ id }) => HashMap.has(host.changeRequests, id),
-    OnIssue: ({ id }) => HashSet.has(host.issues, id),
+// Why the host refuses a comment's target, or none when it holds it as the kind it names, in its repository: held as the other kind is
+// `kind`, held as neither is `missing`.
+const refusal = (host: Host, on: Comment.Target): Option.Option<"kind" | "missing"> => {
+  const same = (each: { readonly repository: string; readonly number: number }) =>
+    each.repository === on.id.repository && each.number === on.id.number;
+  const [held, other] = Match.valueTags(on, {
+    OnChangeRequest: ({ id }) => [HashMap.has(host.changeRequests, id), [...host.issues].some(same)] as const,
+    OnIssue: ({ id }) => [HashSet.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
   });
+
+  return held ? Option.none() : Option.some(other ? "kind" : "missing");
+};
 
 // Where a person opens a memory comment. `.invalid` is a name no host on the internet has.
 const linkOf = (on: Comment.Target, id: number): Comment.Link =>
@@ -480,7 +488,7 @@ const linkOf = (on: Comment.Target, id: number): Comment.Link =>
   );
 
 /**
- * Posts a comment, and answers the host after it and the comment. The target must be held as the kind it names, in its repository, else `HostRefused`, and no host is given, so nothing changes. The comment's id is one past how many the host holds, so it is never one already held.
+ * Posts a comment, and answers the host after it and the comment. The target must be held as the kind it names, in its repository, else `HostRefused`: `kind` when it is held as the other kind, `missing` when it is not held. No host is given then, so nothing changes. The comment's id is one past how many the host holds, so it is never one already held.
  *
  * @category constructors
  */
@@ -489,8 +497,10 @@ export const comment = (
   on: Comment.Target,
   text: Comment.Text,
 ): Result.Result<readonly [Host, Comment.Comment], HostRefused> => {
-  if (!holds(host, on)) {
-    return Result.fail(new HostRefused({}));
+  const refused = refusal(host, on);
+
+  if (Option.isSome(refused)) {
+    return Result.fail(new HostRefused({ reason: refused.value }));
   }
 
   const n = host.comments.length + 1;
@@ -505,15 +515,16 @@ export const comment = (
 // A write as the rule makes it on the host as it is now: its answer and the host after it, or its own failure.
 type Rule<A, E> = (now: Host) => Result.Result<readonly [Host, A], E>;
 
-// One step of a write: its answer, and the host after it.
-type Step<A, E> = readonly [Result.Result<A, E | WriteError>, Host];
+// One step of a write: its answer, and the host after it. Every kind's failures hold `HostUnreadable`, which only a trouble gives.
+type Step<A, E> = readonly [Result.Result<A, E | HostUnreadable | WriteError>, Host];
 
-// A write runs the rule on the host as it is now. A trouble that is down or says no fails first and changes nothing. An unclear one gives the rule's
-// own failure when it has one, since the host answered that clearly, and else fails `WriteMayHaveApplied`, keeping what it made only if it applies.
+// A write runs the rule on the host as it is now. A trouble that is down, says no, or answers what cannot be read fails first and changes
+// nothing. An unclear one gives the rule's own failure when it has one, since the host answered that clearly, and else fails
+// `WriteMayHaveApplied`, keeping what it made only if it applies.
 const step =
   <A, E>(name: Write.Name, rule: Rule<A, E>) =>
   (now: Host): Step<A, E> => {
-    const kept = (failure: E | WriteError): Step<A, E> => [Result.fail(failure), now];
+    const kept = (failure: E | HostUnreadable | WriteError): Step<A, E> => [Result.fail(failure), now];
 
     return Option.match(Option.fromNullishOr(now.troubles.get(name)), {
       onNone: () =>
@@ -525,6 +536,7 @@ const step =
         Match.valueTags(trouble, {
           HostUnavailable: kept,
           HostRefused: kept,
+          HostUnreadable: kept,
           Unclear: ({ applies }) =>
             Result.match(rule(now), {
               onSuccess: ([next]): Step<A, E> => [Result.fail(new WriteMayHaveApplied({})), applies ? next : now],
@@ -670,7 +682,8 @@ export const failGrants = (host: Host, trouble: GrantTrouble): Host =>
 export const answerGrants = (host: Host): Host => withAccess(host, { failing: Option.none() });
 
 /**
- * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`.
+ * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`:
+ * `letter_case` when it is installed in another letter case, as GitHub answers, and `missing` when it is not installed at all.
  * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time, with the secret it is
  * handed. No key signs anything.
  *
@@ -689,7 +702,10 @@ export const give = (
   }
 
   if (!HashSet.has(access.installed, asked.repository)) {
-    return Result.fail(new HostRefused({}));
+    const folded = asked.repository.toLowerCase();
+    const another = [...access.installed].some((each) => each.toLowerCase() === folded);
+
+    return Result.fail(new HostRefused({ reason: another ? "letter_case" : "missing" }));
   }
 
   return Result.succeed({

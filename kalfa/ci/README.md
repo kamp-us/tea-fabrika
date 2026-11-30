@@ -126,11 +126,14 @@ host that holds some commits, and how that host holds one more commit and ends a
   found puts its id on the start's span as `kalfa.ci.github.run`, the one link from a build to its run until 2165.
 - **Holds.** `holds` reads the commit by its id, so a commit kept only on a candidate ref is held too.
 - **Changes.** `changes` asks for one page of the workflow's push runs every `github.poll-interval` (30 seconds by
-  default), and reports each run on CI's branches that changed after the reader joined. The ticket's `watch` waits on
-  `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection, or
-  a failed login over one of those waits for the next poll. The client waits out a rate limit itself; one past
-  `github.longest-wait` waits until its time. Any other failure ends the stream with `HostError`. `list(since)` reads the
-  push runs created since `since` minus the look-back.
+  default), and reports each run on CI's branches that changed after the reader joined. GitHub writes its times to the
+  whole second, so a reader is also told every run that changed in its join's own second, even just before the join: a
+  repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed in an
+  earlier second is never told, unless this host started its build since the join. The ticket's `watch` waits on
+  `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection,
+  or a failed login over one of those waits for the next poll. The client waits out a rate limit itself; one past
+  `github.longest-wait` waits until its time. Any other failure ends the stream with `HostError`. `list(since)` reads
+  the push runs created since `since` minus the look-back.
 - **Running.** A run `in_progress` is a running build from GitHub's start of its latest attempt, or from the run's
   creation when GitHub sends no start. That time never moves while the build runs, so `list` and `changes` give the same.
 - **Endings.** A run `success` or `failure` is an ending with each asked job's verdict (`skipped` is left out). A run
@@ -165,7 +168,7 @@ An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `
 |---|---|
 | `ci.github.holds` | `vcs.ref.head.revision` |
 | `ci.github.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found |
-| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list` |
+| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second) |
 | `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name` |
 
 `@kalfa/github`'s `github.call` and `github.pages` spans are their children.
@@ -286,6 +289,7 @@ quick edit with no test first.
 
 No program outside this package imports it today: the changes job's classifier that once did was deleted.
 
-`DocsOnly.ts` imports nothing. The layer rules hold it apart from every other module of this repository; no lint rule
-yet stops it importing an npm package. Its laws are in
+`DocsOnly.ts` imports nothing, not even a Node module or a type: it is a pure function of path strings, so any runtime
+runs it as it is. The layer rules hold it apart from every other module of this repository, and a block in the root
+`.oxlintrc.json` refuses every other import. Its laws are in
 `src/DocsOnly.test.ts`, and the table every tool's law reads is `src/DocsOnly.test-support.ts`.

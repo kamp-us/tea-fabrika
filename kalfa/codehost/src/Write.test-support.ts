@@ -1,7 +1,7 @@
 // What a program that holds a value can reach of it: every key of the value and of each prototype up to `Object.prototype`, every key of its
 // class and of each class it extends (its statics), symbols included, and what each call of a function among them gives. The forge laws (F1
 // to F3, F6) read a write, a writer and every value a layer adds through these, as a program that forged its way to the
-// value would.
+// value would. What such a program could try to change of it, the moves the freeze laws make, is in `Moves.test-support.ts`.
 import { Context, Effect, Exit, Layer, Option, Result } from "effect";
 import { withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";

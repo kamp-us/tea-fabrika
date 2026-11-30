@@ -2,7 +2,7 @@
 // a wrong route stops the start with the name, the store and the reason, and never reaches a store. Everything runs in memory, on stores that
 // write down what they are asked, so it runs on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
+import { Arbitrary, Cause, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
 import {
   declare,
   environment,
@@ -17,8 +17,20 @@ import {
   starts,
   summary,
 } from "./Fetch.test-support.ts";
-import { nameTexture, SEED, watched } from "./Secrets.test-support.ts";
-import { keyStartDrawn, keyStarts, keySummary, signDeps, signEnvironment } from "./Sign.test-support.ts";
+import { declareGenerated, generateEnvironment, memoryWorld } from "./Generate.test-support.ts";
+import * as MemoryStore from "./MemoryStore.ts";
+import { between, nameTexture, pick, SEED, watched } from "./Secrets.test-support.ts";
+import {
+  declareKeyIn,
+  keyStartDrawn,
+  keyStarts,
+  keySummary,
+  signDeps,
+  signEnvironment,
+  spySigning,
+} from "./Sign.test-support.ts";
+import * as Signature from "./Signature.ts";
+import * as Store from "./Store.ts";
 
 /** The first typed failure of an exit, or nothing. */
 const firstFailure = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
@@ -209,6 +221,117 @@ it.effect.prop(
       const mixed = all.find((each) => each.id === "first");
 
       expect(mixed?.declared.length, "the mixed start lists the three bad classes and a good key on each side").toBe(5);
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
+);
+
+/** A store in `place` with the `signs` of a spy and a `generates` that makes nothing: a store with both ports a generated key needs. */
+const generating = (id: string, place: Store.Place) => {
+  const { signs } = spySigning(id, place).store;
+  const absent = Effect.succeed(new Store.Missing({ reason: "absent" }));
+
+  return Store.make({
+    id,
+    item: Schema.NonEmptyString,
+    place,
+    ...(signs === undefined ? {} : { signs }),
+    generates: { generate: (_item: string) => Effect.succeed(new Store.Taken()), rotate: (_item: string) => absent },
+  });
+};
+
+/** A store that only holds, in the place `memory`. */
+const holding = (id: string) =>
+  Store.make({
+    id,
+    item: Schema.NonEmptyString,
+    place: "memory",
+    holds: { read: (_item: string) => Effect.succeed(new Store.Missing({ reason: "absent" })) },
+  });
+
+const generatedStarts = Arbitrary.all({
+  texture: nameTexture,
+  algorithm: pick(Signature.all),
+  weights: Arbitrary.array(between(0, 1000), { minLength: 3, maxLength: 3 }),
+});
+
+// R7. Plant: skip the `generates` check (s2 builds); ask `generates` of a given key too (the right start is refused); check `generates` before `signs` (s3
+// gives port generates); check the place before the ports (s3 gives place). The Cloudflare store, which has neither port, is C8's, in
+// `CloudflareStore.test.ts`: this file may not import it.
+it.effect.prop(
+  "R7 start, generated: a generated key routed to a store with signs and no generates is RouteRefused port generates, to a store with neither port signs, and to a store with both that sits looser than it accepts, place; a generated key to memory and a given key to a store with signs only build; always the first problem in declared order",
+  { drawn: generatedStarts },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const word = drawn.texture.word;
+      const name = (index: number) => `${drawn.texture.segments.join("/")}/g${index}`;
+      const signsOnly = spySigning(`${word}-signs`, "store").store;
+      const holdsOnly = holding(`${word}-holds`);
+      const looser = generating(`${word}-loose`, "memory");
+      const stores: ReadonlyArray<Store.Any> = [signsOnly, holdsOnly, looser, MemoryStore.store];
+
+      const bad = {
+        s2: {
+          key: declareGenerated(name(2), drawn.algorithm),
+          route: { name: name(2), store: signsOnly.id, item: "x" },
+          expected: { tag: "RouteRefused", secret: name(2), store: signsOnly.id, reason: "port", port: "generates" },
+        },
+        s3: {
+          // It accepts no looser than runtime, and the store sits in memory: the port is the first problem, not the place.
+          key: declareGenerated(name(3), drawn.algorithm, "runtime"),
+          route: { name: name(3), store: holdsOnly.id, item: "x" },
+          expected: { tag: "RouteRefused", secret: name(3), store: holdsOnly.id, reason: "port", port: "signs" },
+        },
+        s5: {
+          key: declareGenerated(name(5), drawn.algorithm, "runtime"),
+          route: { name: name(5), store: looser.id, item: "x" },
+          expected: { tag: "RouteRefused", secret: name(5), store: looser.id, reason: "place", place: "memory" },
+        },
+      } as const;
+
+      const good = [
+        { key: declareGenerated(name(0), drawn.algorithm), route: { name: name(0), store: "memory", item: "made" } },
+        { key: declareKeyIn(name(1), "store"), route: { name: name(1), store: signsOnly.id, item: "given" } },
+      ];
+
+      const start = (chosen: ReadonlyArray<keyof typeof bad>) =>
+        watched(
+          Effect.scoped(
+            Layer.build(
+              generateEnvironment(
+                stores,
+                [good[0]?.key, ...chosen.map((each) => bad[each].key), good[1]?.key].filter(
+                  (each) => each !== undefined,
+                ),
+                [...good.map((each) => each.route), ...chosen.map((each) => bad[each].route)],
+                memoryWorld().deps,
+              ),
+            ),
+          ),
+        );
+
+      const right = yield* start([]);
+
+      expect(
+        Exit.isSuccess(right.exit),
+        "a generated key to memory and a given key to a store that only signs build",
+      ).toBe(true);
+
+      for (const id of ["s2", "s3", "s5"] as const) {
+        const { exit } = yield* start([id]);
+
+        expect(Option.map(firstFailure(exit), keySummary), `${id}: its problem`).toEqual(Option.some(bad[id].expected));
+      }
+
+      const order = (["s2", "s3", "s5"] as const)
+        .map((each, index) => ({ each, weight: drawn.weights[index] ?? 0, index }))
+        .sort((left, right) => (left.weight === right.weight ? left.index - right.index : left.weight - right.weight))
+        .map((each) => each.each);
+
+      const mixed = yield* start(order);
+
+      expect(Option.map(firstFailure(mixed.exit), keySummary), "the first problem in declared order").toEqual(
+        Option.some(bad[order[0] ?? "s2"].expected),
+      );
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );

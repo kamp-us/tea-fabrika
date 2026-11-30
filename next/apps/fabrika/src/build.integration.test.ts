@@ -69,12 +69,16 @@ const generated = fc.record({ name: fc.stringMatching(/^[a-z][a-z0-9]{0,12}$/), 
 
 const chosen = { name: "view", label: "view-built" };
 
-const law = (name: string, check: (input: ReturnType<typeof generated.generate>["value"]) => Promise<void>) =>
+type Input = ReturnType<typeof generated.generate>["value"];
+
+/** A law whose setup does not depend on the generated input: it runs once, then each run checks against its answer. */
+const lawAfter = <S>(name: string, setup: () => Promise<S>, check: (shared: S, input: Input) => Promise<void>) =>
   it(name, async () => {
+    const shared = await setup();
     await fc.assert(
       fc.asyncProperty(generated, async (input) => {
         try {
-          await check(input);
+          await check(shared, input);
         } finally {
           await removeAll(homes.splice(0));
         }
@@ -82,6 +86,13 @@ const law = (name: string, check: (input: ReturnType<typeof generated.generate>[
       { seed: 119120, numRuns: runsFor({ fast: 3, full: 3 }), examples: [[chosen]] },
     );
   });
+
+const law = (name: string, check: (input: Input) => Promise<void>) =>
+  lawAfter(
+    name,
+    async () => undefined,
+    (_, input) => check(input),
+  );
 
 /** Every file under `dir`, by its path inside `dir`, with its bytes in base64, in path order. */
 const snapshot = Effect.fnUntraced(function* (dir: string) {
@@ -99,6 +110,9 @@ const snapshot = Effect.fnUntraced(function* (dir: string) {
 });
 
 type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
+
+/** What the app's build answers. */
+type Built = Effect.Success<ReturnType<typeof import("./build.ts").build>>;
 
 const clean = "export const Tip = (p: {text: string}) => <b>{p.text}</b>;";
 
@@ -263,23 +277,36 @@ describe("P12 Rolldown build", () => {
       expect(await disk(snapshot(out))).toEqual(before);
     }
   });
-  law(
+  lawAfter(
     "sealed program plant: generated source must execute without host imports or ambient bindings",
-    async ({ name }) => {
-      const { build } = await import("./build.ts");
-      const built = await runNode(build({ out: join(await home(), "dist") }));
-      expect(built.brain).toEqual(expect.any(String));
-      // P40: the app's own selections build under qualified names, the core counter as `fabrika/counter`.
-      expect(Rec.keys(built.programs).length).toBeGreaterThan(0);
+    // The build takes nothing from the generated input, so it runs once; each run bundles its own copy.
+    () =>
+      runNode(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { build } = yield* Effect.promise(() => import("./build.ts"));
+            const built = yield* build({
+              out: join(yield* fs.makeTempDirectoryScoped({ prefix: "p12-sealed-" }), "dist"),
+            });
+            expect(built.brain).toEqual(expect.any(String));
+            // P40: the app's own selections build under qualified names, the core counter as `fabrika/counter`.
+            expect(Rec.keys(built.programs).length).toBeGreaterThan(0);
 
-      for (const key of Rec.keys(built.programs)) {
-        expect(key, "one pack and one program segment").toMatch(/^[A-Za-z_][\w-]*\/[A-Za-z_][\w-]*$/);
-      }
+            for (const key of Rec.keys(built.programs)) {
+              expect(key, "one pack and one program segment").toMatch(/^[A-Za-z_][\w-]*\/[A-Za-z_][\w-]*$/);
+            }
 
-      expect(built.programs["fabrika/counter"]).toMatchObject({
-        hash: expect.any(String),
-        source: expect.any(String),
-      });
+            expect(built.programs["fabrika/counter"]).toMatchObject({
+              hash: expect.any(String),
+              source: expect.any(String),
+            });
+            expect(built.build.length).toBeGreaterThan(0);
+
+            return built;
+          }),
+        ),
+      ),
+    async (built, { name }) => {
       // The native Worker entry may import cloudflare:workers. Its execution is checked on workerd.
       const file = join(await home(), `${name}.mjs`);
       await disk(fs.writeFileString(file, built.programs["fabrika/counter"]!.source));
@@ -296,8 +323,6 @@ describe("P12 Rolldown build", () => {
       } finally {
         await bundle.close();
       }
-
-      expect(built.build.length).toBeGreaterThan(0);
     },
   );
   law("discovery keeps program TSX and leaves out test files and installed dependencies", async ({ name }) => {
@@ -420,83 +445,121 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
   it(
     "generated build attempts: the page and the script ride in the tables with their hashes and types, and a failure keeps the last good output",
     { timeout: 900_000 },
-    async () => {
-      const { build } = await import("./build.ts");
+    () =>
+      runNode(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { build } = yield* Effect.promise(() => import("./build.ts"));
 
-      // A custom property the design package's own token sheet declares.
-      const token = /(--[a-z][a-z0-9-]*)\s*:/.exec(
-        await disk(
-          fs.readFileString(resolve(import.meta.dirname, "../../../../packages/fabrika-design/src/tokens.css")),
+            // A custom property the design package's own token sheet declares.
+            const token = /(--[a-z][a-z0-9-]*)\s*:/.exec(
+              yield* fs.readFileString(
+                resolve(import.meta.dirname, "../../../../packages/fabrika-design/src/tokens.css"),
+              ),
+            )![1]!;
+
+            /** The tab's checks, held by every real build. */
+            const holdsTheTab = Effect.fnUntraced(function* (built: Built) {
+              const page = built.assets["/index.html"];
+              const script = built.assets["/window.js"];
+              expect(page, "/ serves the page").toBeDefined();
+              expect(script, "/window.js serves the script").toBeDefined();
+              expect(page!.type).toBe("text/html; charset=utf-8");
+              expect(script!.type).toBe("text/javascript; charset=utf-8");
+              expect(page!.hash).toBe(yield* sha(page!.body));
+              expect(script!.hash).toBe(yield* sha(script!.body));
+              expect(page!.body, "the page loads the script").toContain("/window.js");
+              expect(script!.body, "the tab bundle names no Node module").not.toMatch(/["'`]node:[a-z]/);
+              // Manti's defaults precede our token mapping (tier-1-detail.md, Styling).
+              const styles = Arr.map([...Str.matchAll(/<style>([\s\S]*?)<\/style>/g)(page!.body)], (m) => m[1]!);
+              expect(styles, "the tab's three stylesheets").toHaveLength(3);
+              expect(styles[1], "the design package's tokens follow Manti's styles").toContain(token);
+            });
+
+            // Every run's first build has the same input and the same bytes, so it is built once, for real, into a
+            // fresh folder with no output yet, and each run's first pick copies it.
+            const first = yield* fs.makeTempDirectoryScoped({ prefix: "p14-first-" });
+            const shared = join(first, "dist");
+            const original = yield* build({ out: shared, ledger: [] });
+            yield* holdsTheTab(original);
+            // So the copy is the whole publication: nothing is left beside the output.
+            expect(yield* fs.readDirectory(first), "the build leaves nothing beside out").toEqual(["dist"]);
+            const published = yield* snapshot(shared);
+
+            const seen = { built: 0, failed: 0 };
+            yield* Effect.promise(() =>
+              fc.assert(
+                fc.asyncProperty(fc.array(fc.nat(), { minLength: 1, maxLength: 3 }), (picks) =>
+                  runNode(
+                    Effect.scoped(
+                      Effect.gen(function* () {
+                        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "p14-build-" });
+
+                        const out = join(folder, "dist");
+                        let good: Snapshot | null = null;
+
+                        for (const pick of picks) {
+                          const moves =
+                            good === null
+                              ? (["build"] as const)
+                              : (["build", "glob", "writeFileString", "compiler"] as const);
+
+                          const move = moves[pick % moves.length]!;
+
+                          if (good === null) {
+                            // The first build, played with the shared build's bytes.
+                            yield* fs.copy(shared, out);
+                            seen.built++;
+                            good = yield* snapshot(out);
+                            expect(good, "the copy is the first build's whole publication").toEqual(published);
+                            expect(yield* sha(yield* fs.readFileString(join(out, "brain.mjs")))).toBe(original.build);
+                            continue;
+                          }
+
+                          if (move !== "build") {
+                            const source = join(folder, "view.tsx");
+
+                            if (move === "compiler") {
+                              yield* fs.writeFileString(
+                                source,
+                                `export const View = () => <p>{Date.now() + ${pick}}</p>;`,
+                              );
+                            }
+
+                            const attempt =
+                              move === "compiler"
+                                ? build({ out, ledger: [], files: [source] })
+                                : build({ out, ledger: [] }).pipe(Effect.provide(failing(move)));
+
+                            const result = yield* Effect.result(attempt);
+                            seen.failed++;
+                            expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "BuildError" } });
+
+                            if (move === "compiler") {
+                              expect(result).toMatchObject(refused("compiler"));
+                            }
+
+                            expect(yield* snapshot(out), `a ${move} failure changed the published output`).toEqual(
+                              good,
+                            );
+                            continue;
+                          }
+
+                          yield* holdsTheTab(yield* build({ out, ledger: [] }));
+                          seen.built++;
+                          good = yield* snapshot(out);
+                        }
+                      }),
+                    ),
+                  ),
+                ),
+                { seed: 119120, numRuns: runsFor({ fast: 3, full: 30 }) },
+              ),
+            );
+            expect(seen.built).toBeGreaterThan(0);
+            expect(seen.failed).toBeGreaterThan(0);
+          }),
         ),
-      )![1]!;
-
-      const seen = { built: 0, failed: 0 };
-      await fc.assert(
-        fc.asyncProperty(fc.array(fc.nat(), { minLength: 1, maxLength: 3 }), (picks) =>
-          runNode(
-            Effect.scoped(
-              Effect.gen(function* () {
-                const folder = yield* fs.makeTempDirectoryScoped({ prefix: "p14-build-" });
-
-                const out = join(folder, "dist");
-                let good: Snapshot | null = null;
-
-                for (const pick of picks) {
-                  const moves =
-                    good === null ? (["build"] as const) : (["build", "glob", "writeFileString", "compiler"] as const);
-
-                  const move = moves[pick % moves.length]!;
-
-                  if (move !== "build") {
-                    const source = join(folder, "view.tsx");
-
-                    if (move === "compiler") {
-                      yield* fs.writeFileString(source, `export const View = () => <p>{Date.now() + ${pick}}</p>;`);
-                    }
-
-                    const attempt =
-                      move === "compiler"
-                        ? build({ out, ledger: [], files: [source] })
-                        : build({ out, ledger: [] }).pipe(Effect.provide(failing(move)));
-
-                    const result = yield* Effect.result(attempt);
-                    seen.failed++;
-                    expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "BuildError" } });
-
-                    if (move === "compiler") {
-                      expect(result).toMatchObject(refused("compiler"));
-                    }
-
-                    expect(yield* snapshot(out), `a ${move} failure changed the published output`).toEqual(good);
-                    continue;
-                  }
-
-                  const built = yield* build({ out, ledger: [] });
-                  seen.built++;
-                  const page = built.assets["/index.html"];
-                  const script = built.assets["/window.js"];
-                  expect(page, "/ serves the page").toBeDefined();
-                  expect(script, "/window.js serves the script").toBeDefined();
-                  expect(page!.type).toBe("text/html; charset=utf-8");
-                  expect(script!.type).toBe("text/javascript; charset=utf-8");
-                  expect(page!.hash).toBe(yield* sha(page!.body));
-                  expect(script!.hash).toBe(yield* sha(script!.body));
-                  expect(page!.body, "the page loads the script").toContain("/window.js");
-                  expect(script!.body, "the tab bundle names no Node module").not.toMatch(/["'`]node:[a-z]/);
-                  // Manti's defaults precede our token mapping (tier-1-detail.md, Styling).
-                  const styles = Arr.map([...Str.matchAll(/<style>([\s\S]*?)<\/style>/g)(page!.body)], (m) => m[1]!);
-                  expect(styles, "the tab's three stylesheets").toHaveLength(3);
-                  expect(styles[1], "the design package's tokens follow Manti's styles").toContain(token);
-                  good = yield* snapshot(out);
-                }
-              }),
-            ),
-          ),
-        ),
-        { seed: 119120, numRuns: runsFor({ fast: 3, full: 30 }) },
-      );
-      expect(seen.built).toBeGreaterThan(0);
-      expect(seen.failed).toBeGreaterThan(0);
-    },
+      ),
   );
 });

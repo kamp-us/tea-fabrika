@@ -11,7 +11,7 @@ import { Context, Effect, Layer, type Redacted } from "effect";
 import type * as Errors from "./Errors.ts";
 import * as Kept from "./internal/kept.ts";
 import { type Declaration, start } from "./internal/start.ts";
-import { fetch, publicKey, publicKeys, sign } from "./internal/use.ts";
+import { fetch, generate, publicKey, publicKeys, rotate, sign } from "./internal/use.ts";
 import type * as Name from "./Name.ts";
 import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
@@ -49,6 +49,22 @@ export interface Use {
   readonly publicKeys: (
     key: SigningKey.Any<Signature.Algorithm, any, any>,
   ) => Effect.Effect<ReadonlyArray<typeof PublicKeys.PublicKey.Type>, Errors.SecretsUnavailable>;
+  /** Makes a declared generated key at its routed item, for a proof of the permission to manage it, and gives its public key. */
+  readonly generate: (
+    key: SigningKey.Generated<string, Signature.Algorithm, any, any>,
+    proof: Name.Proof,
+  ) => Effect.Effect<
+    typeof PublicKeys.PublicKey.Type,
+    Errors.NameTaken | Errors.StoreCannot | Errors.SecretsUnavailable | Errors.SecretsRefused
+  >;
+  /** Makes a new version of a declared generated key, for a proof of the permission to manage it, and gives its public key. */
+  readonly rotate: (
+    key: SigningKey.Generated<string, Signature.Algorithm, any, any>,
+    proof: Name.Proof,
+  ) => Effect.Effect<
+    typeof PublicKeys.PublicKey.Type,
+    Errors.SecretMissing | Errors.StoreCannot | Errors.SecretsUnavailable | Errors.SecretsRefused
+  >;
 }
 
 /**
@@ -91,6 +107,8 @@ export const layer = <const S extends ReadonlyArray<Store.Any>>(options: {
         sign: sign(world),
         publicKey: publicKey(world),
         publicKeys: publicKeys(world),
+        generate: generate(world),
+        rotate: rotate(world),
       });
     }).pipe(Effect.withSpan("secrets.layer")),
   );

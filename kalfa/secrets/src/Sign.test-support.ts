@@ -196,7 +196,7 @@ export const tracedMemory = (
   log: Array<string>,
   afterSign: (item: string) => Effect.Effect<void, never, MemoryStore.Contents> = () => Effect.void,
 ) =>
-  Store.make<"memory", string, MemoryStore.Contents, MemoryStore.Contents>({
+  Store.make<"memory", string, MemoryStore.Contents | Signer.Signer, MemoryStore.Contents | Signer.Signer>({
     id: "memory",
     item: Schema.NonEmptyString,
     place: "memory",
@@ -256,7 +256,7 @@ export const slots = (
       }).pipe(
         Context.add(MemoryStore.Recorded, { facts: Effect.sync(() => [...facts]) }),
         Context.add(PublicKeys.PublicKeys, {
-          keep: (name, key) =>
+          keep: (name, _store, key) =>
             Effect.suspend(() => {
               log.push("keep");
 

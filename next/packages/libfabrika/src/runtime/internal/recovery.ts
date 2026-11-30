@@ -47,6 +47,12 @@ export const Policy = Schema.Struct({
 /** @internal */
 export type Policy = typeof Policy.Type;
 
+/** @internal Whether an attempt steps a new letter or folds one accepted before. */
+export const Phase = Schema.Literals(["fresh", "saved"]);
+
+/** @internal */
+export type Phase = typeof Phase.Type;
+
 /** @internal */
 export const AttemptFields = { process: ProcessId, letter: Text, build: Text, seq: Count };
 
@@ -123,16 +129,43 @@ export const JournalState = Schema.Struct({
 });
 
 /**
- * @internal Compares each receipt's text with the text its row holds in `rows`, keyed by letter. A
- * receipt equal to its row is skipped. A changed one adds the difference in bytes, and a new one
- * also adds its key, `name` and letter, as the row's own bytes.
+ * @internal Makes a memo of receipt texts, kept by the object a caller gave. A receipt is an
+ * immutable value, so the same object always has the same text, and it is encoded once. `receipt`
+ * is the checked copy of `given`.
  */
-export const changes = (name: string, rows: ReadonlyMap<string, string>, receipts: Iterable<Receipt>): Changes => {
+export const receiptTexts = () => {
+  const texts = new WeakMap<Receipt, string>();
+
+  return (given: Receipt, receipt: Receipt): string => {
+    const known = texts.get(given);
+
+    if (known !== undefined) {
+      return known;
+    }
+
+    const text = encodeReceipt(receipt);
+    texts.set(given, text);
+
+    return text;
+  };
+};
+
+/**
+ * @internal Compares each receipt's text, as `textOf` gives it, with the text its row holds in `rows`,
+ * keyed by letter. A receipt equal to its row is skipped. A changed one adds the difference in
+ * bytes, and a new one also adds its key, `name` and letter, as the row's own bytes.
+ */
+export const changes = (
+  name: string,
+  rows: ReadonlyMap<string, string>,
+  receipts: Iterable<Receipt>,
+  textOf: (receipt: Receipt) => string,
+): Changes => {
   const changed: Array<{ readonly letter: string; readonly text: string }> = [];
   let growth = 0;
 
   for (const receipt of receipts) {
-    const text = encodeReceipt(receipt);
+    const text = textOf(receipt);
     const prior = rows.get(receipt.letter);
 
     if (prior === text) {

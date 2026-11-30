@@ -14,6 +14,17 @@ A name the host knows, a person's or the bot's, by the host's own numeric id. It
 when their ids are. Identity says which human or agent is behind it.
 _Avoid_: user, account, login, app, installation
 
+**Gone**:
+What a host no longer has, though a change request still names it: the repository its source branch was in, or the
+account that opened it. The host still answers the change request, and the gone part is an empty `Option`: empty
+means gone. Gone is no failure, and not a refusal. The chief of staff's call on ticket 2678, which the owner may
+overturn.
+_Avoid_: deleted, ghost, unknown, missing (a refusal's reason), null, removed
+
+**Author**:
+The host account that opened a change request. It may be gone.
+_Avoid_: creator, opener, owner, user
+
 **Repository path**:
 The name a host knows a repository by, such as `kamp-us/tea-fabrika`.
 _Avoid_: slug, full name, owner/repo
@@ -34,7 +45,7 @@ _Avoid_: query, request, fetch
 
 **Source branch**:
 The branch whose commits a change request wants to bring in. It may sit in another repository than the target
-branch does.
+branch does. Its repository may be gone; the host still names the branch.
 _Avoid_: head, head branch, feature branch
 
 **Target branch**:
@@ -157,6 +168,13 @@ _Avoid_: commenter, poster, writer (one for every kind), comments service
 **May have applied**:
 A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.
 _Avoid_: unknown, timeout, maybe failed, partial
+
+**Refused**:
+The host's no. It always says why, by one reason: the login was not taken (`login`); the access grant does not open
+it (`grant`) or its time is up (`expired`); it is not there as far as this login can see (`missing`); the target is
+there as the other kind (`kind`); the host answered about another number (`moved`); the repository is held under
+another letter case (`letter_case`); or the host refused it for a reason of its own, kept hidden (`denied`).
+_Avoid_: forbidden, rejected, blocked, error code, reason code
 
 Source control's words (edit, branch, ref, commit, parent) are used as they are. `RefMoved` keeps its Source control
 meaning; there is no new word for the lease.

@@ -20,9 +20,9 @@ import { Effect, FileSystem, Layer, Path, Predicate, Schema, Array as Arr, Strin
 import { SecureRandom } from "effect/crypto";
 
 import { programs } from "virtual:fabrika-built";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { noTracking, scopedEnv } from "./env.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
@@ -99,7 +99,7 @@ export const childHome = Effect.fnUntraced(
       // boot takes its own port: the runtime keeps a closed instance's port marked taken for a while.
       const port = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
 
-      return yield* localInstance(
+      return (yield* SuiteRoot.instance(
         built,
         yield* RecordWireTest.startupFixture({
           home,
@@ -110,7 +110,7 @@ export const childHome = Effect.fnUntraced(
           port: port.port,
           starts,
         }),
-      );
+      )).instance;
     }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.provide(NodeServices.layer));
 
     const from: From = {
