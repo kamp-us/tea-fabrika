@@ -1,10 +1,12 @@
-// B3, M1, M2 and M3, and the six suites run on the memory ledger: the memory ledger passes every shared law of a Ledger (A1 to A6, B1, B2, C1 to C3, G1, K1 to K4 and X4
-// by `LedgerTest.suite`, T2 to T7, T10 and T12 by `LedgerTest.transactions`, S1 to S5, T8, T9, X1 and X2 by `LedgerTest.spans`, W1 to W5 by `LedgerTest.waits`, N1
-// to N3 by `LedgerTest.streams`, and the stamp laws by `LedgerTest.stamps`), refuses a bad setting when it is built, holds its default limit exactly, reads the clock
-// the test sets, and starts empty at each build. All of it runs in memory on every pull request.
+// B3 and M1 to M4, and the eight suites run on the memory ledger: the memory ledger passes every shared law of a Ledger (A1 to A6, B1, B2, C1 to C3, G1, K1 to K4
+// and X4 by `LedgerTest.suite`, T2 to T7, T10 and T12 by `LedgerTest.transactions`, S1 to S5, T8, T9, X1 and X2 by `LedgerTest.spans`, W1 to W5 by `LedgerTest.waits`,
+// N1 to N3 by `LedgerTest.streams`, the stamp laws by `LedgerTest.stamps`, R3 to R11 by `LedgerTest.admissions`, and R12 and R13 by `LedgerTest.admissionSpans`),
+// refuses a bad setting when it is built, holds its default limit exactly, reads the clock the test sets, and starts empty at each build. All of it runs in memory
+// on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { LetsAll, letsAllLayer } from "./Admissions.test-support.ts";
 import {
   asRevision,
   countBytes,
@@ -68,6 +70,30 @@ const remoteWrappedMemory: LedgerTest.RemoteSubject<never> = {
 LedgerTest.waits("memory under wrapRemote()", remoteWrappedMemory, { runs: 100, timeout: 60_000 });
 
 LedgerTest.streams("memory under wrapRemote()", remoteWrappedMemory, { runs: 100, timeout: 60_000 });
+
+// M1 (amended for 2085). Plant: make the memory ledger ignore its list of admissions, so `admissions` fails through this call (R3).
+// scenario: one call of `admissions` and one of `admissionSpans` on the memory ledger; the suites carry the generated laws.
+const admitted: LedgerTest.AdmissionSubject<never> = {
+  ledger: (settings, admissions) => MemoryLedger.layer(settings, admissions),
+};
+
+LedgerTest.admissions("memory", admitted, { runs: 300, timeout: 60_000 });
+
+LedgerTest.admissionSpans("memory", admitted, { runs: 300, timeout: 60_000 });
+
+// M4. Plant: place the entry twice when the list is not empty, so A1 fails; read the clock again for the second place, so T2 fails (an arrival the model
+// does not give).
+// scenario: two calls on the memory ledger with one admission that lets everything in; the suites carry the generated laws.
+const lettingAll: LedgerTest.Subject<never> = {
+  ledger: (settings) => MemoryLedger.layer(settings, [LetsAll]).pipe(Layer.provide(letsAllLayer)),
+};
+
+LedgerTest.suite("memory with one admission that lets everything in", lettingAll, { runs: 100, timeout: 60_000 });
+
+LedgerTest.transactions("memory with one admission that lets everything in", lettingAll, {
+  runs: 100,
+  timeout: 60_000,
+});
 
 /** Settings as a caller from JavaScript may write them: a limit of any value. */
 interface CastSettings {
