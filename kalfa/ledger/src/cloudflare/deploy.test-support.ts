@@ -35,7 +35,7 @@ export class Deployed extends Context.Service<Deployed, { readonly origin: strin
 ) {}
 
 /** The environment variable the fixture Worker reads its port from. Its module reads it when it is loaded, so it is set before. */
-export const PORT_VARIABLE = "LEDGER_WORKER_PORT";
+const PORT_VARIABLE = "LEDGER_WORKER_PORT";
 
 /** The stack a test runs: made by its own file, from its fixture Worker, once the port is set, so the Worker's module reads this port. */
 type Made = Parameters<typeof deployFn>[0]["stack"];

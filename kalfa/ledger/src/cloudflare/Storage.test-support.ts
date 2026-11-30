@@ -47,7 +47,7 @@ export interface StandIn {
 }
 
 /** The text encoding of the stand-in's database: the platform's is UTF-8 (R2); UTF-16 is a database the Ledger must refuse. */
-export type Encoding = "UTF-8" | "UTF-16le";
+type Encoding = "UTF-8" | "UTF-16le";
 
 /** A value as the platform answers it: a whole number as a number, and a BLOB as an `ArrayBuffer`. */
 const platformValue = (value: unknown): cf.SqlStorageValue => {
@@ -66,7 +66,7 @@ const platformRow = (row: Readonly<Record<string, unknown>>): Record<string, cf.
   Object.fromEntries(Object.entries(row).map(([key, value]) => [key, platformValue(value)]));
 
 /** A new, empty stand-in storage, as the platform gives a new object. */
-export const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
+const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
   const db = new DatabaseSync(":memory:");
 
   db.exec(`PRAGMA encoding = '${encoding}'`);
