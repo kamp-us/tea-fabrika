@@ -68,8 +68,8 @@ const isMap = (value) => typeof value === "object" && value !== null && !Array.i
 /**
  * Each suite's test step limit, its `timeout-minutes`, by the suite (`next`, `tooling`, as
  * `suiteOf` reads a leg's). The report step's env holds them as `LIMIT_<SUITE>`, aliases of the
- * test steps' own lines, so each limit stays one line (and
- * the job's own limit a backstop past each).
+ * test steps' own lines, so each limit stays one line (the job's own limit a backstop
+ * past each).
  * @typedef {Readonly<Record<string, number>>} Limits
  */
 

@@ -63,7 +63,7 @@ jobs:
     outputs:
       start: ${{ steps.decide.outputs.start }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1
         with:
           sparse-checkout: .github/ci
@@ -95,7 +95,7 @@ jobs:
       FABRIKA_TEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -112,7 +112,9 @@ jobs:
         timeout-minutes: &next-limit 45
         env:
           TASKS: ${{ matrix.shard == 'test' && 'test check' || format('test:{0}', matrix.shard) }}
-        run: pnpm exec turbo run $TASKS --continue --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
+        run: |-
+          # shellcheck disable=SC2086 # TASKS holds one or two task names, split into words on purpose.
+          pnpm exec turbo run $TASKS --continue --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*' -- --reporter=default --reporter=json --outputFile.json=.turbo/test-report.json
       # Main's full run keeps the tested @kalfa/config archive (SC22): P2 runs on the integration leg, and receipt.ts
       # says kept, absent or refused (the step fails). Right after the tests, so it binds what the law just wrote.
       - name: package receipt
@@ -125,7 +127,7 @@ jobs:
       - name: package archive
         if: success() && github.ref == 'refs/heads/main' && steps.receipt.outputs.kept == 'true'
         timeout-minutes: 1
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kalfa-config-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
@@ -136,7 +138,7 @@ jobs:
       # Each package's Vitest report, for the report job to name each failing test. After a red step too.
       - name: results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: results-${{ matrix.shard }}
           path: "**/.turbo/test-report.json"
@@ -168,13 +170,13 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/ci
           persist-credentials: false
       # A run that broke before any leg wrote a report has none to fetch; the report says so.
       - name: results
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true
         with:
           pattern: results-*
