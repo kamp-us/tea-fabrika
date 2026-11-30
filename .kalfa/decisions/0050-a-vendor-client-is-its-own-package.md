@@ -16,6 +16,6 @@ the adapters stays rejected; a client that holds none is allowed.
 
 ## Consequences
 
-`@kalfa/github` ranks above Secrets, whose signing key signs the App login, and below every domain that reaches
+`@kalfa/github` ranks above Secrets, which holds the App's key for the App login (decision 0103), and below every domain that reaches
 GitHub. Source control has no GitHub entry point: a GitHub remote is plain git with a credential. The installation
 token becomes an access grant only inside `@kalfa/codehost/github`.
