@@ -187,7 +187,6 @@ const driver = (p: Page, url: string, tab: string) =>
               return;
             }
 
-            // oxlint-disable-next-line eslint/no-restricted-properties -- this runs inside the browser page, where Effect Schema is not loaded
             const frame = JSON.parse(String(data));
             frames.push(frame);
 

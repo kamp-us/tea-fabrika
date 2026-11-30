@@ -930,7 +930,6 @@ const storedStack = Effect.fnUntraced(function* (
 
     const fail = Effect.fn("sink.frames")(function* () {
       return yield* Effect.sync(() => {
-        // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- A-Sink exercises a thrown Error and its nested cause
         throw outer;
       });
     });
@@ -1258,7 +1257,6 @@ describe("p99, tags hold names, ids and numbers; a message only in content", () 
               "runner.step",
               { "fab.process": P1, "fab.key": Redacted.make(SECRET) },
               Effect.sync(() => {
-                // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- the law is about a step that throws, as the plan's trace has it
                 throw new TypeError(`${NOTE} was not a function`);
               }),
             ),

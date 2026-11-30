@@ -476,7 +476,7 @@ const world = Effect.fnUntraced(function* (
     notices: Array<{ client: string; news: News }> = [];
 
   const controls = {
-    deliver: (_: Delivery): DeliveryCheck => Effect.void,
+    deliver: (_arg: Delivery): DeliveryCheck => Effect.void,
     notify: (_client: string, _news: News): Effect.Effect<void, LedgerError> => Effect.void,
     next: () => ProcessIdGenerator.use((g) => g.next),
     // What the injected program answers a delivered letter with, as the runner's Sent does.
@@ -5256,7 +5256,6 @@ describe("P10 span reader and recording", () => {
                           // Fail the input write inside the real transaction, before storage changes.
                           if (block && stream === "gateway/inputs") {
                             block = false;
-                            // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- LedgerTransaction catches this synchronous callback's throw as a typed failure.
                             throw new LedgerError({ reason: "storage" });
                           }
 

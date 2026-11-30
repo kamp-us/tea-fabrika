@@ -693,7 +693,7 @@ function JobWindow({ view, send }: { readonly view: Shown; readonly send: Send }
   return (
     <section className="view trace-view" aria-label={`trace of ${view.title}`}>
       <Head view={view} drawn={true} />
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- a tree grid is a table whose rows open and take the keys; the WAI-ARIA tree grid example is this same table with this role, and its cells become grid cells. */}
+      {}
       <table className="wf" role="treegrid" aria-label="spans and steps" aria-readonly="true">
         <colgroup>
           <col className="wf-c-name" />
@@ -1071,13 +1071,7 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
         <p className="empty">No lane has run on this ticket yet. Its steps show here as they start.</p>
       ) : (
         <div className="tv-body">
-          <table
-            className="wf tv"
-            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- a tree grid is a table whose rows open and take the keys, as in the WAI-ARIA tree grid example.
-            role="treegrid"
-            aria-label="lanes, steps and waits"
-            aria-readonly="true"
-          >
+          <table className="wf tv" role="treegrid" aria-label="lanes, steps and waits" aria-readonly="true">
             <colgroup>
               <col className="wf-c-name" />
               <col />

@@ -145,7 +145,6 @@ export const childInstance = Effect.fnUntraced(function* (
 /** A letter for the door's `process.send`. */
 export const letter = (pid: string, id: string, m: Schema.Json) => ({ pid, letter: id, m, sentAt: SENT, seen: 0 });
 
-// oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: platform RPC doubles return Promises to the public client adapters
 const remote = <A>(work: Effect.Effect<A>) => Effect.runPromise(work);
 
 const Written = Schema.TaggedStruct("written", {});
@@ -295,15 +294,12 @@ export const childProject = Effect.fnUntraced(function* (template?: ProjectTempl
     },
   };
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: Node supplies the storage members read by the public Project service; workerd alone constructs the branded handle
   const ctx = {
     id: { name: PROJECT },
     storage,
-    // oxlint-disable-next-line fabrika/no-promises -- edge: the ctx.exports fetch binding returns a Promise
     exports: { IsolateTail: () => ({ fetch: async () => new Response() }) },
   } as unknown as DurableObjectState;
 
-  // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: only platform transports are supplied; authority, ledger and start logic are real
   const env = {
     INSTANCE: Formatter.formatJson(
       yield* RecordWireTest.settingsFixture({
@@ -398,7 +394,6 @@ export const childProject = Effect.fnUntraced(function* (template?: ProjectTempl
   const acquire = () =>
     Effect.acquireRelease(
       Effect.sync(() => projectRuntime(ctx, env)),
-      // oxlint-disable-next-line fabrika/no-promises -- edge: ManagedRuntime disposal returns a Promise
       (runtime) => Effect.promise(() => runtime.dispose()),
     );
 

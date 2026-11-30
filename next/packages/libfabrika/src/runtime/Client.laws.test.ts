@@ -330,10 +330,8 @@ describe("L4: client letters (p1)", () => {
           );
 
           expect(out).toEqual(expected);
-          expect(Arr.map(out, (p) => p.n)).toEqual([...Arr.map(out, (p) => p.n)].sort((a, b) => a - b));
-          expect(Arr.map(next.pending, (p) => p.n)).toEqual(
-            [...Arr.map(next.pending, (p) => p.n)].sort((a, b) => a - b),
-          );
+          expect(Arr.map(out, (p) => p.n)).toEqual(Arr.map(out, (p) => p.n).sort((a, b) => a - b));
+          expect(Arr.map(next.pending, (p) => p.n)).toEqual(Arr.map(next.pending, (p) => p.n).sort((a, b) => a - b));
 
           if (firstDating >= 0 && Arr.some(next.pending.slice(firstDating), (p) => p._tag === "ready")) {
             blocked++;

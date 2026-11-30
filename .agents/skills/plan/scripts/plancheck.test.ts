@@ -381,7 +381,7 @@ describe("plancheck, today's tooling", () => {
       "vitest.config.ts",
       "exam-paths.json",
       ".github/workflows/check.yaml",
-      "oxlint-plugins/laws.ts",
+      ".gitleaks.toml",
       ...bare,
     ];
 

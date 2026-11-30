@@ -643,7 +643,7 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
 
                 if (e.result._tag === "stepped") {
                   expect(
-                    [...Arr.map(e.after.tiles, (t) => t.id)].sort(),
+                    Arr.map(e.after.tiles, (t) => t.id).sort(),
                     `${e.move}: the tiles are the layouts' tiles`,
                   ).toEqual([...live(e.after)].sort());
                 }

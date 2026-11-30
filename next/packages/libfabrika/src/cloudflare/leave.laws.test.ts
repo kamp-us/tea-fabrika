@@ -133,7 +133,6 @@ const instance = Effect.fnUntraced(function* () {
   const values = new Map<string, unknown>();
 
   // SAFETY: the Project reads its name, SQL, key-value storage and tail exports, which this fixture gives.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node fixture implements the platform members Project reads; only workerd can construct a full DurableObjectState
   const ctx = {
     id: { name: "project-test" },
     storage: {
@@ -155,7 +154,6 @@ const instance = Effect.fnUntraced(function* () {
   const descriptors = new Map<string, Pick<Descriptor, "id" | "name" | "build" | "program">>();
 
   // SAFETY: the leave composition calls only these namespace methods: configure, descriptor, msg, swap, ring and notify.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node binding doubles implement only the RPC methods this composition calls, without workerd's nominal brands
   const env = {
     INSTANCE: Formatter.formatJson(START),
     PROJECT: { getByName: () => ({}) },

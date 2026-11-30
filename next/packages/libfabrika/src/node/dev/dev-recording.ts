@@ -63,11 +63,8 @@ export const devRecording = Effect.fn("brain.devRecording")(function* <E>(
       })),
       Archive.bucket({
         put: (key, body, sha256) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the archive binding requires a Promise
           Effect.runPromiseWith(context)(call("bucket", "", "put", [key, [...body], sha256]).pipe(Effect.asVoid)),
-        head: (key) =>
-          // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the archive binding requires a Promise
-          Effect.runPromiseWith(context)(archiveHead(call("bucket", "", "head", [key]))),
+        head: (key) => Effect.runPromiseWith(context)(archiveHead(call("bucket", "", "head", [key]))),
       }),
     ),
   );

@@ -39,7 +39,6 @@ const runs = { seed: 119120, numRuns: runsFor({ fast: 5, full: 30 }), endOnFailu
 
 /** One case, in its own scope, on Node's platform. */
 const ran = <A, E>(law: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits the Promise each async case hands back
   Effect.runPromise(law.pipe(Effect.scoped, Effect.provide(NodeServices.layer)));
 
 /** Setup git reads no person's config: no signing key, no hooks path, no other name. */

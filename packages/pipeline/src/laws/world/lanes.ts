@@ -1485,7 +1485,7 @@ export function lanesWorld(options: LanesOptions): System<Lanes, Note> {
   const keyUnder = (w: Lanes, p: number): string => {
     const perm = perms[p] as readonly number[];
     const rename = renames[p] as (s: string) => string;
-    const slots: string[] = new Array(w.lanes.length);
+    const slots: string[] = Array.from({ length: w.lanes.length }, () => "");
     w.lanes.forEach((lane, i) => {
       slots[perm[i] as number] = partKey(lane, p);
     });

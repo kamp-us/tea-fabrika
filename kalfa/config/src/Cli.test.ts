@@ -203,11 +203,9 @@ it.effect.prop(
         "unsuggested",
       ]);
 
-      const scenes = [
-        ...listed(draw)
-          .filter(({ id }) => ["plain", "names", "shared-live", "file-only", "values"].includes(id))
-          .map(({ scene: s }) => s),
-      ];
+      const scenes = listed(draw)
+        .filter(({ id }) => ["plain", "names", "shared-live", "file-only", "values"].includes(id))
+        .map(({ scene: s }) => s);
 
       for (const s of scenes) {
         const world = worldFrom(s, ROOT);

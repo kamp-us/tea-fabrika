@@ -6,7 +6,6 @@
   "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "lint": "node ../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {

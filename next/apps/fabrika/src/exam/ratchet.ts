@@ -7,7 +7,7 @@
 // lint row whose file git renamed between the base and the head is the same row under its new name:
 // the file holds the same break, so the list did not grow (the real-resource rule renamed 130 test files).
 //
-//   next-ledger.json, agents-ledger.json   file, rule and code (oxlint-plugins/ledger.ts), counted
+//   next-ledger.json, agents-ledger.json   file, rule and code, counted (both deleted with ticket 2619)
 //   unreachable-ledger.json                scope, kind and id (code-graph's findingKey)
 //   .agents/tsconfig.json                  each `exclude` path: the lead files `pnpm typecheck` does not check yet (ticket 2358).
 //                                          A base whose `include` lacks the lead glob holds no list yet, so the change that adds the glob and the first rows sets

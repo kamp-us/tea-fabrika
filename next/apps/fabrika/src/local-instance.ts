@@ -38,16 +38,12 @@ export const localInstance = Effect.fn("brain.localInstance")(function* (
   process.env.DO_NOT_TRACK = "1";
   process.env.ALCHEMY_HOME = path.join(options.home, "alchemy-home");
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: load Alchemy only after disabling its telemetry
   const { startDev } = yield* Effect.tryPromise({
-    // oxlint-disable-next-line fabrika/no-promises -- edge: defer Alchemy loading until telemetry is disabled
     try: () => import("./instance.ts"),
     catch: (cause: unknown) => new BrainError({ reason: "storage", cause }),
   });
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: the platform module is loaded at the local command boundary
   const { ProcessIdGenerator } = yield* Effect.tryPromise({
-    // oxlint-disable-next-line fabrika/no-promises -- edge: load the platform dependency at the command boundary
     try: () => import("@kampus/libfabrika/processes/ProcessIdGenerator"),
     catch: (cause: unknown) => new BrainError({ reason: "storage", cause }),
   });

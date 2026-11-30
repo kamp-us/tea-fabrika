@@ -215,7 +215,7 @@ const walk = Effect.fnUntraced(function* (harness: Harness, steps: ReadonlyArray
       expected.set(client, { pos, count });
     }
 
-    for (const client of [...expected.keys()]) {
+    for (const client of Array.from(expected.keys())) {
       if (!routes.has(client)) {
         expected.delete(client);
       }

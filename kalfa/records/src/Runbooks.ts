@@ -61,9 +61,7 @@ export const check = Effect.fnUntraced(function* (root: string) {
       const written = (key: string) => (Predicate.hasProperty(values, key) ? values[key] : undefined);
       const summary = written("summary");
 
-      const rules = [
-        ...(Predicate.isString(summary) && summary.trim() !== "" ? [] : [found(file, at("summary"), "summary")]),
-      ];
+      const rules = Predicate.isString(summary) && summary.trim() !== "" ? [] : [found(file, at("summary"), "summary")];
 
       if (!SEV.test(file)) {
         return rules;

@@ -108,146 +108,54 @@ export class ProjectClient extends Context.Service<
 >()("@kampus/libfabrika/cloudflare/platform.ProjectClient") {
   static make(stub: ProjectBinding): ProjectClient["Service"] {
     return {
-      code: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project code RPC enters Effect
-        Effect.tryPromise({ try: () => stub.code(...args), catch: unreachable }),
-      codeInstall: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project install RPC enters Effect
-        Effect.tryPromise({ try: () => stub.codeInstall(...args), catch: unreachable }),
-      codeFailed: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project failure RPC enters Effect
-        Effect.tryPromise({ try: () => stub.codeFailed(...args), catch: unreachable }),
-      settingsStart: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: trusted settings RPC enters Effect
-        Effect.tryPromise({ try: () => stub.settingsStart(...args), catch: unreachable }),
-      settingsRead: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: trusted settings RPC enters Effect
-        Effect.tryPromise({ try: () => stub.settingsRead(...args), catch: unreachable }),
-      clientConnect: () =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project clientConnect RPC enters Effect
-        Effect.tryPromise({ try: () => stub.clientConnect(), catch: unreachable }),
-      target: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project target RPC enters Effect
-        Effect.tryPromise({ try: () => stub.target(...args), catch: unreachable }),
-      challenge: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project challenge RPC enters Effect
-        Effect.tryPromise({ try: () => stub.challenge(...args), catch: unreachable }),
-      initialize: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project initialize RPC enters Effect
-        Effect.tryPromise({ try: () => stub.initialize(...args), catch: unreachable }),
-      route: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project route RPC enters Effect
-        Effect.tryPromise({ try: () => stub.route(...args), catch: unreachable }),
-      knock: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project knock RPC enters Effect
-        Effect.tryPromise({ try: () => stub.knock(...args), catch: unreachable }),
-      grant: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project grant RPC enters Effect
-        Effect.tryPromise({ try: () => stub.grant(...args), catch: unreachable }),
-      disconnect: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project disconnect RPC enters Effect
-        Effect.tryPromise({ try: () => stub.disconnect(...args), catch: unreachable }),
-      register: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project register RPC enters Effect
-        Effect.tryPromise({ try: () => stub.register(...args), catch: unreachable }),
-      join: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project join RPC enters Effect
-        Effect.tryPromise({ try: () => stub.join(...args), catch: unreachable }),
-      leave: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project leave RPC enters Effect
-        Effect.tryPromise({ try: () => stub.leave(...args), catch: unreachable }),
-      online: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project online RPC enters Effect
-        Effect.tryPromise({ try: () => stub.online(...args), catch: unreachable }),
-      info: () =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project info RPC enters Effect
-        Effect.tryPromise({ try: () => stub.info(), catch: unreachable }),
-      start: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project start RPC enters Effect
-        Effect.tryPromise({ try: () => stub.start(...args), catch: unreachable }),
-      exit: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project exit RPC enters Effect
-        Effect.tryPromise({ try: () => stub.exit(...args), catch: unreachable }),
-      sign: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project sign RPC enters Effect
-        Effect.tryPromise({ try: () => stub.sign(...args), catch: unreachable }),
-      commit: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project commit RPC enters Effect
-        Effect.tryPromise({ try: () => stub.commit(...args), catch: unreachable }),
-      mail: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project mail RPC enters Effect
-        Effect.tryPromise({ try: () => stub.mail(...args), catch: unreachable }),
-      hands: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project hands RPC enters Effect
-        Effect.tryPromise({ try: () => stub.hands(...args), catch: unreachable }),
-      inbox: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project inbox RPC enters Effect
-        Effect.tryPromise({ try: () => stub.inbox(...args), catch: unreachable }),
-      own: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project own RPC enters Effect
-        Effect.tryPromise({ try: () => stub.own(...args), catch: unreachable }),
-      publish: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project publish RPC enters Effect
-        Effect.tryPromise({ try: () => stub.publish(...args), catch: unreachable }),
-      brain: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project brain RPC enters Effect
-        Effect.tryPromise({ try: () => stub.brain(...args), catch: unreachable }),
-      append: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project append RPC enters Effect
-        Effect.tryPromise({ try: () => stub.append(...args), catch: unreachable }),
-      read: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project read RPC enters Effect
-        Effect.tryPromise({ try: () => stub.read(...args), catch: unreachable }),
-      wait: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project wait RPC enters Effect
-        Effect.tryPromise({ try: () => stub.wait(...args), catch: unreachable }),
-      processObject: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processObject RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processObject(...args), catch: unreachable }),
-      processStart: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processStart RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processStart(...args), catch: unreachable }),
-      processExit: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processExit RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processExit(...args), catch: unreachable }),
-      processStatus: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processStatus RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processStatus(...args), catch: unreachable }),
-      processResolve: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processResolve RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processResolve(...args), catch: unreachable }),
-      processDead: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processDead RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processDead(...args), catch: unreachable }),
-      processIsLive: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processIsLive RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processIsLive(...args), catch: unreachable }),
-      processAck: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processAck RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processAck(...args), catch: unreachable }),
-      processMonitor: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processMonitor RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processMonitor(...args), catch: unreachable }),
+      code: (...args) => Effect.tryPromise({ try: () => stub.code(...args), catch: unreachable }),
+      codeInstall: (...args) => Effect.tryPromise({ try: () => stub.codeInstall(...args), catch: unreachable }),
+      codeFailed: (...args) => Effect.tryPromise({ try: () => stub.codeFailed(...args), catch: unreachable }),
+      settingsStart: (...args) => Effect.tryPromise({ try: () => stub.settingsStart(...args), catch: unreachable }),
+      settingsRead: (...args) => Effect.tryPromise({ try: () => stub.settingsRead(...args), catch: unreachable }),
+      clientConnect: () => Effect.tryPromise({ try: () => stub.clientConnect(), catch: unreachable }),
+      target: (...args) => Effect.tryPromise({ try: () => stub.target(...args), catch: unreachable }),
+      challenge: (...args) => Effect.tryPromise({ try: () => stub.challenge(...args), catch: unreachable }),
+      initialize: (...args) => Effect.tryPromise({ try: () => stub.initialize(...args), catch: unreachable }),
+      route: (...args) => Effect.tryPromise({ try: () => stub.route(...args), catch: unreachable }),
+      knock: (...args) => Effect.tryPromise({ try: () => stub.knock(...args), catch: unreachable }),
+      grant: (...args) => Effect.tryPromise({ try: () => stub.grant(...args), catch: unreachable }),
+      disconnect: (...args) => Effect.tryPromise({ try: () => stub.disconnect(...args), catch: unreachable }),
+      register: (...args) => Effect.tryPromise({ try: () => stub.register(...args), catch: unreachable }),
+      join: (...args) => Effect.tryPromise({ try: () => stub.join(...args), catch: unreachable }),
+      leave: (...args) => Effect.tryPromise({ try: () => stub.leave(...args), catch: unreachable }),
+      online: (...args) => Effect.tryPromise({ try: () => stub.online(...args), catch: unreachable }),
+      info: () => Effect.tryPromise({ try: () => stub.info(), catch: unreachable }),
+      start: (...args) => Effect.tryPromise({ try: () => stub.start(...args), catch: unreachable }),
+      exit: (...args) => Effect.tryPromise({ try: () => stub.exit(...args), catch: unreachable }),
+      sign: (...args) => Effect.tryPromise({ try: () => stub.sign(...args), catch: unreachable }),
+      commit: (...args) => Effect.tryPromise({ try: () => stub.commit(...args), catch: unreachable }),
+      mail: (...args) => Effect.tryPromise({ try: () => stub.mail(...args), catch: unreachable }),
+      hands: (...args) => Effect.tryPromise({ try: () => stub.hands(...args), catch: unreachable }),
+      inbox: (...args) => Effect.tryPromise({ try: () => stub.inbox(...args), catch: unreachable }),
+      own: (...args) => Effect.tryPromise({ try: () => stub.own(...args), catch: unreachable }),
+      publish: (...args) => Effect.tryPromise({ try: () => stub.publish(...args), catch: unreachable }),
+      brain: (...args) => Effect.tryPromise({ try: () => stub.brain(...args), catch: unreachable }),
+      append: (...args) => Effect.tryPromise({ try: () => stub.append(...args), catch: unreachable }),
+      read: (...args) => Effect.tryPromise({ try: () => stub.read(...args), catch: unreachable }),
+      wait: (...args) => Effect.tryPromise({ try: () => stub.wait(...args), catch: unreachable }),
+      processObject: (...args) => Effect.tryPromise({ try: () => stub.processObject(...args), catch: unreachable }),
+      processStart: (...args) => Effect.tryPromise({ try: () => stub.processStart(...args), catch: unreachable }),
+      processExit: (...args) => Effect.tryPromise({ try: () => stub.processExit(...args), catch: unreachable }),
+      processStatus: (...args) => Effect.tryPromise({ try: () => stub.processStatus(...args), catch: unreachable }),
+      processResolve: (...args) => Effect.tryPromise({ try: () => stub.processResolve(...args), catch: unreachable }),
+      processDead: (...args) => Effect.tryPromise({ try: () => stub.processDead(...args), catch: unreachable }),
+      processIsLive: (...args) => Effect.tryPromise({ try: () => stub.processIsLive(...args), catch: unreachable }),
+      processAck: (...args) => Effect.tryPromise({ try: () => stub.processAck(...args), catch: unreachable }),
+      processMonitor: (...args) => Effect.tryPromise({ try: () => stub.processMonitor(...args), catch: unreachable }),
       processDemonitor: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processDemonitor RPC enters Effect
         Effect.tryPromise({ try: () => stub.processDemonitor(...args), catch: unreachable }),
-      processDown: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processDown RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processDown(...args), catch: unreachable }),
-      processReceive: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processReceive RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processReceive(...args), catch: unreachable }),
-      processChild: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processChild RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processChild(...args), catch: unreachable }),
-      processStop: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project processStop RPC enters Effect
-        Effect.tryPromise({ try: () => stub.processStop(...args), catch: unreachable }),
-      programMonitor: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project programMonitor RPC enters Effect
-        Effect.tryPromise({ try: () => stub.programMonitor(...args), catch: unreachable }),
+      processDown: (...args) => Effect.tryPromise({ try: () => stub.processDown(...args), catch: unreachable }),
+      processReceive: (...args) => Effect.tryPromise({ try: () => stub.processReceive(...args), catch: unreachable }),
+      processChild: (...args) => Effect.tryPromise({ try: () => stub.processChild(...args), catch: unreachable }),
+      processStop: (...args) => Effect.tryPromise({ try: () => stub.processStop(...args), catch: unreachable }),
+      programMonitor: (...args) => Effect.tryPromise({ try: () => stub.programMonitor(...args), catch: unreachable }),
       programDemonitor: (...args) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Project programDemonitor RPC enters Effect
         Effect.tryPromise({ try: () => stub.programDemonitor(...args), catch: unreachable }),
     };
   }
@@ -363,22 +271,12 @@ export class StorageClient extends Context.Service<
 >()("@kampus/libfabrika/cloudflare/platform.StorageClient") {
   static make(storage: DurableObjectStorage): StorageClient["Service"] {
     return {
-      get: <A>(key: string) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Durable Object storage get enters Effect
-        Effect.tryPromise({ try: () => storage.get<A>(key), catch: unreachable }),
-      put: (key, value) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Durable Object storage put enters Effect
-        Effect.tryPromise({ try: () => storage.put(key, value), catch: unreachable }),
-      delete: (key) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Durable Object storage delete enters Effect
-        Effect.tryPromise({ try: () => storage.delete(key), catch: unreachable }),
+      get: <A>(key: string) => Effect.tryPromise({ try: () => storage.get<A>(key), catch: unreachable }),
+      put: (key, value) => Effect.tryPromise({ try: () => storage.put(key, value), catch: unreachable }),
+      delete: (key) => Effect.tryPromise({ try: () => storage.delete(key), catch: unreachable }),
       // A value, not a call: tryPromise runs its `try` afresh each time the Effect runs.
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Durable Object storage sync enters Effect
       sync: Effect.tryPromise({ try: () => storage.sync(), catch: unreachable }),
-      setAlarm: (at) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: Durable Object alarm set enters Effect
-        Effect.tryPromise({ try: () => storage.setAlarm(at), catch: unreachable }),
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Durable Object alarm delete enters Effect
+      setAlarm: (at) => Effect.tryPromise({ try: () => storage.setAlarm(at), catch: unreachable }),
       deleteAlarm: Effect.tryPromise({ try: () => storage.deleteAlarm(), catch: unreachable }),
     };
   }
@@ -404,11 +302,8 @@ export class BucketClient extends Context.Service<
   static make(bucket: R2Bucket): BucketClient["Service"] {
     return {
       put: (key, body, sha256) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: R2 put enters Effect
         Effect.tryPromise({ try: () => bucket.put(key, body, { sha256 }), catch: unreachable }),
-      head: (key) =>
-        // oxlint-disable-next-line fabrika/no-promises -- edge: R2 head enters Effect
-        Effect.tryPromise({ try: () => bucket.head(key), catch: unreachable }),
+      head: (key) => Effect.tryPromise({ try: () => bucket.head(key), catch: unreachable }),
     };
   }
 }

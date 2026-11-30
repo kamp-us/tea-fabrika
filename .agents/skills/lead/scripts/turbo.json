@@ -13,7 +13,6 @@
         "$TURBO_ROOT$/vitest.config.ts",
         "$TURBO_ROOT$/exam-paths.json",
         "$TURBO_ROOT$/.oxlintrc.json",
-        "$TURBO_ROOT$/oxlint-plugins/**",
         "$TURBO_ROOT$/packages/pipeline/package.json",
         "$TURBO_ROOT$/apps/fabrika/src/launch.ts"
       ]

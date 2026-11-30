@@ -170,8 +170,7 @@ request on its parent's branch, started at the parent's build head, and kept cur
 A ticket with a fix command (a lint autofix, a format change, a rename, a codemod) skips the plan and the
 laws-and-build step:
 
-1. **Judge:** is there a command? A rule with no fixer first gets one
-   ([rule authors' page](../../../oxlint-plugins/README.md#a-rule-ships-with-its-fixer)), as its own pull request.
+1. **Judge:** is there a command? A rule with no fixer is not a fix command ticket.
 2. **Act:** run the command over the whole repo, one pull request per rule or rename.
 3. **Check:** the same command on the base gives the same diff; lint, typecheck and tests green; read a sample.
 4. **Land** as any pull request does.

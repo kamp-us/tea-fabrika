@@ -1265,7 +1265,7 @@ const begin = <F extends Flags, I extends Inputs, O extends Outputs, Ms extends 
     const heard = (name: string, value: unknown): Effect.Effect<void> => {
       mark(`sent ${name}`, { [ATTR.output]: name });
 
-      for (const listener of [...(listeners.get(name) ?? [])]) {
+      for (const listener of Array.from(listeners.get(name) ?? [])) {
         hand(listener, value);
       }
 

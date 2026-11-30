@@ -199,7 +199,7 @@ const connect = Effect.fn("RevokeTest.connect")(function* (
 
   const boundary = buffered.indexOf("\r\n\r\n");
 
-  if (!/^HTTP\/1\.1 101 /.test(buffered.subarray(0, boundary).toString())) {
+  if (!buffered.subarray(0, boundary).toString().startsWith("HTTP/1.1 101 ")) {
     return yield* WireFailure.make({ cause: "upgrade refused" });
   }
 

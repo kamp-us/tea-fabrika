@@ -129,7 +129,7 @@ const ticketsOf = (rows: readonly Row[]) => {
   });
   const folded = fold([], entries);
   return {
-    tickets: folded.tickets.map((t) => ({ ...t, timeline: t.timeline.map(({ pos: _, ...e }) => e) })),
+    tickets: folded.tickets.map((t) => ({ ...t, timeline: t.timeline.map(({ pos: _pos, ...e }) => e) })),
     problems: folded.problems.map((p) => p.replace(/^row \d+/, "row")),
   };
 };

@@ -1742,7 +1742,6 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
         const msg = Schema.decodeUnknownResult(Schema.toType(child.msg))(m.msg);
 
         // A tile's own Msg names its case by its key, as every tea Msg does.
-        // oxlint-disable-next-line fabrika/no-hand-tag -- a reader that knows no cases: a tile's own Msg, any machine's, so its key is an open string (as for ledger/Log.ts)
         if (Result.isFailure(msg) || !Schema.is(Schema.Struct({ _tag: Schema.String }))(msg.success)) {
           return [s, []];
         }
@@ -1794,9 +1793,7 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
       hello_ok: (s, m): Step => shook(s, m),
       hello_err: (s, m): Step => shook(s, m),
       enroll_ok: (s, m): Step => shook(s, knock.ok(knock(m.cmd), null, m.at)),
-      enroll_err: (s, m): Step =>
-        // oxlint-disable-next-line fabrika/no-hand-tag -- the enroll answer re-keyed as the knock answer it stands for: tea's `knock.err` takes only knock's own errors, and this one can carry tea's `malformed_result`
-        shook(s, { _tag: "knock_err", cmd: knock(m.cmd), error: m.error, at: m.at }),
+      enroll_err: (s, m): Step => shook(s, { _tag: "knock_err", cmd: knock(m.cmd), error: m.error, at: m.at }),
       now_ok: (s, m): Step => dated(s, step, m.cmd.n, m.value),
       now_err: (s, m): Step => [{ ...s, redate: [...new Set([...s.redate, m.cmd.n])] }, []],
       write_ok: (s): Step => [s, []],
@@ -2170,10 +2167,8 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
           : [s, []],
     },
     subs: [
-      // oxlint-disable-next-line fabrika/no-hand-tag -- a tea Sub entry: tea gives a built-in Sub no maker, and its `deps` is a function no schema makes
       { _tag: "timer", deps: (s) => timerDeps(s.link) },
       {
-        // oxlint-disable-next-line fabrika/no-hand-tag -- a tea Sub entry: tea gives a built-in Sub no maker, and its `deps` is a function no schema makes
         _tag: "timer",
         deps: (s) =>
           s.redate.length > 0 ||
@@ -2184,7 +2179,6 @@ export const windowMachineFor = <P extends AnyProgram = AnyProgram>(checks: Wind
             : null,
       },
       {
-        // oxlint-disable-next-line fabrika/no-hand-tag -- a tea Sub entry: a Sub is named by its runner, and its `deps` is a function no schema makes
         _tag: "socket",
         deps: (s) => {
           const dial = socketDial(s.link);

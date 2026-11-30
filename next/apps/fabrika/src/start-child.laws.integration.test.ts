@@ -981,7 +981,6 @@ describe("P42 slice 1: a code start on the real Worker path", () => {
     let armed: number | undefined;
     let fail = true;
 
-    // oxlint-disable-next-line fabrika/no-type-assertions -- SAFETY: the fixture supplies only the storage calls configureProcess reads; workerd owns the full context
     const ctx = {
       exports: { IsolateTail: () => ({ fetch: async () => new Response() }) },
       storage: {

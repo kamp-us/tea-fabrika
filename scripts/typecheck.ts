@@ -27,7 +27,6 @@ const CANNOT_LOAD =
   "typecheck: cannot load the typecheck's modules from node_modules; run pnpm install --offline --frozen-lockfile\n";
 
 if (import.meta.main) {
-  // oxlint-disable-next-line fabrika/no-promises -- edge: the one dynamic import that loads Effect, so a missing node_modules gets one line
   import("./typecheck/Typecheck.ts").then(
     (typecheck) => typecheck.main(),
     () => {

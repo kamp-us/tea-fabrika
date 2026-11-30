@@ -66,21 +66,15 @@ const callOn = (method: Method) =>
 
 /** A stub whose every call rejects with `failure`. */
 const rejecting = (failure: object): LedgerCalls => ({
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub answers with a Promise
   append: () => Promise.reject(failure),
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub answers with a Promise
   read: () => Promise.reject(failure),
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub answers with a Promise
   wait: () => Promise.reject(failure),
 });
 
 /** A stub whose every call answers `raw`. */
 const answering = (raw: object): LedgerCalls => ({
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub answers with a Promise
   append: () => Promise.resolve(raw),
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub answers with a Promise
   read: () => Promise.resolve(raw),
-  // oxlint-disable-next-line fabrika/no-promises -- edge: a Durable Object stub answers with a Promise
   wait: () => Promise.resolve(raw),
 });
 
@@ -166,11 +160,8 @@ export const suite = (law: Law, fresh: () => Sql, corrupt: (sql: Sql, text: stri
 
           // The stub bridges to the real referee, as a Durable Object stub does: through a Promise.
           const calls: LedgerCalls = {
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a Durable Object stub answers with a Promise
             append: (stream, id, raw) => Effect.runPromiseWith(context)(referee.append(stream, id, raw)),
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a Durable Object stub answers with a Promise
             read: (stream, after, reader) => Effect.runPromiseWith(context)(referee.read(stream, after, reader)),
-            // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a Durable Object stub answers with a Promise
             wait: (stream, after, reader) => Effect.runPromiseWith(context)(referee.wait(stream, after, reader)),
           };
 

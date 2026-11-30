@@ -13,8 +13,6 @@ runs
 # Its account is the local all-zero one, and its writer refuses any machine path before it saves.
 !/fixtures/next/port-home/*/.alchemy/
 .claude/worktrees
-# The flat lint config a `pnpm lint` run writes beside the root's and removes when it ends (oxlint-plugins/lint.ts).
-/.oxlint-flat-*.json
 # Plant copies door.laws.test.ts leaves when a run is killed before it cleans up.
 packages/fabrika/src/host/.door-laws-plant-*
 
