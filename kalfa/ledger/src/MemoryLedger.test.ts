@@ -1,5 +1,5 @@
-// B3 and M1 to M4, and the eight suites of `LedgerTest.ts` run on the memory ledger: it passes every shared law of a Ledger (that file's header lists
-// which laws each suite runs), refuses a bad setting when it is built, holds its default limit exactly, reads the clock the test sets, and starts empty at
+// B3 and M1 to M4, and the eight suites of `LedgerTest.ts` run on the memory ledger: it passes every shared law of a Ledger (each suite's file in
+// `laws/` names the laws it runs), refuses a bad setting when it is built, holds its default limit exactly, reads the clock the test sets, and starts empty at
 // each build. All of it runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
