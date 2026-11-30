@@ -1,21 +1,20 @@
-// N0 to N8, P1 to P5, Q1 to Q3: access grants on GitHub, and Code hosting sent with one. N0 to N7 run the shared grant laws of `/test` on
-// `grants` over the fake GitHub of Grants.test-support.ts; P1 holds the action table, P2 to P5 what a grant reads, sends and hides; Q1 and Q2
+// N0 to N9, P1 to P5, Q1 to Q3: access grants on GitHub, and Code hosting sent with one. N0 to N7 and N9 run the shared grant laws of `/test` on
+// `grants` over the fake GitHub of Grants.test-support.ts; P1 holds the action table, P2 to P5 what a grant reads, sends and hides (P6, the
+// revoke, is in Revoke.test.ts); Q1 and Q2
 // hold `granted` for reads and comments, and Q3 for a host commit. They run in memory on every pull request, on the test clock, so the
 // client's real decoding runs on GitHub's own JSON.
 import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Duration, Effect, Layer, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   askOf,
   GRANT_REACHED,
   grantScene,
-  grantSettings,
   type GrantWorld,
   grantWorld,
-  granted,
   reachedGrants,
   secretNeedles,
   StandInProof,
@@ -49,13 +48,18 @@ import { GIT_DATA_REACHED, gitDataScene, gitDataWorld, reachedGitData } from "./
 import {
   addedByRows,
   type Broken,
+  causeOf,
   GRANT_SECRET,
   grantOf,
   grantSubject,
   grantsOn,
-  held,
+  grantWith,
   installationOf,
   leastOpened,
+  permissionsOf,
+  reasonOf,
+  REVOKE_ROUTE,
+  seen,
   SLUG,
   STEP_FAILURES,
   stepFailures,
@@ -66,16 +70,17 @@ import {
   TOKEN_ROUTE,
   type TokenJson,
   USER_ROUTE,
+  without,
 } from "./Grants.test-support.ts";
 import { needs, opened } from "./Permissions.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 // ---------------------------------------------------------------------------------------------------------
-// N0 to N8: the shared grant laws on GitHub
+// N0 to N9: the shared grant laws on GitHub
 // ---------------------------------------------------------------------------------------------------------
 
-// N0 to N7, the shared grant laws, on `grants` over the fake GitHub. Plant: leave out `gives` from `grants` (pass the identity: N1 red, an ask of
+// N0 to N7 and N9, the shared grant laws, on `grants` over the fake GitHub. Plant: leave out `gives` from `grants` (pass the identity: N1 red, an ask of
 // `open` is refused as wider); read `gives` off the ask in place of the permissions (N0 red).
 CodeHostTest.accessGrants("github grants", grantSubject, { runs: 100, timeout: 60_000 });
 
@@ -143,36 +148,6 @@ it.effect(
 // P2: each class of token answer
 // ---------------------------------------------------------------------------------------------------------
 
-/** A seed of a world: installed on the asked repository, as the world's account, opening what is asked, for twice its `lasts`. */
-const seedOf = (world: GrantWorld): CodeHostTest.GrantSeed => ({
-  installed: [world.repository],
-  account: { id: world.account.id, name: world.account.name },
-  opens: Option.none(),
-  lasts: Duration.times(world.lasts, 2),
-});
-
-/** A grant over the fake of this world, with this token answer and this broken route, on the test clock at the world's start. */
-const grantWith = (
-  world: GrantWorld,
-  ask: AccessGrant.Ask<StandInProof>,
-  wider: boolean,
-  how: { readonly token?: (written: TokenJson) => unknown; readonly broken?: readonly [string, Broken] } = {},
-) =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(DateTime.toEpochMillis(world.start));
-    const answer = yield* granted(ask);
-    const now = yield* held;
-
-    return { answer, now };
-  }).pipe(
-    Effect.provide(
-      grantsOn(seedOf(world), grantSettings(world, wider), {
-        ...(how.token === undefined ? {} : { token: how.token }),
-        ...(how.broken === undefined ? {} : { broken: Option.some(how.broken) }),
-      }),
-    ),
-  );
-
 /** What the core's rule makes of an answer that opens `given`, written here: narrower than the ask, then wider than the test's least for it, else a grant. */
 const ruled = (asked: ReadonlyArray<AccessGrant.Action>, given: ReadonlyArray<AccessGrant.Action>, wider: boolean) =>
   asked.some((action) => !given.includes(action))
@@ -181,28 +156,12 @@ const ruled = (asked: ReadonlyArray<AccessGrant.Action>, given: ReadonlyArray<Ac
       ? "GrantRefused wider"
       : `a grant of [${given.join(", ")}]`;
 
-const seen = (answer: Result.Result<AccessGrant.AccessGrant, { readonly _tag: string }>) =>
-  Result.isSuccess(answer)
-    ? `a grant of [${answer.success.given.actions.join(", ")}]`
-    : (Predicate.isTagged(answer.failure, "GrantRefused") || Predicate.isTagged(answer.failure, "HostRefused")) &&
-        Predicate.hasProperty(answer.failure, "reason")
-      ? `${answer.failure._tag} ${String(answer.failure.reason)}`
-      : answer.failure._tag;
-
 /** One permission swapped for another level, or left out. */
 const withLevel = (permissions: Readonly<Record<string, string>>, name: string, level: string | undefined) =>
   Object.fromEntries([
     ...Object.entries(permissions).filter(([key]) => key !== name),
     ...(level === undefined ? [] : [[name, level] as const]),
   ]);
-
-/** A token answer with these keys left out. */
-const without = (written: TokenJson, keys: ReadonlyArray<string>) =>
-  Object.fromEntries(Object.entries(written).filter(([key]) => !keys.includes(key)));
-
-/** The permissions of a token answer as written: a record of texts. */
-const permissionsOf = (written: TokenJson): Readonly<Record<string, string>> =>
-  Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.String))(written.permissions);
 
 /** The asked path with one letter swapped to the other case: the first letter, which every part starts with. */
 const oneSwapped = (path: string): string => {
@@ -440,20 +399,6 @@ it.effect.prop(
 // P4 and P5: the failures at each step, and the secret in none of them
 // ---------------------------------------------------------------------------------------------------------
 
-/** The client failure an error holds as its hidden cause. */
-const causeOf = (error: unknown): unknown =>
-  Predicate.hasProperty(error, "cause") && Redacted.isRedacted(error.cause) ? Redacted.value(error.cause) : undefined;
-
-/** The reason of a client failure, or `RateLimited`. */
-const reasonOf = (failure: unknown): string | undefined =>
-  Predicate.isTagged(failure, "RateLimited")
-    ? "RateLimited"
-    : Predicate.isTagged(failure, "GitHubError") &&
-        Predicate.hasProperty(failure, "reason") &&
-        Predicate.hasProperty(failure.reason, "_tag")
-      ? String(failure.reason._tag)
-      : undefined;
-
 // Plant: map 422 to `HostUnavailable` ((f2) red); map `LoginFailed` over a 5xx to `HostRefused` ((f8) red); drop the hidden cause ((f1)
 // red); go on after a failed token ask ((f1) at the token red); map a 5xx to `HostRefused` ((f4) red).
 it.effect.prop(
@@ -484,8 +429,9 @@ it.effect.prop(
             expect(cause, `${label}: the very failure`).toBe(failure.broken.error);
           }
 
+          // P6 holds the revoke a failure after the token step sends.
           expect(
-            now.sent.map((request) => request.route),
+            now.sent.map((request) => request.route).filter((route) => route !== REVOKE_ROUTE),
             `${label}: no later step is sent`,
           ).toEqual(STEPS.slice(0, step + 1));
         }

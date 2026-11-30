@@ -1,4 +1,5 @@
-// T7, the types of an access grant: what a grant gives and needs, that a program with no guard does not run, and the mistakes the plan names. They are
+// T7 and T13, the types of an access grant: what a grant gives and needs, that a program with no guard does not run, what an answer must carry, and the
+// mistakes the plan names. They are
 // checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake, and it must stay a compile
 // error. The helper holds the law's lines and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
@@ -290,4 +291,35 @@ const grantTypes = (
 it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no export, and no member, static, property or return of one down to four steps, holds the proof key, the module exports exactly its thirteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(grantTypes).toBeFunction();
+});
+
+// T13. Plant: make `revoke` optional (the no-revoke line compiles); give it `R = any` (the service line compiles); give it `GrantError` as its error
+// (the GrantRefused line compiles).
+const answerTypes = (answer: AccessGrant.Answer, refusal: Errors.GrantRefused) => {
+  expectTypeOf(answer.revoke).toEqualTypeOf<
+    Effect.Effect<void, Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>
+  >();
+
+  const { revoke: _revoke, ...rest } = answer;
+  const takes = (each: AccessGrant.Answer) => each;
+  const needsService = StandInProof.use(() => Effect.void);
+  const mayRefuse = Effect.fail(refusal);
+
+  const refused = [
+    // @ts-expect-error an answer with no revoke is no answer: every adapter says how its secret ends
+    takes(rest),
+    // @ts-expect-error a revoke that needs a service is no answer's: the core runs it with none
+    // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
+    takes({ ...rest, revoke: needsService }),
+    // @ts-expect-error a revoke that may fail GrantRefused is no answer's: a revoke never changes the refusal
+    // @effect-diagnostics-next-line missingEffectError:off -- the compiler error on this line is the law
+    takes({ ...rest, revoke: mayRefuse }),
+  ];
+
+  return refused;
+};
+
+it("T13 type: an Answer needs a revoke, one that fails only with the three host failures and needs no service; an answer with no revoke, a revoke that needs a service, or one that may fail GrantRefused does not compile", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(answerTypes).toBeFunction();
 });

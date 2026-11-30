@@ -103,6 +103,13 @@ export const RepoInstallation = GitHub.route("GET /repos/{owner}/{repo}/installa
  */
 export const User = GitHub.route("GET /users/{username}", { success: Account });
 
+/**
+ * Ends the installation token it is sent with, before it expires. GitHub answers 204 with no body.
+ *
+ * @category routes
+ */
+export const RevokeToken = GitHub.route("DELETE /installation/token");
+
 // ---------------------------------------------------------------------------------------------------------
 // Git Data: the objects and refs of one repository, for a host commit
 // ---------------------------------------------------------------------------------------------------------

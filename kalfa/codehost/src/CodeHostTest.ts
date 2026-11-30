@@ -95,7 +95,7 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
     }),
   );
 
-/** Runs the access grant laws, N0 to N7, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
+/** Runs the access grant laws, N0 to N7 and N9, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
 export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options: GrantSuiteOptions): void =>
   grantSuite(name, subject, options, (id) =>
     Effect.sync(() => {
