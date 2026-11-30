@@ -4622,9 +4622,9 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
 
   describe(`${name}: the admission laws of a Ledger`, () => {
     // Plant: run every admission and answer the last refusal (a); run the list reversed (a); skip step 11 when the list has one admission (a); hand `admit` an
-    // entry without its metadata key when none was sent, as the caller's entry is (a).
+    // entry without its metadata key when none was sent, as the caller's entry is (a); call `admit` detached from its service (a).
     it.effect.prop(
-      "R3 every admission must pass, in order: over (a), each append answers what the model answers, kept exactly when every admission lets it in and refused as AdmissionRefused with the first refusing admission's key and reason, no later admission called; each admission saw an incoming entry equal to what was kept, or would have been; and (b) the empty list answers and keeps exactly what the ledger with no list does",
+      "R3 every admission must pass, in order: over (a), each admission a class whose admit is a method that reads this, each append answers what the model answers, kept exactly when every admission lets it in and refused as AdmissionRefused with the first refusing admission's key and reason, no later admission called; each admission saw an incoming entry equal to what was kept, or would have been; and (b) the empty list answers and keeps exactly what the ledger with no list does",
       { texture: admittedTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -5134,9 +5134,10 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
     );
 
     // Plant: catch a throw and treat it as a pass (i); treat any truthy answer as a pass (i); drop the stream guard (i), the entry is kept after the admission's own;
-    // drop the duplicate check (j); leave the plain append's admissions outside `gate.during` (i), the inner append is kept and lost.
+    // drop the duplicate check (j); leave the plain append's admissions outside `gate.during` (i), the inner append is kept and lost; let the gate say only that
+    // the ledger was called, not by which admission (i, the catching call); read a failure's reason twice, outside a try (i, the turning reason).
     it.effect.prop(
-      "R10 a broken admission fails loudly and keeps nothing: each way of (i) dies with a defect that names the admission's key, on a plain append and on a step's second tx.append (the transaction dies too, also when the step catches), and keeps nothing, the charge before it included; a thrown refusal dies too; and (j) a list holding one tag twice dies when the layer is built, naming the key",
+      "R10 a broken admission fails loudly and keeps nothing: each way of (i) dies with a defect that names the admission's key, on a plain append and on a step's second tx.append (the transaction dies too, also when the step catches), and keeps nothing, an admission that calls the ledger and catches the throw and one whose reason turns from text into a number included, the charge before it included; a thrown refusal dies too; and (j) a list holding one tag twice dies when the layer is built, naming the key",
       { texture: brokenTexture },
       ({ texture }) =>
         Effect.gen(function* () {

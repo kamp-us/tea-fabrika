@@ -192,18 +192,32 @@ export interface Given {
   readonly admission: LedgerAdmission;
 }
 
-/** A test admission of a rule: it records its call, then answers as the rule says. A given admission is itself. */
-const ruled = (key: string, rule: Rule | Given, seen: Recorder): LedgerAdmission =>
-  rule.kind === "given"
-    ? rule.admission
-    : {
-        admit: (entry, tx) => {
-          seen.calls.push({ admission: key, incoming: snapshot(entry), view: look(entry, tx) });
-          seen.handles.push({ admission: key, tx });
+/**
+ * A test admission of a rule, written as a class whose `admit` is a method that reads its own fields through `this`, as a package may write one: it records its
+ * call, then answers as the rule says. A ledger that calls `admit` detached from its service finds no fields, and the admission breaks.
+ */
+class Ruled implements LedgerAdmission {
+  readonly key: string;
+  readonly rule: Rule;
+  readonly seen: Recorder;
 
-          return decide(rule, entry, tx);
-        },
-      };
+  constructor(key: string, rule: Rule, seen: Recorder) {
+    this.key = key;
+    this.rule = rule;
+    this.seen = seen;
+  }
+
+  admit(entry: Incoming, tx: Transaction): Result.Result<void, string> {
+    this.seen.calls.push({ admission: this.key, incoming: snapshot(entry), view: look(entry, tx) });
+    this.seen.handles.push({ admission: this.key, tx });
+
+    return decide(this.rule, entry, tx);
+  }
+}
+
+/** A test admission of a rule; a given admission is itself. */
+const ruled = (key: string, rule: Rule | Given, seen: Recorder): LedgerAdmission =>
+  rule.kind === "given" ? rule.admission : new Ruled(key, rule, seen);
 
 /** The five tags' layers, together. */
 type RuleLayer = Layer.Layer<RuleOne | RuleTwo | RuleThree | RuleFour | RuleFive>;
@@ -586,6 +600,8 @@ export const BROKEN_WAYS = [
   "calls the handle it kept from an earlier call",
   "appends to the stream it admits and catches the throw",
   "calls the ledger it runs in through Effect.runSync",
+  "calls the ledger it runs in through Effect.runSync and catches the throw",
+  "answers a failure whose reason is text when read once and a number after",
 ] as const;
 
 type BrokenWay = (typeof BROKEN_WAYS)[number];
@@ -642,6 +658,19 @@ const brokenAnswer = (
     return Arr.getUnsafe(kept, 0).head(entry.stream);
   }
 
+  if (way === "answers a failure whose reason is text when read once and a number after") {
+    const reads = { count: 0 };
+
+    return Object.defineProperty(Result.fail(word), "failure", {
+      enumerable: true,
+      get: () => {
+        reads.count += 1;
+
+        return reads.count === 1 ? word : 42;
+      },
+    });
+  }
+
   if (way === "appends to the stream it admits and catches the throw") {
     Result.try(() => tx.append(entry.stream, asId(`own-${word}`), { type: "T", body: {} }));
 
@@ -651,7 +680,13 @@ const brokenAnswer = (
   const ledger = holder.ledger;
 
   if (ledger !== undefined) {
-    Effect.runSync(ledger.append("elsewhere", asId(`inner-${word}`), { type: "T", body: {} }));
+    const inner = () => Effect.runSync(ledger.append("elsewhere", asId(`inner-${word}`), { type: "T", body: {} }));
+
+    if (way === "calls the ledger it runs in through Effect.runSync and catches the throw") {
+      Result.try(inner);
+    } else {
+      inner();
+    }
   }
 
   return Result.void;
