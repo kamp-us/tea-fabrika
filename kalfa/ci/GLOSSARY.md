@@ -82,9 +82,10 @@ Room for one build to run. How many slots there are is a setting. A build the ho
 counted even when no slot is free.
 _Avoid_: runner, worker, concurrency
 
-**Admission**:
-A waiting build gets a free slot and starts. A waiting build of a higher class is admitted before one of a lower class.
-_Avoid_: queue, schedule, enqueue
+**Seating**:
+A waiting build takes a free slot and starts; CI seats it. A waiting build of a higher class is seated before one of a
+lower class.
+_Avoid_: admission, admit (the Ledger's word), queue, schedule, enqueue
 
 **Preempt**:
 A waiting build of a higher class cancels a running build of a lower class to take its slot. Whether a class may
@@ -92,6 +93,6 @@ preempt is a setting.
 _Avoid_: kill, abort, bump
 
 **Floor**:
-A priority class the app sets and lifts. While it is set, no build below it is admitted, and setting it cancels every
+A priority class the app sets and lifts. While it is set, no build below it is seated, and setting it cancels every
 waiting and running build below it.
 _Avoid_: freeze, flush, drain, hold, cancel below a class
