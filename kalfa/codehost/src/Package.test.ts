@@ -1,6 +1,7 @@
 // K1 and K2: what the package's own files say. K1 reads the manifest at head, K2 the root entry point. They run in memory on every pull request.
-// The package stands alone (decision on small libraries usable alone): it depends on two other packages of this repository, source control and the
-// settings engine, and takes GitHub's client only as an optional peer, for its `/github` entry point (decision 0048). The words K1 looks for are written
+// The package stands alone (decision on small libraries usable alone): it depends on three other packages of this repository, source control, the
+// settings engine and diagnostics (for the hidden cause of an error), and takes GitHub's client only as an optional peer, for its `/github` entry point
+// (decision 0048). The words K1 looks for are written
 // in pieces, so this file does not hold them whole.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,10 +9,12 @@ import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
+import * as Comment from "./Comment.ts";
 import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
+import * as Issue from "./Issue.ts";
 import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
 import * as Settings from "./Settings.ts";
@@ -43,9 +46,9 @@ const manifest = () =>
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-// K1. Plant: add `@kalfa/github` to the dependencies; make the `@kalfa/github` peer required; drop `./github` from the exports; drop `./test` from the
+// K1. Plant: drop `@kalfa/diagnostics` from the dependencies; add `@kalfa/github` to the dependencies; make the `@kalfa/github` peer required; drop `./github` from the exports; drop `./test` from the
 // exports; make `vitest` a required peer; point `./memory` at another file; move `@kalfa/git` to the dev dependencies; make the package public.
-it("K1 scenario: the manifest is a private package whose only kalfa dependencies are source control and the settings engine, with GitHub's client only as an optional peer and a dev dependency, effect as a peer and the test tools as optional peers, and the root, memory, test, github and manifest exports, each to a file that exists", () => {
+it("K1 scenario: the manifest is a private package whose only kalfa dependencies are source control, the settings engine and diagnostics, with GitHub's client only as an optional peer and a dev dependency, effect as a peer and the test tools as optional peers, and the root, memory, test, github and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -65,18 +68,22 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
       (name) =>
         name !== part("@kal", "fa/git") &&
         name !== part("@kal", "fa/config") &&
+        name !== part("@kal", "fa/diagnostics") &&
         name !== github &&
         [part("@kal", "fa/"), part("@kam", "pus/")].some((scope) => name.startsWith(scope)),
     ),
     "no other package of this repository",
   ).toEqual([]);
-  expect(found.dependencies, "source control and the settings engine are the dependencies").toEqual({
+  expect(found.dependencies, "source control, the settings engine and diagnostics are the dependencies").toEqual({
     [part("@kal", "fa/config")]: "workspace:*",
+    [part("@kal", "fa/diagnostics")]: "workspace:*",
     [part("@kal", "fa/git")]: "workspace:*",
   });
   expect(
     [devOnly(found.devDependencies), found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
-      Object.keys(each).filter((name) => name === part("@kal", "fa/config") || name === part("@kal", "fa/git")),
+      Object.keys(each).filter((name) =>
+        [part("@kal", "fa/config"), part("@kal", "fa/diagnostics"), part("@kal", "fa/git")].includes(name),
+      ),
     ),
     "and only a dependency",
   ).toEqual([]);
@@ -109,7 +116,8 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
   }
 });
 
-// K2. Plant: leave `Errors` out of the root; export a copy of `Read` and not the module itself; leave `Write` out of the root.
+// K2. Plant: leave `Errors` out of the root; export a copy of `Read` and not the module itself; leave `Write` out of the root; export a copy of
+// `Comment`; leave `Issue` out of the root.
 it("K2 scenario: the root entry point gives the modules of the core, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(Codehost.CodeHost, "the service").toBe(CodeHost);
@@ -121,4 +129,6 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.Settings, "the settings").toBe(Settings);
   expect(Codehost.Write, "the writes").toBe(Write);
   expect(Codehost.HostCommit, "the host commit").toBe(HostCommit);
+  expect(Codehost.Comment, "the comment").toBe(Comment);
+  expect(Codehost.Issue, "the issue").toBe(Issue);
 });

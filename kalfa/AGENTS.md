@@ -18,7 +18,7 @@ with a reason.
   Diagnostics ranks below Configuration, which imports it ([0084](../.kalfa/decisions/0084-diagnostics-is-its-own-package-below-configuration.md)), and Configuration ranks below CLI. Secrets (`@kalfa/secrets`) ranks just above
   Configuration and imports Configuration and Diagnostics. Source control (`@kalfa/git`) imports no kalfa
   package and ranks lowest; CI, Code hosting, Delivery and Reconciliation rank above it. Code hosting (`@kalfa/codehost`)
-  imports Source control and Configuration and ranks above both. Its `/github` entry point imports GitHub and ranks above it; the core
+  imports Source control, Configuration and Diagnostics (for `Hidden.Cause`) and ranks above all three. Its `/github` entry point imports GitHub and ranks above it; the core
   does not. GitHub (`@kalfa/github`) ranks above Secrets
   and Configuration and below Code hosting, CI, Conversation and Identity, which reach GitHub through it
   ([0050](../.kalfa/decisions/0050-a-vendor-client-is-its-own-package.md)).

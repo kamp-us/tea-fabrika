@@ -1,12 +1,22 @@
-// M1 to M3: the memory host. M1 is its own value and controls for change requests, M3 for commits; M2 runs both suites of `/test` on it. They run in
-// memory on every pull request.
+// M1 to M4: the memory host. M1 is its own value and controls for change requests, M3 for commits, M4 for issues and comments; M2 runs the three
+// suites of `/test` on it. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Effect, HashMap, Option, Result } from "effect";
+import { Effect, HashMap, Option, Result, Schema } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import { byId, listing, plain, scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as CodeHostTest from "./CodeHostTest.ts";
+import {
+  COMMENT_REACHED,
+  type CommentSeed,
+  commentScene,
+  commentWorld,
+  issueId,
+  reachedComments,
+  targetKey,
+} from "./Comment.test-support.ts";
+import * as Comment from "./Comment.ts";
 import { HostRefused } from "./Errors.ts";
 import {
   COMMIT_REACHED,
@@ -356,10 +366,149 @@ CodeHostTest.hostCommits(
   { runs: 100, timeout: 60_000 },
 );
 
+/** A host holding a comment seed, built through `add` and `file`. */
+const commentHost = (seed: CommentSeed): MemoryHost.Host =>
+  seed.issues.reduce((host, id) => Result.getOrThrow(MemoryHost.file(host, id)), holding(seed.changeRequests));
+
+/** What a host holds of issues and comments, as plain data. */
+const shownComments = (host: MemoryHost.Host) => ({
+  issues: [...host.issues].map((id) => `${id.repository}#${id.number}`).toSorted(),
+  comments: host.comments.map((each) => ({ id: each.id, on: targetKey(each.on), text: each.text })),
+  troubles: [...host.troubles].map(([name, trouble]) => `${name} ${trouble._tag}`),
+});
+
+// M4. Plant: change `comments` in place, so a value read before `comment` shows the step; give comment ids from `made`.
+it.effect.prop(
+  "M4 the memory host's comments: file, comment, trouble and clear leave the host they were given as it was, file of a held id fails BadHost held, a comment id is never one already held, and the controls work for comment as for commit",
+  { drawn: commentScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = commentWorld(drawn);
+      expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+
+      const host = commentHost(world.seed);
+      const view = shownComments(host);
+      const [issue] = world.seed.issues;
+
+      if (issue === undefined) {
+        return yield* Effect.die("the seed holds issues");
+      }
+
+      const twice = MemoryHost.file(host, issue);
+      expect(Result.isFailure(twice) ? twice.failure.reason : "a host", "file of a held id: held").toBe("held");
+      expect(shownComments(host), "and the host is what it was").toEqual(view);
+
+      // Every text on every target held, one after the other: each id is new.
+      let now = host;
+      const ids: Array<number> = [];
+
+      for (const target of world.held) {
+        for (const each of world.texts) {
+          const before = shownComments(now);
+          const posted = MemoryHost.comment(now, target.on, each.text);
+
+          expect(Result.isSuccess(posted), `${target.label}, ${each.label}: posted`).toBe(true);
+          expect(shownComments(now), `${target.label}: comment leaves the host it was given as it was`).toEqual(before);
+
+          if (Result.isSuccess(posted)) {
+            const [next, comment] = posted.success;
+
+            expect(ids, `${target.label}: a comment id is never one already held`).not.toContain(comment.id);
+            ids.push(comment.id);
+            now = next;
+          }
+        }
+      }
+
+      expect(
+        now.comments.map((each) => each.id),
+        "the host holds each id once",
+      ).toEqual(ids);
+
+      for (const target of world.unheld) {
+        const refused = MemoryHost.comment(
+          now,
+          target.on,
+          world.texts[0]?.text ?? Schema.decodeSync(Comment.Text)("x"),
+        );
+
+        expect(Result.isFailure(refused) ? refused.failure._tag : "a host", `${target.label}: HostRefused`).toBe(
+          "HostRefused",
+        );
+      }
+
+      const steps: ReadonlyArray<readonly [string, () => unknown]> = [
+        ["file", () => MemoryHost.file(host, issueId(world.here, drawn.base.number + 500))],
+        ["trouble", () => MemoryHost.trouble(host, "comment", new HostRefused({}))],
+        ["clear", () => MemoryHost.clear(MemoryHost.trouble(host, "comment", new HostRefused({})), "comment")],
+      ];
+
+      for (const [label, step] of steps) {
+        step();
+        expect(shownComments(host), `${label} leaves the host it was given as it was`).toEqual(view);
+      }
+
+      const troubled = MemoryHost.trouble(host, "comment", new MemoryHost.Unclear({ applies: true }));
+      expect(shownComments(troubled).troubles, "trouble sets one").toEqual(["comment Unclear"]);
+      expect(shownComments(MemoryHost.clear(troubled, "comment")).troubles, "clear takes it off").toEqual([]);
+      expect(
+        shownComments(MemoryHost.trouble(troubled, "commit", new HostRefused({}))).troubles,
+        "beside commit's",
+      ).toEqual(["comment Unclear", "commit HostRefused"]);
+
+      const seen = yield* Effect.gen(function* () {
+        const controls = yield* MemoryHost.MemoryHost;
+        const writer = yield* CodeHost.Writer;
+        const text = world.texts[0]?.text ?? Schema.decodeSync(Comment.Text)("x");
+        const before = yield* controls.get;
+        const posted = yield* Effect.result(writer.write(Write.Write.comment(world.targets.b.on, text)));
+        const after = yield* controls.get;
+        yield* controls.update((each) => Result.succeed(MemoryHost.trouble(each, "comment", new HostRefused({}))));
+        const refused = yield* Effect.result(writer.write(Write.Write.comment(world.targets.b.on, text)));
+        const afterRefused = yield* controls.get;
+
+        return { before, posted, after, refused, afterRefused };
+      }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
+
+      expect(Result.isSuccess(seen.posted), "a comment through the layer posts").toBe(true);
+      expect(shownComments(seen.before), "a host value read before it is unchanged after it").toEqual(view);
+      expect(seen.after.comments.length, "and the host after holds it").toBe(1);
+      expect(Result.isFailure(seen.refused) ? seen.refused.failure._tag : "a comment", "a refused comment").toBe(
+        "HostRefused",
+      );
+      expect(seen.afterRefused.comments.length, "posts nothing").toBe(1);
+    }),
+  RUNS,
+);
+
+// M2, the comment laws. Plant: leave this call out, so no W law runs and the tally below fails.
+CodeHostTest.comments(
+  "memory",
+  {
+    host: (seed) => MemoryHost.layer(commentHost(seed), withMost(1000)),
+    comments: Effect.map(
+      MemoryHost.MemoryHost.use((controls) => controls.get),
+      (host) => host.comments,
+    ),
+    trouble: (trouble) =>
+      MemoryHost.MemoryHost.use((controls) =>
+        controls.update((host) =>
+          Result.succeed(
+            Option.match(trouble, {
+              onNone: () => MemoryHost.clear(host, "comment"),
+              onSome: (each) => MemoryHost.trouble(host, "comment", toMemory(each)),
+            }),
+          ),
+        ),
+      ).pipe(Effect.orDie),
+  },
+  { runs: 100, timeout: 60_000 },
+);
+
 // Vitest runs the tests of a file in order, so this one runs after every law the suite calls above made.
-it("M2 scenario: both suites ran every law they hold to their end on the memory host", () => {
+it("M2 scenario: the three suites ran every law they hold to their end on the memory host", () => {
   // scenario: the suites' own tally; no generated input says which laws a suite names.
-  expect(CodeHostTest.lawsRun("memory"), "every law of both shared suites ran to its end on /memory").toEqual(
-    [...CodeHostTest.LAWS, ...CodeHostTest.COMMIT_LAWS].toSorted(),
+  expect(CodeHostTest.lawsRun("memory"), "every law of the three shared suites ran to its end on /memory").toEqual(
+    [...CodeHostTest.LAWS, ...CodeHostTest.COMMIT_LAWS, ...CodeHostTest.COMMENT_LAWS].toSorted(),
   );
 });

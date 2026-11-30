@@ -453,7 +453,7 @@
       "name": "kalfa-codehost",
       "layer": 2,
       "paths": ["kalfa/codehost/src"],
-      "imports": ["kalfa-git", "kalfa-config"]
+      "imports": ["kalfa-git", "kalfa-config", "kalfa-diagnostics"]
     },
     {
       "name": "next-telemetry",

@@ -1,5 +1,5 @@
 /**
- * The root entry point of `@kalfa/codehost`: read a change request from a code host, make a commit on a branch through it, and what a host answers.
+ * The root entry point of `@kalfa/codehost`: read a change request from a code host, make a commit on a branch or post a comment through it, and what a host answers.
  *
  * **Details**
  *
@@ -18,6 +18,13 @@ export * as ChangeRequest from "./ChangeRequest.ts";
  * @category services
  */
 export * as CodeHost from "./CodeHost.ts";
+
+/**
+ * A comment: its target, its text, and the comment a host posted.
+ *
+ * @category models
+ */
+export * as Comment from "./Comment.ts";
 
 /**
  * How a read or a write fails.
@@ -41,6 +48,13 @@ export * as HostAccount from "./HostAccount.ts";
 export * as HostCommit from "./HostCommit.ts";
 
 /**
+ * An issue's number and id.
+ *
+ * @category models
+ */
+export * as Issue from "./Issue.ts";
+
+/**
  * A question to the host as a value, and the typed functions an adapter fills.
  *
  * @category reads
@@ -62,7 +76,7 @@ export * as RepositoryPath from "./RepositoryPath.ts";
 export * as Settings from "./Settings.ts";
 
 /**
- * A change to the host as a value, and the typed functions an adapter fills.
+ * A change to the host as a value, and the adapter service each kind of write needs, as types.
  *
  * @category writes
  */

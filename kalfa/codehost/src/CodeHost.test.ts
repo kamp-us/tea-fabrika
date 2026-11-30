@@ -1,9 +1,9 @@
-// G1 to G3: the guards of the core, on stand-in adapters. Whatever adapter fills `Reads`, `get` checks the answer is about the ask and counts a list
-// itself (G1, G2); whatever adapter fills `Writes`, `write` hands it each write once and gives its answer unchanged (G3). They run in memory on every
-// pull request.
+// G1 to G4: the guards of the core, on stand-in adapters. Whatever adapter fills `Reads`, `get` checks the answer is about the ask and counts a list
+// itself (G1, G2); whatever adapter service a kind of write has, `writer.write` hands it each write once and gives its answer unchanged (G3 for a
+// host commit, G4 for a comment). They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Effect, Option, Predicate, Result } from "effect";
+import { Effect, Option, Predicate, Result, Schema } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   byNumber,
@@ -23,16 +23,27 @@ import {
   worldFrom,
 } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
-import { HostUnavailable, type ReadError, type WriteError, WriteMayHaveApplied } from "./Errors.ts";
+import {
+  COMMENT_REACHED,
+  type CommentCalls,
+  commentScene,
+  commentWorld,
+  countingComments,
+  reachedComments,
+  targetKey,
+} from "./Comment.test-support.ts";
+import * as Comment from "./Comment.ts";
+import { HostUnavailable, HostUnreadable, type ReadError, type WriteError, WriteMayHaveApplied } from "./Errors.ts";
 import {
   type Calls,
   COMMIT_REACHED,
   commitScene,
   commitWorld,
-  countingWrites,
+  countingCommits,
   reachedCommits,
 } from "./HostCommit.test-support.ts";
 import type * as HostCommit from "./HostCommit.ts";
+import { Comments, Commits } from "./internal/write.ts";
 import * as Read from "./Read.ts";
 import * as Write from "./Write.ts";
 
@@ -209,7 +220,7 @@ it.effect.prop(
 
 // G3. Plant: wrap the adapter's call in `Effect.retry`; map `WriteMayHaveApplied` to `HostUnavailable`.
 it.effect.prop(
-  "G3 the core writes once: on a stand-in adapter that answers HostUnavailable, an id or WriteMayHaveApplied, write hands it the ask exactly once and gives its answer unchanged",
+  "G3 the core writes once: on a stand-in commit service that answers HostUnavailable, an id or WriteMayHaveApplied, write hands it the ask exactly once and gives its answer unchanged",
   { drawn: commitScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -233,7 +244,9 @@ it.effect.prop(
         const calls: Calls = { asks: [] };
 
         const found = yield* Effect.result(
-          CodeHost.writer(countingWrites(answer, calls)).write(Write.Write.commit(world.asks.a)),
+          CodeHost.writer
+            .write(Write.Write.commit(world.asks.a))
+            .pipe(Effect.provideService(Commits, countingCommits(answer, calls))),
         );
 
         expect(calls.asks, `${label}: the adapter is handed the ask exactly once`).toEqual([world.asks.a]);
@@ -243,6 +256,74 @@ it.effect.prop(
           Result.isSuccess(found) ? found.success : found.failure,
           `${label}: the answer unchanged, the very value`,
         ).toBe(Result.isSuccess(expected) ? expected.success : expected.failure);
+      }
+    }),
+  RUNS,
+);
+
+// G4. Plant: wrap the adapter's call in `Effect.retry`; tap `answered` before the answer, so a failure carries a comment id.
+it.effect.prop(
+  "G4 the core comments once: on a stand-in comment service that answers a comment, HostUnavailable, WriteMayHaveApplied or HostUnreadable, write hands it the very target and text exactly once, gives its answer unchanged, and writes the comment's id and link on the span only on success",
+  { drawn: commentScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = commentWorld(drawn);
+      expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+
+      const [text] = world.texts;
+
+      if (text === undefined) {
+        return yield* Effect.die("the world holds texts");
+      }
+
+      const posted = new Comment.Comment({
+        id: Schema.decodeSync(Comment.CommentId)(drawn.id),
+        link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${world.here}/issues/1#c-${drawn.id}`),
+      });
+
+      const answers: ReadonlyArray<{
+        readonly label: string;
+        readonly answer: Result.Result<Comment.Comment, HostUnreadable | WriteError>;
+      }> = [
+        { label: "a comment", answer: Result.succeed(posted) },
+        { label: "HostUnavailable", answer: Result.fail(new HostUnavailable({})) },
+        { label: "WriteMayHaveApplied", answer: Result.fail(new WriteMayHaveApplied({})) },
+        { label: "HostUnreadable", answer: Result.fail(new HostUnreadable({})) },
+      ];
+
+      for (const target of [...world.targets.a, world.targets.b]) {
+        for (const { label, answer } of answers) {
+          const place = `${target.label}, ${label}`;
+          const calls: CommentCalls = { asks: [] };
+
+          const { answer: found, spans } = yield* traced(
+            Effect.result(
+              CodeHost.writer
+                .write(Write.Write.comment(target.on, text.text))
+                .pipe(Effect.provideService(Comments, countingComments(Effect.fromResult(answer), calls))),
+            ),
+          );
+
+          expect(calls.asks.length, `${place}: the service is handed the comment exactly once`).toBe(1);
+          expect(calls.asks[0]?.on, `${place}: the very target`).toBe(target.on);
+          expect(calls.asks[0]?.text, `${place}: the very text`).toBe(text.text);
+          expect(targetKey(calls.asks[0]?.on ?? target.on), `${place}: of the asked kind`).toBe(targetKey(target.on));
+          expect(Result.isSuccess(found), `${place}: the same kind of answer`).toBe(Result.isSuccess(answer));
+          expect(
+            Result.isSuccess(found) ? found.success : found.failure,
+            `${place}: the answer unchanged, the very value`,
+          ).toBe(Result.isSuccess(answer) ? answer.success : answer.failure);
+
+          const named = spans.filter((span) => span.name === "codehost.comment");
+          expect(named.length, `${place}: one span codehost.comment`).toBe(1);
+
+          const attributes = Object.fromEntries(named[0]?.attributes ?? []);
+
+          expect(
+            [attributes["kalfa.codehost.comment.id"], attributes["kalfa.codehost.comment.link"]],
+            `${place}: the comment's id and link only on success`,
+          ).toEqual(Result.isSuccess(answer) ? [posted.id, posted.link] : [undefined, undefined]);
+        }
       }
     }),
   RUNS,

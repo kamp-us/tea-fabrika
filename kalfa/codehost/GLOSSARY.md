@@ -141,8 +141,8 @@ saw it, or made when the caller says it is new. A Worker makes its commits this 
 _Avoid_: push, upload, save, commit through the API, remote commit
 
 **Write**:
-An ask that changes something on the host, as a value: a host commit for now. It may fail as any write does, and only
-"may have applied" means something may have changed.
+An ask that changes something on the host, as a value: a host commit or a comment. It may fail as any write does, and
+only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
 **May have applied**:
@@ -151,6 +151,18 @@ _Avoid_: unknown, timeout, maybe failed, partial
 
 Source control's words (edit, branch, ref, commit, parent) are used as they are. `RefMoved` keeps its Source control
 meaning; there is no new word for the lease.
+
+### Comments
+
+**Issue**:
+A numbered item on a repository where people track work, that is not a change request. Some hosts number issues and
+change requests in one list; these words never assume so.
+_Avoid_: ticket (Tracker's), task, bug, GitHub issue
+
+**Comment**:
+Text a host account posts on a change request or an issue, which the host shows under it with its own id and link.
+Posting the same text again posts a second comment.
+_Avoid_: reply (Conversation's), message (Conversation's), note, post, remark
 
 ### Rules and settings
 

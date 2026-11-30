@@ -1,5 +1,5 @@
 // The values and generators the host commit laws share: a scene drawn from plain text, numbers and bytes, the world of
-// commits, branches and asks it makes, the files the rule gives an edit, and a stand-in adapter that counts its writes.
+// commits, branches and asks it makes, the files the rule gives an edit, and a stand-in commit service that counts its asks.
 // `CodeHostTest.ts` (the `/test` entry point) and this package's own laws both read them, so a host adapter passes the
 // same laws as `/memory` does.
 //
@@ -14,8 +14,8 @@ import { Base64, Base64Url, Hex } from "effect/encoding";
 import { between, path as repositoryPath } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
 import * as HostCommit from "./HostCommit.ts";
+import type { Commits } from "./internal/write.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
-import type * as Write from "./Write.ts";
 
 // ---------------------------------------------------------------------------------------------------------
 // What a runner seeds and reads back
@@ -788,11 +788,11 @@ export interface Calls {
   readonly asks: Array<HostCommit.HostCommit>;
 }
 
-/** An adapter whose commit write answers `answer` every time, and keeps each ask it was handed. */
-export const countingWrites = (
+/** An adapter's commit service that answers `answer` every time, and keeps each ask it was handed. */
+export const countingCommits = (
   answer: Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>,
   calls: Calls,
-): Write.Writes => ({
+): Commits["Service"] => ({
   commit: (ask) =>
     Effect.suspend(() => {
       calls.asks.push(ask);
