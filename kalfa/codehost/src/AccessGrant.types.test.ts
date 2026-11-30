@@ -71,6 +71,19 @@ type ReaderHere<V, Path extends string> = V extends (...args: never) => unknown
     : never
   : never;
 
+/**
+ * `V`'s last four call signatures, each apart, as plain functions. A generic signature's type parameters read as `unknown`, so this loses what
+ * the whole-value check sees through a generic return, such as a run's bare value.
+ */
+type Signatures<V> = V extends {
+  (...args: infer A1): infer R1;
+  (...args: infer A2): infer R2;
+  (...args: infer A3): infer R3;
+  (...args: infer A4): infer R4;
+}
+  ? [(...args: A1) => R1, (...args: A2) => R2, (...args: A3) => R3, (...args: A4) => R4]
+  : [];
+
 /** The probe's own need: a type no real key has, so whatever drops it from a program's needs would drop any key's. */
 declare const filled: unique symbol;
 type Filled = typeof filled;
@@ -151,6 +164,18 @@ type FillHere<V, Path extends string> =
         : `${Path}(ask) fills`
     : never;
 
+/**
+ * `FillHere` on each signature apart, so a sibling that fits `Ignores` or fills with no ask hides nothing. Beside the whole-value `FillHere`, not
+ * in its place. Only when the whole value, handed an ask and a program, gives back what may count with any run value: some signature must, so the
+ * rest of Effect's tree skips the split. Known gap: only the last four signatures, and a bare-value run overloaded beside such a sibling.
+ */
+type FillsHere<V, Path extends string> =
+  Calls<V, Handed, GivesWithin<unknown>> extends true
+    ? Signatures<V> extends [infer S1, infer S2, infer S3, infer S4]
+      ? FillHere<S1, Path> | FillHere<S2, Path> | FillHere<S3, Path> | FillHere<S4, Path>
+      : never
+    : never;
+
 /** True when some parameter of `V` is an ask, read with its `I` as `unknown`, and none is `any`. */
 type TakesAsk<V> = V extends (...args: infer P) => any
   ? IsAny<P[number]> extends true
@@ -186,6 +211,7 @@ type PathsBelow<V, Path extends string, D, Took extends boolean> =
         | KeyHere<V, Path>
         | ReaderHere<V, Path>
         | FillHere<V, Path>
+        | FillsHere<V, Path>
         | (Took extends true ? HeldHere<V, Path> : never)
         | ([D] extends [0]
             ? never
