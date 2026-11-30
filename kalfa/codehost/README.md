@@ -56,7 +56,7 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
 import { CodeHost, HostCommit, Write } from "@kalfa/codehost";
 
 const program = Effect.gen(function* () {
-  const writer = yield* CodeHost.Writer;
+  const writer = yield* CodeHost.CommitWriter;
   const ask = new HostCommit.HostCommit({
     repository,
     on: new HostCommit.OnBranch({ branch, parent: seen }), // the branch is at `seen` now
@@ -64,7 +64,7 @@ const program = Effect.gen(function* () {
     message: "Update the readme\n",
   });
   return yield* writer.write(Write.Write.commit(ask)); // the CommitId of the new commit
-}); // Effect<CommitId, HostCommit.Failure | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.Writer | Write.Commits>
+}); // Effect<CommitId, HostCommit.Failure | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommitWriter>
 ```
 
 - **A host commit** is one commit the host makes on `on.parent` with the edit applied. `OnBranch` moves the branch to it only if the branch
@@ -77,14 +77,18 @@ const program = Effect.gen(function* () {
   changed. A replaced file keeps its mode, a new file is `100644`, and the message is kept byte for byte.
 - **Failures every write shares** are `WriteError`: `HostUnavailable`, `HostRefused` and `WriteMayHaveApplied`. Only `WriteMayHaveApplied`
   means the write may have applied: read back before a retry. A read never fails with it.
-- **A write is a value** (`Write<A, E, R>`), as a read is, and only the constructors of `Write` make one. `Writer` is its own service beside
-  `CodeHost`, so a program that only reads cannot write, by type.
-- **Each kind of write is in the program's requirements.** A host commit needs `Write.Commits`, and a comment `Write.Comments`. A host's
-  layer provides the kinds it offers, so a program that commits over a host with no commits keeps `Commits` as a requirement and does not
-  compile. `Write` exports the two as types only: a program names them, and only `Writer.write` carries a write out.
+- **A write is a value** of one kind (`Write<"commit">`, `Write<"comment">`), as a read is, made by `Write.Write.commit` or
+  `Write.Write.comment`. Its kind gives its answer and its failures. It holds its own copy of its ask, as data, and nothing a program can
+  call; its name and attributes are made from that copy when the write is made. A program can still rewrite them on the write after
+  that, so a record can differ from what the host got (https://github.com/kamp-us/tea-fabrika/issues/2741).
+- **One writer for each kind of write.** A host commit goes through `CodeHost.CommitWriter`, and a comment through `CodeHost.CommentWriter`;
+  each takes a write of its own kind and of no other. They are services beside `CodeHost`, so a program that only reads cannot write, and
+  one that only comments cannot commit, by type. A host's layer gives a writer for each kind it offers, so a program that commits over a
+  host with no commits keeps `CommitWriter` as a requirement and does not compile. Over two hosts composed, each kind's writer is the one
+  host that gave it.
 - **One span for each write, `codehost.commit`,** with `kalfa.codehost.repository`, `vcs.ref.head.name` (the branch),
   `vcs.ref.base.revision` (the parent), `kalfa.codehost.branch.new`, `kalfa.codehost.changes` (how many paths) and, only on success,
-  `vcs.ref.head.revision` (the new commit). No path, message or file content is ever an attribute. `Writer` never retries.
+  `vcs.ref.head.revision` (the new commit). No path, message or file content is ever an attribute. A writer never retries.
 
 ## Write: a comment
 
@@ -92,11 +96,11 @@ const program = Effect.gen(function* () {
 import { CodeHost, Comment, Issue, Write } from "@kalfa/codehost";
 
 const program = Effect.gen(function* () {
-  const writer = yield* CodeHost.Writer;
+  const writer = yield* CodeHost.CommentWriter;
   const on = new Comment.OnIssue({ id: new Issue.IssueId({ repository, number }) }); // or new Comment.OnChangeRequest({ id })
   const text = yield* Schema.decodeUnknownEffect(Comment.Text)(asked); // Markdown, kept byte for byte
   return yield* writer.write(Write.Write.comment(on, text)); // Comment { id, link }
-}); // Effect<Comment.Comment, HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.Writer | Write.Comments>
+}); // Effect<Comment.Comment, HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommentWriter>
 ```
 
 - **A comment** is text a host account posts on a change request or an issue. Its target says which kind it is on, `OnChangeRequest` or
@@ -107,7 +111,7 @@ const program = Effect.gen(function* () {
   posted. Then the comment is posted and the host gives it an id and a link (`https://`).
 - **Failures** are the three `WriteError`s and one of a comment's own, `HostUnreadable`: the host's answer about the target could not be
   read, and nothing was posted. An answer to the post itself it cannot read is `WriteMayHaveApplied`, since the comment may be up.
-- **A retry may post twice.** A comment has no lease and no key the host could tell a retry by, and `Writer` never retries. After
+- **A retry may post twice.** A comment has no lease and no key the host could tell a retry by, and a writer never retries. After
   `WriteMayHaveApplied`, nothing in this package can read a comment back yet: record the unclear result and do not retry.
 - **One span, `codehost.comment`,** with `kalfa.codehost.repository`, `kalfa.codehost.target` (`issue` or `change_request`), the number as
   `kalfa.codehost.issue.id` or `vcs.change.id`, `kalfa.codehost.comment.length` (code points) and, only on success,
@@ -115,23 +119,28 @@ const program = Effect.gen(function* () {
 
 ### Recording a write
 
-The app records each write; this package does not. Every write goes through `Writer.write`, so the app provides a `Writer` built over the
-adapter's one, and sees each of them. Everything a record needs is plain and safe to keep: `write.name` and `write.attributes` say what was
-asked, and `write.answered(answer)` what came back, so a recorder that sees the answer only as a type variable still records it. An error is
+The app records each write; this package does not. Every write goes through its kind's writer, so the app provides each kind's writer
+built over the host's one, and sees each of them. A program reaches no write but through the writers its context holds: the root exports
+no way to make a writer, a write holds nothing but `name`, `attributes` and `answered`, a writer found by forging its key string is the
+app's own, recorded one, and a writer taken from another layer writes only to that layer's own host. Everything a record needs is plain
+and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. All three are made
+from the write's own copy of its ask, the one its writer hands the host. A program that rewrites them on a made write, or overrides
+`answered`, can still make a record differ from what the host got (https://github.com/kamp-us/tea-fabrika/issues/2741). An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
 ```ts
-// The app's code, not this package's.
-const recording = Layer.effect(
-  CodeHost.Writer,
+// The app's code, not this package's: one recorder for each kind the host offers.
+const recordingCommits = Layer.effect(
+  CodeHost.CommitWriter,
   Effect.gen(function* () {
-    const inner = yield* CodeHost.Writer;
-    const ledger = yield* Ledger; // captured at build, so `write` keeps its own requirement
+    const inner = yield* CodeHost.CommitWriter;
+    const ledger = yield* Ledger; // captured at build, so `write` needs nothing more
     return {
       write: (write) => inner.write(write).pipe(Effect.onExit((exit) => record(ledger, write, exit))),
     };
   }),
 );
+const recordingComments = /* the same over CodeHost.CommentWriter */;
 ```
 
 ## Access grants
@@ -139,57 +148,69 @@ const recording = Layer.effect(
 ```ts
 import { AccessGrant } from "@kalfa/codehost";
 
-// MayAsk: the app's Permission class for asking a grant. Codehost reads only its proof's `object`.
-const ask = AccessGrant.ask(repository, ["comment", "read"], { proof: MayAsk });
+// AskProof: the key of the app's proof, a service of `{ object, actions }`. Codehost reads both.
+const ask = AccessGrant.ask(repository, ["comment", "read"], { proof: AskProof });
 // ask.actions: ["read", "comment"], in the glossary's order; ask.object: "repository:kamp-us/tea-fabrika"
 
 const program = AccessGrant.AccessGrants.use((grants) => grants.grant(ask));
-// Effect<AccessGrant, GrantRefused | HostUnavailable | HostRefused | HostUnreadable, AccessGrants | MayAsk>
+// Effect<AccessGrant, GrantRefused | HostUnavailable | HostRefused | HostUnreadable, AccessGrants | AskProof>
 
-program.pipe(MayAsk.guard("asker:lead", ask.object)); // MayAsk leaves the needs once the app's check gives a proof
+// The app's guard checks every action the host gives, then gives the proof: AskProof leaves the needs.
+AccessGrant.AccessGrants.use((grants) => guard("asker:lead", ask.object, grants.gives(ask.actions)));
 ```
 
 - **An ask** is one repository, at least one action, and the key of the app's proof. Only `AccessGrant.ask` makes one; it drops repeats and
   puts the actions in the glossary's order (`AccessGrant.ACTIONS`). One ask is one repository, since one permission check is for one object
   (decision 0057); a grant of two repositories is two asks.
-- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. It reads only the proof's `object`,
-  which must be `AccessGrant.object(repository)`, `repository:` and the path, exact text. A proof for any other object is a fault in the code:
-  the grant dies naming both objects, and the host is never asked. A path that holds `:` or `#` is a repository path here but no Permissions
+- **What the host gives.** `grants.gives(ask.actions)` is what this host gives for the ask, known before it is asked: the asked actions and
+  every one it cannot give apart from them (on GitHub, `open` brings `close`). The app's check must allow all of it.
+- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. It reads the proof's `object`, which must
+  be `AccessGrant.object(repository)`, `repository:` and the path, exact text, and its `actions`, which must hold every action the host gives.
+  Any other proof is a fault in the code: the grant dies naming the objects or the missing actions, and the host is never asked. A path that holds `:` or `#` is a repository path here but no Permissions
   reference, so a real check of it dies; GitHub's names hold neither.
-- **The rule**, in order, the same on every host: the host answers, or fails `HostUnavailable`, `HostRefused` or `HostUnreadable`, passed on
+- **The rule**, in order, the same on every host: what the host gives holds every asked action, each once, in order (else the grant dies: the
+  adapter is wrong); the proof, as above; the host answers, or fails `HostUnavailable`, `HostRefused` or `HostUnreadable`, passed on
   as they are; its answer opens exactly the asked repository, never `"all"` or another as well (`GrantRefused` `repositories`); it opens every
-  asked action (`narrower`); it opens no action that was not asked, unless `codehost.grant.wider` is true (`wider`); and it is not already out
-  of time (`expired`). `GrantRefused` holds the asked and the opened actions, and `answered`, the host's whole answer but its secret: the account, the
+  asked action (`narrower`); it opens no action outside what the host gives, unless `codehost.grant.wider` is true (`wider`); and it is not
+  already out of time (`expired`). An answer that opens every asked action but less than the host gives is a grant of what it opened.
+  `GrantRefused` holds the asked actions, what the host gives, the opened actions, and `answered`, the host's whole answer but its secret: the account, the
   repositories (`"all"` included), the actions as the host wrote them and its expiry, so a record keeps what the host made. `codehost.grant.wider`
   never allows another repository.
-- **What is given.** `grant.given` is a `Given`: the account it acts as, the repository, the actions it really opens, and `expires`, the
+- **What is given.** `grant.given` is a `Given`: the account it acts as, the repository, what the host gives for the ask (`gives`, the set
+  the app checked), the actions it really opens, and `expires`, the
   sooner of the host's own expiry and `codehost.grant.lasts` counted from before the host was asked. `grant.secret` is a `Redacted`. An
   `AccessGrant` is not a Schema, so no codec can write the secret; `Given` is. `grant.opens(repository, action, at)` is true only on that
   repository, for an opened action, before `expires` and never at it.
-- **One span for each grant, `codehost.grant`,** with `kalfa.codehost.repository` and `kalfa.codehost.grant.asked`; on success
-  `kalfa.codehost.grant.opened`, `kalfa.codehost.grant.expires` (ISO text) and `kalfa.codehost.grant.wider` (true when it opens more than
-  asked); on a refusal `kalfa.codehost.grant.refused` and its reason. No span holds the secret or the account. `AccessGrants` never retries.
+- **One span for each grant, `codehost.grant`,** with `kalfa.codehost.repository`, `kalfa.codehost.grant.asked` and
+  `kalfa.codehost.grant.gives`; on success `kalfa.codehost.grant.opened`, `kalfa.codehost.grant.expires` (ISO text) and
+  `kalfa.codehost.grant.wider` (true when it opens an action outside what the host gives); on a refusal `kalfa.codehost.grant.refused` and its reason. No span holds the secret or the account. `AccessGrants` never retries.
 - **Two settings.** `codehost.grant.lasts` is duration text above zero, `"1 hour"` at first. `codehost.grant.wider` is true or false, false
   at first. `make` takes them as `Settings.GrantValues`; the read settings stay `Settings.Values`.
 
 ### Recording an access grant and its permission decision
 
 The app records each permission decision and each grant; this package does not, and imports neither Permissions nor the Ledger. Everything
-a record needs is plain and safe to keep: `ask.attributes`, `grant.given`, and a `GrantRefused` with its reason, its actions and the host's answer. The secret is
-never a fact. The app's code, as a sketch:
+a record needs is plain and safe to keep: `ask.attributes`, what the host gives, `grant.given` (with `gives`), and a `GrantRefused` with its
+reason, its actions, what the host gives and the host's answer. The secret is never a fact. The app reads what the host gives first, and its
+guard checks each action, records each decision, and gives back the proof: that value, and nothing built by hand, fills the proof key. The
+key's type is the app's to make so that only its guard can fill it (https://github.com/kamp-us/tea-fabrika/issues/2667). The app's code, as
+a sketch:
 
 ```ts
 const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
-  MayAsk.check(subject, ask.object).pipe(
-    Effect.tap(({ subject, permission, object }) => record({ subject, permission, object, result: "allowed" })),
-    Effect.tapErrorTag("Denied", ({ subject, permission, object }) => record({ subject, permission, object, result: "refused" })),
-    Effect.flatMap((proof) =>
-      AccessGrant.AccessGrants.use((grants) => grants.grant(ask)).pipe(
-        Effect.onExit((exit) => recordGrant(subject, ask.attributes, Exit.map(exit, (grant) => grant.given))),
-        MayAsk.provide(proof),
+  AccessGrant.AccessGrants.use((grants) => {
+    const gives = grants.gives(ask.actions);
+
+    // The guard checks every action in `gives`, records each decision, and gives the proof only when all are allowed.
+    return guard(subject, ask.object, gives).pipe(
+      Effect.flatMap((proof) =>
+        grants.grant(ask).pipe(
+          Effect.onExit((exit) => recordGrant(subject, { ...ask.attributes, gives }, Exit.map(exit, (grant) => grant.given))),
+          Effect.provideService(ask.proof, proof),
+        ),
       ),
-    ),
-  );
+    );
+  });
 ```
 
 ### An adapter's grants
@@ -197,8 +218,10 @@ const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
 ```ts
 // One function: ask the host for the repository and actions, and answer what it really gave.
 const give: AccessGrant.Give = (asked) => /* Effect<AccessGrant.Answer, HostUnavailable | HostRefused | HostUnreadable> */;
+// And what the host gives for an ask: pure, holds the ask, makes no request. A host that gives any set exactly passes `exactly`.
+const gives: AccessGrant.Gives = AccessGrant.exactly;
 
-AccessGrant.make(give, grantValues); // AccessGrants["Service"], with the proof check, the rule and the span
+AccessGrant.make({ give, gives }, grantValues); // AccessGrants["Service"], with the proof check, the rule and the span
 ```
 
 An `Answer` is the account, the repositories the host opened (or `"all"`), the actions it opened, its own expiry and the secret. The core
@@ -206,12 +229,12 @@ checks it, so an adapter never trusts the ask: it answers what the host said. An
 
 ## An adapter's side
 
-An adapter is an entry point of this package (`/memory`, `/github`), since the adapter services of the kinds of write live in a file no
+An adapter is an entry point of this package (`/memory`, `/github`), since `writerOf`, which makes a kind's writer, lives in a file no
 entry point exports.
 
 ```ts
 import * as CodeHost from "../CodeHost.ts";
-import { Comments, Commits } from "../internal/write.ts";
+import { writerOf } from "../internal/write.ts";
 
 // One typed function for each kind of read. No switch on a kind, and no cast.
 const reads: Read.Reads = {
@@ -220,15 +243,16 @@ const reads: Read.Reads = {
 };
 
 Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
-  Context.add(CodeHost.Writer, CodeHost.writer), // the one writer: one span for each write
-  // One service for each kind of write the host offers. Check an edit with git's own rule, so every host refuses the same paths.
-  Context.add(Commits, Commits.of({ commit: (ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */ })),
-  Context.add(Comments, Comments.of({ comment: (on, text) => /* Effect<Comment, HostUnreadable | WriteError> */ })),
+  // One writer for each kind of write the host offers, over its own function, which no program reaches: one span for each write. Check an
+  // edit with git's own rule, so every host refuses the same paths.
+  Context.add(CodeHost.CommitWriter, writerOf<"commit">((ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */)),
+  Context.add(CodeHost.CommentWriter, writerOf<"comment">(({ on, text }) => /* Effect<Comment, HostUnreadable | WriteError> */)),
 );
 ```
 
-A host that does not offer a kind leaves its service out, and a program that asks it does not compile. A new kind is one more service and
-one more constructor of `Write`, and the hosts that offer it add the service to their layer.
+A host that does not offer a kind leaves its writer out, and a program that writes it does not compile. A new kind is one more entry of the
+kind table in `src/internal/write.ts`, one more constructor of `Write` and one more writer service, and the hosts that offer it add the
+writer to their layer. No other list names the kinds.
 
 `most` lets an adapter stop paging past `most` and one. The core still counts, so an adapter that forgets cannot give a long list. A write's
 adapter maps a host answer that came after the branch may have moved, such as a timeout on the ref step, to `WriteMayHaveApplied`.
@@ -238,9 +262,10 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
 for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
 service, `MemoryHost`, whose `get` reads the host and whose `update` takes one step on it. A step that fails changes nothing. The controls
-sit on `MemoryHost` and never on `CodeHost` or `Writer`, so product code cannot call them. It answers every change request exactly as held
+sit on `MemoryHost` and never on `CodeHost` or a writer. A program that forges `MemoryHost`'s key string reaches them, and they reach only
+this memory host, never a real one. It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
-`Layer<CodeHost | Writer | Commits | Comments | MemoryHost>`.
+`Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
 
 For commits, each repository holds commits by id and branches. `hold` seeds a commit (its parents first), `point` moves, makes or removes a
 branch as a person's push would, with no lease, and `trouble` makes the next commit writes fail: `HostUnavailable`, `HostRefused`, or
@@ -298,27 +323,30 @@ CodeHostTest.accessGrants("my host", { host, fail, secrets }, { runs: 100, timeo
 ```
 
 A `GrantSubject` says how to make a host from a `GrantSeed` (the repositories it gives grants for, the account, what it opens and its own
-time) with the grant settings, how the next grants fail (a `GrantTrouble`), and every secret the host handed out, a refused grant's included. The suite (N1 to N7) grants asks of one action, several and
-all eight, refuses wider and narrower answers, holds the expiry and `opens` at its edge, checks host failures, keeps every secret out of every
-span, log line, error and text, as plain text, JSON, base64, base64url, hex or percent-encoded, and checks the span. Each ask carries a proof of the suite's own stand-in key, so a runner needs no
-Permissions. It writes to the same tally.
+time) with the grant settings, how the next grants fail (a `GrantTrouble`), and every secret the host handed out, a refused grant's included. The suite (N0 to N7) reads what the host gives from its
+`AccessGrants` service and holds it (N0), grants asks of one action, several and all eight with exactly what the host gives, refuses
+answers wider than what it gives and narrower than the ask, holds the expiry and `opens` at its edge, checks host failures, keeps every secret out of every
+span, log line, error and text, as plain text, JSON, base64, base64url, hex or percent-encoded, and checks the span. Each ask carries a proof of the suite's own stand-in key, `{ object, actions: gives }`, so a
+runner needs no Permissions. It writes to the same tally.
 
 ## On GitHub
 
 `@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same comment,
-the same errors. It offers comments and no host commit yet: a program that commits over it still needs `Commits` and does not compile. The
-host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665. It gives no `AccessGrants` yet: the grant on GitHub, an
-installation token narrowed to the asked repository and actions, is https://github.com/kamp-us/tea-fabrika/issues/2662.
+the same errors. It offers comments and no host commit yet: a program that commits over it still needs a `CommitWriter` and does not compile. The
+host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665. It gives access grants, and the same reads and comment sent
+with one grant's secret.
 
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 
-CodeHostGitHub.layer(values); // Layer<CodeHost | Writer | Comments, never, GitHub.GitHub>
+CodeHostGitHub.layer(values); // Layer<CodeHost | CommentWriter, never, GitHub.GitHub>
+CodeHostGitHub.grants(grantValues); // Layer<AccessGrants, never, GitHub.GitHub>, over a service logged in as the App
+CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommentWriter, never, GitHub.GitHub>, sent with the grant's secret
 ```
 
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
-  installation or `@kalfa/github/test`'s fake all work. The entry point exports `layer` and nothing else: no route, Schema or error of the
-  client's leaves it.
+  installation or `@kalfa/github/test`'s fake all work. The entry point exports `layer`, `grants` and `granted`, and nothing else: no
+  route, Schema or error of the client's leaves it.
 - **A one read** is `GET /repos/{owner}/{repo}/pulls/{pull_number}`. GitHub's 404 is none, so an issue's number reads as none too.
 - **A list read** pages through `GET /repos/{owner}/{repo}/pulls`, 100 a page, GitHub's largest. GitHub's `state` query is `open` when the
   filter names only `Draft` and `Open`, `closed` when it names only `Merged` and `Closed`, and `all` otherwise. The rest of the filter, drafts
@@ -377,5 +405,59 @@ are the comment's id and link; the rest is dropped.
 its `SchemaError`. JSON writes `"<redacted>"` for it, and no span or render shows it, so GitHub's text and the caller's input never leave
 the process. A guard of the core (another id, a filter it fails, a deleted fork, a target of the other kind) has no failure under it and
 no cause.
+
+### Access grants on GitHub
+
+`grants` needs a `GitHub` service logged in as the App (`GitHub.Login.App` or `GitHub.Login.Installation`): a plain token cannot sign as the
+App, and the first grant over one dies. Each ask sends three requests, in order:
+
+1. `GET /repos/{owner}/{repo}/installation`, as the App: the installation's id and the App's slug. A 404 is `HostRefused`.
+2. `POST /app/installations/{installation_id}/access_tokens`, as the App (`@kalfa/github/AccessToken`), with the repository's name alone and
+   the permissions the asked actions need.
+3. `GET /users/<app_slug>[bot]`, with the new token: the account the grant acts as.
+
+What each action needs of GitHub, by GitHub's own permission names (a `write` includes the `read`):
+
+| Action | GitHub permissions |
+|---|---|
+| `read` | `contents`, `pull_requests`, `issues`, `checks`, `statuses`: read |
+| `push` | `contents`: write |
+| `open`, `close` | `pull_requests`: write |
+| `postCheck` | `checks`, `statuses`: write |
+| `comment` | `issues`: write |
+| `putRefRule`, `putHostSettings` | `administration`: write |
+
+What `grants` gives for an ask (`grants.gives`) is every action the ask's permissions cover, and the grant opens what GitHub's answer really
+opens, never the ask. So three kinds of ask give more than they name, and the app's check must allow all of it:
+
+| The ask holds | GitHub also gives | The app must be allowed |
+|---|---|---|
+| `open` or `close`, not both | the other | both |
+| `putRefRule` or `putHostSettings`, not both | the other | both |
+| `push`, `open` or `close`, `comment` and `postCheck`, without `read` | `read` | `read` too |
+
+| GitHub answers | The grant |
+|---|---|
+| `token` | the secret, Redacted from the first read |
+| `expires_at` | the host's expiry (the core takes the sooner of it and `codehost.grant.lasts`) |
+| `permissions`, less `metadata: read` | the actions, by the table above |
+| `permissions` absent, not a record of GitHub's levels, or a permission no action names | `HostUnreadable`, nothing given |
+| `repositories` | each `full_name`, as GitHub wrote it; the core refuses any list but the asked path alone |
+| one `full_name` that is the asked path but for letter case | `HostRefused`: Code hosting's paths are exact text |
+| no `repositories`, `repository_selection: "all"` | `"all"`, which the core refuses |
+| no `repositories`, any other selection | `HostUnreadable` |
+| the bot user's `id` and `login` | the account |
+
+A failure at any step reads as a read's does (the table above): a 404 (no installation), a 422 (a permission the installation lacks), a 403
+and a 401 are `HostRefused`; a rate limit, a 5xx and no answer are `HostUnavailable`; an unreadable answer is `HostUnreadable`, and an
+unreadable token answer keeps only its message under it. A grant made but never received opens nothing, so a 5xx on the token route is
+`HostUnavailable`, never `WriteMayHaveApplied`. A refused or failed grant leaves its token live at GitHub until its hour ends; nothing holds it.
+
+**`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
+repository, and a comment needs `read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
+does not open it, or has expired, fails `HostRefused` and sends nothing. A list read checks once, before its first page.
+
+**The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7, on `grants` over a fake GitHub, and P1 pins
+`grants.gives` to the test's own copy of the table above.
 
 No law reads the real GitHub here: CI's test legs carry no token, and the first real read and comment come with a real grant.

@@ -10,13 +10,15 @@ import * as GitHubSettings from "./Settings.ts";
 
 // T19, widened in 2661 to the App and installation logins. Plant: type `apiUrl` as `string`, and the plain-text line compiles; give
 // every login's Layer `GitHubError` as its error, and the `never` line fails; give an App's Layer `never`, and its line fails; type `Token.token` as `string`, and its plain-text line compiles; leave the HTTP client out of the Layer's needs, and the
-// needs line fails; type `redirects` as `number`, and the values line fails.
+// needs line fails; type `redirects` as `number`, and the values line fails. Widened in 1949 to `longestWait`: leave it out of `Values`,
+// and the values line fails; type it as `string`, and its plain-text line compiles.
 const liveTypes = () => {
   const apiUrl = Schema.decodeUnknownSync(GitHubSettings.ApiUrl)("https://api.github.com");
   const pollInterval = Schema.decodeUnknownSync(GitHubSettings.PollInterval)("30 seconds");
   const redirects = Schema.decodeUnknownSync(GitHubSettings.Redirects)(20);
+  const longestWait = Schema.decodeUnknownSync(GitHubSettings.LongestWait)("15 minutes");
 
-  const settings = { apiUrl, pollInterval, redirects };
+  const settings = { apiUrl, pollInterval, redirects, longestWait };
   const login = new GitHub.Login.Token({ token: Redacted.make("ghp_x") });
 
   const layer = GitHubLive.layer({ login, settings });
@@ -51,12 +53,14 @@ const liveTypes = () => {
   const plainLength = GitHubLive.layer({ login, settings: { ...settings, pollInterval: "30 seconds" } });
   // @ts-expect-error nor is a plain number a limit the setting checked
   const plainLimit = GitHubLive.layer({ login, settings: { ...settings, redirects: 20 } });
+  // @ts-expect-error nor is a plain text a longest wait the setting checked
+  const plainWait = GitHubLive.layer({ login, settings: { ...settings, longestWait: "15 minutes" } });
 
   // A token is held as a `Redacted`, so a plain text is no login.
   // @ts-expect-error a plain text is no Redacted
   const plainToken = new GitHub.Login.Token({ token: "ghp_x" });
 
-  expectTypeOf([plainAddress, plainLength, plainLimit, plainToken]).toBeArray();
+  expectTypeOf([plainAddress, plainLength, plainLimit, plainWait, plainToken]).toBeArray();
   expectTypeOf(login.token).toEqualTypeOf<Redacted.Redacted<string>>();
   expectTypeOf(login).toExtend<GitHub.Login.Login>();
 
@@ -64,6 +68,7 @@ const liveTypes = () => {
     readonly apiUrl: typeof GitHubSettings.ApiUrl.Type;
     readonly pollInterval: typeof GitHubSettings.PollInterval.Type;
     readonly redirects: typeof GitHubSettings.Redirects.Type;
+    readonly longestWait: typeof GitHubSettings.LongestWait.Type;
   }>();
 };
 

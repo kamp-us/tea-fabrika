@@ -46,7 +46,7 @@ keeps going.
 _Avoid_: Exception
 
 **Defect**:
-A failure no type expects, a step that interrupts itself among them. It stops the process.
+A failure no type expects, a step that interrupts itself among them. It stops the process. A typed error beside a defect is a defect too.
 _Avoid_: Crash, panic
 
 **Step**:
