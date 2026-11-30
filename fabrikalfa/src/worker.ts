@@ -11,8 +11,10 @@
  * Each request gets the Worker's env and version, which Secrets' Cloudflare store reads the App's key from and the grant route reads the
  * askers' hashes from. Every record goes to the app's one Ledger object, `Records`, over its stub.
  */
+// oxlint-disable-next-line no-restricted-imports -- edge: the Worker itself, which is handed its env and gives it to the request's layers (X1)
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { type Calls, layer as ledgerLayer, serve as ledgerCalls, stub } from "@kalfa/ledger/cloudflare";
+// oxlint-disable-next-line no-restricted-imports -- edge: the Worker gives the store its env and version, once per request (X1)
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import * as SecretsLedger from "@kalfa/secrets/ledger";
 import { Config, Effect, Layer, Scope } from "effect";

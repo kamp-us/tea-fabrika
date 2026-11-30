@@ -25,17 +25,18 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubLive from "@kalfa/github/live";
 import type { Failure, Refusal, RemoteLedger } from "@kalfa/ledger";
 import { type Denied, Permission, type PermissionsUnavailable, type RelationshipStore } from "@kalfa/permissions";
-import {
-  type PublicKeys,
-  type Recorder,
-  type RouteMissing,
-  type RouteRefused,
-  Secret,
-  Secrets,
-  type SecretsRefused,
-  type SecretsSettings,
-  type SecretsUnavailable,
+import type {
+  PublicKeys,
+  Recorder,
+  RouteMissing,
+  RouteRefused,
+  SecretsRefused,
+  SecretsSettings,
+  SecretsUnavailable,
 } from "@kalfa/secrets";
+// oxlint-disable-next-line no-restricted-imports -- edge: the one module that declares the App's key and starts Secrets with it (X1)
+import { Secret, Secrets } from "@kalfa/secrets";
+// oxlint-disable-next-line no-restricted-imports -- edge: Secrets here reads the App's key from the Worker's env through this store (X1)
 import * as CloudflareStore from "@kalfa/secrets/cloudflare";
 import { Context, Data, DateTime, Duration, Effect, Layer, Match, Option, Schema } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";

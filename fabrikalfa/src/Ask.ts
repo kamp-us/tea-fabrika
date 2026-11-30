@@ -10,6 +10,7 @@
  * grant, 403 for a refusal, 502 when the host or the login failed, and 503 when the key is missing or the ledger, the relationships or
  * Secrets could not be used. The grant itself is never shown.
  */
+// oxlint-disable-next-line no-restricted-imports -- edge: the grant route reads the askers' token hashes from the Worker's env (X1)
 import { WorkerVersion } from "@kalfa/secrets/cloudflare";
 import { Effect, Option, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
