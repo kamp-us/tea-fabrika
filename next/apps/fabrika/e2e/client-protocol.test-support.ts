@@ -42,7 +42,7 @@ import * as RecordWireTest from "../src/record-wire.test-support.ts";
 import { type Dev, grant, type Home, PERSON, reader, type Waiting } from "./p14.test-support.ts";
 import { SuiteRoot } from "./suite-root.test-support.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},

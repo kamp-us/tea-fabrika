@@ -724,4 +724,33 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     expect(seen.saved_letter, "restarts after a saved_letter crash, with its phase").toBeGreaterThan(0);
     expect(seen.interrupted, "restarts after an interrupted crash, with its phase").toBeGreaterThan(0);
   });
+
+  it("S11 property: the walk's brain writes each down fact's reason as the supervisor does: a crash's phase word, never any other word", () => {
+    // The supervisor's brake writes a down only after a crashed exit, with that crash's phase (its `crashReason`).
+    const crashWords = ["step", "saved_letter", "interrupted"];
+    const seen: Record<string, number> = { step: 0, saved_letter: 0, interrupted: 0 };
+    fc.assert(
+      fc.property(follows, (list) => {
+        const world = follow(list, () => {});
+
+        for (const [name, facts] of world.names) {
+          for (const f of facts) {
+            if (f.by !== BRAIN_BY || f._tag !== "down") {
+              continue;
+            }
+
+            const body = loose(f.body);
+            const reason = String(body.reason);
+            expect(crashWords, `${name}'s down of ${String(body.process)} gives a crash word`).toContain(reason);
+            seen[reason] = (seen[reason] ?? 0) + 1;
+          }
+        }
+      }),
+      opts,
+    );
+
+    expect(seen.step, "brain downs with the step phase").toBeGreaterThan(0);
+    expect(seen.saved_letter, "brain downs with the saved_letter phase").toBeGreaterThan(0);
+    expect(seen.interrupted, "brain downs with the interrupted phase").toBeGreaterThan(0);
+  });
 });

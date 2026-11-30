@@ -42,6 +42,7 @@ import { ExitReason } from "../processes/ExitReason.ts";
 import { Mailbox } from "../processes/Mailbox.ts";
 import { Owner, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
+import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import * as Audit from "../runtime/Audit.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
 import { nodeExecution } from "../runtime/Execution.ts";
@@ -57,7 +58,7 @@ import { RecordManager, Written } from "../telemetry/Records.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
 import { REFUSED, SpanRow } from "../telemetry/Trace.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},
@@ -764,7 +765,7 @@ it.effect(
                   after: first.process,
                   reason: "restart",
                   code: { program: "test/usage-fixture", hash: CODE.hash },
-                }),
+                } satisfies RestartRequest),
                 FROM,
               );
 

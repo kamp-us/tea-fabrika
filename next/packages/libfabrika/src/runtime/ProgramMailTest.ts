@@ -172,7 +172,7 @@ const TimerMsg = Schema.TaggedUnion({
 });
 
 /** The key of each raw letter body a law writes on purpose malformed, or of a kind no program here
- *  takes, made by its schema (0562): a law sets the other fields by hand, valid or not. */
+ *  takes, made by its schema: a law sets the other fields by hand, valid or not. */
 const Raw = Schema.TaggedUnion({ request: {}, unknown: {}, send_ok: {}, send: {}, forged: {} });
 
 /** The event a `note` letter writes to the timer's own stream: a Cmd that is not a host Cmd. */

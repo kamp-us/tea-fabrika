@@ -38,6 +38,7 @@ import {
 } from "./Process.test-support.ts";
 import { clientInbox, ProcessError, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { RestartRequest } from "./RestartReason.test-support.ts";
 
 /** One real store. `reopen` closes it and opens the same database again, keeping only its rows. */
 export type Store = { readonly sql: Sql; readonly reopen: Effect.Effect<void> };
@@ -218,9 +219,9 @@ const startRequest = (world: World, slot: number) => {
       id: `restart:${known.process}`,
       name: known.name,
       after: known.process,
-      reason: "crashed",
+      reason: "restart",
       code: CODE,
-    }),
+    } satisfies RestartRequest),
   };
 };
 
