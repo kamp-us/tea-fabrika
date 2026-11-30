@@ -1,6 +1,7 @@
 // The values and generators the laws of `@kalfa/codehost/github` share: GitHub's own JSON for a change request, a fake GitHub
 // that answers from a cell of held change requests (the subject the shared suite runs on), a recorder of the requests the layer
-// sends, and the generators (A) to (I) of the plan. Text, numbers, branches and commit ids come from the core's `scene`, so each
+// sends, the generators (A) to (I) of the plan, and for comments a fake that holds change requests, issues and comments (the subject the comment
+// suite runs on) and the client failures (e1) to (e8) and (g) at each step of a comment. Text, numbers, branches and commit ids come from the core's `scene`, so each
 // run is new data.
 //
 // The fake routes below are declared here, with GitHub's own route text, and not imported from the entry point: a law reads
@@ -12,8 +13,10 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Arbitrary, Context, DateTime, Duration, Effect, Hash, Layer, Match, Option, Ref, Schema } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
-import { between, changeId, scene, type World, worldFrom } from "../CodeHost.test-support.ts";
+import { between, changeId, scene, withMost, type World, worldFrom } from "../CodeHost.test-support.ts";
 import type * as CodeHostTest from "../CodeHostTest.ts";
+import { onChangeRequest, onIssue } from "../Comment.test-support.ts";
+import * as Comment from "../Comment.ts";
 import type * as Errors from "../Errors.ts";
 import * as HostAccount from "../HostAccount.ts";
 import type * as Read from "../Read.ts";
@@ -712,3 +715,379 @@ export const reachedFilters = (filters: ReadonlyArray<ChangeRequest.Filter>): st
   ]
     .flatMap(([name, yes]) => (yes === true ? [name] : []))
     .join(" ");
+
+// ---------------------------------------------------------------------------------------------------------
+// Comments: the routes the fake answers, by GitHub's route text
+// ---------------------------------------------------------------------------------------------------------
+
+/** One issue: GitHub answers a pull request here too, with `pull_request`. */
+export const OneIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", {
+  success: Schema.Struct({ number: Schema.Int }),
+});
+
+/** The comment, on an issue or a pull request alike. */
+export const PostAComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+  payload: Schema.Struct({ body: Schema.String }),
+  success: Schema.Struct({ id: Schema.Int }),
+});
+
+const Posted = Schema.Struct({ body: Schema.String });
+
+/** GitHub's own ids of comments start far past 2^32, as they do today. */
+const FIRST_COMMENT = 7_300_000_000;
+
+/** GitHub's JSON of a pull request read as an issue: its number, and the `pull_request` key that says it is one. */
+const pullAsIssue = (repository: string, number: number) => ({
+  number,
+  title: "a pull request",
+  pull_request: {
+    url: `https://api.github.com/repos/${repository}/pulls/${number}`,
+    html_url: `https://github.com/${repository}/pull/${number}`,
+    diff_url: `https://github.com/${repository}/pull/${number}.diff`,
+    patch_url: `https://github.com/${repository}/pull/${number}.patch`,
+  },
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// The comment subject: a fake GitHub over a cell of change requests, issues and comments
+// ---------------------------------------------------------------------------------------------------------
+
+interface Commented {
+  readonly seed: CodeHostTest.CommentSeed;
+  readonly comments: ReadonlyArray<CodeHostTest.HeldComment>;
+  readonly trouble: Option.Option<CodeHostTest.Trouble>;
+}
+
+/** The cell the comment subject's fake GitHub answers from and posts into. */
+class Commenting extends Context.Service<Commenting, Ref.Ref<Commented>>()("@kalfa/codehost/github/test/Commenting") {}
+
+/** The answer GitHub gives one request, from what the cell holds now, and the cell after it: only a post that lands changes it. */
+type Response = readonly [ReadonlyArray<GitHubTest.Answer>, Commented];
+
+const respond = (now: Commented, request: GitHub.Request): Response => {
+  const repository = asked(request);
+  const number = Number(request.params["pull_number"] ?? request.params["issue_number"]);
+  const pull = now.seed.changeRequests.find((each) => each.id.repository === repository && each.id.number === number);
+  const issue = now.seed.issues.find((each) => each.repository === repository && each.number === number);
+  const notFound = (op: GitHub.AnyRoute) => [GitHubTest.refuse(op, { status: 404, message: "Not Found" })];
+
+  switch (request.route) {
+    case OnePull.route:
+      return [pull === undefined ? notFound(OnePull) : [GitHubTest.answer(OnePull, () => toPull(pull))], now];
+    case OneIssue.route:
+      return [
+        pull !== undefined
+          ? [GitHubTest.answer(OneIssue, () => pullAsIssue(repository, number))]
+          : issue !== undefined
+            ? [GitHubTest.answer(OneIssue, () => ({ number, title: "an issue" }))]
+            : notFound(OneIssue),
+        now,
+      ];
+    case PostAComment.route: {
+      // GitHub's one number list: the number is a pull request's or an issue's, and the comment lands on that one.
+      const on: Option.Option<Comment.Target> =
+        pull !== undefined
+          ? Option.some(onChangeRequest(pull.id.repository, number))
+          : issue !== undefined
+            ? Option.some(onIssue(issue.repository, number))
+            : Option.none();
+
+      if (Option.isNone(on)) {
+        return [notFound(PostAComment), now];
+      }
+
+      const serial = FIRST_COMMENT + now.comments.length + 1;
+      const id = Schema.decodeUnknownSync(Comment.CommentId)(serial);
+      const text = Schema.decodeUnknownSync(Posted)(request.body).body;
+      const held: Commented = { ...now, comments: [...now.comments, { id, on: on.value, text }] };
+      const kind = pull === undefined ? "issues" : "pull";
+      const posted = () => ({
+        id: serial,
+        html_url: `https://github.com/${repository}/${kind}/${number}#issuecomment-${id}`,
+        body: text,
+      });
+
+      return Option.match(now.trouble, {
+        onNone: (): Response => [[GitHubTest.answer(PostAComment, posted, { status: 201 })], held],
+        onSome: (trouble) =>
+          Match.valueTags(trouble, {
+            HostUnavailable: (): Response => [
+              [raw(PostAComment.route, 429, JSON.stringify({ message: "Too many requests" }))],
+              now,
+            ],
+            HostRefused: (): Response => [
+              [GitHubTest.refuse(PostAComment, { status: 403, message: "Resource not accessible by integration" })],
+              now,
+            ],
+            // GitHub answers 502 though the comment may be up: it is, exactly when the trouble says it applies.
+            Unclear: ({ applies }): Response => [[raw(PostAComment.route, 502, "")], applies ? held : now],
+          }),
+      });
+    }
+    default:
+      return [[], now];
+  }
+};
+
+/** A `GitHub` service that answers each request from the comment cell, through `GitHubTest.layer`. */
+const fromComments: Layer.Layer<GitHub.GitHub, never, Commenting> = Layer.effect(
+  GitHub.GitHub,
+  Commenting.use((cell) =>
+    Effect.succeed(
+      GitHub.GitHub.of({
+        send: (request) =>
+          Effect.flatMap(
+            Ref.modify(cell, (now) => respond(now, request)),
+            (answers) =>
+              GitHub.GitHub.use((fake) => fake.send(request)).pipe(Effect.provide(GitHubTest.layer(answers))),
+          ),
+        poll: POLL,
+      }),
+    ),
+  ),
+);
+
+/** The comment suite's subject: the layer under test over a fake GitHub that holds these change requests and issues. */
+export const commentSubject: CodeHostTest.CommentSubject<Commenting> = {
+  host: (seed) =>
+    CodeHostGitHub.layer(withMost(1000)).pipe(
+      Layer.provide(fromComments),
+      Layer.provideMerge(Layer.effect(Commenting, Ref.make<Commented>({ seed, comments: [], trouble: Option.none() }))),
+    ),
+  comments: Commenting.use((cell) => Effect.map(Ref.get(cell), (now) => now.comments)),
+  trouble: (trouble) => Commenting.use((cell) => Ref.update(cell, (now) => ({ ...now, trouble }))),
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// Comments over a plain fake, and the failures at each step
+// ---------------------------------------------------------------------------------------------------------
+
+/** A fake that holds every number asked, as the kind asked, and answers the post with this id and a link of the asked path. */
+export const anyTarget = (id: number): Layer.Layer<GitHub.GitHub> =>
+  GitHubTest.layer([
+    GitHubTest.answer(OnePull, ({ params }) => ({ number: Number(params["pull_number"]) })),
+    GitHubTest.answer(OneIssue, ({ params }) => ({ number: Number(params["issue_number"]) })),
+    GitHubTest.answer(PostAComment, ({ params }) => ({ id, html_url: linkOf(params, id) }), { status: 201 }),
+  ]);
+
+/** The link GitHub writes for a comment: the asked owner, repository and number. */
+export const linkOf = (params: Readonly<Record<string, string>>, id: number): string =>
+  `https://github.com/${params["owner"]}/${params["repo"]}/issues/${params["issue_number"]}#issuecomment-${id}`;
+
+/** A `GitHub` service whose answers to one route come from `failing`, and to every other from `happy`. */
+export const steppedOver = (
+  route: GitHub.RouteName,
+  failingLayer: Layer.Layer<GitHub.GitHub>,
+  happy: Layer.Layer<GitHub.GitHub>,
+): Layer.Layer<GitHub.GitHub> =>
+  Layer.effect(
+    GitHub.GitHub,
+    Effect.gen(function* () {
+      const bad = yield* GitHub.GitHub.use(Effect.succeed).pipe(Effect.provide(failingLayer));
+      const good = yield* GitHub.GitHub.use(Effect.succeed).pipe(Effect.provide(happy));
+
+      return GitHub.GitHub.of({
+        send: (request) => (request.route === route ? bad.send(request) : good.send(request)),
+        poll: good.poll,
+      });
+    }),
+  );
+
+/** What a comment gives on GitHub: a comment, or the tag of a core error. */
+type CommentOutcome = "a comment" | "HostUnavailable" | "HostRefused" | "HostUnreadable" | "WriteMayHaveApplied";
+
+/** One failure of the client, how a fake makes it on a route answered with a 2xx of `ok`, and what a comment gives when it is at the check and at the post. */
+interface StepFailure {
+  readonly label: string;
+  readonly answers: (route: GitHub.RouteName, ok: number) => Layer.Layer<GitHub.GitHub>;
+  readonly check: CommentOutcome;
+  readonly post: CommentOutcome;
+}
+
+/** (e1) to (e7), with GitHub's text drawn around its words. */
+export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<StepFailure> => {
+  const always =
+    (
+      label: string,
+      answers: (route: GitHub.RouteName, ok: number) => Layer.Layer<GitHub.GitHub>,
+      check: CommentOutcome,
+      post: CommentOutcome,
+    ) =>
+    (): StepFailure => ({ label, answers, check, post });
+  const replying = (status: number, body: Record<string, string>) => (route: GitHub.RouteName) =>
+    GitHubTest.layer([raw(route, status, JSON.stringify(body))]);
+  const throwing = (reason: GitHub.GitHubError["reason"]) => (route: GitHub.RouteName) =>
+    failing(new GitHub.GitHubError({ operation: route, reason }));
+
+  return [
+    ...(["primary", "secondary"] as const).map((limit) =>
+      always(
+        `(e1) RateLimited ${limit}`,
+        (route) => failing(new GitHub.RateLimited({ operation: route, until, limit })),
+        "HostUnavailable",
+        "HostUnavailable",
+      )(),
+    ),
+    always(
+      "(e2) ClientError 429",
+      replying(429, { message: `Too many ${word}` }),
+      "HostUnavailable",
+      "HostUnavailable",
+    )(),
+    always(
+      "(e2) ClientError 403, a primary rate limit",
+      replying(403, { message: `API rate limit exceeded for installation ID ${word}.` }),
+      "HostUnavailable",
+      "HostUnavailable",
+    )(),
+    always(
+      "(e2) ClientError 403, a secondary rate limit",
+      replying(403, { message: `You have exceeded a secondary rate limit. ${word}` }),
+      "HostUnavailable",
+      "HostUnavailable",
+    )(),
+    ...[
+      [403, `Resource not accessible by integration ${word}`],
+      [404, "Not Found"],
+      [410, `Gone ${word}`],
+      [422, `Validation Failed ${word}`],
+    ].map(([status, message]) =>
+      always(
+        `(e3) ClientError ${status}`,
+        replying(Number(status), { message: String(message) }),
+        "HostRefused",
+        "HostRefused",
+      )(),
+    ),
+    ...[500, 502, 503].map((status) =>
+      always(`(e4) ServerError ${status}`, replying(status, {}), "HostUnavailable", "WriteMayHaveApplied")(),
+    ),
+    always(
+      "(e5) Unavailable, may have applied",
+      throwing(new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) })),
+      "HostUnavailable",
+      "WriteMayHaveApplied",
+    )(),
+    always(
+      "(e5) Unavailable, never left",
+      throwing(new GitHub.Unavailable({ mayHaveApplied: false, cause: new Error(word) })),
+      "HostUnavailable",
+      "HostUnavailable",
+    )(),
+    always(
+      "(e6) Undecodable input",
+      throwing(new GitHub.Undecodable({ side: "input", message: word })),
+      "HostRefused",
+      "HostRefused",
+    )(),
+    always(
+      "(e7) Undecodable answer, a body that is no JSON",
+      (route, ok) => GitHubTest.layer([raw(route, ok, `{ ${word}`)]),
+      "HostUnreadable",
+      "WriteMayHaveApplied",
+    )(),
+    always(
+      "(e7) Undecodable answer, a status the client does not read",
+      (route) => GitHubTest.layer([raw(route, 302, "")]),
+      "HostUnreadable",
+      "WriteMayHaveApplied",
+    )(),
+    always(
+      "(e7) Undecodable answer, from the service",
+      throwing(new GitHub.Undecodable({ side: "answer", message: word })),
+      "HostUnreadable",
+      "WriteMayHaveApplied",
+    )(),
+  ];
+};
+
+export const STEP_FAILURE_CLASSES = 18;
+
+/** (e8): a 201 the post cannot make a `Comment` of. Each may have posted. */
+export const badPosts = (id: number): ReadonlyArray<readonly [label: string, body: Record<string, Schema.Json>]> => [
+  ["(e8) a 201 with no id", { html_url: `https://github.com/o/r/issues/1#issuecomment-${id}` }],
+  ["(e8) a 201 with the id 0", { id: 0, html_url: `https://github.com/o/r/issues/1#issuecomment-${id}` }],
+  ["(e8) a 201 with an http link", { id, html_url: `http://github.com/o/r/issues/1#issuecomment-${id}` }],
+];
+
+/** (g) and its kin: a 2xx at the check that is not about the target asked. Each is refused, and nothing is posted. */
+export const wrongChecks = (
+  number: number,
+): ReadonlyArray<{
+  readonly label: string;
+  readonly kind: "issue" | "change request";
+  readonly answer: GitHubTest.Answer;
+}> => [
+  {
+    label: "(g) an issue answer of another number, a transfer",
+    kind: "issue",
+    answer: GitHubTest.answer(OneIssue, () => ({ number: number + 1 })),
+  },
+  {
+    label: "(g) a pull answer of another number",
+    kind: "change request",
+    answer: GitHubTest.answer(OnePull, () => ({ number: number + 1 })),
+  },
+  {
+    label: "(w) an issue answer that is a pull request",
+    kind: "issue",
+    answer: GitHubTest.answer(OneIssue, () => pullAsIssue("o/r", number)),
+  },
+];
+
+/** Every failure the client gives a call, built for this route, each holding the word in GitHub's own text or its cause. */
+export const clientErrors = (
+  mark: string,
+  until: DateTime.Utc,
+): ReadonlyArray<{
+  readonly label: string;
+  readonly error: (route: GitHub.RouteName) => GitHub.GitHubError | GitHub.RateLimited;
+  /** Whether a one read of a pull request gives none for it, and so no error. */
+  readonly none: boolean;
+}> => {
+  const github = (reason: GitHub.GitHubError["reason"]) => (route: GitHub.RouteName) =>
+    new GitHub.GitHubError({ operation: route, reason });
+  const client = (status: number, message: string, none = false) => ({
+    label: `ClientError ${status}: ${message}`,
+    error: github(new GitHub.ClientError({ status, message: `${mark} ${message}` })),
+    none,
+  });
+
+  return [
+    client(401, "Bad credentials"),
+    client(403, "Resource not accessible by integration"),
+    client(403, "API rate limit exceeded for installation"),
+    client(404, "Not Found", true),
+    client(410, "Gone"),
+    client(422, "Validation Failed"),
+    client(429, "Too many requests"),
+    {
+      label: "ServerError 502",
+      error: github(new GitHub.ServerError({ status: 502, mayHaveApplied: true })),
+      none: false,
+    },
+    {
+      label: "Unavailable",
+      error: github(new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(mark) })),
+      none: false,
+    },
+    {
+      label: "Undecodable input",
+      error: github(new GitHub.Undecodable({ side: "input", message: mark })),
+      none: false,
+    },
+    {
+      label: "Undecodable answer",
+      error: github(new GitHub.Undecodable({ side: "answer", message: mark })),
+      none: false,
+    },
+    {
+      label: "RateLimited",
+      error: (route) => new GitHub.RateLimited({ operation: route, until, limit: "secondary", resource: mark }),
+      none: false,
+    },
+  ];
+};
+
+/** A `GitHub` service that fails every request with this very error. */
+export const failingWithError = failing;
