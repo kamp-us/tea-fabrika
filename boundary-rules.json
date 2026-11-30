@@ -98,6 +98,7 @@
     "packages/fabrika-design": "design",
     "packages/pipeline": "app",
     "next/apps/fabrika": "next-app",
+    "next/apps/turbo-cache": "next-app",
     "next/packages/libfabrika": "next-library",
     "next/packages/tuval": "next-tuval",
     "next/packages/vitest": "next-vitest",
