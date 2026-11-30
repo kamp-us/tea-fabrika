@@ -268,7 +268,7 @@ interface Rules {
 }
 
 /** A model, as the root makes it with nothing declared. */
-export type Loose = ReturnType<typeof Model.make>;
+type Loose = ReturnType<typeof Model.make>;
 
 const relationFrom = (relation: RelationSpec): ReturnType<typeof Relation.one> =>
   Reflect.apply(relation.holds === "one" ? Relation.one : Relation.many, undefined, [
@@ -516,7 +516,7 @@ export interface Seal {
  * A permission class made from drawn data, typed as loosely as a value past the types is: the class itself is the proof's key, so it is an Effect of the
  * proof, and `provide` takes any value, since a forged proof is what some laws hand it.
  */
-export interface Klass extends Effect.Effect<Seal> {
+interface Klass extends Effect.Effect<Seal> {
   readonly key: string;
   readonly check: (
     subject: string,
@@ -550,7 +550,7 @@ export const memory = (model: Loose, facts: ReadonlyArray<Fact>): Layer.Layer<Re
 // ---- the checks of a draw
 
 /** One check asked of a draw, as plain text, and what the draw says it gives when it was built to know. */
-export interface Probe {
+interface Probe {
   readonly id: string;
   readonly subject: string;
   readonly permission: string;
@@ -604,7 +604,7 @@ const probeDraw: Arbitrary.Arbitrary<ProbeDraw> = Arbitrary.all({
 });
 
 /** One drawn value, from which a model, a seed for it and the checks asked of it are made. */
-export interface CheckTexture {
+interface CheckTexture {
   readonly texture: Texture;
   /** The ids the random relationships and checks draw from, few so that they meet. */
   readonly ids: ReadonlyArray<string>;
@@ -872,7 +872,7 @@ const SPACES: ReadonlyArray<string> = Array.from({ length: 0x10000 }, (_, code) 
 );
 
 /** One text that is no reference: its class, the slot it is put in and the text. */
-export interface BadReference {
+interface BadReference {
   readonly id: string;
   readonly slot: "subject" | "object";
   readonly text: string;
