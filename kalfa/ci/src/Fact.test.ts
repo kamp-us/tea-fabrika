@@ -33,9 +33,9 @@ const kept = (id: string, type: string, body: Schema.Json) =>
   });
 
 // A6. Plant: give `Seated` a random id: (i) red; build an id by joining text, so a request id of 255 characters makes no id: (i) red; write the `_tag` into the body; put the type in a
-// field of the body and give the entry another type; leave `counts` out of a job: the fact read back is no fact.
+// field of the body and give the entry another type; leave `counts` out of a job: the fact read back is no fact; take a Requested under another id.
 it.effect.prop(
-  "A6 facts: fromEntry of toEntry is the fact for every fact, the entry's type is the tag and its body holds no tag, and the ids are the request id, child seated and child ended of the build, which is child build of the request id, short and hashed",
+  "A6 facts: fromEntry of toEntry is the fact for every fact, the entry's type is the tag and its body holds no tag, and the ids are the request id, child seated and child ended of the build, which is child build of the request id, short and hashed, and a Requested under an id that is not its request id is no fact",
   { drawn: askTexture },
   ({ drawn }) =>
     Effect.sync(() => {
@@ -97,6 +97,17 @@ it.effect.prop(
           expect(
             Result.isFailure(fromEntry(kept(made.id, made.entry.type, cut))),
             `${ask.label}: ${fact._tag} without ${field} is refused`,
+          ).toBe(true);
+        }
+
+        if (requested !== undefined) {
+          const made = toEntry(requested);
+
+          expect(
+            Result.isFailure(
+              fromEntry(kept(child(name("elsewhere"), decodeId(ask.id)), made.entry.type, made.entry.body)),
+            ),
+            `${ask.label}: a Requested kept under an id that is not its request id is no fact`,
           ).toBe(true);
         }
 

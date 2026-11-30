@@ -172,22 +172,25 @@ const play = (played: Played, problems: Array<string>) =>
     }
   });
 
-// C1. Plant: skip the seat round after an ending (d) red; start the asked jobs as an empty list when none are named (c) red; seat before the request is kept.
+// C1. Plant: skip the seat round after an ending (d) red; start the asked jobs as an empty list when none are named (c) red; seat before the request is kept;
+// hand the host only the first job of a start (c) red.
 it.effect.prop(
-  "C1 ask and read: a request of a held commit answers its build; get answers Waiting while slots are full, Running once seated, and Passed or Failed after the host's end, with the next waiting build seated then; a request that names no jobs runs the setting's jobs",
+  "C1 ask and read: a request of a held commit answers its build; get answers Waiting while slots are full, Running once seated, and Passed or Failed after the host's end, with the next waiting build seated then; a request that names no jobs runs the setting's jobs, and the host is asked to start exactly the jobs each request keeps",
   { drawn: historyTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
+      const started = new Set<string>();
+
       for (const played of plays(drawn)) {
         expect(playMissed(played), `the generator reaches ${played.name}`).toBeUndefined();
         const values = yield* startedValues(played.raw);
         const held = played.calls.flatMap((call) => (call.play.kind === "request" ? [toCommit(call.play.commit)] : []));
         const problems: Array<string> = [];
 
-        const kept = yield* Effect.gen(function* () {
+        const { kept, asked } = yield* Effect.gen(function* () {
           yield* play(played, problems);
 
-          return yield* stored;
+          return { kept: yield* stored, asked: yield* calls };
         }).pipe(Effect.provide(world(values, held)));
 
         expect(problems, `${played.name}: CI answers each build as the model does after each call`).toEqual([]);
@@ -206,8 +209,27 @@ it.effect.prop(
             fact?._tag === "Requested" ? fact.jobs : undefined,
             `${played.name}: the request ${id} keeps the jobs it runs`,
           ).toEqual(resolved(played.raw, call.play.named));
+
+          // And the host is asked to start exactly those jobs, by name: the setting's when the ask names none.
+          const starts = asked.flatMap((each) =>
+            each.call === "start" && each.about === buildText(id) ? [each.jobs] : [],
+          );
+          const names = resolved(played.raw, call.play.named).map((job) => job.name);
+
+          for (const jobs of starts) {
+            expect(jobs, `${played.name}: the start of ${id} runs the jobs it keeps`).toEqual(names);
+          }
+
+          if (starts.length > 0) {
+            started.add(call.play.named === undefined ? "none named" : "named");
+          }
         }
       }
+
+      expect(
+        [...started].toSorted(),
+        "the plays start a build of an ask that names jobs and of one that names none",
+      ).toEqual(["named", "none named"]);
     }),
   RUNS,
 );
@@ -786,7 +808,7 @@ it.effect.prop(
   RUNS,
 );
 
-// C7. Plant: skip an undecodable Requested (r) red; fail on an entry of a type CI does not know (r) red; skip a seat Slots refuses (r) red; keep the
+// C7. Plant: skip an undecodable Requested (r) red; take a Requested kept under another id (r) red; fail on an entry of a type CI does not know (r) red; skip a seat Slots refuses (r) red; keep the
 // head where it was when an entry is skipped (r) red.
 it.effect.prop(
   "C7 a broken stream: each entry on CI's stream that CI cannot use fails request and get as CiUnavailable whose reason is a BadRow; an entry of a type CI does not know is skipped, and the head CI reads moves past it",
@@ -823,6 +845,13 @@ it.effect.prop(
         {
           label: "a Requested of a class the settings do not list",
           ...toEntry(requestFact(`${drawn.pool.slice(40, 60)}.dropped`, commit, unlistedClass, raw.jobs)),
+          broken: true,
+        },
+        {
+          // The body names the request the next ask makes, so a fold that took it would answer that ask from it.
+          label: "a Requested kept under an id that is not its request id",
+          id: `${drawn.pool.slice(100, 120)}.elsewhere`,
+          entry: toEntry(requestFact(`${drawn.pool.slice(60, 80)}.after`, commit, klass, raw.jobs)).entry,
           broken: true,
         },
         {

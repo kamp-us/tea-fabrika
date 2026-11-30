@@ -32,7 +32,7 @@ const CALLS: ReadonlyArray<MemoryBuildHost.Call> = ["changes", "holds", "start",
 // H4, the controls. Plant: make `fail` ignore `changes`, so a reader that joined and a new one read on; let `fail` with none leave the call failing;
 // drop a call from `calls`, or record it after it answers.
 it.effect(
-  "H4 scenario: fail makes each named call fail with the error given, a failing changes ends every reader with it, fail with none makes it answer again, and calls lists each call in order",
+  "H4 scenario: fail makes each named call fail with the error given, a failing changes ends every reader with it, fail with none makes it answer again, and calls lists each call in order, with the jobs of each start",
   () =>
     // scenario: each control once; the calls are a fixed list of five, and each is made to fail and answer again by hand.
     Effect.gen(function* () {
@@ -41,7 +41,7 @@ it.effect(
       const other = Arr.getUnsafe(commits, 1);
       const build = asBuildId(buildText("h4.one"));
       const second = asBuildId(buildText("h4.two"));
-      const jobs: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [toJob("check")];
+      const jobs: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [toJob("check"), toJob("lint")];
 
       const seen = yield* Effect.gen(function* () {
         const host = yield* BuildHost;
@@ -157,6 +157,10 @@ it.effect(
         seen.order.map((each) => `${each.call} ${each.about}`),
         "calls lists each call in order, with the commit or build it was about",
       ).toEqual([`holds ${commit}`, `start ${build}`, expect.stringMatching(/^list /u), `cancel ${build}`]);
+      expect(
+        seen.order.flatMap((each) => (each.call === "start" ? [each.jobs] : [])),
+        "calls keeps the jobs each start was asked to run, all of them, in order",
+      ).toEqual([jobs]);
 
       for (const { call, error, exit } of seen.failed) {
         expect(
