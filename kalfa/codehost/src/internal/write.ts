@@ -5,8 +5,9 @@
  * **Details**
  *
  * A kind of write is one entry of `Kinds` and one class (`CommitWrite`, `CommentWrite`). A write's constructor takes only its ask, keeps a
- * copy read once through the kind's Schema in a `#` field, and derives its name, attributes and `answered` from that copy, so a record of a
- * write always says what its writer asks the host. No reflection reaches the ask, and only each class's static block reads it, into a `let`
+ * copy read once through the kind's Schema in a `#` field, and derives its name, attributes and `answered` from that copy. A write is frozen
+ * when it is made, its `attributes` too, and its class and prototype when the class is defined, so a record of a write always says what its
+ * writer asks the host, whatever a program does to it after. No reflection reaches the ask, and only each class's static block reads it, into a `let`
  * of this file that it never exports. A layer gives one writer service for each kind it offers (`CodeHost.CommitWriter`,
  * `CodeHost.CommentWriter`), made by `writerOf` over its own adapter function, which no one else holds. A writer reads the ask through its
  * kind's `#` field, so a write of another class fails JavaScript's own brand check and the host is asked nothing. A host that lacks a kind
@@ -108,13 +109,14 @@ let commitAskOf: (write: CommitWrite) => HostCommit.HostCommit;
 let commentAskOf: (write: CommentWrite) => CommentAsk;
 
 /**
- * A host commit, as a value. Its name, attributes and `answered` all come from the one ask it holds, so a record of it says what the host is
- * asked, whoever made it.
+ * A host commit, as a value. Its name, attributes and `answered` all come from the one ask it holds, and it is frozen when made, so a record
+ * of it says what the host is asked, whoever made it and whatever happens to it after.
  *
  * **Details**
  *
  * The constructor takes only the ask, and keeps a copy of it read once through `HostCommit`'s Schema: an ask that is not one throws, and
- * one changed after the write was made changes nothing. On success the span gets the new commit as `vcs.ref.head.revision`.
+ * one changed after the write was made changes nothing. `answered` is the write's own field, not its prototype's, so no prototype a
+ * program gives it can stand in for it. On success the span gets the new commit as `vcs.ref.head.revision`.
  *
  * @category models
  */
@@ -123,32 +125,32 @@ export class CommitWrite {
   readonly #ask: HostCommit.HostCommit;
   readonly name = "commit" as const;
   readonly attributes: Attributes;
+  /** What a record and the span keep of an answer: the new commit's id. */
+  readonly answered = (id: CommitId): Attributes => ({ "vcs.ref.head.revision": id });
 
   constructor(ask: HostCommit.HostCommit) {
     const owned = ownedCommit(ask);
 
     this.#ask = owned;
-    this.attributes = {
+    this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.repository,
       "vcs.ref.head.name": owned.on.branch,
       "vcs.ref.base.revision": owned.on.parent,
       "kalfa.codehost.branch.new": owned.on._tag === "NewBranch",
       "kalfa.codehost.changes": owned.changes.size,
-    };
-  }
-
-  /** What a record and the span keep of an answer: the new commit's id. */
-  answered(id: CommitId): Attributes {
-    return { "vcs.ref.head.revision": id };
+    });
+    Object.freeze(this);
   }
 
   static {
     commitAskOf = (write) => write.#ask;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
   }
 }
 
 /**
- * A comment, as a value, held the same way: its name and attributes come from its own target and text.
+ * A comment, as a value, held the same way: its name and attributes come from its own target and text, and it is frozen when made.
  *
  * **Details**
  *
@@ -161,6 +163,11 @@ export class CommentWrite {
   readonly #ask: CommentAsk;
   readonly name = "comment" as const;
   readonly attributes: Attributes;
+  /** What a record and the span keep of an answer: the comment's id and link. */
+  readonly answered = (comment: Comment.Comment): Attributes => ({
+    "kalfa.codehost.comment.id": comment.id,
+    "kalfa.codehost.comment.link": comment.link,
+  });
 
   constructor(ask: CommentAsk) {
     const owned = ownedComment(ask);
@@ -170,20 +177,18 @@ export class CommentWrite {
         : { "kalfa.codehost.target": "change_request", "vcs.change.id": String(owned.on.id.number) };
 
     this.#ask = owned;
-    this.attributes = {
+    this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.on.id.repository,
       ...kind,
       "kalfa.codehost.comment.length": [...owned.text].length,
-    };
-  }
-
-  /** What a record and the span keep of an answer: the comment's id and link. */
-  answered(comment: Comment.Comment): Attributes {
-    return { "kalfa.codehost.comment.id": comment.id, "kalfa.codehost.comment.link": comment.link };
+    });
+    Object.freeze(this);
   }
 
   static {
     commentAskOf = (write) => write.#ask;
+    Object.freeze(this.prototype);
+    Object.freeze(this);
   }
 }
 
@@ -194,7 +199,7 @@ interface Classes {
 }
 
 /**
- * A change to the host, as a value, of one kind. `name` is the kind and `attributes` what was asked, known before the answer; `answered(answer)` is what came back, as plain values. Nothing else on a write is reachable: its ask is carried out only by a writer of its kind.
+ * A change to the host, as a value, of one kind. `name` is the kind and `attributes` what was asked, known before the answer; `answered(answer)` is what came back, as plain values. Nothing else on a write is reachable: its ask is carried out only by a writer of its kind. A write is frozen when made, so a record of it says what its writer asks the host, whatever happens to it after.
  *
  * @category models
  */
