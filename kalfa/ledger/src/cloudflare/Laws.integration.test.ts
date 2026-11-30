@@ -74,8 +74,8 @@ const run = (runs: number, timeout = 180_000) => ({ arbitrary: { runs, seed: SEE
 
 // ---- C2: the suites through the stub inside workerd
 
-// C2. Plant: `transaction: (body) => body()` in the adapter on the platform (the T laws' all or nothing breaks through the relay: A1's position after a
-// failed append, as a charge kept by a refused entry).
+// C2. Plant: send `BEGIN` through `exec` in the adapter on the platform, which refuses it (every append fails Unreachable through the relay). The plan's
+// plant, `transaction: (body) => body()`, leaves C2 green: its suites make no transaction and its objects hold no admission; C5 holds that one.
 const throughWorkerd: LedgerTest.RemoteSubject<Failure> = {
   ledger: (settings) =>
     Layer.unwrap(

@@ -547,5 +547,6 @@ it.live.prop(
         yield* Fiber.interrupt(nowhere);
       }),
     ),
+  // 25, not the plan's 100: each run waits out real 50 ms turns on the live clock, about 1 s a run.
   run(25),
 );

@@ -183,8 +183,26 @@ export const junkAppends = (texture: AnswerTexture): ReadonlyArray<Drawn<unknown
       },
     },
     { id: "a cause that is no cause", value: { _tag: "Failure", cause: { _tag: "Die" } } },
+    // Causes that decode but no call of the Ledger object can answer: each call answers one error of its union, or one defect.
+    { id: "a failure with an empty cause", value: { _tag: "Failure", cause: [] } },
+    {
+      id: "a failure that is only an interrupt",
+      value: { _tag: "Failure", cause: [{ _tag: "Interrupt", fiberId: 7 }] },
+    },
+    { id: "a failure with two errors", value: { _tag: "Failure", cause: [unreachable, unreachable] } },
+    { id: "a failure with an error and a defect", value: { _tag: "Failure", cause: [unreachable, died] } },
+    {
+      id: "a failure with an error and an interrupt",
+      value: { _tag: "Failure", cause: [unreachable, { _tag: "Interrupt", fiberId: 7 }] },
+    },
   ];
 };
+
+/** One error every call's union holds, as the wire writes it. */
+const unreachable = { _tag: "Fail", error: { _tag: "Unreachable", cause: "<redacted>" } };
+
+/** One defect, as the wire writes it. */
+const died = { _tag: "Die", defect: { name: "Error", message: "the ledger died" } };
 
 /** (b) for a read: a line whose entry has an empty type, or an id that is no `EntryId`. */
 export const junkLines = (texture: AnswerTexture): ReadonlyArray<Drawn<ReadonlyArray<unknown>>> => {

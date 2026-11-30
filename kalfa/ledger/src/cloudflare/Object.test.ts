@@ -277,6 +277,7 @@ it.effect.prop(
         "no span, log line or rendering holds the secret",
       ).toEqual([]);
     }),
+  // 20, not the plan's 100: each run plays every break point of all eight operations (hundreds of builds), about 2 s a run.
   run(20),
 );
 
@@ -611,6 +612,12 @@ const BAD_CALLS = [
   { call: "append", value: { stream: "a", id: "x", type: "T", body: "{", metadata: "{}" } },
   { call: "append", value: { stream: "a", id: "x", type: "T", body: "{}", metadata: "[1]" } },
   { call: "append", value: null },
+  // Calls whose body and metadata parse, so only the wire's own decode tells them apart: one part each of the wrong kind.
+  { call: "append", value: { stream: 1, id: "x", type: "T", body: "{}", metadata: "{}" } },
+  { call: "append", value: { stream: "a", id: 7, type: "T", body: "{}", metadata: "{}" } },
+  { call: "append", value: { stream: "a", id: "x", type: ["T"], body: "{}", metadata: "{}" } },
+  { call: "append", value: { stream: "a", id: "x", type: "T", body: "{}", metadata: "{}", expectedRevision: "1" } },
+  { call: "append", value: { stream: "a", id: "x", type: "T", body: "{}", metadata: "{}", expectedRevision: 1.5 } },
   { call: "read", value: { stream: "a", after: "0" } },
   { call: "wait", value: { stream: "a" } },
   { call: "streams", value: { prefix: 7 } },
