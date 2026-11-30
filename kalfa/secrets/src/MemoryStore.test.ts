@@ -2,7 +2,7 @@
 // is the store `memory` in the place `memory`, it counts versions for each item from 1, its seed is what a person had already put, and its
 // recorder keeps every fact it is given, in order. All of it runs in memory on every pull request.
 import { describe, expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Effect, Layer, Option, Schema } from "effect";
+import { Arbitrary, Array as Arr, Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
 import * as PublicKeys from "./PublicKeys.ts";
@@ -23,14 +23,14 @@ import {
   valueTexture,
 } from "./Secrets.test-support.ts";
 import * as Signature from "./Signature.ts";
-import { standIn } from "./Signer.test-support.ts";
+import { realKey, standIn } from "./Signer.test-support.ts";
 import * as Signer from "./Signer.ts";
 import * as Store from "./Store.ts";
 import * as StoreTest from "./StoreTest.ts";
 
-const memorySubject: StoreTest.Subject<string, MemoryStore.Contents> = {
+const memorySubject: StoreTest.Subject<string, MemoryStore.Contents | Signer.Signer> = {
   store: MemoryStore.store,
-  empty: MemoryStore.layer(),
+  empty: Layer.merge(MemoryStore.layer(), Signer.layer),
   put: (item, value) => MemoryStore.Contents.use((contents) => contents.put(item, value)),
   remove: (item) => MemoryStore.Contents.use((contents) => contents.remove(item)),
   items: ["app-key", "turn-key", "client-7f3a"],
@@ -46,7 +46,7 @@ StoreTest.signsSuite(
   "memory",
   {
     store: MemoryStore.store,
-    empty: MemoryStore.layer(),
+    empty: Layer.merge(MemoryStore.layer(), memoryStand.layer),
     putKey: (item, algorithm, seed) =>
       MemoryStore.Contents.use((contents) => contents.putKey(item, memoryStand.key(algorithm, seed))),
     putText: (item, text) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
@@ -73,21 +73,61 @@ StoreTest.signsSuite(
   { runs: 200, timeout: 60_000 },
 );
 
+// M3, the store laws of `generates`, on the memory store: on the stand-in `Signer` with many runs, and on the real one, whose RSA keys take long to make,
+// with a few. A key put by hand on the real one is a pooled key read by the real `Signer`, so both runs put keys as a person does.
+const madeStand = standIn();
+
+const generatesRunner = (signer: Layer.Layer<Signer.Signer>) => ({
+  store: MemoryStore.store,
+  empty: Layer.merge(MemoryStore.layer(), signer),
+  putText: (item: string, text: string) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
+  remove: (item: string) => MemoryStore.Contents.use((contents) => contents.remove(item)),
+  verify: (key: typeof PublicKeys.PublicKey.Type, signature: Uint8Array, bytes: Uint8Array) =>
+    Signer.Signer.use((each) => each.verify(key, signature, bytes)),
+  items: memorySubject.items,
+});
+
+StoreTest.generatesSuite(
+  "memory",
+  {
+    ...generatesRunner(madeStand.layer),
+    putKey: (item, algorithm, seed) =>
+      MemoryStore.Contents.use((contents) => contents.putKey(item, madeStand.key(algorithm, seed))),
+  },
+  { runs: 100, timeout: 60_000 },
+);
+
+StoreTest.generatesSuite(
+  "memory on the real Signer",
+  {
+    ...generatesRunner(Signer.layer),
+    putKey: (item, algorithm, seed) =>
+      Signer.Signer.use((signer) =>
+        signer.read(algorithm, Redacted.make(realKey(algorithm, seed.length % 2 === 0 ? 0 : 1).pkcs8)),
+      ).pipe(
+        Effect.orDie,
+        Effect.flatMap((key) => MemoryStore.Contents.use((contents) => contents.putKey(item, key))),
+      ),
+  },
+  { runs: 3, timeout: 300_000 },
+);
+
 /** The name the reads below ask for. */
 const NAME = Schema.decodeUnknownSync(Name.SecretName)("transport/turn-key");
 
+/** A read of the memory store, which needs the `Signer` its generates port asks for, though a read never makes a key. */
+const memoryRead = (item: string) => holder(MemoryStore.store).read(item, NAME).pipe(Effect.provide(Signer.layer));
+
 /** The version a read of `item` gives, or `absent` when it gave none. */
 const versionRead = (item: string) =>
-  holder(MemoryStore.store)
-    .read(item, NAME)
-    .pipe(
-      Effect.map((held) =>
-        Option.getOrElse(
-          Option.map(found(held), (each) => each.version),
-          () => "absent",
-        ),
+  memoryRead(item).pipe(
+    Effect.map((held) =>
+      Option.getOrElse(
+        Option.map(found(held), (each) => each.version),
+        () => "absent",
       ),
-    );
+    ),
+  );
 
 describe("the memory store", () => {
   // M4. Plant: name the store `mem`; give it the place `store`; leave its `holds` port out; take the empty text as an item.
@@ -169,7 +209,10 @@ describe("the memory store", () => {
         ]);
 
         const seeded = MemoryStore.layer({ values: seed });
-        const store = holder(MemoryStore.store);
+        const store = {
+          read: (item: string, name: typeof Name.SecretName.Type) =>
+            holder(MemoryStore.store).read(item, name).pipe(Effect.provide(Signer.layer)),
+        };
 
         const first = yield* Effect.gen(function* () {
           yield* MemoryStore.Contents.use((contents) => contents.put("later", "x"));
