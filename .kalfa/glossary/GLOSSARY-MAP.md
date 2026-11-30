@@ -197,6 +197,10 @@ words are ours. The client names no operation: each entry point declares the Git
 - **A review is Code hosting's; the talk under it is Conversation's.** Approving or asking for changes is Code
   hosting's. A comment thread under a line of code is a Conversation thread, in the pull request's room, whose anchor Code hosting's words fill in
   (file, line, commit).
+- **Comment vs reply:** a comment is Code hosting's: text posted on a change request or an issue, one write with no
+  marker, which the app records. A reply is Conversation's: a message we post into a room or a thread, recorded on the
+  Ledger before it is sent and known again by its reply id. How a reply reaches GitHub is
+  https://github.com/kamp-us/tea-fabrika/issues/2182, parked.
 - **Speaker vs sender:** a sender (Identity) is the client or summoned agent the gateway or the brain stamped; a speaker (Conversation) is the human
   or agent Identity knows behind a chat app's account (Conversation's word for the name a chat app knows someone by). An unknown speaker may ask for nothing, which Permissions
   enforces.
