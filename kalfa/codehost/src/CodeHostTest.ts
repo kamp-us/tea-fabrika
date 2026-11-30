@@ -11,6 +11,7 @@ import { Effect, Equal, type Layer, Option, Predicate, Result, type Tracer } fro
 import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
+  accountTexts,
   byNumber,
   failureWord,
   hostErrors,
@@ -142,7 +143,8 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 
   describe(`${name}: the shared laws of a code host adapter`, () => {
     // Plant: answer by number alone (f); answer by repository alone (g); lose `mergedAs` in the held value (c); give a fork's source the target's
-    // repository (e); read a `Draft` as `Open` (a); read an `Open` as `Draft` (b).
+    // repository (e); read a `Draft` as `Open` (a); read an `Open` as `Draft` (b); `/github` fails a gone fork or author (e2, l2), or reads a
+    // gone fork as the asked repository (e2).
     it.effect.prop(
       "C1 one read: each held change request of every class is read back equal to what was held, and an id not held gives none, never an error",
       { drawn: scene },
@@ -281,7 +283,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
       run,
     );
 
-    // Plant: `/memory` ignores `states` (p); it compares the source's name only (q).
+    // Plant: `/memory` ignores `states` (p); it compares the source's name only (q); `matches` takes a gone repository as any (q2).
     it.effect.prop(
       "C4 filters: a list read gives exactly the held change requests the filter passes, ordered by number",
       { drawn: scene },
@@ -505,8 +507,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             ...world.held.flatMap((each) => [
               ...forms(each.title),
               ...forms(each.description),
-              ...forms(each.author.name),
-              String(each.author.id),
+              ...accountTexts(each.author),
             ]),
             world.marker,
             world.scene.other,

@@ -173,8 +173,8 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
     throw new Error("listing gives one change request");
   }
 
-  // `world.held` holds, in X: a Draft n, an Open n + 1, a Merged n + 2, a Closed n + 3, an Open n + 4 and a Draft n + 5; in Y: an Open n and
-  // a Draft n + 7.
+  // `world.held` holds, in X: a Draft n, an Open n + 1, a Merged n + 2, a Closed n + 3, an Open n + 4, a Draft n + 5, a Closed n + 6 and a
+  // Draft n + 8; in Y: an Open n and a Draft n + 7.
   const seed: CommentSeed = {
     changeRequests: [...world.held, onlyThere],
     issues: [issueId(here, n + 10), issueId(here, n + 7), issueId(there, n + 5), issueId(there, n + 20)],

@@ -155,7 +155,7 @@ interface Spec {
   readonly mergedAs: CommitId;
   readonly title: string;
   readonly description: string;
-  readonly author: HostAccount.HostAccount;
+  readonly author: Option.Option<HostAccount.HostAccount>;
 }
 
 const build = (spec: Spec): ChangeRequest.ChangeRequest => {
@@ -206,11 +206,18 @@ export const byId = (a: ChangeRequest.ChangeRequest, b: ChangeRequest.ChangeRequ
 const sameId = (a: ChangeRequest.ChangeRequestId, b: ChangeRequest.ChangeRequestId): boolean =>
   a.repository === b.repository && a.number === b.number;
 
+/** The same source repository: two named ones of the same text, or two that are gone. */
+const sameRepository = (
+  a: Option.Option<RepositoryPath.RepositoryPath>,
+  b: Option.Option<RepositoryPath.RepositoryPath>,
+): boolean => (Option.isNone(a) ? Option.isNone(b) : Option.isSome(b) && a.value === b.value);
+
 /** What the filter must give, written here by its rule and not by `Filter.matches`: the state is listed (or no list) and the source is the filter's (or none). */
 export const passes = (filter: ChangeRequest.Filter, changeRequest: ChangeRequest.ChangeRequest): boolean =>
   (filter.states === undefined || filter.states.includes(changeRequest._tag)) &&
   (filter.source === undefined ||
-    (filter.source.repository === changeRequest.source.repository && filter.source.name === changeRequest.source.name));
+    (sameRepository(filter.source.repository, changeRequest.source.repository) &&
+      filter.source.name === changeRequest.source.name));
 
 /** The change requests of one repository that pass a filter, ordered by number: the answer every honest adapter gives. */
 export const modelList = (
@@ -240,7 +247,7 @@ export interface World {
   readonly held: ReadonlyArray<ChangeRequest.ChangeRequest>;
   /** The marker word: every title, description and account name of the world holds it, and no span may. */
   readonly marker: string;
-  /** The branch two change requests share by name: one is in `repository`, the other, a fork's, is in `other`. */
+  /** The branch three change requests share by name: one is in `repository`, one, a fork's, is in `other`, and one's repository is gone. */
   readonly shared: BranchName;
   /** Ids the host holds nothing for: a held number in a repository that has none (f), and a number the repository does not hold (g). */
   readonly unheld: { readonly f: ChangeRequest.ChangeRequestId; readonly g: ChangeRequest.ChangeRequestId };
@@ -258,7 +265,15 @@ const hostAccount = (id: number, name: string): HostAccount.HostAccount =>
   new HostAccount.HostAccount({ id: accountId(id), name });
 
 const sourceBranch = (repository: RepositoryPath.RepositoryPath, name: string): ChangeRequest.SourceBranch =>
-  new ChangeRequest.SourceBranch({ repository, name: branch(name) });
+  new ChangeRequest.SourceBranch({ repository: Option.some(repository), name: branch(name) });
+
+/** A source branch whose repository is gone: the host still names the branch. */
+const goneSource = (name: string): ChangeRequest.SourceBranch =>
+  new ChangeRequest.SourceBranch({ repository: Option.none(), name: branch(name) });
+
+/** Every text an author shows, its name and its id, or none for an author that is gone. */
+export const accountTexts = (author: Option.Option<HostAccount.HostAccount>): ReadonlyArray<string> =>
+  Option.match(author, { onNone: () => [], onSome: (account) => [...forms(account.name), String(account.id)] });
 
 /** The world of a scene. */
 export const worldFrom = (drawn: Scene): World => {
@@ -279,7 +294,7 @@ export const worldFrom = (drawn: Scene): World => {
     target,
     newest: commit(`a${drawn.hexes[0]}`),
     mergedAs: commit(`b${drawn.hexes[1]}`),
-    author: a,
+    author: Option.some(a),
   };
 
   const text = (n: number) => ({
@@ -290,17 +305,50 @@ export const worldFrom = (drawn: Scene): World => {
   const n = drawn.number;
 
   const inRepository: ReadonlyArray<Spec> = [
-    { ...base, ...text(0), tag: "Draft", number: n, source: sourceBranch(repository, shared), author: a },
-    { ...base, ...text(1), tag: "Open", number: n + 1, source: sourceBranch(repository, `${two}-1`), author: b },
+    { ...base, ...text(0), tag: "Draft", number: n, source: sourceBranch(repository, shared) },
+    {
+      ...base,
+      ...text(1),
+      tag: "Open",
+      number: n + 1,
+      source: sourceBranch(repository, `${two}-1`),
+      author: Option.some(b),
+    },
     { ...base, ...text(2), tag: "Merged", number: n + 2, source: sourceBranch(repository, `${three}-2`) },
-    { ...base, ...text(3), tag: "Closed", number: n + 3, source: sourceBranch(repository, `${one}-3`), author: b },
+    {
+      ...base,
+      ...text(3),
+      tag: "Closed",
+      number: n + 3,
+      source: sourceBranch(repository, `${one}-3`),
+      author: Option.some(b),
+    },
     // A fork's: its source branch is in another repository than its target, and it has the name of another one's.
     { ...base, ...text(4), tag: "Open", number: n + 4, source: sourceBranch(other, shared) },
     { ...base, ...text(5), tag: "Draft", number: n + 5, source: sourceBranch(repository, `${three}-5`) },
+    // (e2) and (q2): a source whose repository is gone, with the name the one here and the fork's share.
+    { ...base, ...text(6), tag: "Closed", number: n + 6, source: goneSource(shared) },
+    // (l2): an author that is gone.
+    {
+      ...base,
+      ...text(8),
+      tag: "Draft",
+      number: n + 8,
+      source: sourceBranch(repository, `${two}-8`),
+      author: Option.none(),
+    },
   ];
 
   const inOther: ReadonlyArray<Spec> = [
-    { ...base, ...text(6), repository: other, tag: "Open", number: n, source: sourceBranch(other, shared), author: b },
+    {
+      ...base,
+      ...text(6),
+      repository: other,
+      tag: "Open",
+      number: n,
+      source: sourceBranch(other, shared),
+      author: Option.some(b),
+    },
     { ...base, ...text(7), repository: other, tag: "Draft", number: n + 7, source: sourceBranch(other, `${one}-7`) },
   ];
 
@@ -339,7 +387,7 @@ export const listing = (
       mergedAs: commit(`b${world.scene.hexes[1]}`),
       title: `${world.marker} list ${index}`,
       description: "",
-      author: hostAccount(world.scene.account, `${world.marker} person`),
+      author: Option.some(hostAccount(world.scene.account, `${world.marker} person`)),
     }),
   );
 
@@ -358,9 +406,9 @@ export const revised = (changeRequest: ChangeRequest.ChangeRequest, world: World
 
 /** The filters of C4 for a world: each one cuts the repository's list another way. */
 export const filtersFor = (world: World): ReadonlyArray<readonly [label: string, filter: ChangeRequest.Filter]> => {
-  const here = new ChangeRequest.SourceBranch({ repository: world.repository, name: world.shared });
-  const fork = new ChangeRequest.SourceBranch({ repository: world.other, name: world.shared });
-  const nothing = new ChangeRequest.SourceBranch({ repository: world.repository, name: branch("zz-no-such-branch") });
+  const here = sourceBranch(world.repository, world.shared);
+  const fork = sourceBranch(world.other, world.shared);
+  const nothing = sourceBranch(world.repository, "zz-no-such-branch");
 
   return [
     ["no key", new ChangeRequest.Filter({})],
@@ -371,6 +419,7 @@ export const filtersFor = (world: World): ReadonlyArray<readonly [label: string,
     ["the source here", new ChangeRequest.Filter({ source: here })],
     ["the fork's source with the same name", new ChangeRequest.Filter({ source: fork })],
     ["a source no one has", new ChangeRequest.Filter({ source: nothing })],
+    ["the gone source with the same name", new ChangeRequest.Filter({ source: goneSource(world.shared) })],
     ["open from the fork", new ChangeRequest.Filter({ states: ["Open"], source: fork })],
     ["merged from here", new ChangeRequest.Filter({ states: ["Merged"], source: here })],
   ];
@@ -392,7 +441,8 @@ export const reached = (world: World): string => {
     ["b", held.some(Predicate.isTagged("Open"))],
     ["c", held.some((each) => Predicate.isTagged(each, "Merged") && each.mergedAs !== each.newest)],
     ["d", held.some(Predicate.isTagged("Closed"))],
-    ["e", held.some((each) => each.source.repository !== each.id.repository)],
+    ["e", held.some((each) => Option.exists(each.source.repository, (path) => path !== each.id.repository))],
+    ["e2", held.some((each) => Option.isNone(each.source.repository))],
     [
       "f",
       inOther.some((each) => inRepository.some((there) => there.id.number === each.id.number)) &&
@@ -407,6 +457,7 @@ export const reached = (world: World): string => {
         world.accounts.sameName[0].name === world.accounts.sameName[1].name &&
         world.accounts.sameName[0].id !== world.accounts.sameName[1].id,
     ],
+    ["l2", held.some((each) => Option.isNone(each.author))],
     [
       "p",
       held.some((each) => Predicate.isTagged(each, "Draft") || Predicate.isTagged(each, "Open")) &&
@@ -417,8 +468,21 @@ export const reached = (world: World): string => {
       held.some((each) =>
         held.some(
           (that) =>
-            that !== each && that.source.name === each.source.name && that.source.repository !== each.source.repository,
+            that !== each &&
+            that.source.name === each.source.name &&
+            Option.isSome(that.source.repository) &&
+            Option.isSome(each.source.repository) &&
+            that.source.repository.value !== each.source.repository.value,
         ),
+      ),
+    ],
+    [
+      "q2",
+      held.some(
+        (each) =>
+          Option.isNone(each.source.repository) &&
+          held.filter((that) => Option.isSome(that.source.repository) && that.source.name === each.source.name)
+            .length >= 2,
       ),
     ],
     [
@@ -427,16 +491,16 @@ export const reached = (world: World): string => {
         held.some((each) => each.title.includes("设") && each.title.includes("\u{1F600}")) &&
         held.some((each) => each.description.includes("\n")) &&
         held.some((each) => each.description === "") &&
-        held.every((each) => each.author.name.length > 0),
+        held.every((each) => Option.match(each.author, { onNone: () => true, onSome: (one) => one.name.length > 0 })),
     ],
     ["s", names.some((name) => name.includes("/") && /\P{ASCII}/u.test(name))],
   ];
 
-  return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join("");
+  return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join(" ");
 };
 
 /** What `reached` must give for every world. */
-export const REACHED = "abcdefgklpqrs";
+export const REACHED = "a b c d e e2 f g k l l2 p q q2 r s";
 
 // ---------------------------------------------------------------------------------------------------------
 // Repository paths (t)

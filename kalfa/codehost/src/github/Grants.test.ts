@@ -35,7 +35,9 @@ import {
   ManyPulls,
   OneIssue,
   OnePull,
+  onePull,
   PostAComment,
+  pullPages,
   recorded,
   sent,
   worlds,
@@ -580,8 +582,10 @@ const readFake = (world: World) => {
   return {
     one,
     layer: GitHubTest.layer([
-      GitHubTest.answer(OnePull, ({ params }) => one?.pull ?? { number: Number(params["pull_number"]) }),
-      GitHubTest.pages(ManyPulls, [first, ...pages]),
+      one === undefined
+        ? GitHubTest.answer(OnePull, ({ params }) => ({ number: Number(params["pull_number"]) }))
+        : onePull(one.pull),
+      pullPages([first, ...pages]),
       GitHubTest.answer(OneIssue, ({ params }) => ({ number: Number(params["issue_number"]) })),
       GitHubTest.answer(PostAComment, ({ params }) => ({ id: 77, html_url: linkOf(params, 77) }), { status: 201 }),
     ]),

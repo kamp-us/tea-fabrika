@@ -1,6 +1,6 @@
 // The values and generators the laws of `@kalfa/codehost/github` share: GitHub's own JSON for a change request, a fake GitHub
 // that answers from a cell of held change requests (the subject the shared suite runs on), a recorder of the requests the layer
-// sends, the generators (A) to (I) of the plan, and for comments the routes. A comment's plain fake and its failures at each step are in
+// sends, the generators (A) to (K) of the plan, and for comments the routes. A comment's plain fake and its failures at each step are in
 // `CommentSteps.test-support.ts`, and the comment suite's subject is in `CommentSubject.test-support.ts`. Text, numbers, branches and commit ids come from the core's `scene`, so each
 // run is new data.
 //
@@ -78,8 +78,13 @@ interface PullJson {
   readonly merge_commit_sha: string | null;
   readonly title: string;
   readonly body: string | null;
-  readonly user: { readonly id: number; readonly login: string };
-  readonly head: { readonly ref: string; readonly sha: string; readonly label: string; readonly repo: RepositoryJson };
+  readonly user: { readonly id: number; readonly login: string } | null;
+  readonly head: {
+    readonly ref: string;
+    readonly sha: string;
+    readonly label: string;
+    readonly repo: RepositoryJson | null;
+  };
   readonly base: { readonly ref: string; readonly sha: string; readonly repo: RepositoryJson };
   readonly locked: boolean;
   readonly node_id: string;
@@ -94,10 +99,31 @@ const otherCase = (text: string): string =>
 
 const MERGED_AT = "2026-11-29T10:00:00Z";
 
-/** GitHub's JSON of a held change request: its own repository in another letter case, a fork's by its exact path. */
+/** Pages of pulls: at least one, since GitHub answers an empty list with one page of `[]`. */
+type PullPages = readonly [ReadonlyArray<PullJson>, ...Array<ReadonlyArray<PullJson>>];
+
+const numbers = (page: ReadonlyArray<PullJson>) => page.map((pull) => ({ number: pull.number }));
+
+/** One pull, as JSON text: GitHub sends `null` for a gone fork or account past its own description, which the typed fake checks. */
+export const onePull = (pull: PullJson): GitHubTest.Answer => raw(OnePull.route, 200, JSON.stringify(pull));
+
+/** Pulls in pages, as JSON text for the same reason: `GitHubTest.pages` writes each page's links, and the body is that page's pulls. */
+export const pullPages = (list: PullPages): GitHubTest.Answer => {
+  const [first, ...rest] = list;
+  const paged = GitHubTest.pages(ManyPulls, [numbers(first), ...rest.map(numbers)]);
+
+  return {
+    route: ManyPulls.route,
+    reply: (request) => ({
+      ...paged.reply(request),
+      body: JSON.stringify(list[Number(request.query["page"] ?? 1) - 1]),
+    }),
+  };
+};
+
+/** GitHub's JSON of a held change request: its own repository in another letter case, a fork's by its exact path, and `null` for a gone part. */
 export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => {
   const own = { id: repositoryId(changeRequest.id.repository), full_name: otherCase(changeRequest.id.repository) };
-  const fork = changeRequest.source.repository !== changeRequest.id.repository;
   const merged = changeRequest._tag === "Merged";
 
   return {
@@ -109,14 +135,18 @@ export const toPull = (changeRequest: ChangeRequest.ChangeRequest): PullJson => 
     merge_commit_sha: changeRequest._tag === "Merged" ? changeRequest.mergedAs : changeRequest.newest,
     title: changeRequest.title,
     body: changeRequest.description === "" ? null : changeRequest.description,
-    user: { id: changeRequest.author.id, login: changeRequest.author.name },
+    user: Option.match(changeRequest.author, {
+      onNone: () => null,
+      onSome: (author) => ({ id: author.id, login: author.name }),
+    }),
     head: {
       ref: changeRequest.source.name,
       sha: changeRequest.newest,
       label: `x:${changeRequest.source.name}`,
-      repo: fork
-        ? { id: repositoryId(changeRequest.source.repository), full_name: changeRequest.source.repository }
-        : own,
+      repo: Option.match(changeRequest.source.repository, {
+        onNone: () => null,
+        onSome: (path) => (path === changeRequest.id.repository ? own : { id: repositoryId(path), full_name: path }),
+      }),
     },
     base: { ref: changeRequest.target, sha: changeRequest.newest, repo: own },
     locked: false,
@@ -184,10 +214,10 @@ const answersFor = (now: Held, request: GitHub.Request): ReadonlyArray<GitHubTes
       ? failure(OnePull.route, one)
       : found === undefined
         ? GitHubTest.refuse(OnePull, { status: 404, message: "Not Found" })
-        : GitHubTest.answer(OnePull, () => toPull(found)),
+        : onePull(toPull(found)),
     many !== undefined
       ? failure(ManyPulls.route, many)
-      : GitHubTest.pages(ManyPulls, chunked(listed.map(toPull), Number(request.query["per_page"] ?? 30))),
+      : pullPages(chunked(listed.map(toPull), Number(request.query["per_page"] ?? 30))),
   ];
 };
 
@@ -290,7 +320,7 @@ interface Written {
   readonly mergedAs: string;
   readonly title: string;
   readonly description: string;
-  readonly author: HostAccount.HostAccount;
+  readonly author: Option.Option<HostAccount.HostAccount>;
 }
 
 const written = (spec: Written): ChangeRequest.ChangeRequest => {
@@ -343,10 +373,13 @@ const CLASSES: ReadonlyArray<{
 /** The bodies of (C): GitHub's `null`, its empty text, and a text. */
 const BODIES = ["null", "empty", "text"] as const;
 
-/** The sources of (B): the repository itself, which GitHub spells in another case, and a fork's, by id. */
-const SOURCES = ["own", "fork"] as const;
+/** The sources of (B): the repository itself, which GitHub spells in another case, a fork's, by id, and a fork that is gone (B3). */
+const SOURCES = ["own", "fork", "gone"] as const;
 
-/** Every pull of (A) by (B) by (C), each with the change request written by hand for it, numbered from `from` in `repository`. */
+/** The authors of (K): an account, and one that is gone (K1). */
+const AUTHORS = ["account", "gone"] as const;
+
+/** Every pull of (A) by (B) by (C) by (K), each with the change request written by hand for it, numbered from `from` in `repository`. */
 export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
   const { repository, other } = world;
   const [one, two] = world.scene.branches;
@@ -359,57 +392,67 @@ export const casesOf = (world: World, from: number): ReadonlyArray<Case> => {
     name: `${world.marker} ${world.scene.words[0]}`,
   });
 
+  const FROM = { own: "the repository itself", fork: "a fork", gone: "a fork that is gone" } as const;
+
   return CLASSES.flatMap((each, c) =>
     SOURCES.flatMap((source, s) =>
-      BODIES.map((body, b): Case => {
-        const number = from + c * SOURCES.length * BODIES.length + s * BODIES.length + b;
-        const name = `${source === "own" ? one : two}-${number}`;
-        const text = `${world.marker} ${world.scene.words[(c + b) % 3]}\n\n${world.scene.words[(s + 1) % 3]}`;
-        const title = `${world.marker} ${world.scene.words[c % 3]} 设`;
+      BODIES.flatMap((body, b) =>
+        AUTHORS.map((by, a): Case => {
+          const number = from + ((c * SOURCES.length + s) * BODIES.length + b) * AUTHORS.length + a;
+          const name = `${source === "own" ? one : two}-${number}`;
+          const text = `${world.marker} ${world.scene.words[(c + b) % 3]}\n\n${world.scene.words[(s + 1) % 3]}`;
+          const title = `${world.marker} ${world.scene.words[c % 3]} 设`;
 
-        const spec: Written = {
-          tag: each.tag,
-          id: changeId(repository, number),
-          source: new ChangeRequest.SourceBranch({
-            repository: source === "own" ? repository : other,
-            name: branch(name),
-          }),
-          target: "main",
-          newest,
-          mergedAs,
-          title,
-          description: body === "text" ? text : "",
-          author,
-        };
-
-        return {
-          spec,
-          label: `${each.label}, from ${source === "own" ? "the repository itself" : "a fork"}, body ${body}`,
-          pull: {
-            number,
-            state: each.state,
-            ...(each.draft === undefined ? {} : { draft: each.draft }),
-            merged_at: each.merged ? MERGED_AT : null,
-            merge_commit_sha: each.sha ? mergedAs : null,
+          const spec: Written = {
+            tag: each.tag,
+            id: changeId(repository, number),
+            source: new ChangeRequest.SourceBranch({
+              repository:
+                source === "own" ? Option.some(repository) : source === "fork" ? Option.some(other) : Option.none(),
+              name: branch(name),
+            }),
+            target: "main",
+            newest,
+            mergedAs,
             title,
-            body: body === "null" ? null : body === "empty" ? "" : text,
-            user: { id: author.id, login: author.name },
-            head: { ref: name, sha: newest, label: `x:${name}`, repo: source === "own" ? own : fork },
-            base: { ref: "main", sha: newest, repo: own },
-            locked: false,
-            node_id: `PR_${number}`,
-          },
-          expected: written(spec),
-        };
-      }),
+            description: body === "text" ? text : "",
+            author: by === "account" ? Option.some(author) : Option.none(),
+          };
+
+          return {
+            spec,
+            label: `${each.label}, from ${FROM[source]}, body ${body}, by ${by === "account" ? "an account" : "a gone account"}`,
+            pull: {
+              number,
+              state: each.state,
+              ...(each.draft === undefined ? {} : { draft: each.draft }),
+              merged_at: each.merged ? MERGED_AT : null,
+              merge_commit_sha: each.sha ? mergedAs : null,
+              title,
+              body: body === "null" ? null : body === "empty" ? "" : text,
+              user: by === "account" ? { id: author.id, login: author.name } : null,
+              head: {
+                ref: name,
+                sha: newest,
+                label: `x:${name}`,
+                repo: source === "own" ? own : source === "fork" ? fork : null,
+              },
+              base: { ref: "main", sha: newest, repo: own },
+              locked: false,
+              node_id: `PR_${number}`,
+            },
+            expected: written(spec),
+          };
+        }),
+      ),
     ),
   );
 };
 
-/** The classes (A), (B) and (C) a list of cases reaches, each read off GitHub's JSON, in the plan's order. */
+/** The classes (A), (B), (C) and (K) a list of cases reaches, each read off GitHub's JSON, in the plan's order. */
 export const reachedCases = (cases: ReadonlyArray<Case>, world: World): string => {
   const pulls = cases.map((each) => each.pull);
-  const ownRepo = (pull: PullJson) => pull.head.repo.id === pull.base.repo.id;
+  const ownRepo = (pull: PullJson) => pull.head.repo !== null && pull.head.repo.id === pull.base.repo.id;
 
   const classes: ReadonlyArray<readonly [string, boolean]> = [
     ["A1", pulls.some((p) => p.state === "open" && p.draft === true)],
@@ -420,15 +463,17 @@ export const reachedCases = (cases: ReadonlyArray<Case>, world: World): string =
     ["A6", pulls.some((p) => p.state === "open" && p.merge_commit_sha !== null)],
     ["A7", pulls.some((p) => p.state === "closed" && p.merged_at !== null && p.merge_commit_sha !== null)],
     ["B1", pulls.some((p) => ownRepo(p) && p.base.repo.full_name !== world.repository)],
-    ["B2", pulls.some((p) => !ownRepo(p))],
+    ["B2", pulls.some((p) => p.head.repo !== null && !ownRepo(p))],
+    ["B3", pulls.some((p) => p.head.repo === null)],
     ["C1", pulls.some((p) => p.body === null)],
     ["C2", pulls.some((p) => p.body === "")],
+    ["K1", pulls.some((p) => p.user === null)],
   ];
 
   return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join(" ");
 };
 
-export const REACHED_CASES = "A1 A2 A3 A4 A5 A6 A7 B1 B2 C1 C2";
+export const REACHED_CASES = "A1 A2 A3 A4 A5 A6 A7 B1 B2 B3 C1 C2 K1";
 
 /** One drawn world, from the core's scene. */
 export const worlds: Arbitrary.Arbitrary<World> = scene.pipe(Arbitrary.map(worldFrom));
@@ -471,8 +516,6 @@ export const unreadable = (
   const { [required]: _left, ...missing } = json;
 
   return [
-    { label: "a fork that is gone (head.repo null)", json: headWith("repo", null) },
-    { label: "an account that is gone (user null)", json: { ...json, user: null } },
     {
       label: "merged with no merge commit",
       json: { ...json, state: "closed", merged_at: MERGED_AT, merge_commit_sha: null },
@@ -493,7 +536,7 @@ export const unreadable = (
   ];
 };
 
-export const UNREADABLE_CLASSES = 9;
+export const UNREADABLE_CLASSES = 7;
 
 /** A drawn world, a number and the required field (D) leaves out. */
 export const unreadables = Arbitrary.all({
@@ -718,7 +761,7 @@ export const filtersOf = (
   withSource: boolean,
 ): ReadonlyArray<ChangeRequest.Filter> => {
   const source = withSource
-    ? { source: new ChangeRequest.SourceBranch({ repository: world.repository, name: world.shared }) }
+    ? { source: new ChangeRequest.SourceBranch({ repository: Option.some(world.repository), name: world.shared }) }
     : {};
   const kinds: ReadonlyArray<ReadonlyArray<Tag> | undefined> = [
     undefined,

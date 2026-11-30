@@ -12,6 +12,7 @@ import {
   NEVER_WAIT,
   OneIssue,
   OnePull,
+  onePull,
   POLL,
   PostAComment,
   pullAsIssue,
@@ -57,7 +58,7 @@ const respond = (now: Commented, request: GitHub.Request): Response => {
           ? [raw(OnePull.route, 200, "{ not json")]
           : pull === undefined
             ? notFound(OnePull)
-            : [GitHubTest.answer(OnePull, () => toPull(pull))],
+            : [onePull(toPull(pull))],
         now,
       ];
     case OneIssue.route:
