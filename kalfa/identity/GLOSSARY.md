@@ -67,7 +67,7 @@ The one service an app reads a project from and submits signed changes to.
 _Avoid_: registry, directory, roster, members
 
 **Membership log**:
-Where a project's accepted changes are kept, in order, one per revision. It checks nothing itself: what is in it was accepted.
+Where a project's accepted changes are kept, in order, one per revision. It checks the revision, and what is in it was accepted; a log with admissions, as on the Ledger, may also refuse a change `NotAdmitted`.
 _Avoid_: history, journal, event store, stream (the Ledger's)
 
 **Membership stream**:
