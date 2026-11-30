@@ -243,10 +243,13 @@ const answer = (
 
 const POLL = Duration.seconds(30);
 
-/** A reply sent as `@kalfa/github/test`'s fake sends one, so a reply GitHub marks as a rate limit fails `RateLimited`, as a real service's does. */
+/**
+ * A reply sent as `@kalfa/github/test`'s fake sends one, so a reply GitHub marks as a rate limit fails `RateLimited`, as a real
+ * service's does when the wait would pass `github.longest-wait`. The fake is told never to wait, so the limit fails at once.
+ */
 const asGitHub = (request: GitHub.Request, reply: GitHub.Reply) =>
   GitHub.GitHub.use((github) => github.send(request)).pipe(
-    Effect.provide(GitHubTest.layer([{ route: request.route, reply: () => reply }])),
+    Effect.provide(GitHubTest.layer([{ route: request.route, reply: () => reply }], { longestWait: "0 seconds" })),
   );
 
 /** A `GitHub` service that answers from the cell, keeps each request it is sent, and gives a broken route's failure in its place. */

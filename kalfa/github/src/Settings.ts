@@ -1,6 +1,6 @@
 /**
- * The settings `@kalfa/github` reads: where GitHub's API answers, how often a watch asks again, and how many redirects one call
- * follows.
+ * The settings `@kalfa/github` reads: where GitHub's API answers, how often a watch asks again, how many redirects one call
+ * follows, and how long one request may wait out GitHub's rate limits.
  *
  * **Details**
  *
@@ -9,7 +9,7 @@
  * its own.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
-import { Option, Schema } from "effect";
+import { Duration, Option, Schema } from "effect";
 
 const ADDRESS = "an https address with no user, password, query or fragment, as https://api.github.com";
 
@@ -47,6 +47,26 @@ export const PollInterval = Schema.String.check(
       Option.isSome(Schema.decodeUnknownOption(Schema.DurationFromString)(text)) || "a length of time, as 30 seconds",
   ),
 ).pipe(Schema.brand("@kalfa/github/PollInterval"));
+
+/**
+ * A length of time from 0 up, as `15 minutes`: not negative, and not `Infinity`.
+ *
+ * **Details**
+ *
+ * `Schema.DurationFromString` reads `-5 seconds` and `Infinity` too, so this checks the length it read: a request must never wait
+ * for ever. The refusal's message names the rule and holds no part of the text.
+ *
+ * @category models
+ */
+export const LongestWait = Schema.String.check(
+  Schema.makeFilter(
+    (text: string) =>
+      Option.exists(
+        Schema.decodeUnknownOption(Schema.DurationFromString)(text),
+        (length) => Duration.isFinite(length) && !Duration.isNegative(length),
+      ) || "a length of time from 0 up, as 15 minutes",
+  ),
+).pipe(Schema.brand("@kalfa/github/LongestWait"));
 
 /**
  * How many redirects one call follows: from 0 to 20, the most `fetch` follows by itself.
@@ -90,11 +110,23 @@ export const redirects = Setting.make("github.redirects", Redirects).pipe(
 );
 
 /**
+ * `github.longest-wait`, how long one request may wait out GitHub's rate limits, in all, before it fails with `RateLimited`.
+ *
+ * @category settings
+ */
+export const longestWait = Setting.make("github.longest-wait", LongestWait).pipe(
+  Setting.withDefault(LongestWait.make("15 minutes")),
+  Setting.withDescription(
+    "How long one request may wait out GitHub's rate limits, in all, before it fails with RateLimited: 15 minutes, or 0 seconds to never wait.",
+  ),
+);
+
+/**
  * Every setting of the package, to join into an app's own group.
  *
  * @category settings
  */
-export const all = [apiUrl, pollInterval, redirects] as const;
+export const all = [apiUrl, pollInterval, redirects, longestWait] as const;
 
 /**
  * What the live Layer reads: the app's own values, or any record with these fields. A plain text or number does not compile, so
@@ -102,4 +134,4 @@ export const all = [apiUrl, pollInterval, redirects] as const;
  *
  * @category models
  */
-export type Values = Pick<SettingGroup.Values<typeof all>, "apiUrl" | "pollInterval" | "redirects">;
+export type Values = Pick<SettingGroup.Values<typeof all>, "apiUrl" | "pollInterval" | "redirects" | "longestWait">;
