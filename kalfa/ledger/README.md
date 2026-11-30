@@ -35,7 +35,8 @@ const program = Effect.gen(function* () {
   a writer that lost its answer sends the same entry again and gets the first answer. `options.expectedRevision` is the revision of the head the writer
   read, `0` for an empty stream. Left out, there is no check.
 - **`read(stream, after, options?)`** is a stream of the entries with a revision above `after`, oldest first, once. `options.types` keeps the entries whose
-  `type` is one of them. It is a non-empty list, or it is left out: a read that asks for types and names none fails as `EmptyTypes`, which keeps no entry, so it is no refusal.
+  `type` is one of them. It is a non-empty list, or it is left out: a read that asks for types and names none fails as `EmptyTypes`, which keeps no entry, so it is no refusal. Options sent past the types
+  whose read throws die naming `options`, in a plain read and in a step's.
 
 - **`wait(stream, after)`** answers a revision past `after` once the stream has grown past it, at once when it already has. See [Waits and lists](#waits-and-lists).
 - **`streams(prefix)`** is a stream of the names of the streams that hold an entry and start with `prefix`, each once, in no promised order.
