@@ -1,13 +1,16 @@
-// X1, the laws that nothing carries a private key, a signature or a signed text but `Signed`. A project is built, signed values of every class are applied and refused, and every change is signed by a
+// X1 and X2, the laws that nothing carries a private key, a signature or a signed text but `Signed`. A project is built, signed values of every class are applied and refused, and every change is signed by a
 // stand-in signer that keeps its private key in plain sight, and then the key, each signature and each body are looked for, in every form another system writes them in (as they are, JSON-escaped, base64,
 // base64url, hex, and a byte string's numbers), in every place a value can land: a span's name, attributes, events and end, a log line, a refusal as text, as JSON, as a cause and as `inspect` shows it,
 // and each property of a project and of a key. A scenario may supplement this, never replace it.
 import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Predicate, Result, type Tracer } from "effect";
+import { Cause, Effect, Exit, Option, Predicate, Result, type Tracer } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
-import { GRANT_KINDS, sceneTexture, signFlows } from "./History.test-support.ts";
+import { flipped, GRANT_KINDS, sceneTexture, signFlows } from "./History.test-support.ts";
 import { failingSigner, Refused, SEED, utf8, watched } from "./Keys.test-support.ts";
+import { brokenLog, counts, failingLog, failures, serviceOver } from "./Log.test-support.ts";
+import { Membership } from "./Membership.ts";
+import { MembershipLog } from "./MembershipLog.ts";
 import * as Signed from "./Signed.ts";
 
 /** Everything `inspect` can show, on one line, so a byte string prints its numbers with `, ` between. */
@@ -163,4 +166,84 @@ it.effect.prop(
       expect(showsAny(printed, bodyNeedles), "no signed text, outside a Signed").toEqual([]);
     }),
   { arbitrary: { runs: 20, seed: SEED } },
+);
+
+// X2. Plant: annotate the submit span with the body; put the signature in the BadRow's message.
+it.effect.prop(
+  "X2 leaks: no span, IdentityUnavailable or ChangeRefused of a submit that is kept, resent, refused or unavailable holds the private key, a signature or a signed text, in any form",
+  { scene: sceneTexture },
+  ({ scene }) =>
+    Effect.gen(function* () {
+      const { fixture, applies: probes, pairs } = signFlows(scene);
+      const bad = flipped(probes[0] ?? fixture.signed[0] ?? expect.fail("a signed value"), 0, 0);
+      const everySigned = [...fixture.signed, ...probes, bad];
+
+      const secretNeedles = pairs.flatMap((pair) => byteForms(pair.secret));
+      const signatureNeedles = everySigned.flatMap((signed) => byteForms(signed.signature));
+      const bodyNeedles = everySigned.flatMap((signed) => textForms(signed.body));
+      const printed: Array<string> = [];
+      const outcomes = { kept: 0, resent: 0, refused: 0, unavailable: 0 };
+
+      const record = (exit: Exit.Exit<unknown, unknown>) => {
+        if (Exit.isFailure(exit)) {
+          printed.push(Cause.pretty(exit.cause), inspect(exit.cause, WHOLE));
+
+          for (const error of Option.toArray(Cause.findErrorOption(exit.cause))) {
+            if (Predicate.isObject(error)) {
+              printed.push(...displays(error));
+            }
+
+            if (Predicate.isTagged(error, "ChangeRefused")) {
+              outcomes.refused += 1;
+            }
+
+            if (Predicate.isTagged(error, "IdentityUnavailable")) {
+              outcomes.unavailable += 1;
+            }
+          }
+        }
+      };
+
+      // Kept, resent and refused: the fixture's values, each twice, then every probe.
+      const { spans: kept } = yield* watched(
+        Effect.gen(function* () {
+          const { membership } = yield* serviceOver((log) => log);
+
+          for (const signed of [...fixture.signed, ...fixture.signed.slice(0, 1), ...probes]) {
+            const exit = yield* Effect.exit(membership.submit(signed));
+            record(exit);
+            outcomes.kept += Exit.isSuccess(exit) ? 1 : 0;
+          }
+        }),
+      );
+
+      // Unavailable: a log that holds a forged change after the good ones (a BadRow), and one that cannot be reached.
+      const { spans: broken } = yield* watched(
+        Effect.gen(function* () {
+          const log = yield* brokenLog(fixture.signed, bad);
+          const membership = yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));
+          record(yield* Effect.exit(membership.submit(probes[0] ?? bad)));
+          record(yield* Effect.exit(membership.view));
+
+          const [down] = failures("down");
+          const { membership: unreachable } = yield* serviceOver((inner) =>
+            failingLog(inner, "append", down?.failure ?? expect.fail("a failure"), counts()),
+          );
+          record(yield* Effect.exit(unreachable.submit(fixture.signed[0] ?? bad)));
+        }),
+      );
+
+      printed.push(...[...kept, ...broken].map(spanText));
+      outcomes.resent = kept.filter((span) => span.attributes.get("kalfa.identity.answer") === "resent").length;
+
+      expect(outcomes.kept, "values are kept and resent").toBeGreaterThan(fixture.signed.length);
+      expect(outcomes.resent, "a value is resent").toBeGreaterThanOrEqual(1);
+      expect(outcomes.refused, "values are refused").toBeGreaterThanOrEqual(10);
+      expect(outcomes.unavailable, "the log is unavailable").toBe(3);
+
+      expect(showsAny(printed, secretNeedles), "no private key, anywhere").toEqual([]);
+      expect(showsAny(printed, signatureNeedles), "no signature").toEqual([]);
+      expect(showsAny(printed, bodyNeedles), "no signed text").toEqual([]);
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
 );
