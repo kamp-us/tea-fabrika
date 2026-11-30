@@ -3,7 +3,7 @@
 // checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake, and it must stay a compile
 // error. The helper holds the law's lines and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect, Layer, type ManagedRuntime, Schema } from "effect";
+import { Context, Effect, type Exit, type Fiber, Layer, type ManagedRuntime, Schema } from "effect";
 import { proven, StandInProof } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import type * as CodeHost from "./CodeHost.ts";
@@ -264,6 +264,24 @@ interface FillFixtures {
   readonly wr: <I>(ask: Ask<I>, proof: Proof) => { readonly layer: Layer.Layer<I> };
   readonly un: (ask: Ask<unknown>, proof: Proof) => Layer.Layer<unknown>;
   readonly st: { readonly fill: <I>(ask: Ask<I>, proof: Proof) => Pipe<I> };
+  // Runs, the value bare or wrapped.
+  readonly rs: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => A;
+  readonly re: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Exit.Exit<A, E>;
+  readonly rx: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Promise<Exit.Exit<A, E>>;
+  readonly rf: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Fiber.Fiber<A, E>;
+  // A function of the program that drops the value, wraps it, or adds a need of its own.
+  readonly av: <I>(
+    ask: Ask<I>,
+    proof: Proof,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<void, E, Exclude<R, I>>;
+  readonly ex: <I>(
+    ask: Ask<I>,
+    proof: Proof,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<Exit.Exit<A, E>, never, Exclude<R, I>>;
+  readonly tp: <I>(
+    ask: Ask<I>,
+    proof: Proof,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, I> | AccessGrant.AccessGrants>;
 }
 
 /** A runtime built with the ask's key: found through Effect's own member names, which are not pinned, so an Effect upgrade cannot turn it red. */
@@ -410,6 +428,16 @@ const grantTypes = (
     | ".un() fills"
     | ".st.fill(ask) fills"
     | ".st.fill() fills"
+    | ".rs(ask) fills"
+    | ".re(ask) fills"
+    | ".rx(ask) fills"
+    | ".rf(ask) fills"
+    | ".av(ask) fills"
+    | ".av() fills"
+    | ".ex(ask) fills"
+    | ".ex() fills"
+    | ".tp(ask) fills"
+    | ".tp() fills"
   >();
   expectTypeOf<ProofKeyPaths<RuntimeFixture>>().not.toBeNever();
   expectTypeOf<MustBeNever<ProofKeyPaths<FillLookAlikes>>>().toEqualTypeOf<never>();
