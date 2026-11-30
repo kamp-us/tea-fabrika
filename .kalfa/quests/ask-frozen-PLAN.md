@@ -172,8 +172,11 @@ The moves are `MOVES` of `Moves.test-support.ts`, (r1) to (r6): `Reflect.set`, `
   Liar)`, where `Liar.prototype` holds getters that answer the sibling for all four keys. `each.drawn` is the raw list,
   with repeats and out of order. Passes the static-block freezes and reaches the freeze and the decode in the
   constructor, as opposed to in `make`.
-- **(x) a Proxy:** `new Proxy(ask, { get })` that answers the sibling for `repository` and `object`. Reaches the
-  `#proof` brand check in `readProof`.
+- **(x) a Proxy:** `new Proxy(Object.create(ask), { get })` that answers the sibling for `repository` and `attributes`,
+  and reads all else, `object` included, from the ask. Reaches the `#proof` brand check in `readProof`. As built, two
+  changes from the first draft: the Proxy wraps `Object.create(ask)`, since a Proxy of a frozen ask may not answer
+  another value for a frozen field and throws before it can lie; and it does not lie about `object`, since a lie there
+  makes the proof check die on its own, so a broken `#proof` check (a public field) would pass unseen.
 - **(o1) the class:** each of the six moves on `AccessGrant.Ask` with `{ make: forger }`, where `forger` calls the real
   `make` with the sibling. Reaches the class freeze.
 - **(o2) the prototype:** each of the six moves on `AccessGrant.Ask.prototype` with `{ constructor: Liar }`. Reaches the
