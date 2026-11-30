@@ -1,8 +1,22 @@
-// The laws of a fetch (U1, O1, F1 to F3 and T1): the declaration and the proof are checked before any store is asked, the value comes back hidden and
-// exactly as the store holds it, a use is recorded before the value is given, nothing is kept between fetches, and a fetch is one span with
-// the name, the store and the version. Everything runs in memory, so it runs on every pull request.
+// The laws of a fetch (U1, O1, F1 to F4, T1 and T3): the declaration and the proof are checked before any store is asked, the value comes back hidden
+// and exactly as the store holds it, a use is recorded before the value is given, nothing is kept between fetches, a fetch is one span with the
+// name, the store and the version, and a store's port runs in the caller's context, so its spans are children of the use's span. Everything runs
+// in memory, so it runs on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Predicate, Redacted } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
 import type * as Errors from "./Errors.ts";
 import {
@@ -21,6 +35,7 @@ import {
   spyStore,
 } from "./Fetch.test-support.ts";
 import * as MemoryStore from "./MemoryStore.ts";
+import * as Name from "./Name.ts";
 import * as Recorder from "./Recorder.ts";
 import {
   failingRecorder,
@@ -32,9 +47,19 @@ import {
   valueTexture,
   watched,
 } from "./Secrets.test-support.ts";
-import { seedAt, signDeps, signTexture } from "./Sign.test-support.ts";
+import * as Secrets from "./Secrets.ts";
+import {
+  declareKeyIn,
+  MaySign,
+  objectFor,
+  seedAt,
+  signDeps,
+  signEnvironment,
+  signTexture,
+} from "./Sign.test-support.ts";
 import * as Signature from "./Signature.ts";
 import { standIn } from "./Signer.test-support.ts";
+import * as Store from "./Store.ts";
 
 const textured = Arbitrary.all({ names: nameTexture, values: valueTexture });
 
@@ -470,4 +495,215 @@ it.effect.prop(
       expect(Redacted.value(value), "the value beside the key fetches").toBe(texture.value);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
+);
+
+// ---- T3: a store's port runs in the caller's context
+
+/** A service a store's ports need, given to the start: which one the port read says whose context it ran in. */
+class Need extends Context.Service<Need, { readonly label: string }>()("@kalfa/secrets/test/Need") {}
+
+/** A reference a store's port reads, as a log level or a log annotation is one. */
+const Mark = Context.Reference<string>("@kalfa/secrets/test/Mark", { defaultValue: () => "unset" });
+
+/** The public key the stand-in's key holds. */
+const STAND_IN_KEY = {
+  version: Name.Version.make("1"),
+  algorithm: "rsaPkcs1v15Sha256",
+  spki: new Uint8Array([7]),
+} as const;
+
+/** What a stand-in's port saw: which port, the `Need` it read and the `Mark` it read. */
+interface Seen {
+  readonly port: string;
+  readonly need: string;
+  readonly mark: string;
+}
+
+/**
+ * A store with both ports, in the place `store`. Each port reads `Need` and `Mark`, notes the current span with `test.store.port`, opens the span
+ * `test.store.<port>`, and writes down what it saw.
+ */
+const nestingStore = (id: string) => {
+  const seen: Array<Seen> = [];
+
+  const port = <A>(name: "read" | "sign" | "current", answer: A) =>
+    Effect.gen(function* () {
+      const need = yield* Need;
+      const mark = yield* Mark;
+
+      yield* Effect.annotateCurrentSpan("test.store.port", name);
+      yield* Effect.void.pipe(Effect.withSpan(`test.store.${name}`));
+      seen.push({ port: name, need: need.label, mark });
+
+      return answer;
+    });
+
+  const store = Store.make({
+    id,
+    item: Schema.NonEmptyString,
+    place: "store",
+    holds: {
+      read: (item: string, name) =>
+        port(
+          "read",
+          new Store.Found({
+            value: { value: Redacted.make(`value-of-${item}`, { label: name }), version: Name.Version.make("1") },
+          }),
+        ),
+    },
+    signs: {
+      sign: () =>
+        port(
+          "sign",
+          new Store.Found({
+            value: { signature: new Uint8Array([1]), version: STAND_IN_KEY.version, publicKey: STAND_IN_KEY },
+          }),
+        ),
+      current: () => port("current", new Store.Found({ value: STAND_IN_KEY })),
+    },
+  });
+
+  return { store, seen };
+};
+
+/** The plan's (u): each use calls `ask` from its own place, with the span it opens and the port it asks. */
+const NESTED_USES = [
+  { id: "u1", span: "secrets.fetch", port: "read" },
+  { id: "u2", span: "secrets.sign", port: "sign" },
+  { id: "u3", span: "secrets.public-key", port: "current" },
+  { id: "u4", span: "secrets.public-keys", port: "current" },
+] as const;
+
+/** The plan's (t): (t1) the start is built under the caller's tracer, (t2) under a tracer of its own. */
+const START_TRACERS = ["t1", "t2"] as const;
+
+/** The plan's (r): (r1) the start and the caller each set `Mark`, (r2) only the caller, (r3) only the start. */
+const MARK_CLASSES = ["r1", "r2", "r3"] as const;
+
+/** The plan's (s): (s1) the caller holds no `Need`, (s2) the caller provides its own. */
+const NEED_CLASSES = ["s1", "s2"] as const;
+
+/** Sets `Mark` around `effect` when `set` holds. */
+const marked =
+  (set: boolean, mark: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    set ? Effect.provideService(effect, Mark, mark) : effect;
+
+// T3. Plant: run the port with today's `Effect.provideContext(context)` (every class: parent secrets.layer, no note, r1 reads the start's Mark, s2 the
+// start's Need); drop `ParentSpan` from the start's context and keep today's merge (t2 and r1); run the port on the caller's context alone (s1 dies,
+// r3); fix only the fetch's call (u2 to u4); flip the merge back to `Context.merge(caller, context)` (as the first).
+it.effect.prop(
+  "T3 nesting: for every use, a store's span is in the caller's trace once, a child of the use's span, which is a child of the caller's span; the store's note lands on the use's span; the store reads the caller's references over the start's, and the services it needs from the start unless the caller provides its own",
+  { texture: nameTexture },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const secretName = nameAt(texture, 0);
+      const keyName = nameAt(texture, 1);
+      const storeId = `${texture.word}-t`;
+      const start = { need: `start-${texture.word}`, mark: `start-${texture.label}` };
+      const caller = { need: `caller-${texture.word}`, mark: `caller-${texture.label}` };
+
+      const cases = NESTED_USES.flatMap((use) =>
+        START_TRACERS.flatMap((tracer) =>
+          MARK_CLASSES.flatMap((mark) => NEED_CLASSES.map((need) => ({ use, tracer, mark, need }))),
+        ),
+      );
+
+      expect(cases.length, "the generator reaches every class of (u), (t), (r) and (s)").toBe(4 * 2 * 3 * 2);
+
+      for (const { use, tracer, mark, need } of cases) {
+        const id = `${use.id} ${tracer} ${mark} ${need}`;
+        const nesting = nestingStore(storeId);
+        const secret = declare(secretName);
+        const key = declareKeyIn(keyName, "store");
+
+        const build = Layer.build(
+          signEnvironment(
+            [nesting.store],
+            [secret, key],
+            [
+              { name: secretName, store: storeId, item: "held" },
+              { name: keyName, store: storeId, item: "key" },
+            ],
+            signDeps(),
+          ),
+        ).pipe(
+          Effect.provideService(Need, { label: start.need }),
+          marked(mark !== "r2", start.mark),
+          Effect.map((context) => Context.make(Secrets.Secrets, Context.get(context, Secrets.Secrets))),
+          Effect.orDie,
+        );
+
+        const run = () => {
+          switch (use.id) {
+            case "u1":
+              return Effect.asVoid(fetchAs(secret, proofFor(secretName)));
+            case "u2":
+              return Effect.asVoid(
+                key
+                  .sign(new Uint8Array([1, 2, 3]))
+                  .pipe(Effect.provideService(MaySign, { object: objectFor(keyName) })),
+              );
+            case "u3":
+              return Effect.asVoid(key.publicKey);
+            case "u4":
+              return Effect.asVoid(key.publicKeys);
+          }
+        };
+
+        const call = (context: Context.Context<Secrets.Secrets>) => {
+          const used = run().pipe(marked(mark !== "r3", caller.mark), Effect.withSpan("app.request"));
+
+          return (need === "s2" ? used.pipe(Effect.provideService(Need, { label: caller.need })) : used).pipe(
+            Effect.provide(context),
+          );
+        };
+
+        const { exit, spans } =
+          tracer === "t1"
+            ? yield* watched(Effect.flatMap(build, call))
+            : yield* Effect.flatMap(watched(build), (apart) =>
+                Exit.isSuccess(apart.exit) ? watched(call(apart.exit.value)) : Effect.die(`${id}: the start failed`),
+              );
+
+        if (Exit.isFailure(exit)) {
+          return expect.unreachable(`${id}: the use failed: ${Cause.pretty(exit.cause).slice(0, 300)}`);
+        }
+
+        const stores = spans.filter((span) => span.name === `test.store.${use.port}`);
+        const uses = spans.filter((span) => span.name === use.span);
+        const request = spans.find((span) => span.name === "app.request");
+
+        expect(stores.length, `${id}: the store's span is in the caller's trace once`).toBe(1);
+        expect(uses.length, `${id}: one span for the use`).toBe(1);
+
+        const [storeSpan] = stores;
+        const [useSpan] = uses;
+        const parentOf = (span: (typeof spans)[number] | undefined) =>
+          Option.getOrUndefined(Option.flatMap(Option.fromNullishOr(span), (each) => each.parent))?.spanId;
+
+        expect(parentOf(storeSpan), `${id}: the store's span is a child of the use's`).toBe(useSpan?.spanId);
+        expect(storeSpan?.traceId, `${id}: in the use's trace`).toBe(useSpan?.traceId);
+        expect(parentOf(useSpan), `${id}: the use's span is a child of the caller's`).toBe(request?.spanId);
+        expect(useSpan?.attributes.get("test.store.port"), `${id}: the store's note lands on the use's span`).toBe(
+          use.port,
+        );
+        expect(
+          [...(useSpan?.attributes.keys() ?? [])].filter(
+            (attribute) =>
+              attribute.startsWith("kalfa.") &&
+              !["kalfa.secrets.name", "kalfa.secrets.store", "kalfa.secrets.version"].includes(attribute),
+          ),
+          `${id}: and no other kalfa attribute`,
+        ).toEqual([]);
+        expect(nesting.seen, `${id}: the store read the caller's Mark over the start's, and its Need`).toEqual([
+          {
+            port: use.port,
+            need: need === "s2" ? caller.need : start.need,
+            mark: mark === "r3" ? start.mark : caller.mark,
+          },
+        ]);
+      }
+    }),
+  { arbitrary: { runs: 25, seed: SEED } },
 );
