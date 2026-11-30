@@ -14,6 +14,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
 import { Repositories } from "../../repositories/Repositories.ts";
 import * as GitLaws from "./GitLaws.test-support.ts";
@@ -23,12 +24,12 @@ const fetchRuns = { ...runs, numRuns: runsFor({ fast: 20, full: 200 }) };
 
 const missingRuns = { ...runs, numRuns: runsFor({ fast: 10, full: 100 }) };
 
-// Fixture, then for each of four moves: at most clone/rm/commit/push, two checks and one open of at
-// most twelve commands.
-const fetchGitCommands = 6 + 4 * (4 + 2 + 12);
+// Fixture, then for each of four moves: at most four commands, two checks, one open of at most ten
+// commands (eight, and two more when it fetches), and the check after it.
+const fetchGitCommands = 6 + 4 * (4 + 2 + 10 + 1);
 
-// Fixture, add/commit/push, one ls-tree, one open.
-const missingGitCommands = 6 + 3 + 1 + 12;
+// Fixture, add/commit/push, one ls-tree, one open of eight commands.
+const missingGitCommands = 6 + 3 + 1 + 8;
 
 const settings = ".fabrika/fabrika.toml";
 
@@ -127,21 +128,36 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                       yield* git(f.repo, ["commit", "-q", "--allow-empty", "-m", `here ${n}`]);
                       yield* git(f.repo, ["push", "--force", "origin", f.branch]);
                     } else if (move === "forcedBack") {
-                      // The origin goes back to the first commit, which the clone holds while its branch is ahead.
+                      // The origin goes back to the first commit, which the clone holds. Then the clone's branch
+                      // moves ahead without a push, so its HEAD is not what the origin advertises.
                       text = 'fabrika-version = "0.0.0"\n';
                       yield* git(f.repo, ["checkout", "--force", "--detach", f.commit]);
                       yield* git(f.repo, ["checkout", "--force", "-B", f.branch]);
                       yield* git(f.repo, ["push", "--force", "origin", f.branch]);
+                      yield* git(f.repo, ["commit", "-q", "--allow-empty", "-m", `ahead ${n}`]);
                     }
 
                     const tip = yield* git(f.origin, ["rev-parse", "HEAD"]);
                     const held = yield* holds(f.repo, tip);
                     const verbs: Array<string> = [];
+                    const spans: Array<Tracer.NativeSpan> = [];
+
+                    const tracer = Tracer.make({
+                      span: (options) => {
+                        const span = new Tracer.NativeSpan(options);
+                        spans.push(span);
+
+                        return span;
+                      },
+                    });
 
                     const opened = yield* withReader(
                       f.person,
                       Repositories.use((service) => service.open(f.repo)),
-                    ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recording(below, verbs)));
+                    ).pipe(
+                      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recording(below, verbs)),
+                      Effect.withTracer(tracer),
+                    );
 
                     expect(opened.snapshot.commit).toBe(tip);
                     expect(opened.snapshot.text).toBe(text);
@@ -157,6 +173,13 @@ describe.each(GitLaws.gits)("T878 fetch on a miss, $name git", (layer) => {
                       ...(text === null ? [] : ["cat-file"]),
                     ]);
                     expect(yield* holds(f.repo, tip)).toBe(true);
+                    // The open's span says whether it fetched, so a slow open can be told apart.
+                    expect(
+                      Arr.map(
+                        Arr.filter(spans, (span) => span.name === "repositories.open"),
+                        (span) => span.attributes.get("fetched"),
+                      ),
+                    ).toEqual([!held]);
                   }
                 }),
               ).pipe(Effect.provide(layer.services)),

@@ -138,6 +138,7 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                 const real = yield* ChildProcessSpawner.ChildProcessSpawner;
                 const object = Function.pipe("a", Str.repeat(40));
                 const validHead = `ref: refs/heads/release\tHEAD\n${object}\tHEAD\n`;
+                const commonDirectory = yield* git(f.repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
                 const settingsListed = yield* git(f.repo, ["ls-tree", "-z", "HEAD", "--", ".fabrika/fabrika.toml"]);
                 const settingsRecord = `${Function.pipe(settingsListed, Str.replace(/\0$/, ""))}\0`;
 
@@ -155,7 +156,13 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                   { operation: "ls-remote", flag: "--symref", output: "", code: 1 },
                   { operation: "rev-parse", flag: "--verify", output: "", code: 1 },
                   { operation: "rev-parse", flag: "--verify", output: "not-an-object", code: 0 },
-                  { operation: "rev-parse", flag: "--show-object-format", output: "sha999", code: 0 },
+                  // An unknown format with the clone's own common directory, so the format check is what refuses.
+                  {
+                    operation: "rev-parse",
+                    flag: "--show-object-format",
+                    output: `sha999\n${commonDirectory}\n`,
+                    code: 0,
+                  },
                   { operation: "ls-remote", flag: "--symref", output: `${object}\tHEAD\n`, code: 0 },
                   { operation: "ls-remote", flag: "--symref", output: validHead + validHead, code: 0 },
                   { operation: "ls-remote", flag: "--symref", output: "ref: refs/heads/release\tHEAD\n", code: 0 },
