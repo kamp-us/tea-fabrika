@@ -1619,9 +1619,10 @@ it.effect.prop(
   RUNS,
 );
 
-// GC4. Plant: send `force: true` (a forced move goes through); map every 422 at the ref step to `RefMoved`.
+// GC4. Plant: send `force: true` (a forced move goes through); map every 422 at the ref step to `RefMoved`; read a failed read after a
+// 422 as nothing there.
 it.effect.prop(
-  "GC4 the race: a person's push of a child of the parent right before the PATCH gives RefMoved and keeps their commit, the asked new branch made right before the POST gives RefMoved, a branch made in its way gives RefInTheWay, a 422 with nothing moved gives HostRefused, and no other ref moved",
+  "GC4 the race: a person's push of a child of the parent right before the PATCH gives RefMoved and keeps their commit, the asked new branch made right before the POST gives RefMoved, a branch made in its way gives RefInTheWay, a 422 with nothing moved gives HostRefused, a read after a 422 that fails gives that read's error, and no other ref moved",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -1719,9 +1720,10 @@ it.effect.prop(
   STEP_RUNS,
 );
 
-// GC6. Plant: read an unknown mode as a file; trust the PATCH's answer without its sha.
+// GC6. Plant: read an unknown mode as a file; trust the PATCH's answer without its sha; take a branch read of another name; take a
+// matching-refs answer outside the asked first part.
 it.effect.prop(
-  "GC6 answers refused on this side: a folder entry of an unknown mode, a cut folder, a name with a /, a sha256 tree id, a parent answer of another commit give HostUnavailable, a ref write answered at another commit gives WriteMayHaveApplied, never a commit",
+  "GC6 answers refused on this side: a folder entry of an unknown mode, a cut folder, a name with a /, a sha256 tree id, a parent answer of another commit, a branch read of another branch and a matching-refs page outside the asked first part give HostUnavailable, a ref write answered at another commit gives WriteMayHaveApplied, never a commit",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {

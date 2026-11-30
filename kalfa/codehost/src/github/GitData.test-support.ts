@@ -912,6 +912,32 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       kept: Option.some([belowFresh, (data) => repoOf(data, repository).refs.get(belowFresh)] as const),
     },
     {
+      label: "(c3) a person pushes a child of the parent right before the PATCH, and the read after GitHub's 422 fails",
+      ask: onX,
+      set: (data) => ({
+        ...data,
+        before: Option.some((now: GitData) => ({
+          ...personPushes(repository, xRef, c1)(now),
+          refusals: new Map([[ROUTES.ref, json(ROUTES.ref, 503, {})]]),
+        })),
+      }),
+      expected: { _tag: "HostUnavailable" },
+      kept: Option.some([xRef, (data) => repoOf(data, repository).refs.get(xRef)] as const),
+    },
+    {
+      label: "(c3) a person makes the asked new branch right before the POST, and the read after GitHub's 422 fails",
+      ask: newOne,
+      set: (data) => ({
+        ...data,
+        before: Option.some((now: GitData) => ({
+          ...personPushes(repository, freshRef, c1)(now),
+          refusals: new Map([[ROUTES.matching, json(ROUTES.matching, 503, {})]]),
+        })),
+      }),
+      expected: { _tag: "HostUnavailable" },
+      kept: Option.some([freshRef, (data) => repoOf(data, repository).refs.get(freshRef)] as const),
+    },
+    {
       label: "(c3) nothing moves, and the PATCH answers 422 for a rule of GitHub's",
       ask: onX,
       set: (data) => ({
@@ -977,6 +1003,23 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       step: "commit",
       ask: onX,
       edit: (body) => ({ ...record(body), sha: otherCommit }),
+      expected: "HostUnavailable",
+    },
+    {
+      label: "(c4) a branch read answered with another branch's name",
+      step: "ref",
+      ask: onX,
+      edit: (body) => ({ ...record(body), ref: `${xRef}-other` }),
+      expected: "HostUnavailable",
+    },
+    {
+      label: "(c4) a matching-refs page that holds a ref outside the asked first part",
+      step: "matching",
+      ask: newOne,
+      edit: (body) => [
+        ...(Array.isArray(body) ? body : []),
+        { ref: "refs/heads/zz-outside", object: { sha: c1, type: "commit" } },
+      ],
       expected: "HostUnavailable",
     },
     {
@@ -1058,11 +1101,11 @@ export const reachedGitData = (world: GitDataWorld): string => {
     ],
     [
       "c3",
-      ["RefMoved", "RefInTheWay", "HostRefused"].every((tag) =>
+      ["RefMoved", "RefInTheWay", "HostRefused", "HostUnavailable"].every((tag) =>
         world.races.some((each) => each.expected !== "a commit" && each.expected._tag === tag),
       ),
     ],
-    ["c4", new Set(world.refused.map((each) => each.step)).size === 4 && world.refused.length === 7],
+    ["c4", new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 9],
     [
       "c5",
       world.emptied.folders.length === 2 &&
