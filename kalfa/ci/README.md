@@ -98,7 +98,7 @@ host that holds some commits, and how that host holds one more commit and ends a
 
 Each fact is one Ledger entry. The entry's `type` is the fact's tag and its body is the rest of the fact as JSON.
 `toEntry` makes the entry and its id, and `fromEntry` reads a fact back; an entry of another type, a body that is not
-the fact's, or a `Requested` under an id that is not its request id, is a `SchemaError`. On CI's stream that is a
+the fact's, or a fact under an id that is not its own (the table below), is a `SchemaError`. On CI's stream that is a
 `BadRow`.
 
 | Fact | Entry id | What it holds |

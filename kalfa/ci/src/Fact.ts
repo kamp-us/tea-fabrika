@@ -96,19 +96,19 @@ const toFact = Match.type<typeof Kept.Type>().pipe(
   Match.exhaustive,
 );
 
-// An entry as CI reads it back: a request is kept under its own request id, so one under another id is no fact of CI's.
+// An entry as CI reads it back: each fact is kept under the id `toEntry` gives it, so one under another id is no fact of CI's.
 const Read = Schema.Struct({ id: Schema.String, kept: Kept }).check(
   Schema.makeFilter(
     ({ id, kept }: { readonly id: string; readonly kept: typeof Kept.Type }) =>
-      kept.type !== "Requested" || kept.body.request === id || "a request is kept under its own request id",
+      toEntry(toFact(kept)).id === id || "a fact is kept under its own id",
   ),
 );
 
 const decodeRead = Schema.decodeUnknownResult(Read);
 
 /**
- * The fact an entry keeps. An entry of a type CI does not know, with a body that is not the fact's, or a request under an id that is not its request id,
- * is a `SchemaError`.
+ * The fact an entry keeps. An entry of a type CI does not know, with a body that is not the fact's, or kept under an id that is not the fact's own
+ * (the request id, or the build's seat or ending), is a `SchemaError`.
  *
  * @category conversions
  */
