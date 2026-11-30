@@ -184,7 +184,8 @@ describe("G2, reading the link header", () => {
 });
 
 // G3. Plant: treat an unreadable header as no next link; take the first of two next links; write the header into the message;
-// read a header with no link at all as zero links ((q)'s `,` ends the stream with success).
+// read a header with no link at all as zero links ((q)'s `,` ends the stream with success); drop the check for a comma after a link
+// ((f)'s two links with no comma between read as a next link).
 describe("G3, a header that cannot be read fails the stream", () => {
   it.effect.prop(
     "every page before the bad header's own page is given, that page too, then the stream fails with Undecodable on the answer side holding no part of the header, and nothing more is sent",

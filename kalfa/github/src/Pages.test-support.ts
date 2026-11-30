@@ -392,6 +392,9 @@ export const badHeaders = (
       header: `<${uri}>; rel="last", ${other}>; rel="next"`,
     },
     { name: "f: a next link with an empty URI", header: `<>; rel="next"` },
+    // Two links with no comma between: a reader that takes the next `<` as a new link without its comma reads a next link here.
+    { name: "f: two links, no comma between", header: `<${uri}>; rel="last" <${other}>; rel="next"` },
+    { name: "f: two links, no comma and no space between", header: `<${uri}>; rel="last"<${other}>; rel="next"` },
     // (q) A header with no link in it at all, only empty list elements or nothing: GitHub leaves the header out when there is no
     // other page, so this is a broken header, never the end of the list. These hold no marker, so the check that the message
     // names no part of the header is empty for them; the others still bite.
