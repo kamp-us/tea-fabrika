@@ -9,6 +9,18 @@
 import { Schema } from "effect";
 import type { Holds, Relation } from "../Relation.ts";
 
+type IsUnion<U, Each = U> = [U] extends [never]
+  ? false
+  : U extends unknown
+    ? [Each] extends [U]
+      ? false
+      : true
+    : never;
+
+/** A name written in code: one literal word, not a plain text, not a text pattern such as `x${string}` and not a union of words. */
+export type Literal<N extends string> =
+  Record<never, never> extends Record<N, 1> ? never : IsUnion<N> extends true ? never : N;
+
 /** The value a rule's body makes: the names it holds together. Only a union exists so far. */
 export interface Rule {
   readonly kind: "union";
@@ -81,30 +93,42 @@ export const declareType = (
 
   const kept = new Map<string, RelationData>();
 
+  // What the caller passed stays its own: each relation and each rule is read once, copied, and the copy is frozen, so a change the caller makes later
+  // reaches nothing a check reads.
   for (const [each, relation] of Object.entries(relations)) {
-    if (relation.subjects.length === 0) {
+    const { holds, change } = relation;
+    const subjects = Object.freeze([...relation.subjects]);
+
+    if (subjects.length === 0) {
       throw refusal(model, `${name}.${each} names nothing`);
     }
 
-    const missing = relation.subjects.find((subject) => subject !== name && !declared.has(subject));
+    const missing = subjects.find((subject) => subject !== name && !declared.has(subject));
 
     if (missing !== undefined) {
       throw refusal(model, `${name}.${each} names ${missing}, which is no declared type`);
     }
 
-    kept.set(each, { holds: relation.holds, subjects: relation.subjects, change: relation.change });
+    kept.set(each, Object.freeze({ holds, subjects, change }));
   }
 
   const unions = new Map<string, Rule>();
 
   for (const [each, body] of Object.entries(permissions)) {
     const rule = body(rules);
+    // A value past the types may carry any kind: it is read as plain text and refused, never walked as a union.
+    const kind: string = rule.kind;
+    const names = Object.freeze([...rule.names]);
 
-    if (rule.names.length === 0) {
+    if (kind !== "union") {
+      throw refusal(model, `${name}.${each} has a rule of kind "${kind}", which is no kind of rule`);
+    }
+
+    if (names.length === 0) {
       throw refusal(model, `${name}.${each} names nothing`);
     }
 
-    unions.set(each, rule);
+    unions.set(each, Object.freeze({ kind: "union", names }));
   }
 
   for (const [each, rule] of unions) {
@@ -123,3 +147,14 @@ export const declareType = (
 
   return new Map([...declared, [name, { relations: kept, permissions: unions }]]);
 };
+
+/** What each model has declared, kept beside the model where only this package reads it: the model itself holds no declared data a caller could reach. */
+const models = new WeakMap<object, Declared>();
+
+/** Keeps the data a model was made with. */
+export const remember = (model: object, declared: Declared): void => {
+  models.set(model, declared);
+};
+
+/** The data a model was made with, or undefined for a value `Model.make` never made. */
+export const recall = (model: object): Declared | undefined => models.get(model);

@@ -462,6 +462,12 @@
       "imports": ["kalfa-config", "kalfa-diagnostics", "next-vitest"]
     },
     {
+      "name": "kalfa-permissions",
+      "layer": 2,
+      "paths": ["kalfa/permissions/src"],
+      "imports": ["kalfa-ledger"]
+    },
+    {
       "name": "kalfa-config",
       "layer": 1,
       "paths": ["kalfa/config/src"],
@@ -524,12 +530,6 @@
       "name": "kalfa-markdown",
       "layer": 0,
       "paths": ["kalfa/markdown/src"],
-      "imports": []
-    },
-    {
-      "name": "kalfa-permissions",
-      "layer": 0,
-      "paths": ["kalfa/permissions/src"],
       "imports": []
     },
     {

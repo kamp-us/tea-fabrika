@@ -18,9 +18,10 @@ and restarts a lane for any failed pull request that nobody is on. If the log go
 
 ## Steps
 
-1. **Plan.** A fresh agent with the plan skill writes `.kalfa/quests/<quest>-PLAN.md`, unsigned.
-2. **Approve,** in the lead session only. Read the whole plan and answer any open question a decision already
-   answers. Then fill line one with `Approved by the lead agent`. A new design call goes to the owner as one yes or no.
+1. **Plan.** A fresh agent with the plan skill writes `.kalfa/quests/<quest>-PLAN.md`.
+2. **Read the plan,** in the lead session. Answer any open question a decision, a glossary or the code already
+   answers, and note those answers in the build brief. A new design call goes to the owner as one yes or no. Nobody
+   signs the plan: the review checks the diff against it.
 3. **Laws and build:** one agent with the laws-and-build skill writes the laws and commits them, each seen red,
    then builds until they pass.
 4. **Review:** a fresh agent that wrote none of the code reviews the whole diff.
@@ -44,7 +45,7 @@ the same fault a third time. Three fix rounds with no done: stop, land what work
 
 ## How a change lands
 
-- **Product code,** `next/` or today's, takes every step above. No build starts before an approved plan.
+- **Product code,** `next/` or today's, takes every step above. No build starts before the lead has read the plan and its open questions are answered.
 - **A fix command** (lint autofix, rename, codemod) skips plan and laws: run it, check lint and tests, land.
 - **A decision** is written with [the adr skill](../adr/SKILL.md) in its own pull request and merges on green.
 - **Skill prose or Markdown no program reads:** run `pnpm lint` locally and admin merge on zero findings.
