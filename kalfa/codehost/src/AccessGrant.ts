@@ -313,8 +313,9 @@ const givenFor = (asked: Actions, gives: ReadonlyArray<Action>): boolean =>
  *
  * `gives` must hold every asked action, each once, in the order of `ACTIONS`, and give no request: one that does not is a fault in the adapter, and
  * the grant dies before the proof is read. The proof must be for the ask's object and allow every action the host gives, else the grant dies and
- * the host is never asked. The span holds the repository, the asked actions and what the host gives; on success the opened actions, `expires` as ISO
- * text and whether the grant opens an action outside what the host gives; on a refusal its reason. No span holds the secret or the account.
+ * the host is never asked. Once the proof passes, the span holds the repository, the asked actions and what the host gives; a grant that dies before
+ * that leaves them off. On success the span holds the opened actions, `expires` as ISO text and whether the grant opens an action outside what the
+ * host gives; on a refusal its reason. No span holds the secret or the account.
  *
  * @category constructors
  */
@@ -335,8 +336,6 @@ export const make = (
         );
       }
 
-      yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives });
-
       const proof = yield* readProof(ask);
 
       if (proof.object !== ask.object) {
@@ -350,6 +349,9 @@ export const make = (
           `the proof for ${ask.object} does not allow ${unchecked.join(", ")}, which the host gives`,
         );
       }
+
+      // Only once the proof passes: before it, the ask is a claim no check has read.
+      yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives });
 
       // Before the host is asked, so a slow answer never makes a grant last longer.
       const asked = yield* DateTime.now;
