@@ -31,7 +31,7 @@ One machine a human owns, holding a key of kind `human`; every device is an equa
 _Avoid_: machine, computer, host
 
 **Agent**:
-Something that acts for a human, with a name unique among that human's agents, and can do no more than its human may. An agent that another agent summoned has a parent, acts for its parent's human, and has a name unique among its parent's agents. Its writes are its own, never its human's. A summoned agent holds no key, and the brain stamps its writes; an agent that dials in on its own signs in with a key of kind `agent`. No agent holds a key of kind `human`. An agent's id is the id of the entry that joined it and is never used again; its name can be.
+Something that acts for a human, with a name unique among that human's agents, and can do no more than its human may. An agent that another agent summoned has a parent, acts for its parent's human, and has a name unique among its parent's agents. Its writes are its own, never its human's. A summoned agent holds no key, and the brain stamps its writes; an agent that dials in on its own signs in with a key of kind `agent`. No agent holds a key of kind `human`. An agent's id names the entry that joined it and is never used again; its name can be.
 _Avoid_: bot, assistant, delegate, a bare `for` (name the field for what it means: `actsFor`)
 
 **Summoned agent**:
@@ -69,6 +69,10 @@ _Avoid_: registry, directory, roster, members
 **Membership log**:
 Where a project's accepted changes are kept, in order, one per revision. It checks nothing itself: what is in it was accepted.
 _Avoid_: history, journal, event store, stream (the Ledger's)
+
+**Membership stream**:
+The one Ledger stream, `identity/membership`, that a membership log on the Ledger keeps a project's changes on, one entry per change, its revision the change's.
+_Avoid_: identity stream, log stream, the log (the log is the port)
 
 **Revision**:
 A change's place in the membership log, counting up from 1 with no gaps, as the Ledger's word means. A project's revision is its newest change's.

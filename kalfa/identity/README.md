@@ -260,7 +260,8 @@ program.pipe(Effect.provide(Membership.layer), Effect.provide(MemoryLog.layer));
 
 `MembershipLog` is the port, in the Ledger's words: `read(after)` gives every change kept after a revision, oldest first;
 `append(kept, expected)` keeps a change and its time at `expected + 1` while the head is still `expected`, else fails `RevisionConflict`; and
-`wait(after)` answers once the log has grown past a revision. A log checks nothing but the revision: what is in it was accepted.
+`wait(after)` answers once the log has grown past a revision. A log checks the revision: what is in it was accepted. A log with admissions, as on
+the Ledger, may also refuse a change `ChangeRefused` with `NotAdmitted`; `Membership` answers that as refused, keeps nothing and does not try again.
 `RevisionConflict` is Identity's own class with the Ledger's name and fields; no caller of `Membership` ever meets it.
 
 `@kalfa/identity/memory` is a log kept in the process. It keeps each change, its time and its stamp as one text (`Kept.Json`), so changing a
@@ -309,6 +310,54 @@ cause is written as `<redacted>`.
 
 A stream held open for days writes a span per wake, since a span is written only when it ends. No signature, body or private key
 goes in a span or an error.
+
+## On the Ledger
+
+`@kalfa/identity/ledger` keeps the membership log on the Ledger, over the `RemoteLedger`, so it runs in the app, in a command and in an object
+alike. It also gives Identity's admission, which checks every entry on the membership stream inside the Ledger's own append. An app puts both
+together:
+
+```ts
+const ledger = MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(Layer.provide(MembershipLedger.admission));
+const membership = Membership.layer.pipe(Layer.provide(MembershipLedger.layer), Layer.provide(ledger));
+```
+
+**The stream.** A project's changes are kept on one stream, `identity/membership` (`STREAM`), one entry per change, its revision the change's.
+The name never changes: a new name reads an empty project. **The entry.** Its type is the change's tag. Its body is the `Kept`: the signed change,
+`keptAt`, and `sentBy` when a gateway stamped one. Identity writes no metadata, and never reads a sender from a metadata slot: a slot's claim is no
+stamp.
+
+**The id.** `entryId(signed)` is `child(<the change's tag>, <parent>)`, a function of the signed change alone, so a resend is one id:
+
+| Change | Parent |
+| --- | --- |
+| `created` | the project |
+| `granted`, `revoked` | the key |
+| `invited`, `accepted` | the invite |
+| `added` | the new sheet |
+| `rotated` | the next key |
+| `joined` | the agent's id, so a caller's id like `left:a7` is kept as `joined:left:a7` and never meets another kind's id |
+| `left` | the agent's id |
+| `linked` | `<signer's key>:<site>:<account>`, so a relink by another key is a new id |
+
+**What each Ledger answer becomes.**
+
+| Ledger | Identity |
+| --- | --- |
+| `Placed` at `expected + 1` | that revision |
+| `RevisionConflict` | Identity's `RevisionConflict`, so `Membership` reads again |
+| `IdReused`, or `Placed` at another revision | reads after `expected`: entries there are a lost race (`RevisionConflict`); none, and it dies naming the id |
+| `AdmissionRefused` | `ChangeRefused` with `NotAdmitted`; the admission's name and text stay on the Ledger's `ledger.append` span |
+| `TooBig`, `BadEntry` | dies naming the bytes and limit, or the part: Identity built the entry |
+| `Unreachable`, `StorageFailed`, `BadRow` | `IdentityUnavailable` holding that very failure; a body that is no `Kept` is `BadRow` |
+
+**The admission.** `Admission` runs inside the append, on the log as it is without the entry. It lets every other stream's entry in, untouched. On
+the membership stream it reads the project at the stream's head, then lets the entry in exactly when `apply` takes it there, and its type and id
+are the change's. It refuses with the project's own reason, or `NotKept`, `WrongType`, `WrongId`, or `StreamBroken` when a kept row is no `Kept` or
+the project refuses it. It keeps the project between appends, and trusts it only while the stream still holds the entry it last let in, at that
+revision and with the same body; an entry undone later, by another admission or a step that threw, makes it read the stream again from the
+start. So a warm admit checks one signature. Without `Admission` in its list, the log still works, but a raw writer can put a row the project
+refuses on the stream, and `Membership` then fails `BadRow`.
 
 ## The recovery sheet
 
@@ -531,3 +580,8 @@ seconds to rebuild cold, so a caller that keeps a log should keep the project to
 T3 (`src/MembershipTiming.test.ts`) times a cold `view` over a memory log of 100 kept changes, then 100 submits, and records both
 with `annotate` (`pnpm exec vitest run src/MembershipTiming.test.ts --reporter=verbose`). Its line is 3,000 ms for both on the CI
 runner. A cloud box measured 329 ms for the cold view and 438 ms for the 100 submits, run alone.
+
+T4 (`src/LedgerTiming.test.ts`) times, over a memory ledger with Identity's admission that holds 100 kept changes, a cold `view` and a new
+admission's first admit inside the ledger's transaction, and records both (`pnpm exec vitest run src/LedgerTiming.test.ts --reporter=verbose`).
+Its line is 1,000 ms for each. A cloud box measured 223 ms for the cold view and 208 ms for the cold admit, run alone. A cold admit applies the
+whole stream inside one synchronous transaction, so 1,000 changes would hold the Ledger for about 1.4 s.
