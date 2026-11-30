@@ -16,15 +16,16 @@ import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
  * stays until the ref step moves to GraphQL `updateRefs` (ticket 2824), which waits on GraphQL in `@kalfa/github` (ticket 1952).
  *
  * A failure before the ref step changes nothing anyone can reach, so it is never `WriteMayHaveApplied`: a blob, folder or commit no
- * ref points at is invisible, and a retry makes the same objects again. So every client failure there maps as a read's does, and an
- * answer it cannot read, or one about something else, is `HostUnreadable`. Only the ref step may have applied.
+ * ref points at is invisible, and a retry makes the same objects again. So every client failure there maps as a read's does, but a 4xx
+ * at an object post is the host's own no (`denied`), as a write's is, never `missing`: GitHub answers 404 for a workflow file a token may
+ * not change. An answer it cannot read, or one about something else, is `HostUnreadable`. Only the ref step may have applied.
  */
 import * as GitHub from "@kalfa/github";
 import { Effect, Match, Option, Predicate, Redacted, Schema, Stream } from "effect";
 import { Base64 } from "effect/encoding";
 import { HostRefused, type HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import type * as HostCommit from "../HostCommit.ts";
-import { type ClientFailure, readError, split, writeError } from "./Client.ts";
+import { type ClientFailure, objectError, readError, split, writeError } from "./Client.ts";
 import {
   CreateRef,
   GetCommitObject,
@@ -153,7 +154,7 @@ const sameEntries = (a: ReadonlyArray<TreeEntry>, b: ReadonlyArray<TreeEntry>): 
 /** One new content, posted as base64 so any bytes survive. */
 const blob = (where: Where, bytes: Uint8Array) =>
   GitHub.call(PostBlob, { params: where, payload: { content: Base64.encode(bytes), encoding: "base64" } }).pipe(
-    Effect.mapError(readError),
+    Effect.mapError(objectError),
     Effect.map((posted) => posted.sha),
   );
 
@@ -228,7 +229,7 @@ const writeFolders = (where: Where, read: Read, changes: HostCommit.HostCommit["
         made.set(at, Option.none());
       } else {
         const posted = yield* GitHub.call(PostTree, { params: where, payload: { tree: list } }).pipe(
-          Effect.mapError(readError),
+          Effect.mapError(objectError),
         );
 
         made.set(at, Option.some(posted.sha));
@@ -243,7 +244,7 @@ const depth = (path: string): number => (path === "" ? 0 : path.split("/").lengt
 /** Step 5's object: the commit, with the message byte for byte and the one parent. */
 const postCommit = (where: Where, message: string, tree: string, parent: CommitId) =>
   GitHub.call(PostCommit, { params: where, payload: { message, tree, parents: [parent] } }).pipe(
-    Effect.mapError(readError),
+    Effect.mapError(objectError),
     Effect.map((posted) => posted.sha),
   );
 
@@ -270,7 +271,7 @@ const isUnprocessable = (error: ClientFailure): boolean =>
 
 /**
  * A ref write's failures. A 422 is read again: a branch elsewhere or a ref in the way says why, and else GitHub refused it for a
- * reason of its own (a rule, a protection), `HostRefused`. Any other failure may have applied, as `writeError` says.
+ * reason of its own (a rule, a protection), `HostRefused` `denied`. Any other failure is as `writeError` says.
  */
 const refWrite = <A, E>(
   write: Effect.Effect<A, ClientFailure, GitHub.GitHub>,
@@ -280,7 +281,9 @@ const refWrite = <A, E>(
     Effect.catch((error): Effect.Effect<never, E | HostUnreadable | WriteError, GitHub.GitHub> =>
       isUnprocessable(error)
         ? Effect.flatMap(again, (why) =>
-            Effect.fail(Option.getOrElse(why, () => new HostRefused({ cause: Redacted.make(error) }))),
+            Effect.fail(
+              Option.getOrElse(why, () => new HostRefused({ reason: "denied", cause: Redacted.make(error) })),
+            ),
           )
         : Effect.fail(writeError(error)),
     ),

@@ -64,8 +64,8 @@ export const PullNumber = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_nu
 });
 
 /**
- * The check before a comment on an issue. GitHub answers a pull request here too, with a `pull_request` key, since every pull request is an
- * issue on GitHub.
+ * The check before a comment on an issue, and after the pulls route's 404 on a change request's check, to tell an issue's number from
+ * nothing at all. GitHub answers a pull request here too, with a `pull_request` key, since every pull request is an issue on GitHub.
  *
  * @category routes
  */

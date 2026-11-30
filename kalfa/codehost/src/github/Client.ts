@@ -37,9 +37,20 @@ export const split = (path: RepositoryPath): { readonly owner: string; readonly 
   return { owner: path.slice(0, slash), repo: path.slice(slash + 1) };
 };
 
+/** Which side of a call a client failure came from: a read, or a write. Each refuses a 4xx with its own reason. */
+type Side = "read" | "write";
+
+/**
+ * The reason a `ClientError` refuses with. A 401 is the login not taken. On a read, a 404 or 410 is GitHub's "not there, as far as this
+ * login can see". On a write it is not: GitHub also answers 404 for a workflow file a token may not change, so a write's 4xx is the
+ * host's own no, `denied`, as is every other 4xx.
+ */
+const refusedFor = (status: number, side: Side): HostRefused["reason"] =>
+  status === 401 ? "login" : side === "read" && (status === 404 || status === 410) ? "missing" : "denied";
+
 /**
  * A login that failed when its token was asked again, before any request went out: a GitHub outage under it is the host
- * unavailable, and any other cause (a key that cannot sign, a refused key or App id, an unreadable answer) is access that is missing.
+ * unavailable, and any other cause (a key that cannot sign, a refused key or App id, an unreadable answer) is the login not taken.
  */
 const loginError = (
   failed: GitHub.LoginFailed,
@@ -47,32 +58,47 @@ const loginError = (
 ): HostUnavailable | HostRefused =>
   Predicate.isTagged(failed.cause, "ServerError") || Predicate.isTagged(failed.cause, "Unavailable")
     ? new HostUnavailable(cause)
-    : new HostRefused(cause);
+    : new HostRefused({ reason: "login", ...cause });
+
+/** A failure of the client as a read's error, a 4xx refused as `side` says. */
+const asRead =
+  (side: Side) =>
+  (error: ClientFailure): HostUnavailable | HostRefused | HostUnreadable => {
+    const cause = { cause: Redacted.make(error) };
+
+    return Match.valueTags(error, {
+      RateLimited: () => new HostUnavailable(cause),
+      GitHubError: ({ reason }) =>
+        Match.valueTags(reason, {
+          // A 404 on a list is a repository GitHub does not have, or one hidden from this login: it cannot tell which. A rate
+          // limit is never a ClientError: the client fails with RateLimited, read from GitHub's headers.
+          ClientError: ({ status }) => new HostRefused({ reason: refusedFor(status, side), ...cause }),
+          ServerError: () => new HostUnavailable(cause),
+          Unavailable: () => new HostUnavailable(cause),
+          // Only a login token no header can carry fails as input here: the login is not taken.
+          Undecodable: ({ side: at }) =>
+            at === "answer" ? new HostUnreadable(cause) : new HostRefused({ reason: "login", ...cause }),
+          LoginFailed: (failed) => loginError(failed, cause),
+        }),
+    });
+  };
 
 /**
- * Every failure of the client on a read, or on a post nothing can reach yet (a blob, a folder or a commit no ref points at), as one of
- * the core's errors, holding the very failure as its hidden cause.
+ * Every failure of the client on a read, as one of the core's errors, holding the very failure as its hidden cause. A 404 or 410 is
+ * `missing`.
  *
  * @category conversions
  */
-export const readError = (error: ClientFailure): HostUnavailable | HostRefused | HostUnreadable => {
-  const cause = { cause: Redacted.make(error) };
+export const readError: (error: ClientFailure) => HostUnavailable | HostRefused | HostUnreadable = asRead("read");
 
-  return Match.valueTags(error, {
-    RateLimited: () => new HostUnavailable(cause),
-    GitHubError: ({ reason }) =>
-      Match.valueTags(reason, {
-        // A 404 on a list is a repository GitHub does not have, or one hidden from this login: it cannot tell which. A rate
-        // limit is never a ClientError: the client fails with RateLimited, read from GitHub's headers.
-        ClientError: () => new HostRefused(cause),
-        ServerError: () => new HostUnavailable(cause),
-        Unavailable: () => new HostUnavailable(cause),
-        // Only a login token no header can carry fails as input here: the access is missing.
-        Undecodable: ({ side }) => (side === "answer" ? new HostUnreadable(cause) : new HostRefused(cause)),
-        LoginFailed: (failed) => loginError(failed, cause),
-      }),
-  });
-};
+/**
+ * Every failure of the client on a post nothing can reach yet (a blob, a folder or a commit no ref points at): the errors a read gets,
+ * since nothing anyone can reach changed, but a 4xx is the host's own no, as on any write, never `missing`. Each holds the very failure
+ * as its hidden cause.
+ *
+ * @category conversions
+ */
+export const objectError: (error: ClientFailure) => HostUnavailable | HostRefused | HostUnreadable = asRead("write");
 
 /**
  * Every failure of the client on a write that changes what a caller can see (a comment's post, a ref's move), holding the very
@@ -89,11 +115,12 @@ export const writeError = (error: ClientFailure): WriteError => {
     GitHubError: ({ reason }) =>
       Match.valueTags(reason, {
         // A 4xx is GitHub's no: locked, gone, or a body it calls blank or too long. A rate limit is RateLimited, never a 4xx.
-        ClientError: () => new HostRefused(cause),
+        ClientError: ({ status }) => new HostRefused({ reason: refusedFor(status, "write"), ...cause }),
         ServerError: () => new WriteMayHaveApplied(cause),
         Unavailable: ({ mayHaveApplied }) =>
           mayHaveApplied ? new WriteMayHaveApplied(cause) : new HostUnavailable(cause),
-        Undecodable: ({ side }) => (side === "answer" ? new WriteMayHaveApplied(cause) : new HostRefused(cause)),
+        Undecodable: ({ side }) =>
+          side === "answer" ? new WriteMayHaveApplied(cause) : new HostRefused({ reason: "login", ...cause }),
         // The login fails before the request is sent, so nothing was written: the same errors a read gets.
         LoginFailed: (failed) => loginError(failed, cause),
       }),

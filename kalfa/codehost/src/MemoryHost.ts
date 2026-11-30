@@ -468,12 +468,18 @@ export const commit = (
     return [{ ...next, made: host.made + 1 }, id] as const;
   });
 
-// Whether the host holds a comment's target as the kind it names, in its repository.
-const holds = (host: Host, on: Comment.Target): boolean =>
-  Match.valueTags(on, {
-    OnChangeRequest: ({ id }) => HashMap.has(host.changeRequests, id),
-    OnIssue: ({ id }) => HashSet.has(host.issues, id),
+// Why the host refuses a comment's target, or none when it holds it as the kind it names, in its repository: held as the other kind is
+// `kind`, held as neither is `missing`.
+const refusal = (host: Host, on: Comment.Target): Option.Option<"kind" | "missing"> => {
+  const same = (each: { readonly repository: string; readonly number: number }) =>
+    each.repository === on.id.repository && each.number === on.id.number;
+  const [held, other] = Match.valueTags(on, {
+    OnChangeRequest: ({ id }) => [HashMap.has(host.changeRequests, id), [...host.issues].some(same)] as const,
+    OnIssue: ({ id }) => [HashSet.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
   });
+
+  return held ? Option.none() : Option.some(other ? "kind" : "missing");
+};
 
 // Where a person opens a memory comment. `.invalid` is a name no host on the internet has.
 const linkOf = (on: Comment.Target, id: number): Comment.Link =>
@@ -482,7 +488,7 @@ const linkOf = (on: Comment.Target, id: number): Comment.Link =>
   );
 
 /**
- * Posts a comment, and answers the host after it and the comment. The target must be held as the kind it names, in its repository, else `HostRefused`, and no host is given, so nothing changes. The comment's id is one past how many the host holds, so it is never one already held.
+ * Posts a comment, and answers the host after it and the comment. The target must be held as the kind it names, in its repository, else `HostRefused`: `kind` when it is held as the other kind, `missing` when it is not held. No host is given then, so nothing changes. The comment's id is one past how many the host holds, so it is never one already held.
  *
  * @category constructors
  */
@@ -491,8 +497,10 @@ export const comment = (
   on: Comment.Target,
   text: Comment.Text,
 ): Result.Result<readonly [Host, Comment.Comment], HostRefused> => {
-  if (!holds(host, on)) {
-    return Result.fail(new HostRefused({}));
+  const refused = refusal(host, on);
+
+  if (Option.isSome(refused)) {
+    return Result.fail(new HostRefused({ reason: refused.value }));
   }
 
   const n = host.comments.length + 1;
@@ -674,7 +682,8 @@ export const failGrants = (host: Host, trouble: GrantTrouble): Host =>
 export const answerGrants = (host: Host): Host => withAccess(host, { failing: Option.none() });
 
 /**
- * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`.
+ * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`:
+ * `letter_case` when it is installed in another letter case, as GitHub answers, and `missing` when it is not installed at all.
  * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time, with the secret it is
  * handed. No key signs anything.
  *
@@ -693,7 +702,10 @@ export const give = (
   }
 
   if (!HashSet.has(access.installed, asked.repository)) {
-    return Result.fail(new HostRefused({}));
+    const folded = asked.repository.toLowerCase();
+    const another = [...access.installed].some((each) => each.toLowerCase() === folded);
+
+    return Result.fail(new HostRefused({ reason: another ? "letter_case" : "missing" }));
   }
 
   return Result.succeed({

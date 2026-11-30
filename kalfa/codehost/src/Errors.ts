@@ -4,6 +4,8 @@
  * **Details**
  *
  * `HostUnavailable`, `HostRefused`, `HostUnreadable` and `WriteMayHaveApplied` may hold the failure under them as a hidden cause (`Hidden.Cause`): an adapter fills it with `Redacted.make(failure)`, a caller reads it on purpose with `Redacted.value`, and JSON writes `"<redacted>"` in its place. A guard of the core, which has no failure under it, gives none. `TooMany` wraps nothing.
+ *
+ * `HostRefused` always says why, by its `reason`: a plain word from a closed list, safe to record, that holds no text of the host's.
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Schema } from "effect";
@@ -24,14 +26,25 @@ export class HostUnavailable extends Schema.TaggedError<HostUnavailable, { reado
 ) {}
 
 /**
- * The host said no: the access is missing, or the read or the write is not allowed.
+ * The host said no, and `reason` says why, in the order a call meets them:
+ *
+ * - `login`: the host did not take the login.
+ * - `grant`: the access grant does not open this action on this repository (exact text).
+ * - `expired`: the access grant's time is up.
+ * - `missing`: it is not there, as far as this login can see.
+ * - `kind`: a comment's target is there, as the other kind (an issue's number asked as a change request, or the other way).
+ * - `moved`: the host answered about another number than the one asked.
+ * - `letter_case`: the host holds the asked repository under another letter case; Code hosting's paths are exact text.
+ * - `denied`: the host's own no, for a reason it gave in its answer (a permission, a lock, a rule, a body it will not take).
+ *
+ * A failure under it is its hidden cause.
  *
  * @category errors
  */
-export class HostRefused extends Schema.TaggedError<HostRefused, { readonly brand: unique symbol }>()(
-  "HostRefused",
-  fields,
-) {}
+export class HostRefused extends Schema.TaggedError<HostRefused, { readonly brand: unique symbol }>()("HostRefused", {
+  reason: Schema.Literals(["login", "grant", "expired", "missing", "kind", "moved", "letter_case", "denied"]),
+  ...fields,
+}) {}
 
 /**
  * The host gave an answer this package cannot read, or one that is not about what was asked.

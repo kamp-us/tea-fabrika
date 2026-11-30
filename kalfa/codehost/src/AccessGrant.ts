@@ -14,7 +14,7 @@
  * outside what the host gives unless `codehost.grant.wider` allows it, and it is not already out of time. Its expiry is the sooner of the host's own and
  * `codehost.grant.lasts` from the moment the grant was asked. The secret sits beside a Schema of everything else, so no codec can write it.
  */
-import { Context, DateTime, type Duration, Effect, type Redacted, Schema } from "effect";
+import { Context, DateTime, type Duration, Effect, Option, type Redacted, Schema } from "effect";
 import {
   GrantRefused,
   type GrantError,
@@ -164,13 +164,24 @@ export class AccessGrant {
     this.secret = fields.secret;
   }
 
+  /**
+   * Why the grant does not open this action on this repository at this instant, or none when it does. From `expires` on it is `expired`,
+   * whatever was asked, since a grant out of time opens nothing; before, a repository that is not the grant's (exact text) or an action it
+   * does not open is `grant`.
+   */
+  refusal(repository: RepositoryPath, action: Action, at: DateTime.Utc): Option.Option<"expired" | "grant"> {
+    if (!DateTime.isLessThan(at, this.given.expires)) {
+      return Option.some("expired");
+    }
+
+    return repository === this.given.repository && this.given.actions.includes(action)
+      ? Option.none()
+      : Option.some("grant");
+  }
+
   /** True when the grant opens this action on this repository, exact text, at this instant: before `expires`, never at it. */
   opens(repository: RepositoryPath, action: Action, at: DateTime.Utc): boolean {
-    return (
-      repository === this.given.repository &&
-      this.given.actions.includes(action) &&
-      DateTime.isLessThan(at, this.given.expires)
-    );
+    return Option.isNone(this.refusal(repository, action, at));
   }
 }
 
