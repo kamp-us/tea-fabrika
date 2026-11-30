@@ -1,6 +1,8 @@
 // P1 and E1: what the package's own files say. P1 reads the manifest at head, E1 the root entry point. They run in memory on every pull request.
 // The package stands alone: it names one other package of this repository, the diagnostics package that holds the hidden cause, as a workspace dependency, and no
-// `@demlik/` package; its other dependency, the hash, is held at an exact version. Its peers are `effect`, and the two test tools `/test` loads, which are optional.
+// `@demlik/` package; its other dependency, the hash, is held at an exact version. Its peers are `effect`, the two test tools `/test` loads, and the one SQLite
+// driver `/sqlite` has an adapter for that is no part of Node, each of the last three optional. The driver and its types are dev dependencies at exact versions,
+// for the laws.
 // The words P1 looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -58,8 +60,9 @@ const ROOT_PACKAGE = part("tea-", "fabrika");
 // P1. Plant: add `@kalfa/config` to the dependencies; make `fast-sha256` a range (`^1.3.0`); make `@kalfa/diagnostics` a range (`^0.0.0`); move it to the dev dependencies;
 // drop it; name it in the peers; make the package public; add a fourth peer; mark `effect` an optional peer; make `vitest` a required peer; drop `./test`; point `.` at another file;
 // point `./memory` at a file that does not exist; name a `@demlik/` package in the dev dependencies; name the root package in the
-// dependencies, dev dependencies or peers; drop the @kalfa/quality dev edge; make that edge a version.
-it("P1 scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest and vitest (optional), and the exports for the root, /memory, /test and the manifest, each to a file that exists, and no other package of this repository", () => {
+// dependencies, dev dependencies or peers; drop the @kalfa/quality dev edge; make that edge a version. P1 (amended for 2087). Plant: make `better-sqlite3` a
+// required peer; put it in the dependencies; drop `./sqlite`; point it at a missing file; make its dev dependency a range.
+it("P1 scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest, vitest and better-sqlite3 (optional), better-sqlite3 and its types as dev dependencies at exact versions, and the exports for the root, /memory, /sqlite, /test and the manifest, each to a file that exists, and no other package of this repository", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -102,19 +105,30 @@ it("P1 scenario: the manifest is a private package with two dependencies, the ha
   );
   expect(found.devDependencies[QUALITY], "the shared test settings are a workspace dev dependency").toBe("workspace:*");
   expect(Object.keys(found.dependencies), "the shared test settings are no dependency").not.toContain(QUALITY);
-  expect(Object.keys(found.peerDependencies).toSorted(), "three peers: effect and the two test tools").toEqual(
-    ["@effect/vitest", "effect", "vitest"].toSorted(),
-  );
+  expect(
+    Object.keys(found.peerDependencies).toSorted(),
+    "four peers: effect, the two test tools and the SQLite driver",
+  ).toEqual(["@effect/vitest", "better-sqlite3", "effect", "vitest"].toSorted());
   expect(found.peerDependenciesMeta?.["effect"]?.optional, "effect is not optional").not.toBe(true);
   expect(found.peerDependenciesMeta?.["vitest"]?.optional, "vitest is optional: only /test loads it").toBe(true);
   expect(
     found.peerDependenciesMeta?.["@effect/vitest"]?.optional,
     "@effect/vitest is optional: only /test loads it",
   ).toBe(true);
+  expect(
+    found.peerDependenciesMeta?.["better-sqlite3"]?.optional,
+    "better-sqlite3 is optional: only an app that makes one loads it",
+  ).toBe(true);
+
+  for (const driver of ["better-sqlite3", "@types/better-sqlite3"]) {
+    expect(found.devDependencies[driver], `${driver} is a dev dependency at an exact version`).toMatch(EXACT);
+  }
+
   expect(Object.keys(found.optionalDependencies ?? {}), "no optional dependency").toEqual([]);
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
     "./memory": "./src/MemoryLedger.ts",
+    "./sqlite": "./src/SqliteLedger.ts",
     "./test": "./src/LedgerTest.ts",
     "./package.json": "./package.json",
   });
