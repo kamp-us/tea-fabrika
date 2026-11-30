@@ -39,6 +39,8 @@ Order the fixes: the one the others wait on goes first. Two fixes that touch the
 - **A fix makes CI land again, faster, cheaper or green.** A feature almost done is not one.
 - **A full run's word is its verdict:** red ends `failure`; `cancelled` means something stopped it, so read its report job first.
 - **A narrowed proof bar is yours to sign** when it keeps every law and tickets the dropped cause. A loosened or removed law goes to the owner.
+- **Ask the owner for a manual step only when it is truly needed.** First check that the step must happen and that no cheaper path exists.
+- **Each pull request in a chain gets its own plan.** One shared design doc does not stand in for them.
 - **GitHub is the coordination layer.** A pull request's state is its report. A message is only for a decision, a conflict or the owner's yes.
 
 A sev is closed when every fix has merged or the owner called it off, `FREEZE` is off, the write-up is written, and the chief of staff knows. The chief of staff hears each change in one line: at open, at each fix that lands or goes red, and at close.
@@ -57,4 +59,4 @@ Keep a **beat**: a check you schedule yourself, at least hourly, of the schedule
 
 ## Remember
 
-Write to the wiki the chief of staff keeps, as [chief-of-staff](../chief-of-staff/SKILL.md#remember) says: one page per sev and per recurring CI problem, every claim dated, times in the owner's time zone.
+Remember the way [chief-of-staff](../chief-of-staff/SKILL.md#remember) says: a handoff is one comment on the cloud lead log, a lesson goes into a skill or a ticket the same day, and live state is GitHub. Post the sev write-up as a comment there too. Date every claim, with times in the owner's time zone.
