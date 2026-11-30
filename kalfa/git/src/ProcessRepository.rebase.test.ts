@@ -34,6 +34,7 @@ import {
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import { settings } from "./RepositoryTest.ts";
+import { settle } from "./Settle.test-support.ts";
 import { mergeTreeOutput, type Call, type Reply, type Table } from "./StandIn.test-support.ts";
 
 const decoder = new TextDecoder();
@@ -234,8 +235,6 @@ const EVERY_STEP: ReadonlyArray<Step> = ["create", "replay", "list", "check", "b
 const REBASE_REF = /^refs\/kalfa\/rebase\/[0-9a-f]{16}$/;
 
 const lineEnded = (ids: ReadonlyArray<string>): string => ids.map((each) => `${each}\n`).join("");
-
-const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
 
 /** One `rebase` of the scene on the stand-in, with the clock at `seconds` and 999 milliseconds. A command that `drive` hangs ends with the call's time limit. */
 const ranRebase = (scene: Scene, seconds: number, drive: Drive) =>

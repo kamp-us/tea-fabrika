@@ -16,13 +16,11 @@ import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
 import { settings } from "./RepositoryTest.ts";
 import type * as Settings from "./Settings.ts";
+import { settle } from "./Settle.test-support.ts";
 import * as Tree from "./Tree.ts";
 
 const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
-
-// Lets every fiber that can run, run, before the clock moves.
-const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
 
 const ID = Schema.decodeUnknownSync(CommitId)(`a${"1".repeat(39)}`);
 

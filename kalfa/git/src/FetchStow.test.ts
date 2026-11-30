@@ -26,6 +26,7 @@ import * as Remote from "./Remote.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import { settings } from "./RepositoryTest.ts";
+import { settle } from "./Settle.test-support.ts";
 
 const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
@@ -33,9 +34,6 @@ const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
 const URL = Schema.decodeUnknownSync(Remote.Url)("https://example.test/r.git");
 
 const under = Schema.decodeUnknownSync(Ref.RefName)("refs/heads/main");
-
-// Lets every fiber that can run, run, before the clock moves.
-const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
 
 /** A step that waits where a law says: it tells the law it is there, and goes on when the law opens it. */
 const gate = Effect.gen(function* () {
