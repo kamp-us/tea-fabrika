@@ -37,7 +37,9 @@ None under 80%. The two closest calls:
   that drops the old name. The lead's brief asks for one way (old set means new set); two-way also catches that.
 - **Turbo's half asks turbo, not our parse of `turbo.json` (80%).** The law runs `turbo run test --filter=@kalfa/quality
   --dry=json` and reads `globalCacheInputs.environmentVariables.configured`. That is turbo's own answer to "which names
-  does this task get and hash", so it also covers a wildcard in `globalEnv`, `envMode`, and a package `turbo.json`.
+  in `globalEnv` it hashes for every task", so it also covers a wildcard in `globalEnv`. D3 holds that the name is in
+  `globalEnv`: a name listed only in a task's `env` (root or package `turbo.json`) also reaches the task, but D3 reads it
+  as missing and is red.
   Cost: one child process, about 0.4 s on this box. Risk: a turbo run nested in `turbo run check`; tried here with
   `TURBO_HASH` set and it answered normally.
 
