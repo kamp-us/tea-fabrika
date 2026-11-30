@@ -24,32 +24,12 @@ import {
   type HostUnreadable,
 } from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
-import { ACTIONS, Action, ordered } from "./internal/action.ts";
+import { ACTIONS, Action, Actions, ordered } from "./internal/action.ts";
 import { Answered } from "./internal/answered.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
 
-export { ACTIONS, Action, Answered };
-
-// Each action comes after the one before it in `ACTIONS`: no repeat, and the one order.
-const inOrder = (actions: ReadonlyArray<Action>): boolean =>
-  actions.every(
-    (action, index) => index === 0 || ACTIONS.indexOf(actions[index - 1] ?? action) < ACTIONS.indexOf(action),
-  );
-
-/**
- * Schema for the actions of an ask or a grant: at least one, with no repeat, in the order of `ACTIONS`. Two equal lists are then the same bytes.
- *
- * @category models
- */
-export const Actions = Schema.Array(Action).check(
-  Schema.isMinLength(1),
-  Schema.makeFilter(
-    (actions: ReadonlyArray<Action>) => inOrder(actions) || "Expected actions with no repeat, in the glossary's order",
-  ),
-);
-
-export type Actions = typeof Actions.Type;
+export { ACTIONS, Action, Actions, Answered };
 
 /**
  * What an access grant reads from a proof: the object the app's permission check was for, and the actions it allowed there. The app's guard
