@@ -577,9 +577,13 @@ export const longReads = (items: ReadonlyArray<ChangeRequest.ChangeRequest>, han
 /** The three failures a host sets on a read, each made new. */
 export const hostErrors: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable> = [
   new Errors.HostUnavailable({}),
-  new Errors.HostRefused({}),
+  new Errors.HostRefused({ reason: "denied" }),
   new Errors.HostUnreadable({}),
 ];
+
+/** A failure as a law compares it: its tag, and for a refusal by the host the reason it gives too, as `HostRefused kind`. */
+export const failureWord = (failure: { readonly _tag: string }): string =>
+  Schema.is(Errors.HostRefused)(failure) ? `${failure._tag} ${failure.reason}` : failure._tag;
 
 // ---------------------------------------------------------------------------------------------------------
 // Spans

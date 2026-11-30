@@ -328,7 +328,7 @@ export const countingGive =
 /** The three troubles a host gives a grant, each made new. */
 export const grantTroubles = (): ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable> => [
   new Errors.HostUnavailable({}),
-  new Errors.HostRefused({}),
+  new Errors.HostRefused({ reason: "denied" }),
   new Errors.HostUnreadable({}),
 ];
 

@@ -1,4 +1,4 @@
-// T1 to T10, the types of the services: what each read gives back, the four errors, the adapter's functions and the settings values, the shape of the
+// T1 to T11, the types of the services: what each read gives back, the four errors and a refusal's reason, the adapter's functions and the settings values, the shape of the
 // services and the memory host's layer, the kinds of write as requirements, and `Write`'s constructors read-only. They are checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error`
 // below is a mistake the plan names, and it must stay a compile error. Each helper holds a law's lines, and its `it` only names it, so the file also
 // runs under vitest by path and holds no value the types alone could give.
@@ -105,6 +105,18 @@ const errorTypes = () => {
   expectTypeOf<Errors.HostUnreadable["_tag"]>().toEqualTypeOf<"HostUnreadable">();
   expectTypeOf<Errors.TooMany["_tag"]>().toEqualTypeOf<"TooMany">();
   expectTypeOf<Errors.TooMany["most"]>().toEqualTypeOf<number>();
+};
+
+// T11. Plant: make `reason` `Schema.optional` (the `@ts-expect-error` goes unused); add a ninth word (the reason line fails).
+const refusalTypes = () => {
+  expectTypeOf<Errors.HostRefused["reason"]>().toEqualTypeOf<
+    "login" | "grant" | "expired" | "missing" | "kind" | "moved" | "letter_case" | "denied"
+  >();
+  // @ts-expect-error a refusal always says why
+  const bare: ConstructorParameters<typeof Errors.HostRefused>[0] = {};
+  const kind: ConstructorParameters<typeof Errors.HostRefused>[0] = { reason: "kind" };
+
+  expectTypeOf([bare, kind]).toBeArray();
 };
 
 interface Fields {
@@ -482,4 +494,9 @@ it("T9 type: the memory host's value has no key a program can call and no object
 it("T10 type: Write's constructors are read-only, so a program that re-points one does not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(frozenTypes).toBeFunction();
+});
+
+it("T11 type: a refusal's reason is exactly the eight words, and a refusal with no reason does not compile", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(refusalTypes).toBeFunction();
 });

@@ -13,7 +13,7 @@
  */
 import * as GitHub from "@kalfa/github";
 import { AccessToken } from "@kalfa/github/AccessToken";
-import { Context, DateTime, Effect, Layer, Match, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import { Context, DateTime, Effect, Layer, Match, Option, Predicate, Redacted, Result, Schema, Stream } from "effect";
 import * as AccessGrant from "../AccessGrant.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -95,28 +95,54 @@ const changeRequest = (asked: RepositoryPath, pull: Pull): Effect.Effect<ChangeR
     }),
   );
 
+/** A refusal with why, holding the client failure under it as its hidden cause when there is one. */
+const refuse = (reason: HostRefused["reason"], under?: ClientFailure): Effect.Effect<never, HostRefused> =>
+  Effect.fail(new HostRefused(under === undefined ? { reason } : { reason, cause: Redacted.make(under) }));
+
 /**
- * The check before a comment: the target is there as the kind it names. A pull request is read on the pulls route. An issue is read on the
- * issues route, which answers a pull request too, with `pull_request`: that is no issue. An answer of another number (a transfer GitHub
- * followed) is about another item. Either is `HostRefused`, and nothing is posted.
+ * Why an issues-route answer is not the issue asked, or none when it is: an answer of another number (a transfer GitHub followed) is
+ * `moved`, and a pull request, which the issues route answers too, with `pull_request`, is `kind`.
+ */
+const notTheIssue = (number: number, answer: GitHub.Success<typeof GetIssue>): Option.Option<"moved" | "kind"> =>
+  answer.number !== number
+    ? Option.some("moved")
+    : answer.pull_request !== undefined
+      ? Option.some("kind")
+      : Option.none();
+
+/**
+ * The check before a comment: the target is there as the kind it names, or `HostRefused` with why, and nothing is posted. An issue is read
+ * on the issues route. A pull request is read on the pulls route, whose 404 is the same for an issue's number as for nothing at all, so
+ * the issues route is read after it: an issue there is `kind`, anything else `missing`, each holding the 404 as its hidden cause. A pull
+ * answer of another number is `moved`.
  */
 const check = (on: Comment.Target): Effect.Effect<void, HostError, GitHub.GitHub> => {
   const params = split(on.id.repository);
+  const issue = (number: number) =>
+    GitHub.call(GetIssue, { params: { ...params, issue_number: number } }).pipe(Effect.mapError(readError));
 
   return Match.valueTags(on, {
     OnChangeRequest: ({ id }) =>
       GitHub.call(PullNumber, { params: { ...params, pull_number: id.number } }).pipe(
+        Effect.map((pull): Result.Result<GitHub.Success<typeof PullNumber>, ClientFailure> => Result.succeed(pull)),
+        // The 404 is kept, as the cause of the refusal the issues route decides.
+        Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
+          reason.status === 404 ? Effect.succeed(Result.fail(error)) : Effect.fail(error),
+        ),
         Effect.mapError(readError),
-        Effect.flatMap((pull) => (pull.number === id.number ? Effect.void : Effect.fail(new HostRefused({})))),
+        Effect.flatMap((found) =>
+          Result.match(found, {
+            onSuccess: (pull) => (pull.number === id.number ? Effect.void : refuse("moved")),
+            onFailure: (notFound) =>
+              Effect.flatMap(issue(id.number), (answer) =>
+                refuse(Option.isNone(notTheIssue(id.number, answer)) ? "kind" : "missing", notFound),
+              ),
+          }),
+        ),
       ),
     OnIssue: ({ id }) =>
-      GitHub.call(GetIssue, { params: { ...params, issue_number: id.number } }).pipe(
-        Effect.mapError(readError),
-        Effect.flatMap((issue) =>
-          issue.number === id.number && issue.pull_request === undefined
-            ? Effect.void
-            : Effect.fail(new HostRefused({})),
-        ),
+      Effect.flatMap(issue(id.number), (answer) =>
+        Option.match(notTheIssue(id.number, answer), { onNone: () => Effect.void, onSome: (why) => refuse(why) }),
       ),
   });
 };
@@ -167,14 +193,20 @@ const reads = (ask: Ask): Read.Reads => ({
     ),
 });
 
-/** The check before a read or a write: the grant opens every action on the repository now, or `HostRefused` and nothing is sent. */
+/**
+ * The check before a read or a write: the grant opens every action on the repository now, or `HostRefused` with the grant's why
+ * (`expired` or `grant`) and nothing is sent.
+ */
 type Guard = (repository: RepositoryPath, actions: ReadonlyArray<Action>) => Effect.Effect<void, HostRefused>;
 
 const guarded =
   (grant: AccessGrant.AccessGrant): Guard =>
   (repository, actions) =>
     Effect.flatMap(DateTime.now, (at) =>
-      actions.every((action) => grant.opens(repository, action, at)) ? Effect.void : Effect.fail(new HostRefused({})),
+      Option.match(Option.firstSomeOf(actions.map((action) => grant.refusal(repository, action, at))), {
+        onNone: () => Effect.void,
+        onSome: (why) => refuse(why),
+      }),
     );
 
 /** The reads, each checked for `read` on its repository first. A list checks once, before its first page. */
@@ -280,7 +312,7 @@ type TokenAnswer = GitHub.Success<typeof AccessToken>;
 
 /**
  * The repositories a token opens, as GitHub wrote them. No list is `"all"` only when GitHub says so. One name that is the asked path
- * but for letter case is `HostRefused`: GitHub finds a repository in any case, and Code hosting's paths are exact text.
+ * but for letter case is `HostRefused` `letter_case`: GitHub finds a repository in any case, and Code hosting's paths are exact text.
  */
 const repositoriesOf = (
   asked: RepositoryPath,
@@ -294,7 +326,7 @@ const repositoriesOf = (
   const [only, ...others] = names;
 
   if (only !== undefined && others.length === 0 && only !== asked && only.toLowerCase() === asked.toLowerCase()) {
-    return Effect.fail(new HostRefused({}));
+    return refuse("letter_case");
   }
 
   return Schema.decodeUnknownEffect(Schema.Array(RepositoryPath))(names).pipe(

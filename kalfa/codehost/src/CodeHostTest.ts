@@ -12,6 +12,7 @@ import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessG
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   byNumber,
+  failureWord,
   hostErrors,
   modelList,
   plain,
@@ -1068,8 +1069,8 @@ const commentOn = (on: Comment.Target, text: Comment.Text) =>
 
 type CommentAnswer = Result.Result<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>;
 
-/** What a comment gave, as a law compares it: the word for a comment, or the tag of its failure. */
-const said = (answer: CommentAnswer): string => (Result.isSuccess(answer) ? "a comment" : answer.failure._tag);
+/** What a comment gave, as a law compares it: the word for a comment, or its failure's tag and a refusal's reason. */
+const said = (answer: CommentAnswer): string => (Result.isSuccess(answer) ? "a comment" : failureWord(answer.failure));
 
 export const comments = <R>(name: string, subject: CommentSubject<R>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
@@ -1181,20 +1182,14 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
     );
 
     // Plant: `/github` skips the check ((w) red); `/memory` looks a number up in every repository ((m) red); `Unclear` hides the rule's failure
-    // ((y) red).
+    // ((y) red); `/memory` gives `missing` for every target it does not hold ((w) red); `/github` drops the read after the pulls route's 404.
     it.effect.prop(
-      "W3 a target that is not there: a target not held as its kind in its repository fails HostRefused and posts nothing anywhere, under no trouble and under an unclear one that applies",
+      "W3 a target that is not there: a target not held as its kind in its repository fails HostRefused, kind for one held as the other kind and missing for one not held, and posts nothing anywhere, under no trouble and under an unclear one that applies",
       { drawn: commentScene },
       ({ drawn }) =>
         Effect.gen(function* () {
           const world = commentWorld(drawn);
           expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
-
-          const [text] = world.texts;
-
-          if (text === undefined) {
-            return yield* Effect.die("the world holds texts");
-          }
 
           for (const trouble of [Option.none<Trouble>(), Option.some<Trouble>({ _tag: "Unclear", applies: true })]) {
             const seen = yield* onHost(
@@ -1204,7 +1199,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
                 const answers = [];
 
                 for (const target of world.unheld) {
-                  answers.push({ target, answer: yield* commentOn(target.on, text.text) });
+                  answers.push({ target, answer: yield* commentOn(target.on, world.line) });
                 }
 
                 return { answers, held: yield* subject.comments };
@@ -1214,7 +1209,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
             const under = Option.isSome(trouble) ? "under an unclear trouble" : "under no trouble";
 
             for (const { target, answer } of seen.answers) {
-              expect(said(answer), `${target.label}, ${under}: refused`).toBe("HostRefused");
+              expect(said(answer), `${target.label}, ${under}: refused`).toBe(`HostRefused ${target.refused}`);
             }
 
             expect(asked(seen.held), `${under}: nothing posted anywhere`).toEqual([]);
@@ -1225,9 +1220,9 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
       run,
     );
 
-    // Plant: `/memory` posts before it checks the trouble, or maps `HostUnreadable` to `HostRefused`.
+    // Plant: `/memory` posts before it checks the trouble, or maps `HostUnreadable` to `HostRefused`; `/github` refuses a 403 as `login`.
     it.effect.prop(
-      "W4 host failures: HostUnavailable, HostRefused and HostUnreadable set on comment writes fail a comment on (a) and (b) with that error and post nothing, and after none the same comment posts",
+      "W4 host failures: HostUnavailable, HostRefused and HostUnreadable set on comment writes fail a comment on (a) and (b) with that error, a refusal with its reason, and post nothing, and after none the same comment posts",
       { drawn: commentScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -1257,7 +1252,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
                 }),
               );
 
-              expect(said(seen.failing), `${label}: fails with it`).toBe(trouble._tag);
+              expect(said(seen.failing), `${label}: fails with it`).toBe(said(Result.fail(trouble)));
               expect(asked(seen.between), `${label}: nothing posted`).toEqual([]);
               expect(said(seen.again), `${label}: after none, the same comment posts`).toBe("a comment");
               expect(asked(seen.held), `${label}: and the host holds it`).toEqual([
