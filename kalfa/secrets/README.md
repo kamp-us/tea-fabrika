@@ -220,7 +220,8 @@ Secrets.layer({ stores, declared, settings }).pipe(Layer.provide(SecretsLedger.l
 - **The keeping slots**, `SecretsLedger.keeping`, are for the one signing that comes before any ledger connection: a command's own
   sign-in. Until `Keeping.connect`, they keep each `Signed` and each kept key in memory, under the id each got when kept, and answer
   reads from memory; any other fact fails `Unreachable`. `connect` makes both slots strict at once, then sends what was kept, in
-  order. A failure stays kept, and the next `connect` sends it again under the same id; a refusal is dropped. `connect` never fails:
+  order. A kept key goes as a first sign would keep it: when the ledger holds older keys of its name, `Rotated` goes first, naming the
+  store of the key's `Signed`. A failure stays kept, and the next `connect` sends it again under the same id; a refusal is dropped. `connect` never fails:
   what went wrong is on its span, `secrets.connect`, as `error.type`. A command that never connects loses what it kept.
 
 ## The memory store
