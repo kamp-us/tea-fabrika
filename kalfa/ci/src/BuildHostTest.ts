@@ -30,8 +30,11 @@ export interface Subject<R> {
   readonly hold: (commit: CommitId) => Effect.Effect<void, never, R>;
   /** The host ends a build it started, with these verdicts. */
   readonly end: (build: BuildId, jobs: Report) => Effect.Effect<void, never, R>;
-  /** The host notes progress on a running build without ending it, as a job ending or a rewrite of its record would. */
-  readonly progress: (build: BuildId) => Effect.Effect<void, never, R>;
+  /**
+   * The host notes progress on a running build without ending it, as a job ending or a rewrite of its record would. Absent for a host that keeps
+   * nothing of a build's progress, as the memory host.
+   */
+  readonly progress?: (build: BuildId) => Effect.Effect<void, never, R>;
 }
 
 export interface SuiteOptions {
@@ -364,7 +367,8 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
     );
 
     // Plant: (al) date a running GitHub run by its updated_at; (am) list a running build at the clock's now; (an) on a start of a running build, write
-    // its time again into the host's state without telling readers; (ao) date an ended GitHub run by its run_started_at.
+    // its time again into the host's state without telling readers; (ao) date an ended GitHub run by its run_started_at; (ap) in GitHub's list,
+    // drop a running run that started before since.
     it.effect.prop(
       "H5 one time for a running build: at every read while builds start, start again, note progress and end, each build the reader last saw running was reported running once, list(epoch) and list(at) hold it at that same at, the at never moves, and it lies in the second its first start was called in, no later than that start returned; list(since a move) gives a running build at that at, which may be before since, and an ended one at or after since",
       { drawn: runningHostTexture },
@@ -409,7 +413,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
                   started.set(move.build, { before, after: yield* Clock.currentTimeMillis });
                 }
               } else if (move.kind === "progress") {
-                yield* subject.progress(move.build);
+                if (subject.progress !== undefined) {
+                  yield* subject.progress(move.build);
+                }
               } else {
                 yield* subject.end(move.build, move.jobs);
               }
@@ -460,6 +466,30 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             ),
             "(am) a scene build is read running in a later whole second than its first start",
           ).toBe(true);
+
+          // (ap) After the progress in a later second, a host that notes progress lists the build since that second, running from before it; a host
+          // that notes none does not list it.
+          const crossed = seen.reads.find((read) => read.index === scene.crossing);
+          const progressed = scene.moves[scene.crossing]?.build;
+          const said = progressed === undefined ? undefined : crossed?.last.get(progressed);
+          const listed = (crossed?.sinceMove ?? []).filter((each) => each.build === progressed);
+
+          expect(said?._tag, "(ap) the progressed build was last seen running").toBe("HostRunning");
+
+          if (subject.progress === undefined) {
+            expect(listed.map(whole), "(ap) a host that notes no progress does not list it since the progress").toEqual(
+              [],
+            );
+          } else {
+            expect(
+              listed.map(whole),
+              "(ap) a host that notes progress lists it once since the progress, running",
+            ).toEqual(said === undefined ? [] : [whole(said)]);
+            expect(
+              listed.every((each) => crossed !== undefined && DateTime.isLessThan(each.at, crossed.moved)),
+              "(ap) at its start, before since",
+            ).toBe(true);
+          }
 
           const times = new Map<BuildId, string>();
 
