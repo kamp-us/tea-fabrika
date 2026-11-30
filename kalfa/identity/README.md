@@ -131,8 +131,9 @@ yield* Stream.runForEach(accounts.authorize, (step) => (step._tag === "show" ? p
   the port gives, and so no change, project, span or error, has a token field.
 - **`Accounts.make(adapter)`** wraps every adapter the same way: one `identity.authorize` span per run; exactly one `show`, then
   exactly one `authorized` of the adapter's own site, then the end; each value read again through its schema, so a token hung on it
-  is dropped; each failure made again from its site and reason. Anything else is a bug in the adapter, and the stream dies; the
-  defect names the fault, never the value.
+  is dropped; each failure made again from its site and reason, so a token hung on it is dropped too. Anything else is a bug in the
+  adapter, and the stream dies; the defect names the fault, never the value. A defect of the adapter's own dies again with no cause
+  kept, since what it died with may hold a token. An interrupt passes through.
 - `@kalfa/identity/memory` gives `accounts(site)`, a memory site, and `MemorySite`, whose `script` queues what it answers next: an
   authorize of an account and its token, or `deny`, `expire`, `unreachable`, `rateLimited`. `@kalfa/identity/test` gives
   `accounts(name, subject, options)`, the laws every adapter passes, beside `suite`.

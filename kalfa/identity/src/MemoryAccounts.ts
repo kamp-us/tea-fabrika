@@ -12,20 +12,9 @@
  */
 import { Context, Effect, Layer, Option, Redacted, Ref, Stream } from "effect";
 import { Accounts, type Authorizing } from "./Accounts.ts";
+import type { Scripted } from "./AccountsTest.ts";
 import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
 import type { AccountId, Site } from "./Ids.ts";
-
-/**
- * What the memory site answers its next authorize: the account's number and the token the site hands out for it, or a refusal.
- *
- * @category models
- */
-export type Scripted =
-  | { readonly _tag: "authorize"; readonly id: AccountId; readonly token: string }
-  | { readonly _tag: "deny" }
-  | { readonly _tag: "expire" }
-  | { readonly _tag: "unreachable" }
-  | { readonly _tag: "rateLimited" };
 
 /**
  * The memory site's control: script what it answers next.

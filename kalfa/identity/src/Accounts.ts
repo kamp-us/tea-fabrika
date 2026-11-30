@@ -8,10 +8,10 @@
  * it answers: no value this port gives has a token, so no project, change, span or error past it can hold one. `Accounts.make` wraps an adapter so every
  * adapter gets the same checks and one span: exactly one `show`, then exactly one `authorized` of the adapter's own site, then the end. Each value is read
  * again through its schema, which keeps only its own fields, so a token an adapter wrongly hangs on a value is gone, and a failure is made again from its site
- * and reason. A broken order, an account or a failure of another site, or a value that is not one of these is a bug in the adapter, and the stream dies; the
+ * and reason. A defect of the adapter dies again with no cause kept, so a token it died with stays behind. A broken order, an account or a failure of another site, or a value that is not one of these is a bug in the adapter, and the stream dies; the
  * defect names the fault and never the value.
  */
-import { Context, Effect, Ref, Result, Schema, Stream } from "effect";
+import { Cause, Context, Effect, Option, Ref, Result, Schema, Stream } from "effect";
 import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
 import { AccountId, Site } from "./Ids.ts";
 
@@ -124,6 +124,26 @@ const refused = (
       : new AccountsUnavailable({ site: failure.site, reason: failure.reason });
   });
 
+/**
+ * How the adapter's stream stopped short of its end: a defect of its own dies again with no cause kept, since what it died with may hold a token; a failure is
+ * checked and made again; an interrupt passes through.
+ */
+const stopped = (
+  site: Site,
+  stage: Ref.Ref<Stage>,
+  cause: Cause.Cause<unknown>,
+): Effect.Effect<never, NotAuthorized | AccountsUnavailable> => {
+  if (Cause.hasDies(cause)) {
+    return fault(site, "died");
+  }
+
+  return Option.match(Cause.findErrorOption(cause), {
+    // No failure and no defect: only an interrupt, which passes through as one.
+    onNone: () => Effect.interrupt,
+    onSome: (error) => refused(site, stage, error),
+  });
+};
+
 /** The end of the adapter's stream: a defect unless the account came. */
 const ended = (site: Site, stage: Ref.Ref<Stage>): Effect.Effect<void> =>
   Effect.flatMap(Ref.get(stage), (now) =>
@@ -155,8 +175,8 @@ export class Accounts extends Context.Service<
       authorize: Stream.unwrap(
         Effect.map(Ref.make<Stage>("start"), (stage) =>
           adapter.authorize.pipe(
+            Stream.catchCause((cause) => Stream.fromEffect(stopped(site, stage, cause))),
             Stream.mapEffect((value) => step(site, stage, value)),
-            Stream.catch((error) => Stream.fromEffect(refused(site, stage, error))),
             Stream.concat(Stream.fromEffectDrain(ended(site, stage))),
             Stream.withSpan("identity.authorize", { attributes: { "kalfa.identity.site": site } }),
           ),

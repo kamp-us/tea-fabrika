@@ -9,9 +9,6 @@ import { Accounts, type Authorizing } from "./Accounts.ts";
 import { AccountId, type Site } from "./Ids.ts";
 import { SEED, watched } from "./Keys.test-support.ts";
 import type { SuiteOptions } from "./MembershipTest.ts";
-import type { Scripted } from "./MemoryAccounts.ts";
-
-export type { Scripted } from "./MemoryAccounts.ts";
 
 /**
  * What a runner gives the account laws: the site's name, a layer that builds a new site for each run of each law, and how to script what that site answers
@@ -24,6 +21,19 @@ export interface AccountsSubject<R, E> {
   readonly accounts: Layer.Layer<Accounts | R, E>;
   readonly script: (answer: Scripted) => Effect.Effect<void, never, R>;
 }
+
+/**
+ * What a site answers its next authorize, as a runner scripts it: an authorize of an account (its number and the token the site hands out for it), or a
+ * refusal.
+ *
+ * @category models
+ */
+export type Scripted =
+  | { readonly _tag: "authorize"; readonly id: AccountId; readonly token: string }
+  | { readonly _tag: "deny" }
+  | { readonly _tag: "expire" }
+  | { readonly _tag: "unreachable" }
+  | { readonly _tag: "rateLimited" };
 
 /** What one run draws: two tokens and two account ids, never one id. */
 const runTexture = Arbitrary.all({ token: tokenText, other: tokenText, id: accountNumber, second: accountNumber });

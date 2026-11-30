@@ -7,4 +7,4 @@
  * It imports no package of this repository.
  */
 export { layer, make } from "./MemoryLog.ts";
-export { accounts, MemorySite, type Scripted } from "./MemoryAccounts.ts";
+export { accounts, MemorySite } from "./MemoryAccounts.ts";
