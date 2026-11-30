@@ -519,7 +519,7 @@ export const downRun = (scene: DownScene, values: Settings.Values, commit: Commi
 // ---- a new layer whose first catch-up cannot end: the host's list fails or never answers, or the Ledger's read fails
 
 /** How a new layer's first catch-up is stuck. */
-export type Stuck = "list fails" | "list hangs" | "read fails";
+type Stuck = "list fails" | "list hangs" | "read fails";
 
 export const STUCK: ReadonlyArray<Stuck> = ["list fails", "list hangs", "read fails"];
 
