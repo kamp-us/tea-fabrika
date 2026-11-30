@@ -34,6 +34,22 @@ _Avoid_: machine, computer, host
 Something that acts for a human, with a name unique among that human's agents, and can do no more than its human may. An agent that another agent summoned has a parent, acts for its parent's human, and has a name unique among its parent's agents. Its writes are its own, never its human's. A summoned agent holds no key, and the brain stamps its writes; an agent that dials in on its own signs in with a key of kind `agent`. No agent holds a key of kind `human`. An agent's id is the id of the entry that joined it and is never used again; its name can be.
 _Avoid_: bot, assistant, delegate, a bare `for` (name the field for what it means: `actsFor`)
 
+**Summoned agent**:
+An agent a key of kind `human` brings in with a `joined`, holding no key. It is here while the key that summoned it is in and no `left` named it. In code, `Agent` case `summoned`, with `summonedBy` and `leftBy`.
+_Avoid_: spawned agent, child, subagent (an agent's own summon), session
+
+**Keyed agent**:
+An agent that dials in on its own with a key of kind `agent`, let in by a grant. It is here while its key is in, and leaves when the key goes out. In code, `Agent` case `keyed`.
+_Avoid_: bridged agent, dial-in agent, external agent
+
+**Joined**:
+The change that summons an agent, signed by a key of kind `human`.
+_Avoid_: summoned (the agent's case), spawned, added (a sheet's)
+
+**Left**:
+The change that makes a summoned agent leave, signed by a key of kind `human` of its own human.
+_Avoid_: dismissed (Agents'), removed, revoked (a key's)
+
 **Parent**:
 The agent that summoned another agent. When a parent leaves, every agent it summoned leaves with it.
 _Avoid_: owner, summoner, supervisor (Program's)
@@ -43,7 +59,7 @@ The first entry of a project, naming its first human, that human's first device 
 _Avoid_: founding, founded, init, setup, bootstrap
 
 **Change**:
-One signed fact about a project's members and keys: created, granted, revoked, invited, accepted, added or rotated, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
+One signed fact about a project's members and keys: created, granted, revoked, invited, accepted, added, rotated, joined or left, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
 _Avoid_: event, entry (the Ledger's), operation, fold
 
 **Membership**:

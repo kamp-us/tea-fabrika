@@ -1,5 +1,5 @@
 /**
- * A project: its humans, its keys, its invites and its agents, built only from signed changes.
+ * A project: its humans, its keys, its invites and its agents, keyed and summoned, built only from signed changes.
  *
  * **Details**
  *
@@ -13,7 +13,7 @@
 import { Array as Arr, Equal, HashMap, Option, Result } from "effect";
 import * as Change from "./Change.ts";
 import { ChangeRefused, type Reason } from "./Errors.ts";
-import { type HumanId, type KeyId, type ProjectId, publicKey, Revision } from "./Ids.ts";
+import { type AgentId, type AgentName, type HumanId, type KeyId, type ProjectId, publicKey, Revision } from "./Ids.ts";
 import { text as acceptText } from "./internal/accept.ts";
 import { verifies } from "./internal/ed25519.ts";
 import type { Kept } from "./Kept.ts";
@@ -59,9 +59,20 @@ const frozenInvite = (invite: Invite): Invite => {
   return Object.freeze({ ...invite, brings: Object.freeze(invite.brings), state: Object.freeze(state) });
 };
 
-/** An agent, frozen with its key, so no caller can point an agent at another key. */
-const frozenAgent = (agent: Agent): Agent =>
-  Object.isFrozen(agent) ? agent : Object.freeze({ ...agent, key: Object.freeze(agent.key) });
+/** An Option frozen when it is some. A none is Effect's one shared value, not the project's, so it is left as it is. */
+const frozenOption = <A>(option: Option.Option<A>): Option.Option<A> =>
+  Option.isSome(option) ? Object.freeze(option) : option;
+
+/** An agent, frozen with its key and the key that signed its `left`, so no caller can point an agent at another key. */
+const frozenAgent = (agent: Agent): Agent => {
+  if (Object.isFrozen(agent)) {
+    return agent;
+  }
+
+  return agent._tag === "keyed"
+    ? Object.freeze({ ...agent, key: frozenOption(agent.key) })
+    : Object.freeze({ ...agent, leftBy: frozenOption(agent.leftBy) });
+};
 
 const isIn = (key: Key): boolean => State.guards.in(key.state);
 
@@ -74,6 +85,8 @@ type Invited = typeof Change.Invited.Type;
 type Added = typeof Change.Added.Type;
 
 type Rotated = typeof Change.Rotated.Type;
+
+type Named = (typeof Change.Joined.Type)["agent"];
 
 /** The state of an invite whose key was accepted or granted: the key, its kind and the sheet it carried. */
 type Taken = typeof InviteState.cases.accepted.Type | typeof InviteState.cases.granted.Type;
@@ -240,6 +253,10 @@ export class Project {
         return this.#revoke(signer, change.key);
       case "invited":
         return this.#invite(signer, change, kept.keptAt);
+      case "joined":
+        return this.#join(signer, change.agent);
+      case "left":
+        return this.#leave(signer, change.agent);
     }
   }
 
@@ -279,17 +296,50 @@ export class Project {
     );
   }
 
+  /** Every agent of this human that is here, keyed and summoned, in the order they came. */
+  agentsFor(human: HumanId): ReadonlyArray<Agent> {
+    return this.agents.filter((agent) => agent.human === human && this.#present(agent));
+  }
+
+  /** The sender of this human's agent of this name that is here, or none. A keyed agent's holds its key, as `sender` gives it; a summoned agent's holds none. */
+  agent(human: HumanId, name: AgentName): Option.Option<Sender> {
+    return Option.fromNullishOr(this.agentsFor(human).find((agent) => agent.name === name)).pipe(
+      Option.map((agent) =>
+        Option.match(agent.key, {
+          onNone: () => Sender.cases.agent.make({ id: agent.id, name: agent.name, actsFor: agent.human }),
+          onSome: (key) => Sender.cases.agent.make({ id: agent.id, name: agent.name, actsFor: agent.human, key }),
+        }),
+      ),
+    );
+  }
+
   /** The agent whose key this is. */
   #agentOf(id: KeyId): Option.Option<Agent> {
     return Option.fromNullishOr(this.agents.find((agent) => Option.contains(agent.key, id)));
   }
 
-  /** Whether an agent is still here: its key is in. An agent with no key has nothing to take out. */
+  /**
+   * Whether an agent is still here. A keyed agent is here while its key is in; a summoned one while no `left` named it and the key that summoned it is in, so
+   * every way that key goes out makes it leave.
+   */
   #present(agent: Agent): boolean {
-    return Option.match(agent.key, {
-      onNone: () => true,
-      onSome: (id) => Option.exists(this.key(id), isIn),
-    });
+    switch (agent._tag) {
+      case "keyed":
+        return Option.exists(agent.key, (id) => Option.exists(this.key(id), isIn));
+      case "summoned":
+        return Option.isNone(agent.leftBy) && Option.exists(this.key(agent.summonedBy), isIn);
+    }
+  }
+
+  /** Why an agent of this id and name cannot come in for this human, if it cannot: its id was ever an agent's, or its name is a present agent's of the human. */
+  #unfit(human: HumanId, named: Named): Reason | undefined {
+    if (this.agents.some((agent) => agent.id === named.id)) {
+      return "AgentKnown";
+    }
+
+    return this.agents.some((agent) => agent.human === human && agent.name === named.name && this.#present(agent))
+      ? "NameTaken"
+      : undefined;
   }
 
   /**
@@ -439,7 +489,9 @@ export class Project {
     const next: Key = { ...old, id: change.next, state: State.cases.in.make({}) };
     const keys = this.keys.map((key) => (key.id === old.id ? { ...key, state: rotated } : key));
     const agents = this.agents.map((agent) =>
-      Option.contains(agent.key, old.id) ? { ...agent, key: Option.some(change.next) } : agent,
+      agent._tag === "keyed" && Option.contains(agent.key, old.id)
+        ? { ...agent, key: Option.some(change.next) }
+        : agent,
     );
 
     return this.#with({ keys: [...keys, next], agents });
@@ -510,17 +562,11 @@ export class Project {
 
     const human: HumanId = signer.human;
     const named = change.agent;
+    // An agent's id is never used again, keyed or summoned, here or gone; its name is unique among its human's agents that are still here.
+    const unfit = named === undefined ? undefined : this.#unfit(human, named);
 
-    // An agent's id is never used again, whether its key is in or out; its name is unique among its human's agents that are still here.
-    if (named !== undefined && this.agents.some((agent) => agent.id === named.id)) {
-      return refuse("AgentKnown");
-    }
-
-    if (
-      named !== undefined &&
-      this.agents.some((agent) => agent.human === human && agent.name === named.name && this.#present(agent))
-    ) {
-      return refuse("NameTaken");
+    if (unfit !== undefined) {
+      return refuse(unfit);
     }
 
     const key: Key = {
@@ -534,7 +580,10 @@ export class Project {
     const agents =
       named === undefined
         ? this.agents
-        : [...this.agents, { id: named.id, name: named.name, human, key: Option.some(change.key) }];
+        : [
+            ...this.agents,
+            { _tag: "keyed", id: named.id, name: named.name, human, key: Option.some(change.key) } as const,
+          ];
 
     return this.#with({ keys: [...this.keys, key], agents });
   }
@@ -690,6 +739,55 @@ export class Project {
     const state = State.cases.in.make({});
 
     return keys.map(([id, kind]) => ({ id, kind, human: signer.human, origin, state }));
+  }
+
+  /** A key of kind `human` summons an agent for its human. No key moves, so no human's keys are stamped. */
+  #join(signer: Key, named: Named): Result.Result<Project, ChangeRefused> {
+    const unfit = this.#unfit(signer.human, named);
+
+    if (unfit !== undefined) {
+      return refuse(unfit);
+    }
+
+    const agent: Agent = {
+      _tag: "summoned",
+      id: named.id,
+      name: named.name,
+      human: signer.human,
+      key: Option.none(),
+      summonedBy: signer.id,
+      leftBy: Option.none(),
+    };
+
+    return this.#with({ agents: [...this.agents, agent] });
+  }
+
+  /**
+   * A key of kind `human` of a summoned agent's own human makes it leave: any such key that is in, not only the one that summoned it. A keyed agent goes out
+   * when its key is revoked, never here.
+   */
+  #leave(signer: Key, id: AgentId): Result.Result<Project, ChangeRefused> {
+    const agent = this.agents.find((each) => each.id === id);
+
+    if (agent === undefined) {
+      return refuse("UnknownAgent");
+    }
+
+    if (agent._tag !== "summoned") {
+      return refuse("NotSummoned");
+    }
+
+    if (agent.human !== signer.human) {
+      return refuse("OtherHuman");
+    }
+
+    if (!this.#present(agent)) {
+      return refuse("AgentLeft");
+    }
+
+    const left: Agent = { ...agent, leftBy: Option.some(signer.id) };
+
+    return this.#with({ agents: this.agents.map((each) => (each === agent ? left : each)) });
   }
 
   #revoke(signer: Key, named: KeyId): Result.Result<Project, ChangeRefused> {

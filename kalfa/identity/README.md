@@ -43,8 +43,11 @@ const next = Result.flatMap(started, (project) => project.apply(kept)); // Resul
   holds `sentBy`, the sender the gateway stamped, when one was handed over; only a `rotated` reads it.
 - **`project.keys`** lists every key in the order it came, in or out. A key that is out stays in the list for good, so it can never
   come back in, by a new grant or by an old one sent again.
-- **`project.agents`** lists every agent in the order it came, with its id, its name, its human and its key. An agent whose key is
-  out stays in the list, so its id is never used again.
+- **`project.agents`** lists every agent in the order it came, keyed or summoned, here or gone, with its id, its name, its human and
+  its key, if it holds one. An agent that left stays in the list, so its id is never used again.
+- **`project.agentsFor(human)`** lists the agents of that human that are here, keyed and summoned, in the order they came.
+  **`project.agent(human, name)`** gives the sender of that human's agent of that name that is here, or none: a keyed agent's holds
+  its key, the very sender `project.sender(key)` gives, and a summoned agent's holds none. Both are plain calls, with no Effect.
 - **`project.humans`** lists every human, each with its `joins`, oldest first: `created`, or `invited` with the invite, who invited
   and who granted. A human who started over has one more join. `project.human(id)` finds one.
 - **`project.invites`** lists every invite in the order it came, open, accepted or granted, and never removes one.
@@ -61,8 +64,29 @@ A grant of kind `agent` names the agent, its id and its name, and no other grant
 ```
 
 An agent's id is 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id, and it is never used again. Its
-name is 1 to 64 letters, digits, `-` and `_`, unique among its human's agents whose key is in. A grant of kind `agent` with no
+name is 1 to 64 letters, digits, `-` and `_`, unique among its human's agents that are here. A grant of kind `agent` with no
 `agent` field, or of another kind with one, is `NotAChange`. Every other grant has the same text it had before agents.
+
+## Summoned agents
+
+An agent is one of two cases. A **keyed** agent dials in on its own with a key of kind `agent`, let in by a grant, and is here while
+its key is in. A **summoned** agent is brought in by a key of kind `human` with one signed change, and holds no key (decision 0054):
+
+```text
+{"_tag":"joined","project":"p1","agent":{"id":"a1","name":"lead"}}\n   // signed by a key of kind human: the agent acts for its human
+{"_tag":"left","project":"p1","agent":"a1"}\n                          // signed by a key of kind human of the agent's own human
+```
+
+- A summoned agent is here while the key that summoned it is in and no `left` named it. So every way that key goes out makes the agent
+  leave with it: a revoke, by either human, a start-over and a recovery. A key that is out never comes back in, so a leave is for good.
+- Ids and names follow the grant's rules, across both cases: an id is never used again, by a grant or a `joined`, keyed or summoned,
+  here or gone; a name is unique among the agents of one human that are here, and free again once the agent leaves.
+- Any key of kind `human` of the agent's own human that is in may sign the `left`, not only the key that summoned it. A `left` of a
+  keyed agent is `NotSummoned`: a keyed agent goes out when its key is revoked.
+- A `joined` and a `left` move no key, so neither counts as a change to a human's keys: an `added` whose `seen` is before one still
+  lands.
+- A summoning key is of kind `human`, and that kind never rotates, so nothing follows a summoner. A rotate of a window or an agent's key
+  makes no summoned agent leave.
 
 ## Invites
 
@@ -99,8 +123,9 @@ exactly one day is still in time. The day bounds the accept, not the grant: a ke
 it. One public key has one use in a project: a key, a sheet, an invite, or a key or sheet waiting on an accepted invite. Who may
 invite whom is the app's Permissions rule, not Identity's. A key of kind `human` may revoke a key of another human.
 
-When a human starts over, every keyed agent of theirs leaves in the same step: an agent is here only while its key is in, so its key
-gets no sender, its name is free again for that human, and its id stays used.
+When a human starts over, every agent of theirs leaves in the same step: a keyed agent is here only while its key is in, and a summoned
+one while the key that summoned it is in. Its key gets no sender, `project.agent` gives none, its name is free again for that human,
+and its id stays used.
 
 ## Sign-in
 
@@ -222,7 +247,7 @@ cause is written as `<redacted>`.
 
 | Span | Attributes |
 |---|---|
-| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.seen` for an `added`, `kalfa.identity.replaces` (the key it replaces) for a `rotated`, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
+| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.seen` for an `added`, `kalfa.identity.replaces` (the key it replaces) for a `rotated`, `kalfa.identity.agent` (the agent's id) for a `joined` and a `left`, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
 | `identity.view` | `kalfa.identity.project` and `kalfa.identity.revision` when a project is held |
 | `identity.changes` | one per catch-up a subscriber's stream runs, with the project and revision after it |
 | `identity.prove` | `kalfa.identity.project` and `kalfa.identity.key`; the signer's span is its child |
@@ -345,11 +370,11 @@ never disagree. The check has three steps, in order:
 7. An `added` signed by a sheet takes the recovery path below, and one signed by a key of kind `human` the new-sheet path; by any other
    kind it is `NotHuman`. Any other change: the signing key is of kind `human`, else `NotHuman`.
 8. A grant with no invite: the key was never used in the project, as a key in or out, an invite, or a waiting key or sheet, else `KeyKnown`. A grant of kind `agent`: its id is no agent's id in the
-   project, now or before, else `AgentKnown`; its name is not the name of an agent of the signer's human whose key is in, else
-   `NameTaken`. The key comes in with its granter's human, and the agent with it.
+   project, keyed or summoned, now or before, else `AgentKnown`; its name is not the name of an agent of the signer's human that is
+   here, else `NameTaken`. The key comes in with its granter's human, and the agent with it.
 9. A revoke: the key is in the project and in, else `NotIn`; it is not the signer, else `SelfRevoke`; it is not the sheet, else
    `SheetNotRevoked`. It goes out, and so does every key that is in, of kind `window`, `agent`, `hands` or `command`, that it let in.
-   A key of kind `human` never goes out with another: every device is an equal root.
+   A key of kind `human` never goes out with another: every device is an equal root. The agents a key summoned leave with it.
 
 10. An invite: the invite key was never used in the project, else `KeyKnown`. A new human is not in the project, else `HumanKnown`;
     the same human is, else `UnknownHuman`; an own key is the signer's human's, else `OtherHuman`. It is open, made by the signer at
@@ -358,6 +383,11 @@ never disagree. The check has three steps, in order:
     not in the project, else `KeyKnown`; the kind is the accepted kind, else `WrongKind`; a new human is still not in, else
     `HumanKnown`; an own key's grant is signed by a key of that human, else `OtherHuman`. Then it lands as the table under
     "Invites" says, and the invite is granted.
+12. A `joined`: its id is no agent's id in the project, keyed or summoned, now or before, else `AgentKnown`; its name is not the name
+    of an agent of the signer's human that is here, else `NameTaken`. The agent comes in, summoned by the signer, for its human.
+13. A `left`: the project has an agent of this id, else `UnknownAgent`; it is summoned, else `NotSummoned`; it acts for the signer's
+    human, else `OtherHuman`; it is here, else `AgentLeft` (it left already, or the key that summoned it is out). Its `leftBy` is the
+    signer.
 
 **The accept path**, for an `accepted` signed by a key the project does not have. The two signatures come first, so nobody without
 the link learns whether an invite exists, is taken or is out of time:
