@@ -385,7 +385,7 @@ it.effect.prop(
 // matching-refs answer outside the asked first part; keep `HostUnavailable` for an answer about something else; map `pointsAt` to
 // `HostUnreadable`.
 it.effect.prop(
-  "GC6 answers refused on this side: a folder entry of an unknown mode, a cut folder, a name with a /, a sha256 tree id, a parent answer of another commit, a branch read of another branch and a matching-refs page outside the asked first part give HostUnreadable and send no ref write, a ref write answered at another commit gives WriteMayHaveApplied, never a commit",
+  "GC6 answers refused on this side: a folder entry of an unknown mode, a cut folder, a name with a /, a sha256 tree id, a parent answer of another commit, a branch read of another branch, a matching-refs page outside the asked first part and one with a branch name git refuses give HostUnreadable and send no ref write, a ref write answered at another commit gives WriteMayHaveApplied, never a commit",
   { drawn: gitDataScene },
   ({ drawn }) =>
     Effect.gen(function* () {
