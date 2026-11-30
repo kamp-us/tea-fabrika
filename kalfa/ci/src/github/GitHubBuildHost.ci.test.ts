@@ -76,7 +76,8 @@ const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) 
     ),
   );
 
-// G7. Plant: answer holds from the commits held when the layer was made only: H2 red; read a run canceled with no red job as HostEnded: H3 (w) red.
+// G7. Plant: answer holds from the commits held when the layer was made only: H2 red; read a run canceled with no red job as HostEnded: H3 (w) red;
+// date a running run by its updated_at: H5 (al) red.
 BuildHostTest.suite(
   "github",
   {
@@ -90,6 +91,12 @@ BuildHostTest.suite(
             jobs: jobsFrom(jobs),
           }),
         ),
+        TestClock.adjust(SUITE_POLL),
+      ),
+    // Progress on GitHub that ends nothing changes only the run's `updated_at`, as a job ending or a rewrite of the run does; then every reader polls once.
+    progress: (build) =>
+      Effect.andThen(
+        StandIn.use((standIn) => standIn.touch(ciBranch(build))),
         TestClock.adjust(SUITE_POLL),
       ),
   },

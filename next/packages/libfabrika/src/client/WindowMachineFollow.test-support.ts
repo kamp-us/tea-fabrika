@@ -12,6 +12,12 @@ import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { ExitReason } from "../processes/ExitReason.ts";
 import { clientInbox, Down, inSignalSpace, NoProc, Recipient, signalId } from "../processes/Process.ts";
+import {
+  CRASH_WORDS,
+  type DownBody,
+  type RestartedBody,
+  restartReason,
+} from "../processes/RestartReason.test-support.ts";
 import { PAGE } from "../transport/Wire.ts";
 import {
   type Answer,
@@ -58,7 +64,8 @@ import { type WindowModel, type WindowMsg } from "./WindowMachine.ts";
 // except for a session whose connection object was evicted without its close. Before each step the
 // brain may crash a name's process, restart it, churn hundreds of lives at once, add another
 // writer's entry, or put a forged letter in the inbox: another writer's, under a plain id, for
-// another tab, for an earlier dial's ref, or no DOWN at all.
+// another tab, for an earlier dial's ref, or no DOWN at all. A restart's reason is the supervisor's:
+// the crash's phase word, or `restart` when a person asked or the life before it did not crash.
 
 export const OTHER_TAB = "tab_01m6v5270hf3c8x2q7w9z4k5mp";
 
@@ -104,6 +111,8 @@ type Follow = World & {
   monitors: Array<{ readonly ref: string; readonly pid: string; readonly session: string }>;
   next: number;
   cuts: number;
+  /** Each ended brain life's exit, by pid. */
+  exits: Map<string, ExitReason>;
 };
 
 const followChoice = fc.record({
@@ -202,6 +211,7 @@ const crash = (w: Follow, name: string, reason: ExitReason) => {
     body: { process: pid, reason },
   });
   w.live.set(name, null);
+  w.exits.set(pid, reason);
 
   for (const watch of Arr.filter(w.watches, (x) => x.live && x.pid === pid)) {
     signal(w, watch.ref, pid, reason, watch.session);
@@ -209,7 +219,7 @@ const crash = (w: Follow, name: string, reason: ExitReason) => {
   }
 };
 
-const place = (w: Follow, name: string) => {
+const place = (w: Follow, name: string, asked = false) => {
   const pid = processAt(w.next++);
   const after = lastLife(w, name);
   append(w, lifeFacts(w, name), {
@@ -220,11 +230,14 @@ const place = (w: Follow, name: string) => {
   });
 
   if (after !== null) {
+    // `place` runs only on a name that is not live, and only `crash` ends a life, so the exit is kept.
+    const exit = Option.getOrThrow(Option.fromNullishOr(w.exits.get(after)));
+    const reason = restartReason(exit, asked);
     append(w, lifeFacts(w, name), {
       _tag: "restarted",
       by: BRAIN_BY,
       id: JSON.stringify(["restarted", pid]),
-      body: { process: pid, after, name, reason: "crashed", build: "h" },
+      body: { process: pid, after, name, reason, build: "h" } satisfies RestartedBody,
     });
   }
 
@@ -240,7 +253,7 @@ const brainStep = (w: Follow, c: FollowChoice) => {
   if (k <= 1) {
     crash(w, name, EXITS[c.aux % EXITS.length]!);
   } else if (k <= 3 && live === null) {
-    place(w, name);
+    place(w, name, c.aux % 2 === 0); // half the time a person asked for it
   } else if (k === 4 && c.aux % 4 === 0) {
     // Many lives at once: a history past one page, ending live or ended.
     crash(w, name, EXITS[c.aux % EXITS.length]!);
@@ -276,7 +289,12 @@ const brainStep = (w: Follow, c: FollowChoice) => {
           _tag: "down",
           by: BRAIN_BY,
           id: JSON.stringify(["down", pid, w.rev]),
-          body: { process: pid, reason: "too_many", crashes: 1, until: 0 },
+          body: {
+            process: pid,
+            reason: CRASH_WORDS[c.ms % CRASH_WORDS.length]!,
+            crashes: 1,
+            until: 0,
+          } satisfies DownBody,
         })),
       ),
     );
@@ -416,6 +434,7 @@ export const follow = (list: ReadonlyArray<FollowChoice>, each: (e: FollowEvent)
     monitors: [],
     next: 0,
     cuts: 0,
+    exits: new Map<string, ExitReason>(),
   });
 
   // Two names start live; the third has never started.

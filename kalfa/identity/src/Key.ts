@@ -1,8 +1,9 @@
 /**
  * A key of a project: what it acts as, whose it is, how it came in and whether it is still in; a human and how they joined; an invite and where it stands;
- * and an agent of a project, keyed or summoned.
+ * an agent of a project, keyed or summoned; and a human's link to an account on another site.
  */
 import { type Array as Arr, type Option, Schema } from "effect";
+import type { OutsideAccount } from "./Accounts.ts";
 import { type AgentId, type AgentName, type HumanId, KeyId } from "./Ids.ts";
 
 /**
@@ -163,3 +164,15 @@ interface Summoned {
  * @category models
  */
 export type Agent = Keyed | Summoned;
+
+/**
+ * A human's link to an account on another site, and the key of kind `human` that signed its `linked`. It is here while that key is in, so it goes when the key
+ * goes out. A link stays in the project forever, here or gone.
+ *
+ * @category models
+ */
+export interface Link {
+  readonly account: OutsideAccount;
+  readonly human: HumanId;
+  readonly linkedBy: KeyId;
+}

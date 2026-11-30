@@ -33,7 +33,7 @@ import * as fc from "fast-check";
 import { A, ExitReason, fcErrorClass, from } from "../../processes/Process.test-support.ts";
 import { Policy, Supervision, supervisor } from "./supervisor.ts";
 
-/** @internal The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** @internal The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 export const Tag = Schema.TaggedUnion({
   abandoned: {},

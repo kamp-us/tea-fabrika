@@ -1,6 +1,6 @@
 /**
- * What a project answers with when it does not take a change, what sign-in answers with when it admits no sender, and what Membership answers with when its
- * log could not answer.
+ * What a project answers with when it does not take a change, what sign-in answers with when it admits no sender, what Membership answers with when its
+ * log could not answer, and what an authorize on another site answers with when it gives no account.
  *
  * **Details**
  *
@@ -11,10 +11,10 @@
  */
 import { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Redacted, Schema } from "effect";
-import { KeyId } from "./Ids.ts";
+import { KeyId, Site } from "./Ids.ts";
 
 /**
- * The thirty-three reasons a change is refused.
+ * The thirty-five reasons a change is refused.
  *
  * @category models
  */
@@ -45,6 +45,8 @@ export const Reason = Schema.Literals([
   "SheetCarried",
   "OtherHuman",
   "HumanKnown",
+  "AccountKnown",
+  "SiteLinked",
   "UnknownHuman",
   "NoDevice",
   "DeviceCarried",
@@ -121,3 +123,31 @@ export class SignInRefused extends Schema.TaggedError<SignInRefused, { readonly 
 export class UnknownKey extends Schema.TaggedError<UnknownKey, { readonly brand: unique symbol }>()("UnknownKey", {
   key: KeyId,
 }) {}
+
+/**
+ * An authorize that gave no account: the person said no on the site (`denied`), or the code ran out first (`expired`). It is final: run it again. It holds the
+ * site and the reason, and no code, address or token.
+ *
+ * @category refusals
+ */
+export class NotAuthorized extends Schema.TaggedError<NotAuthorized, { readonly brand: unique symbol }>()(
+  "NotAuthorized",
+  {
+    site: Site,
+    reason: Schema.Literals(["denied", "expired"]),
+  },
+) {}
+
+/**
+ * The site could not answer an authorize: it could not be reached, or it said to slow down. A retry may help. It holds the site and the reason, and no code,
+ * address or token.
+ *
+ * @category failures
+ */
+export class AccountsUnavailable extends Schema.TaggedError<AccountsUnavailable, { readonly brand: unique symbol }>()(
+  "AccountsUnavailable",
+  {
+    site: Site,
+    reason: Schema.Literals(["unreachable", "rateLimited"]),
+  },
+) {}

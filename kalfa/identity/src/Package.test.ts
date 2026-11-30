@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Predicate, Schema } from "effect";
 import { parseSync } from "oxc-parser";
+import * as AccountsFile from "./Accounts.ts";
+import * as AccountsTest from "./AccountsTest.ts";
 import * as Change from "./Change.ts";
 import * as Errors from "./Errors.ts";
 import * as Ids from "./Ids.ts";
@@ -20,11 +22,16 @@ import * as KeptFile from "./Kept.ts";
 import * as Key from "./Key.ts";
 import * as Membership from "./Membership.ts";
 import * as MembershipLog from "./MembershipLog.ts";
+import * as MembershipTest from "./MembershipTest.ts";
+import * as MemoryEntry from "./Memory.ts";
+import * as MemoryAccounts from "./MemoryAccounts.ts";
+import * as MemoryLog from "./MemoryLog.ts";
 import * as Project from "./Project.ts";
 import * as SenderFile from "./Sender.ts";
 import * as SheetFile from "./Sheet.ts";
 import * as Signed from "./Signed.ts";
 import * as SignIn from "./SignIn.ts";
+import * as TestEntry from "./Test.ts";
 
 const root = join(import.meta.dirname, "..");
 
@@ -59,8 +66,9 @@ const manifest = () =>
 
 const OURS = [part("@kal", "fa/"), part("@kam", "pus/"), part("@tea-", "fabrika/"), part("@dem", "lik/")];
 
-// P1. Plant: add `@kalfa/diagnostics`; point `./test` at another file; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`.
-it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory, /test and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
+// P1. Plant: add `@kalfa/diagnostics`; point `./test` at another file; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`; point `./memory` back
+// at `MemoryLog.ts`.
+it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory (src/Memory.ts), /test (src/Test.ts) and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -91,8 +99,8 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
   expect(Object.keys(found.optionalDependencies ?? {}), "no optional dependency").toEqual([]);
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
-    "./memory": "./src/MemoryLog.ts",
-    "./test": "./src/MembershipTest.ts",
+    "./memory": "./src/Memory.ts",
+    "./test": "./src/Test.ts",
     "./package.json": "./package.json",
   });
 
@@ -102,12 +110,16 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
 });
 
 // P2. Plant: export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
-// `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`.
-it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, UnknownKey and WordsRefused, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human and Signer, and nothing from internal/", () => {
+// `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`; leave `MemorySite` out of `/memory`.
+it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey and WordsRefused, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, and /test exactly accounts and suite, each the very one its file makes", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
-  expect(Object.keys(Root).toSorted(), "the root exports its twenty-two names and no other").toEqual([
+  expect(Object.keys(Root).toSorted(), "the root exports its twenty-nine names and no other").toEqual([
+    "AccountId",
+    "Accounts",
+    "AccountsUnavailable",
     "AgentId",
     "AgentName",
+    "Authorizing",
     "Change",
     "ChangeRefused",
     "HumanId",
@@ -117,6 +129,8 @@ it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change
     "Kind",
     "Membership",
     "MembershipLog",
+    "NotAuthorized",
+    "OutsideAccount",
     "Project",
     "ProjectId",
     "Revision",
@@ -126,9 +140,30 @@ it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change
     "SignIn",
     "SignInRefused",
     "Signed",
+    "Site",
     "UnknownKey",
     "WordsRefused",
   ]);
+  expect(Root.Accounts, "the port").toBe(AccountsFile.Accounts);
+  expect(Root.Authorizing, "what the port gives").toBe(AccountsFile.Authorizing);
+  expect(Root.OutsideAccount, "the outside account").toBe(AccountsFile.OutsideAccount);
+  expect(Root.AccountId, "the account id").toBe(Ids.AccountId);
+  expect(Root.Site, "the site").toBe(Ids.Site);
+  expect(Root.NotAuthorized, "not authorized").toBe(Errors.NotAuthorized);
+  expect(Root.AccountsUnavailable, "the site could not answer").toBe(Errors.AccountsUnavailable);
+  expect(Object.keys(MemoryEntry).toSorted(), "/memory's four names").toEqual([
+    "MemorySite",
+    "accounts",
+    "layer",
+    "make",
+  ]);
+  expect(MemoryEntry.make, "/memory's make").toBe(MemoryLog.make);
+  expect(MemoryEntry.layer, "/memory's layer").toBe(MemoryLog.layer);
+  expect(MemoryEntry.accounts, "/memory's accounts").toBe(MemoryAccounts.accounts);
+  expect(MemoryEntry.MemorySite, "/memory's MemorySite").toBe(MemoryAccounts.MemorySite);
+  expect(Object.keys(TestEntry).toSorted(), "/test's two names").toEqual(["accounts", "suite"]);
+  expect(TestEntry.suite, "/test's suite").toBe(MembershipTest.suite);
+  expect(TestEntry.accounts, "/test's accounts").toBe(AccountsTest.accounts);
   expect(Object.keys(Root.Sheet).toSorted(), "Sheet's three names").toEqual(["Label", "make", "signer"]);
   expect(Root.Sheet.Label, "Sheet.Label").toBe(SheetFile.Label);
   expect(Root.Sheet.make, "Sheet.make").toBe(SheetFile.make);
@@ -176,8 +211,16 @@ it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change
   expect(Root.SignIn.fromBytes, "SignIn.fromBytes").toBe(SignIn.fromBytes);
 
   // The types the root gives: this line does not compile without them.
-  const types: [Root.Agent?, Root.Key?, Root.Human?, Root.Invite?, Root.Signer<never, never>?, Root.Sender?] = [];
-  expect(types, "the types Agent, Key, Human, Invite, Signer and Sender are the root's").toEqual([]);
+  const types: [
+    Root.Agent?,
+    Root.Key?,
+    Root.Human?,
+    Root.Invite?,
+    Root.Signer<never, never>?,
+    Root.Sender?,
+    Root.Link?,
+  ] = [];
+  expect(types, "the types Agent, Key, Human, Invite, Signer, Sender and Link are the root's").toEqual([]);
 
   // Nothing of internal/: none of its functions, at the root or one level into any of its names.
   const reached = Object.values(Root).flatMap((each) =>
@@ -352,14 +395,19 @@ it("L1 scenario: the product files import no package of this repository but the 
   expect(files, "the files the law reads").toEqual(
     expect.arrayContaining([
       "index.ts",
+      "Accounts.ts",
+      "AccountsTest.ts",
       "Errors.ts",
       "Ids.ts",
       "Membership.ts",
       "MembershipLog.ts",
       "MembershipTest.ts",
+      "Memory.ts",
+      "MemoryAccounts.ts",
       "MemoryLog.ts",
       "Project.ts",
       "Sheet.ts",
+      "Test.ts",
       "Signed.ts",
       join("internal", "ed25519.ts"),
       join("internal", "held.ts"),
@@ -443,10 +491,23 @@ const supportImports = (file: string): ReadonlyArray<string> =>
     .imports.filter(({ from }) => from.startsWith("./") && from.endsWith(".test-support.ts"))
     .map(({ from }) => from.slice(2));
 
-// L3. Plant: import `BadRow` from `@kalfa/ledger` in `MembershipTest.ts`; import `Log.test-support.ts` from `MembershipTest.ts`.
-it("L3 scenario: /memory and /test stand alone: MemoryLog.ts, MembershipTest.ts and every test-support file they reach through local imports import no package of this repository", () => {
-  // scenario: as L1, followed through the test-support files the two entry points import.
-  const reached = new Set<string>(["MemoryLog.ts", "MembershipTest.ts"]);
+// L3. Plant: import `BadRow` from `@kalfa/ledger` in `MembershipTest.ts`; import `Log.test-support.ts` from `MembershipTest.ts`; import `@kalfa/ledger` in
+// `AccountsTest.ts`.
+it("L3 scenario: /memory and /test stand alone: Memory.ts, Test.ts, the files they re-export (MemoryLog.ts, MemoryAccounts.ts, MembershipTest.ts and AccountsTest.ts) and every test-support file they reach through local imports import no package of this repository", () => {
+  // scenario: as L1, followed through the test-support files the entry points import. The two entry files re-export these four files and no other.
+  const ENTRIES = ["Memory.ts", "Test.ts"];
+  const REEXPORTED = ["AccountsTest.ts", "MembershipTest.ts", "MemoryAccounts.ts", "MemoryLog.ts"];
+  const local = (file: string) =>
+    parse(file)
+      .imports.filter(({ from }) => from.startsWith("./"))
+      .map(({ from }) => from.slice(2));
+
+  expect(
+    [...new Set(ENTRIES.flatMap(local))].toSorted(),
+    "the entry files re-export these four files and no other",
+  ).toEqual(REEXPORTED);
+
+  const reached = new Set<string>([...ENTRIES, ...REEXPORTED]);
   const queue = [...reached];
 
   for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
@@ -459,11 +520,16 @@ it("L3 scenario: /memory and /test stand alone: MemoryLog.ts, MembershipTest.ts 
   }
 
   expect([...reached].toSorted(), "the files the law reads").toEqual([
+    "Accounts.test-support.ts",
+    "AccountsTest.ts",
     "History.test-support.ts",
     "Invite.test-support.ts",
     "Keys.test-support.ts",
     "MembershipTest.ts",
+    "Memory.ts",
+    "MemoryAccounts.ts",
     "MemoryLog.ts",
+    "Test.ts",
   ]);
 
   for (const file of reached) {

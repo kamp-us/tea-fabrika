@@ -41,8 +41,8 @@ same Ledger answers as the old one did.
 
 `request(ask, id)`, in order:
 
-1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, kept in the setting's order with no repeats,
-   each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
+1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, in the order the setting reads its table
+   (a name that is an array index, such as `7` but not `07`, first, then the rest as written) with no repeats, each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
    `NothingCounts`, before anything is read: such a build could never pass or fail. This is the plan's lean, chosen
    for now; the owner may overturn it for "let it run and answer failed".
 2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
@@ -104,7 +104,8 @@ one build only inside that host, so two repositories never share a host.
 | `list(since)` | each build whose last change is at or after `since`, once, as it is now |
 | `changes` | every change after the reader joined, in order |
 
-A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`.
+A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`. A running
+build's `at` is when it started: it does not move while the build runs, and `list` and `changes` give the same one.
 
 The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given and stamps each change with Effect's
 `Clock`. A `start` of a build it holds under another commit dies, naming the build and both commits, so a host shared by
@@ -113,7 +114,8 @@ mistake fails loudly. Its controls are on their own service, `MemoryBuildHost`, 
 calls asked, in order, each start with the jobs it was asked to run. A failing `changes` also ends every reader that had joined.
 
 `@kalfa/ci/test` holds the laws every host passes: a host's test gives `suite` a `Subject`, which says how to make a
-host that holds some commits, and how that host holds one more commit and ends a build.
+host that holds some commits, and how that host holds one more commit, notes progress on a running build and ends a
+build.
 
 ## The GitHub host
 
@@ -258,10 +260,19 @@ the reason first: a retry never helps after `BadRow`.
 |---|---|---|
 | `ci.classes` | the priority classes, at least one, each once, highest first | `["fix", "main", "normal"]` |
 | `ci.slots` | how many builds run at once, a whole number from 1 | 5 |
-| `ci.jobs` | each job as `{ name, counts }`, at least one, each name once, at least one that counts | none: required |
+| `ci.jobs` | a table from each job's name to `{ counts }`, at least one that counts | none: required |
 | `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1 | 10 |
 
-An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take.
+```toml
+# The jobs, in the app's settings file: each name once, as a table can only hold it.
+[ci.jobs]
+lint = { counts = true }
+e2e = { counts = false }
+```
+
+An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take, with the jobs
+as a list of `{ name, counts }`. Each of these settings has an exact JSON Schema form, so the editor takes what the start
+takes.
 
 ## Spans
 
