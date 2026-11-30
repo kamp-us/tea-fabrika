@@ -1,17 +1,19 @@
 // The suite root's sweep (`suite-root.sweep.ts`), on real processes. Main Vitest calls `sweep` on
 // its `exit` and as its teardown: it ends every child process a fixture noted, then removes the root.
-// Here the law makes a root of its own, notes real children in it and calls `sweep` itself; the path
-// through main Vitest's signal handler is held by L16's pinned laws (`resources.laws.visual.test.ts`).
+// Here the law makes a root with the real `setup` and a stub project, notes real children in it and
+// calls `sweep` itself; the path through main Vitest's signal handler is held by L16's pinned laws
+// (`resources.laws.visual.test.ts`).
 //
 // Each child runs under a small `sh` that waits for it, so the shell, not this process, reaps it while
 // `sweep` blocks this one, and the shell's exit status says how the child ended.
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Array as Arr, Effect, Exit, Option, Schema } from "effect";
+import setup from "./suite-root.global-setup.ts";
 import { sweep } from "./suite-root.sweep.ts";
 import { SuiteRoot } from "./suite-root.test-support.ts";
 
@@ -102,17 +104,28 @@ const exited = (shell: ReturnType<typeof spawn>) =>
     shell.once("exit", (code) => resume(Effect.succeed(ending(code))));
   });
 
-/** A root of the law's own, removed by the scope if the sweep left it. */
+/** A suite root made by the real `setup`, given a stub project that keeps what it is provided. The
+ *  scope runs its teardown, then removes the root if a planted break left it. */
 const scratch = Effect.acquireRelease(
-  Effect.sync(() => mkdtempSync("/tmp/rr.")),
-  (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
+  Effect.gen(function* () {
+    const provided: Array<unknown> = [];
+    const before = process.listenerCount("exit");
+    const teardown = setup({ provide: (_key, value) => provided.push(value) });
+    const root = yield* SuiteRoot.from(provided[0]);
+
+    return { root, path: root.path, teardown, before };
+  }),
+  ({ path, teardown }) =>
+    Effect.sync(() => {
+      teardown();
+      rmSync(path, { recursive: true, force: true });
+    }),
 );
 
 const one = (c: Case) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const path = yield* scratch;
-      const root = yield* SuiteRoot.from(path);
+      const { root, path } = yield* scratch;
       const folders = yield* Effect.forEach(c.folders, (prefix) => root.folder(prefix));
       expect(Arr.every(folders, (folder) => folder.startsWith(`${path}/`) && existsSync(folder))).toBe(true);
 
@@ -133,6 +146,9 @@ const one = (c: Case) =>
       expect(existsSync(path), "the sweep removed the root, and nothing a child wrote on its way out").toBe(false);
       expect(() => sweep(path, GRACE), "a second sweep does not throw").not.toThrow();
       expect(existsSync(path), "a second sweep changes nothing").toBe(false);
+      const late = yield* Effect.exit(root.note(424_242));
+      expect(Exit.isFailure(late), "a note after the sweep fails").toBe(true);
+      expect(existsSync(path), "a note after the sweep does not bring the root back").toBe(false);
 
       for (const { kind, shell } of Arr.filter(children, (c) => !c.forgotten)) {
         expect(yield* exited(shell).pipe(Effect.timeout("5 seconds")), `a noted child that ${kind} on SIGTERM`).toBe(
@@ -150,8 +166,21 @@ const one = (c: Case) =>
   );
 
 it.live.prop(
-  "R1, R2: a sweep ends every noted child (SIGTERM, then SIGKILL for one that ignores it) before it removes the root, leaves a forgotten one alone, and a second sweep changes nothing",
+  "R1, R2: a sweep ends every noted child (SIGTERM, then SIGKILL for one that ignores it) before it removes the root, leaves a forgotten one alone, and neither a second sweep nor a late note changes anything",
   { generated: Case },
   ({ generated }) => Effect.forEach([...PINNED, generated], one, { discard: true }),
   { arbitrary: { seed: SEED, runs: runsFor({ fast: 3, full: 10 }) } },
+);
+
+it.live("R4 scenario: at a plain end, the teardown removes the suite root and takes main's exit listener off", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { path, teardown, before } = yield* scratch;
+      expect(existsSync(path), "setup made the root").toBe(true);
+      expect(process.listenerCount("exit"), "setup put one exit listener on").toBe(before + 1);
+      teardown();
+      expect(existsSync(path), "the teardown removed the root").toBe(false);
+      expect(process.listenerCount("exit"), "the teardown took its exit listener off").toBe(before);
+    }),
+  ),
 );

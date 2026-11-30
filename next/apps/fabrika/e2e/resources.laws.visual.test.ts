@@ -339,7 +339,7 @@ describe("P14 slice 2, L16: the first-window suite's resources close and its chi
   it("pinned: an acquisition trace failure releases the home whose release used to be registered after logging", (context) =>
     scopedSuite(run({ at: "home", kind: "trace" }, "SIGTERM", FIRST_WINDOW), context));
 
-  it("pinned: an interruption just after the port is held leaves no home, though the worker exits mid-release", (context) =>
+  it("pinned: an interruption just after the port is held leaves no home, though the worker is killed", (context) =>
     scopedSuite(run({ at: "port", kind: "hold" }, "SIGINT", FIRST_WINDOW), context));
 
   it("pinned: an interruption while dev.ts runs leaves no dev.ts, listener or home, though the worker is killed", (context) =>
