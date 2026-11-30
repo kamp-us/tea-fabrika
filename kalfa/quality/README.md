@@ -150,6 +150,6 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 | `src/vitest/Stub.ts` | the platform-object stand-in |
 | `src/vitest/Base.ts` | `base`, the test base a package's Vitest config merges |
 | `src/vitest/Setup.ts` | the base's setup file: a fresh home, then the seed for both engines |
-| `src/vitest/Home.ts` | `freshHome`: a new empty `HOME`, and no XDG folder |
+| `src/vitest/Home.ts` | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept |
 | `src/vitest/Seed.ts` | the one seed both property engines draw from |
 | `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite` |
