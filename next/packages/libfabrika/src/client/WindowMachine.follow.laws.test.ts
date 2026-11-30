@@ -6,6 +6,7 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+import { ExitReason } from "../processes/ExitReason.ts";
 import { clientInbox, Down, signalId } from "../processes/Process.ts";
 import { PAGE } from "../transport/Wire.ts";
 import {
@@ -666,5 +667,90 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     expect(seen.plain, "brain restarts with no forged start behind them").toBeGreaterThan(0);
     expect(seen.forged, "brain restarts with another writer's start since the previous life").toBeGreaterThan(0);
     expect(seen.first, "first brain lives with another writer's start before them").toBeGreaterThan(0);
+  });
+
+  it("S10 property: the walk's brain writes each restart's reason as the supervisor does: restart when the life before it did not crash, and when it crashed either restart or that crash's phase, never any other word", () => {
+    const seen = { notCrashed: 0, askedAfterCrash: 0, step: 0, saved_letter: 0, interrupted: 0 };
+    fc.assert(
+      fc.property(follows, (list) => {
+        const world = follow(list, () => {});
+
+        for (const [name, facts] of world.names) {
+          const exits = new Map<string, ExitReason>(); // each brain life's exit, by pid
+
+          for (const f of facts) {
+            const body = loose(f.body);
+
+            if (f.by !== BRAIN_BY) {
+              continue;
+            }
+
+            if (f._tag === "exited") {
+              exits.set(String(body.process), Schema.decodeUnknownSync(ExitReason)(body.reason));
+            } else if (f._tag === "restarted") {
+              const after = String(Predicate.hasProperty(f.body, "after") ? f.body.after : undefined);
+              const exit = exits.get(after);
+              const said = `${name}'s restart of ${String(body.process)} after ${after}`;
+              expect(exit, `${said} has that life's exit before it`).toBeDefined();
+              const reason = body.reason;
+              // The crash's phase, or null when the life before did not crash.
+              const crashed = ExitReason.match(exit!, {
+                normal: () => null,
+                shutdown: () => null,
+                kill: () => null,
+                crashed: ({ phase }) => phase,
+              });
+              expect(crashed === null ? ["restart"] : ["restart", crashed], `${said} gives its reason`).toContain(
+                reason,
+              );
+
+              if (crashed === null) {
+                seen.notCrashed++;
+              } else if (reason === "restart") {
+                seen.askedAfterCrash++;
+              } else {
+                seen[crashed]++;
+              }
+            }
+          }
+        }
+      }),
+      opts,
+    );
+
+    expect(seen.notCrashed, "restarts after a normal, shutdown or kill exit").toBeGreaterThan(0);
+    expect(seen.askedAfterCrash, "restarts a person asked for after a crash").toBeGreaterThan(0);
+    expect(seen.step, "restarts after a step crash, with its phase").toBeGreaterThan(0);
+    expect(seen.saved_letter, "restarts after a saved_letter crash, with its phase").toBeGreaterThan(0);
+    expect(seen.interrupted, "restarts after an interrupted crash, with its phase").toBeGreaterThan(0);
+  });
+
+  it("S11 property: the walk's brain writes each down fact's reason as the supervisor does: a crash's phase word, never any other word", () => {
+    // The supervisor's brake writes a down only after a crashed exit, with that crash's phase (its `crashReason`).
+    const crashWords = ["step", "saved_letter", "interrupted"];
+    const seen: Record<string, number> = { step: 0, saved_letter: 0, interrupted: 0 };
+    fc.assert(
+      fc.property(follows, (list) => {
+        const world = follow(list, () => {});
+
+        for (const [name, facts] of world.names) {
+          for (const f of facts) {
+            if (f.by !== BRAIN_BY || f._tag !== "down") {
+              continue;
+            }
+
+            const body = loose(f.body);
+            const reason = String(body.reason);
+            expect(crashWords, `${name}'s down of ${String(body.process)} gives a crash word`).toContain(reason);
+            seen[reason] = (seen[reason] ?? 0) + 1;
+          }
+        }
+      }),
+      opts,
+    );
+
+    expect(seen.step, "brain downs with the step phase").toBeGreaterThan(0);
+    expect(seen.saved_letter, "brain downs with the saved_letter phase").toBeGreaterThan(0);
+    expect(seen.interrupted, "brain downs with the interrupted phase").toBeGreaterThan(0);
   });
 });

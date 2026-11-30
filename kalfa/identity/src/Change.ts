@@ -7,6 +7,7 @@
  * text, so a change has one text: no spaces, no other key order, no extra key, exactly one line feed.
  */
 import { Result, Schema } from "effect";
+import { OutsideAccount } from "./Accounts.ts";
 import { AgentId, AgentName, HumanId, KeyId, ProjectId, Revision } from "./Ids.ts";
 import { Brings, OwnKind } from "./Key.ts";
 
@@ -118,13 +119,30 @@ export const Joined = Schema.TaggedStruct("joined", { project: ProjectId, agent:
 export const Left = Schema.TaggedStruct("left", { project: ProjectId, agent: AgentId });
 
 /**
+ * A key of kind `human` links an account on another site to its own human. It names no human and no token: the link goes to the signer's human, and is here
+ * while the signer is in.
+ *
+ * @category models
+ */
+export const Linked = Schema.TaggedStruct("linked", { project: ProjectId, account: OutsideAccount });
+
+/**
  * Every change.
  *
  * @category models
  */
-export const Change = Schema.Union([Created, Granted, Revoked, Invited, Accepted, Added, Rotated, Joined, Left]).pipe(
-  Schema.toTaggedUnion("_tag"),
-);
+export const Change = Schema.Union([
+  Created,
+  Granted,
+  Revoked,
+  Invited,
+  Accepted,
+  Added,
+  Rotated,
+  Joined,
+  Left,
+  Linked,
+]).pipe(Schema.toTaggedUnion("_tag"));
 
 export type Change = typeof Change.Type;
 

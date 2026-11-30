@@ -375,7 +375,7 @@ describe("p79, predecessors and live info", () => {
               process: B,
               after: A,
               name: "counter:1",
-              reason: "crashed",
+              reason: "restart",
               build,
               asked: BRAIN,
             },
@@ -383,7 +383,7 @@ describe("p79, predecessors and live info", () => {
               process: X,
               after: B,
               name: "counter:1",
-              reason: "crashed",
+              reason: "restart",
               build: "build-a",
               asked: BRAIN,
             },
@@ -572,7 +572,7 @@ const lawsFor = (
         process: A,
         after: B,
         name: "counter:1",
-        reason: "crashed",
+        reason: "restart",
         build: CODE.hash,
       });
       const info = yield* ProcessManager.use((p) => p.info).pipe(Effect.provide(manager(store)));
@@ -582,7 +582,7 @@ const lawsFor = (
       yield* forge("counter:1", {
         _tag: "down",
         process: A,
-        reason: "crashed",
+        reason: "step",
         crashes: 1,
         until: 0,
       });

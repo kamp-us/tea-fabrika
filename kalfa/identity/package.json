@@ -11,8 +11,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./memory": "./src/MemoryLog.ts",
-    "./test": "./src/MembershipTest.ts",
+    "./memory": "./src/Memory.ts",
+    "./test": "./src/Test.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {

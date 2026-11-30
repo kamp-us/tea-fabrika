@@ -1,23 +1,36 @@
 /**
- * A project: its humans, its keys, its invites and its agents, keyed and summoned, built only from signed changes.
+ * A project: its humans, its keys, its invites, its agents, keyed and summoned, and its humans' links to accounts on other sites, built only from signed
+ * changes.
  *
  * **Details**
  *
  * The constructor is private and takes a token only this module holds, so every project came from `Project.created` and `apply`, and every key from a change
  * that let it in, even for a caller past the types. A project, its lists, every key, its origin and its state, every human and its joins, every invite, what
- * it brings and its state, and every agent are frozen. The calls are plain and answer a `Result` or an `Option`, and `apply` never changes the project it is
+ * it brings and its state, every agent, and every link and its account are frozen. The calls are plain and answer a `Result` or an `Option`, and `apply` never changes the project it is
  * called on. `apply` takes a kept change: the time it was kept at decides whether an invite is still good, so `apply` never reads a clock and a replay decides
  * the same, and it holds the sender the gateway stamped, so a replay checks a `rotated` as the first try did. The signatures are checked with noble's strict
  * verify, which is synchronous.
  */
 import { Array as Arr, Equal, HashMap, Option, Result } from "effect";
+import type { OutsideAccount } from "./Accounts.ts";
 import * as Change from "./Change.ts";
 import { ChangeRefused, type Reason } from "./Errors.ts";
 import { type AgentId, type AgentName, type HumanId, type KeyId, type ProjectId, publicKey, Revision } from "./Ids.ts";
 import { text as acceptText } from "./internal/accept.ts";
 import { verifies } from "./internal/ed25519.ts";
 import type { Kept } from "./Kept.ts";
-import { type Agent, type Human, type Invite, InviteState, Join, type Key, type Kind, Origin, State } from "./Key.ts";
+import {
+  type Agent,
+  type Human,
+  type Invite,
+  InviteState,
+  Join,
+  type Key,
+  type Kind,
+  type Link,
+  Origin,
+  State,
+} from "./Key.ts";
 import { Sender } from "./Sender.ts";
 import type { Signed } from "./Signed.ts";
 
@@ -74,6 +87,18 @@ const frozenAgent = (agent: Agent): Agent => {
     : Object.freeze({ ...agent, leftBy: frozenOption(agent.leftBy) });
 };
 
+/** A link, frozen with its own copy of its account, so no change's value is shared with the project. */
+const frozenLink = (link: Link): Link =>
+  Object.isFrozen(link) ? link : Object.freeze({ ...link, account: Object.freeze({ ...link.account }) });
+
+/** A list, frozen with each value frozen. A list already frozen came from a project and holds frozen values, so it is kept as the very same list. */
+const frozenList = <A>(list: ReadonlyArray<A>, freeze: (each: A) => A): ReadonlyArray<A> =>
+  Object.isFrozen(list) ? list : Object.freeze(list.map(freeze));
+
+/** Two accounts are one when the site and the id both are. */
+const sameAccount = (one: OutsideAccount, other: OutsideAccount): boolean =>
+  one.site === other.site && one.id === other.id;
+
 const isIn = (key: Key): boolean => State.guards.in(key.state);
 
 type Accepted = typeof Change.Accepted.Type;
@@ -94,8 +119,8 @@ type Taken = typeof InviteState.cases.accepted.Type | typeof InviteState.cases.g
 const isTaken = (state: InviteState): state is Taken => !InviteState.guards.open(state);
 
 /**
- * A project: the humans, the keys, the invites and the agents that signed changes made, in the order they came. A key that is out stays here, and never comes
- * back in, and so does its agent and every invite.
+ * A project: the humans, the keys, the invites, the agents and the links that signed changes made, in the order they came. A key that is out stays here, and
+ * never comes back in, and so does its agent, every invite and every link.
  *
  * @category models
  */
@@ -106,6 +131,8 @@ export class Project {
   /** Every invite, in the order they came, open, accepted or granted. */
   readonly invites: ReadonlyArray<Invite>;
   readonly agents: ReadonlyArray<Agent>;
+  /** Every link ever made, here or gone, in the order they came. */
+  readonly links: ReadonlyArray<Link>;
   /** How many changes built it: the revision of its newest change in the membership log. `created` gives 1. */
   readonly revision: Revision;
   /** The revision at which each human's keys last changed: a key came in, or one went out. */
@@ -121,6 +148,7 @@ export class Project {
       readonly keys: ReadonlyArray<Key>;
       readonly invites: ReadonlyArray<Invite>;
       readonly agents: ReadonlyArray<Agent>;
+      readonly links: ReadonlyArray<Link>;
     },
   ) {
     if (token !== TOKEN) {
@@ -130,10 +158,11 @@ export class Project {
     this.id = id;
     this.revision = revision;
     this.#keysAt = keysAt;
-    this.humans = Object.freeze(lists.humans.map(frozenHuman));
-    this.keys = Object.freeze(lists.keys.map((key) => (Object.isFrozen(key) ? key : frozen(key))));
-    this.invites = Object.freeze(lists.invites.map(frozenInvite));
-    this.agents = Object.freeze(lists.agents.map(frozenAgent));
+    this.humans = frozenList(lists.humans, frozenHuman);
+    this.keys = frozenList(lists.keys, (key) => (Object.isFrozen(key) ? key : frozen(key)));
+    this.invites = frozenList(lists.invites, frozenInvite);
+    this.agents = frozenList(lists.agents, frozenAgent);
+    this.links = frozenList(lists.links, frozenLink);
     Object.freeze(this);
   }
 
@@ -172,6 +201,7 @@ export class Project {
         ],
         invites: [],
         agents: [],
+        links: [],
       }),
     );
   }
@@ -257,6 +287,8 @@ export class Project {
         return this.#join(signer, change.agent);
       case "left":
         return this.#leave(signer, change.agent);
+      case "linked":
+        return this.#link(signer, change.account);
     }
   }
 
@@ -311,6 +343,23 @@ export class Project {
         }),
       ),
     );
+  }
+
+  /** The human behind an account: the human of the link that is here and names it, or none. Only a human is ever behind an account. */
+  behind(account: OutsideAccount): Option.Option<HumanId> {
+    return Option.fromNullishOr(
+      this.links.find((link) => sameAccount(link.account, account) && this.#linkHere(link)),
+    ).pipe(Option.map((link) => link.human));
+  }
+
+  /** The accounts this human linked that are here, at most one per site, in the order they came; empty if none. */
+  accounts(human: HumanId): ReadonlyArray<OutsideAccount> {
+    return this.links.filter((link) => link.human === human && this.#linkHere(link)).map((link) => link.account);
+  }
+
+  /** Whether a link is here: while the key that signed its `linked` is in, so every way that key goes out takes the link away. */
+  #linkHere(link: Link): boolean {
+    return Option.exists(this.key(link.linkedBy), isIn);
   }
 
   /** The agent whose key this is. */
@@ -370,6 +419,7 @@ export class Project {
     readonly keys?: ReadonlyArray<Key>;
     readonly invites?: ReadonlyArray<Invite>;
     readonly agents?: ReadonlyArray<Agent>;
+    readonly links?: ReadonlyArray<Link>;
   }): Result.Result<Project, never> {
     const next = this.#next();
     const keysAt = (lists.keys ?? []).reduce(
@@ -383,6 +433,7 @@ export class Project {
         keys: lists.keys ?? this.keys,
         invites: lists.invites ?? this.invites,
         agents: lists.agents ?? this.agents,
+        links: lists.links ?? this.links,
       }),
     );
   }
@@ -788,6 +839,24 @@ export class Project {
     const left: Agent = { ...agent, leftBy: Option.some(signer.id) };
 
     return this.#with({ agents: this.agents.map((each) => (each === agent ? left : each)) });
+  }
+
+  /**
+   * A key of kind `human` links an account to its own human: the account is in no link here, of any human, else `AccountKnown`; the human has no link here on
+   * its site, else `SiteLinked`. No key moves, so no human's keys are stamped.
+   */
+  #link(signer: Key, account: OutsideAccount): Result.Result<Project, ChangeRefused> {
+    const here = this.links.filter((link) => this.#linkHere(link));
+
+    if (here.some((link) => sameAccount(link.account, account))) {
+      return refuse("AccountKnown");
+    }
+
+    if (here.some((link) => link.human === signer.human && link.account.site === account.site)) {
+      return refuse("SiteLinked");
+    }
+
+    return this.#with({ links: [...this.links, { account, human: signer.human, linkedBy: signer.id }] });
   }
 
   #revoke(signer: Key, named: KeyId): Result.Result<Project, ChangeRefused> {

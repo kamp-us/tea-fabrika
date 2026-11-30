@@ -26,7 +26,7 @@ import { stepper } from "./Program.ts";
 import { ProgramRunner } from "./Runner.ts";
 import { type Before, StepFault } from "./StepFault.ts";
 
-/** The key of each Msg and answer these laws write or expect, made by a schema (0569, 0562). */
+/** The key of each Msg and answer these laws write or expect, made by a schema. */
 const Tag = Schema.TaggedUnion({
   save: {},
   put: {},

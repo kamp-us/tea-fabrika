@@ -41,8 +41,8 @@ same Ledger answers as the old one did.
 
 `request(ask, id)`, in order:
 
-1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, kept in the setting's order with no repeats,
-   each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
+1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, in the order the setting reads its table
+   (a name that is an array index, such as `7` but not `07`, first, then the rest as written) with no repeats, each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
    `NothingCounts`, before anything is read: such a build could never pass or fail. This is the plan's lean, chosen
    for now; the owner may overturn it for "let it run and answer failed".
 2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
@@ -104,7 +104,8 @@ one build only inside that host, so two repositories never share a host.
 | `list(since)` | each build whose last change is at or after `since`, once, as it is now |
 | `changes` | every change after the reader joined, in order |
 
-A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`.
+A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`. A running
+build's `at` is when it started: it does not move while the build runs, and `list` and `changes` give the same one.
 
 The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given and stamps each change with Effect's
 `Clock`. A `start` of a build it holds under another commit dies, naming the build and both commits, so a host shared by
@@ -113,7 +114,8 @@ mistake fails loudly. Its controls are on their own service, `MemoryBuildHost`, 
 calls asked, in order, each start with the jobs it was asked to run. A failing `changes` also ends every reader that had joined.
 
 `@kalfa/ci/test` holds the laws every host passes: a host's test gives `suite` a `Subject`, which says how to make a
-host that holds some commits, and how that host holds one more commit and ends a build.
+host that holds some commits, and how that host holds one more commit, notes progress on a running build and ends a
+build.
 
 ## The GitHub host
 
@@ -128,8 +130,10 @@ host that holds some commits, and how that host holds one more commit and ends a
 - **Changes.** `changes` asks for one page of the workflow's push runs every `github.poll-interval` (30 seconds by
   default), and reports each run on CI's branches that changed after the reader joined. GitHub writes its times to the
   whole second, so a reader is also told every run that changed in its join's own second, even just before the join: a
-  repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed in an
-  earlier second is never told, unless this host started its build since the join. The ticket's `watch` waits on
+  repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed two or
+  more seconds earlier is never told, unless this host started its build since the join. The reader's join is read on
+  GitHub's clock: the first answer's `date` less the time since the join, so a host whose clock is off misses nothing; it
+  may also be told the second before its join's. The ticket's `watch` waits on
   `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection,
   or a failed login over one of those waits for the next poll. The client waits out a rate limit itself; one past
   `github.longest-wait` waits until its time. Any other failure ends the stream with `HostError`. `list(since)` reads
@@ -168,7 +172,7 @@ An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `
 |---|---|
 | `ci.github.holds` | `vcs.ref.head.revision` |
 | `ci.github.start` | `cicd.pipeline.run.id`, `vcs.ref.head.revision`, `vcs.ref.head.name` (CI's branch), `kalfa.ci.github.found`, and `kalfa.ci.github.run` when a run was found |
-| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second) |
+| `ci.github.list` | `kalfa.ci.github.runs` (runs read), `kalfa.ci.github.reported` (host builds given): one for each poll and each `list`; a reader's first poll that answers adds `kalfa.ci.github.join_second` (how many runs it reported from the join's own second); each poll that answered with a `date` adds `kalfa.ci.github.skew` (how far GitHub's date is ahead of the host's clock, in milliseconds, unlike `@kalfa/github`'s `kalfa.github.skew`, in seconds) |
 | `ci.github.delete` | `cicd.pipeline.run.id`, `vcs.ref.head.name` |
 
 `@kalfa/github`'s `github.call` and `github.pages` spans are their children.
@@ -256,10 +260,19 @@ the reason first: a retry never helps after `BadRow`.
 |---|---|---|
 | `ci.classes` | the priority classes, at least one, each once, highest first | `["fix", "main", "normal"]` |
 | `ci.slots` | how many builds run at once, a whole number from 1 | 5 |
-| `ci.jobs` | each job as `{ name, counts }`, at least one, each name once, at least one that counts | none: required |
+| `ci.jobs` | a table from each job's name to `{ counts }`, at least one that counts | none: required |
 | `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1 | 10 |
 
-An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take.
+```toml
+# The jobs, in the app's settings file: each name once, as a table can only hold it.
+[ci.jobs]
+lint = { counts = true }
+e2e = { counts = false }
+```
+
+An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take, with the jobs
+as a list of `{ name, counts }`. Each of these settings has an exact JSON Schema form, so the editor takes what the start
+takes.
 
 ## Spans
 

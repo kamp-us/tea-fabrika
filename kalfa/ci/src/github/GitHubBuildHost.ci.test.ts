@@ -40,8 +40,10 @@ const SUITE_POLL = "1 millis";
  * and the clock moves one poll. H3's clause (w) then checks the half this ticket owns: a run a person canceled reads as `HostCanceled`. 2165 deletes it.
  *
  * GitHub's times are whole seconds, so this host tells a change from before a join only to the second, and reports every run of the join's own second
- * (ticket 2541, G13). So each reader joins on a whole second: before its stream starts, the clock moves to the next one (by 0 on one already), and H3's
- * clause (v) checks what this host can tell, that nothing from an earlier second reaches a late reader.
+ * (ticket 2541, G13). It reads its join on GitHub's clock, the first answer's whole-second `date` less the wait, so the join may fall back into the second
+ * before when the suite's probes move the clock before that answer (ticket 2939, G15). So each reader joins on a whole second with one clear second before
+ * it: before its stream starts, the clock moves past the next whole second and on one more, and H3's clause (v) checks what this host can tell, that
+ * nothing from an earlier second reaches a late reader.
  */
 const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) =>
   Layer.effect(
@@ -56,7 +58,7 @@ const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) 
         cancel: (build) => Effect.andThen(standIn.cancel(ciBranch(build.build)), TestClock.adjust(SUITE_POLL)),
         changes: Stream.unwrap(
           Effect.as(
-            Effect.flatMap(Clock.currentTimeMillis, (now) => TestClock.adjust((1000 - (now % 1000)) % 1000)),
+            Effect.flatMap(Clock.currentTimeMillis, (now) => TestClock.adjust(2000 - (now % 1000))),
             inner.changes,
           ),
         ),
@@ -74,7 +76,8 @@ const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) 
     ),
   );
 
-// G7. Plant: answer holds from the commits held when the layer was made only: H2 red; read a run canceled with no red job as HostEnded: H3 (w) red.
+// G7. Plant: answer holds from the commits held when the layer was made only: H2 red; read a run canceled with no red job as HostEnded: H3 (w) red;
+// date a running run by its updated_at: H5 (al) red.
 BuildHostTest.suite(
   "github",
   {
@@ -88,6 +91,12 @@ BuildHostTest.suite(
             jobs: jobsFrom(jobs),
           }),
         ),
+        TestClock.adjust(SUITE_POLL),
+      ),
+    // Progress on GitHub that ends nothing changes only the run's `updated_at`, as a job ending or a rewrite of the run does; then every reader polls once.
+    progress: (build) =>
+      Effect.andThen(
+        StandIn.use((standIn) => standIn.touch(ciBranch(build))),
         TestClock.adjust(SUITE_POLL),
       ),
   },

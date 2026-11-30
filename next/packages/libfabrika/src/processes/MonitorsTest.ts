@@ -47,6 +47,7 @@ import { Monitors, MonitorsError } from "./Monitors.ts";
 import * as MonitorsLedger from "./MonitorsLedger.ts";
 import { Down, NoProc, Owner, ProcessName, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { DownPolicy, RestartRequest } from "./RestartReason.test-support.ts";
 
 /** One real store. */
 export type Store = { readonly sql: Sql };
@@ -273,8 +274,8 @@ const world = Effect.fnUntraced(function* (
             name,
             code: { program: Str.split(name, ":")[0] ?? "program", hash: HASH },
             after,
-            reason: "crashed",
-          }),
+            reason: "restart",
+          } satisfies RestartRequest),
           from(null),
         ),
       ),
@@ -286,7 +287,7 @@ const world = Effect.fnUntraced(function* (
   const down = (process: string) =>
     run(
       ProcessManager.use((p) =>
-        p.down(process, { reason: "intensity", crashes: 6, until: 1_794_099_700_000 }, from(null)),
+        p.down(process, { reason: "step", crashes: 6, until: 1_794_099_700_000 } satisfies DownPolicy, from(null)),
       ),
     ).pipe(Effect.orDie);
 

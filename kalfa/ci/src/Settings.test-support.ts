@@ -1,5 +1,5 @@
-// What the laws of the `ci` settings share: settings the schema takes and refuses, the plan's classes (a) and (b), a settings file and the values a
-// group starts from it.
+// What the laws of the `ci` settings share: settings the schema takes and refuses, the plan's classes (a), (b), (c) and (g), a settings file
+// that writes `ci.jobs` as a table, and the values a group starts from it.
 import { SettingGroup } from "@kalfa/config";
 import { Arbitrary, Array as Arr, ConfigProvider, Effect, Exit, FileSystem, Layer, Path } from "effect";
 import { DIGITS, JOB_FIRST, LOWER, between, pick, text } from "./BuildHost.test-support.ts";
@@ -50,7 +50,18 @@ const className = (index: number, tail: string): string => `${Arr.getUnsafe(LOWE
 const jobName = (index: number, offset: number, tail: string): string =>
   `${Arr.getUnsafe(JOB_FIRST, (index * 13 + offset) % 62)}${tail}`;
 
-/** The settings a texture makes: 1 to 5 classes, 1 to 4 slots and 1 to 5 jobs, at least one of which counts. */
+/**
+ * Jobs in the order a table keeps them: a name that is an array index (digits with no leading zero, below 4294967295) first, by its
+ * number, then the rest as written. This is JavaScript's own order for an object's keys, and the order `ci.jobs` reads its table back in.
+ */
+export const tableOrder = (jobs: ReadonlyArray<RawJob>): ReadonlyArray<RawJob> =>
+  Object.values(Object.fromEntries(jobs.map((each) => [each.name, each])));
+
+/** Jobs as the table a file holds: each name to whether it counts. */
+export const toTable = (jobs: ReadonlyArray<RawJob>): Record<string, { readonly counts: boolean }> =>
+  Object.fromEntries(jobs.map((each) => [each.name, { counts: each.counts }]));
+
+/** The settings a texture makes: 1 to 5 classes, 1 to 4 slots and 1 to 5 jobs, at least one of which counts, in the order a table keeps them. */
 export const settingsFrom = (texture: SettingsTexture): RawSettings => {
   const jobs = Arr.makeBy(texture.jobCount, (index) => ({
     name: jobName(index, texture.offset, Arr.getUnsafe(texture.jobTails, index)),
@@ -63,16 +74,29 @@ export const settingsFrom = (texture: SettingsTexture): RawSettings => {
   return {
     classes: texture.inherited ? [...classes.slice(0, -1), "constructor"] : classes,
     slots: texture.slots,
-    jobs,
+    jobs: tableOrder(jobs),
     conflicts: texture.conflicts,
   };
 };
+
+const BAD_JOBS: ReadonlyArray<readonly [string, string]> = [
+  ["a hyphen first", "-check"],
+  ["a dot first", ".check"],
+  ["an underscore first", "_check"],
+  ["a space", "check it"],
+  ["a letter past ASCII", "çheck"],
+  ["empty", ""],
+  ["101 characters", `a${"b".repeat(100)}`],
+];
 
 /** A case the settings must take or refuse: the words a failure names it by. */
 interface Case<A> {
   readonly label: string;
   readonly value: A;
 }
+
+/** The label of the accepted case whose jobs are named constructor, 7, 07 and 4294967295, written last in that order. */
+export const NUMBERED = "jobs named constructor, 7, 07 and 4294967295, written last";
 
 /** Settings the schema takes: one made for each kind of the plan's (a), the edges included. */
 export const acceptedSettings = (texture: SettingsTexture): ReadonlyArray<Case<RawSettings>> => {
@@ -103,6 +127,75 @@ export const acceptedSettings = (texture: SettingsTexture): ReadonlyArray<Case<R
       },
     },
     { label: "five slots, the default's count", value: { ...drawn, slots: 5 } },
+    {
+      // A key every object inherits, and whole numbers written last: the table keeps 7, an array index, first, and 07 and 4294967295,
+      // which are no array index, where they were written.
+      label: NUMBERED,
+      value: {
+        ...drawn,
+        jobs: [
+          ...drawn.jobs.filter((each) => !["constructor", "7", "07", "4294967295"].includes(each.name)),
+          { name: "constructor", counts: true },
+          { name: "7", counts: false },
+          { name: "07", counts: false },
+          { name: "4294967295", counts: false },
+        ],
+      },
+    },
+  ];
+};
+
+/** A value for `ci.jobs` as a file's JSON form holds it, and the words a failure names it by. */
+interface JobsCase {
+  readonly label: string;
+  readonly value: unknown;
+}
+
+/** Tables `ci.jobs` takes, as a file holds them: each of the plan's (a), as a table. */
+export const acceptedJobs = (texture: SettingsTexture): ReadonlyArray<JobsCase> =>
+  acceptedSettings(texture).map((each) => ({ label: each.label, value: toTable(each.value.jobs) }));
+
+/**
+ * Values for `ci.jobs` that a file can hold and the setting refuses, the plan's (b): an empty table, a table with none that counts, a job
+ * with a bad name, a job with a key past `counts`, a `counts` that is not true or false, and today's list of `{ name, counts }`.
+ */
+export const refusedJobs = (texture: SettingsTexture): ReadonlyArray<JobsCase> => {
+  const base = settingsFrom(texture);
+  const [first, ...rest] = base.jobs.map((each) => [each.name, { counts: each.counts }] as const);
+  const others = Object.fromEntries(rest);
+  const name = first?.[0] ?? "lint";
+
+  return [
+    { label: "no job", value: {} },
+    { label: "no job that counts", value: toTable(base.jobs.map((each) => ({ ...each, counts: false }))) },
+    ...BAD_JOBS.map(([label, bad]) => ({
+      label: `a job with ${label}`,
+      value: { [bad]: { counts: true }, ...others },
+    })),
+    { label: "a job with a key past counts", value: { [name]: { counts: true, extra: 1 }, ...others } },
+    { label: "a job with no counts", value: { [name]: {}, ...others } },
+    ...["yes", 1].map((bad) => ({
+      label: `a job whose counts is ${JSON.stringify(bad)}`,
+      value: { [name]: { counts: bad }, ...others },
+    })),
+    { label: "today's list of jobs", value: base.jobs.map((each) => ({ name: each.name, counts: each.counts })) },
+  ];
+};
+
+/** Lists of jobs that hold one name twice, the plan's (c) as a file writes them and (g) as a value built by hand. */
+export const twinJobs = (
+  texture: SettingsTexture,
+): ReadonlyArray<{ readonly label: string; readonly jobs: ReadonlyArray<RawJob> }> => {
+  const base = settingsFrom(texture);
+  const first = Arr.getUnsafe(base.jobs, 0);
+
+  return [
+    { label: "a job twice, next to itself", jobs: [first, first, ...base.jobs.slice(1)] },
+    { label: "a job twice, far apart", jobs: [...base.jobs, first] },
+    {
+      label: "a job twice, counting once and not the other time",
+      jobs: [{ ...first, counts: true }, ...base.jobs.slice(1), { ...first, counts: false }],
+    },
   ];
 };
 
@@ -124,21 +217,10 @@ const BAD_CLASSES: ReadonlyArray<readonly [string, string]> = [
   ["64 characters", `a${"b".repeat(63)}`],
 ];
 
-const BAD_JOBS: ReadonlyArray<readonly [string, string]> = [
-  ["a hyphen first", "-check"],
-  ["a dot first", ".check"],
-  ["an underscore first", "_check"],
-  ["a space", "check it"],
-  ["a letter past ASCII", "çheck"],
-  ["empty", ""],
-  ["101 characters", `a${"b".repeat(100)}`],
-];
-
 /** Settings the schema refuses, each with the key it must name: the plan's (b), and a name that breaks its own pattern. */
 export const refusedSettings = (texture: SettingsTexture): ReadonlyArray<Refusal> => {
   const base = settingsFrom(texture);
   const first = Arr.getUnsafe(base.classes, 0);
-  const firstJob = Arr.getUnsafe(base.jobs, 0);
   // Each file holds valid jobs unless the jobs are what is refused, so the one fault is the one the file is made to have.
   const valid = { jobs: base.jobs };
 
@@ -155,26 +237,10 @@ export const refusedSettings = (texture: SettingsTexture): ReadonlyArray<Refusal
       key: "ci.classes",
       settings: { ...valid, classes: [bad, ...base.classes.slice(1)] },
     })),
-    {
-      label: "a job twice, next to itself",
+    ...refusedJobs(texture).map((each): Refusal => ({
+      label: each.label,
       key: "ci.jobs",
-      settings: { jobs: [firstJob, { ...firstJob, counts: !firstJob.counts }, ...base.jobs.slice(1)] },
-    },
-    {
-      label: "a job twice, far apart",
-      key: "ci.jobs",
-      settings: { jobs: [...base.jobs, { name: firstJob.name, counts: true }] },
-    },
-    { label: "no job", key: "ci.jobs", settings: { jobs: [] } },
-    {
-      label: "no job that counts",
-      key: "ci.jobs",
-      settings: { jobs: base.jobs.map((job) => ({ ...job, counts: false })) },
-    },
-    ...BAD_JOBS.map(([label, bad]): Refusal => ({
-      label: `a job with ${label}`,
-      key: "ci.jobs",
-      settings: { jobs: [{ name: bad, counts: true }, ...base.jobs.slice(1)] },
+      settings: { jobs: { value: each.value } },
     })),
     ...([0, -1, 1.5] as const).flatMap((bad): ReadonlyArray<Refusal> => [
       { label: `${bad} slots`, key: "ci.slots", settings: { ...valid, slots: bad } },
@@ -187,26 +253,60 @@ export const refusedSettings = (texture: SettingsTexture): ReadonlyArray<Refusal
 
 const quote = (value: string): string => JSON.stringify(value);
 
-/** The settings a file holds, as the plain data a person writes: any key may be left out, and a value may be one the settings refuse. */
+/**
+ * The settings a file holds, as the plain data a person writes: any key may be left out, and a value may be one the settings refuse. Jobs
+ * are a list written as the `[ci.jobs]` table one line each, twins kept, or any JSON value written as it is.
+ */
 interface FileSettings {
   readonly classes?: ReadonlyArray<string>;
   readonly slots?: number;
-  readonly jobs?: ReadonlyArray<RawJob>;
+  readonly jobs?: ReadonlyArray<RawJob> | { readonly value: unknown };
   readonly conflicts?: number;
 }
 
-const job = (each: RawJob): string => `{ name = ${quote(each.name)}, counts = ${each.counts} }`;
+const isTable = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The text of a repo configuration file that holds these settings under `[ci]`. A key left out is left out of the file. */
-export const toToml = (settings: FileSettings): string =>
-  [
+/** A JSON value as TOML writes it inline. */
+const inline = (value: unknown): string =>
+  Array.isArray(value)
+    ? `[${value.map(inline).join(", ")}]`
+    : isTable(value)
+      ? `{ ${Object.entries(value)
+          .map(([key, each]) => `${quote(key)} = ${inline(each)}`)
+          .join(", ")} }`
+      : typeof value === "string"
+        ? quote(value)
+        : String(value);
+
+/** The entries of `ci.jobs` as the `[ci.jobs]` table writes them, or nothing when the value is no table. A list of jobs keeps its twins. */
+const entriesOf = (jobs: NonNullable<FileSettings["jobs"]>): ReadonlyArray<readonly [string, unknown]> | undefined =>
+  "value" in jobs
+    ? isTable(jobs.value)
+      ? Object.entries(jobs.value)
+      : undefined
+    : jobs.map((each) => [each.name, { counts: each.counts }] as const);
+
+/**
+ * The text of a repo configuration file that holds these settings under `[ci]`, with `ci.jobs` as the `[ci.jobs]` table after the rest. A
+ * key left out is left out of the file.
+ */
+export const toToml = (settings: FileSettings): string => {
+  const jobs = settings.jobs;
+  const entries = jobs === undefined ? undefined : entriesOf(jobs);
+
+  return [
     "[ci]",
     ...(settings.classes === undefined ? [] : [`classes = [${settings.classes.map(quote).join(", ")}]`]),
     ...(settings.slots === undefined ? [] : [`slots = ${settings.slots}`]),
-    ...(settings.jobs === undefined ? [] : [`jobs = [${settings.jobs.map(job).join(", ")}]`]),
+    ...(jobs !== undefined && "value" in jobs && entries === undefined ? [`jobs = ${inline(jobs.value)}`] : []),
     ...(settings.conflicts === undefined ? [] : [`conflicts = ${settings.conflicts}`]),
+    ...(entries === undefined
+      ? []
+      : ["[ci.jobs]", ...entries.map(([name, each]) => `${quote(name)} = ${inline(each)}`)]),
     "",
   ].join("\n");
+};
 
 const group = SettingGroup.make("demo", ...Settings.all);
 

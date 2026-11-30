@@ -1,6 +1,5 @@
 // G3, G4, G6, G9, G12, G13 and G14: the GitHub host's changes, over the stand-in GitHub of `GitHubBuildHost.test-support.ts`: what a reader is told
-// after it joined (in the join's own second too), how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the
-// poll and the client's waits run on the test's clock. In memory, on every pull request.
+// after it joined (in the join's own second too), how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the poll and the client's waits run on the test's clock. In memory, on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, DateTime, Effect, Fiber, Option, Predicate, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -34,17 +33,10 @@ import {
   tick,
   type Trouble,
   WORKFLOW,
+  words,
   world,
 } from "./GitHubBuildHost.test-support.ts";
 import * as Routes from "./Routes.ts";
-
-const words = (change: HostBuild): string =>
-  [
-    change._tag,
-    change.build,
-    DateTime.formatIso(change.at),
-    ...(Predicate.isTagged(change, "HostEnded") ? [JSON.stringify(Object.entries(change.jobs).toSorted())] : []),
-  ].join(" ");
 
 // G3. Plant: report every run each poll: (m) red; replay the first poll's runs to a late subscriber: (n) red; read a run on any branch as CI's: (m) red;
 // date a running run by updated_at when there is no run_started_at, so a touch moves its time and it is reported again: (m) red.
@@ -559,9 +551,10 @@ const wholeSecondAt = (millis: number): string => DateTime.formatIso(DateTime.ma
 
 // G14. Plant: date a running run by updated_at when there is no run_started_at: (ac) the touch before list red; leave a running build's time out of
 // inWords: (ab) red; answer none for a running run with no run_started_at: (aa) with no start red; leave run_started_at out of runKey, so a start
-// time that moves alone is never read again: (ab) red.
+// time that moves alone is never read again: (ab) red; key on whether run_started_at is there, not its value: (ab)'s move red, in the pass that sends
+// the start at the move.
 it.effect.prop(
-  "G14 one time for one running build: after every poll, and after one more touch of each running build, list(join) holds each build whose newest report on changes is HostRunning as HostRunning at the same time; a first attempt's time is its run's creation, whether GitHub sends run_started_at or not; a running build whose time moves is reported again at its new time",
+  "G14 one time for one running build: after every poll, and after one more touch of each running build, list(join) holds each build whose newest report on changes is HostRunning as HostRunning at the same time; a first attempt's time is its run's creation, whether GitHub sends run_started_at or not; a running build whose time moves is reported again at its new time, a start time that moves alone with no touch too",
   { drawn: runningTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -573,6 +566,13 @@ it.effect.prop(
         start: each.start,
         run: each.start + each.wait,
       }));
+
+      // (ab)'s start moves alone at this poll: past the switch's poll, so it is a new value and never a start that comes or goes.
+      const moveAt = drawn.startMovesAt >= drawn.switchAt ? drawn.startMovesAt + 1 : drawn.startMovesAt;
+
+      // (ac) how often a running branch is touched before a poll, by its place in runningAt: (ab), first, is not touched in the poll its start moves.
+      const touchesAt = (poll: number, index: number): number =>
+        poll === moveAt && index === 0 ? 0 : (drawn.touches[poll * 4 + index] ?? 0);
 
       // The scene once as GitHub sends a run's start time, and once as it sends none; (ab) switches it at its drawn poll.
       for (const sendsStart of [true, false]) {
@@ -651,16 +651,21 @@ it.effect.prop(
 
             // (ac) rounds of touches, one second apart, then the poll.
             const branches = runningAt(poll);
-            const rounds = Math.max(0, ...branches.map((_, index) => drawn.touches[poll * 4 + index] ?? 0));
+            const rounds = Math.max(0, ...branches.map((_, index) => touchesAt(poll, index)));
 
             for (let round = 1; round <= rounds; round += 1) {
               yield* TestClock.adjust("1 second");
 
               for (const [index, branch] of branches.entries()) {
-                if ((drawn.touches[poll * 4 + index] ?? 0) >= round) {
+                if (touchesAt(poll, index) >= round) {
                   yield* standIn.touch(branch);
                 }
               }
+            }
+
+            if (poll === moveAt) {
+              // (ab)'s start moves to now, and nothing else of it: the poll right after sees a new start value or, while it is not sent, nothing.
+              yield* standIn.moveStart(ciBranch(restarted));
             }
 
             yield* TestClock.adjust(`${10 - rounds} seconds`);
@@ -689,11 +694,13 @@ it.effect.prop(
           }
 
           const restartedReport = newest.get(restarted);
+          const rerun = runs.find((run) => run.head_branch === ciBranch(restarted));
 
+          // GitHub sends (ab)'s start at the end only when the scene began with none: then its time is the start as the stand-in holds it, moved or not.
           checks.push({
             label: `(ab) ${restarted} is reported again at its new time`,
             got: restartedReport === undefined ? "none" : tagAt(restartedReport),
-            want: `HostRunning ${wholeSecondAt(sendsStart ? joinedMillis - drawn.earlier * 1000 : joinedMillis)}`,
+            want: `HostRunning ${wholeSecondAt(sendsStart ? (rerun?.created ?? 0) : (rerun?.started ?? rerun?.created ?? 0))}`,
           });
 
           yield* Fiber.interrupt(watcher.fiber);

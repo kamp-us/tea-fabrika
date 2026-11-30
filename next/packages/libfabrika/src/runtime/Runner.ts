@@ -1315,12 +1315,7 @@ export class ProgramRunner extends Context.Service<
           if (supervision !== null) {
             // The permit excludes an active callback. Pending work here belongs to a failed live call;
             // a reopened runner has already captured its interruption in ensure.
-            const pending = supervision.journal;
-
-            if (pending._tag === "checking" || pending._tag === "stepping") {
-              yield* complete(SupervisorMsg.cases.abandoned.make({ seq: pending.attempt.seq }));
-              yield* continueRecovery();
-            }
+            yield* abandon;
 
             const { at } = yield* (yield* coordinator).status(process.name);
             yield* complete(
@@ -1432,43 +1427,53 @@ export class ProgramRunner extends Context.Service<
         });
 
         /** A throw in the program's init is supervision's, as a step's is: observed, then the wait.
-         *  The journal takes the attempt, under the letter `<pid>/init`, only once init has thrown,
-         *  so a load whose init returns leaves the journal and its counts as they were. */
+         *  First it abandons any attempt a failed call of this runner left open, as `step` does, so
+         *  every load starts from a journal with no stale attempt. The journal takes the init attempt,
+         *  under the letter `<pid>/init`, only once init has thrown, so a load whose init returns
+         *  leaves the journal's counts as they were. */
         const booted = (init: Effect.Effect<Step, ProgramDown>): Effect.Effect<Step, RunnerFailure> =>
-          init.pipe(
-            Effect.catchIf(
-              (down: ProgramDown) => supervision !== null && down.source === undefined,
-              Effect.fnUntraced(function* (down: ProgramDown): Effect.fn.Return<never, RunnerFailure> {
-                const { at } = yield* (yield* coordinator).status(process.name);
-                const letter = `${process.id}/init`;
-                yield* complete(
-                  SupervisorMsg.cases.begin.make({
-                    process: process.id,
-                    letter,
-                    build: process.build,
-                    phase: "saved",
-                    at,
-                  }),
-                );
-                const j = supervision?.journal;
+          Effect.andThen(
+            abandon,
+            init.pipe(
+              Effect.catchIf(
+                (down: ProgramDown) => supervision !== null && down.source === undefined,
+                Effect.fnUntraced(function* (down: ProgramDown): Effect.fn.Return<never, RunnerFailure> {
+                  const { at } = yield* (yield* coordinator).status(process.name);
+                  const letter = `${process.id}/init`;
+                  yield* complete(
+                    SupervisorMsg.cases.begin.make({
+                      process: process.id,
+                      letter,
+                      build: process.build,
+                      phase: "saved",
+                      at,
+                    }),
+                  );
+                  const j = supervision?.journal;
 
-                // `complete` took the begin, and a begin opens only its own letter's attempt (law J14): this narrows the type.
-                if (j?._tag !== "stepping") {
-                  return yield* new LedgerError({ reason: "bad_row", cause: down });
-                }
+                  // `complete` took the begin, and a begin opens only its own letter's attempt (law J14): this narrows the type.
+                  if (j?._tag !== "stepping") {
+                    return yield* new LedgerError({ reason: "bad_row", cause: down });
+                  }
 
-                const attempt = j.attempt;
-                const error = down.errorClass;
-                const failure = capture(attempt, error);
-                const meta = yield* from(null, yield* traceId);
-                yield* observed(
-                  SupervisorMsg.cases.threw.make({ seq: attempt.seq, error, reason: fromFailure(failure), from: meta }),
-                  attempt.process,
-                  { failure, content: "cause" in down ? down.cause : down },
-                ).pipe(Effect.mapError(() => down));
+                  const attempt = j.attempt;
+                  const error = down.errorClass;
+                  const failure = capture(attempt, error);
+                  const meta = yield* from(null, yield* traceId);
+                  yield* observed(
+                    SupervisorMsg.cases.threw.make({
+                      seq: attempt.seq,
+                      error,
+                      reason: fromFailure(failure),
+                      from: meta,
+                    }),
+                    attempt.process,
+                    { failure, content: "cause" in down ? down.cause : down },
+                  ).pipe(Effect.mapError(() => down));
 
-                return yield* down;
-              }),
+                  return yield* down;
+                }),
+              ),
             ),
           );
 

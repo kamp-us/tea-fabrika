@@ -15,6 +15,8 @@ BuildHostTest.suite(
     host: MemoryBuildHost.layer,
     hold: (commit) => MemoryBuildHost.MemoryBuildHost.use((controls) => controls.hold(commit)),
     end: (build, jobs) => MemoryBuildHost.MemoryBuildHost.use((controls) => controls.end(build, jobs)),
+    // The memory host keeps nothing of a build's progress, so there is nothing for it to note.
+    progress: () => Effect.void,
   },
   { runs: 100, timeout: 60_000 },
 );

@@ -75,7 +75,7 @@ import { ProgramRunner } from "./Runner.ts";
 import * as StartChild from "./StartChild.ts";
 
 /** The key of each input these laws hand a starter or a stopper, and of the raw Cmd and answer they
- *  read back, made by its schema (0569, 0562). A law sets the other fields, as the program's own
+ *  read back, made by its schema. A law sets the other fields, as the program's own
  *  schema then judges them. */
 const Tag = Schema.TaggedUnion({ start: {}, end: {}, stop: {}, start_child: {}, exit_err: {} });
 

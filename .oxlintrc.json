@@ -50,6 +50,11 @@
             "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
           },
           {
+            // The /memory entry and the memory site. No other file in the repo has either name.
+            "regex": "(^|/)Memory(Accounts)?(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
             // Folder and name: the memory gateway imports ../MemorySocket.ts, and it is a test tool too.
             "regex": "(^|/)transport/src/MemorySocket(\\.[cm]?[jt]s)?$",
             "message": "This is @kalfa/transport/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
@@ -208,16 +213,16 @@
       "files": ["next/packages/libfabrika/src/node/repositories/internal/gitMemory.ts"],
       "rules": { "max-lines": ["error", 1315] }
     },
-    { "files": ["next/packages/libfabrika/src/processes/ChildrenTest.ts"], "rules": { "max-lines": ["error", 1750] } },
+    { "files": ["next/packages/libfabrika/src/processes/ChildrenTest.ts"], "rules": { "max-lines": ["error", 1751] } },
     {
       "files": ["next/packages/libfabrika/src/processes/ProgramMailTest.ts"],
-      "rules": { "max-lines": ["error", 1403] }
+      "rules": { "max-lines": ["error", 1404] }
     },
     {
       "files": ["next/packages/libfabrika/src/runtime/EffectFunctions.test.ts"],
       "rules": { "max-lines": ["error", 1530] }
     },
-    { "files": ["next/packages/libfabrika/src/runtime/MonitorTest.ts"], "rules": { "max-lines": ["error", 1201] } },
+    { "files": ["next/packages/libfabrika/src/runtime/MonitorTest.ts"], "rules": { "max-lines": ["error", 1202] } },
     { "files": ["next/packages/libfabrika/src/runtime/Program.test.ts"], "rules": { "max-lines": ["error", 1875] } },
     { "files": ["next/packages/libfabrika/src/runtime/ProgramMailTest.ts"], "rules": { "max-lines": ["error", 3013] } },
     { "files": ["next/packages/libfabrika/src/runtime/ReloadTest.ts"], "rules": { "max-lines": ["error", 1838] } },
@@ -237,7 +242,7 @@
     },
     { "files": ["next/packages/libfabrika/src/runtime/StartChildTest.ts"], "rules": { "max-lines": ["error", 2296] } },
     { "files": ["next/packages/libfabrika/src/settings/TomlEdit.test.ts"], "rules": { "max-lines": ["error", 1049] } },
-    { "files": ["next/packages/libfabrika/src/tasks/TasksTest.ts"], "rules": { "max-lines": ["error", 1338] } },
+    { "files": ["next/packages/libfabrika/src/tasks/TasksTest.ts"], "rules": { "max-lines": ["error", 1261] } },
     {
       "files": ["next/packages/libfabrika/src/telemetry/Sink.integration.test.ts"],
       "rules": { "max-lines": ["error", 1770] }
@@ -441,6 +446,9 @@
       "files": ["**/*.test.*", "**/*.test-support.ts", "**/*Test.ts", "**/*.fixture.ts"],
       "rules": { "no-restricted-imports": "off" }
     },
+    // Not a max-lines entry. The @kalfa/identity/memory entry point re-exports the memory log and the memory site,
+    // the very files the ban above names, so it may import them. Product code reaches it only by the banned name.
+    { "files": ["kalfa/identity/src/Memory.ts"], "rules": { "no-restricted-imports": "off" } },
     // Not a max-lines entry. A fabrika test starts a local instance with SuiteRoot.instance
     // (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it
     // when a worker is killed. The same test files the override above names, and only those: this block's options replace the repo-wide bans for the files it

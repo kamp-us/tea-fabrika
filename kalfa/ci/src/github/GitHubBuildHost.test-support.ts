@@ -1,5 +1,5 @@
-// What the host laws of `@kalfa/ci/github` read (R3, G1 to G14, S1): a stand-in GitHub held in memory (refs, commits, runs, jobs and notes), and the
-// generators of the plans' classes (h) to (r), (x), (y) to (z3) and (aa) to (ac). The stand-in is a list of `@kalfa/github/test` answers over one model,
+// What the host laws of `@kalfa/ci/github` read (R3, G1 to G15, S1): a stand-in GitHub held in memory (refs, commits, runs, jobs and notes, on a clock
+// that may be off the test's), and the generators of the plans' classes (h) to (r), (x), (y) to (z3) and (aa) to (ac). The stand-in is a list of `@kalfa/github/test` answers over one model,
 // served by `GitHubTest.layer`, so the host's real calls, decoding and the client's own rate-limit waiting run. A thin wrapper over that layer's `send`
 // records each request, adds what no reply can say (a dropped connection, a failed login) and one turn of the scheduler per request, so calls made at once
 // meet at GitHub.
@@ -138,6 +138,12 @@ interface StandInOptions {
   readonly branchFilter?: "exact" | "ignored";
   /** `false`: every run is sent with no `run_started_at`, as GitHub's schema allows, until `startTimes` says otherwise. */
   readonly sendsStart?: boolean;
+  /** GitHub's clock minus the test's, in ms, for each time the stand-in stamps and each `date` it sends; a law's `add` gives GitHub's times. 0 by default. */
+  readonly skew?: number;
+  /** `sent` (the default): each reply's `date` is GitHub's clock as it answers, to the second. `none`: no `date`. `unreadable`: one that is no time. */
+  readonly dates?: "sent" | "none" | "unreadable";
+  /** How long, in ms, a request takes on its way to GitHub: GitHub stamps and dates it then, and its reply comes back at once. 0 by default. */
+  readonly network?: number;
 }
 
 /** The stand-in's controls, beside the `GitHub` service it answers through. */
@@ -163,6 +169,11 @@ export class StandIn extends Context.Service<
     readonly cancel: (branch: string) => Effect.Effect<void>;
     /** Changes only the newest push run's `updated_at` on a branch. */
     readonly touch: (branch: string) => Effect.Effect<void>;
+    /**
+     * Changes only the newest push run's start on a branch, to now: no new attempt and no new `updated_at`. GitHub never does this alone (a re-run moves
+     * all three); it lets a law tell a key that reads the start's value from one that reads only whether it is there.
+     */
+    readonly moveStart: (branch: string) => Effect.Effect<void>;
     /** A person's re-run of the newest push run on a branch: the next attempt, started now (GitHub's "resets on re-run") and ended as told. */
     readonly rerun: (
       branch: string,
@@ -247,7 +258,8 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     let sendsStart = options.sendsStart ?? true;
     let candidates = 0;
     let nextRun = 900;
-    // The time of the request being answered, written by the wrapper before the fake asks the model.
+    const { skew = 0, network = 0 } = options;
+    // The time of the request being answered on GitHub's clock, written by the wrapper before the fake asks the model.
     let now = 0;
 
     const holdNow = (commit: string, ref?: string) => {
@@ -484,18 +496,27 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       ),
     );
 
+    /** The test's clock read as GitHub's. */
+    const stamp = Effect.map(DateTime.now, (at) => DateTime.toEpochMillis(at) + skew);
+
+    /** GitHub's `date` for a reply it answered at this time, as the options say: IMF-fixdate, to the whole second. */
+    const dateText = (at: number): string =>
+      options.dates === "unreadable" ? "not a time" : new Date(Math.floor(at / 1000) * 1000).toUTCString();
+    const dated = (answer: GitHub.Reply, at: number): GitHub.Reply =>
+      options.dates === "none" ? answer : { ...answer, headers: { ...answer.headers, date: dateText(at) } };
+
     const github = GitHub.GitHub.of({
       send: (request) =>
         Effect.gen(function* () {
           // One turn of the scheduler per request, as a network gives, so calls made at once meet each other at GitHub.
           yield* Effect.yieldNow;
-          now = DateTime.toEpochMillis(yield* DateTime.now);
+          const at = DateTime.toEpochMillis(yield* DateTime.now);
           sent.push({
             route: request.route,
             params: request.params,
             query: request.query,
             body: request.body,
-            at: now,
+            at,
           });
 
           // What no reply can say: a connection that dropped, or a login that failed. Any other trouble is the fake's reply.
@@ -513,12 +534,17 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
             });
           }
 
-          return yield* fake.send(request);
+          if (network > 0) {
+            yield* Effect.sleep(`${network} millis`);
+          }
+          now = yield* stamp;
+
+          const answer = yield* fake.send(request);
+
+          return yield* Effect.map(stamp, (answered) => dated(answer, answered));
         }),
       poll: fake.poll,
     });
-
-    const stamp = Effect.map(DateTime.now, DateTime.toEpochMillis);
 
     return StandIn.of({
       github,
@@ -568,6 +594,10 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       touch: (branch) =>
         Effect.map(stamp, (at) => {
           newest(branch).updated = at;
+        }),
+      moveStart: (branch) =>
+        Effect.map(stamp, (at) => {
+          newest(branch).started = at;
         }),
       rerun: (branch, ending) =>
         Effect.map(stamp, (at) => {
@@ -651,6 +681,14 @@ export const reader = Effect.gen(function* () {
 });
 
 /** A host build as plain words: its tag, its build, its time and, for an ending, each job's verdict. */
+export const words = (change: HostBuild): string =>
+  [
+    change._tag,
+    change.build,
+    DateTime.formatIso(change.at),
+    ...(Predicate.isTagged(change, "HostEnded") ? [JSON.stringify(Object.entries(change.jobs).toSorted())] : []),
+  ].join(" ");
+
 /** The tag of the error a fiber ended with, `still running` while it runs, and `ended` when it ended well. */
 export const ending = (exit: Option.Option<Exit.Exit<unknown, unknown>>): string =>
   Option.match(exit, {
@@ -942,8 +980,9 @@ export const RUNNING_POLLS = 8;
 /**
  * The plan's classes (aa) to (ac). (aa): 1 to 3 builds started through the host at a drawn poll, each moved to `in_progress` 1 to 3 polls later, so its
  * creation, its move and its `updated_at` are three times. (ab): a re-run (attempt 2) on CI's branch that this host never started, made a drawn 60 to
- * 7,200 seconds before its start, whose `run_started_at` GitHub stops or starts sending at a drawn poll. (ac): 0 to 3 touches of each running build
- * before each poll, one second apart.
+ * 7,200 seconds before its start, whose `run_started_at` GitHub stops or starts sending at a drawn poll, and whose start alone moves to a new time at
+ * another drawn poll, never the switch's and never the first. (ac): 0 to 3 touches of each running build before each poll, one second apart, but none of
+ * (ab)'s in the poll its start moves, so nothing else of it changes then.
  */
 export const runningTexture = Arbitrary.all({
   pool: text(HEX, 40, 40),
@@ -954,6 +993,8 @@ export const runningTexture = Arbitrary.all({
   }),
   earlier: between(60, 7200),
   switchAt: between(1, RUNNING_POLLS - 2),
+  // The poll (ab)'s start moves alone at, counted with the switch's poll left out: G14 maps it to 1 .. RUNNING_POLLS - 1, never `switchAt`.
+  startMovesAt: between(1, RUNNING_POLLS - 2),
   // How many rounds of touches come before each poll: in round k, each running build whose count is k or more is touched, one second after round k - 1.
   touches: Arbitrary.array(between(0, 3), { minLength: RUNNING_POLLS * 4, maxLength: RUNNING_POLLS * 4 }),
 });
