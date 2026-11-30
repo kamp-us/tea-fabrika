@@ -207,6 +207,62 @@ const anchored = (yaml: string): boolean => {
   return found;
 };
 
+// Today's check, read whole by yaml's composer: the reference T4 holds `anchored` to.
+const composedAnchor = (yaml: string): boolean => {
+  let found = false;
+
+  visit(parseDocument(yaml, { version: "1.2", schema: "core" }), {
+    Node(_key, node) {
+      if (isAlias(node) || ((isScalar(node) || isCollection(node)) && node.anchor !== undefined)) {
+        found = true;
+      }
+    },
+  });
+
+  return found;
+};
+
+// One text for each place an anchor, an alias or a look-alike can sit: each is a kind of token, not a range of values.
+const WITH_ANCHOR = [
+  "a: &x 1\nb: *x\n",
+  "a: &x\n",
+  "&k key: 1\n",
+  "? &k [a]\n: 1\n",
+  "a: [&x 1, *x]\n",
+  "a: {&k b: 1}\n",
+  "a: !!str &x b\n",
+  "a: &x !!str b\n",
+  "- &x a\n- *x\n",
+  "a: &x |\n  text\n",
+  "&top\na: 1\n",
+  `${Support.UNREAD.find((unread) => unread.name === "an alias bomb")?.lines.join("\n") ?? expect.unreachable("no alias bomb")}\n`,
+];
+
+const WITHOUT_ANCHOR = [
+  "a: '&x'\n",
+  'a: "*x"\n',
+  "a: x&y\n",
+  "a: x*y\n",
+  "a: |\n  &x\n  *y\n",
+  "|\n&x\n",
+  "'&k': 1\n",
+  "# &x\na: 1\n",
+];
+
+// T4. Plants on `anchored` (run once, never kept): look only for `alias`, `a: &x 1` red; drop the skip after a scalar mark, `|\n&x\n` red;
+// look for `&` in the text, `a: '&x'` red.
+it("pinned: F2's anchor check finds every anchor and alias yaml's reading makes, and none in text", () => {
+  for (const [texts, has] of [
+    [WITH_ANCHOR, true],
+    [WITHOUT_ANCHOR, false],
+  ] as const) {
+    for (const text of texts) {
+      strictEqual(composedAnchor(text), has, `yaml's reading of ${JSON.stringify(text)}`);
+      strictEqual(anchored(text), has, `the check on ${JSON.stringify(text)}`);
+    }
+  }
+});
+
 // F2. Plants: leave aliasDuplicateObjects at yaml's default, so (s) writes `&a1`, red; write `{}` for the empty map, red.
 it.prop(
   "F2 the file's form: two fences, YAML with no fence line and no anchor, then the body byte for byte",
