@@ -325,3 +325,30 @@ it("K3 nothing is kept for an app schema the app dropped: 200 app schemas made, 
   );
   expect(refs.filter((ref) => ref.deref() !== undefined).length, "none is kept").toBe(0);
 });
+
+// K4. Plant: `codecFor` builds a new codec per call (`Schema.toCodecJson(schema)` with no cache); one slot for every schema.
+it.effect.prop(
+  "K4 the JSON-RPC format's codec is built once per schema: codecFor gives the same codec every time it is asked for one schema, a different codec for each of two schemas, and each codec writes and reads its own schema's value",
+  { draw: helloDraw },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const format = yield* Format;
+      const apps = appSchemas(draw);
+      const codecs = apps.map((each) => format.codecFor(each.schema));
+
+      for (const [index, each] of apps.entries()) {
+        const codec = Arr.getUnsafe(codecs, index);
+        expect(format.codecFor(each.schema), `${each.name}: the same codec`).toBe(codec);
+
+        const written = Schema.encodeUnknownSync(codec)(each.value);
+        expect(written, `${each.name}: written as JSON`).toEqual(jsonOf(each));
+        expect(
+          Schema.encodeUnknownSync(codec)(Schema.decodeUnknownSync(codec)(written)),
+          `${each.name}: read back`,
+        ).toEqual(written);
+      }
+
+      expect(new Set(codecs).size, "a different codec for each schema").toBe(apps.length);
+    }).pipe(Effect.provide(Format.layerJsonRpc)),
+  { arbitrary: { seed: SEED, runs: 100 } },
+);
