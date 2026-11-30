@@ -7,20 +7,22 @@ import { createVerify, generateKeyPairSync } from "node:crypto";
 import {
   Arbitrary,
   Array as Arr,
+  Cause,
   Clock,
   DateTime,
   type Duration,
   Effect,
+  Exit,
   Option,
+  Predicate,
   Queue,
   Redacted,
   Schema,
   Tracer,
-  type Exit,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
-import { between, recordedRun, word } from "./GitHub.test-support.ts";
+import { between, reachable, recordedRun, spanText, tokenForms, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { logIn, type Sent, type Wire } from "./internal/login.ts";
 import * as Login from "./Login.ts";
@@ -142,6 +144,9 @@ export const TOKEN_ROUTE = "POST /app/installations/{installation_id}/access_tok
 
 export const APP_ROUTE = "GET /app";
 
+/** The revoke's route text: what ends an installation token, sent with that token. */
+export const REVOKE_ROUTE = "DELETE /installation/token";
+
 // ---- the fake GitHub
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
@@ -175,17 +180,49 @@ export const refusedWith = (message: string, status = 401): GitHub.Reply =>
 /** The installation token the fake gives on its `index`th ask. Each is new, and `token68` text. */
 export const issuedToken = (appId: number, index: number): string => `ghs_${appId.toString(36)}x${index}zz`;
 
+/** The token route's answer as GitHub writes it, holding `token`. */
+export const tokenBody = (token: string): Readonly<Record<string, unknown>> => ({
+  token,
+  expires_at: "2026-12-01T00:00:00Z",
+  permissions: { metadata: "read" },
+  repository_selection: "all",
+});
+
 /** The token route's 201 as GitHub sends it, with the fake's `index`th token. */
-export const tokenOk = (appId: number, index: number): GitHub.Reply =>
-  json(
-    {
-      token: issuedToken(appId, index),
-      expires_at: "2026-12-01T00:00:00Z",
-      permissions: { metadata: "read" },
-      repository_selection: "all",
-    },
-    201,
-  );
+export const tokenOk = (appId: number, index: number): GitHub.Reply => json(tokenBody(issuedToken(appId, index)), 201);
+
+/** A token answer with one key left out. */
+export const leftOut = (sent: Readonly<Record<string, unknown>>, key: string): object =>
+  Object.fromEntries(Object.entries(sent).filter(([each]) => each !== key));
+
+/** GitHub's 201 with a changed answer: JSON of any shape. */
+export const changed = (value: object): GitHub.Reply => json(value, 201);
+
+/** One change to a token answer, by its label. */
+type Change = readonly [label: string, change: (sent: Readonly<Record<string, unknown>>) => object];
+
+/** (ud1) to (ud8): one detail of the answer that does not read, while its token does. */
+export const unreadDetails: ReadonlyArray<Change> = [
+  ["(ud1) expires_at soon", (sent) => ({ ...sent, expires_at: "soon" })],
+  ["(ud2) expires_at empty", (sent) => ({ ...sent, expires_at: "" })],
+  ["(ud3) expires_at absent", (sent) => leftOut(sent, "expires_at")],
+  ["(ud4) expires_at a number", (sent) => ({ ...sent, expires_at: 5 })],
+  ["(ud5) repository_selection some", (sent) => ({ ...sent, repository_selection: "some" })],
+  ["(ud6) repositories a text", (sent) => ({ ...sent, repositories: "o/x" })],
+  [
+    "(ud7) a repository whose id is text",
+    (sent) => ({ ...sent, repositories: [{ id: "1", name: "x", full_name: "o/x" }] }),
+  ],
+  ["(ud8) single_file a number", (sent) => ({ ...sent, single_file: 7 })],
+];
+
+/** (ut1) to (ut4): a token that is not text. */
+export const textless: ReadonlyArray<Change> = [
+  ["(ut1) token absent", (sent) => leftOut(sent, "token")],
+  ["(ut2) token a number", (sent) => ({ ...sent, token: 7 })],
+  ["(ut3) token null", (sent) => ({ ...sent, token: null })],
+  ["(ut4) token an object holding the token", (sent) => ({ ...sent, token: { held: sent["token"] } })],
+];
 
 /** What the fake knows: the App's id and public half, and, when given, how it answers the check instead of GitHub's way. */
 export interface FakeOptions {
@@ -271,6 +308,8 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
           return options.tokenReply?.(index) ?? tokenOk(options.appId, index);
         },
       },
+      // GitHub ends the token the revoke is sent with: 204, no body.
+      { route: REVOKE_ROUTE, reply: () => ({ status: 204, headers: {}, body: "" }) },
       { route: GetRepo.route, reply: () => json({ id: 1296269, full_name: "o/r" }, 200) },
       { route: FindInstallation.route, reply: () => json({ id: 1 }, 200) },
       { route: Zen.route, reply: () => ({ status: 200, headers: {}, body: "Keep it logically awesome." }) },
@@ -513,7 +552,8 @@ export const app = (draw: Drawn, key: string): Login.App =>
 
 /**
  * (r) GitHub's answers at the check: 401, 403, 404 and 422 with a message; 500 and 502; and, for the token route only, a 201 with
- * `token` missing, and one with `expires_at` missing and `marker` in `token`. Each says the reason's tag and status it must give.
+ * `token` missing, and one with `expires_at` missing and `marker` in `token`. Each says the reason's tag and status it must give,
+ * and what follows the check: the revoke of a token whose answer does not read, and nothing for the rest.
  */
 export const refusals = (
   marker: string,
@@ -523,30 +563,35 @@ export const refusals = (
   readonly reason: "ClientError" | "ServerError" | "Undecodable";
   readonly status?: number;
   readonly tokenOnly?: true;
+  readonly followedBy: ReadonlyArray<string>;
 }> => [
   ...[401, 403, 404, 422].map((status) => ({
     name: `r: ${status}`,
     reply: json({ message: `refused ${marker}` }, status),
     reason: "ClientError" as const,
     status,
+    followedBy: [],
   })),
   ...[500, 502].map((status) => ({
     name: `r: ${status}`,
     reply: json({ message: "Server Error" }, status),
     reason: "ServerError" as const,
     status,
+    followedBy: [],
   })),
   {
     name: "r: a 201 with no token",
     reply: json({ expires_at: "2026-12-01T00:00:00Z" }, 201),
     reason: "Undecodable",
     tokenOnly: true,
+    followedBy: [],
   },
   {
     name: "r: a 201 with no expires_at",
     reply: json({ token: `ghs_${marker}` }, 201),
     reason: "Undecodable",
     tokenOnly: true,
+    followedBy: [REVOKE_ROUTE],
   },
 ];
 
@@ -562,3 +607,36 @@ export const keyForms = (key: string): ReadonlyArray<string> => {
 
   return body.length === 0 ? [] : [key, ...body.filter((line) => line.length >= 16)];
 };
+
+// ---- what a run's failure and texts say
+
+/** A failure's LoginFailed, read through `GitHubError.reason`, with the operation it was named by. */
+export const loginFailed = (error: unknown) =>
+  Schema.is(GitHub.GitHubError)(error) && Predicate.isTagged(error.reason, "LoginFailed")
+    ? { operation: error.operation, reason: error.reason }
+    : undefined;
+
+/** Reads the cause of a LoginFailed: its tag, and its status when it has one. */
+export const causeOf = (failed: GitHub.LoginFailed): { readonly tag: string; readonly status: unknown } => ({
+  tag: Predicate.hasProperty(failed.cause, "_tag") ? String(failed.cause._tag) : "none",
+  status: Predicate.hasProperty(failed.cause, "status") ? failed.cause.status : undefined,
+});
+
+/** Every text a run shows: its failure's reachable texts, the cause rendered, each span's text and each log line. */
+export const shown = <A, E>(run: Run<A, E>): ReadonlyArray<string> => [
+  ...(Exit.isFailure(run.exit)
+    ? [
+        Cause.pretty(run.exit.cause),
+        ...Cause.prettyErrors(run.exit.cause).map((error) => `${String(error)}\n${error.stack ?? ""}`),
+        ...reachable(run.exit.cause),
+      ]
+    : []),
+  ...run.spans.map(spanText),
+  ...run.logs,
+];
+
+/** The forms of the secrets a run had: the key, each JWT and token it sent, and each token the fake gave. */
+export const secretsOf = (key: string, sent: ReadonlyArray<string | undefined>, extra: ReadonlyArray<string>) =>
+  [...keyForms(key), ...[...sent, ...extra].flatMap((each) => (each === undefined ? [] : tokenForms(each)))].filter(
+    (each) => each.length >= 8,
+  );
