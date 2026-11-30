@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/MemoryLedger.ts",
+    "./sqlite": "./src/SqliteLedger.ts",
     "./test": "./src/LedgerTest.ts",
     "./package.json": "./package.json"
   },

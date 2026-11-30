@@ -1,0 +1,402 @@
+/**
+ * The SQLite ledger, the `@kalfa/ledger/sqlite` entry point: a Ledger kept in one table of a synchronous SQLite the app owns.
+ *
+ * **Details**
+ *
+ * The ledger reaches the database through a small port, `Database`: one call that runs a statement and answers its rows at once, and one that runs a body as
+ * one SQLite transaction. An adapter makes one from a `node:sqlite` `DatabaseSync`, typed by the few calls it makes, so this file imports no driver and no Node
+ * module. It is the shared core (`internal/provider.ts`) on that port: an append, its admissions and their charges are one SQLite transaction, and so is a
+ * whole transaction's step. A database that throws answers `StorageFailed`, and a row that does not read back answers `BadRow`, each with the thrown value as
+ * its hidden cause. A wait hears the appends of its own build only, so two builds over one database are not supported. The ledger never opens or closes the
+ * database: the app owns it, its file and its life.
+ */
+import { Effect, Layer, Predicate, Redacted, Result, Schema, SubscriptionRef } from "effect";
+import { type Entry, Metadata, Position, Revision } from "./Entry.ts";
+import { EntryId } from "./EntryId.ts";
+import { BadRow, StorageFailed } from "./Errors.ts";
+import * as Provider from "./internal/provider.ts";
+import type { Ledger, RemoteLedger } from "./Ledger.ts";
+import type { AnyAdmission } from "./LedgerAdmission.ts";
+import { defaults, type Settings } from "./Settings.ts";
+
+/**
+ * A value the ledger binds or reads: it writes text and whole numbers only.
+ *
+ * @category models
+ */
+export type Value = string | number | null;
+
+/**
+ * A synchronous SQLite, as the SQLite ledger reaches it. `run` runs one statement and answers its rows, at once; `transaction` runs `body` as one SQLite
+ * transaction, committing when it returns and rolling back when it throws, then throwing again. Anything may throw: the ledger answers `StorageFailed`. An
+ * async SQLite (D1) does not fit: its `run` answers a Promise.
+ *
+ * @category models
+ */
+export interface Database {
+  readonly run: (query: string, params: ReadonlyArray<Value>) => ReadonlyArray<Readonly<Record<string, unknown>>>;
+  readonly transaction: <A>(body: () => A) => A;
+}
+
+/**
+ * What the node:sqlite adapter calls, so this file imports no Node module: a `DatabaseSync` fits it.
+ *
+ * @category models
+ */
+export interface NodeSqlite {
+  readonly prepare: (query: string) => {
+    readonly all: (...params: Array<Value>) => ReadonlyArray<Readonly<Record<string, unknown>>>;
+  };
+  readonly exec: (query: string) => void;
+  readonly isTransaction: boolean;
+}
+
+/** Each statement prepared once per query text, for one database: the cache belongs to the adapter made for it. */
+const cached = <S>(prepare: (query: string) => S): ((query: string) => S) => {
+  const statements = new Map<string, S>();
+
+  return (query) => {
+    const found = statements.get(query);
+
+    if (found !== undefined) {
+      return found;
+    }
+
+    const made = prepare(query);
+
+    statements.set(query, made);
+
+    return made;
+  };
+};
+
+/**
+ * The port over a node:sqlite `DatabaseSync`. A transaction begins with `BEGIN IMMEDIATE`, and rolls back on a throw only while one is open, since SQLite undoes
+ * some failures itself.
+ *
+ * @category adapters
+ */
+export const fromNodeSqlite = (db: NodeSqlite): Database => {
+  const prepared = cached((query) => db.prepare(query));
+
+  return {
+    run: (query, params) => prepared(query).all(...params),
+    transaction: (body) => {
+      db.exec("BEGIN IMMEDIATE");
+
+      try {
+        const answer = body();
+
+        db.exec("COMMIT");
+
+        return answer;
+      } catch (thrown) {
+        if (db.isTransaction) {
+          db.exec("ROLLBACK");
+        }
+
+        throw thrown;
+      }
+    },
+  };
+};
+
+/** The one table, made in the build when there is none. `STRICT` keeps a value of the wrong storage type out of every column. */
+const TABLE = `CREATE TABLE IF NOT EXISTS ledger_entries (
+  position INTEGER PRIMARY KEY,
+  stream TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  id TEXT NOT NULL,
+  arrived_at INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  body TEXT NOT NULL,
+  metadata TEXT NOT NULL,
+  UNIQUE (stream, revision),
+  UNIQUE (stream, id)
+) STRICT`;
+
+const COLUMNS = "position, stream, revision, id, arrived_at, type, body, metadata";
+
+const GET = `SELECT ${COLUMNS} FROM ledger_entries WHERE stream = ? AND id = ?`;
+
+const HEAD = "SELECT revision, position FROM ledger_entries WHERE stream = ? ORDER BY revision DESC LIMIT 1";
+
+const ENTRIES = `SELECT ${COLUMNS} FROM ledger_entries WHERE stream = ? AND revision > ? ORDER BY revision`;
+
+const LAST = "SELECT position, arrived_at FROM ledger_entries ORDER BY position DESC LIMIT 1";
+
+const KEEP = `INSERT INTO ledger_entries (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+
+/**
+ * The names that start with a prefix, compared as UTF-8 bytes: `LIKE` and `GLOB` read `%`, `_`, `*` and `?` as wildcards, and `length()` stops at a NUL, so
+ * the prefix's byte count is bound. For text with no lone surrogate, which is all a name can be, a byte prefix is a character prefix.
+ */
+const NAMES = "SELECT DISTINCT stream FROM ledger_entries WHERE substr(CAST(stream AS BLOB), 1, ?) = CAST(? AS BLOB)";
+
+const encoder = new TextEncoder();
+
+/** One row, read back as an entry's parts: every column checked, the body and metadata parsed from their JSON text. */
+const Row = Schema.Struct({
+  position: Position.check(Schema.isGreaterThanOrEqualTo(1)),
+  stream: Schema.NonEmptyString,
+  revision: Revision.check(Schema.isGreaterThanOrEqualTo(1)),
+  id: EntryId,
+  arrived_at: Schema.Int,
+  type: Schema.NonEmptyString,
+  body: Schema.fromJsonString(Schema.Json),
+  metadata: Schema.fromJsonString(Metadata),
+});
+
+const HeadRow = Schema.Struct({ revision: Revision, position: Position });
+
+const LastRow = Schema.Struct({ position: Position, arrived_at: Schema.Int });
+
+const NameRow = Schema.Struct({ stream: Schema.NonEmptyString });
+
+const readRow = Schema.decodeUnknownSync(Row);
+
+const readHead = Schema.decodeUnknownSync(HeadRow);
+
+const readLast = Schema.decodeUnknownSync(LastRow);
+
+const readName = Schema.decodeUnknownSync(NameRow);
+
+/** What a port past its types dies with: one that answers a Promise, a value that is no list, or runs a body more than once. */
+const NOT_SYNCHRONOUS =
+  "a database is synchronous: its run answers a list of rows at once, and its transaction runs its body once and answers what the body returned";
+
+const storageFailed = (cause: unknown) =>
+  new Provider.Fault({ failure: new StorageFailed({ cause: Redacted.make(cause) }) });
+
+/** One call of the port, inside a Draft call: what it threw is the storage's failure, and so is an answer that is no list. */
+const rowsOf = (
+  database: Database,
+  query: string,
+  params: ReadonlyArray<Value>,
+): ReadonlyArray<Readonly<Record<string, unknown>>> => {
+  const answer = Result.try(() => database.run(query, params));
+
+  if (Result.isFailure(answer)) {
+    throw storageFailed(answer.failure);
+  }
+
+  if (!Array.isArray(answer.success)) {
+    throw storageFailed(new Error(NOT_SYNCHRONOUS));
+  }
+
+  return answer.success;
+};
+
+/** One row read back, inside a Draft call: a row that does not decode is a bad row. */
+const decoded = <A>(read: () => A): A => {
+  const answer = Result.try(read);
+
+  if (Result.isFailure(answer)) {
+    throw new Provider.Fault({ failure: new BadRow({ cause: Redacted.make(answer.failure) }) });
+  }
+
+  return answer.success;
+};
+
+const toEntry = (row: unknown): Entry => {
+  const read = readRow(row);
+
+  return {
+    id: read.id,
+    stream: read.stream,
+    revision: read.revision,
+    position: read.position,
+    arrivedAt: read.arrived_at,
+    type: read.type,
+    body: read.body,
+    metadata: read.metadata,
+  };
+};
+
+/** The database seen through its statements, inside one transaction or one look. Each keep is told to `kept`. */
+const drafted = (database: Database, kept: () => void): Provider.Draft => ({
+  get: (stream, id) => {
+    const [row] = rowsOf(database, GET, [stream, id]);
+
+    return row === undefined ? undefined : decoded(() => toEntry(row));
+  },
+  head: (stream) => {
+    const [row] = rowsOf(database, HEAD, [stream]);
+
+    return row === undefined
+      ? { revision: Revision.make(0), position: Position.make(0) }
+      : decoded(() => readHead(row));
+  },
+  entries: (stream, after) => rowsOf(database, ENTRIES, [stream, after]).map((row) => decoded(() => toEntry(row))),
+  last: () => {
+    const [row] = rowsOf(database, LAST, []);
+
+    if (row === undefined) {
+      return { position: Position.make(0), arrivedAt: 0 };
+    }
+
+    const read = decoded(() => readLast(row));
+
+    return { position: read.position, arrivedAt: read.arrived_at };
+  },
+  keep: (entry) => {
+    rowsOf(database, KEEP, [
+      entry.position,
+      entry.stream,
+      entry.revision,
+      entry.id,
+      entry.arrivedAt,
+      entry.type,
+      entry.body,
+      entry.metadata,
+    ]);
+    kept();
+  },
+  names: (prefix) =>
+    rowsOf(database, NAMES, [encoder.encode(prefix).length, prefix]).map((row) => decoded(() => readName(row).stream)),
+});
+
+/** Lets a Promise go, so a rejection of one a port answered past its types is heard and does not end the process. */
+const letGo = (value: unknown): void => {
+  if (Predicate.isPromiseLike(value)) {
+    // oxlint-disable-next-line fabrika/no-promises -- edge: a port answered a Promise past its types, and this is the only way to hear its rejection.
+    value.then(undefined, () => undefined);
+  }
+};
+
+const isFault = Schema.is(Provider.Fault);
+
+/** What a body threw that is no fault: the core's own defect, kept apart from what the port threw. */
+interface Escaped {
+  readonly thrown: unknown;
+}
+
+/** The book on the port: an atomic change is one port `transaction`, a look runs with none, and a change that kept an entry moves `grown` once it committed. */
+const book = (database: Database, grown: SubscriptionRef.SubscriptionRef<number>): Provider.Book => ({
+  atomically: <A, B>(body: (draft: Provider.Draft) => Result.Result<A, B>) =>
+    Effect.suspend(() => {
+      let kept = 0;
+      // What the body left behind, read once the port's transaction has thrown: a failure it answered, or what it threw that is no fault.
+      const left: { dropped: Result.Result<A, B> | undefined; escaped: Escaped | undefined } = {
+        dropped: undefined,
+        escaped: undefined,
+      };
+      const rollback = new Error("the step answered a failure: nothing it did is kept");
+
+      const outcome = Result.try(() =>
+        database.transaction(() => {
+          const answer = Result.try(() =>
+            body(
+              drafted(database, () => {
+                kept += 1;
+              }),
+            ),
+          );
+
+          if (Result.isFailure(answer)) {
+            if (!isFault(answer.failure)) {
+              left.escaped = { thrown: answer.failure };
+            }
+
+            throw answer.failure;
+          }
+
+          if (Result.isFailure(answer.success)) {
+            left.dropped = answer.success;
+
+            throw rollback;
+          }
+
+          return answer.success;
+        }),
+      );
+
+      if (Result.isSuccess(outcome)) {
+        return kept > 0
+          ? Effect.as(
+              SubscriptionRef.update(grown, (count) => count + 1),
+              outcome.success,
+            )
+          : Effect.succeed(outcome.success);
+      }
+
+      const thrown = outcome.failure;
+
+      if (left.escaped !== undefined) {
+        return Effect.die(left.escaped.thrown);
+      }
+
+      if (left.dropped !== undefined && thrown === rollback) {
+        return Effect.succeed(left.dropped);
+      }
+
+      return Effect.fail(isFault(thrown) ? thrown.failure : new StorageFailed({ cause: Redacted.make(thrown) }));
+    }),
+  look: <A>(body: (draft: Provider.Draft) => A) =>
+    Effect.suspend(() => {
+      const answer = Result.try(() => body(drafted(database, () => undefined)));
+
+      if (Result.isSuccess(answer)) {
+        return Effect.succeed(answer.success);
+      }
+
+      return isFault(answer.failure) ? Effect.fail(answer.failure.failure) : Effect.die(answer.failure);
+    }),
+  grown: SubscriptionRef.changes(grown),
+});
+
+/**
+ * Makes the table when there is none, in one transaction, and checks that the port is synchronous: its `run` answered a list, and its `transaction` ran the
+ * body once and answered what it returned. A port that throws fails with `StorageFailed`; one past its types dies.
+ */
+const made = (database: Database): Effect.Effect<void, StorageFailed> =>
+  Effect.suspend(() => {
+    const token = { made: true };
+    let runs = 0;
+    let rows: unknown = undefined;
+
+    const answer = Result.try(() =>
+      database.transaction(() => {
+        runs += 1;
+        rows = database.run(TABLE, []);
+
+        return token;
+      }),
+    );
+
+    letGo(rows);
+
+    if (Result.isFailure(answer)) {
+      return Effect.fail(new StorageFailed({ cause: Redacted.make(answer.failure) }));
+    }
+
+    letGo(answer.success);
+
+    return answer.success === token && runs === 1 && Array.isArray(rows)
+      ? Effect.void
+      : Effect.die(new Error(NOT_SYNCHRONOUS));
+  });
+
+/**
+ * A Ledger on `database`, given as the Ledger and the RemoteLedger, one service under both keys, with the app's admissions in their order. Building it makes the
+ * table when there is none and keeps what the database holds. A bad setting or a tag given twice dies naming it, as the memory ledger's does; a database that
+ * throws while the table is made fails the build with `StorageFailed`; a port that answers no list, or a Promise, dies saying the port is synchronous.
+ *
+ * @category layers
+ */
+export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = readonly []>(
+  database: Database,
+  settings: Settings = defaults,
+  admissions?: Admissions,
+): Layer.Layer<Ledger | RemoteLedger, StorageFailed, Admissions[number]["Identifier"]> =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const rules = yield* Provider.ready(settings, admissions ?? []);
+
+      yield* made(database);
+
+      const grown = yield* SubscriptionRef.make(0);
+
+      return Provider.make(book(database, grown), settings, rules);
+    }),
+  );
