@@ -151,9 +151,9 @@ _Avoid_: repo settings, config, option
 ### Access
 
 **Access grant**:
-A short-lived credential the host gives one host account, limited to some repositories and some actions. The request
-for one is signed with a signing key from Secrets.
-_Avoid_: token, installation token, access token, credential, key
+A short-lived credential the host gives one host account, limited to some repositories and some actions. GitHub
+calls its kind an installation token; that word is said only where GitHub's own thing is meant.
+_Avoid_: token, access token, credential, key, grant (Identity's word)
 
 **Action**:
 One thing an access grant lets its holder do: read, push, open a change request, close one, post a check, comment, put a ref
