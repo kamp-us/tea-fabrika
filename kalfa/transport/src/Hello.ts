@@ -96,13 +96,10 @@ type AnswerCase<A extends Schema.Top> = ReturnType<
 // Each app schema's hello and answer schemas, built on its first use and held only while the app holds its schema: a new schema is a
 // new AST, which misses Effect's compile cache, and an app may make schemas at run time.
 const helloValues = Function.memoize((proof: Schema.Top) => helloValue(proof));
-const answerCases = Function.memoize((answer: Schema.Top) => answerCase(answer));
-const answerValues = Function.memoize((answer: Schema.Top) => Schema.Union([answerCases(answer), NoSharedVersion]));
+const answerValues = Function.memoize((answer: Schema.Top) => Schema.Union([answerCase(answer), NoSharedVersion]));
 
 // The one cast in each: the cache cannot carry each key's type, and the value was built from this very key.
 const HelloValue = <H extends Schema.Top>(proof: H) => helloValues(proof) as HelloValue<H>;
-
-const AnswerCase = <A extends Schema.Top>(answer: A) => answerCases(answer) as AnswerCase<A>;
 
 const AnswerValue = <A extends Schema.Top>(answer: A) =>
   answerValues(answer) as Schema.Union<readonly [AnswerCase<A>, typeof NoSharedVersion]>;
@@ -267,7 +264,7 @@ export const answer = <A extends Schema.Top>(schema: A) =>
   Effect.fn("transport.answer")(function* (
     reply: Answer<A["Type"]> | NoSharedVersion,
   ): Effect.fn.Return<Frame, FormatError, Format | A["EncodingServices"]> {
-    const value = Schema.is(NoSharedVersion)(reply) ? reply : AnswerCase(schema).make(reply);
+    const value = Schema.is(NoSharedVersion)(reply) ? reply : AnswerValue(schema).members[0].make(reply);
 
     return yield* send("answer")(AnswerValue(schema))({ value, trace: Option.none() });
   });
