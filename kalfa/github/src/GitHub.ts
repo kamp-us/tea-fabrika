@@ -326,6 +326,15 @@ export class GitHubError extends Schema.TaggedError<GitHubError, { readonly bran
 /**
  * GitHub asked the client to wait. A `GitHub` service fails with it when it holds a rate limit.
  *
+ * **Details**
+ *
+ * The live client and the fake give it for a 403 or 429 that GitHub marks as a rate limit. `limit` is `secondary` when the
+ * message names a "secondary rate", `primary` when `x-ratelimit-remaining` is `0`, and `secondary` for a `retry-after` alone or
+ * any 429. `until` is, for a primary limit, `x-ratelimit-reset`, else `retry-after`, else one minute from now; for a secondary
+ * one, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply, and a header that
+ * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. No service waits or
+ * sends again.
+ *
  * @category errors
  */
 export class RateLimited extends Schema.TaggedError<RateLimited, { readonly brand: unique symbol }>()("RateLimited", {

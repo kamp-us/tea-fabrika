@@ -139,7 +139,14 @@ the `GitHub` service gives.
 
 - `ClientError`: GitHub answered 4xx. It holds the `status`, and a `message`, a `documentationUrl` and `errors` exactly when
   GitHub's body had them, each read on its own, so a field of another kind never hides the others. `errors` is a list of
-  objects or texts, or the one text GitHub sometimes sends. A rate limit answer (403 or 429) is a `ClientError` too.
+  objects or texts, or the one text GitHub sometimes sends. A 403 or 429 that GitHub marks as a rate limit is not one: it is
+  `RateLimited`.
+- `RateLimited`: GitHub said to wait, on a 403 or 429. The live client and the fake read it from the reply. `limit` is
+  `secondary` when the message names a "secondary rate", `primary` when `x-ratelimit-remaining` is `0`, and `secondary` again
+  for a `retry-after` alone or any 429. `until` is, for primary, `x-ratelimit-reset`, else `retry-after`, else one minute from
+  now; for secondary, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply.
+  `resource` is `x-ratelimit-resource`, there only when GitHub sent one. A 403 that only says "API rate limit exceeded" in its
+  message, with no header, stays a `ClientError`. Nothing waits or sends again.
 - `ServerError`: GitHub answered 5xx. `mayHaveApplied` is `true` for a write, which GitHub may have carried out before it
   failed, and `false` for a read.
 - `Unavailable`: the request got no answer at all. It comes from a live client, never from `call` alone. `mayHaveApplied` is as
