@@ -19,6 +19,7 @@ import {
   goodChallenge,
   HANDSHAKE_CLASSES,
   handshakes,
+  helloCases,
   helloDraw,
   holds,
   LIST_CLASSES,
@@ -26,6 +27,7 @@ import {
   readerFailure,
   REFUSED,
   runCase,
+  runHello,
   scripted,
   SEED,
   signInApp,
@@ -52,7 +54,7 @@ it.effect.prop(
   { draw: helloDraw },
   ({ draw }) =>
     Effect.gen(function* () {
-      const cases = connectionCases(draw);
+      const cases = helloCases(draw);
 
       reaches(
         cases.map(({ name }) => name),
@@ -61,7 +63,7 @@ it.effect.prop(
       );
 
       for (const each of cases) {
-        checkWhole(each, yield* runCase(yield* dialing, each));
+        checkWhole(each, yield* runHello(yield* dialing, each));
       }
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 300 } },
@@ -153,8 +155,8 @@ it.effect.prop(
         checkFailed(each, yield* attempt(each));
       }
 
-      for (const each of connectionCases(draw)) {
-        const out = yield* runCase(yield* dialing, each);
+      for (const each of helloCases(draw)) {
+        const out = yield* runHello(yield* dialing, each);
         const hello = holds(out.seen.frames[0] ?? "");
 
         expect(hello.method, `${each.name}: the method`).toBe("hello");
