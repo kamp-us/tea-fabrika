@@ -32,9 +32,8 @@ moves the line here if it does.
 
 ## Contexts
 
-- **fabrikalfa** ([`.kalfa/glossary/fabrikalfa/GLOSSARY.md`](./fabrikalfa/GLOSSARY.md)): the app that runs this
-  repo's own work, and the GitHub App identity it acts as. An app, not a kalfa package; its file moves beside the
-  app's code once that has a folder.
+- **fabrikalfa** ([`fabrikalfa/GLOSSARY.md`](../../fabrikalfa/GLOSSARY.md)): the app that runs this repo's own
+  work, and the GitHub App identity it acts as. An app, not a kalfa package.
 - **Shared names** ([`kalfa/GLOSSARY.md`](../../kalfa/GLOSSARY.md)): the few words every context
   uses with one meaning, such as stream, platform and replica. A small shared kernel.
 - **Ledger** ([`kalfa/ledger/GLOSSARY.md`](../../kalfa/ledger/GLOSSARY.md)): the record of facts and the
