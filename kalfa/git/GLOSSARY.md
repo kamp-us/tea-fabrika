@@ -73,6 +73,11 @@ _Avoid_: pointer, label
 A ref that moves as new commits come.
 _Avoid_: pull request, change request, line
 
+**Ref in the way**:
+A ref git cannot hold beside another, because one is a folder of the other: `refs/heads/a` and `refs/heads/a/b`.
+A ref that only starts with the same text, `refs/heads/ax`, is not in the way. A write that would make both fails.
+_Avoid_: beside, conflicting ref, D/F conflict
+
 **HEAD**:
 What a working copy has checked out: a branch, or one commit on its own.
 _Avoid_: head (the Ledger's), current commit, tip

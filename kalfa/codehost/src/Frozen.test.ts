@@ -1,7 +1,7 @@
-// V12, an ask is frozen when made: each move a program could make on an ask (each own key alone, inside its actions and attributes, a
+// V13, an ask is frozen when made: each move a program could make on an ask (each own key alone, inside its actions and attributes, a
 // foreign newTarget, a Proxy, its class, its prototype) is refused and leaves it as made, and the grant after it asks the host for the
-// repository and actions the guard checked. The six moves are `Moves.test-support.ts`'s; the writers' freeze laws are F9 (`Write.test.ts`)
-// and F10 (`github/Frozen.test.ts`). Split from `AccessGrant.test.ts`, whose other V laws hold the ask's words. It runs in memory on every
+// repository and actions the guard checked. The six moves and `tampered`, the check that each is refused, are `Moves.test-support.ts`'s; the
+// writers' freeze laws are F9 (`Write.test.ts`) and F10 (`github/Frozen.test.ts`). Split from `AccessGrant.test.ts`, whose other V laws hold the ask's words. It runs in memory on every
 // pull request, on the test clock.
 import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Exit } from "effect";
@@ -24,7 +24,7 @@ import {
 } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import { SEED, traced } from "./CodeHost.test-support.ts";
-import { MOVES } from "./Moves.test-support.ts";
+import { MOVES, tampered } from "./Moves.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
@@ -44,56 +44,6 @@ const PUSH: Move = {
       return [error instanceof TypeError ? "TypeError" : "other error"];
     }
   },
-};
-
-/** What a target held before a move: each own key's descriptor, in order, and its prototype. */
-interface Held {
-  readonly descriptors: ReadonlyArray<readonly [key: PropertyKey, descriptor: PropertyDescriptor | undefined]>;
-  readonly prototype: object | null;
-}
-
-const heldOf = (target: object): Held => ({
-  descriptors: Reflect.ownKeys(target).map((key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const),
-  prototype: Reflect.getPrototypeOf(target),
-});
-
-/** Puts back what the class or its prototype held, so a red run leaves them as it found them for the laws after. */
-const putBack = (target: object, held: Held) =>
-  Effect.sync(() => {
-    const keys = new Set(held.descriptors.map(([key]) => key));
-
-    for (const key of Reflect.ownKeys(target)) {
-      if (!keys.has(key)) {
-        Reflect.deleteProperty(target, key);
-      }
-    }
-
-    for (const [key, descriptor] of held.descriptors) {
-      if (descriptor !== undefined) {
-        Reflect.defineProperty(target, key, descriptor);
-      }
-    }
-
-    Reflect.setPrototypeOf(target, held.prototype);
-  });
-
-/** Each step of the move was refused, and the target is frozen and holds what it held: the same keys, values and prototype. */
-const kept = (label: string, target: object, held: Held, answers: ReadonlyArray<unknown>, move: Move) => {
-  expect(answers, `${label}: every step is refused`).toEqual(answers.map(() => move.refused));
-  expect(Object.isFrozen(target), `${label}: the target is frozen`).toBe(true);
-  expect(Reflect.ownKeys(target), `${label}: its own keys are the ones before`).toEqual(
-    held.descriptors.map(([key]) => key),
-  );
-
-  for (const [key, was] of held.descriptors) {
-    const now = Reflect.getOwnPropertyDescriptor(target, key);
-
-    expect(now?.value, `${label}: ${String(key)} holds what it held`).toBe(was?.value);
-    expect(now?.writable, `${label}: ${String(key)} is not writable`).toBe(false);
-    expect(now?.configurable, `${label}: ${String(key)} is not configurable`).toBe(false);
-  }
-
-  expect(Reflect.getPrototypeOf(target), `${label}: its prototype is the one before`).toBe(held.prototype);
 };
 
 /** The ask is as `ask` made it: frozen, its actions and attributes frozen and the asked ones, and an `Ask`. */
@@ -168,12 +118,12 @@ const grantsChecked = (label: string, world: GrantWorld, each: AskCase, ask: Acc
     expect(spanned, `${label}: the span names the checked repository`).toEqual([world.repository]);
   });
 
-// V12. Plant: drop `Object.freeze(this)` from the constructor ((k1) to (k4) red); `Object.seal(this)` in its place ((k1) r1 red); drop the
+// V13. Plant: drop `Object.freeze(this)` from the constructor ((k1) to (k4) red); `Object.seal(this)` in its place ((k1) r1 red); drop the
 // freeze of `attributes` ((i3), (i4) red); drop the freeze of the actions list ((i1), (i2) red); keep the decode in `make` ((n) red); an
 // unfrozen copy of the actions in `attributes` (every class red); drop the `Actions` decode and keep `ordered` ((n) empty list red); drop
 // `Object.freeze(this.prototype)` ((o2) red); drop `Object.freeze(this)` from the static block ((o1) red); a public proof field for `#proof` ((x) red).
 it.effect.prop(
-  "V12 an ask is frozen when made: each move a program could make on an ask, its actions, its attributes, its class or its prototype is refused and leaves it as it was, and the grant after it asks the host for the checked repository and actions, or dies with the host asked nothing",
+  "V13 an ask is frozen when made: each move a program could make on an ask, its actions, its attributes, its class or its prototype is refused and leaves it as it was, and the grant after it asks the host for the checked repository and actions, or dies with the host asked nothing",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -208,45 +158,60 @@ it.effect.prop(
 
         for (const [key, forged] of keys) {
           for (const move of MOVES) {
-            const label = `${each.label} ${key}, ${move.label}`;
+            const label = `${each.label} ${key}`;
             const ask = askOf(world, each);
-            const held = heldOf(ask);
 
-            kept(label, ask, held, move.run(ask, forged), move);
-            asMade(label, world, each, ask);
-            yield* grantsChecked(label, world, each, ask);
+            yield* tampered(
+              label,
+              ask,
+              forged,
+              move,
+              Effect.gen(function* () {
+                asMade(`${label}, ${move.label}`, world, each, ask);
+                yield* grantsChecked(`${label}, ${move.label}`, world, each, ask);
+              }),
+              AccessGrant.Ask.prototype,
+            );
           }
         }
 
         // (i1) to (i4): inside the actions list and the attributes, which the ask's own freeze does not reach.
         const unasked = notIn(each.actions)[0] ?? "read";
+        // Each target's expected prototype: the actions list is an array, the attributes a plain object.
         const inside: ReadonlyArray<
           readonly [
             string,
             (ask: AccessGrant.Ask<StandInProof>) => object,
             Readonly<Record<string, unknown>>,
             Move | undefined,
+            object,
           ]
         > = [
-          ["(i1)", (ask) => ask.actions, { 0: unasked }, MOVES[0]],
-          ["(i2)", (ask) => ask.actions, { 0: unasked }, PUSH],
-          ["(i3)", (ask) => ask.attributes, { "kalfa.codehost.repository": sibling }, MOVES[0]],
-          ["(i4)", (ask) => ask.attributes, { "kalfa.codehost.repository": sibling }, MOVES[3]],
+          ["(i1)", (ask) => ask.actions, { 0: unasked }, MOVES[0], Array.prototype],
+          ["(i2)", (ask) => ask.actions, { 0: unasked }, PUSH, Array.prototype],
+          ["(i3)", (ask) => ask.attributes, { "kalfa.codehost.repository": sibling }, MOVES[0], Object.prototype],
+          ["(i4)", (ask) => ask.attributes, { "kalfa.codehost.repository": sibling }, MOVES[3], Object.prototype],
         ];
 
-        for (const [key, targetOf, forged, move] of inside) {
+        for (const [key, targetOf, forged, move, prototype] of inside) {
           if (move === undefined) {
             return expect.unreachable("MOVES holds (r1) and (r4)");
           }
 
-          const label = `${each.label} ${key}, ${move.label}`;
+          const label = `${each.label} ${key}`;
           const ask = askOf(world, each);
-          const target = targetOf(ask);
-          const held = heldOf(target);
 
-          kept(label, target, held, move.run(target, forged), move);
-          asMade(label, world, each, ask);
-          yield* grantsChecked(label, world, each, ask);
+          yield* tampered(
+            label,
+            targetOf(ask),
+            forged,
+            move,
+            Effect.gen(function* () {
+              asMade(`${label}, ${move.label}`, world, each, ask);
+              yield* grantsChecked(`${label}, ${move.label}`, world, each, ask);
+            }),
+            prototype,
+          );
         }
 
         // (n): made for a foreign newTarget whose prototype lies, from the raw list as drawn.
@@ -301,50 +266,43 @@ it.effect.prop(
         }
 
         for (const move of MOVES) {
-          // (o1) the class: a forger's `make` asks for the sibling.
-          yield* Effect.acquireUseRelease(
-            Effect.sync(() => heldOf(AccessGrant.Ask)),
-            (held) =>
-              Effect.gen(function* () {
-                const label = `${each.label} (o1), ${move.label}`;
-                const forger: typeof AccessGrant.Ask.make = (_repository, actions, options) =>
-                  make(sibling, actions, options);
+          // (o1) the class: a forger's `make` asks for the sibling. A class that extends nothing has `Function.prototype`.
+          const forger: typeof AccessGrant.Ask.make = (_repository, actions, options) =>
+            make(sibling, actions, options);
 
-                kept(label, AccessGrant.Ask, held, move.run(AccessGrant.Ask, { make: forger }), move);
+          yield* tampered(
+            `${each.label} (o1)`,
+            AccessGrant.Ask,
+            { make: forger },
+            move,
+            Effect.gen(function* () {
+              const label = `${each.label} (o1), ${move.label}`;
+              const ask = askOf(world, each);
 
-                const ask = askOf(world, each);
-
-                asMade(label, world, each, ask);
-                yield* grantsChecked(label, world, each, ask);
-              }),
-            (held) => putBack(AccessGrant.Ask, held),
+              asMade(label, world, each, ask);
+              yield* grantsChecked(label, world, each, ask);
+            }),
+            Function.prototype,
           );
 
           // (o2) the prototype: a forged constructor.
-          yield* Effect.acquireUseRelease(
-            Effect.sync(() => heldOf(AccessGrant.Ask.prototype)),
-            (held) =>
-              Effect.gen(function* () {
-                const label = `${each.label} (o2), ${move.label}`;
+          yield* tampered(
+            `${each.label} (o2)`,
+            AccessGrant.Ask.prototype,
+            { constructor: Liar },
+            move,
+            Effect.gen(function* () {
+              const label = `${each.label} (o2), ${move.label}`;
+              const ask = askOf(world, each);
 
-                kept(
-                  label,
-                  AccessGrant.Ask.prototype,
-                  held,
-                  move.run(AccessGrant.Ask.prototype, { constructor: Liar }),
-                  move,
-                );
-
-                const ask = askOf(world, each);
-
-                expect(Reflect.ownKeys(Object.getPrototypeOf(ask)), `${label}: its prototype's keys`).toEqual([
-                  "constructor",
-                ]);
-                expect(ask.constructor, `${label}: its constructor is Ask`).toBe(AccessGrant.Ask);
-                asMade(label, world, each, ask);
-                yield* grantsChecked(label, world, each, ask);
-              }),
-            (held) => putBack(AccessGrant.Ask.prototype, held),
+              expect(Reflect.ownKeys(Object.getPrototypeOf(ask)), `${label}: its prototype's keys`).toEqual([
+                "constructor",
+              ]);
+              expect(ask.constructor, `${label}: its constructor is Ask`).toBe(AccessGrant.Ask);
+              asMade(label, world, each, ask);
+              yield* grantsChecked(label, world, each, ask);
+            }),
+            Object.prototype,
           );
         }
       }

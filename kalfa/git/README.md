@@ -34,7 +34,8 @@ const program = Effect.gen(function* () {
 
 - `readCommit(id)` answers the commit, or `NoSuchCommit` when the repository holds no commit with that id.
 - `readRefs(under)` answers the ref `under` and every ref below `under/`, sorted by UTF-8 bytes, as git sorts. A ref
-  that only shares text (`refs/heads/main-2`) is not below `refs/heads/main`.
+  that only shares text (`refs/heads/main-2`) is not below `refs/heads/main`. `Ref.Order` is that order, and
+  `Ref.inTheWay(ref, among)` answers the first ref of `among`, by it, in the way of `ref`.
 - `walk({ include, exclude })` answers every commit an `include` commit reaches that no `exclude` commit reaches,
   oldest first. Each commit comes after its parents.
 - `mergeBases(a, b)` answers the best common ancestors, sorted by id.

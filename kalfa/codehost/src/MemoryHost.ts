@@ -9,7 +9,7 @@
  */
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";
-import { type BranchName, toRef } from "@kalfa/git/Ref";
+import { type BranchName, inTheWay, toRef } from "@kalfa/git/Ref";
 import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
 import type * as Tree from "@kalfa/git/Tree";
 import {
@@ -109,7 +109,8 @@ export type GrantTrouble = HostUnavailable | HostRefused | HostUnreadable;
  *
  * `installed` holds the repositories it gives grants for, as exact text. `account` is the account every grant acts as. `opens` is the actions every
  * grant opens, or none for exactly the asked ones. `lasts` is the host's own time for a grant. `failing` is the failure every grant gives now, or none.
- * `handed` is every secret it has handed out, in order, a grant the core refused included, so a test can look for each one.
+ * `handed` is every secret it has handed out, in order, a grant the core refused included, so a test can look for each one. `revoked` is every
+ * secret it was asked to revoke, in order, a second revoke of one secret kept twice.
  *
  * @category models
  */
@@ -120,6 +121,7 @@ export interface Access {
   readonly lasts: Duration.Duration;
   readonly failing: Option.Option<GrantTrouble>;
   readonly handed: ReadonlyArray<Redacted.Redacted<string>>;
+  readonly revoked: ReadonlyArray<Redacted.Redacted<string>>;
 }
 
 /**
@@ -163,6 +165,7 @@ export const empty: Host = {
     lasts: Duration.hours(1),
     failing: Option.none(),
     handed: [],
+    revoked: [],
   },
   changeRequests: HashMap.empty(),
   failing: new Map(),
@@ -370,25 +373,6 @@ const sameFiles = (a: ReadonlyMap<Tree.Path, File>, b: ReadonlyMap<Tree.Path, Fi
     return other !== undefined && other.mode === file.mode && sameBytes(other.bytes, file.bytes);
   });
 
-// Code point order, which is UTF-8 byte order.
-const byCodePoints = (a: string, b: string): number => {
-  const x = [...a].map((character) => character.codePointAt(0) ?? 0);
-  const y = [...b].map((character) => character.codePointAt(0) ?? 0);
-
-  for (const [index, value] of x.entries()) {
-    const other = y[index];
-
-    if (other === undefined || value !== other) {
-      return other === undefined ? 1 : value - other;
-    }
-  }
-
-  return x.length - y.length;
-};
-
-// Two branches git cannot hold at once: one is a folder of the other.
-const isBeside = (a: string, b: string): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
-
 // Step 4 of the rule: the branch is where the caller saw it, and a new one has no branch in its way.
 const lease = (
   store: Store,
@@ -399,18 +383,15 @@ const lease = (
 
   return Match.valueTags(on, {
     OnBranch: ({ parent }) => (at === parent ? Result.succeed(undefined) : Result.fail(new RefMoved({ ref }))),
-    NewBranch: ({ branch }) => {
+    NewBranch: () => {
       if (at !== undefined) {
         return Result.fail(new RefMoved({ ref }));
       }
 
-      const other = [...HashMap.keys(store.branches)]
-        .filter((name) => isBeside(name, branch))
-        .toSorted(byCodePoints)[0];
-
-      return other === undefined
-        ? Result.succeed(undefined)
-        : Result.fail(new RefInTheWay({ ref, other: toRef(other) }));
+      return Option.match(inTheWay(ref, [...HashMap.keys(store.branches)].map(toRef)), {
+        onNone: () => Result.succeed(undefined),
+        onSome: (other) => Result.fail(new RefInTheWay({ ref, other })),
+      });
     },
   });
 };
@@ -684,8 +665,8 @@ export const answerGrants = (host: Host): Host => withAccess(host, { failing: Op
 /**
  * The memory host's rule for an access grant, pure. A trouble set fails first. A repository it is not installed on, by exact text, is `HostRefused`:
  * `letter_case` when it is installed in another letter case, as GitHub answers, and `missing` when it is not installed at all.
- * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time, with the secret it is
- * handed. No key signs anything.
+ * Else it opens the asked repository and `opens`, or the asked actions when `opens` is none, until `at` plus its own time, with the secret and the
+ * revoke it is handed. No key signs anything.
  *
  * @category constructors
  */
@@ -694,6 +675,7 @@ export const give = (
   asked: AccessGrant.Asked,
   at: DateTime.Utc,
   secret: Redacted.Redacted<string>,
+  revoke: AccessGrant.Answer["revoke"],
 ): Result.Result<AccessGrant.Answer, GrantTrouble> => {
   const { access } = host;
 
@@ -714,6 +696,7 @@ export const give = (
     actions: Option.getOrElse(access.opens, () => asked.actions),
     expires: DateTime.addDuration(at, access.lasts),
     secret,
+    revoke,
   });
 };
 
@@ -725,6 +708,14 @@ export const give = (
 export const handOut = (host: Host, secret: Redacted.Redacted<string>): Host =>
   withAccess(host, { handed: [...host.access.handed, secret] });
 
+/**
+ * Keeps a secret the host was asked to revoke, after the ones before it. A second revoke of one secret is kept twice, so a test sees it.
+ *
+ * @category constructors
+ */
+export const revoke = (host: Host, secret: Redacted.Redacted<string>): Host =>
+  withAccess(host, { revoked: [...host.access.revoked, secret] });
+
 // A secret no other grant has: `memory-access-grant-` and 64 random bits as hex, drawn from Effect's `Random`.
 const newSecret = Effect.map(
   Effect.all([Random.nextIntBetween(0, 0xffffffff), Random.nextIntBetween(0, 0xffffffff)]),
@@ -733,7 +724,8 @@ const newSecret = Effect.map(
 
 /**
  * The memory host's access grants, over the host its controls hold, with the settings the core reads. Each grant has a random secret of its own, and
- * the host keeps every one it hands out in `access.handed`. It needs no key and no Secrets.
+ * the host keeps every one it hands out in `access.handed` and every one it revokes in `access.revoked`. Its revoke never fails. It needs no key
+ * and no Secrets.
  *
  * @category layers
  */
@@ -751,7 +743,9 @@ export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.
               const host = yield* here(get);
               const at = yield* DateTime.now;
               const secret = yield* newSecret;
-              const answer = yield* Effect.fromResult(give(host, asked, at, secret));
+              // Appending never fails, so the revoke never does.
+              const ending = Effect.orDie(here(update((now) => Result.succeed(revoke(now, secret)))));
+              const answer = yield* Effect.fromResult(give(host, asked, at, secret, ending));
 
               // Only an answered grant hands out a secret. A step that only appends never fails and loses no other step's secret.
               yield* Effect.orDie(here(update((now) => Result.succeed(handOut(now, secret)))));

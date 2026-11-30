@@ -48,7 +48,8 @@ An entry's place in the whole log, across every stream. Positions only go up.
 _Avoid_: Rev, offset, sequence number
 
 **Head**:
-A stream's newest entry, given as both its revision and its position.
+A stream's newest entry, given as both its revision and its position. A stream with no entry has the head
+`{ revision: 0, position: 0 }`, so a writer can name revision 0 as the expected revision of an empty stream.
 _Avoid_: Top, tail, latest, end
 
 **Append**:

@@ -21,7 +21,7 @@ import { NoSuchCommit, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
  * not change. An answer it cannot read, or one about something else, is `HostUnreadable`. Only the ref step may have applied.
  */
 import * as GitHub from "@kalfa/github";
-import { Effect, Match, Option, Predicate, Redacted, Schema, Stream } from "effect";
+import { Effect, Match, Option, Predicate, Redacted, Stream } from "effect";
 import { Base64 } from "effect/encoding";
 import { HostRefused, type HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import type * as HostCommit from "../HostCommit.ts";
@@ -309,24 +309,12 @@ const moveBranch = (where: Where, branch: Ref.BranchName, parent: CommitId, made
     return yield* refWrite(answer, elsewhere).pipe(Effect.flatMap(pointsAt(made)));
   });
 
-/** Code point order, which is UTF-8 byte order. */
-const byCodePoints = (a: string, b: string): number => {
-  const x = Array.from(a, (each) => each.codePointAt(0) ?? 0);
-  const y = Array.from(b, (each) => each.codePointAt(0) ?? 0);
-  const first = x.findIndex((value, index) => value !== y[index]);
-
-  return first === -1 ? x.length - y.length : first >= y.length ? 1 : (x[first] ?? 0) - (y[first] ?? 0);
-};
-
-/** Two branches git cannot hold at once: one is a folder of the other. */
-const isBeside = (a: string, b: string): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
-
 const HEADS = "refs/heads/";
 
 /**
  * Why a new branch cannot be made, read off every ref that starts with its first part, over every page: it exists (`RefMoved`), or
- * the first branch in its way by code points (`RefInTheWay`). A name that only starts with the same text, `bx` beside `b`, is no
- * folder of it. A ref GitHub answers that is no branch of that first part is not about what was asked.
+ * the first ref in its way by UTF-8 bytes (`RefInTheWay`). A name that only starts with the same text, `bx` beside `b`, is no
+ * folder of it. An answer that holds a ref outside that first part, or a name git refuses, is `HostUnreadable`.
  */
 const inTheWay = (where: Where, branch: Ref.BranchName) => {
   const top = branch.split("/")[0] ?? branch;
@@ -343,19 +331,13 @@ const inTheWay = (where: Where, branch: Ref.BranchName) => {
         return Effect.fail(new HostUnreadable({}));
       }
 
-      const branches = names.map((name) => name.slice(HEADS.length));
-      const other = branches.filter((name) => isBeside(name, branch)).toSorted(byCodePoints)[0];
-
-      if (branches.includes(branch)) {
+      if (names.includes(ref)) {
         return Effect.succeed(Option.some<RefMoved | RefInTheWay>(new RefMoved({ ref })));
       }
 
-      return other === undefined
-        ? Effect.succeed(Option.none<RefMoved | RefInTheWay>())
-        : Schema.decodeUnknownEffect(Ref.BranchName)(other).pipe(
-            Effect.mapError(() => new HostUnreadable({})),
-            Effect.map((name) => Option.some<RefMoved | RefInTheWay>(new RefInTheWay({ ref, other: Ref.toRef(name) }))),
-          );
+      return Effect.succeed(
+        Option.map(Ref.inTheWay(ref, names), (other): RefMoved | RefInTheWay => new RefInTheWay({ ref, other })),
+      );
     }),
   );
 };

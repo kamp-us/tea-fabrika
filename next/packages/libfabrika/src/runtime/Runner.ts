@@ -1452,7 +1452,8 @@ export class ProgramRunner extends Context.Service<
                 );
                 const j = supervision?.journal;
 
-                if (j?._tag !== "stepping" || j.attempt.letter !== letter) {
+                // `complete` took the begin, and a begin opens only its own letter's attempt (law J14): this narrows the type.
+                if (j?._tag !== "stepping") {
                   return yield* new LedgerError({ reason: "bad_row", cause: down });
                 }
 

@@ -198,9 +198,6 @@ export const add = (store: Store, added: Commit.Commit): Result.Result<Store, Ba
     : Result.fail(new BadStore({ reason: "missing-tree" }));
 };
 
-// git refuses `refs/heads/a/b` beside `refs/heads/a`: a ref is a file, and a folder cannot be one too.
-const isBeside = (a: string, b: string): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
-
 /**
  * Points a ref at a commit of the store, making the ref or moving it.
  *
@@ -215,7 +212,7 @@ export const point = (store: Store, ref: Ref.RefName, id: CommitId): Result.Resu
     return Result.fail(new BadStore({ reason: "missing-commit" }));
   }
 
-  if ([...store.refs.keys()].some((other) => isBeside(other, ref))) {
+  if (Option.isSome(Ref.inTheWay(ref, store.refs.keys()))) {
     return Result.fail(new BadStore({ reason: "ref-conflict" }));
   }
 
@@ -328,7 +325,7 @@ const readCommit = (
 const refsAt = (store: Store, under: Ref.RefName): ReadonlyArray<Ref.Ref> =>
   [...store.refs]
     .filter(([name]) => name === under || name.startsWith(`${under}/`))
-    .sort(([a], [b]) => byBytes(a, b))
+    .sort(([a], [b]) => Ref.Order(a, b))
     .map(([name, id]) => new Ref.Ref({ name, commit: id }));
 
 const readRefs = (
@@ -688,10 +685,10 @@ const withRef = (
     return [Result.fail(new Repository.RefMoved({ ref: move.ref })), store];
   }
 
-  const other = [...store.refs.keys()].filter((name) => isBeside(name, move.ref)).sort(byBytes)[0];
+  const other = Ref.inTheWay(move.ref, store.refs.keys());
 
-  if (other !== undefined) {
-    return [Result.fail(new Repository.RefInTheWay({ ref: move.ref, other })), store];
+  if (Option.isSome(other)) {
+    return [Result.fail(new Repository.RefInTheWay({ ref: move.ref, other: other.value })), store];
   }
 
   return [Result.succeed(undefined), { ...store, refs: new Map(store.refs).set(move.ref, move.to) }];
