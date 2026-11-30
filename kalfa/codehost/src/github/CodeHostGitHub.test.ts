@@ -20,6 +20,7 @@ import {
   Result,
   Schema,
 } from "effect";
+import { Base64 } from "effect/encoding";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, forms, path, plain, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -34,7 +35,7 @@ import {
 } from "../Comment.test-support.ts";
 import type * as Comment from "../Comment.ts";
 import * as Errors from "../Errors.ts";
-import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
+import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits, type Seed } from "../HostCommit.test-support.ts";
 import type * as HostCommit from "../HostCommit.ts";
 import * as MemoryHost from "../MemoryHost.ts";
 import * as Read from "../Read.ts";
@@ -90,6 +91,32 @@ import {
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import {
+  commitOf,
+  commitSubject,
+  filesAt,
+  foldersAlong,
+  type GitData,
+  GIT_DATA_REACHED,
+  gitDataFailingAt,
+  gitDataHost,
+  gitDataScene,
+  gitDataWorld,
+  held,
+  heldTrees,
+  ORDER,
+  reachedGitData,
+  recordingCommits,
+  refsOf,
+  rootOf,
+  ROUTES,
+  runCommit,
+  seededData,
+  stepOf,
+  treeId,
+  withSubmodule,
+  WRITES,
+} from "./GitData.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
@@ -715,24 +742,36 @@ it.effect.prop(
 );
 
 // F2. Plant: give `/github`'s comment writer a public field that holds its adapter function; let a writer take a bare ask where a write
-// goes; add a commit writer stub to `/github`'s layer, so the forge under its key finds one.
+// goes; give the commit writer a public field that holds `Commit.commit`.
 it.effect.prop(
-  "F2 a forger over GitHub: a service declared by hand under the comment writer's key, and every value the layer adds found with no key, reach the very value the package's key finds, no old adapter or Writer key holds a value, calling every key of each, statics included, with a drawn target and text posts nothing, and the writer holds only write; under the commit writer's key it finds none",
-  { drawn: commentScene },
-  ({ drawn }) =>
+  "F2 a forger over GitHub: a service declared by hand under the comment writer's or the commit writer's key, and every value the layer adds found with no key, reach the very value the package's key finds, no old adapter or Writer key holds a value, calling every key of each, statics included, with a drawn target and text or a drawn host commit and its parts posts nothing and sends no POST or PATCH to a git route, and each writer holds only write",
+  { comments: commentScene, commits: commitScene },
+  ({ comments, commits }) =>
     Effect.gen(function* () {
-      const world = commentWorld(drawn);
+      const world = commentWorld(comments);
+      const commitWorlds = commitWorld(commits);
       expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
 
       const seen = yield* Effect.gen(function* () {
         const before = yield* contextKeys;
         const forged = yield* Effect.gen(function* () {
           const found = yield* forge(before);
+          const values = [
+            Option.getOrUndefined(found.comments),
+            Option.getOrUndefined(found.commits),
+            ...found.added.map(([, each]) => each),
+          ];
 
-          for (const target of world.held) {
-            for (const value of [Option.getOrUndefined(found.comments), ...found.added.map(([, each]) => each)]) {
+          for (const value of values) {
+            for (const target of world.held) {
               yield* probe(value, [{ on: target.on, text: world.line }]);
               yield* probe(value, [target.on, world.line]);
+            }
+
+            for (const { ask } of commitWorlds.commits) {
+              yield* probe(value, [ask]);
+              yield* probe(value, [ask.repository, ask.on, ask.changes, ask.message]);
             }
           }
 
@@ -742,31 +781,37 @@ it.effect.prop(
         return { forged, sent: yield* sent };
       }).pipe(Effect.provide(recorded(anyTarget(1))));
 
-      // (r) first: the forge truly gets the writer, so what follows is not a pass for finding nothing.
-      expect(Option.isSome(seen.forged.comments), "the forge reaches the writer").toBe(true);
-      expect(Option.getOrUndefined(seen.forged.comments), "the forge reaches the writer").toBe(
+      // (r) first: the forge truly gets each writer, so what follows is not a pass for finding nothing.
+      expect(Option.isSome(seen.forged.comments), "the forge reaches the comment writer").toBe(true);
+      expect(Option.getOrUndefined(seen.forged.comments), "the very value the package's key finds").toBe(
         Option.getOrUndefined(seen.forged.ownComments),
+      );
+      expect(Option.isSome(seen.forged.commits), "the forge reaches the commit writer").toBe(true);
+      expect(Option.getOrUndefined(seen.forged.commits), "the very value the package's key finds").toBe(
+        Option.getOrUndefined(seen.forged.ownCommits),
       );
       expect(seen.forged.old, "no old adapter or Writer key holds a value").toEqual([]);
       expect(
         seen.forged.added.map(([key]) => key).toSorted(),
         "with no key, the forge finds every service the layer gives, and no other",
-      ).toEqual([CodeHost.CodeHost.key, CodeHost.CommentWriter.key].toSorted());
+      ).toEqual([CodeHost.CodeHost.key, CodeHost.CommentWriter.key, CodeHost.CommitWriter.key].toSorted());
 
-      // Every value is probed: none of them, handed a drawn target and text, posts. `CodeHost` reads; the writer takes only a write of its
-      // kind, and F6 holds that it carries one only to its own layer's host.
+      // Every value is probed: none of them, handed a drawn target and text or a drawn host commit, writes. `CodeHost` reads; each writer
+      // takes only a write of its kind, and F6 holds that it carries one only to its own layer's host.
       expect(
         seen.sent.map((request) => request.route).filter((route) => route === PostAComment.route),
         "calling every key of every forged value posts nothing",
       ).toEqual([]);
-
       expect(
-        Option.isNone(seen.forged.commits),
-        "the layer makes no commits: the forge under that key finds none",
-      ).toBe(true);
-      expect(Option.isNone(seen.forged.ownCommits), "nor does the package's own key").toBe(true);
+        seen.sent
+          .filter((request) => request.method !== "GET" && request.route.includes("/git/"))
+          .map((request) => request.route),
+        "and sends no POST or PATCH to a git route",
+      ).toEqual([]);
 
-      for (const [key, value] of seen.forged.added.filter(([each]) => each === CodeHost.CommentWriter.key)) {
+      for (const [key, value] of seen.forged.added.filter(
+        ([each]) => each === CodeHost.CommentWriter.key || each === CodeHost.CommitWriter.key,
+      )) {
         expect(labels(value), `${key} holds write and nothing else`).toEqual(["write"]);
       }
     }),
@@ -788,7 +833,7 @@ const throughFresh = <ROut, K extends Write.Name>(
   );
 
 /** The fresh layers a forger builds by itself, with public imports only, each with the way to its writer of one kind. */
-const freshCommits = () =>
+const freshCommits = (seed: Seed) =>
   [
     [
       "a fresh memory host's commit writer",
@@ -798,6 +843,11 @@ const freshCommits = () =>
           (built) => Context.get(built, CodeHost.CommitWriter),
           write,
         ),
+    ],
+    [
+      "a fresh GitHub host's commit writer, over its own GitHub that holds the same commits",
+      (write: Write.Write<"commit">) =>
+        throughFresh(gitDataHost(seededData(seed)), (built) => Context.get(built, CodeHost.CommitWriter), write),
     ],
   ] as const;
 
@@ -828,6 +878,13 @@ const gitHubApp = (seen: Array<Recorded>) => {
   const host = CodeHostGitHub.layer(withMost(1000));
 
   return Layer.merge(host, recordingComments(seen).pipe(Layer.provide(host)));
+};
+
+/** The app over a fake Git Data API: the layer under test over a fake that holds `data`, with the README's recorder over its commit writer. */
+const gitHubCommitApp = (data: GitData, seen: Array<Recorded>) => {
+  const host = gitDataHost(data);
+
+  return Layer.merge(host, recordingCommits(seen).pipe(Layer.provide(host)));
 };
 
 /** The posts GitHub was sent. */
@@ -867,9 +924,10 @@ const overMemory = <K extends Write.Name>(
     }
   });
 
-// F6. Plant: let every memory writer write to one host shared by all layers; let a writer take its adapter from the caller's context.
+// F6. Plant: let every memory writer write to one host shared by all layers; let a writer take its adapter from the caller's context; let
+// a GitHub writer take its `GitHub` from the caller's context.
 it.effect.prop(
-  "F6 a writer carries a write only to its own layer's host: a forger who builds a fresh memory or GitHub layer and writes with its writer inside the app's context, over memory or over GitHub, changes nothing of the app's host and the app's recorder sees nothing, while the app's own writer still writes there",
+  "F6 a writer carries a write only to its own layer's host: a forger who builds a fresh memory or GitHub layer and writes with its writer inside the app's context, over memory or over GitHub, comments or commits, changes nothing of the app's host and the app's recorder sees nothing, while the app's own writer still writes there, once",
   { commits: commitScene, comments: commentScene },
   ({ commits, comments }) =>
     Effect.gen(function* () {
@@ -882,7 +940,7 @@ it.effect.prop(
         yield* overMemory(
           `memory, commit ${each.label}`,
           seeded(commitWorlds.seed),
-          freshCommits(),
+          freshCommits(commitWorlds.seed),
           CodeHost.CommitWriter.use(Effect.succeed),
           Write.Write.commit(each.ask),
         );
@@ -923,6 +981,35 @@ it.effect.prop(
           // (r): the very write through the app's own writer does post, so the first line is not a pass for posting nothing.
           expect(Exit.isSuccess(out.mine), `${place}: the app's own writer posts it`).toBe(true);
           expect(out.after, `${place}: on the app's GitHub, once`).toBe(1);
+          expect(seen.length, `${place}: and the recorder sees it once`).toBe(1);
+        }
+      }
+
+      for (const each of commitWorlds.commits) {
+        for (const [freshLabel, forged] of freshCommits(commitWorlds.seed)) {
+          const place = `GitHub, commit ${each.label}, ${freshLabel}`;
+          const seen: Array<Recorded> = [];
+          const write = Write.Write.commit(each.ask);
+
+          const out = yield* Effect.gen(function* () {
+            yield* forged(write);
+            const forgedSent = (yield* held).sent.length;
+            const recordedForged = seen.length;
+            const writer = yield* CodeHost.CommitWriter;
+            const mine = yield* Effect.exit(writer.write(write));
+            const after = (yield* held).sent.map((request) => stepOf(request));
+
+            return { forgedSent, recordedForged, mine, after };
+          }).pipe(Effect.provide(gitHubCommitApp(seededData(commitWorlds.seed), seen)));
+
+          expect(out.forgedSent, `${place}: the forger's write sends nothing to the app's GitHub`).toBe(0);
+          expect(out.recordedForged, `${place}: and the app's recorder sees nothing`).toBe(0);
+          // (r): the very write through the app's own writer does commit, so the first line is not a pass for writing nothing.
+          expect(Exit.isSuccess(out.mine), `${place}: the app's own writer makes the commit`).toBe(true);
+          expect(
+            out.after.filter((step) => step === "postCommit" || step === "patch" || step === "postRef"),
+            `${place}: on the app's GitHub, once`,
+          ).toEqual(["postCommit", each.ask.on._tag === "OnBranch" ? "patch" : "postRef"]);
           expect(seen.length, `${place}: and the recorder sees it once`).toBe(1);
         }
       }
@@ -1066,9 +1153,10 @@ const spanAttributes = (
       ),
     );
 
-// F7. Plant: let a write's constructor take its attributes beside its ask again; keep the caller's ask and not the package's own copy.
+// F7. Plant: let a write's constructor take its attributes beside its ask again; keep the caller's ask and not the package's own copy
+// (over GitHub's commit writer too).
 it.effect.prop(
-  "F7 a write built by hand through its run-time constructor, from drawn asks, the other kind's ask, made-up attributes, the recheck's four values, an ask with two faces or nothing, is either refused, with the host asked nothing, or recorded and traced as exactly what the host was asked: over memory by each writer, and over GitHub by its comment writer",
+  "F7 a write built by hand through its run-time constructor, from drawn asks, the other kind's ask, made-up attributes, the recheck's four values, an ask with two faces or nothing, is either refused, with the host asked nothing, or recorded and traced as exactly what the host was asked: over memory by each writer, and over GitHub by its commit writer and its comment writer",
   { commits: commitScene, comments: commentScene },
   ({ commits, comments }) =>
     Effect.gen(function* () {
@@ -1168,6 +1256,65 @@ it.effect.prop(
           }
         }
 
+        // Over GitHub, by its commit writer.
+        {
+          const place = `${label}, GitHub's commit writer`;
+          const seen: Array<Recorded> = [];
+
+          const out = yield* Effect.gen(function* () {
+            const writer = yield* CodeHost.CommitWriter;
+            const [value, turn] = make();
+            turn();
+
+            const run = yield* traced(
+              Option.match(value, {
+                onNone: () => Effect.succeed<ByHand>("threw"),
+                onSome: (each) => writeByHand(writer, each),
+              }),
+            );
+
+            return { ...run, requests: (yield* held).sent };
+          }).pipe(Effect.provide(gitHubCommitApp(seededData(commitWorlds.seed), seen)));
+
+          const writes = out.requests.filter((request) => request.method !== "GET");
+
+          if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
+            expect(writes, `${place}: refused, and GitHub was sent no write`).toEqual([]);
+          } else {
+            const posted = out.requests.find((request) => stepOf(request) === "postCommit");
+            const moved = out.requests.find((request) => stepOf(request) === "patch" || stepOf(request) === "postRef");
+            const parents = looseBody(posted)["parents"];
+            const ref = looseBody(moved)["ref"];
+            const branch =
+              stepOf(moved) === "patch"
+                ? moved?.params["ref"]?.replace(/^heads\//u, "")
+                : typeof ref === "string"
+                  ? ref.replace(/^refs\/heads\//u, "")
+                  : undefined;
+
+            expect(seen.at(-1)?.name, `${place}: the record is a commit`).toBe("commit");
+            expect(
+              {
+                repository: seen.at(-1)?.attributes["kalfa.codehost.repository"],
+                branch: seen.at(-1)?.attributes["vcs.ref.head.name"],
+                parent: seen.at(-1)?.attributes["vcs.ref.base.revision"],
+              },
+              `${place}: the record names the repository, branch and parent GitHub was sent`,
+            ).toEqual({
+              repository: `${posted?.params["owner"]}/${posted?.params["repo"]}`,
+              branch,
+              parent: Array.isArray(parents) ? parents[0] : undefined,
+            });
+            expect(seen.at(-1)?.answered, `${place}: and the commit GitHub made`).toEqual({
+              "vcs.ref.head.revision": out.answer.value,
+            });
+            expect(spanAttributes(out.spans), `${place}: and the span says the same`).toEqual([
+              seen.at(-1)?.attributes,
+            ]);
+            recordedTrue += 1;
+          }
+        }
+
         // Over GitHub, by its comment writer.
         const place = `${label}, GitHub`;
         const seen: Array<Recorded> = [];
@@ -1220,6 +1367,494 @@ it.effect.prop(
       expect(recordedTrue, "some values built by hand are carried out, and recorded as what was asked").toBeGreaterThan(
         0,
       );
+    }),
+  RUNS,
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// GC0 to GC9: a host commit on GitHub, over the fake Git Data API
+// ---------------------------------------------------------------------------------------------------------
+
+// GC0. Plant: leave the `hostCommits` call out (the tally below red); give a replaced file 100644 (H1 (b) red); PATCH with no lease
+// read (H2 (j) red); send utf-8 blobs (H1 (f) red); keep a folder left empty (H1 (d) red).
+CodeHostTest.hostCommits("github commits", commitSubject, { runs: 100, timeout: 60_000 });
+
+// Vitest runs the tests of a file in order, so this one runs after every law the suite call above made.
+it("GC0 scenario: the shared host commit laws ran to their end on GitHub", () => {
+  // scenario: the suite's own tally; no generated input says which laws a suite names.
+  expect(CodeHostTest.lawsRun("github commits"), "every host commit law ran to its end on /github").toEqual(
+    CodeHostTest.COMMIT_LAWS.toSorted(),
+  );
+});
+
+const COMMIT_FIELDS = ["id", "path", "holds", "ref", "other"] as const;
+
+/** What a commit gave: the word for a commit, or its failure's tag and the fields a law reads. */
+const told = (answer: Result.Result<unknown, { readonly _tag: string }>): unknown =>
+  Result.isSuccess(answer)
+    ? "a commit"
+    : {
+        _tag: answer.failure._tag,
+        ...Object.fromEntries(
+          COMMIT_FIELDS.flatMap((key) =>
+            Predicate.hasProperty(answer.failure, key) ? [[key, answer.failure[key]] as const] : [],
+          ),
+        ),
+      };
+
+const tagOf = (answer: Result.Result<unknown, { readonly _tag: string }>): string =>
+  Result.isSuccess(answer) ? "a commit" : answer.failure._tag;
+
+/** The steps a run sent, in order. */
+const stepsOf = (requests: ReadonlyArray<GitHub.Request>) =>
+  requests.map((request) => stepOf(request) ?? request.route);
+
+const writesOf = (requests: ReadonlyArray<GitHub.Request>) =>
+  stepsOf(requests).filter((step) => (WRITES as ReadonlyArray<string>).includes(step));
+
+const Loose = Schema.Record(Schema.String, Schema.Unknown);
+
+const looseBody = (request: GitHub.Request | undefined): Readonly<Record<string, unknown>> =>
+  Option.getOrElse(Schema.decodeUnknownOption(Loose)(request?.body), (): Readonly<Record<string, unknown>> => ({}));
+
+const PostedEntry = Schema.Struct({
+  path: Schema.String,
+  mode: Schema.Literals(["100644", "100755", "120000", "040000", "160000"]),
+  type: Schema.Literals(["blob", "tree", "commit"]),
+  sha: Schema.String,
+});
+
+const PostedTree = Schema.Struct({ tree: Schema.Array(PostedEntry) });
+
+const bytesKey = (bytes: Uint8Array): string => [...bytes].join(",");
+
+/** The shape of a made commit's requests: the parent, its folders, blobs, folders, the commit, then the lease read and the ref write. */
+const MADE = /^commit( tree)+( blob)*( postTree)* postCommit( ref patch| (matching)+ postRef)$/u;
+
+// GC1. Plant: read the ref first, before the blobs; send `base_tree` with a `null` sha for removed files; send `author`; encode the ref
+// with `/` kept.
+it.effect.prop(
+  "GC1 what a commit sends: each made ask of (c1) and (c6) sends exactly the requests of the shape in order, reads each folder along its paths once, posts blobs as base64 of the exact bytes and folders deepest first as whole lists with no base_tree and no null, posts the commit with the message byte for byte, the one parent and no author or committer, reads the branch right before the ref write, PATCHes with force false, and names the branch in {ref} as encodeURIComponent writes it",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+
+      for (const { label, ask } of world.made) {
+        const { answer, after } = yield* runCommit(start, ask);
+        const sent = after.sent;
+        const steps = stepsOf(sent);
+        const made = Result.getOrUndefined(answer);
+        const { branch, parent } = ask.on;
+
+        expect(told(answer), `${label}: a commit`).toBe("a commit");
+        expect(steps.join(" "), `${label}: the requests of the shape, in order`).toMatch(MADE);
+        expect(sent[0]?.params["commit_sha"], `${label}: first the parent`).toBe(parent);
+
+        const reads = sent.filter((request) => stepOf(request) === "tree").map((request) => request.params["tree_sha"]);
+        expect(reads.toSorted(), `${label}: each folder along the paths, each once`).toEqual(
+          [...foldersAlong(start, ask.repository, parent, [...ask.changes.keys()])].toSorted(),
+        );
+
+        const blobs = sent.filter((request) => stepOf(request) === "blob").map(looseBody);
+        expect(
+          blobs.map((body) => Object.keys(body).toSorted()),
+          `${label}: each blob holds its content and encoding only`,
+        ).toEqual(blobs.map(() => ["content", "encoding"]));
+        expect(
+          blobs.map((body) => body["encoding"]),
+          `${label}: every blob base64`,
+        ).toEqual(blobs.map(() => "base64"));
+        expect(
+          new Set(
+            blobs.map((body) =>
+              bytesKey(Result.getOrElse(Base64.decode(String(body["content"])), () => new Uint8Array([1, 2, 3]))),
+            ),
+          ),
+          `${label}: the blobs are the exact bytes of the new contents`,
+        ).toEqual(
+          new Set([...ask.changes.values()].flatMap((change) => (change === "absent" ? [] : [bytesKey(change)]))),
+        );
+
+        const trees = sent.filter((request) => stepOf(request) === "postTree");
+        const held = heldTrees(start, ask.repository);
+        const posted: Array<string> = [];
+
+        for (const request of trees) {
+          const body = looseBody(request);
+          const decoded = Schema.decodeUnknownOption(PostedTree)(body);
+
+          expect(Object.keys(body), `${label}: a folder post holds its whole list and no base_tree`).toEqual(["tree"]);
+          expect(Option.isSome(decoded), `${label}: every entry has a path, a mode, a type and a sha, none null`).toBe(
+            true,
+          );
+
+          const entries = Option.match(decoded, { onNone: () => [], onSome: (each) => each.tree });
+
+          expect(
+            entries.filter((entry) => entry.path.includes("/")),
+            `${label}: each entry is one name`,
+          ).toEqual([]);
+          expect(
+            entries.filter((entry) => entry.type === "tree" && !posted.includes(entry.sha) && !held.has(entry.sha)),
+            `${label}: deepest first: a folder names only folders posted before it or held by the parent`,
+          ).toEqual([]);
+
+          posted.push(treeId(after, entries) ?? "");
+        }
+
+        const committed = sent.find((request) => stepOf(request) === "postCommit");
+        const body = looseBody(committed);
+
+        expect(Object.keys(body).toSorted(), `${label}: the commit holds no author or committer`).toEqual([
+          "message",
+          "parents",
+          "tree",
+        ]);
+        expect(body["message"], `${label}: the message, byte for byte`).toBe(ask.message);
+        expect(body["parents"], `${label}: the one parent`).toEqual([parent]);
+        expect(body["tree"], `${label}: the root folder posted last`).toBe(posted.at(-1));
+
+        const write = sent.at(-1);
+        const lease = sent.at(-2);
+        const ref = `heads/${branch}`;
+
+        if (ask.on._tag === "OnBranch") {
+          expect(stepOf(lease), `${label}: the lease read right before the PATCH`).toBe("ref");
+          expect(lease?.path.endsWith(`/git/ref/${encodeURIComponent(ref)}`), `${label}: {ref} encoded`).toBe(true);
+          expect(write?.path.endsWith(`/git/refs/${encodeURIComponent(ref)}`), `${label}: {ref} encoded`).toBe(true);
+          expect(write?.body, `${label}: the PATCH moves by a fast-forward only`).toEqual({ sha: made, force: false });
+        } else {
+          const top = branch.split("/")[0] ?? branch;
+
+          expect(stepOf(lease), `${label}: the lease read right before the POST`).toBe("matching");
+          expect(
+            lease?.path.endsWith(`/git/matching-refs/${encodeURIComponent(`heads/${top}`)}`),
+            `${label}: {ref} is the first part, encoded`,
+          ).toBe(true);
+          expect(write?.body, `${label}: the POST makes the branch at the new commit`).toEqual({
+            ref: `refs/heads/${branch}`,
+            sha: made,
+          });
+        }
+      }
+    }),
+  RUNS,
+);
+
+// GC2. Plant: post the commit, then compare folders; post a folder for an unchanged one.
+it.effect.prop(
+  "GC2 no change writes nothing: the empty edit sends only the parent and folder reads, a file replaced with its own bytes posts only the blob it compares, and absent on nothing alone posts nothing; each fails NoChange",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+      const allowed: Readonly<Record<string, ReadonlyArray<string>>> = {
+        "(i) the empty edit": [],
+        "(i) a file replaced with its own bytes": ["blob"],
+        "(e) absent on nothing, alone": [],
+      };
+
+      expect(world.core.asks.noChange.map((each) => each.label).toSorted(), "every class of no change").toEqual(
+        Object.keys(allowed).toSorted(),
+      );
+
+      for (const { label, ask } of world.core.asks.noChange) {
+        const { answer, after } = yield* runCommit(start, ask);
+
+        expect(told(answer), `${label}: NoChange`).toEqual({ _tag: "NoChange" });
+        expect(stepsOf(after.sent)[0], `${label}: the parent first`).toBe("commit");
+        expect([...new Set(writesOf(after.sent))], `${label}: no write but the blobs it needs to compare`).toEqual(
+          allowed[label],
+        );
+      }
+
+      const empty = world.core.asks.noChange.find((each) => each.ask.changes.size === 0);
+      const seen = empty === undefined ? undefined : yield* runCommit(start, empty.ask);
+
+      expect(
+        [...new Set(stepsOf(seen?.after.sent ?? []))].filter((step) => step !== "commit" && step !== "tree"),
+        "the empty edit sends only the parent and folder reads",
+      ).toEqual([]);
+    }),
+  RUNS,
+);
+
+// GC3. Plant: post the blobs before `check`.
+it.effect.prop(
+  "GC3 refused before any write: an unknown parent, each NotAFile and each PathInTheWay of the world fails with its error and sends no POST or PATCH at all",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+      const { asks, cf } = world.core;
+      const cases = [
+        { label: "(n) a parent of the fork only", ask: asks.unknownParent, failure: { _tag: "NoSuchCommit", id: cf } },
+        ...asks.notAFile.map((each) => ({
+          ...each,
+          failure: { _tag: "NotAFile", path: each.path, holds: each.holds },
+        })),
+        ...asks.pathInTheWay.map((each) => ({
+          ...each,
+          failure: { _tag: "PathInTheWay", path: each.path, other: each.other },
+        })),
+      ];
+
+      for (const { label, ask, failure } of cases) {
+        const { answer, after } = yield* runCommit(start, ask);
+
+        expect(told(answer), `${label}: its failure`).toEqual(failure);
+        expect(
+          after.sent.filter((request) => request.method !== "GET").map((request) => request.route),
+          `${label}: no POST or PATCH`,
+        ).toEqual([]);
+      }
+    }),
+  RUNS,
+);
+
+// GC4. Plant: send `force: true` (a forced move goes through); map every 422 at the ref step to `RefMoved`.
+it.effect.prop(
+  "GC4 the race: a person's push of a child of the parent right before the PATCH gives RefMoved and keeps their commit, the asked new branch made right before the POST gives RefMoved, a branch made in its way gives RefInTheWay, a 422 with nothing moved gives HostRefused, and no other ref moved",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+      const { repository } = world.core;
+
+      for (const race of world.races) {
+        const { answer, after } = yield* runCommit(race.set(start), race.ask);
+        const refs = refsOf(after, repository);
+        const before = refsOf(start, repository);
+
+        expect(told(answer), `${race.label}: its failure`).toEqual(race.expected);
+
+        for (const [ref, at] of Option.toArray(race.kept)) {
+          const kept = at(after);
+
+          expect(kept, `${race.label}: the person's ref is there`).toBeDefined();
+          expect(commitOf(after, repository, kept ?? "")?.message, `${race.label}: at the person's commit`).toBe(
+            "a person's commit\n",
+          );
+          expect(
+            [...refs].filter(([name]) => name !== ref),
+            `${race.label}: no other ref moved`,
+          ).toEqual([...before].filter(([name]) => name !== ref));
+        }
+
+        if (Option.isNone(race.kept)) {
+          expect([...refs], `${race.label}: no ref moved`).toEqual([...before]);
+        }
+      }
+    }),
+  RUNS,
+);
+
+const STEP_RUNS = { arbitrary: { runs: 25, seed: SEED }, timeout: 120_000 };
+
+/** The client failure an error holds as its hidden cause, if any. */
+const hiddenCause = (failure: unknown): unknown =>
+  Predicate.hasProperty(failure, "cause") && Redacted.isRedacted(failure.cause)
+    ? Redacted.value(failure.cause)
+    : undefined;
+
+// GC5. Plant: use `writeError` for the blob post (5xx red); use the read mapping at the PATCH (5xx red); drop the cause.
+it.effect.prop(
+  "GC5 each failure at each step: every client failure at each read, object and ref step gives the error of the plan's table, a read or object step never gives WriteMayHaveApplied, no later step is sent after it, and each error made from it holds that very failure as its hidden cause",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+
+      for (const each of world.steps) {
+        const route = ROUTES[each.step];
+        const ok =
+          each.step === "blob" || each.step === "postTree" || each.step === "postCommit" || each.step === "postRef"
+            ? 201
+            : 200;
+        const { answer, after } = yield* runCommit(
+          start,
+          each.ask,
+          gitDataFailingAt(start, route, each.failure.answers(route, ok)),
+        );
+
+        expect(tagOf(answer), `${each.label}: the error of the table`).toBe(each.expected);
+
+        if (each.kind !== "ref") {
+          expect(tagOf(answer), `${each.label}: nothing anyone can reach changed`).not.toBe("WriteMayHaveApplied");
+        }
+
+        expect(
+          stepsOf(after.sent).filter((step) => (ORDER[step as keyof typeof ORDER] ?? 99) > ORDER[each.step]),
+          `${each.label}: no later step is sent`,
+        ).toEqual([]);
+
+        if (
+          Result.isFailure(answer) &&
+          ["HostUnavailable", "HostRefused", "WriteMayHaveApplied"].includes(answer.failure._tag)
+        ) {
+          const cause = hiddenCause(answer.failure);
+
+          expect(
+            Predicate.isTagged(cause, "GitHubError") || Predicate.isTagged(cause, "RateLimited"),
+            `${each.label}: the error holds the client's failure`,
+          ).toBe(true);
+          expect(
+            Predicate.hasProperty(cause, "operation") ? cause.operation : undefined,
+            `${each.label}: that very one`,
+          ).toBe(route);
+        }
+      }
+    }),
+  STEP_RUNS,
+);
+
+// GC6. Plant: read an unknown mode as a file; trust the PATCH's answer without its sha.
+it.effect.prop(
+  "GC6 answers refused on this side: a folder entry of an unknown mode, a cut folder, a name with a /, a sha256 tree id, a parent answer of another commit give HostUnavailable, a ref write answered at another commit gives WriteMayHaveApplied, never a commit",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+
+      for (const each of world.refused) {
+        const { answer, after } = yield* runCommit(
+          { ...start, edits: new Map([[ROUTES[each.step], each.edit]]) },
+          each.ask,
+        );
+
+        expect(tagOf(answer), `${each.label}: refused`).toBe(each.expected);
+
+        if (each.expected === "HostUnavailable") {
+          expect(
+            writesOf(after.sent).filter((step) => step === "patch" || step === "postRef"),
+            `${each.label}: no ref write`,
+          ).toEqual([]);
+        }
+      }
+    }),
+  RUNS,
+);
+
+// GC7. Plant: map `160000` to `file`.
+it.effect.prop(
+  "GC7 a submodule: replacing it, removing it or a path through it fails NotAFile with what it holds and sends no write, and a change beside it keeps it in the new root with its id and mode",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const { repository, c1 } = world.core;
+      const { name, sha } = world.submodule;
+      const start = withSubmodule(repository, c1, name, sha)(seededData(world.seed));
+
+      for (const { label, ask } of world.submodule.refused) {
+        const { answer, after } = yield* runCommit(start, ask);
+
+        expect(told(answer), `${label}: NotAFile`).toEqual({ _tag: "NotAFile", path: name, holds: "submodule" });
+        expect(writesOf(after.sent), `${label}: no write`).toEqual([]);
+      }
+
+      const { label, ask } = world.submodule.passed;
+      const { answer, after } = yield* runCommit(start, ask);
+
+      expect(told(answer), `${label}: a commit`).toBe("a commit");
+      expect(
+        rootOf(
+          after,
+          repository,
+          Result.getOrElse(answer, () => ""),
+        ).find((each) => each.path === name),
+        `${label}: the submodule is kept, its id and mode as they were`,
+      ).toEqual({ path: name, mode: "160000", type: "commit", sha });
+    }),
+  RUNS,
+);
+
+// GC8. Plant: count `tryx` for `try` (no `/` in the test); read only page one.
+it.effect.prop(
+  "GC8 in the way over pages: a new branch names the first branch in its way by code points though it is on the second page, never a name that only starts with the same text, and a new branch only such names share text with is made",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+      const { inTheWay, clear } = world.paging;
+
+      const blocked = yield* runCommit(start, inTheWay.ask);
+
+      expect(told(blocked.answer), `${inTheWay.label}: RefInTheWay`).toEqual({
+        _tag: "RefInTheWay",
+        ref: `refs/heads/${inTheWay.ask.on.branch}`,
+        other: `refs/heads/${inTheWay.other}`,
+      });
+      expect(
+        stepsOf(blocked.after.sent).filter((step) => step === "matching").length,
+        `${inTheWay.label}: every page was read`,
+      ).toBeGreaterThan(1);
+      expect(
+        writesOf(blocked.after.sent).filter((step) => step === "postRef"),
+        `${inTheWay.label}: no branch made`,
+      ).toEqual([]);
+
+      const made = yield* runCommit(start, clear.ask);
+
+      expect(told(made.answer), `${clear.label}: a commit`).toBe("a commit");
+      expect(
+        refsOf(made.after, world.core.repository).get(`refs/heads/${clear.ask.on.branch}`),
+        `${clear.label}: made`,
+      ).toBe(Result.getOrUndefined(made.answer));
+    }),
+  RUNS,
+);
+
+// GC9. Plant: prune only the deepest folder.
+it.effect.prop(
+  "GC9 folders left empty: removing every file of a folder two deep makes a commit with neither folder, and every other entry of the root keeps its id and mode",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const start = seededData(world.seed);
+      const { repository, c1 } = world.core;
+      const { label, ask, folders } = world.emptied;
+      const [top = ""] = folders;
+
+      const { answer, after } = yield* runCommit(start, ask);
+
+      expect(told(answer), `${label}: a commit`).toBe("a commit");
+      expect(
+        rootOf(
+          after,
+          repository,
+          Result.getOrElse(answer, () => ""),
+        ),
+        `${label}: the root is the parent's without the folder, every other entry as it was`,
+      ).toEqual(rootOf(start, repository, c1).filter((each) => each.path !== top));
+      expect(
+        [
+          ...filesAt(
+            after,
+            repository,
+            Result.getOrElse(answer, () => ""),
+          ).keys(),
+        ].filter((path) => folders.some((folder) => path.startsWith(`${folder}/`))),
+        `${label}: no file is left in either folder`,
+      ).toEqual([]);
     }),
   RUNS,
 );
