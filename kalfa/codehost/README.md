@@ -144,7 +144,7 @@ app's own, recorded one (a write to the context's map can make the lookups after
 and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. All three are made
 from the write's own copy of its ask, the one its writer hands the host, and the write, its class and its prototype are frozen, so a
 record says what the host got whatever a program does to the write after. `Write` and every writer a host gives are frozen too, so no
-program re-points a constructor or a writer for the code after it. An error is
+program re-points a constructor or a writer for the code after it; the shared suites of `/test` hold this for every adapter's writers. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
 ```ts
@@ -347,9 +347,9 @@ CodeHostTest.hostCommits("my host", { host, branch, commit, point, trouble }, { 
 ```
 
 A `CommitSubject` says how to make a host from a `Seed` (repositories of commits and branches), how to read a branch and a commit back as a
-test reads the host, how a person moves a branch, and how the next commit writes fail (a `Trouble`). The suite (H1 to H10) makes commits of
+test reads the host, how a person moves a branch, and how the next commit writes fail (a `Trouble`). The suite (H1 to H11) makes commits of
 every kind of edit, holds the lease on stale and new branches, refuses each path git refuses, names the earlier rule when an ask breaks two,
-and checks host failures, an unclear write and its retry, and the span. `Seed`, `Held` and `Trouble` are plain types of `/test`, so a runner
+and checks host failures, an unclear write and its retry, and the span, and that the host's commit writer is frozen. `Seed`, `Held` and `Trouble` are plain types of `/test`, so a runner
 needs no `/memory`.
 
 ```ts
@@ -357,9 +357,10 @@ CodeHostTest.comments("my host", { host, comments, trouble }, { runs: 100, timeo
 ```
 
 A `CommentSubject` says how to make a host from a `CommentSeed` (change requests and issues), how to read its comments back as a test reads
-the host (`HeldComment`), and how the next comment writes fail. The suite (W1 to W6) comments every kind of text on a change request of each
+the host (`HeldComment`), and how the next comment writes fail. The suite (W1 to W7) comments every kind of text on a change request of each
 state, an issue, and the same number held as the other kind in a look-alike repository; posts the same text twice; is refused on a target
-held as the other kind, only in another repository, or nowhere; and checks host failures, an unclear comment, and the span. The suites write
+held as the other kind, only in another repository, or nowhere; and checks host failures, an unclear comment, and the span, and that the
+host's comment writer is frozen (W7). The suites write
 to one tally: `lawsRun(name)` names every law of each that ran under that name.
 
 ```ts
@@ -571,7 +572,7 @@ does not open it fails `HostRefused` `grant`, one that has expired `HostRefused`
 **The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7, on `grants` over a fake GitHub, and P1 pins
 `grants.gives` to the test's own copy of the table above.
 
-**The shared commit laws on GitHub.** `Commit.test.ts` runs H1 to H10 on `layer` over a fake Git Data API
+**The shared commit laws on GitHub.** `Commit.test.ts` runs H1 to H11 on `layer` over a fake Git Data API
 (`GitData.test-support.ts`), which holds blobs, folders, commits and refs per repository, gives a blob or folder one id per content as
 GitHub does, and refuses a PATCH that is not a fast-forward. GC1 to GC10 pin what a commit sends and how each step fails, a refused
 workflow file among them.

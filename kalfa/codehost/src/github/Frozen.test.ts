@@ -1,6 +1,9 @@
-// F10, the GitHub half of F9: the writers `/github` gives, over `layer` and over `granted`, are frozen. F9's six moves
-// (`Moves.test-support.ts`) run on each host's commit writer and comment writer, and the write after each move still reaches GitHub. It runs
-// in memory on every pull request, on `@kalfa/github/test`'s fake and the package's fake Git Data API.
+// F10, `/github`'s writers over a grant are frozen. The six moves (`Moves.test-support.ts`) run on `granted`'s commit writer and comment
+// writer, and the write after each move still reaches GitHub. Over `layer`, its old (o6) and (o7) are H11 (o8) and W7 (o9) of `/test`, on
+// the "github commits" and "github comments" runners (`Commit.test.ts`, `CodeHostGitHub.test.ts`): they read the fake's state after the
+// write, not its requests, which GC1 to GC10 pin for a commit and J1 for a comment's link. No shared suite runs on `granted`, so its half
+// stays here; it also catches a writer handed out unfrozen only when there is a grant. It runs in memory on every pull request, on
+// `@kalfa/github/test`'s fake and the package's fake Git Data API.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Layer, Schema } from "effect";
 import { SEED } from "../CodeHost.test-support.ts";
@@ -18,11 +21,11 @@ import { gitData, held, seededData, stepOf } from "./GitData.test-support.ts";
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 // F10. Plant: at `hosting`'s commit writer hand out `{ ...writerOf("commit", ...) }`; the same at its comment writer; hand out the spread
-// copy only when there is a grant; `Object.seal` in place of `Object.freeze` in `writerOf`; hand out an unfrozen wrapper
-// `{ write: (w) => inner.write(w) }`; hand out a frozen stub that answers and sends nothing.
-for (const host of HOSTS) {
+// copy only when there is a grant (F10 red, H11 and W7 green); `Object.seal` in place of `Object.freeze` in `writerOf`; hand out an
+// unfrozen wrapper `{ write: (w) => inner.write(w) }`; hand out a frozen stub that answers and sends nothing.
+for (const host of HOSTS.filter((each) => each.label === "granted")) {
   it.effect.prop(
-    `F10 over ${host.label}, F9 over GitHub: the commit writer and the comment writer are frozen: each move a program could make on one is refused and leaves every key, its value and its prototype as they were, and the write after it still reaches GitHub, once`,
+    `F10 over ${host.label}: the commit writer and the comment writer are frozen: each move a program could make on one is refused and leaves every key, its value and its prototype as they were, and the write after it still reaches GitHub, once`,
     { commits: commitScene, comments: commentScene },
     ({ commits, comments }) =>
       Effect.gen(function* () {
@@ -48,7 +51,8 @@ for (const host of HOSTS) {
             ),
         };
 
-        // One drawn ask and one drawn target per move, chosen by the move: over the runs, every drawn class meets every move.
+        // One drawn ask and one drawn target per move, chosen by the move. The world's lists have a fixed order, so move i always meets ask
+        // i and target i: the asks and targets past the sixth never meet a move here. H11 and W7 cross every one with every move on `layer`.
         for (const [i, move] of MOVES.entries()) {
           const each = commitWorlds.commits[i % commitWorlds.commits.length];
           const target = commentWorlds.held[i % commentWorlds.held.length];

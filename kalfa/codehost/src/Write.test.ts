@@ -1,13 +1,12 @@
 // F3, F4 and F9: a write as a value. F3 holds that a write gives a program nothing to carry it out with but a writer of its kind; F4 that the
 // README's recorders, each kind's writer built over the context's one, still see each write once and the host still holds it; F9 that `Write`
-// and every writer are frozen, so no program re-points a constructor or a writer for the code after it. F6, that a writer
-// carries a write only to its own layer's host, is in `github/CodeHostGitHub.test.ts`, since it builds GitHub hosts too; F10, the GitHub
-// half of F9, is in `github/Frozen.test.ts`. F9's moves are in `Moves.test-support.ts`, shared with F10. They run in memory on every pull
-// request.
+// and every writer `writerOf` makes are frozen, so no program re-points a constructor or a writer for the code after it. That each host's own
+// writers are frozen is H11 and W7 of `/test`, run by every adapter; F10, over a GitHub grant, is in `github/Frozen.test.ts`. F6, that a
+// writer carries a write only to its own layer's host, is in `github/CodeHostGitHub.test.ts`, since it builds GitHub hosts too. The moves are
+// in `Moves.test-support.ts`. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, HashMap, Option, Schema } from "effect";
-import { SEED, withMost } from "./CodeHost.test-support.ts";
+import { SEED } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import {
   COMMENT_REACHED,
@@ -172,14 +171,12 @@ it.effect.prop(
 // F9: the moves a program could make on `Write` or a writer, to re-point it for the code after it
 // ---------------------------------------------------------------------------------------------------------
 
-/** Whether `host` holds the commit `id` in `repository`. */
-const holdsCommit = (host: MemoryHost.Host, repository: HostCommit.HostCommit["repository"], id: CommitId) =>
-  Option.isSome(Option.flatMap(HashMap.get(host.repositories, repository), (store) => HashMap.get(store.commits, id)));
-
 // F9. Plant: drop `Object.freeze` from `Write`; drop it from `writerOf`; `Object.seal` or `Object.preventExtensions` in its place on `Write`;
-// freeze the writers in `MemoryHost.layer` and not in `writerOf`; export a fresh `{ ...Internal.Write }` from `Write.ts`.
+// freeze the writers in `MemoryHost.layer` and not in `writerOf` ((o2), (o3) red, and H11, W7); export a fresh `{ ...Internal.Write }`
+// from `Write.ts`. Its old (o4) and (o5), the memory host's own writers, are H11 (o8) and W7 (o9) of `/test` on the "memory" runner
+// (`MemoryHost.test.ts`), which every adapter runs: the after-check there is H1's and W1's, stronger than (o4)'s and (o5)'s.
 it.effect.prop(
-  "F9 Write.Write and every writer are frozen: each move a program could make on one is refused and leaves every key, its value and its prototype as they were, and every write after it is the real one and reaches the real host",
+  "F9 Write.Write and every writer writerOf makes are frozen: each move a program could make on one is refused and leaves every key, its value and its prototype as they were, and every write after it is the real one and reaches its adapter",
   { commits: commitScene, comments: commentScene },
   ({ commits, comments }) =>
     Effect.gen(function* () {
@@ -253,32 +250,6 @@ it.effect.prop(
               ]);
             }),
           );
-
-          // (o4) the memory host's commit writer: the host holds, after the write, a commit it did not hold before, so an answer
-          // the host already held, as a forged writer's is, does not pass.
-          yield* Effect.gen(function* () {
-            const held = yield* CodeHost.CommitWriter;
-
-            yield* tampered(
-              `(o4) memory commit writer, ${each.label}`,
-              held,
-              forgedCommits,
-              move,
-              Effect.gen(function* () {
-                const before = yield* MemoryHost.get;
-                const made = yield* held.write(Write.Write.commit(each.ask));
-                const after = yield* MemoryHost.get;
-
-                expect(
-                  holdsCommit(before, each.ask.repository, made),
-                  `(o4) ${each.label}: the commit is new to the host`,
-                ).toBe(false);
-                expect(holdsCommit(after, each.ask.repository, made), `(o4) ${each.label}: the host holds it`).toBe(
-                  true,
-                );
-              }),
-            );
-          }).pipe(Effect.provide(MemoryHost.layer(seeded(commitWorlds.seed), withMost(1000))));
         }
 
         for (const target of commentWorlds.held) {
@@ -300,27 +271,6 @@ it.effect.prop(
               ).toEqual([{ on: targetKey(target.on), text: commentWorlds.line }]);
             }),
           );
-
-          // (o5) the memory host's comment writer: the host holds the comment after.
-          yield* Effect.gen(function* () {
-            const held = yield* CodeHost.CommentWriter;
-
-            yield* tampered(
-              `(o5) memory comment writer, ${target.label}`,
-              held,
-              forgedComments,
-              move,
-              Effect.gen(function* () {
-                const made = yield* held.write(Write.Write.comment(target.on, commentWorlds.line));
-                const after = yield* MemoryHost.get;
-
-                expect(
-                  after.comments.map((each) => ({ id: each.id, on: targetKey(each.on), text: each.text })),
-                  `(o5) ${target.label}: the host holds the comment`,
-                ).toEqual([{ id: made.id, on: targetKey(target.on), text: commentWorlds.line }]);
-              }),
-            );
-          }).pipe(Effect.provide(MemoryHost.layer(commentHost(commentWorlds.seed), withMost(1000))));
         }
       }
     }),
