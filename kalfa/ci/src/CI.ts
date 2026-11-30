@@ -36,6 +36,7 @@ import {
   type Build,
   type BuildId,
   buildFor,
+  Canceled,
   Failed,
   type BuildRequest,
   Passed,
@@ -78,9 +79,9 @@ export class CI extends Context.Service<
   }
 >()("@kalfa/ci/CI") {}
 
-const KNOWN: ReadonlyArray<string> = ["Requested", "Seated", "Ended"];
+const KNOWN: ReadonlyArray<string> = ["Requested", "Seated", "Ended", "Canceled"];
 
-const isBuild = Schema.is(Schema.Union([Waiting, Running, Passed, Failed]));
+const isBuild = Schema.is(Schema.Union([Waiting, Running, Passed, Failed, Canceled]));
 
 const isNoSuchBuild = Schema.is(NoSuchBuild);
 
@@ -90,6 +91,7 @@ const standing: (build: Build) => Readonly<Record<string, string>> = Match.type<
   Match.tag("Running", () => ({ "cicd.pipeline.run.state": "executing" })),
   Match.tag("Passed", () => ({ "cicd.pipeline.result": "success" })),
   Match.tag("Failed", () => ({ "cicd.pipeline.result": "failure" })),
+  Match.tag("Canceled", () => ({ "cicd.pipeline.result": "cancellation" })),
   Match.exhaustive,
 );
 

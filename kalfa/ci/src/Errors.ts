@@ -1,5 +1,5 @@
 /**
- * What CI answers with when it does not do what it was asked: four errors of its own, the host's error, and the two that wrap the Ledger's.
+ * What CI answers with when it does not do what it was asked: five errors of its own, the host's error, and the two that wrap the Ledger's.
  *
  * **Details**
  *
@@ -18,7 +18,7 @@ import {
   Unreachable,
 } from "@kalfa/ledger";
 import { Schema } from "effect";
-import { BuildId } from "./Build.ts";
+import { BuildId, Canceler } from "./Build.ts";
 
 /**
  * A build request of a class the settings do not list.
@@ -61,6 +61,19 @@ export class NoSuchCommit extends Schema.TaggedError<NoSuchCommit, { readonly br
 export class NoSuchBuild extends Schema.TaggedError<NoSuchBuild, { readonly brand: unique symbol }>()("NoSuchBuild", {
   build: BuildId,
 }) {}
+
+/**
+ * A build that was canceled, so it has no verdict: the build and what stopped it.
+ *
+ * @category errors
+ */
+export class BuildCanceled extends Schema.TaggedError<BuildCanceled, { readonly brand: unique symbol }>()(
+  "BuildCanceled",
+  {
+    build: BuildId,
+    canceler: Canceler,
+  },
+) {}
 
 /**
  * The build host could not do what it was asked.

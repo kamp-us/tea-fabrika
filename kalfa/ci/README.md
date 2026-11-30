@@ -23,7 +23,7 @@ import * as MemoryLedger from "@kalfa/ledger/memory"
 const program = Effect.gen(function* () {
   const ci = yield* CI.CI
   const build = yield* ci.request({ commit, class: "main" }, requestId) // build:<request id>
-  return yield* ci.get(Read.build(build)) // Waiting | Running | Passed | Failed
+  return yield* ci.get(Read.build(build)) // Waiting | Running | Passed | Failed | Canceled
 })
 
 const live = CI.layer(values, repository).pipe(
@@ -91,8 +91,11 @@ host that holds some commits, and how that host holds one more commit and ends a
 - A **priority class** is a lowercase letter, then up to 62 lowercase letters, digits or `-`. A **job name** is a
   letter or digit, then up to 99 letters, digits, `_`, `.` or `-`.
 - A `BuildRequest` is a commit, a class, and the jobs when the asker names them (one at least, or left out).
-- A build is `Waiting`, `Running`, `Passed` or `Failed`. An ended build keeps the host's whole report in `jobs`. A
-  **report** is each job's name with its verdict, `passed` or `failed`.
+- A build is `Waiting`, `Running`, `Passed`, `Failed` or `Canceled`. An ended build keeps the host's whole report in
+  `jobs`. A **report** is each job's name with its verdict, `passed` or `failed`. A canceled build keeps its
+  `canceler`, today only `person`.
+- A `Verdict` is `Passed | Failed`; an `Ending` is `Passed | Failed | Canceled`. An **ending number** counts a
+  repository's endings from 1 with no gaps, and `Numbered` is one ending with its number.
 
 ## The facts and their ids
 
@@ -106,6 +109,10 @@ the fact's, or a fact under an id that is not its own (the table below), is a `S
 | `Requested` | the request id | the request id, commit, class, and each job with whether it counts |
 | `Seated` | `child("seated", build)` | the build |
 | `Ended` | `child("ended", build)` | the build, and the host's verdict for each job |
+| `Canceled` | `child("ended", build)` | the build, and its canceler |
+
+A cancel is kept under the same id as an ending, so the Ledger keeps at most one ending of either kind for a build: a
+second one with another body is `IdReused`, and the first stays.
 
 A request keeps whether each job counts as the settings said when it was asked, so a later change of `ci.jobs` never
 turns an old verdict around.
@@ -116,16 +123,23 @@ turns an old verdict around.
 of the host. It never changes the value it was called on, so two folds of the same facts are `Equal`.
 
 - A request of a class `ci.classes` does not list is `UnknownClass`. A request of a build on record changes nothing.
-- A seat of a build that is not waiting, or an ending of one that is not running, is `NoSuchBuild`.
+- A seat of a build that is not waiting, or an ending or a cancel of one that is not running, is `NoSuchBuild`. A
+  cancel frees the build's slot.
 - Only a seat asks for work: one `Start` of its build, commit and job names.
 
 `slots.seat()` is the seat a free slot gives now: the waiting build of the highest class, and the oldest request of
-that class. It is none while the running builds fill `ci.slots`, or while nothing waits. An ended build takes no slot.
+that class. It is none while the running builds fill `ci.slots`, or while nothing waits. An ended or canceled build
+takes no slot.
+
+`slots.endings(after)` gives each ending kept after the one numbered `after`, or every one for none, numbered on from
+it. The number is counted from the order the endings were kept on CI's stream, and never stored: the stream holds one
+ending for each build, so a number never changes.
 
 ## Read
 
 A `Read` is a question answered from a value of `Slots`. `Read.build(id)` answers where a build stands, and
-`NoSuchBuild` when it is not on record. A build passes when every job that counts passed; a counting job missing from
+`NoSuchBuild` when it is not on record. `Read.slots` answers the fold itself and never fails. A canceled build is
+`Canceled`, never passed or failed. A build passes when every job that counts passed; a counting job missing from
 the host's report failed, and a job that does not count changes nothing. Until the verdict ticket 2157, a request naming
 only jobs that do not count passes whatever they do. `read.answer(slots)` answers a read from any
 fold.

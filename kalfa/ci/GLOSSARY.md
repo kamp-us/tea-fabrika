@@ -46,6 +46,20 @@ _Avoid_: status, result, conclusion, outcome
 How a build is over: passed, failed or canceled. An ending never changes.
 _Avoid_: result, conclusion, final status
 
+**Ending number**:
+An ending's place among one repository's endings, counting up from 1 with no gaps. A reader saves the last one it read
+and asks for the endings after it.
+_Avoid_: offset, cursor, sequence, revision (the Ledger's word, which counts every entry)
+
+**Canceler**:
+What stopped a canceled build: a person, and with later tickets the asker, a preempt, the floor or triage. Today CI
+sends no cancel of its own, so a cancel the host reports is a person's.
+_Avoid_: by, canceled by, actor, source
+
+**Watch**:
+Following a read: its answer now, then each answer that differs from the last.
+_Avoid_: subscribe, poll, listen, stream (as the word)
+
 **New build**:
 Running the same commit again makes a new build; it never adds an attempt to the old one. Both builds stay on record,
 each with its own ending.
@@ -101,7 +115,7 @@ _Avoid_: freeze, flush, drain, hold, cancel below a class
 
 **Fact**:
 One thing that happened to a build, as CI keeps it, each one Ledger entry: a build request came, a build was seated,
-the host said a build ended.
+the host said a build ended, a build was canceled.
 _Avoid_: event, record, entry (the Ledger's word for where it is kept)
 
 **Build id**:
