@@ -12,6 +12,7 @@ import { Settings as CodeHostSettings } from "@kalfa/codehost";
 import { Setting, SettingGroup } from "@kalfa/config";
 import * as GitHubSettings from "@kalfa/github/Settings";
 import { SecretsSettings } from "@kalfa/secrets";
+import { BindingName } from "@kalfa/secrets/cloudflare";
 import { Config, ConfigProvider, Effect, type Layer, Option, Schema, Stream } from "effect";
 import type * as Digest from "effect/crypto/Digest";
 
@@ -25,14 +26,6 @@ export const AskerName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]*(?
 );
 
 export type AskerName = typeof AskerName.Type;
-
-/**
- * The name of a Worker secret, as Cloudflare's config asks: a JavaScript identifier, in ASCII. Written here, not imported from the Cloudflare
- * store, which only the files that hold the Worker's env may import (X1).
- */
-const BindingName = Schema.String.check(Schema.isPattern(/^[A-Za-z_$][A-Za-z0-9_$]*$/u)).pipe(
-  Schema.brand("fabrikalfa/BindingName"),
-);
 
 /**
  * One asker: its name, and the name of the Worker secret that holds its token's SHA-256 as hex.
