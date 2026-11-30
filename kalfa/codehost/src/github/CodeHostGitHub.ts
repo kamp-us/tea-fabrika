@@ -10,7 +10,7 @@
  * core's errors. No route, Schema or error of the client's leaves it.
  */
 import * as GitHub from "@kalfa/github";
-import { Effect, Layer, Match, Option, Schema, Stream } from "effect";
+import { Effect, Layer, Match, Option, Predicate, Schema, Stream } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as CodeHost from "../CodeHost.ts";
 import { HostRefused, HostUnavailable, HostUnreadable } from "../Errors.ts";
@@ -113,6 +113,12 @@ const readError = (error: GitHub.GitHubError | GitHub.RateLimited): HostError =>
         Unavailable: () => new HostUnavailable({}),
         // Only a login token no header can carry fails as input here: the access is missing.
         Undecodable: ({ side }) => (side === "answer" ? new HostUnreadable({}) : new HostRefused({})),
+        // A login that failed when its token was asked again: a GitHub outage under it is the host unavailable, and any
+        // other cause (a key that cannot sign, a refused key or App id, an unreadable answer) is access that is missing.
+        LoginFailed: ({ cause }) =>
+          Predicate.isTagged(cause, "ServerError") || Predicate.isTagged(cause, "Unavailable")
+            ? new HostUnavailable({})
+            : new HostRefused({}),
       }),
   });
 

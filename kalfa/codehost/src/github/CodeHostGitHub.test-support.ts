@@ -568,6 +568,22 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
       one: "HostRefused",
       list: "HostRefused",
     },
+    // A login that failed when its token was asked again: an outage under it is the host unavailable, any other cause is
+    // access that is missing.
+    ...(
+      [
+        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused"],
+        ["ClientError 401", new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }), "HostRefused"],
+        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused"],
+        ["ServerError 502", new GitHub.ServerError({ status: 502, mayHaveApplied: true }), "HostUnavailable"],
+        ["Unavailable", new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }), "HostUnavailable"],
+      ] as const
+    ).map(([name, cause, expected]): ClientFailure => ({
+      label: `LoginFailed, ${name}`,
+      answers: failingWith((route) => github(route, new GitHub.LoginFailed({ login: "installation", cause }))),
+      one: expected,
+      list: expected,
+    })),
     ...(["primary", "secondary"] as const).map((limit) =>
       unavailable(
         `RateLimited ${limit}`,
@@ -584,7 +600,7 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
   ];
 };
 
-export const CLIENT_FAILURE_CLASSES = 18;
+export const CLIENT_FAILURE_CLASSES = 23;
 
 /** A drawn world, whose words GitHub's texts are written around, and a time a rate limit lasts until. */
 export const failures = Arbitrary.all({ world: worlds, seconds: between(1, 4_000_000) });

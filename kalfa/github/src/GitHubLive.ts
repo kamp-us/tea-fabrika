@@ -3,7 +3,8 @@
  *
  * **Details**
  *
- * Nothing is checked when the Layer is built. The token is checked when a request is sent, and a request that is turned back
+ * A plain token is not checked when the Layer is built; an App or an installation login is (`GET /app`, or one token ask),
+ * so the Layer fails when the login does. The token is checked when a request is sent, and a request that is turned back
  * (a token a header cannot carry) sends nothing. No client span is made, so no span holds a path or a query, and no trace header
  * goes to GitHub. `fetch` follows no redirect itself: the client follows each by hand, and drops the token, `proxy-authorization`
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
@@ -12,6 +13,7 @@
 import { Effect, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient, type HttpClientError, HttpClient, HttpClientRequest, UrlParams } from "effect/http";
 import * as GitHub from "./GitHub.ts";
+import { type Failure, logIn, type Sent } from "./internal/login.ts";
 import * as wire from "./internal/wire.ts";
 import type * as Login from "./Login.ts";
 import type * as Settings from "./Settings.ts";
@@ -42,14 +44,16 @@ const exchange = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
  * **Details**
  *
  * A request that got no answer fails as `Unavailable`, whose cause is what `fetch` raised and never the HTTP client's error,
- * which holds the request's headers. A 3xx past `github.redirects` comes back as the reply.
+ * which holds the request's headers. A 3xx past `github.redirects` comes back as the reply. A Layer of a plain token fails
+ * with nothing; a Layer of an App or an installation fails with `GitHubError`, whose reason is `LoginFailed`, when the key or
+ * the App id is refused, and with `RateLimited` when GitHub says to wait.
  *
  * @category layers
  */
-export const layer = (options: {
-  readonly login: Login.Login;
+export const layer = <L extends Login.Login>(options: {
+  readonly login: L;
   readonly settings: Settings.Values;
-}): Layer.Layer<GitHub.GitHub, never, HttpClient.HttpClient> =>
+}): Layer.Layer<GitHub.GitHub, Failure<L>, HttpClient.HttpClient> =>
   Layer.effect(
     GitHub.GitHub,
     Effect.gen(function* () {
@@ -58,18 +62,14 @@ export const layer = (options: {
         HttpClient.followRedirects(options.settings.redirects),
       );
 
-      const send = Effect.fnUntraced(function* (request: GitHub.Request) {
+      const send = Effect.fnUntraced(function* (request: Sent) {
         const undecodable = (message: string) =>
           new GitHub.GitHubError({
             operation: request.route,
             reason: new GitHub.Undecodable({ side: "input", message }),
           });
 
-        const token = GitHub.Auth.$match(request.auth, {
-          Login: () => options.login.token,
-          Token: (given) => given.token,
-          None: () => undefined,
-        });
+        const token = request.auth._tag === "Token" ? request.auth.token : undefined;
 
         if (token !== undefined && !FitsHeader(token)) {
           return yield* undecodable("the token is not RFC 6750 token68 text, so no header can carry it");
@@ -110,6 +110,9 @@ export const layer = (options: {
         return { status: response.status, headers: response.headers, body } satisfies GitHub.Reply;
       });
 
-      return { send, poll: Schema.decodeSync(Schema.DurationFromString)(options.settings.pollInterval) };
+      return yield* logIn(options.login, {
+        send,
+        poll: Schema.decodeSync(Schema.DurationFromString)(options.settings.pollInterval),
+      });
     }),
   );
