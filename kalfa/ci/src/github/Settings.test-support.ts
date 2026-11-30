@@ -1,8 +1,22 @@
-// What the settings law reads (B2): a repo file of `[ci.github]` settings, a group started on it in memory, the values the law draws, and the prefixes
-// the setting takes and refuses, the plan's classes (c) and (d), which the branch law (B1) also names its branches under.
-import { SettingGroup } from "@kalfa/config";
-import { Arbitrary, Array as Arr, ConfigProvider, Effect, FileSystem, Layer, Path, Predicate } from "effect";
-import { between, JOB_FIRST, pick, text } from "../BuildHost.test-support.ts";
+// What the settings laws read (B2, A14, A15): a repo file of `[ci.github]` settings, a group started on it in memory, the values the laws draw, the
+// prefixes the setting takes and refuses, the plan's classes (c) and (d), which the branch law (B1) also names its branches under, and the look-backs of
+// ticket 2987: today's rule (`boundedRule`), the edges every run reads (k), the drawn texts that reach the 400-day bound (l) and the texts the duration
+// text refuses first (m).
+import { Setting, SettingGroup } from "@kalfa/config";
+import {
+  Arbitrary,
+  Array as Arr,
+  ConfigProvider,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Predicate,
+  Schema,
+} from "effect";
+import { between, DIGITS, JOB_FIRST, pick, text } from "../BuildHost.test-support.ts";
 import { type BranchTexture, branchTexture } from "./Branch.test-support.ts";
 import * as Settings from "./Settings.ts";
 
@@ -78,3 +92,79 @@ export const settingsTexture = Arbitrary.all({
   unit: pick(["minutes", "hours"]),
   branch: branchTexture,
 });
+
+// ---- the look-back: the plan's classes (k), (l), (m) and the rule they are read against
+
+const LONGEST = Duration.days(400);
+
+const isDurationText = Schema.is(Setting.DurationText);
+
+const readDuration = Schema.decodeUnknownOption(Schema.DurationFromString);
+
+/** Today's rule for the look-back: config's duration text, and at most 400 days as Effect reads it. */
+export const boundedRule = (lookback: string): boolean =>
+  isDurationText(lookback) &&
+  Option.exists(readDuration(lookback), (length) => Duration.isLessThanOrEqualTo(length, LONGEST));
+
+/** Each unit spelling the duration text takes, singular and plural. */
+const SPELLINGS = ["nano", "micro", "milli", "second", "minute", "hour", "day", "week"].flatMap((unit) => [
+  unit,
+  `${unit}s`,
+]);
+
+/** The most whole units of a spelling within 400 days. */
+const wholeLimit = (spelling: string): bigint =>
+  Duration.toNanosUnsafe(LONGEST) / Duration.toNanosUnsafe(`1 ${spelling.replace(/s$/u, "")}`);
+
+const PLACES = ["", ".0", ".000", ".001", ".1", ".14", ".142", ".143", ".15", ".5", ".999"];
+
+const ZEROS = ["", "0", "00"];
+
+/** The plan's class (k): the edges, the same every run. Each spelling at 1, half its limit, its limit and one either side, with each kind of places and leading zeros. */
+export const edgeLookbacks: ReadonlyArray<string> = [
+  ...SPELLINGS.flatMap((spelling) => {
+    const limit = wholeLimit(spelling);
+
+    return [1n, limit / 2n, limit - 1n, limit, limit + 1n].flatMap((amount) =>
+      PLACES.flatMap((places) => ZEROS.map((zeros) => `${zeros}${amount}${places} ${spelling}`)),
+    );
+  }),
+  ...SPELLINGS.flatMap((spelling) => [
+    `0.5 ${spelling}`,
+    `0.001 ${spelling}`,
+    `00.9 ${spelling}`,
+    `${wholeLimit(spelling)}\t${spelling}`,
+    `${wholeLimit(spelling)}  ${spelling}`,
+  ]),
+  "999999999999999 nanos",
+];
+
+/** The plan's class (l): a drawn text that reaches the bound, an amount from 0 to 1.3 times its unit's limit. */
+export const drawnLookback = Arbitrary.all({
+  spelling: pick(SPELLINGS),
+  scale: between(0, 1300),
+  jitter: between(-50, 50),
+  places: text(DIGITS, 0, 3),
+  zeros: pick(ZEROS),
+  space: pick([" ", "\t", "  "]),
+}).pipe(
+  Arbitrary.map(({ spelling, scale, jitter, places, zeros, space }) => {
+    const scaled = (wholeLimit(spelling) * BigInt(scale)) / 1000n + BigInt(jitter);
+    const amount = scaled < 0n ? 0n : scaled;
+
+    return `${zeros}${amount}${places === "" ? "" : `.${places}`}${space}${spelling}`;
+  }),
+);
+
+/** The plan's class (m): refused texts, B2's seven and two more. All but `999999999999999 weeks` and `401 days` are refused by the duration text before the bound reads them. */
+export const refusedLookbacks: ReadonlyArray<string> = [
+  "six",
+  "Infinity",
+  "-6 hours",
+  "99999999999999999 weeks",
+  "999999999999999 weeks",
+  "401 days",
+  "0 seconds",
+  "1.5 nanos",
+  "1.0001 days",
+];
