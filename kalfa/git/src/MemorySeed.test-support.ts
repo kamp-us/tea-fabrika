@@ -3,7 +3,7 @@
 // `node:crypto`, which answers in the same tick; WebCrypto's digest waits on a thread for every hash, and M1 to M6 keep
 // running that one.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { Context, Effect, Layer, Option, Ref as Cell, Schema } from "effect";
+import { Context, Effect, Layer, Option, Ref as Cell, Schema, type Scope } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
@@ -13,7 +13,8 @@ import * as MemoryRepository from "./MemoryRepository.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
 import * as Repository from "./Repository.ts";
-import type { Subject, SuiteOptions } from "./RepositoryTest.ts";
+import type { Seeded, Subject, SuiteOptions } from "./RepositoryTest.ts";
+import type * as Settings from "./Settings.ts";
 import * as Tree from "./Tree.ts";
 
 export const signature = (flat: FlatSignature): Commit.Signature =>
@@ -51,7 +52,7 @@ export const idAt = (ids: ReadonlyArray<CommitId.CommitId>, index: number): Comm
 };
 
 /** A history as a store, with the id and tree id each of its commits got. */
-interface Built {
+export interface Built {
   readonly store: MemoryRepository.Store;
   readonly ids: ReadonlyArray<CommitId.CommitId>;
   readonly trees: ReadonlyArray<Tree.TreeId>;
@@ -105,20 +106,39 @@ const builtFor = (history: History): Effect.Effect<Built, never, Digest.Digest> 
       : Effect.succeed(held);
   });
 
+/** A seeded memory store, and the store service it reads, so a law can change the store under it. */
+interface Opened<S> {
+  readonly seeded: S;
+  readonly current: MemoryRepository.MemoryStore["Service"];
+}
+
+/** A built store seeded as the shared laws take it. */
+export const seedBuilt = (
+  built: Built,
+  config: Settings.Settings,
+): Effect.Effect<Opened<Seeded>, never, Scope.Scope | Digest.Digest> =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(MemoryRepository.layer(built.store, config));
+    const current = Context.get(context, MemoryRepository.MemoryStore);
+
+    const seeded: Seeded = {
+      repository: Context.get(context, Repository.Repository),
+      ids: built.ids,
+      trees: built.trees,
+      fingerprint: current.get,
+      hidden: [],
+    };
+
+    return { seeded, current };
+  });
+
 export const memorySubject: Subject = {
   seed: (history, config) =>
-    Effect.gen(function* () {
-      const { store, ids, trees } = yield* builtFor(history);
-      const context = yield* Layer.build(MemoryRepository.layer(store, config));
-
-      return {
-        repository: Context.get(context, Repository.Repository),
-        ids,
-        trees,
-        fingerprint: Context.get(context, MemoryRepository.MemoryStore).get,
-        hidden: [],
-      };
-    }).pipe(Effect.provide(NodeCrypto.layerDigest)),
+    builtFor(history).pipe(
+      Effect.flatMap((built) => seedBuilt(built, config)),
+      Effect.map(({ seeded }) => seeded),
+      Effect.provide(NodeCrypto.layerDigest),
+    ),
 };
 
 /** The remote's one URL, and the name this repository holds for it. */
@@ -133,67 +153,79 @@ const ORIGIN = Schema.decodeUnknownSync(Remote.Name)("origin");
  * by one URL, and the remote store is read as it is at each fetch, so a law moves one of its refs between two fetches. A fetch can be held in one place,
  * the remote store's read: the read runs, and then waits.
  */
+export const seedFetchBuilt = (
+  there: Built,
+  here: Built,
+  config: Settings.Settings,
+): Effect.Effect<Opened<FetchSeeded>, never, Scope.Scope | Digest.Digest> =>
+  Effect.gen(function* () {
+    const remoteContext = yield* Layer.build(MemoryRepository.layer(there.store, config));
+    const remoteStore = Context.get(remoteContext, MemoryRepository.MemoryStore);
+
+    // The step the next read of the remote store waits in, once, if a law armed one.
+    const armed = yield* Cell.make<Option.Option<Effect.Effect<void>>>(Option.none());
+
+    const read = Effect.gen(function* () {
+      const held = yield* remoteStore.get;
+      const waiting = yield* Cell.getAndSet(armed, Option.none());
+
+      yield* Option.getOrElse(waiting, () => Effect.void);
+
+      return held;
+    });
+
+    const remotes: MemoryRepository.Remotes = {
+      names: new Map([[ORIGIN, REMOTE_URL]]),
+      stores: new Map([[REMOTE_URL, read]]),
+    };
+
+    const context = yield* Layer.build(MemoryRepository.layer(here.store, config, remotes));
+    const store = Context.get(context, MemoryRepository.MemoryStore);
+
+    const seeded: FetchSeeded = {
+      repository: Context.get(context, Repository.Repository),
+      remote: Context.get(remoteContext, Repository.Repository),
+      ids: here.ids,
+      remoteIds: there.ids,
+      named: Remote.named(ORIGIN),
+      configured: REMOTE_URL,
+      urls: [Remote.url(REMOTE_URL)],
+      nowhere: NOWHERE_URL,
+      shallow: Effect.map(store.get, (held) => held.shallow.size > 0),
+      fingerprint: store.get,
+      hidden: [],
+      holds: ["read"],
+      hold: () =>
+        Effect.gen(function* () {
+          const { gate, hold } = yield* holdGate;
+          yield* Cell.set(armed, Option.some(hold));
+
+          return gate;
+        }),
+      packs: Effect.succeed([]),
+      garbage: Effect.succeed(0),
+      moveRemoteRef: (ref, commit) =>
+        Effect.gen(function* () {
+          const held = yield* remoteStore.get;
+
+          const moved = yield* Effect.orDie(
+            Effect.fromResult(MemoryRepository.point(held, refNameFrom(ref), idAt(there.ids, commit))),
+          );
+
+          yield* remoteStore.set(moved);
+        }),
+    };
+
+    return { seeded, current: store };
+  });
+
+/** The fetch laws' subject: two histories built, then seeded as `seedFetchBuilt` seeds them. */
 export const memoryFetchSubject: FetchSubject = {
   seed: (remote, local, config) =>
     Effect.gen(function* () {
       const there = yield* build(remote);
       const here = yield* build(local);
-      const remoteContext = yield* Layer.build(MemoryRepository.layer(there.store, config));
-      const remoteStore = Context.get(remoteContext, MemoryRepository.MemoryStore);
-
-      // The step the next read of the remote store waits in, once, if a law armed one.
-      const armed = yield* Cell.make<Option.Option<Effect.Effect<void>>>(Option.none());
-
-      const read = Effect.gen(function* () {
-        const held = yield* remoteStore.get;
-        const waiting = yield* Cell.getAndSet(armed, Option.none());
-
-        yield* Option.getOrElse(waiting, () => Effect.void);
-
-        return held;
-      });
-
-      const remotes: MemoryRepository.Remotes = {
-        names: new Map([[ORIGIN, REMOTE_URL]]),
-        stores: new Map([[REMOTE_URL, read]]),
-      };
-
-      const context = yield* Layer.build(MemoryRepository.layer(here.store, config, remotes));
-      const store = Context.get(context, MemoryRepository.MemoryStore);
-
-      const seeded: FetchSeeded = {
-        repository: Context.get(context, Repository.Repository),
-        remote: Context.get(remoteContext, Repository.Repository),
-        ids: here.ids,
-        remoteIds: there.ids,
-        named: Remote.named(ORIGIN),
-        configured: REMOTE_URL,
-        urls: [Remote.url(REMOTE_URL)],
-        nowhere: NOWHERE_URL,
-        shallow: Effect.map(store.get, (held) => held.shallow.size > 0),
-        fingerprint: store.get,
-        hidden: [],
-        holds: ["read"],
-        hold: () =>
-          Effect.gen(function* () {
-            const { gate, hold } = yield* holdGate;
-            yield* Cell.set(armed, Option.some(hold));
-
-            return gate;
-          }),
-        packs: Effect.succeed([]),
-        garbage: Effect.succeed(0),
-        moveRemoteRef: (ref, commit) =>
-          Effect.gen(function* () {
-            const held = yield* remoteStore.get;
-
-            const moved = yield* Effect.orDie(
-              Effect.fromResult(MemoryRepository.point(held, refNameFrom(ref), idAt(there.ids, commit))),
-            );
-
-            yield* remoteStore.set(moved);
-          }),
-      };
+      const { seeded } = yield* seedFetchBuilt(there, here, config);
 
       return seeded;
     }).pipe(Effect.provide(NodeCrypto.layerDigest)),
