@@ -177,8 +177,9 @@ it("T16 type: the fake answers a text route with a text, and refuse takes errors
 });
 
 // T21, the fake's pages. Plant: type `list` as a plain array, and the empty list compiles; drop `ExactFake` from the list, and the
-// unknown key compiles.
-const pagesFake = () => {
+// unknown key compiles; type `op` as a plain `Op`, and the POST and widened lines compile; drop the one-name branch from
+// `Check.Pageable`, and the widened line compiles.
+const pagesFake = (widened: GitHub.AnyRoute, wideList: readonly [GitHubTest.Answered<GitHub.AnyRoute>]) => {
   const ok = [
     // Each page is part of the description's answer, as `answer`'s is.
     GitHubTest.pages(ListCheckRuns, [{}, {}]),
@@ -209,9 +210,11 @@ const pagesFake = () => {
   // @ts-expect-error a value of the wrong type
   const wrong = GitHubTest.pages(ListCheckRuns, [{ total_count: "one" }]);
   // @ts-expect-error a POST route has no pages
-  const post = GitHubTest.pages(CreatedIssue, [{ number: 1 }], { status: 201 });
+  const post = GitHubTest.pages(CreatedIssue, [{ number: 1 }]);
   // @ts-expect-error a GET with nothing declared to read has none either
   const logs = GitHubTest.pages(RunLogs, [{}]);
+  // @ts-expect-error a widened route has no pages either, with a list as wide as the route
+  const loose = GitHubTest.pages(widened, wideList);
 
   expectTypeOf([
     ok,
@@ -227,11 +230,12 @@ const pagesFake = () => {
     wrong,
     post,
     logs,
+    loose,
   ]).toBeArray();
   expectTypeOf(GitHubTest.pages(ListCheckRuns, [{}])).toEqualTypeOf<GitHubTest.Answer>();
 };
 
-it("T21 type: pages takes a non-empty list of pages, each part of the description's answer at any depth, and only for a GET with a declared answer", () => {
+it("T21 type: pages takes a non-empty list of pages, each part of the description's answer at any depth, and only for one GET route with a declared answer", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(pagesFake).toBeFunction();
 });
