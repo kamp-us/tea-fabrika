@@ -495,17 +495,20 @@ interface RStep {
   readonly verdict: Verdict;
 }
 
+/** Every key number a model has used, the same uses `usedIn` reads: its keys, its invites, and the keys and sheets that accepted one. */
+export const usedNumbers = (model: Model): ReadonlyArray<number> => [
+  ...model.rows.map((row) => row.n),
+  ...model.invites.flatMap((each) =>
+    each.state._ === "open"
+      ? [each.n]
+      : [each.n, each.state.key, ...(each.state.sheet === undefined ? [] : [each.state.sheet])],
+  ),
+];
+
 /** The next move of a recovery history at a state: valid most of the time, and one of each way to be wrong the rest. */
 export const nextRMove = (state: RState, at: number, next: (limit: number) => number): RMove => {
   const model = state.model;
-  const used = [
-    ...model.rows.map((row) => row.n),
-    ...model.invites.flatMap((each) =>
-      each.state._ === "open"
-        ? [each.n]
-        : [each.n, each.state.key, ...(each.state.sheet === undefined ? [] : [each.state.sheet])],
-    ),
-  ];
+  const used = usedNumbers(model);
   const fresh = Math.max(R.FRESH, ...used) + 1;
   const live = model.rows.filter((row) => row.out === undefined);
   const devices = live.filter((row) => row.kind === "human");

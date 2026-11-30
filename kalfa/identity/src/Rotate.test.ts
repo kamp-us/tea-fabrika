@@ -191,7 +191,7 @@ it.effect.prop(
       const s = rotateScene(drawn.scene, drawn.t0);
       const probes = [...rotateProbes(s), ...knownSignerProbes(s)];
 
-      expect(probes.length, "every class of (o2) and (o3)").toBe(29);
+      expect(probes.length, "every class of (o2) and (o3)").toBe(32);
 
       for (const probe of probes) {
         expect(probed(probe), `${probe.cls} ${probe.note}`).toEqual({

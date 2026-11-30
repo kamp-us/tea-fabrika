@@ -38,6 +38,7 @@ import {
   recoveryScene,
   signedR,
   step,
+  usedNumbers,
 } from "./Recovery.test-support.ts";
 import { Sender } from "./Sender.ts";
 import type * as Signed from "./Signed.ts";
@@ -345,6 +346,21 @@ export const rotateProbes = (s: RFixture): ReadonlyArray<XProbe> => {
     probe("W stamped as hands of W", rotate(T.W, F, { _: "hands", key: T.W, human: RH.h1 }), "OtherSender"),
     probe("W stamped as a window of W for h2", rotate(T.W, F, { _: "window", key: T.W, human: RH.h2 }), "OtherSender"),
     probe("W stamped as h2's window, and next an invite key", rotate(T.W, T.I, right(s, T.W2h)), "OtherSender"),
+    probe(
+      "W stamped as another of h1's windows",
+      rotate(T.W, F, { _: "window", key: T.X, human: RH.h1 }),
+      "OtherSender",
+    ),
+    probe(
+      "W stamped as a window of h1 the project never had",
+      rotate(T.W, F, { _: "window", key: T.Z, human: RH.h1 }),
+      "OtherSender",
+    ),
+    probe(
+      "H stamped as hands of h1 the project never had",
+      rotate(T.H, F, { _: "hands", key: T.Z, human: RH.h1 }),
+      "OtherSender",
+    ),
     ...(agent === undefined
       ? []
       : [
@@ -410,16 +426,6 @@ interface XStep {
   readonly verdict: Verdict;
 }
 
-/** Every key number a model has used: its keys, its invites, and the keys and sheets that accepted one. */
-const usedNumbers = (model: Model): ReadonlyArray<number> => [
-  ...model.rows.map((row) => row.n),
-  ...model.invites.flatMap((each) =>
-    each.state._ === "open"
-      ? [each.n]
-      : [each.n, each.state.key, ...(each.state.sheet === undefined ? [] : [each.state.sheet])],
-  ),
-];
-
 /** A key number no model of a history has used. */
 const freshIn = (model: Model): number => Math.max(F, ...usedNumbers(model)) + 1;
 
@@ -454,6 +460,9 @@ const nextRotate = (ctx: Ctx, state: RState, next: (limit: number) => number): R
           : { ...own, _: own._ === "window" ? "hands" : "window" };
       case 3:
         return { ...own, human: own.human === RH.h1 ? RH.h2 : RH.h1 };
+      case 4:
+        // Only the key bent: another key the project has had, or one it never had, with the same kind, human, and agent id and name.
+        return { ...own, key: next(2) === 0 ? (nth(model.rows, next)?.n ?? 5000 + next(50)) : 5000 + next(50) };
       default:
         return own;
     }
