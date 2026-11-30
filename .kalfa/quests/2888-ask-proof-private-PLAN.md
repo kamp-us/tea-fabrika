@@ -172,14 +172,15 @@ V10 reuses the existing `grantScene` and `grantWorld` from `AccessGrant.test-sup
 
 | Law | Kind | Generated inputs | Plant (product change that turns it red) |
 | --- | --- | --- | --- |
-| **T7, extended**: (1) `ask.proof` does not compile (`@ts-expect-error`); (2) `keyof AccessGrant.Ask<StandInProof>` is exactly `"repository" \| "actions" \| "object" \| "attributes"`; (3) `keyof typeof AccessGrant.Ask` is exactly `"prototype" \| "make"`; (4) no export of the module is a function from an `Ask<StandInProof>` to `Context.Key<StandInProof, Proof>` (a mapped type over `keyof typeof AccessGrant` is `never`) | type | No: `tsc` checks types, not values | (1) and (2): keep `get proof()`, or add any public member that returns the key. (3): make the reader a public `static`, such as `static readProof`. (4): `export let readProof`, or export a `const` that wraps it under any name |
-| **T7's forged ask** loses its `proof` key, so it is again "an object with every public key of an ask" | type | No | Restore the getter: the forged object no longer has every public key, and line (2) above goes red too |
+| **T7, extended**: (1) `ask.proof` does not compile (`@ts-expect-error`); (2) `keyof AccessGrant.Ask<StandInProof>` is exactly `"repository" \| "actions" \| "object" \| "attributes"`; (3) `keyof typeof AccessGrant.Ask` is exactly `"prototype" \| "make"`; (4) no export of the module is a function from an `Ask<StandInProof>` to `Context.Key<StandInProof, Proof>` (a mapped type over `keyof typeof AccessGrant` is `never`) | type | No: `tsc` checks types, not values | (1) and (2): keep `get proof()`, or add any public member that returns the key. (3): make the reader a public `static`, such as `static readProof`. (4): `export let readProof`, or export a `const` function from an ask to its key |
+| **T7's forged ask** loses its `proof` key, so it is again "an object with every public key of an ask" | type | No | None of its own: the forged object lacks `#proof` with or without the getter, so this line stays a compile error either way. Restoring the getter is caught by lines (1) and (2) |
 | **V10 reflection**: over drawn asks (a), (b), (c), `Reflect.ownKeys(ask)` sorted is the four public fields, `Reflect.ownKeys(Object.getPrototypeOf(ask))` is `["constructor"]`, and no own value is the key (`Object.values(ask)` holds no `StandInProof`) | test | Yes: `grantScene` (a), (b), (c), 100 runs, `SEED` | In the constructor, `Object.defineProperty(this, "proof", { value: proof })` (invisible to types, so T7 stays green); or add `get [Symbol.for("kalfa.proof")]()` returning `#proof`. Either turns V10 red |
 | **G5 to G10, V9, and the shared `/test` grant laws** stay as they are | test | Yes, as today | Make `readProof` return another key (say `StandInProof` swapped for a fresh one): G5's proven grants die, red |
 
 Lint or type for the export check? A lint rule ("no export of a reader") would need a custom rule for one file; the
-mapped type does it with the compiler, and checks the shape, not a name, so a reader under any name is caught. That is
-why it sits in T7 and not in K3: K3 would pin `AccessGrant`'s export names, and ticket 2890 is about to add one.
+mapped type does it with the compiler. It checks one shape, not a name: an exported function from an `Ask` to its key.
+It misses a reader that wraps the key in an object, takes `Ask<unknown>`, or sits inside an exported object; the
+stronger pin on the module's export names is https://github.com/kamp-us/tea-fabrika/issues/2919. That is why it sits in T7 and not in K3: K3 would pin `AccessGrant`'s export names, and ticket 2890 is about to add one.
 
 Sketch of the T7 additions, for the builder:
 

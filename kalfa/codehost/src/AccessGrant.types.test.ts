@@ -16,7 +16,10 @@ class NoObject extends Context.Service<NoObject, { readonly subject: string }>()
 /** A key whose proof names its object and no actions: not a proof a grant can read either. */
 class NoActions extends Context.Service<NoActions, { readonly object: string }>()("@kalfa/codehost/test/NoActions") {}
 
-/** The module's exports that take an ask and give back its proof key: there must be none. */
+/**
+ * The module's exports that are a function from an ask to its proof key: there must be none. It sees only that one shape: a function that wraps the
+ * key in an object, takes `Ask<unknown>`, or sits inside an exported object stays green (https://github.com/kamp-us/tea-fabrika/issues/2919).
+ */
 type ProofReaders = {
   [K in keyof typeof AccessGrant]: (typeof AccessGrant)[K] extends (
     ask: AccessGrant.Ask<StandInProof>,
@@ -27,8 +30,8 @@ type ProofReaders = {
 
 // T7. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
 // to `GrantError`; make `Proof.actions` optional (the no-actions line compiles); give `make` a default `gives` (the no-gives line compiles); keep
-// `get proof()` on `Ask` or add any public member that returns the key; make the reader a public `static`; export the reader, or a `const` that
-// wraps it under any name.
+// `get proof()` on `Ask` or add any public member that returns the key; make the reader a public `static`; export the reader, or a `const` function
+// from an ask to its key.
 const grantTypes = (
   repository: RepositoryPath,
   grants: AccessGrant.AccessGrants["Service"],
@@ -115,7 +118,7 @@ const grantTypes = (
   return [given, refused];
 };
 
-it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no member, static or export gives an ask's proof key back, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
+it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no member, static or exported function from an ask to its key gives the proof key back, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(grantTypes).toBeFunction();
 });
