@@ -43,7 +43,7 @@ import { alive } from "../e2e/suite-root.sweep.ts";
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { heldPort } from "./port.test-support.ts";
-import { killWorkerd, tree } from "./workerd.test-support.ts";
+import { killWorkerd, workerdPids } from "./workerd.test-support.ts";
 
 /** The proxy answered, but not yet with the reopened Worker: a reply that is retried. */
 class NotReopened extends Schema.TaggedError<NotReopened, { readonly brand: unique symbol }>()("NotReopened", {
@@ -527,17 +527,6 @@ it.live("scenario: requests that reach a fresh Worker while its first read of th
   ),
 );
 
-/** The pids of every `workerd` below this process, from one `ps` read, in order. */
-const workerdBelow = Effect.map(tree(process.pid), (rows) =>
-  Arr.sort(
-    Arr.map(
-      Arr.filter(rows, (row) => /\/workerd(?:\s|$)/.test(row.command)),
-      (row) => row.pid,
-    ),
-    Order.Number,
-  ),
-);
-
 /** Whether the suite root holds a note for `pid`. */
 const notedIn = (root: SuiteRoot, pid: number) => existsSync(join(root.path, "pids", String(pid)));
 
@@ -560,7 +549,7 @@ it.live(
     `,
           );
 
-          const running = yield* workerdBelow;
+          const running = yield* workerdPids(process.pid);
           expect(running, "one workerd runs below this process").toHaveLength(1);
           expect(Arr.sort(workerd(), Order.Number), "workerd names every workerd below this process").toEqual(running);
           expect(
@@ -576,7 +565,7 @@ it.live(
           );
 
           expect(Arr.sort(workerd(), Order.Number), "workerd names only the restarted one").toEqual([next]);
-          expect(yield* workerdBelow, "the restarted workerd is the one running").toEqual([next]);
+          expect(yield* workerdPids(process.pid), "the restarted workerd is the one running").toEqual([next]);
           expect(notedIn(root, killed), "the killed workerd's note is gone").toBe(false);
           expect(notedIn(root, next), "the new workerd is noted").toBe(true);
 
