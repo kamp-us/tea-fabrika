@@ -23,4 +23,4 @@ now names its actions too. A rule that lived only in the app's code could drift.
 - An asker who may open a pull request but not close one cannot get a GitHub grant to open it. That holds until
   GitHub can narrow a token more finely.
 - A host that gives exactly what is asked, such as `/memory`, has `gives` equal to the ask, so nothing changes for it.
-- Found and settled on https://github.com/kamp-us/tea-fabrika/issues/2662. The owner chose `gives` and the check on the whole set; putting the actions on the proof was the lead's call, open to the owner.
+- Found and settled on https://github.com/kamp-us/tea-fabrika/issues/2662. The owner chose `gives` and the check on the whole set; putting the actions on the proof was the chief of staff's call, open to the owner.
