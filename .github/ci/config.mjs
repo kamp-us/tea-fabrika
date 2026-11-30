@@ -1,7 +1,8 @@
 // Today's CI, serving both versions. The one home of check.yaml's tunables: each key of the CI_CONFIG repository
 // variable with its default beside it, the formats of the optional keys, and the relations the values keep. check.yaml's
 // `config` job runs this file on the runner's own Node (no install, no type stripping, like required.mjs): it reads
-// CI_CONFIG, resolves every key against its default, fails naming the key or the relation when a value is wrong, and
+// CI_CONFIG, refuses a key it does not know, resolves every key against its default, fails naming the key or the
+// relation when a value is wrong, and
 // writes each resolved number as a step output, which the job hands on as its outputs. The turbo job reads those
 // outputs for its timeouts and counts, so check.yaml holds no number of its own. It also writes every key, optional ones
 // included, with where its value came from: as a table to the step summary for a person on the run page, and as one
@@ -44,6 +45,10 @@ const FORMATS = {
   slug: /^[a-z0-9-]+$/,
 };
 
+// A key an error may print: letters, digits, _ and -, at most 64. Anything else (a space, a quote, a newline, a `|`)
+// could break the one ::error line or the summary's Markdown, so such a key is counted, never shown.
+const PLAIN = /^[A-Za-z0-9_-]{1,64}$/;
+
 /**
  * The relations the resolved values keep, each with the name the error prints, which holds its keys.
  * @type {readonly { name: string, keys: readonly string[], holds: (value: Record<string, number>) => boolean }[]}
@@ -82,9 +87,26 @@ export const relations = [
  */
 
 /**
- * CI_CONFIG's text, resolved: unset or blank is every default; else a JSON object whose set keys are whole numbers from
- * 1 (or an optional key in its format), with each missing key at its default, holding every relation. A refusal names
- * the key or the relation, and never prints a value: a URL can carry a user and a password, and the run log is public.
+ * The error for keys CI_CONFIG holds that neither map knows: how many, each plain one quoted in sorted order, and how
+ * many are no plain name, which it never prints.
+ * @param {readonly string[]} unknown
+ */
+const unknownError = (unknown) => {
+  const shown = unknown.filter((key) => PLAIN.test(key)).toSorted();
+  const hidden = unknown.length - shown.length;
+  const parts = [
+    ...(shown.length > 0 ? [shown.map((key) => `"${key}"`).join(", ")] : []),
+    ...(hidden > 0 ? [`${hidden} that ${hidden === 1 ? "is" : "are"} no plain name`] : []),
+  ];
+
+  return `CI_CONFIG repository variable holds ${unknown.length} ${unknown.length === 1 ? "key" : "keys"} config.mjs does not know (${parts.join("; ")}); remove ${unknown.length === 1 ? "it" : "them"}, or add each to defaults or optional in .github/ci/config.mjs`;
+};
+
+/**
+ * CI_CONFIG's text, resolved: unset or blank is every default; else a JSON object of known keys only, whose set keys are
+ * whole numbers from 1 (or an optional key in its format), with each missing key at its default, holding every
+ * relation. A refusal names the unknown keys, the key or the relation, and never prints a value: a URL can carry a user
+ * and a password, and the run log is public.
  * @param {string | undefined} text
  * @returns {Resolved}
  */
@@ -107,6 +129,12 @@ export const resolve = (text) => {
 
   /** @type {Record<string, unknown>} */
   const given = Object.fromEntries(Object.entries(config));
+
+  const unknown = Object.keys(given).filter((key) => !Object.hasOwn(defaults, key) && !Object.hasOwn(optional, key));
+
+  if (unknown.length > 0) {
+    return { _tag: "refused", error: unknownError(unknown) };
+  }
 
   const wrong = Object.keys(defaults).find(
     (key) => given[key] !== undefined && !(Number.isInteger(given[key]) && Number(given[key]) >= 1),
