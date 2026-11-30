@@ -1,3 +1,4 @@
+import { CommitId } from "@kalfa/git/CommitId";
 /**
  * GitHub's words: the operations Code hosting declares on GitHub's REST API, with only the fields it reads. Not exported by the
  * package: no route and no Schema of GitHub's leaves the `/github` entry point.
@@ -99,3 +100,121 @@ export const RepoInstallation = GitHub.route("GET /repos/{owner}/{repo}/installa
  * @category routes
  */
 export const User = GitHub.route("GET /users/{username}", { success: Account });
+
+// ---------------------------------------------------------------------------------------------------------
+// Git Data: the objects and refs of one repository, for a host commit
+// ---------------------------------------------------------------------------------------------------------
+
+/** A git object id as GitHub writes it for a sha1 repository: 40 lowercase hex. A sha256 repository's id fails the decode. */
+const ObjectId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u));
+
+/**
+ * One commit by its id: the id GitHub answered and its tree. GitHub answers 404 for an id it has no commit of.
+ *
+ * @category routes
+ */
+export const GetCommitObject = GitHub.route("GET /repos/{owner}/{repo}/git/commits/{commit_sha}", {
+  success: Schema.Struct({ sha: Schema.String, tree: Schema.Struct({ sha: ObjectId }) }),
+});
+
+/** One name in a folder: not empty, and no `/`. */
+const Name = Schema.String.check(
+  Schema.isNonEmpty(),
+  Schema.makeFilter((text: string) => !text.includes("/"), { title: "one name, with no slash" }),
+);
+
+/**
+ * One entry of a folder, as GitHub writes it and as a folder is posted: a file, a link, a folder or a submodule, each with the
+ * only object type its mode can have. A mode git does not write, or a name with a `/`, is no entry.
+ *
+ * @category models
+ */
+export const TreeEntry = Schema.Union([
+  Schema.Struct({
+    path: Name,
+    mode: Schema.Literals(["100644", "100755", "120000"]),
+    type: Schema.Literal("blob"),
+    sha: ObjectId,
+  }),
+  Schema.Struct({ path: Name, mode: Schema.Literal("040000"), type: Schema.Literal("tree"), sha: ObjectId }),
+  Schema.Struct({ path: Name, mode: Schema.Literal("160000"), type: Schema.Literal("commit"), sha: ObjectId }),
+]);
+
+export type TreeEntry = typeof TreeEntry.Type;
+
+/**
+ * One folder, not recursive: its whole entry list, and whether GitHub cut it.
+ *
+ * @category routes
+ */
+export const GetTree = GitHub.route("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {
+  success: Schema.Struct({ sha: ObjectId, truncated: Schema.Boolean, tree: Schema.Array(TreeEntry) }),
+});
+
+/**
+ * One new file content, always base64, so any bytes survive.
+ *
+ * @category routes
+ */
+export const PostBlob = GitHub.route("POST /repos/{owner}/{repo}/git/blobs", {
+  payload: Schema.Struct({ content: Schema.String, encoding: Schema.Literal("base64") }),
+  success: Schema.Struct({ sha: ObjectId }),
+});
+
+/**
+ * One whole folder: every entry, never `base_tree`, never a `null` sha.
+ *
+ * @category routes
+ */
+export const PostTree = GitHub.route("POST /repos/{owner}/{repo}/git/trees", {
+  payload: Schema.Struct({ tree: Schema.Array(TreeEntry) }),
+  success: Schema.Struct({ sha: ObjectId }),
+});
+
+/**
+ * One new commit with one parent. No author or committer: GitHub makes it as the token's account, at its own clock.
+ *
+ * @category routes
+ */
+export const PostCommit = GitHub.route("POST /repos/{owner}/{repo}/git/commits", {
+  payload: Schema.Struct({ message: Schema.String, tree: ObjectId, parents: Schema.Tuple([CommitId]) }),
+  success: Schema.Struct({ sha: CommitId }),
+});
+
+/**
+ * One ref by its exact name, such as `heads/main`. GitHub answers 404 when there is none.
+ *
+ * @category routes
+ */
+export const GetRef = GitHub.route("GET /repos/{owner}/{repo}/git/ref/{ref}", {
+  success: Schema.Struct({ ref: Schema.String, object: Schema.Struct({ sha: Schema.String }) }),
+});
+
+/**
+ * Every ref whose name starts with the asked text, a page at a time: `heads/b` answers `heads/bx` too.
+ *
+ * @category routes
+ */
+export const MatchingRefs = GitHub.route("GET /repos/{owner}/{repo}/git/matching-refs/{ref}", {
+  success: Schema.Array(Schema.Struct({ ref: Schema.String })),
+});
+
+/**
+ * Moves a ref. `force` can only be false, so a forced move does not compile: GitHub then moves it only by a fast-forward.
+ *
+ * @category routes
+ */
+export const UpdateRef = GitHub.route("PATCH /repos/{owner}/{repo}/git/refs/{ref}", {
+  payload: Schema.Struct({ sha: CommitId, force: Schema.Literal(false) }),
+  success: Schema.Struct({ object: Schema.Struct({ sha: Schema.String }) }),
+});
+
+/**
+ * Makes a ref. GitHub answers 422 when it exists, or when a ref is in its way.
+ *
+ * @category routes
+ */
+export const CreateRef = GitHub.route("POST /repos/{owner}/{repo}/git/refs", {
+  payload: Schema.Struct({ ref: Schema.String, sha: CommitId }),
+  success: Schema.Struct({ object: Schema.Struct({ sha: Schema.String }) }),
+});

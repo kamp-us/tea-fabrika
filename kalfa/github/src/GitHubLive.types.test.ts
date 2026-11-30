@@ -2,7 +2,7 @@
 // checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake the plan
 // names, and it must stay a compile error. The helper holds the law's lines, and its `it` only names it.
 import { expectTypeOf, it } from "@effect/vitest";
-import { type Layer, Redacted, Schema } from "effect";
+import { type Brand, type Layer, Redacted, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import * as GitHub from "./GitHub.ts";
 import * as GitHubLive from "./GitHubLive.ts";
@@ -71,6 +71,16 @@ const liveTypes = () => {
     readonly longestWait: typeof GitHubSettings.LongestWait.Type;
   }>();
 };
+
+// T1 (ticket 2770): api-url's value keeps its brand when its check becomes one pattern. Plant: drop the brand, and the line fails.
+const addressType = () => {
+  expectTypeOf<typeof GitHubSettings.ApiUrl.Type>().toEqualTypeOf<string & Brand.Brand<"@kalfa/github/ApiUrl">>();
+};
+
+it("T1 type: GitHubSettings.ApiUrl's value is a text branded @kalfa/github/ApiUrl", () => {
+  // A compile-time law: tsc checks it.
+  expectTypeOf(addressType).toBeFunction();
+});
 
 it("T19 type: GitHubLive.layer is a Layer of GitHub that needs an HTTP client and fails with nothing for a plain token and with GitHubError or RateLimited for an App or installation login, it takes only values the settings checked, and a login holds a Redacted token or key", () => {
   // These compile-time laws need tsc, which the lead runs after the build.

@@ -1,7 +1,8 @@
 // Today's CI, serving both versions. The turbo job's fast-depth time tables (monorepo M1): one per turbo run, from
 // turbo's own run summary (`--summarize` writes `.turbo/runs/<id>.json`), with each task's seconds and whether the
-// cache replayed it; and one of plain test files, from Vitest JSON reports, with each file's package and seconds and
-// the files over D3's budget counted. The files table holds only files this run measured: turbo caches a test task's
+// cache replayed it; and one of plain test files, from Vitest JSON reports, with each file's package and seconds, the
+// files over the advice bar flagged, the files over it and over D3's budget counted, and a line on why the two differ.
+// The files table holds only files this run measured: turbo caches a test task's
 // report with it, so a task the cache replayed brings back an old run's report, and its files are left out and named
 // in one line. They go to the job summary and to a folder the job uploads, with the run summaries beside them. Advice
 // only: a missing or broken input gives an unavailable table, and the program exits 0.
@@ -18,8 +19,27 @@ export type Section<A> =
   | { readonly _tag: "read"; readonly rows: readonly A[] }
   | { readonly _tag: "unavailable"; readonly reason: string };
 
-/** D3's budget for one plain test file at fast depth on CI, in seconds. */
+/** D3's budget for one plain test file at fast depth on CI, in seconds: the goal. */
 export const BUDGET = 20;
+
+/** The advice bar: over this many seconds, the files table flags a file. Set from `MEASURED`, not from the goal. */
+export const ADVICE = 30;
+
+// The measure behind ADVICE, the one place its numbers live: 335 check.yaml runs, 2026-11-29 05:22 to 2026-11-30 09:20
+// UTC, 16,452 measured rows over 556 files (cache-replayed rows dropped). A false flag is a row over the bar for a file
+// whose median is at or under BUDGET. At 20 s: 1,216 flags, 245 false, 20.1%. At 30 s: 694 flags, 46 false, 6.6%,
+// still naming 42 of the 44 files with a median over 20 s. The design reference's bar for advice is 10%. The lane's
+// call (not the owner's), 75% sure; the owner may move it. Rates stay strings, as measured and rounded.
+// Source: https://github.com/kamp-us/tea-fabrika/issues/2507#issuecomment-7274335468
+const MEASURED = {
+  runs: 335,
+  window: "2026-11-29 to 2026-11-30",
+  atBudget: "20.1%",
+  atAdvice: "6.6%",
+  named: 42,
+  slow: 44,
+  source: "https://github.com/kamp-us/tea-fabrika/issues/2507#issuecomment-7274335468",
+} as const;
 
 /** One task of a turbo run: `package#task`, how long it took and whether the cache replayed it. */
 export type Task = { readonly task: string; readonly seconds: number; readonly cache: "hit" | "miss" };
@@ -233,9 +253,12 @@ const leftOutLine = (left: LeftOut): string =>
       : []),
   ].join(" ");
 
+/** Why the table flags at the advice bar and not at D3's budget, with the measure that set it. */
+const gapLine = `D3's goal is ${BUDGET} s; this table flags at ${ADVICE} s. At ${BUDGET} s, ${MEASURED.atBudget} of flags were runner noise, over the 10% bar for advice; at ${ADVICE} s, ${MEASURED.atAdvice} were, and the flag still named ${MEASURED.named} of ${MEASURED.slow} slow files ([measured on ${MEASURED.runs} runs, ${MEASURED.window}](${MEASURED.source})).`;
+
 /**
- * The plain test files' table, with how many of the files this run measured took over the budget, what was left out
- * and how the numbers were measured.
+ * The plain test files' table, with how many of the files this run measured took over the advice bar and over the
+ * budget, why the two differ, what was left out and how the numbers were measured.
  */
 export const filesTable = (files: Section<TestFile>, left: LeftOut, how: string): string =>
   [
@@ -243,15 +266,16 @@ export const filesTable = (files: Section<TestFile>, left: LeftOut, how: string)
     `Measured on ${cell(how)}.`,
     ...(files._tag === "read"
       ? [
-          `${files.rows.filter((row) => row.seconds > BUDGET).length} of ${files.rows.length} files measured this run whose tests took over ${BUDGET} s (import and setup not counted), against D3's budget for one plain test file.`,
+          `${files.rows.filter((row) => row.seconds > ADVICE).length} of ${files.rows.length} files measured this run whose tests took over ${ADVICE} s (import and setup not counted), flagged as advice; ${files.rows.filter((row) => row.seconds > BUDGET).length} took over D3's ${BUDGET} s budget, the goal for one plain test file.`,
+          gapLine,
           table(
-            ["File", "Package", "Tests' seconds", `Over ${BUDGET} s`],
+            ["File", "Package", "Tests' seconds", `Over ${ADVICE} s`],
             [2],
             slowestFirst(files.rows, (row) => row.path).map((row) => [
               row.path,
               row.package,
               row.seconds.toFixed(1),
-              row.seconds > BUDGET ? "yes" : "",
+              row.seconds > ADVICE ? "yes" : "",
             ]),
           ),
         ]
