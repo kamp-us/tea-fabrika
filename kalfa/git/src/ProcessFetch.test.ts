@@ -32,13 +32,13 @@ import {
   under,
   ask,
   folderMade,
-  settle,
   ANSWER,
 } from "./ProcessFetch.test-support.ts";
 import * as Remote from "./Remote.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import { settings } from "./RepositoryTest.ts";
+import { settle } from "./Settle.test-support.ts";
 import { type Call, type Reply } from "./StandIn.test-support.ts";
 
 // Plant (F10): drop `pack.writeReverseIndex=true` from the transfer's pins; run the transfer with the repository's `--git-dir`; leave the alternates file out; init with no `--object-format`, or with `--object-format=sha1` always; rename the

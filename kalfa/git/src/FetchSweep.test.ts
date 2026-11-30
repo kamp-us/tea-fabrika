@@ -31,6 +31,7 @@ import * as ProcessRepository from "./ProcessRepository.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import { settings } from "./RepositoryTest.ts";
+import { settle } from "./Settle.test-support.ts";
 import { standIn, type Call, type Reply } from "./StandIn.test-support.ts";
 
 const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
@@ -38,9 +39,6 @@ const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
 
 const pick = <const A extends ReadonlyArray<string>>(values: A): Arbitrary.Arbitrary<A[number]> =>
   Arbitrary.schema(Schema.Literals(values));
-
-// Lets every fiber that can run, run, before the clock moves.
-const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
 
 // What the layer is asked to open: a path no printed git directory equals.
 const PATH = "repo.git";

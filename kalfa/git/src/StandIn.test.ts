@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Fiber, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { wideArb } from "./Credential.test-support.ts";
+import { settle } from "./Settle.test-support.ts";
 import { standIn } from "./StandIn.test-support.ts";
 
 const utf8 = new TextEncoder();
@@ -76,9 +77,6 @@ it.effect.prop(
     ),
   { arbitrary: { runs: 100, seed: 119120 } },
 );
-
-// Lets every fiber that can run, run. The same line as `ProcessFetch.test-support.ts`'s; one home for it is ticket 3009.
-const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
 
 // Plant (F40): `withOther` gives its stream without `Deferred.await(other)`; one side waits and the other does not
 // (`withOther(errOpened, errOpened, ...)` for stderr); `const together = false;`; `withOther` never completes `mine`;
