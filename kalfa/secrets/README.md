@@ -205,6 +205,9 @@ empty store of its own kind and how a person puts a value into it. A store that 
 value is read back byte for byte and hidden, each put is a new version, an item never put is `Missing absent`, and no answer shows
 a value.
 
+The subject's `versions` says what a version labels: `"each item"`, whose version moves only with its own puts and take-outs, as the
+memory store's does, or `"whole store"`, one version for every item at once, as a Cloudflare Worker version is.
+
 ## What never shows a value
 
 A value is a `Redacted` from the moment a store hands it out. Nothing this package makes holds it as text: not an answer's display,
