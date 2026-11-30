@@ -187,7 +187,8 @@ import { SettingGroup } from "@kalfa/config";
 import { FetchHttpClient } from "effect/http";
 import { Effect, Layer, Redacted } from "effect";
 
-// The app joins GitHub's settings into its own group: github.api-url, github.poll-interval and github.redirects.
+// The app joins GitHub's settings into its own group: github.api-url, github.poll-interval, github.redirects and
+// github.longest-wait.
 const group = SettingGroup.make("demo", ...GitHubSettings.all);
 
 const live = Layer.unwrap(
@@ -200,7 +201,10 @@ const live = Layer.unwrap(
 - **The settings** are checked when the app starts, so a wrong value stops it with its file and line. `github.api-url` is an
   https address with no user, password, query or fragment (default `https://api.github.com`, or `https://<host>/api/v3` for
   GitHub Enterprise Server). `github.poll-interval` is a length of time (default `30 seconds`). `github.redirects` is how many
-  redirects one call follows, 0 to 20 (default 20). The Layer takes only a value that passed, so a plain text does not compile.
+  redirects one call follows, 0 to 20 (default 20). `github.longest-wait` is the longest wait: how long one request may wait
+  out GitHub's rate limits, in all, before it fails with `RateLimited` (default `15 minutes`; `0 seconds` never waits). It is a
+  length of time from 0 up, so a negative one and `Infinity` stop the start. The Layer takes only a value that passed, so a
+  plain text does not compile.
 - **The login** is `GitHub.Login.Token`, `GitHub.Login.App` or `GitHub.Login.Installation`. A plain token is held as a
   `Redacted`, and nothing is checked or sent when its Layer is built. An App or installation login is checked when the Layer is
   built, below.

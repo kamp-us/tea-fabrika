@@ -22,6 +22,7 @@ export const liveSettings = (options: { readonly apiUrl?: string; readonly redir
   apiUrl: Schema.decodeUnknownSync(Settings.ApiUrl)(options.apiUrl ?? "https://api.github.com"),
   pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
   redirects: Schema.decodeUnknownSync(Settings.Redirects)(options.redirects ?? 20),
+  longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("0 seconds"),
 });
 
 /** A request the service is handed by hand, as `call` would build it. */
