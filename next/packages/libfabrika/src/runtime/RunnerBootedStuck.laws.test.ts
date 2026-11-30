@@ -246,10 +246,8 @@ describe("T2952 booted leaves its init attempt open", () => {
             ]);
 
             if (c.second === "throws") {
-              expect(after, "the second crash was recorded: no attempt is left open").not.toBeOneOf([
-                "stepping",
-                "checking",
-              ]);
+              // A recorded crash moves the journal into recovery: the successor's start waits.
+              expect(after, "the second crash was recorded and recovery began").toBe("waiting_start");
             } else {
               expect(Exit.isSuccess(two), "the second open answers").toBe(true);
               expect(after, "the stale init attempt is gone while the runner is live").toBe("idle");
