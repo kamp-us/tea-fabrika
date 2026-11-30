@@ -128,25 +128,39 @@ interface Import {
   readonly dynamic: boolean;
 }
 
-/** A parsed product file: its imports and re-exports, and every identifier its code holds. */
+/** A parsed product file: its imports and re-exports, and every name its code reads as a variable. */
 interface Parsed {
   readonly imports: ReadonlyArray<Import>;
-  readonly identifiers: ReadonlyArray<string>;
+  readonly references: ReadonlyArray<string>;
 }
 
-/** Every identifier name in a syntax tree, found by walking every node. */
-const identifiersIn = (node: unknown, found: Array<string>): Array<string> => {
+/** The nodes whose name, when not computed, is a property's name and no reference: `a.process`, `{ crypto: 1 }`, a class member. */
+const NAMED = new Set(["MemberExpression", "Property", "PropertyDefinition", "MethodDefinition"]);
+
+/**
+ * Every name a syntax tree reads as a variable, found by walking every node. A property's name is skipped: `g.process` reads `g`, not the
+ * global `process` (Stryker's instrumentation writes `g.process.env`, CI run 46367227089).
+ */
+const referencesIn = (node: unknown, found: Array<string>): Array<string> => {
   if (Array.isArray(node)) {
     for (const each of node) {
-      identifiersIn(each, found);
+      referencesIn(each, found);
     }
   } else if (Predicate.isObject(node)) {
     if (Predicate.hasProperty(node, "type") && node.type === "Identifier" && Predicate.hasProperty(node, "name")) {
       found.push(String(node.name));
     }
 
-    for (const value of Object.values(node)) {
-      identifiersIn(value, found);
+    const named =
+      Predicate.hasProperty(node, "type") &&
+      NAMED.has(String(node.type)) &&
+      Predicate.hasProperty(node, "computed") &&
+      node.computed === false;
+
+    for (const [key, value] of Object.entries(node)) {
+      if (!(named && (key === "property" || key === "key"))) {
+        referencesIn(value, found);
+      }
     }
   }
 
@@ -176,7 +190,7 @@ const parse = (file: string): Parsed => {
         ),
       ),
     ],
-    identifiers: identifiersIn(program, []),
+    references: referencesIn(program, []),
   };
 };
 
@@ -195,7 +209,7 @@ it("L1 scenario: the product files import no package of this repository, no tele
   );
 
   for (const file of files) {
-    const { imports, identifiers } = parse(file);
+    const { imports, references } = parse(file);
 
     for (const { from, dynamic } of imports) {
       const where = `${file} imports ${from}`;
@@ -211,10 +225,29 @@ it("L1 scenario: the product files import no package of this repository, no tele
     }
 
     expect(
-      identifiers.filter((name) => GLOBALS.includes(name)),
+      references.filter((name) => GLOBALS.includes(name)),
       `${file} reads no global crypto, console, process or Buffer`,
     ).toEqual([]);
   }
+});
+
+// L1 pinned. Plant: walk a non-computed property's name as a reference (Stryker's `g.process` reads as the global); skip every member
+// expression whole (`process.env` reads as nothing).
+it("L1 pinned: a property's name is no global read, as Stryker's instrumentation writes `g.process.env`, and a free `process`, `crypto`, `console` or `Buffer` is one", () => {
+  // pinned: CI run 46367227089, Stryker's dry run failed L1 on the `g.process.env` its preamble writes into every product file.
+  const read = (text: string) =>
+    referencesIn(parseSync("pinned.ts", text).program, []).filter((name) => GLOBALS.includes(name));
+
+  expect(
+    read(
+      "var g = globalThis; if (g.process && g.process.env) { g.console = { crypto: g.Buffer }; } class A { process = 1; crypto() {} }",
+    ),
+    "property names and keys",
+  ).toEqual([]);
+  expect(
+    read("const a = process.env; crypto.subtle; console.log(1); const b = { k: Buffer }; const c = x[process];"),
+    "free reads",
+  ).toEqual(["process", "crypto", "console", "Buffer", "process"]);
 });
 
 // L2. Plant: import `@noble/curves/ed25519.js` in `Project.ts`.
