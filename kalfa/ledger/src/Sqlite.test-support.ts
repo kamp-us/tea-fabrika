@@ -6,13 +6,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import BetterSqlite3 from "better-sqlite3";
-import { Arbitrary, Array as Arr, Context, Effect, Layer, Predicate, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { EntryId } from "./EntryId.ts";
 import type { StorageFailed } from "./Errors.ts";
-import { between, NAME_CHARS, secretTexture, textBetween } from "./Ledger.test-support.ts";
+import { between, NAME_CHARS, SEED, secretTexture, type Service, take, textBetween } from "./Ledger.test-support.ts";
+import { Ledger } from "./Ledger.ts";
 import type { LedgerAdmission } from "./LedgerAdmission.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import * as LedgerTest from "./LedgerTest.ts";
+import { defaults } from "./Settings.ts";
 import * as SqliteLedger from "./SqliteLedger.ts";
 
 /** What an arbitrary draws. */
@@ -289,7 +304,7 @@ const charging = (place: number): LedgerAdmission => ({
   },
 });
 
-export class ChargeOne extends Context.Service<ChargeOne, LedgerAdmission>()("@kalfa/ledger/test/ChargeOne") {}
+class ChargeOne extends Context.Service<ChargeOne, LedgerAdmission>()("@kalfa/ledger/test/ChargeOne") {}
 
 class ChargeTwo extends Context.Service<ChargeTwo, LedgerAdmission>()("@kalfa/ledger/test/ChargeTwo") {}
 
@@ -547,3 +562,43 @@ export const callsTexture = Arbitrary.all({
     maxLength: 12,
   }),
 });
+
+// ---- what the laws' files share
+
+export const run = (runs: number) => ({ arbitrary: { runs, seed: SEED }, timeout: 60_000 });
+
+/** The whole numbers 1 to `count`: what a stream of `count` entries reads as its revisions, and a log of `count` as its positions. */
+export const upTo = (count: number): ReadonlyArray<number> => Array.from({ length: count }, (_, at) => at + 1);
+
+/** The secret of a drawn texture, whole. */
+export const secretOf = (texture: FaultTexture["secret"]): string => `${texture.core}${texture.tail.join("")}`;
+
+/** The SQLite ledger on `port` with the first charging admission, which charges every entry but a free stream's. */
+export const charged = (port: SqliteLedger.Database) =>
+  SqliteLedger.layer(port, defaults, [ChargeOne]).pipe(Layer.provide(chargesLayer));
+
+/** The ledger a layer gives, for a body that holds it. */
+export const on = <A, E, E2>(layer: Layer.Layer<Ledger, E2>, body: (ledger: Service) => Effect.Effect<A, E>) =>
+  Effect.gen(function* () {
+    return yield* body(yield* Ledger);
+  }).pipe(Effect.provide(layer));
+
+/** The error an exit failed with, when it failed with one. */
+export const errorOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
+  Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+
+/** Whether an exit failed with `StorageFailed` whose hidden cause is the very value the port threw. */
+export const failedWithCause = (exit: Exit.Exit<unknown, unknown>, tag: string, thrown: unknown): boolean => {
+  const error = errorOf(exit);
+
+  return (
+    Predicate.isTagged(error, tag) &&
+    Predicate.hasProperty(error, "cause") &&
+    Redacted.isRedacted(error.cause) &&
+    Redacted.value(error.cause) === thrown
+  );
+};
+
+/** The head of a stream, read through the ledger. */
+export const headOf = (ledger: Service, stream: string) =>
+  Effect.map(take(ledger, stream, 0), (entries) => entries.at(-1)?.revision ?? 0);
