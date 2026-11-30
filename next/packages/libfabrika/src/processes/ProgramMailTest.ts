@@ -42,6 +42,7 @@ import { brainOnly, Owner, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
 import { type Grants, type MailRefusal, ProgramMail, ProgramMailError, type Receipt } from "./ProgramMail.ts";
 import * as ProgramMailLedger from "./ProgramMailLedger.ts";
+import type { RestartRequest } from "./RestartReason.test-support.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -388,9 +389,9 @@ const walk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: ReadonlyArr
               id: `restart:${life.process}`,
               name,
               after: life.process,
-              reason: "shutdown",
+              reason: "restart",
               code: CODE,
-            });
+            } satisfies RestartRequest);
 
       const answer = yield* run(ProcessManager.use((p) => p.start(request, from())));
       expect(Result.isSuccess(answer), `${name} starts`).toBe(true);
@@ -975,9 +976,9 @@ const family = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string
                   id: `restart:${held.process}`,
                   name,
                   after: held.process,
-                  reason: "shutdown",
+                  reason: "restart",
                   code: { program: held.program, hash: "build-a" },
-                }),
+                } satisfies RestartRequest),
                 from(),
               ),
             ),
@@ -1236,9 +1237,9 @@ const capWalk = (open: Effect.Effect<Store, never, Scope.Scope>, moves: Readonly
                   id: `restart:${process}`,
                   name: READER,
                   after: process,
-                  reason: "shutdown",
+                  reason: "restart",
                   code: CODE,
-                }),
+                } satisfies RestartRequest),
                 from(),
               ),
             ),

@@ -25,6 +25,7 @@ import type { Sql } from "../Sql.ts";
 import { type From, Mailbox } from "./Mailbox.ts";
 import { Owner, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { RestartRequest } from "./RestartReason.test-support.ts";
 
 // Independently encoded and decoded UUIDv7s: 00000000-0000-7000-8000-000000000000 through ...003.
 export const A = "process_0000000000e008000000000000";
@@ -179,7 +180,7 @@ export const first = (id = "start:counter:1", name = "counter:1", code = CODE) =
   Start.cases.first.make({ id, name, code });
 
 export const again = (after: string, id = `restart:${after}`, code = CODE) =>
-  Start.cases.again.make({ id, name: "counter:1", after, reason: "crashed", code });
+  Start.cases.again.make({ id, name: "counter:1", after, reason: "restart", code } satisfies RestartRequest);
 
 // The temp folder is made on the first `storage()` call, never on import, so a plain test that
 // imports this file for its builders and never calls `storage()` touches no disk (0584).

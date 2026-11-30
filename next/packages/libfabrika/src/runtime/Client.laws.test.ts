@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import * as fc from "fast-check";
+import type { DownBody, RestartedBody } from "../processes/RestartReason.test-support.ts";
 import { ProcessId } from "../ProcessId.ts";
 import type { Client, ClientMsg, NameFold, Pending } from "./Client.ts";
 import { clientMachineFor, foldName, resolveName, sendable } from "./Client.ts";
@@ -797,9 +798,12 @@ const stream = (facts: ReadonlyArray<typeof fact extends fc.Arbitrary<infer F> ?
 
     const body = Match.value(f.tag).pipe(
       Match.when("started", () => ({ process: f.pid, name: f.name, program: "fabrika/checklist", hash: "h" })),
-      Match.when("restarted", () => ({ process: f.pid, after: f.after, name: f.name, reason: "crashed", build: "h" })),
+      Match.when(
+        "restarted",
+        () => ({ process: f.pid, after: f.after, name: f.name, reason: "restart", build: "h" }) satisfies RestartedBody,
+      ),
       Match.when("exited", () => ({ process: f.pid, reason: f.reason })),
-      Match.orElse(() => ({ process: f.pid, reason: "too_many", crashes: 1, until: 0 })),
+      Match.orElse(() => ({ process: f.pid, reason: "step", crashes: 1, until: 0 }) satisfies DownBody),
     );
 
     return { _tag: f.tag, by: f.writer, id: `${f.tag}:${rev}`, rev, arrivedAt: rev, body };

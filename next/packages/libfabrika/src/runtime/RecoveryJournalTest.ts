@@ -21,6 +21,7 @@ import { ExitReason } from "../processes/ExitReason.ts";
 import { type From, Mailbox } from "../processes/Mailbox.ts";
 import { Activity, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
+import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { Supervision } from "./internal/supervisor.ts";
@@ -659,9 +660,9 @@ const walk = (rig: Rig, limits: Limits, tape: ReadonlyArray<Cell>, allowed: Read
                   id: `foreign:${index}`,
                   name: NAME,
                   after: a.process,
-                  reason: "crashed",
+                  reason: "restart",
                   code: { program: "counter", hash: BUILD },
-                }),
+                } satisfies RestartRequest),
                 from(),
               ),
             );
