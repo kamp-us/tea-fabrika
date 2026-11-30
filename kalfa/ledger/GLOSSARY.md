@@ -73,7 +73,7 @@ _Avoid_: Turn, transact, atomic (as a name), batch
 **Admission**:
 A rule a package or the app adds that lets an entry in or refuses it, inside the append. Every admission
 must let the entry in.
-_Avoid_: Write policy, guard (a program's), validator, hook
+_Avoid_: Write policy, guard (a program's), validator, hook, seating (CI's word)
 
 **Remote ledger**:
 The ledger as a client reaches it over a connection: append, read, wait and listing streams, and
