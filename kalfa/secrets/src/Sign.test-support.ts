@@ -196,7 +196,7 @@ export const tracedMemory = (
   log: Array<string>,
   afterSign: (item: string) => Effect.Effect<void, never, MemoryStore.Contents> = () => Effect.void,
 ) =>
-  Store.make<"memory", string, MemoryStore.Contents, MemoryStore.Contents>({
+  Store.make<"memory", string, MemoryStore.Contents | Signer.Signer, MemoryStore.Contents | Signer.Signer>({
     id: "memory",
     item: Schema.NonEmptyString,
     place: "memory",

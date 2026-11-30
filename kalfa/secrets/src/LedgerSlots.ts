@@ -5,8 +5,8 @@
  * **Details**
  *
  * Each secret name has two streams. `secrets/uses/<name>` holds one `Fetched` or `Signed` entry for each use, under an id drawn once for that use, so two
- * uses are two entries and a resent use is one. `secrets/keys/<name>` holds a key's life, `PublicKey` and `Rotated`, under ids built from the version, so
- * a second `Rotated` of one version, after a failed keep or from another process, is a resend the Ledger answers once. An entry's type is the fact's tag
+ * uses are two entries and a resent use is one. `secrets/keys/<name>` holds a key's life, `Generated`, `PublicKey` and `Rotated`, under ids built from the
+ * version, so a second `Rotated` or `Generated` of one version, after a failed keep or from another process, is a resend the Ledger answers once. An entry's type is the fact's tag
  * and its body the fact's own encoding; Secrets sends no metadata, so the stamps fill it. A Ledger failure or refusal passes to the core as it is; a bad
  * entry and a moved head are Secrets' own bugs, so they die.
  */
@@ -76,6 +76,8 @@ const PUBLIC_KEY = EntryName.make("public-key");
 
 const ROTATED = EntryName.make("rotated");
 
+const GENERATED = EntryName.make("generated");
+
 const FETCHED = EntryName.make("fetched");
 
 const SIGNED = EntryName.make("signed");
@@ -100,7 +102,7 @@ interface Pending {
 }
 
 const encodeFact = Schema.encodeSync(
-  Schema.toCodecJson(Schema.Union([Recorder.Fetched, Recorder.Signed, Recorder.Rotated])),
+  Schema.toCodecJson(Schema.Union([Recorder.Fetched, Recorder.Signed, Recorder.Rotated, Recorder.Generated])),
 );
 
 /** A fact as the entry it is kept as: its type is its tag, and its body its own encoding. */
@@ -113,6 +115,8 @@ const factEntry = (fact: Recorder.Fact): Effect.Effect<Pending> => {
       Signed: ({ name }) => Effect.map(useId(SIGNED), (id) => ({ stream: usesStream(name), id, entry })),
       Rotated: ({ name, version }) =>
         Effect.succeed({ stream: keysStream(name), id: child(ROTATED, versionId(version)), entry }),
+      Generated: ({ name, version }) =>
+        Effect.succeed({ stream: keysStream(name), id: child(GENERATED, versionId(version)), entry }),
     }),
   );
 };
