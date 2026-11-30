@@ -28,10 +28,10 @@ const traceOf = (args: ReadonlyArray<unknown>) => {
 };
 
 /** The names of the four calls. */
-export type Method = keyof Calls;
+type Method = keyof Calls;
 
 /** What a law puts in place of the object's answer to the next call of a method. */
-export type Override =
+type Override =
   /** The call rejects before it reaches the object, as a call to an object that is gone or refused to start. */
   | { readonly kind: "reject" }
   /** The call answers this value, as the object's answer would be. */

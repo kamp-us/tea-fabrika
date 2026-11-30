@@ -9,7 +9,7 @@ import { between, NAME_CHARS, secretTexture, textBetween } from "../Ledger.test-
 import { Appended, Line, Name, Waited } from "./internal/wire.ts";
 
 /** One answer of a class, by its name. */
-export interface Drawn<A> {
+interface Drawn<A> {
   readonly id: string;
   readonly value: A;
 }
@@ -29,7 +29,7 @@ export const answerTexture = Arbitrary.all({
   nones: between(1, 3),
 });
 
-export type AnswerTexture = typeof answerTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
+type AnswerTexture = typeof answerTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The secret a failure's cause holds: it must never cross. */
 const secretOf = (texture: AnswerTexture): string => `${texture.secret.core}${texture.secret.tail.join("")}`;
@@ -87,7 +87,7 @@ export const entriesOf = (texture: AnswerTexture): ReadonlyArray<Entry> =>
 /** How a read or a list of (a) ends: nothing more, a failure line, or a defect line. */
 export const ENDS = ["nothing", "Unreachable", "BadRow", "StorageFailed", "a defect"] as const;
 
-export type End = (typeof ENDS)[number];
+type End = (typeof ENDS)[number];
 
 const endOf = (texture: AnswerTexture, end: End): Exit.Exit<never, Errors.Failure> | undefined => {
   const failure = failures(texture).find((each) => each._tag === end);
