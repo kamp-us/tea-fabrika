@@ -9,6 +9,7 @@
  */
 import { Context, Effect, Layer, type Redacted } from "effect";
 import type * as Errors from "./Errors.ts";
+import * as Kept from "./internal/kept.ts";
 import { type Declaration, start } from "./internal/start.ts";
 import { fetch, publicKey, publicKeys, sign } from "./internal/use.ts";
 import type * as Name from "./Name.ts";
@@ -80,7 +81,7 @@ export const layer = <const S extends ReadonlyArray<Store.Any>>(options: {
       const recorder = yield* Recorder.Recorder;
       const publicKeysSlot = yield* PublicKeys.PublicKeys;
       const routed = yield* start({ ...options, routes: options.settings.routes });
-      const world = { routed, recorder, publicKeys: publicKeysSlot, context, seen: new Map<string, Set<string>>() };
+      const world = { routed, recorder, publicKeys: publicKeysSlot, context, kept: yield* Kept.make };
 
       return Secrets.of({
         fetch: fetch(world),

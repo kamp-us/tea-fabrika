@@ -115,8 +115,9 @@ export const layer = Layer.succeed(Tracer.Tracer, Tracer.make({ span: (options) 
   and so does a store entry whose `exports` give the path no `"default"` condition.
 - A store that is broken changes neither what the run prints nor its exit code. One that does not load (its module
   throws, it has no `layer` of its own, or its `layer` is not a Layer) prints one line, `kalfa: warning: <message>`, ending in a short fixed reason such as
-  `(its module threw)`, and its spans are dropped. One whose Layer fails to build or to close is dropped without a word, since the store is the
-  only place to say so.
+  `(its module threw)`, and its spans are dropped. One whose Layer fails to build or to close, or whose tracer throws, is dropped without a word, since the store is the
+  only place to say so. A throw from the tracer or one of its spans drops only that span or that call. This does not cover a
+  tracer's `context` hook: `kalfa` passes it on unguarded.
 - `kalfa` does not time the closing step. A store that sends spans to a place that may be out of reach bounds its own
   wait, as Effect's OTLP tracer does with its `shutdownTimeout` option. Ctrl-C stops a run that waits on a
   closing step, without waiting for it.
