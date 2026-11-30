@@ -8,6 +8,8 @@
 //   replay reads that saved value back, never the files as they are now.
 // - dev.ts takes the port as `--instance.port` (settings.md S5's words), keeps the founding flags
 //   it has, listens on that port, and stops naming `instance.port` when the port is taken.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as Snapshot from "@kalfa/config/Snapshot";
@@ -26,6 +28,7 @@ import {
   Formatter,
   Layer,
   Match,
+  Order,
   Path,
   Schedule,
   Schema,
@@ -36,11 +39,12 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import * as fc from "fast-check";
 import { rolldown } from "rolldown";
 import { afterExit, readOutput } from "../e2e/child-output.test-support.ts";
+import { alive } from "../e2e/suite-root.sweep.ts";
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
-import { killWorkerd } from "./workerd.test-support.ts";
+import { killWorkerd, tree } from "./workerd.test-support.ts";
 
 /** The proxy answered, but not yet with the reopened Worker: a reply that is retried. */
 class NotReopened extends Schema.TaggedError<NotReopened, { readonly brand: unique symbol }>()("NotReopened", {
@@ -519,6 +523,76 @@ it.live("scenario: requests that reach a fresh Worker while its first read of th
   }).pipe(
     Effect.provide([NodeServices.layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto, FetchHttpClient.layer]),
   ),
+);
+
+/** The pids of every `workerd` below this process, from one `ps` read, in order. */
+const workerdBelow = Effect.map(tree(process.pid), (rows) =>
+  Arr.sort(
+    Arr.map(
+      Arr.filter(rows, (row) => /\/workerd(?:\s|$)/.test(row.command)),
+      (row) => row.pid,
+    ),
+    Order.Number,
+  ),
+);
+
+/** Whether the suite root holds a note for `pid`. */
+const notedIn = (root: SuiteRoot, pid: number) => existsSync(join(root.path, "pids", String(pid)));
+
+it.live(
+  "scenario: W3 a real instance's workerd is noted in the suite root while it runs, a restart's new one replaces it, and both are gone and forgotten after the scope closes",
+  () =>
+    // scenario: only the real stack shows the event crossing Alchemy's provider layers with the real
+    // workerd's pid. W1 holds the same rules on generated events first.
+    Effect.gen(function* () {
+      const root = yield* SuiteRoot.provided;
+
+      const [old, replacement] = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { workerd } = yield* instrumented(
+            "instance-start-noted",
+            () => `
+      import worker, { Project, Process, Connection, RecordPart, Control } from "./original.mjs";
+      export { Project, Process, Connection, RecordPart, Control };
+      export default worker;
+    `,
+          );
+
+          const running = yield* workerdBelow;
+          expect(running, "one workerd runs below this process").toHaveLength(1);
+          expect(Arr.sort(workerd(), Order.Number), "workerd names every workerd below this process").toEqual(running);
+          expect(
+            Arr.map(running, (pid) => notedIn(root, pid)),
+            "each one is noted",
+          ).toEqual([true]);
+
+          const killed = yield* killWorkerd(process.pid);
+          // Alchemy restarts it on the same ports; its new pid is heard once the new one listens.
+          const next = yield* Effect.sync(() => Arr.findFirst(workerd(), (pid) => pid !== killed)).pipe(
+            Effect.flatMap(Effect.fromOption),
+            Effect.retry({ times: 300, schedule: Schedule.spaced("100 millis") }),
+          );
+
+          expect(Arr.sort(workerd(), Order.Number), "workerd names only the restarted one").toEqual([next]);
+          expect(yield* workerdBelow, "the restarted workerd is the one running").toEqual([next]);
+          expect(notedIn(root, killed), "the killed workerd's note is gone").toBe(false);
+          expect(notedIn(root, next), "the new workerd is noted").toBe(true);
+
+          return [killed, next] as const;
+        }),
+      );
+
+      expect(Arr.map([old, replacement], alive), "both workerd processes are gone after the scope").toEqual([
+        false,
+        false,
+      ]);
+      expect(
+        Arr.map([old, replacement], (pid) => notedIn(root, pid)),
+        "neither is noted after the scope",
+      ).toEqual([false, false]);
+    }).pipe(
+      Effect.provide([NodeServices.layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto, FetchHttpClient.layer]),
+    ),
 );
 
 /** One dev.ts in its own home in the suite root, its output read as it comes. Scope close kills it.

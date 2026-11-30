@@ -258,6 +258,10 @@ const run = (fault: Fault | undefined, signal: NodeJS.Signals, target: Target = 
         ports: [],
         homes: [],
       });
+      expect(
+        Arr.filter(seen, (row) => row.acquired === "server" && row.pid === undefined),
+        `${label}: the server row names its process, so the law can see it end`,
+      ).toEqual([]);
 
       return acquired;
     }),
@@ -330,6 +334,9 @@ describe("P14 slice 1: S1.6 browser and server resources close and the child sui
 
   it("pinned: an interruption just after the home is made leaves no home, though the worker is killed (CI run 46218044428)", (context) =>
     scopedSuite(run({ at: "home", kind: "hold" }, "SIGINT", ONE_FILE), context));
+
+  it("pinned: an interruption while the one-file instance runs leaves no workerd, listener or home, though the worker is killed (ticket 2858)", (context) =>
+    scopedSuite(run({ at: "server", kind: "hold" }, "SIGINT", ONE_FILE), context));
 });
 
 describe("P14 slice 2, L16: the first-window suite's resources close and its child exits", () => {
