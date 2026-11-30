@@ -106,6 +106,7 @@ const deployLocal = Effect.fnUntraced(function* (value: string | undefined) {
   });
 
   const { deploy } = yield* load(() => import("alchemy/Deploy"));
+  const { localState } = yield* load(() => import("alchemy/State/LocalState"));
   const { AlchemyContext } = yield* load(() => import("alchemy/AlchemyContext"));
   const { ArtifactStore, createArtifactStore } = yield* load(() => import("alchemy/Artifacts"));
   const Interaction = yield* load(() => import("alchemy/Interaction"));
@@ -113,6 +114,8 @@ const deployLocal = Effect.fnUntraced(function* (value: string | undefined) {
   const { default: stack } = yield* load(() => import("../alchemy.run.ts"));
 
   const deployed = yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
+    // Only for the type: `deploy`'s type asks for a State, but the stack's own state layer wins at run time (alchemy/src/Stack.ts, `make`).
+    Effect.provide(localState()),
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),

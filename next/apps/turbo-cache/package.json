@@ -5,7 +5,7 @@
   "type": "module",
   "description": "This repo's Turborepo remote cache: @kalfa/turbo-cache in this repo's own Worker and Alchemy stack, under the names already live.",
   "scripts": {
-    "deploy": "alchemy deploy alchemy.run.ts --stage prod --adopt --yes",
+    "deploy": "alchemy deploy alchemy.run.ts --stage prod --yes",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 ---
-summary: Deploy the fabrikalfa Worker from a cloud session with Alchemy, check that its /health names the commit you deployed, and know where Alchemy's state is kept.
+summary: Deploy the fabrikalfa Worker from a cloud session with Alchemy, check that its /health names the commit you deployed, and know that Alchemy keeps its state in the account's state store.
 ---
 
 # Deploy fabrikalfa
@@ -27,11 +27,25 @@ commit is live. This records the deploy first run for real on 2026-11-30, from a
 
   The token given is a dummy: the proxy adds the real one for `api.cloudflare.com`
   ([rotate-cloudflare-token.md](./rotate-cloudflare-token.md)). `NODE_USE_ENV_PROXY=1` makes Node's `fetch` use the
-  proxy. `CLOUDFLARE_ACCOUNT_ID` is set on the cloud environment. The script runs
-  `FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --adopt --yes`. A good run ends
-  with `Done: 1 succeeded` and prints `{ url: 'https://fabrikalfa.<account-subdomain>.workers.dev' }`. The first
-  deploy's plan said `1 to create`. A deploy with no local state, as a fresh container has, says `1 to adopted` and
-  uploads over the live Worker. Each took about 7 seconds. A missing or malformed commit fails the deploy with a `ConfigError` before anything is uploaded.
+  proxy. `CLOUDFLARE_ACCOUNT_ID` is set on the cloud environment. `CI=true` keeps two things out of the log and the
+  container: Alchemy writes no state store credentials file and prints no store URL, which names the account subdomain.
+  The script runs `FABRIKALFA_COMMIT=$(git rev-parse HEAD) alchemy deploy alchemy.run.ts --stage prod --yes`. A good
+  run ends with `Done: 1 succeeded` and prints `{ url: 'https://fabrikalfa.<account-subdomain>.workers.dev' }`. A normal
+  run's plan says `1 to update`, or no change. A missing or malformed commit fails the deploy with a `ConfigError`
+  before anything is uploaded.
+
+  **Once only: adopt.** The first deploy that keeps state in the account's store finds no row for the live Worker. Run
+  that one as `pnpm run deploy --adopt` (pnpm adds the flag after the script's `--yes`). Its plan says `1 to adopted`
+  and it uploads over the live Worker. Every later deploy runs without `--adopt`.
+
+  **The store host.** A cloud session needs host `alchemy-state-store.<account-subdomain>.workers.dev` on the
+  environment's allowed hosts. The store's reads and writes go there, and so does the short-lived preview Worker Alchemy
+  uses to read the store's token. It is on this repo's environment.
+
+  **The store may be updated.** When this Alchemy expects a newer store than the live one, a run with `--yes` updates
+  the store Worker in place, and the log says `Updating Cloudflare State Store`. The live store is at version 7 and
+  Alchemy `2.0.0-beta.85` expects 8, so the first deploy after this change updates it. That Worker serves every stack in
+  the account that uses the default store, turbo-cache's too.
 
 - [ ] **3. Check.**
 
@@ -47,19 +61,14 @@ commit is live. This records the deploy first run for real on 2026-11-30, from a
   the environment's approval prompt, and the owner says yes or no there. The host is on this repo's environment since
   the first deploy.
 
-- [ ] **4. Know where the state is.** Alchemy keeps its state in `fabrikalfa/.alchemy/state`. It is gitignored and gone
-  with the container, so each deploy starts with none, and `--adopt` takes the Worker over by its name. That loses
-  three things:
+- [ ] **4. Know where the state is.** Alchemy keeps state in the account's `alchemy-state-store` Worker, under stack
+  `fabrikalfa`, stage `prod`, so it outlives the container. A resource taken out of the stack is deleted on the next
+  deploy, and `alchemy destroy` works from any container. A local dev run, such as the laws in
+  `fabrikalfa/src/worker.integration.test.ts`, keeps its state in its own `.alchemy/state` and never touches the store.
 
-  - A resource taken out of the stack is not deleted from Cloudflare, since state never knew it. Delete it by hand.
-  - `alchemy destroy` from a new container finds nothing to destroy.
-  - Two sessions deploying at once are not kept apart. Deploy from one session at a time.
-
-  With one Worker and no other resource, none of these bites yet. Durable Object migrations are read from Cloudflare,
-  not from state, so a later Durable Object is safe. Secrets set outside Alchemy, in the dashboard, survive a deploy.
-
-  To keep state between containers, the token needs one more permission, Account, Secrets Store, Edit. Then the
-  stack's `state: Alchemy.localState()` in `fabrikalfa/alchemy.run.ts` becomes `state: Cloudflare.state()`.
+  Deploy from one session at a time: the store's source shows no lock, so two deploys at once are not known to be safe.
+  Durable Object migrations are read from Cloudflare, not from state. Secrets set outside Alchemy, in the dashboard,
+  survive a deploy.
 
 - [ ] **5. Never print** the account ID or the account subdomain in a public place, such as an issue, a commit or a
   pull request. Write `<account-id>` and `<account-subdomain>` instead.
