@@ -4,7 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Arbitrary, Context, Effect, Layer, Schema } from "effect";
+import { Arbitrary, Cause, Context, Effect, Exit, Layer, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
 import { processId } from "../Id.test-support.ts";
 import { Doorbell } from "../ledger/Ledger.ts";
@@ -21,8 +21,8 @@ const NAME = "counter:1";
 
 const small = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 0, maximum }));
 
-/** The journal row: none, in a state where the runner does the program's work, or in recovery. */
-const JournalRow = Schema.Literals(["none", "idle", "checking", "stepping", "restarting", "writing_dead"]);
+/** The journal row: none, in a state where the runner does the program's work, in recovery, or text that is not JSON. */
+const JournalRow = Schema.Literals(["none", "idle", "checking", "stepping", "restarting", "writing_dead", "not_json"]);
 
 /** Generator (h): one checkpoint save, with or without an account, over a journal row. */
 const Save = Schema.Struct({
@@ -62,7 +62,9 @@ const writeJournal = (sql: Sql, state: typeof JournalRow.Type) => {
   sql.exec("CREATE TABLE IF NOT EXISTS process_recovery (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
   sql.exec("DELETE FROM process_recovery");
 
-  if (state !== "none") {
+  if (state === "not_json") {
+    sql.exec("INSERT INTO process_recovery (name,value) VALUES (?,?)", NAME, "{ not json");
+  } else if (state !== "none") {
     sql.exec(
       "INSERT INTO process_recovery (name,value) VALUES (?,?)",
       NAME,
@@ -89,40 +91,66 @@ const storeOver = Effect.fnUntraced(function* (sql: Sql, accounting: Accounting 
 
 const options = { arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 200 }) }, timeout: 120_000 };
 
-it.effect.prop(
-  "T2852 L8: without an account a checkpoint save reads no recovery journal; with one, every charge's recovery flag is recovering() on the same rows",
-  { saves: Saves },
-  ({ saves }) =>
-    Effect.gen(function* () {
-      const raw = nodeSql(yield* memory);
-      const sent: Array<string> = [];
-      const flags: Array<boolean | undefined> = [];
-      const charged = yield* storeOver(recording(raw, sent), account(flags));
-      const free = yield* storeOver(recording(raw, sent), undefined);
+/** Makes each save on a charged and a free store over the same rows, and checks what it read and answered. */
+const checkSaves = Effect.fnUntraced(function* (saves: ReadonlyArray<typeof Save.Type>) {
+  const raw = nodeSql(yield* memory);
+  const sent: Array<string> = [];
+  const flags: Array<boolean | undefined> = [];
+  const charged = yield* storeOver(recording(raw, sent), account(flags));
+  const free = yield* storeOver(recording(raw, sent), undefined);
 
-      for (const [i, save] of saves.entries()) {
-        writeJournal(raw, save.journal);
-        const expected = recovering(raw);
-        sent.length = 0;
-        flags.length = 0;
+  for (const [i, save] of saves.entries()) {
+    writeJournal(raw, save.journal);
+    // A row that is not JSON makes `recovering` throw: only a save that reads the journal meets it.
+    const expected = Result.try(() => recovering(raw));
+    sent.length = 0;
+    flags.length = 0;
 
-        yield* (save.account ? charged : free).save(
-          { saved: { v: 1, build: "test", model: { count: save.count }, after: 0 }, turn: null, cmds: [] },
-          Arr.map(Arr.dedupe(save.placed), (n) => ({ id: `letter_${i}_${n}`, rev: n + 1, pos: n + 1 })),
-        );
+    const exit = yield* Effect.exit(
+      (save.account ? charged : free).save(
+        { saved: { v: 1, build: "test", model: { count: save.count }, after: 0 }, turn: null, cmds: [] },
+        Arr.map(Arr.dedupe(save.placed), (n) => ({ id: `letter_${i}_${n}`, rev: n + 1, pos: n + 1 })),
+      ),
+    );
 
-        if (save.account) {
-          expect(flags.length, `save ${i + 1} was charged`).toBeGreaterThan(0);
-          expect(flags, `recovery flags in save ${i + 1} (journal ${save.journal})`).toEqual(
-            Arr.map(flags, () => expected),
-          );
-        } else {
-          expect(
-            Arr.filter(sent, (query) => query.includes("process_recovery")),
-            `statements naming the journal in save ${i + 1} (journal ${save.journal})`,
-          ).toEqual([]);
-        }
+    if (save.account && Result.isFailure(expected)) {
+      expect(Exit.isFailure(exit), `save ${i + 1} with an account over a journal that is not JSON fails`).toBe(true);
+
+      if (Exit.isFailure(exit)) {
+        expect(Cause.squash(exit.cause)).toMatchObject({ _tag: "LedgerError", reason: "bad_row" });
       }
-    }),
+
+      continue;
+    }
+
+    expect(Exit.isSuccess(exit), `save ${i + 1} (journal ${save.journal}) answers: ${String(exit)}`).toBe(true);
+
+    if (save.account) {
+      expect(flags.length, `save ${i + 1} was charged`).toBeGreaterThan(0);
+      expect(flags, `recovery flags in save ${i + 1} (journal ${save.journal})`).toEqual(
+        Arr.map(flags, () => Result.getOrThrow(expected)),
+      );
+    } else {
+      expect(
+        Arr.filter(sent, (query) => query.includes("process_recovery")),
+        `statements naming the journal in save ${i + 1} (journal ${save.journal})`,
+      ).toEqual([]);
+    }
+  }
+});
+
+it.effect.prop(
+  "T2852 L8: without an account a checkpoint save reads no recovery journal and succeeds whatever the row holds; with one, every charge's recovery flag is recovering() on the same rows, and a row that is not JSON fails the save",
+  { saves: Saves },
+  ({ saves }) => checkSaves(saves),
   options,
+);
+
+// Review of PR 2864: main failed a save with no account over a journal row that is not JSON; it now
+// succeeds, since that save does not read the journal. With an account it still fails.
+it.effect("pinned: T2852 L8, a journal row that is not JSON, with and without an account", () =>
+  checkSaves([
+    { account: false, journal: "not_json", count: 1, placed: [0] },
+    { account: true, journal: "not_json", count: 2, placed: [1] },
+  ]),
 );
