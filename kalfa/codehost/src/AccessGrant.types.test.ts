@@ -3,7 +3,7 @@
 // checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake, and it must stay a compile
 // error. The helper holds the law's lines and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect, Schema } from "effect";
+import { Context, Effect, Layer, type ManagedRuntime, Schema } from "effect";
 import { proven, StandInProof } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import type * as CodeHost from "./CodeHost.ts";
@@ -62,32 +62,112 @@ type ReaderHere<V, Path extends string> = V extends (...args: never) => Context.
     : `${Path}()`
   : never;
 
+/** The probe's own need: a type no real key has, so whatever drops it from a program's needs would drop any key's. */
+declare const filled: unique symbol;
+type Filled = typeof filled;
+
+/** What the probe program gives: a fill must keep it. */
+interface Probe {
+  readonly probe: true;
+}
+
+/** A program that needs the probe's key. */
+type Needs = Effect.Effect<Probe, never, Filled>;
+
+/** A program run with its need filled: its value, as a program that needs nothing, or as run. */
+type Ran = Effect.Effect<Probe, unknown, never> | Probe | Promise<Probe>;
+
+/** What holds the probe's key: a layer or a context that provides it. A `Layer<never>` or `Context<never>` does not fit, since both are contravariant in what they provide. */
+type Holds = Layer.Layer<Filled, unknown, unknown> | Context.Context<Filled>;
+
+/** What fills a need: something that holds it, or a function that takes a program that needs it and drops the need or runs it. */
+type Fills = Holds | ((self: Needs) => Ran);
+
+/** All a call is handed, in every place at once: an ask for the probe's key, a program that needs it, and a proof. So parameter order does not matter. */
+type Handed = AccessGrant.Ask<Filled> & Needs & AccessGrant.Proof;
+
+/** The same, with no ask. */
+type HandedNoAsk = Needs & AccessGrant.Proof;
+
+/** What one call may give back to count: a fill, a program that ran filled, a program that yields what holds the key, or one more call to any of them. */
+type Gives = Fills | Ran | Effect.Effect<Holds, unknown, unknown>;
+type GivesWithin = Gives | ((...args: ReadonlyArray<Handed>) => Gives);
+
+/** True when `V`, handed `H` in every place, gives back a `T`. By assignability, so a generic `I` is set from the ask, not read as `unknown`. */
+type Calls<V, H, T> = V extends (...args: ReadonlyArray<H>) => T ? true : false;
+
+/**
+ * `Path(ask) fills` when `V`, called with an ask, fills its key within two calls. Not when it returns `any` or `never` (they fit `nothing` too),
+ * and not when it does as much with no ask: then the ask is not what it fills, as with Effect's own `provideService`.
+ */
+type FillHere<V, Path extends string> =
+  Calls<V, Handed, GivesWithin> extends true
+    ? Calls<V, Handed, typeof nothing> extends true
+      ? never
+      : Calls<V, HandedNoAsk, GivesWithin> extends true
+        ? never
+        : `${Path}(ask) fills`
+    : never;
+
+/** True when some parameter of `V` is an ask, read with its `I` as `unknown`, and none is `any`. */
+type TakesAsk<V> = V extends (...args: infer P) => any
+  ? IsAny<P[number]> extends true
+    ? false
+    : [Extract<P[number], AccessGrant.Ask<any>>] extends [never]
+      ? false
+      : true
+  : false;
+
+/**
+ * `Path fills` for a place below a call that took an ask. There `infer` has read `I` as `unknown`, so a fill of the ask's key reads as a fill of
+ * every need, `Filled` too. A function must also not fit `nothing`, which keeps out `pipe` and other generic returns.
+ */
+type HeldHere<V, Path extends string> = [V] extends [never]
+  ? never
+  : V extends Holds
+    ? `${Path} fills`
+    : V extends (self: Needs) => Ran
+      ? V extends (self: Needs) => typeof nothing
+        ? never
+        : `${Path} fills`
+      : never;
+
 /** The path of one key of a value: its name, or `[symbol]`. */
 type Step<Path extends string, K> = K extends string | number ? `${Path}.${K}` : `${Path}.[symbol]`;
 
-/** The paths at or below `V` where a proof key sits, `D` more steps down: `V` itself, what it returns when called, and each of its keys. */
-type PathsBelow<V, Path extends string, D> =
+/**
+ * The paths at or below `V` where a proof key sits or is filled, `D` more steps down: `V` itself, what it returns when called, and each of its keys.
+ * `Took` is true below a call that took an ask, where `HeldHere` looks.
+ */
+type PathsBelow<V, Path extends string, D, Took extends boolean> =
   IsAny<V> extends true
     ? never
     :
         | KeyHere<V, Path>
         | ReaderHere<V, Path>
+        | FillHere<V, Path>
+        | (Took extends true ? HeldHere<V, Path> : never)
         | ([D] extends [0]
             ? never
             :
-                | (V extends (...args: any) => infer R ? PathsBelow<R, `${Path}()`, Less[D & number]> : never)
-                | (V extends object ? Members<V, Path, Less[D & number], keyof V> : never));
+                | (V extends (...args: any) => infer R
+                    ? PathsBelow<R, `${Path}()`, Less[D & number], Took extends true ? true : TakesAsk<V>>
+                    : never)
+                | (V extends object ? Members<V, Path, Less[D & number], keyof V, Took> : never));
 
 // A distributive conditional over the keys, not a mapped type: a mapped type over a tuple such as `ACTIONS` keeps it a tuple, and indexing that by
 // `keyof` drags in the array's methods as junk paths.
-type Members<V, Path extends string, D, K> = K extends keyof V ? PathsBelow<V[K], Step<Path, K>, D> : never;
+type Members<V, Path extends string, D, K, Took extends boolean> = K extends keyof V
+  ? PathsBelow<V[K], Step<Path, K>, D, Took>
+  : never;
 
 /**
- * Every path in a module to a proof key, down to four steps below each export: the export itself, its statics and `prototype` (so its instance
- * members and getters), a function's own properties, symbol keys, and what anything callable returns. It reads shapes, never Effect's names, so an
- * Effect upgrade that adds or renames a static cannot turn it red. There must be none in `AccessGrant.ts`.
+ * Every path in a module to a proof key, or to a fill of one, down to four steps below each export: the export itself, its statics and `prototype`
+ * (so its instance members and getters), a function's own properties, symbol keys, and what anything callable returns. A fill is a place that, handed
+ * an ask, drops the ask's key from a program's needs. It reads shapes, never Effect's names, so an Effect upgrade that adds or renames a static
+ * cannot turn it red. There must be none in `AccessGrant.ts`.
  */
-type ProofKeyPaths<M> = Members<M, "", 4, keyof M>;
+type ProofKeyPaths<M> = Members<M, "", 4, keyof M, false>;
 
 /** A type that must be `never`: when it is not, the compiler's error prints it, so a red line names each path it found. */
 type MustBeNever<T extends never> = T;
@@ -157,6 +237,67 @@ interface LookAlikes {
   readonly fk: (ask: AccessGrant.Ask<StandInProof>) => Context.Key<StandInProof, never>;
 }
 
+type Ask<I> = AccessGrant.Ask<I>;
+type Proof = AccessGrant.Proof;
+
+/** What `Effect.provideService` gives with a key and a service: a function that drops the key from a program's needs. */
+type Pipe<I> = <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, I>>;
+
+/** One place for each way to fill an ask's key, so the walk is seen to find each, and only those. */
+interface FillFixtures {
+  readonly pf: <I>(ask: Ask<I>, proof: Proof) => Pipe<I>;
+  readonly la: <I>(ask: Ask<I>, proof: Proof) => Layer.Layer<I>;
+  readonly cx: <I>(ask: Ask<I>, proof: Proof) => Context.Context<I>;
+  readonly cu: <I>(ask: Ask<I>) => (proof: Proof) => Pipe<I>;
+  readonly df: <I, A, E, R>(
+    ask: Ask<I>,
+    proof: Proof,
+    self: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, Exclude<R, I>>;
+  readonly sf: <A, E, R, I>(
+    self: Effect.Effect<A, E, R>,
+    ask: Ask<I>,
+    proof: Proof,
+  ) => Effect.Effect<A, E, Exclude<R, I>>;
+  readonly ru: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Promise<A>;
+  readonly ec: <I>(ask: Ask<I>, proof: Proof) => Effect.Effect<Context.Context<I>>;
+  readonly wr: <I>(ask: Ask<I>, proof: Proof) => { readonly layer: Layer.Layer<I> };
+  readonly un: (ask: Ask<unknown>, proof: Proof) => Layer.Layer<unknown>;
+  readonly st: { readonly fill: <I>(ask: Ask<I>, proof: Proof) => Pipe<I> };
+}
+
+/** A runtime built with the ask's key: found through Effect's own member names, which are not pinned, so an Effect upgrade cannot turn it red. */
+interface RuntimeFixture {
+  readonly mr: <I>(ask: Ask<I>, proof: Proof) => ManagedRuntime.ManagedRuntime<I, never>;
+}
+
+/** What must not count as a fill, each past every earlier check and stopped by one. */
+interface FillLookAlikes {
+  // A grant's shape: it needs the key, it does not drop it.
+  readonly gr: <I>(ask: Ask<I>) => Effect.Effect<AccessGrant.AccessGrant, never, I>;
+  // Needs nothing, but is not the probe's value.
+  readonly su: (ask: Ask<unknown>) => Effect.Effect<number>;
+  // Gives back only the proof it was handed.
+  readonly po: <I>(ask: Ask<I>, proof: Proof) => Effect.Effect<Proof>;
+  // The `nothing` guard.
+  readonly dn: <I>(ask: Ask<I>) => never;
+  readonly an: <I>(ask: Ask<I>) => any;
+  // Provides nothing, or another key than the ask's.
+  readonly ln: <I>(ask: Ask<I>) => Layer.Layer<never>;
+  readonly cn: <I>(ask: Ask<I>) => Context.Context<never>;
+  readonly lo: <I>(ask: Ask<I>) => Layer.Layer<StandInProof>;
+  // Keeps the need, or adds it.
+  readonly kp: <I>(ask: Ask<I>) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  readonly ad: <I>(ask: Ask<I>) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R | I>;
+  // No ask: an `any` parameter is no ask either.
+  readonly na: (proof: Proof) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, never>;
+  readonly ay: (x: any) => Context.Context<unknown>;
+  // Effect's own fillers take a key, not an ask.
+  readonly ps: typeof Effect.provideService;
+  readonly ls: typeof Layer.succeed;
+  readonly cm: typeof Context.make;
+}
+
 // T7. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
 // to `GrantError`; make `Proof.actions` optional (the no-actions line compiles); give `make` a default `gives` (the no-gives line compiles); keep
 // `get proof()` on `Ask` or add any public member that returns the key; export `readProof` by `export let`, `export default` or `export * from` a new
@@ -164,8 +305,13 @@ interface LookAlikes {
 // `Asked` or `AccessGrants`, as a static getter, under a symbol key, or in an object static; put it on `object` as a property; give `AccessGrant` a
 // method that returns the key, or the key wrapped in an object; add a static that wraps it, or one that takes `Ask<unknown>`; retype `exactly` into a
 // reader, or into an overload whose first signature is a reader, or give `Given` such an overloaded static. Retype `exactly` into an overload of a
-// reader and a signature that returns `any`, `never` or a `never`-service key, and `ProofReaders` goes red. Break the walk (no function branch, no
-// reader read by assignability, no symbol or number keys, no `any` or `never` guard) and the fixtures' or look-alikes' line goes red.
+// reader and a signature that returns `any`, `never` or a `never`-service key, and `ProofReaders` goes red. Each fill of `readProof(ask)` turns the
+// module's walk red with its path too: `Effect.provideService(readProof(ask), proof)` as a static on `Given`, curried on `AccessGrants`, data-first
+// with the program first or last, or in an object static; `Layer.succeed` or `Context.make` of the key as a static, one taking `Ask<unknown>`, or a
+// method's `{ layer }`; a static that runs the filled program, one that gives `Effect.succeed` of the context, or a `ManagedRuntime` of the layer. Break
+// the walk (no function branch, no reader read by assignability, no symbol or number keys, no `any` or `never` guard; no `FillHere` or `HeldHere`,
+// `Took` always false or always true, the ask's key read by `infer`, no no-ask guard, `Ran` holding `unknown`, no `any` check in `TakesAsk`) and
+// the fixtures' or look-alikes' line goes red.
 const grantTypes = (
   repository: RepositoryPath,
   grants: AccessGrant.AccessGrants["Service"],
@@ -245,6 +391,28 @@ const grantTypes = (
     | ".k.0()"
   >();
   expectTypeOf<MustBeNever<ProofKeyPaths<LookAlikes>>>().toEqualTypeOf<never>();
+  // The same walk finds a fill of an ask's key in each form, and only there: a place that, handed an ask, drops its key from a program's needs.
+  expectTypeOf<ProofKeyPaths<FillFixtures>>().toEqualTypeOf<
+    | ".pf(ask) fills"
+    | ".pf() fills"
+    | ".la(ask) fills"
+    | ".la() fills"
+    | ".cx(ask) fills"
+    | ".cx() fills"
+    | ".cu(ask) fills"
+    | ".cu()() fills"
+    | ".df(ask) fills"
+    | ".sf(ask) fills"
+    | ".ru(ask) fills"
+    | ".ec(ask) fills"
+    | ".wr().layer fills"
+    | ".un(ask) fills"
+    | ".un() fills"
+    | ".st.fill(ask) fills"
+    | ".st.fill() fills"
+  >();
+  expectTypeOf<ProofKeyPaths<RuntimeFixture>>().not.toBeNever();
+  expectTypeOf<MustBeNever<ProofKeyPaths<FillLookAlikes>>>().toEqualTypeOf<never>();
   expectTypeOf<MustBeNever<ProofKeyPaths<typeof AccessGrant>>>().toEqualTypeOf<never>();
   expectTypeOf<MustBeNever<ProofReaders>>().toEqualTypeOf<never>();
 
@@ -288,7 +456,7 @@ const grantTypes = (
   return [given, refused];
 };
 
-it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no export, and no member, static, property or return of one down to four steps, holds the proof key, the module exports exactly its thirteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
+it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no export, and no member, static, property or return of one down to four steps, holds the proof key or fills it, the module exports exactly its thirteen names, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(grantTypes).toBeFunction();
 });
