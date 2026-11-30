@@ -18,11 +18,18 @@ type Depth = typeof Depth.Type;
 export const decodeDepth = (value: string | undefined): Depth => Schema.decodeUnknownSync(Depth)(value ?? "fast");
 
 /**
+ * The environment variable the depth is read from, the one name a repo's CI sets.
+ *
+ * @category constants
+ */
+export const DEPTH_VARIABLE = "KALFA_QUALITY_VITEST_DEPTH";
+
+/**
  * This run's depth, read once.
  *
  * @category depth
  */
-export const depth: Depth = decodeDepth(process.env.KALFA_QUALITY_VITEST_DEPTH);
+export const depth: Depth = decodeDepth(process.env[DEPTH_VARIABLE]);
 
 /**
  * The fewest cases a `fast` count may name, unless the law's full count is smaller still. Below three

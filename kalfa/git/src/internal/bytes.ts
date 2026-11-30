@@ -55,3 +55,20 @@ export const fit = (text: string, most: number): string => {
 
   return decoder.decode(bytes.subarray(0, end));
 };
+
+/**
+ * Each byte as the character of the same number, U+0000 to U+00FF: what `String.fromCharCode(...bytes)` gives, without
+ * spreading the bytes into a call. For the ASCII parts of git's output (a head, a key, an id), where a byte past 0x7F
+ * must stay a character of its own so the pattern after it fails.
+ *
+ * @internal
+ */
+export const latin1 = (bytes: Uint8Array): string => {
+  let text = "";
+
+  for (let i = 0; i < bytes.length; i++) {
+    text += String.fromCharCode(bytes[i] ?? 0);
+  }
+
+  return text;
+};

@@ -19,7 +19,8 @@ const noted = (root: string) => {
   }
 };
 
-const alive = (pid: number) => {
+/** Whether `pid` names a running process: one this process may signal, or one it may not (EPERM). */
+export const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
 

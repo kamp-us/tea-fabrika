@@ -136,18 +136,13 @@
     { "files": ["kalfa/config/src/SettingGroup.snapshot.test-support.ts"], "rules": { "max-lines": ["error", 1713] } },
     { "files": ["kalfa/config/src/SettingGroup.test.ts"], "rules": { "max-lines": ["error", 1813] } },
     { "files": ["kalfa/diagnostics/src/Diagnostic.test-support.ts"], "rules": { "max-lines": ["error", 1153] } },
-    { "files": ["kalfa/git/src/Fetch.test-support.ts"], "rules": { "max-lines": ["error", 1187] } },
-    { "files": ["kalfa/git/src/History.test-support.ts"], "rules": { "max-lines": ["error", 4621] } },
     { "files": ["kalfa/git/src/ProcessRepository.integration.test.ts"], "rules": { "max-lines": ["error", 1695] } },
-    { "files": ["kalfa/git/src/ProcessRepository.test.ts"], "rules": { "max-lines": ["error", 3906] } },
     { "files": ["kalfa/git/src/ProcessRepository.ts"], "rules": { "max-lines": ["error", 1201] } },
-    { "files": ["kalfa/git/src/SharedLaws.test-support.ts"], "rules": { "max-lines": ["error", 3474] } },
     { "files": ["kalfa/git/src/internal/parse.test.ts"], "rules": { "max-lines": ["error", 1124] } },
     { "files": ["kalfa/github/src/GitHub.test.ts"], "rules": { "max-lines": ["error", 1445] } },
     { "files": ["kalfa/github/src/GitHubLive.test.ts"], "rules": { "max-lines": ["error", 2432] } },
     { "files": ["kalfa/github/src/Login.test.ts"], "rules": { "max-lines": ["error", 1324] } },
     { "files": ["kalfa/ledger/src/Ledger.test-support.ts"], "rules": { "max-lines": ["error", 3166] } },
-    { "files": ["kalfa/ledger/src/LedgerTest.ts"], "rules": { "max-lines": ["error", 5578] } },
     { "files": ["kalfa/markdown/src/Frontmatter.set.test-support.ts"], "rules": { "max-lines": ["error", 1507] } },
     { "files": ["kalfa/permissions/src/Permissions.test-support.ts"], "rules": { "max-lines": ["error", 1094] } },
     { "files": ["kalfa/secrets/src/Sign.test.ts"], "rules": { "max-lines": ["error", 1101] } },
@@ -270,8 +265,9 @@
     },
     // Not a max-lines entry. These fixtures start processes and make temp homes; both go through the suite root
     // (next/apps/fabrika/e2e/suite-root.test-support.ts), so main Vitest's sweep ends and removes them when a
-    // worker is killed. Must stay after the test override above, which turns both rules off for tests. Exact
-    // paths, never globs: a new fixture file joins by its path.
+    // worker is killed. A local instance goes through the suite root too, which notes its workerd. Must stay
+    // after the test override above, which turns both rules off for tests. Exact paths, never globs: a new
+    // fixture file joins by its path.
     {
       "files": [
         "next/apps/fabrika/e2e/p14.test-support.ts",
@@ -294,6 +290,14 @@
               {
                 "name": "effect/process",
                 "message": "Start a child with SuiteRoot.spawn (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes it so main Vitest's sweep ends it if this worker is killed."
+              },
+              {
+                "name": "./local-instance.ts",
+                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
+              },
+              {
+                "name": "../src/local-instance.ts",
+                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
               },
               {
                 "name": "node:fs",

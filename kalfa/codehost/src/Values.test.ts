@@ -203,9 +203,10 @@ it.prop(
   RUNS,
 );
 
-// V4. Plant: tag `Closed` as `Merged` (d); give `ref` the bare name (s); fill the source's repository from the id's (e); drop `mergedAs` from the encoding (c).
+// V4. Plant: tag `Closed` as `Merged` (d); give `ref` the bare name (s); fill the source's repository from the id's (e, e2); drop `mergedAs` from the encoding (c);
+// `Schema.Option` for `OptionFromNullOr`, so a gone part encodes as an `Option` and not `null` (e2, l2).
 it.prop(
-  "V4 change requests: every class decodes what it encodes and keeps its tag, source.ref is refs/heads/ then the name, and a fork's source keeps its own repository",
+  "V4 change requests: every class decodes what it encodes and keeps its tag, source.ref is refs/heads/ then the name, a fork's source keeps its own repository, and a gone source repository or author encodes as null and decodes back to none",
   { drawn: scene },
   ({ drawn }) => {
     const world = worldFrom(drawn);
@@ -222,7 +223,17 @@ it.prop(
       expect(plain(decoded), "its fields are kept, whole").toEqual(plain(held));
       expect(Equal.equals(decoded, held), "and it is equal to the original").toBe(true);
       expect(held.source.ref, "the full ref of the source branch").toBe(`refs/heads/${held.source.name}`);
-      expect(decoded.source.repository, "the source's own repository is kept").toBe(held.source.repository);
+      expect(decoded.source.repository, "the source's own repository is kept").toEqual(held.source.repository);
+      expect(encoded.source.repository, "a gone source repository encodes as null").toBe(
+        Option.getOrNull(held.source.repository),
+      );
+      expect(encoded.author === null, "a gone author encodes as null, and only a gone one").toBe(
+        Option.isNone(held.author),
+      );
+      expect(Option.isNone(decoded.source.repository), "a gone source repository decodes to none").toBe(
+        Option.isNone(held.source.repository),
+      );
+      expect(Option.isNone(decoded.author), "a gone author decodes to none").toBe(Option.isNone(held.author));
 
       if (Predicate.isTagged(held, "Merged") && Predicate.isTagged(decoded, "Merged")) {
         expect(Object.keys(encoded), "the commit it was merged as is in the encoding").toContain("mergedAs");
@@ -236,9 +247,13 @@ it.prop(
 
     expect([...tags].toSorted(), "every class was held").toEqual(["Closed", "Draft", "Merged", "Open"]);
 
-    const fork = world.held.find((each) => each.source.repository !== each.id.repository);
+    const fork = world.held.find((each) =>
+      Option.exists(each.source.repository, (path) => path !== each.id.repository),
+    );
 
-    expect(fork?.source.repository, "a fork's source is in another repository than its target").toBe(world.other);
+    expect(fork?.source.repository, "a fork's source is in another repository than its target").toEqual(
+      Option.some(world.other),
+    );
     expect(fork?.id.repository, "whose id is in the repository").toBe(world.repository);
   },
   RUNS,
@@ -247,7 +262,7 @@ it.prop(
 const masks = { mask: between(1, 15) };
 
 // V5. Plant: ignore `states` in `matches`, so a state filter passes every class (p); compare the source branch's name only, so another repository's branch of
-// the same name passes (q).
+// the same name passes (q); compare names when either repository is gone, or take a gone repository as any, so a gone source and a named one of one name pass (q2).
 it.prop(
   "V5 filters: Filter.matches passes a change request exactly when its tag is listed or no list is given and its source equals the filter's or none is given",
   { drawn: scene, ...masks },

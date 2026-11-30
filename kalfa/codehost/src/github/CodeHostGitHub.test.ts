@@ -44,21 +44,23 @@ import {
   posts,
 } from "./Apps.test-support.ts";
 import {
-  CLIENT_ERROR_CLASSES,
-  clientErrors,
-  failingWithError,
-  OneIssue,
-  PostAComment,
   casesOf,
+  CLIENT_ERROR_CLASSES,
   CLIENT_FAILURE_CLASSES,
+  clientErrors,
   clientFailures,
+  failingWithError,
   failures,
   filterSets,
   filtersOf,
   ManyPulls,
+  OneIssue,
   OnePull,
+  onePull,
   pagedPulls,
   pagings,
+  PostAComment,
+  pullPages,
   raw,
   REACHED_CASES,
   reachedCases,
@@ -67,8 +69,8 @@ import {
   sent,
   stateFor,
   subject,
-  UNREADABLE_CLASSES,
   unreadable,
+  UNREADABLE_CLASSES,
   unreadables,
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
@@ -128,10 +130,10 @@ it("J4 scenario: the comment suite ran every law it holds to its end on GitHub, 
   expect(CodeHostTest.lawsRun("github"), "and every read law").toEqual(CodeHostTest.LAWS);
 });
 
-// H2. Plant: read `merge_commit_sha` as merged; read a closed draft as `Draft`; fail on an absent `draft`; keep `null` for a
-// null body; compare `full_name` texts for "same repository".
+// H2. Plant: read `merge_commit_sha` as merged; read a closed draft as `Draft`; fail on an absent `draft`; keep `null` for a null body; compare
+// `full_name` texts for "same repository"; read a null `head.repo` as the asked repository (B3); fail a null `head.repo` or `user` (B3, K1).
 it.effect.prop(
-  "H2 each class from GitHub's JSON: a one read and a list of every class of state, source and body give exactly the change request written by hand for it",
+  "H2 each class from GitHub's JSON: a one read and a list of every class of state, source, body and author, a gone fork and a gone account among them, give exactly the change request written by hand for it",
   { world: worlds },
   ({ world }) =>
     Effect.gen(function* () {
@@ -143,7 +145,7 @@ it.effect.prop(
 
         for (const each of cases) {
           const one = yield* ask(Read.Read.changeRequest(each.expected.id)).pipe(
-            Effect.provide(over(GitHubTest.layer([GitHubTest.answer(OnePull, () => each.pull)]))),
+            Effect.provide(over(GitHubTest.layer([onePull(each.pull)]))),
           );
 
           ones.push({ each, one });
@@ -153,10 +155,7 @@ it.effect.prop(
           Effect.provide(
             over(
               GitHubTest.layer([
-                GitHubTest.pages(ManyPulls, [
-                  cases.slice(0, 10).map((each) => each.pull),
-                  cases.slice(10).map((each) => each.pull),
-                ]),
+                pullPages([cases.slice(0, 10).map((each) => each.pull), cases.slice(10).map((each) => each.pull)]),
               ]),
             ),
           ),
@@ -185,8 +184,8 @@ it.effect.prop(
   RUNS,
 );
 
-// H3. Plant: take a null `head.repo` as the asked repository; give `mergedAs` the newest commit when `merge_commit_sha` is null;
-// read `merged_at` on an open pull as `Merged`; build the classes with `make` and skip the core Schema's decode.
+// H3. Plant: give `mergedAs` the newest commit when `merge_commit_sha` is null; read `merged_at` on an open pull as `Merged`; build the
+// classes with `make` and skip the core Schema's decode.
 it.effect.prop(
   "H3 what cannot be read: every answer GitHub cannot fully describe, or one the core's words refuse, fails the one read with HostUnreadable, never a defect and never none",
   { drawn: unreadables },
@@ -310,7 +309,7 @@ it.effect.prop(
         }).pipe(
           Effect.provide(
             CodeHostGitHub.layer(withMost(paging.most)).pipe(
-              Layer.provideMerge(recorded(GitHubTest.layer([GitHubTest.pages(ManyPulls, pulls)]))),
+              Layer.provideMerge(recorded(GitHubTest.layer([pullPages(pulls)]))),
             ),
           ),
         );
@@ -399,14 +398,7 @@ it.effect.prop(
         }).pipe(
           Effect.provide(
             CodeHostGitHub.layer(withMost(1000)).pipe(
-              Layer.provideMerge(
-                recorded(
-                  GitHubTest.layer([
-                    GitHubTest.answer(OnePull, () => titled(title)),
-                    GitHubTest.pages(ManyPulls, [[titled(title)]]),
-                  ]),
-                ),
-              ),
+              Layer.provideMerge(recorded(GitHubTest.layer([onePull(titled(title)), pullPages([[titled(title)]])]))),
             ),
           ),
         );

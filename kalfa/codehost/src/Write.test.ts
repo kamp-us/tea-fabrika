@@ -1,8 +1,9 @@
 // F3, F4 and F9: a write as a value. F3 holds that a write gives a program nothing to carry it out with but a writer of its kind; F4 that the
 // README's recorders, each kind's writer built over the context's one, still see each write once and the host still holds it; F9 that `Write`
 // and every writer are frozen, so no program re-points a constructor or a writer for the code after it. F6, that a writer
-// carries a write only to its own layer's host, is in `github/CodeHostGitHub.test.ts`, since it builds GitHub hosts too. They run in
-// memory on every pull request.
+// carries a write only to its own layer's host, is in `github/CodeHostGitHub.test.ts`, since it builds GitHub hosts too; F10, the GitHub
+// half of F9, is in `github/Frozen.test.ts`. F9's moves are in `Write.test-support.ts`, shared with F10. They run in memory on every pull
+// request.
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, HashMap, Option, Schema } from "effect";
@@ -31,7 +32,16 @@ import {
 import * as HostCommit from "./HostCommit.ts";
 import { CommentWrite, CommitWrite, writerOf } from "./internal/write.ts";
 import * as MemoryHost from "./MemoryHost.ts";
-import { commentHost, labels, probe, type Recorded, recordedMemory, seeded } from "./Write.test-support.ts";
+import {
+  commentHost,
+  labels,
+  MOVES,
+  probe,
+  type Recorded,
+  recordedMemory,
+  seeded,
+  tampered,
+} from "./Write.test-support.ts";
 import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
@@ -173,139 +183,6 @@ it.effect.prop(
 /** Whether `host` holds the commit `id` in `repository`. */
 const holdsCommit = (host: MemoryHost.Host, repository: HostCommit.HostCommit["repository"], id: CommitId) =>
   Option.isSome(Option.flatMap(HashMap.get(host.repositories, repository), (store) => HashMap.get(store.commits, id)));
-
-/** What one move gave, for each key it touched: what `Reflect` answered, or how `Object.assign` ended. */
-type Answered = boolean | "TypeError" | "other error" | "assigned";
-
-/** A move on a target: it is handed the target's own keys and a forged value for each, and answers what each step gave. */
-interface Move {
-  readonly label: string;
-  /** What a refused step answers: `false` from `Reflect`, or a thrown `TypeError` from `Object.assign`. */
-  readonly refused: Answered;
-  readonly run: (target: object, forged: Readonly<Record<string, unknown>>) => ReadonlyArray<Answered>;
-}
-
-const MOVES: ReadonlyArray<Move> = [
-  {
-    label: "(r1) Reflect.set of each own key",
-    refused: false,
-    run: (target, forged) => Object.entries(forged).map(([key, value]) => Reflect.set(target, key, value)),
-  },
-  {
-    label: "(r2) Reflect.defineProperty of each own key as a getter",
-    refused: false,
-    run: (target, forged) =>
-      Object.entries(forged).map(([key, value]) =>
-        Reflect.defineProperty(target, key, { get: () => value, enumerable: true, configurable: true }),
-      ),
-  },
-  {
-    label: "(r3) Reflect.defineProperty of a new key, post",
-    refused: false,
-    run: (target, forged) => [
-      Reflect.defineProperty(target, "post", {
-        value: Object.values(forged)[0],
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      }),
-    ],
-  },
-  {
-    label: "(r4) Reflect.deleteProperty of each own key",
-    refused: false,
-    run: (target, forged) => Object.keys(forged).map((key) => Reflect.deleteProperty(target, key)),
-  },
-  {
-    label: "(r5) Reflect.setPrototypeOf to an object of forged keys",
-    refused: false,
-    run: (target, forged) => [Reflect.setPrototypeOf(target, { ...forged })],
-  },
-  {
-    label: "(r6) Object.assign of each own key",
-    refused: "TypeError",
-    run: (target, forged) => {
-      try {
-        Object.assign(target, forged);
-
-        return ["assigned"];
-      } catch (error) {
-        return [error instanceof TypeError ? "TypeError" : "other error"];
-      }
-    },
-  },
-];
-
-/** What a target held before a move: each own key's descriptor, in order, and its prototype. */
-interface Held {
-  readonly descriptors: ReadonlyArray<readonly [key: PropertyKey, descriptor: PropertyDescriptor | undefined]>;
-  readonly prototype: object | null;
-}
-
-const heldOf = (target: object): Held => ({
-  descriptors: Reflect.ownKeys(target).map((key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const),
-  prototype: Reflect.getPrototypeOf(target),
-});
-
-/** Puts back what `target` held, so a red run leaves `Write.Write` as it found it for the laws after. A frozen target needs nothing. */
-const restore = (target: object, held: Held) =>
-  Effect.sync(() => {
-    const keys = new Set(held.descriptors.map(([key]) => key));
-
-    for (const key of Reflect.ownKeys(target)) {
-      if (!keys.has(key)) {
-        Reflect.deleteProperty(target, key);
-      }
-    }
-
-    for (const [key, descriptor] of held.descriptors) {
-      if (descriptor !== undefined) {
-        Reflect.defineProperty(target, key, descriptor);
-      }
-    }
-
-    Reflect.setPrototypeOf(target, held.prototype);
-  });
-
-/**
- * Makes `move` on `target` with `forged`, checks that each step was refused and the target is as it was, frozen, then runs `after`, the
- * law's check that the write after the move is the real one. What the target held is put back whatever happens.
- */
-const tampered = <E, R>(
-  label: string,
-  target: object,
-  forged: Readonly<Record<string, unknown>>,
-  move: Move,
-  after: Effect.Effect<void, E, R>,
-) =>
-  Effect.acquireUseRelease(
-    Effect.sync(() => heldOf(target)),
-    (held) =>
-      Effect.gen(function* () {
-        const answers = move.run(target, forged);
-
-        expect(answers, `${label}, ${move.label}: every step is refused`).toEqual(answers.map(() => move.refused));
-        expect(Object.isFrozen(target), `${label}, ${move.label}: the target is frozen`).toBe(true);
-        expect(Reflect.ownKeys(target), `${label}, ${move.label}: its own keys are the ones before`).toEqual(
-          held.descriptors.map(([key]) => key),
-        );
-
-        for (const [key, was] of held.descriptors) {
-          const now = Reflect.getOwnPropertyDescriptor(target, key);
-
-          expect(now?.value, `${label}, ${move.label}: ${String(key)} holds what it held`).toBe(was?.value);
-          expect(now?.writable, `${label}, ${move.label}: ${String(key)} is not writable`).toBe(false);
-          expect(now?.configurable, `${label}, ${move.label}: ${String(key)} is not configurable`).toBe(false);
-        }
-
-        expect(Reflect.getPrototypeOf(target), `${label}, ${move.label}: its prototype is Object.prototype`).toBe(
-          Object.prototype,
-        );
-
-        yield* after;
-      }),
-    (held) => restore(target, held),
-  );
 
 // F9. Plant: drop `Object.freeze` from `Write`; drop it from `writerOf`; `Object.seal` or `Object.preventExtensions` in its place on `Write`;
 // freeze the writers in `MemoryHost.layer` and not in `writerOf`; export a fresh `{ ...Internal.Write }` from `Write.ts`.

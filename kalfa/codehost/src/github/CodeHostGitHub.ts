@@ -69,31 +69,30 @@ const classOf = (pull: Pull): Option.Option<Tag> =>
 /**
  * A pull request of the repository asked, as a change request. It is written in the core's encoded form and decoded by the
  * core's Schema, so every check of the core's words runs. The id is the asked path, never GitHub's spelling, and so is the
- * source of a pull from the repository itself, told by GitHub's repository id.
+ * source of a pull from the repository itself, told by GitHub's repository id. GitHub's `null` for a deleted fork or account is
+ * the core's `null`, a part that is gone. A gone fork is never the asked repository: GitHub answered from that one.
  */
 const changeRequest = (asked: RepositoryPath, pull: Pull): Effect.Effect<ChangeRequest.ChangeRequest, HostUnreadable> =>
-  Option.all({
-    tag: classOf(pull),
-    user: Option.fromNullishOr(pull.user),
-    from: Option.fromNullishOr(pull.head.repo),
-  }).pipe(
-    Option.match({
-      // A deleted fork or account leaves nothing the core's words can say.
-      onNone: () => Effect.fail(new HostUnreadable({})),
-      onSome: ({ tag, user, from }) =>
-        Schema.decodeUnknownEffect(ChangeRequest.ChangeRequest)({
-          _tag: tag,
-          id: { repository: asked, number: pull.number },
-          source: { repository: from.id === pull.base.repo.id ? asked : from.full_name, name: pull.head.ref },
-          target: pull.base.ref,
-          newest: pull.head.sha,
-          title: pull.title,
-          description: pull.body ?? "",
-          author: { id: user.id, name: user.login },
-          ...(tag === "Merged" ? { mergedAs: pull.merge_commit_sha } : {}),
-        }).pipe(Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) }))),
-    }),
-  );
+  Option.match(classOf(pull), {
+    onNone: () => Effect.fail(new HostUnreadable({})),
+    onSome: (tag) =>
+      Schema.decodeUnknownEffect(ChangeRequest.ChangeRequest)({
+        _tag: tag,
+        id: { repository: asked, number: pull.number },
+        source: {
+          repository:
+            pull.head.repo === null ? null : pull.head.repo.id === pull.base.repo.id ? asked : pull.head.repo.full_name,
+          name: pull.head.ref,
+        },
+        target: pull.base.ref,
+        newest: pull.head.sha,
+        title: pull.title,
+        description: pull.body ?? "",
+        // GitHub's `ghost` stand-in is an account it has, and is read as one.
+        author: pull.user === null ? null : { id: pull.user.id, name: pull.user.login },
+        ...(tag === "Merged" ? { mergedAs: pull.merge_commit_sha } : {}),
+      }).pipe(Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) }))),
+  });
 
 /** A refusal with why, holding the client failure under it as its hidden cause when there is one. */
 const refuse = (reason: HostRefused["reason"], under?: ClientFailure): Effect.Effect<never, HostRefused> =>
@@ -271,7 +270,7 @@ const hosting = (
  * A one read is `GET /repos/{owner}/{repo}/pulls/{pull_number}`, and GitHub's 404 is none. A list read pages through
  * `GET /repos/{owner}/{repo}/pulls` 100 at a time, asks GitHub's `state` for the filter's states and filters the rest on this
  * side, and stops asking once one change request is past the limit. A rate limit, a 5xx and no answer are `HostUnavailable`; any
- * other 4xx is `HostRefused`; an answer it cannot read, a deleted fork or account included, is `HostUnreadable`.
+ * other 4xx is `HostRefused`; an answer it cannot read is `HostUnreadable`.
  *
  * A comment reads its target first, on the pulls route for a change request and on the issues route for an issue, and then posts
  * `POST /repos/{owner}/{repo}/issues/{issue_number}/comments`. A target that is not there as its kind is `HostRefused`. A 5xx, no

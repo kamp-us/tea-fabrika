@@ -111,6 +111,38 @@ export const readTypes = (options: ReadOptions | undefined): Result.Result<ReadO
     () => `options must be a record a read can look at: got ${shown(options)}`,
   );
 
+/**
+ * What a read, a wait or a step's read says of an `after` sent past the types that is no revision, or nothing when it is one. The Ledger and the stub both ask
+ * this, so the two give one text.
+ *
+ * @category checks
+ */
+export const badAfter = (after: Revision): Option.Option<string> =>
+  isRevision(after)
+    ? Option.none()
+    : Option.some(`after must be a revision, a whole number from 0: got ${shown(after)}`);
+
+/**
+ * The `types` a plain read was told, read once and checked: options that cannot be read, or types that are no list of names, fail with the text a read dies
+ * with. An empty list passes: a read answers it with `EmptyTypes`.
+ *
+ * @category checks
+ */
+export const readTypesChecked = (options: ReadOptions | undefined): Result.Result<ReadOptions["types"], string> =>
+  Result.flatMap(readTypes(options), (types) =>
+    types === undefined || isNames(types)
+      ? Result.succeed(types)
+      : Result.fail(`types must be a list of names: got ${shown(types)}`),
+  );
+
+/**
+ * What a list says of a `prefix` sent past the types that is no text, or nothing when it is text.
+ *
+ * @category checks
+ */
+export const badPrefix = (prefix: string): Option.Option<string> =>
+  Predicate.isString(prefix) ? Option.none() : Option.some(`prefix must be text: got ${shown(prefix)}`);
+
 /** An object made by `{}` or with no prototype: the shape of JSON the checks read. */
 const isPlain = (value: object | null | undefined): boolean =>
   Predicate.isObject(value) && [Object.prototype, null].includes(Reflect.getPrototypeOf(value));

@@ -101,7 +101,12 @@ const EXPECTED: Record<Kind, { readonly pr: boolean; readonly all: boolean }> = 
   "not a pass": { pr: false, all: false },
 };
 
-const drawn: fc.Arbitrary<{ readonly kind: Kind; readonly name: string }> = fc.oneof(
+/** One case: `pinned` marks an example, which the kinds tally leaves out. */
+type Draw = { readonly kind: Kind; readonly name: string; readonly pinned?: true };
+
+const pinned = (kind: Kind, name: string): [Draw] => [{ kind, name, pinned: true }];
+
+const drawn: fc.Arbitrary<Draw> = fc.oneof(
   // (a) any other pass
   fc
     .stringMatching(/^[a-z][a-z-]{0,15}$/)
@@ -123,17 +128,20 @@ const drawn: fc.Arbitrary<{ readonly kind: Kind; readonly name: string }> = fc.o
     .map((name) => ({ kind: "not a pass" as const, name })),
 );
 
-it("LS4: property: `lint-pr` runs every `lint:` pass but the three whole-repo ones, and `lint` runs every `lint:` pass", () => {
+it("LS4: property: `lint-pr` runs every `lint:` pass but the three whole-repo ones, `lint` runs every `lint:` pass, and every kind is drawn by the generator, the pinned examples not counted", () => {
   // Plant: `lint-pr`'s pattern back to `^lint:(?!dead$)`; drop its group's `$`; narrow `lint`'s pattern to
-  // `^lint:(?!dead$|layers$)`; drop the `^` from `lint-pr`'s.
+  // `^lint:(?!dead$|layers$)`; drop the `^` from `lint-pr`'s; drop `drawn`'s arm (b), (c) or (d).
   const all = scripts();
   const pr = selection(all["lint-pr"] ?? "");
   const every = selection(all.lint ?? "");
   const kinds = new Set<Kind>();
 
   fc.assert(
-    fc.property(drawn, ({ kind, name }) => {
-      kinds.add(kind);
+    fc.property(drawn, ({ kind, name, pinned: example }) => {
+      if (example === undefined) {
+        kinds.add(kind);
+      }
+
       expect({ kind, name, pr: pr(name), all: every(name) }).toEqual({ kind, name, ...EXPECTED[kind] });
     }),
     {
@@ -141,14 +149,15 @@ it("LS4: property: `lint-pr` runs every `lint:` pass but the three whole-repo on
       numRuns: RUNS,
       examples: [
         // pinned: the four plants of the plan, one name each
-        [{ kind: "whole-repo", name: "lint:layers" }],
-        [{ kind: "suffixed", name: "lint:deadline" }],
-        [{ kind: "not a pass", name: "xlint:foo" }],
-        [{ kind: "not a pass", name: "lint-pr" }],
+        pinned("whole-repo", "lint:layers"),
+        pinned("suffixed", "lint:deadline"),
+        pinned("not a pass", "xlint:foo"),
+        pinned("not a pass", "lint-pr"),
       ],
     },
   );
 
+  // The tally reads generated draws only: a pinned example would fill a kind whose arm is gone.
   expect([...kinds].toSorted()).toEqual(["not a pass", "pass", "suffixed", "whole-repo"]);
 
   // Over the real scripts: the pull request runs every pass but the three; the queue and main run every pass.
