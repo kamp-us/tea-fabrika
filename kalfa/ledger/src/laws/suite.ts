@@ -1,4 +1,4 @@
-// The behavior laws every Ledger passes through the RemoteLedger alone (A1 to A6, B1, B2, B4, C1 to C3, K1 to K4, X4), so a stub runs them too.
+// The behavior laws every Ledger passes through the RemoteLedger alone (A1 to A6, B1, B2, B4, C1 to C3, K1 to K4, X4, and L1 and L2 from `pages.ts`), so a stub runs them too.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Effect, Exit, Inspectable, Option, Predicate, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -70,6 +70,7 @@ import {
   differing,
   everything,
 } from "./common.ts";
+import { readPages } from "./pages.ts";
 
 export const suite = <E>(name: string, subject: RemoteSubject<E>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
@@ -897,5 +898,7 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
         }),
       run,
     );
+
+    readPages(subject, options);
   });
 };
