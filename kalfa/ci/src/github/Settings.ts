@@ -8,7 +8,7 @@
  * the host asks GitHub again is `github.poll-interval`, read through `GitHub.poll`.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
-import { Option, Schema } from "effect";
+import { Duration, Option, Schema } from "effect";
 import { BranchPrefix } from "./Branch.ts";
 
 /**
@@ -29,15 +29,25 @@ export const PageSize = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum:
   Schema.brand("@kalfa/ci/github/PageSize"),
 );
 
+/** The longest look-back: 400 days, the longest GitHub keeps a workflow run's logs. A run older than that is gone, so looking further reads nothing. */
+const LONGEST_LOOKBACK = Duration.days(400);
+
 /**
- * Schema for the look-back: a length of time, as `6 hours`.
+ * Schema for the look-back: a length of time above zero and at most 400 days, as `6 hours`, in config's duration text.
+ *
+ * **Details**
+ *
+ * `Infinity`, a negative length and zero are refused by the duration text, and a length past 400 days by the bound, so `list` never looks forward and
+ * never reaches a date out of range.
  *
  * @category models
  */
-export const Lookback = Schema.String.check(
+export const Lookback = Setting.DurationText.check(
   Schema.makeFilter(
     (text: string) =>
-      Option.isSome(Schema.decodeUnknownOption(Schema.DurationFromString)(text)) || "a length of time, as 6 hours",
+      Option.exists(Schema.decodeUnknownOption(Schema.DurationFromString)(text), (length) =>
+        Duration.isLessThanOrEqualTo(length, LONGEST_LOOKBACK),
+      ) || "a length of time of at most 400 days, the longest GitHub keeps a run",
   ),
 ).pipe(Schema.brand("@kalfa/ci/github/Lookback"));
 

@@ -119,7 +119,7 @@ export type Trouble =
   | { readonly kind: "login"; readonly over: "ServerError" | "Unavailable" | "KeyRefused" };
 
 /** One request the stand-in was sent: its route, the values of its path, its query and body, and the time on the test's clock. */
-export interface Sent {
+interface Sent {
   readonly route: string;
   readonly params: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, unknown>>;
@@ -128,7 +128,7 @@ export interface Sent {
 }
 
 /** How a stand-in starts: the commits it holds, each on a candidate ref only, how a branch push's run starts, the jobs it lists, and its poll. */
-export interface StandInOptions {
+interface StandInOptions {
   readonly held?: ReadonlyArray<string>;
   readonly startAs?: "queued" | "in_progress";
   readonly jobs?: ReadonlyArray<string>;
@@ -596,7 +596,7 @@ export const standInLayer = (options: StandInOptions = {}): Layer.Layer<StandIn 
   );
 
 /** The GitHub host over a stand-in, with the stand-in's controls beside it. */
-export const hostOver = (
+const hostOver = (
   settings: Settings.Values,
   options: StandInOptions = {},
 ): Layer.Layer<BuildHost | StandIn | GitHub.GitHub> =>

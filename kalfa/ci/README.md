@@ -155,7 +155,7 @@ What the app must give it:
 | `ci.github.workflow` | the workflow file that is the build, as `check.yaml` | none: required |
 | `ci.github.branch-prefix` | the prefix of CI's branches: parts of letters, digits and `-`, joined by `/` | `kalfa-ci` |
 | `ci.github.page-size` | how many runs one page asks for, 1 to 100 | 100 |
-| `ci.github.lookback` | how far before `since` a list reads runs, as `6 hours` | `6 hours` |
+| `ci.github.lookback` | how far before `since` a list reads runs: a length above zero and at most 400 days (the longest GitHub keeps a run), as `6 hours` | `6 hours` |
 
 An app joins `Settings.all` from `@kalfa/ci/github` into its own group, beside `@kalfa/github`'s.
 
