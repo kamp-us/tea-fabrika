@@ -93,6 +93,8 @@ interface RelationSpec {
 interface PermissionSpec {
   readonly name: string;
   readonly names: ReadonlyArray<string>;
+  /** A rule of a kind the package does not know, for the mistake that declares one. A rule with no kind is a union. */
+  readonly kind?: string;
 }
 
 /** One `.type` call, as plain data: the same data holds a valid declaration and one with a mistake in it. */
@@ -284,10 +286,34 @@ export const declare = (model: Loose, declaration: Declaration): Loose => {
   const relations = Object.fromEntries(declaration.relations.map((each) => [each.name, relationFrom(each)]));
 
   const permissions = Object.fromEntries(
-    declaration.permissions.map((each) => [each.name, (rules: Rules) => rules.union(...each.names)]),
+    declaration.permissions.map((each) => [
+      each.name,
+      (rules: Rules) =>
+        each.kind === undefined ? rules.union(...each.names) : { kind: each.kind, names: [...each.names] },
+    ]),
   );
 
   return Reflect.apply(model.type, model, [declaration.name, { relations, permissions }]);
+};
+
+/** `model` with the declaration made, and the relation values the caller made for it, kept by name so a law can change them after. */
+export const declareKeeping = (
+  model: Loose,
+  declaration: Declaration,
+): { readonly model: Loose; readonly relations: ReadonlyMap<string, ReturnType<typeof Relation.one>> } => {
+  const relations = new Map(declaration.relations.map((each) => [each.name, relationFrom(each)]));
+
+  const permissions = Object.fromEntries(
+    declaration.permissions.map((each) => [each.name, (rules: Rules) => rules.union(...each.names)]),
+  );
+
+  return {
+    model: Reflect.apply(model.type, model, [
+      declaration.name,
+      { relations: Object.fromEntries(relations), permissions },
+    ]),
+    relations,
+  };
 };
 
 /** The model a list of declarations makes, in order. */
@@ -355,6 +381,9 @@ export const MISTAKE_IDS: ReadonlyArray<string> = [
   "subject: a relation spelled type#relation",
   "subject: a permission spelled type#permission",
   "subject: a permission name",
+  "rule: a kind that is no union",
+  "rule: a drawn word as its kind",
+  "rule: an unknown kind that names nothing",
 ];
 
 /**
@@ -469,6 +498,20 @@ export const mistakes = (spec: ModelSpec, texture: Texture): ReadonlyArray<Mista
     subject("subject: a relation spelled type#relation", [base, setSpelling], setSpelling),
     subject("subject: a permission spelled type#permission", [permissionSpelling], permissionSpelling),
     subject("subject: a permission name", [at(firstType.permissions, 0).name], at(firstType.permissions, 0).name),
+    ...(
+      [
+        ["rule: a kind that is no union", "intersection", [rel]],
+        ["rule: a drawn word as its kind", `${texture.word}_kind`, [rel]],
+        // The kind is refused before the names are read: a rule of an unknown kind is refused for its kind whatever it names.
+        ["rule: an unknown kind that names nothing", "intersection", []],
+      ] as const
+    ).map(([id, kind, named]) =>
+      made(
+        id,
+        { ...valid, permissions: [{ name: permission, names: named, kind }] },
+        `${fresh}.${permission} has a rule of kind "${kind}", which is no kind of rule`,
+      ),
+    ),
   ];
 };
 
@@ -496,6 +539,7 @@ export const MESSAGES = {
   denied: (subject: string, permission: string, object: string) => `${subject} lacks ${permission} on ${object}`,
   unavailable: (tag: string) => `permissions could not be read: ${tag}`,
   forged: (id: string) => `${id} was handed a proof no check of it made`,
+  noStoreModel: "memory store: the model is no model Model.make made",
 } as const;
 
 /** One kept relationship, as plain text. */
@@ -642,6 +686,11 @@ export interface CheckCase {
   readonly mirror: (type: string, relation: string) => string;
   /** Every declared type's name. */
   readonly typeNames: ReadonlyArray<string>;
+  /**
+   * A second model of the same types and permissions in which every relation lists only its first subject type. A store seeded under the draw's own
+   * model keeps facts this one does not let a relation have.
+   */
+  readonly narrowed: { readonly model: Loose; readonly types: ReadonlyArray<Declaration> };
 }
 
 /** The text of a reference. */
@@ -718,6 +767,11 @@ export const checkCase = (draw: CheckTexture): CheckCase => {
   };
 
   const { types, mirror } = withMirrors([...spec.types, typeA, typeB, typeH]);
+
+  const narrowed = types.map((each) => ({
+    ...each,
+    relations: each.relations.map((relation) => ({ ...relation, subjects: relation.subjects.slice(0, 1) })),
+  }));
 
   // The ids the draw's own facts use hold a `_`, which no drawn id does, so they never meet a random relationship.
   const [A, B, H] = [
@@ -820,6 +874,7 @@ export const checkCase = (draw: CheckTexture): CheckCase => {
     names: { subject, other, host, ghost, solo, pair, crew, aside, leaf },
     mirror,
     typeNames: every,
+    narrowed: { model: declareAll(start(spec.name), narrowed), types: narrowed },
   };
 };
 
@@ -834,9 +889,14 @@ export const oracle = (
   probe: { readonly subject: string; readonly permission: string; readonly object: string },
 ): boolean => {
   const type = types.find((each) => each.name === typeName(probe.object));
+  // A kept fact counts only when the model reading it lets the relation be held by a subject of that type.
+  const lists = (relation: string) =>
+    type?.relations.some((each) => each.name === relation && each.subjects.includes(typeName(probe.subject))) === true;
 
   const held = new Set(
-    facts.filter((fact) => fact.subject === probe.subject && fact.object === probe.object).map((fact) => fact.relation),
+    facts
+      .filter((fact) => fact.subject === probe.subject && fact.object === probe.object && lists(fact.relation))
+      .map((fact) => fact.relation),
   );
 
   let grew = true;

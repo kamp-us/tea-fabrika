@@ -193,9 +193,10 @@ const badSeeds = (made: CheckCase): ReadonlyArray<BadSeed> => {
 };
 
 // S2. Plant: skip the declared-relation check: (s) is red; skip the subject-type check: (t) is red; skip the one-holder check: (u) is red, and compare holders
-// by id alone, so one id of two types is no second holder: the second (u) line is red; skip the reference check of a fact: (v) is red.
+// by id alone, so one id of two types is no second holder: the second (u) line is red; skip the reference check of a fact: (v) is red; read `recall` as an
+// empty map without refusing: (w) is red.
 it.prop(
-  "S2 bad seed: a seed no real store could hold throws at `layer`, before any layer is built, with its exact message",
+  "S2 bad seed: a seed no real store could hold, or a model no Model.make made, throws at `layer`, before any layer is built, with its exact message",
   { draw: checkTextures },
   ({ draw }) => {
     const made = checkCase(draw);
@@ -216,6 +217,12 @@ it.prop(
 
       expect(() => memory(made.model, facts), `${each.id}: ${each.label}`).toThrow(refusal(each.message));
     }
+
+    // (w) A model no `Model.make` made, with the draw's valid facts.
+    expect(
+      () => memory({ name: made.name, type: made.model.type }, made.facts),
+      "w: a model no Model.make made",
+    ).toThrow(refusal(MESSAGES.noStoreModel));
 
     // The draw's own valid facts, alone, make a layer.
     expect(() => memory(made.model, made.facts), "the valid seed makes a layer").not.toThrow();

@@ -141,6 +141,8 @@ interface Import {
   readonly from: string;
   /** The names it takes by name, or `*` for a namespace or a whole re-export, or `default`. */
   readonly names: ReadonlyArray<string>;
+  /** A dynamic import whose module is no quoted string, so no law can read where it goes. */
+  readonly dynamic?: boolean;
 }
 
 /** What an import entry takes: its name, `*` for a namespace or a whole re-export, or `default`. */
@@ -149,7 +151,8 @@ const taken = (name: { readonly kind: string; readonly name: string | null }): s
 
 /** Every import and re-export declaration of one file, read by a real TypeScript parser (oxc's: TypeScript 7 ships none callable in process). */
 const importsOf = (file: string): ReadonlyArray<Import> => {
-  const { module, errors } = parseSync(file, readFileSync(join(root, "src", file), "utf8"));
+  const text = readFileSync(join(root, "src", file), "utf8");
+  const { module, errors } = parseSync(file, text);
 
   expect(errors, `${file} parses`).toEqual([]);
 
@@ -158,6 +161,13 @@ const importsOf = (file: string): ReadonlyArray<Import> => {
       from: each.moduleRequest.value,
       names: each.entries.map((entry) => taken(entry.importName)),
     })),
+    // A dynamic import's module is the text in its parentheses. Only a quoted string can be checked, so any other text is kept as it is and fails below.
+    ...module.dynamicImports.map((each) => {
+      const written = text.slice(each.moduleRequest.start, each.moduleRequest.end);
+      const quoted = /^(["'])(.*)\1$/u.exec(written);
+
+      return { from: quoted?.[2] ?? written, names: ["*"], dynamic: quoted === null };
+    }),
     ...module.staticExports.flatMap((each) =>
       each.entries.flatMap((entry) =>
         entry.moduleRequest === null ? [] : [{ from: entry.moduleRequest.value, names: [taken(entry.importName)] }],
@@ -169,7 +179,7 @@ const importsOf = (file: string): ReadonlyArray<Import> => {
 const isNode = (from: string): boolean => from.startsWith("node:") || builtinModules.includes(from);
 
 // L1. Plant: import `Ledger` from `@kalfa/ledger` in `Errors.ts`: red; write `import * as Ledger from "@kalfa/ledger"`: red; import `Failure` in
-// `MemoryStore.ts`: red.
+// `MemoryStore.ts`: red; write `export const later = () => import("@kalfa/ledger/memory")` in `Errors.ts`: red.
 it("L1 scenario: the core imports only BadRow, StorageFailed, Unreachable and Failure from the Ledger, by name, no other package of this repository, no telemetry and no Node module, and /memory imports no package of this repository", () => {
   // scenario: the package's source files at head; no generated input says what a file imports.
   const LEDGER = part("@kal", "fa/ledger");
@@ -178,9 +188,10 @@ it("L1 scenario: the core imports only BadRow, StorageFailed, Unreachable and Fa
   expect(files, "the files the law reads").toEqual(expect.arrayContaining(["Errors.ts", "MemoryStore.ts"]));
 
   for (const file of files) {
-    for (const { from, names } of importsOf(file)) {
+    for (const { from, names, dynamic = false } of importsOf(file)) {
       const where = `${file} imports ${names.join(", ")} from ${from}`;
 
+      expect(dynamic, `${where}: a dynamic import names its module as a quoted string`).toBe(false);
       expect(isNode(from), `${where}: no Node module`).toBe(false);
       expect(from.startsWith("@opentelemetry/"), `${where}: no telemetry`).toBe(false);
 

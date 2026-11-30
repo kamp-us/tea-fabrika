@@ -107,6 +107,37 @@ it.effect.prop(
   check(500),
 );
 
+// X1. Plant: delete the walk's test that the relation lists the subject's type: the check of a subject the narrowed model's relation does not list passes,
+// red.
+it.effect.prop(
+  "X1 subject type: a store seeded under another model cannot make a check pass for a subject whose type the checking model's relation does not list, and the plain walk agrees on every check",
+  { draw: checkTextures },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const made = checkCase(draw);
+      const other = made.narrowed;
+      let unlisted = 0;
+
+      yield* Effect.gen(function* () {
+        for (const probe of made.probes) {
+          const holds = oracle(other.types, made.facts, probe);
+
+          // A check the store's own model passes and the narrowed one must not.
+          unlisted += oracle(made.types, made.facts, probe) && !holds ? 1 : 0;
+
+          const exit = yield* classFor(other.model, probe.objectType, probe.permission)
+            .check(probe.subject, probe.object)
+            .pipe(Effect.exit);
+
+          expect(Exit.isSuccess(exit), `${probe.id}: ${probe.subject} ${probe.permission} ${probe.object}`).toBe(holds);
+        }
+      }).pipe(Effect.provide(memory(made.model, made.facts)));
+
+      expect(unlisted, "every draw holds a check only the store's own model passes").toBeGreaterThan(0);
+    }),
+  check(300),
+);
+
 // C3. Plant: put the class's id in `permission`: the permission line is red; swap the subject and the object in the message: the message line is red.
 it.effect.prop(
   "C3 denial: a denied check fails Denied with the subject, the permission's name and the object, and the message says so",
