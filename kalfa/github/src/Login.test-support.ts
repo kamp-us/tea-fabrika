@@ -24,7 +24,7 @@ import * as GitHubTest from "./TestGitHub.ts";
 // ---- the keys
 
 /** A throwaway RSA key pair: the private half as PKCS#8 PEM text, which the App holds, and the public half the fake checks with. */
-export interface Pair {
+interface Pair {
   readonly privatePem: string;
   readonly publicPem: string;
 }
@@ -40,7 +40,7 @@ const rsaPair = (): Pair => {
 };
 
 /** (k) Three throwaway key pairs, made once when the file loads: keygen is slow, so a draw picks one. */
-export const KEYS: ReadonlyArray<Pair> = [rsaPair(), rsaPair(), rsaPair()];
+const KEYS: ReadonlyArray<Pair> = [rsaPair(), rsaPair(), rsaPair()];
 
 /** A key of the pool, by a drawn index. */
 export const keyAt = (index: number): Pair => Arr.getUnsafe(KEYS, index % KEYS.length);
@@ -82,7 +82,7 @@ const Header = Schema.Struct({ alg: Schema.String, typ: Schema.String });
 const Claims = Schema.Struct({ iat: Schema.Int, exp: Schema.Int, iss: Schema.Union([Schema.Int, Schema.String]) });
 
 /** A JWT read: its header and claims, and whether its signature verifies with `publicPem`. Anything else reads as `undefined`. */
-export interface Jwt {
+interface Jwt {
   readonly header: typeof Header.Type;
   readonly claims: typeof Claims.Type;
   readonly verified: boolean;
@@ -157,7 +157,7 @@ const unauthorized = json(
 export const issuedToken = (appId: number, index: number): string => `ghs_${appId.toString(36)}x${index}zz`;
 
 /** What the fake knows: the App's id and public half, and, when given, how it answers the check instead of GitHub's way. */
-export interface FakeOptions {
+interface FakeOptions {
   readonly appId: number;
   readonly publicPem: string;
   /** The token route's reply for its `index`th ask, once the JWT passed; by default a 201 with a new token. */
@@ -167,7 +167,7 @@ export interface FakeOptions {
 }
 
 /** The fake, and what it was sent, in order. */
-export interface Fake {
+interface Fake {
   readonly wire: Wire;
   readonly seen: ReadonlyArray<Sent>;
 }
@@ -177,7 +177,7 @@ export interface Fake {
  * and names its id, and answer 401 to any other, as GitHub does; a login route, the installation route and zen answer as
  * GitHub would. Every request it is handed is recorded.
  */
-export const fake = (options: FakeOptions): Effect.Effect<Fake> =>
+const fake = (options: FakeOptions): Effect.Effect<Fake> =>
   Effect.gen(function* () {
     const seen: Array<Sent> = [];
     let asks = 0;
