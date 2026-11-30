@@ -99,13 +99,6 @@ const changeRequest = (asked: RepositoryPath, pull: Pull): Effect.Effect<ChangeR
     }),
   );
 
-/** GitHub's rate limit answers as a 4xx: a 429, or a 403 whose message says so. */
-const isRateLimit = (client: GitHub.ClientError): boolean =>
-  client.status === 429 ||
-  (client.status === 403 &&
-    client.message !== undefined &&
-    (client.message.startsWith("API rate limit exceeded") || client.message.includes("secondary rate limit")));
-
 /**
  * A login that failed when its token was asked again, before any request went out: a GitHub outage under it is the host
  * unavailable, and any other cause (a key that cannot sign, a refused key or App id, an unreadable answer) is access that is missing.
@@ -126,8 +119,9 @@ const readError = (error: ClientFailure): HostError => {
     RateLimited: () => new HostUnavailable(cause),
     GitHubError: ({ reason }) =>
       Match.valueTags(reason, {
-        // A 404 on a list is a repository GitHub does not have, or one hidden from this login: it cannot tell which.
-        ClientError: (client) => (isRateLimit(client) ? new HostUnavailable(cause) : new HostRefused(cause)),
+        // A 404 on a list is a repository GitHub does not have, or one hidden from this login: it cannot tell which. A rate
+        // limit is never a ClientError: the client fails with RateLimited, read from GitHub's headers.
+        ClientError: () => new HostRefused(cause),
         ServerError: () => new HostUnavailable(cause),
         Unavailable: () => new HostUnavailable(cause),
         // Only a login token no header can carry fails as input here: the access is missing.
@@ -148,8 +142,8 @@ const writeError = (error: ClientFailure): WriteError => {
     RateLimited: () => new HostUnavailable(cause),
     GitHubError: ({ reason }) =>
       Match.valueTags(reason, {
-        // A 4xx is GitHub's no: locked, gone, or a body it calls blank or too long.
-        ClientError: (client) => (isRateLimit(client) ? new HostUnavailable(cause) : new HostRefused(cause)),
+        // A 4xx is GitHub's no: locked, gone, or a body it calls blank or too long. A rate limit is RateLimited, never a 4xx.
+        ClientError: () => new HostRefused(cause),
         ServerError: () => new WriteMayHaveApplied(cause),
         Unavailable: ({ mayHaveApplied }) =>
           mayHaveApplied ? new WriteMayHaveApplied(cause) : new HostUnavailable(cause),

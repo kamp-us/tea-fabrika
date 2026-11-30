@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
+import * as AccessGrant from "./AccessGrant.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as Comment from "./Comment.ts";
@@ -47,7 +48,8 @@ const manifest = () =>
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // K1. Plant: drop `@kalfa/diagnostics` from the dependencies; add `@kalfa/github` to the dependencies; make the `@kalfa/github` peer required; drop `./github` from the exports; drop `./test` from the
-// exports; make `vitest` a required peer; point `./memory` at another file; move `@kalfa/git` to the dev dependencies; make the package public.
+// exports; make `vitest` a required peer; point `./memory` at another file; move `@kalfa/git` to the dev dependencies; make the package public;
+// add `@kalfa/permissions` as a dev dependency.
 it("K1 scenario: the manifest is a private package whose only kalfa dependencies are source control, the settings engine and diagnostics, with GitHub's client only as an optional peer and a dev dependency, effect as a peer and the test tools as optional peers, and the root, memory, test, github and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
@@ -103,6 +105,13 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
   expect(found.peerDependenciesMeta["@effect/vitest"], "the test runner is optional").toEqual({ optional: true });
   expect(found.peerDependenciesMeta["vitest"], "and so is vitest").toEqual({ optional: true });
   expect(found.peerDependenciesMeta["effect"]?.optional, "effect is not").not.toBe(true);
+  // An access grant takes the app's proof by its object, so the package needs neither Permissions nor the Ledger (decision 0057).
+  expect(
+    [found.dependencies ?? {}, found.devDependencies, found.peerDependencies, found.optionalDependencies ?? {}]
+      .flatMap((each) => Object.keys(each))
+      .filter((name) => name === part("@kal", "fa/permissions") || name === part("@kal", "fa/ledger")),
+    "no Permissions and no Ledger, in any kind of dependency",
+  ).toEqual([]);
   expect(found.exports, "the entry points, each to its source file").toEqual({
     ".": "./src/index.ts",
     "./memory": "./src/MemoryHost.ts",
@@ -117,7 +126,7 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
 });
 
 // K2. Plant: leave `Errors` out of the root; export a copy of `Read` and not the module itself; leave `Write` out of the root; export a copy of
-// `Comment`; leave `Issue` out of the root.
+// `Comment`; leave `Issue` out of the root; export a copy of `AccessGrant`.
 it("K2 scenario: the root entry point gives the modules of the core, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(Codehost.CodeHost, "the service").toBe(CodeHost);
@@ -131,4 +140,5 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.HostCommit, "the host commit").toBe(HostCommit);
   expect(Codehost.Comment, "the comment").toBe(Comment);
   expect(Codehost.Issue, "the issue").toBe(Issue);
+  expect(Codehost.AccessGrant, "the access grant").toBe(AccessGrant);
 });

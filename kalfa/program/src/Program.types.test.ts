@@ -1,11 +1,11 @@
-// T1 to T5, T7 and T8, a program's types: what a program, its inputs and its outputs accept at compile time and what they refuse. They are checked by
+// T1 to T5, T7, T8, T10 and T11, a program's types: what a program, its inputs and its outputs accept at compile time and what they refuse. They are checked by
 // the compiler (`tsc`, and the root `typecheck`), and the file also runs under vitest by path: the lines that must compile run for real in the
 // helpers, and each line that must not compile sits in a thunk the helper never calls, with its `@ts-expect-error` above it, so a refusal that stops
 // being a compile error fails `tsc` as an unused directive. Every refusal is one line, so the directive sits on the line the compiler blames; a body
 // that must be refused is written on its own lines above the refusal, and the refusal hands it over. The programs are made up.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Console, Effect, Layer, Schema, Stream } from "effect";
-import { HttpClient, type HttpClientError } from "effect/http";
+import { HttpClient } from "effect/http";
 import { Journal, Program, State } from "./index.ts";
 
 const Lookup = Schema.TaggedStruct("lookup", { user: Schema.String });
@@ -44,14 +44,15 @@ const counter = Program.make("counter").pipe(
   }),
 );
 
-// T1. Plant: drop `| Journal` from the run call's requirements, and the `Journal` line is red and the "does not compile" line compiles.
+// T1. Plant: drop `| Journal` from the run call's requirements, and the `Journal` line is red and the "does not compile" line compiles. A step's error
+// no longer reaches the stream (T10), so its error line reads `never`.
 const journalTypes = () => {
   const stream = Stream.make(Lookup.make({ user: "octocat" })).pipe(github());
   const drained = stream.pipe(Stream.runDrain);
   const provided = drained.pipe(Effect.provide(Journal.layerMemory), Effect.provide(silent));
 
   expectTypeOf<Stream.Services<typeof stream>>().toEqualTypeOf<HttpClient.HttpClient | Journal>();
-  expectTypeOf<Stream.Error<typeof stream>>().toEqualTypeOf<HttpClientError.HttpClientError>();
+  expectTypeOf<Stream.Error<typeof stream>>().toEqualTypeOf<never>();
   expectTypeOf<Stream.Success<typeof stream>>().toEqualTypeOf<never>();
   expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<never>();
 
@@ -292,14 +293,35 @@ const asEffect = Program.make("p").pipe(
   ),
 );
 
-// T8. Plant: keep only the generator overload, and the Effect line fails.
+/** The error type parameter of a program: what its steps can fail with. */
+type StepError<P> =
+  P extends Program.Program<infer _Name, infer _Args, infer _In, infer _Out, infer E, infer _R> ? E : "no program";
+
+// T8. Plant: keep only the generator overload, and the Effect line fails. The stream no longer carries a step's error, so the two programs' own error
+// parameters are compared.
 const formTypes = () => {
   const fromGenerator = Stream.make(1).pipe(asGenerator());
   const fromEffect = Stream.make(1).pipe(asEffect());
 
-  expectTypeOf<Stream.Error<typeof fromEffect>>().toEqualTypeOf<Stream.Error<typeof fromGenerator>>();
+  expectTypeOf<StepError<typeof asEffect>>().toEqualTypeOf<StepError<typeof asGenerator>>();
   expectTypeOf<Stream.Services<typeof fromEffect>>().toEqualTypeOf<Stream.Services<typeof fromGenerator>>();
-  expectTypeOf<Stream.Error<typeof fromEffect>>().toEqualTypeOf<"no">();
+  expectTypeOf<StepError<typeof asEffect>>().toEqualTypeOf<"no">();
+};
+
+// ---- T10: the stream's error is the input's alone
+
+/** An input stream that may fail with `"in"`. */
+const failingInput = Stream.make(1).pipe(
+  Stream.mapEffect((n) => (n > 0 ? Effect.succeed(n) : Effect.fail("in" as const))),
+);
+
+// T10. Plant: return `E | E2` from the run call, and both lines are red.
+const streamErrorTypes = () => {
+  const hackers = Stream.make(Lookup.make({ user: "octocat" })).pipe(github());
+  const failing = failingInput.pipe(asGenerator());
+
+  expectTypeOf<Stream.Error<typeof hackers>>().toEqualTypeOf<never>();
+  expectTypeOf<Stream.Error<typeof failing>>().toEqualTypeOf<"in">();
 };
 
 // ---- T9: a journal's place cannot be made by hand
@@ -321,13 +343,30 @@ const openedTypes = () => {
   return [empty, written, own];
 };
 
+// ---- T11: a program's step errors are covariant
+
+/** A program of `asGenerator`'s shape whose steps may fail with `E`. */
+type SeenProgram<E> = Program.Program<"p", never, number, never, E, State.State<"seen", number> | State.Write>;
+
+// T11. Plant: delete the `error` slot of the program's marker, and the refusal compiles; make it `Types.Invariant<E>`, and the wider line is red.
+const errorTypes = () => {
+  const wider: SeenProgram<"no" | "other"> = asGenerator;
+
+  // @ts-expect-error a program whose step fails with "no" where a program whose steps never fail is wanted
+  const narrower = (): SeenProgram<never> => asGenerator;
+
+  return [wider, narrower];
+};
+
 // The positive lines run once when the file loads, so vitest by path runs them for real; each refusal is a thunk, kept and never called, since its line
 // is the compile error.
-const refusals = [journalTypes(), clashTypes(), outputTypes(), argsTypes(), onceTypes(), openedTypes()];
+const refusals = [journalTypes(), clashTypes(), outputTypes(), argsTypes(), onceTypes(), openedTypes(), errorTypes()];
 
 stateTypes();
 
 formTypes();
+
+streamErrorTypes();
 
 it("T1 type: a program run needs the journal and what its steps use, and with both provided needs nothing; with only the client it does not compile", () => {
   expectTypeOf(refusals).toBeArray();
@@ -359,4 +398,12 @@ it("T9 type: a journal's place cannot be made by hand: a literal with no key, wi
 
 it("T8 type: a generator step and a step that gives an Effect infer the same error and requirements", () => {
   expectTypeOf(formTypes).toBeFunction();
+});
+
+it("T11 type: a program's step errors are covariant: a program that fails with no fits where its error may be no or other, and not where its steps may never fail", () => {
+  expectTypeOf(errorTypes).toBeFunction();
+});
+
+it("T10 type: the stream's error is the input's alone: the hacker's stream has error never, and a program whose step fails with no, run on an input of error in, gives a stream of error exactly in", () => {
+  expectTypeOf(streamErrorTypes).toBeFunction();
 });

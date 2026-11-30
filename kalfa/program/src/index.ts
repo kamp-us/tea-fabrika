@@ -3,8 +3,8 @@
  *
  * **Details**
  *
- * This is the first slice: the core on the memory journal. Init, typed errors that keep a process going, recovery, tools and the ledger
- * journal come in later tickets.
+ * The core on the memory journal: a typed error of a step keeps the process going, and a defect ends it. Init, recovery, tools and the
+ * ledger journal come in later tickets.
  */
 /**
  * A program: `make`, `inputs` and `outputs`.

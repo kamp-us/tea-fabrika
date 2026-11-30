@@ -64,6 +64,7 @@ import {
   outcomeTexture,
   REFUSED_TYPES,
   refusedCalls,
+  sprung,
   stepTexture,
   twinHistory,
   twinShapes,
@@ -437,9 +438,9 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
     );
 
     // Plant: treat an empty list as every type (v); clamp a bad `after` to 0 (t); throw on a stream name that holds a lone surrogate (u); write a bad `after` or `types`
-    // into the defect with `String` (t, v).
+    // into the defect with `String` (t, v); read `options.types` with no guard around the read (v); check a list of types with no guard around the check (v).
     it.effect.prop(
-      "A4 a read's own guards: an empty types fails with EmptyTypes and its message, an after through a cast dies with a defect naming after, and a stream name the append refuses reads nothing, and none of them changes what a later read gives",
+      "A4 a read's own guards: an empty types fails with EmptyTypes and its message, an after through a cast dies with a defect naming after, options whose every read throws die with a defect naming options, and a stream name the append refuses reads nothing, and none of them changes what a later read gives",
       { texture: readTexture },
       ({ texture }) =>
         fresh(
@@ -462,14 +463,21 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
             ).toEqual(Option.some(new EmptyTypes({}).message));
 
             // (v) Types that are no list of names: a defect that names them, never an answer.
-            for (const types of BAD_TYPES) {
+            // A bad list is named by its place: one of them throws on every look, so the law never shows the value itself.
+            for (const [at, types] of BAD_TYPES.entries()) {
               const exit = yield* Effect.exit(takeRaw(ledger, { stream, after: 0, options: { types } }));
 
-              expect(answerKind(exit), `types ${JSON.stringify(types)}: a defect, no answer and no typed error`).toBe(
-                "defect",
-              );
-              expect(defectText(exit), `types ${JSON.stringify(types)}: the defect names types`).toContain("types");
+              expect(answerKind(exit), `bad types ${at}: a defect, no answer and no typed error`).toBe("defect");
+              expect(defectText(exit), `bad types ${at}: the defect names types`).toContain("types");
             }
+
+            // (v) Options whose every read throws, as the append's own: a defect that names options, never the throw itself.
+            const sprungOptions = yield* Effect.exit(takeRaw(ledger, { stream, after: 0, options: sprung }));
+
+            expect(answerKind(sprungOptions), "options whose every read throws: a defect, no answer").toBe("defect");
+            expect(defectText(sprungOptions), "options whose every read throws: the defect names options").toContain(
+              "options",
+            );
 
             // (t) An after that is no revision: a defect that names it, never an answer.
             for (const after of BAD_AFTERS) {
@@ -1556,9 +1564,10 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
     );
 
     // Plant: clamp a bad `after` to 0 (h); delete the `after` guard (h); treat an empty `types` as every type (h); delete the `types` guard that reads each item (h); throw on a
-    // stream name the checks refuse in `head` (h); write a bad `after` or `types` into the Error with `String` (h); drop the name check before the map's lookup (h).
+    // stream name the checks refuse in `head` (h); write a bad `after` or `types` into the Error with `String` (h); drop the name check before the map's lookup (h);
+    // read `options.types` with no guard around the read (h); drop the id check before the map's lookup in `get` (h); check a list of types with no guard around the check (h).
     it.effect.prop(
-      "T6 a read's guards inside a step: a call with a bad after or types throws an Error naming it, so the transaction dies naming it and keeps nothing, and a stream name or id the checks refuse reads nothing, get answers none and head { 0, 0 }, with no change to a later read",
+      "T6 a read's guards inside a step: a call with a bad after, types or options throws an Error naming it, so the transaction dies naming it and keeps nothing, and a stream name or id the checks refuse reads nothing, get answers none and head { 0, 0 }, with no change to a later read",
       { texture: guardTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -1575,6 +1584,7 @@ export const transactions = <E>(name: string, subject: Subject<E>, options: Suit
               part: "types",
               args: [FIRST, 0, { types: value }],
             })),
+            { id: "options whose every read throws", part: "options", args: [FIRST, 0, sprung] },
           ];
 
           const badRead = (tx: Transaction, args: ReadonlyArray<unknown>): ReadonlyArray<Entry> =>

@@ -12,7 +12,7 @@ used for real on 2026-11-30 ([issue 2643](https://github.com/kamp-us/tea-fabrika
 Only the owner does steps 1 to 3. A session cannot make, see or save the token.
 
 - [ ] **1. Make the new token.** In the Cloudflare dashboard, open My Profile, then API Tokens, then Create Token, then
-  Create Custom Token. Give it a name with the date, such as `cloud-sessions-2026-11`. Add exactly these three
+  Create Custom Token. Give it a name with the date, such as `cloud-sessions-2026-11`. Add exactly these four
   permissions, all on the one account, and nothing else:
 
   | Scope | Permission | Level |
@@ -20,6 +20,9 @@ Only the owner does steps 1 to 3. A session cannot make, see or save the token.
   | Account | Workers Scripts | Edit |
   | Account | Account Settings | Read |
   | Account | Workers R2 Storage | Edit |
+  | Account | Secrets Store | Edit |
+
+  The deploy reads Alchemy's state store token from Secrets Store, so a deploy needs the fourth line.
 
   Under Account Resources, pick only the one account. Leave client IP filtering off: cloud sessions have no fixed IP.
   Copy the token value once; Cloudflare will not show it again.

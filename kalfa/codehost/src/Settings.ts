@@ -1,5 +1,6 @@
 /**
- * The settings `@kalfa/codehost` reads: the most change requests one list read gives.
+ * The settings `@kalfa/codehost` reads: the most change requests one list read gives, how long an access grant lasts at most, and whether one may open
+ * actions that were not asked.
  *
  * **Details**
  *
@@ -30,11 +31,38 @@ export const listMost = Setting.make("codehost.list.most", Most).pipe(
 );
 
 /**
+ * Schema for how long an access grant lasts: duration text above zero, such as `"1 hour"`, by `@kalfa/config`'s one rule. It stays text, so the setting is plain data.
+ *
+ * @category models
+ */
+export const Lasts = Setting.DurationText;
+
+/**
+ * How long an access grant lasts at most, from the moment it is asked. The host's own time wins when it is sooner.
+ *
+ * @category settings
+ */
+export const grantLasts = Setting.make("codehost.grant.lasts", Lasts).pipe(
+  Setting.withDefault("1 hour"),
+  Setting.withDescription("How long an access grant lasts at most. The host's own time wins when it is sooner."),
+);
+
+/**
+ * Whether an access grant may open actions that were not asked. It never allows another repository.
+ *
+ * @category settings
+ */
+export const grantWider = Setting.make("codehost.grant.wider", Schema.Boolean).pipe(
+  Setting.withDefault(false),
+  Setting.withDescription("Whether an access grant may open actions that were not asked. Never another repository."),
+);
+
+/**
  * Every setting of the package, for an app to join into its own group.
  *
  * @category settings
  */
-export const all = [listMost] as const;
+export const all = [listMost, grantLasts, grantWider] as const;
 
 /**
  * The values an app's group gives for these settings, which `CodeHost.make` takes.
@@ -42,3 +70,10 @@ export const all = [listMost] as const;
  * @category models
  */
 export type Values = Pick<SettingGroup.Values<typeof all>, "most">;
+
+/**
+ * The values an app's group gives for the settings of an access grant, which `AccessGrant.make` takes.
+ *
+ * @category models
+ */
+export type GrantValues = Pick<SettingGroup.Values<typeof all>, "lasts" | "wider">;

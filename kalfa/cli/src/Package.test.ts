@@ -1,9 +1,10 @@
 // K14 to K16, slices 1 and 2: what the package's manifest says (its exports, and its bin), that none of its files names
-// this repo, and what its README tells a package that wants a subcommand and what the command is. They read the package's own files, so they run in memory on every pull
-// request. The words K15 looks for are spelled in pieces below, so this file is not itself a hit.
+// this repo, and what its README tells a package that wants a subcommand and what the command is. They read the package's own files, so they run on every pull
+// request; K15 also asks git which files are the package's. The words K15 looks for are spelled in pieces below, so this file is not itself a hit.
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
 // settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
@@ -117,17 +118,24 @@ const readable = (text: string): string =>
 
 // K15. Plant: write the repo's own name into the README, and that file is named in the failure. Plant for the spared
 // directive lines: import a package of this repo's scope in a code line of `src/internal/packages.ts`, and that file is
-// named; write the name in the reason after ` -- ` of a directive line, and it is named too.
+// named; write the name in the reason after ` -- ` of a directive line, and it is named too. Plant for the list: drop
+// `--exclude-standard`, and node_modules is in it.
+// K15 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
+// checkout the law reads anyway, and an integration file would take K15 off pull requests.
 it.effect("K15 scenario: no file of the package names this repo", () =>
   Effect.gen(function* () {
-    // scenario: the package's own files at head; no generated input says what a file holds.
+    // scenario: the files git lists in the package's folder at head, tracked or new and never ignored; no
+    // generated input says what a file holds.
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const root = yield* packageDir;
 
-    const files = (yield* fs.readDirectory(root, { recursive: true })).filter(
-      (file) => !file.split(path.sep).some((part) => part === "node_modules" || part === "dist" || part === ".turbo"),
+    // `-z` keeps a name with a space or a quote whole. A git that fails lists nothing, and the checks below are red.
+    const listed = yield* spawner.string(
+      ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root }),
     );
+    const files = listed.split("\0").filter((file) => file !== "");
 
     const texts = yield* Effect.forEach(
       files,
@@ -140,7 +148,11 @@ it.effect("K15 scenario: no file of the package names this repo", () =>
     );
 
     expect(files).toContain("package.json");
-    expect(files).toContain(path.join("src", "Subcommand.ts"));
+    // git writes `/` on every system.
+    expect(files).toContain("src/Subcommand.ts");
+    // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
+    // folder every run has, so a list that skipped git's ignores would hold it.
+    expect(files.filter((file) => file.startsWith("node_modules/"))).toEqual([]);
     expect(texts.filter(({ text }) => FORBIDDEN.some((word) => text.includes(word))).map(({ file }) => file)).toEqual(
       [],
     );
