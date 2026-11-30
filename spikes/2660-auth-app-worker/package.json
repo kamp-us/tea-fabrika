@@ -1,0 +1,6 @@
+{
+  "name": "spike-2660-auth-app-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@octokit/auth-app": "8.3.1", "@octokit/request": "10.0.19", "wrangler": "4.169.1" }
+}

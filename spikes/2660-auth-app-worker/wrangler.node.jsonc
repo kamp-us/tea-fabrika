@@ -1,0 +1,1 @@
+{ "name": "spike-2660-auth-app", "main": "src/index.js", "compatibility_date": "2026-11-01", "compatibility_flags": ["nodejs_compat"] }
