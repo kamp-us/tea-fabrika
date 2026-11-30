@@ -35,12 +35,29 @@ const lost = (error: unknown): Failure =>
     ? new BadRow({ cause: Redacted.make(error) })
     : new Unreachable({ cause: Redacted.make(error) });
 
-/** An answer decoded by the wire's `schema`, or `BadRow` holding why it did not decode. */
+/**
+ * A decoded answer as a call of the Ledger object can give it: a success, or a failure of exactly one error of the call's union or one defect. A cause that
+ * decodes but is none of these (empty, only an interrupt, two errors, an error and a defect) is no answer any call gives, so it is `BadRow` too.
+ */
+const possible = <A, E>(exit: Exit.Exit<A, E>, answer: unknown): Effect.Effect<Exit.Exit<A, E>, BadRow> => {
+  if (Exit.isSuccess(exit)) {
+    return Effect.succeed(exit);
+  }
+
+  const [reason, ...more] = exit.cause.reasons;
+
+  return reason !== undefined && more.length === 0 && (Cause.isFailReason(reason) || Cause.isDieReason(reason))
+    ? Effect.succeed(exit)
+    : Effect.fail(new BadRow({ cause: Redacted.make(answer) }));
+};
+
+/** An answer decoded by the wire's `schema` and found possible, or `BadRow` holding why it is not. */
 const decodedBy =
-  <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
-  (answer: unknown): Effect.Effect<S["Type"], BadRow> =>
+  <A, E>(schema: Schema.Decoder<Exit.Exit<A, E>>) =>
+  (answer: unknown): Effect.Effect<Exit.Exit<A, E>, BadRow> =>
     Schema.decodeUnknownEffect(schema)(answer).pipe(
       Effect.mapError((error) => new BadRow({ cause: Redacted.make(error) })),
+      Effect.flatMap((exit) => possible(exit, answer)),
     );
 
 const decodeAppended = decodedBy(Appended);
