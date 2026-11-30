@@ -45,7 +45,7 @@ pnpm check                                                   # once at the end: 
 
 Every machine runs these same commands; its limits and its cache come from its own environment. The laptop sets
 `TURBO_CONCURRENCY`, `VITEST_MAX_WORKERS` and `PNPM_CONFIG_CONCURRENCY_GROUPS='{"tsc":1}'` (one compiler at a time).
-A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_REMOTE_CACHE_READ_ONLY=1`), so
+A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_CACHE=local:rw,remote:r`), so
 its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
 Run the narrowest check that covers the change; prose no program reads needs only `pnpm lint`. Fix a lint finding in
 the code, never by switching its rule off. Never run a test on the laptop that sends a real signal, calls `launchctl` or
