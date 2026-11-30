@@ -159,7 +159,9 @@ program.pipe(MayAsk.guard("asker:lead", ask.object)); // MayAsk leaves the needs
 - **The rule**, in order, the same on every host: the host answers, or fails `HostUnavailable`, `HostRefused` or `HostUnreadable`, passed on
   as they are; its answer opens exactly the asked repository, never `"all"` or another as well (`GrantRefused` `repositories`); it opens every
   asked action (`narrower`); it opens no action that was not asked, unless `codehost.grant.wider` is true (`wider`); and it is not already out
-  of time (`expired`). `GrantRefused` holds the asked and the opened actions. `codehost.grant.wider` never allows another repository.
+  of time (`expired`). `GrantRefused` holds the asked and the opened actions, and `answered`, the host's whole answer but its secret: the account, the
+  repositories (`"all"` included), the actions as the host wrote them and its expiry, so a record keeps what the host made. `codehost.grant.wider`
+  never allows another repository.
 - **What is given.** `grant.given` is a `Given`: the account it acts as, the repository, the actions it really opens, and `expires`, the
   sooner of the host's own expiry and `codehost.grant.lasts` counted from before the host was asked. `grant.secret` is a `Redacted`. An
   `AccessGrant` is not a Schema, so no codec can write the secret; `Given` is. `grant.opens(repository, action, at)` is true only on that
@@ -173,7 +175,7 @@ program.pipe(MayAsk.guard("asker:lead", ask.object)); // MayAsk leaves the needs
 ### Recording an access grant and its permission decision
 
 The app records each permission decision and each grant; this package does not, and imports neither Permissions nor the Ledger. Everything
-a record needs is plain and safe to keep: `ask.attributes`, `grant.given`, and a `GrantRefused` with its reason and actions. The secret is
+a record needs is plain and safe to keep: `ask.attributes`, `grant.given`, and a `GrantRefused` with its reason, its actions and the host's answer. The secret is
 never a fact. The app's code, as a sketch:
 
 ```ts
@@ -254,9 +256,10 @@ as they take `"commit"`, with the same meaning.
 For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
 `failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
-`HostRefused`, else the grant opens the asked repository until its own time is up. Its secret is the text `memory-access-grant-<n>`, counted
-from 1 in each build of `MemoryHost.grants(grantValues)`, a `Layer<AccessGrants, never, MemoryHost>` over the same host as
-`MemoryHost.layer`. No key signs anything.
+`HostRefused`, else the grant opens the asked repository until its own time is up. Each grant's secret is `memory-access-grant-` and 64 bits
+from Effect's `Random`, so no two grants share one, and `access.handed` keeps every secret handed out, a refused grant's included
+(`handOut`). `MemoryHost.grants(grantValues)` is a `Layer<AccessGrants, never, MemoryHost>` over the same host as `MemoryHost.layer`. No key
+signs anything.
 
 ## The laws every adapter passes
 
@@ -291,13 +294,13 @@ held as the other kind, only in another repository, or nowhere; and checks host 
 to one tally: `lawsRun(name)` names every law of each that ran under that name.
 
 ```ts
-CodeHostTest.accessGrants("my host", { host, fail }, { runs: 100, timeout: 60_000 });
+CodeHostTest.accessGrants("my host", { host, fail, secrets }, { runs: 100, timeout: 60_000 });
 ```
 
 A `GrantSubject` says how to make a host from a `GrantSeed` (the repositories it gives grants for, the account, what it opens and its own
-time) with the grant settings, and how the next grants fail (a `GrantTrouble`). The suite (N1 to N7) grants asks of one action, several and
-all eight, refuses wider and narrower answers, holds the expiry and `opens` at its edge, checks host failures, keeps the secret out of every
-span, log line, error and text, and checks the span. Each ask carries a proof of the suite's own stand-in key, so a runner needs no
+time) with the grant settings, how the next grants fail (a `GrantTrouble`), and every secret the host handed out, a refused grant's included. The suite (N1 to N7) grants asks of one action, several and
+all eight, refuses wider and narrower answers, holds the expiry and `opens` at its edge, checks host failures, keeps every secret out of every
+span, log line, error and text, as plain text, JSON, base64, base64url, hex or percent-encoded, and checks the span. Each ask carries a proof of the suite's own stand-in key, so a runner needs no
 Permissions. It writes to the same tally.
 
 ## On GitHub
