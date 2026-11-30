@@ -207,7 +207,7 @@ const world = (kib: (pid: number) => number | null) =>
     yield* Effect.sync(noTracking);
     const { localState } = yield* Effect.promise(() => import("alchemy/State/LocalState"));
     const { build } = yield* Effect.promise(() => import("./build.ts"));
-    const { localInstance } = yield* Effect.promise(() => import("./local-instance.ts"));
+    const { SuiteRoot } = yield* Effect.promise(() => import("../e2e/suite-root.test-support.ts"));
     const key = yield* SshsigTest.identity;
     // Held until the scope closes, after the instance that binds it (finalizers run in reverse).
     const at = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
@@ -222,7 +222,7 @@ const world = (kib: (pid: number) => number | null) =>
 
     const context = yield* Layer.build(platform);
 
-    const instance: Instance = yield* localInstance(
+    const { instance }: { readonly instance: Instance } = yield* SuiteRoot.instance(
       built,
       yield* RecordWireTest.startupFixture({
         home,

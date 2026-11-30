@@ -24,11 +24,11 @@ import {
 } from "effect";
 import { ChildProcess } from "effect/process";
 
-import { localInstance } from "../src/local-instance.ts";
 import { heldPort } from "../src/port.test-support.ts";
 import * as RecordWireTest from "../src/record-wire.test-support.ts";
 import { programs as selected } from "../src/table.ts";
 import { afterExit, type OutputReader, readOutput } from "./child-output.test-support.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 export const APP = pipe(new URL("..", import.meta.url).pathname, Str.replace(/\/$/, ""));
 
@@ -108,7 +108,7 @@ export const instance = (copy: Effect.Success<typeof fixture>) =>
     const port = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
     const built = yield* fixtureBuild(copy, `${home}/build`);
 
-    const handle = yield* localInstance(
+    const { instance: handle } = yield* SuiteRoot.instance(
       built,
       yield* RecordWireTest.startupFixture({
         home,
