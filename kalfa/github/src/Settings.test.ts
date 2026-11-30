@@ -1,7 +1,8 @@
-// The settings of `@kalfa/github/Settings`: S1, what each setting is and which values it takes, and S2, the start of a group that holds
-// them, through `@kalfa/config`'s own `SettingGroup.layer` on files and an environment held in memory. Nothing reads a disk.
+// The settings of `@kalfa/github/Settings`: S1, what each setting is and which values it takes, S2, the start of a group that holds
+// them, through `@kalfa/config`'s own `SettingGroup.layer` on files and an environment held in memory, and G1 and G2 (ticket
+// 2733), poll-interval and longest-wait against config's `Setting.DurationText`. Nothing reads a disk.
 import { assert, describe, expect, it } from "@effect/vitest";
-import { SettingGroup } from "@kalfa/config";
+import { Setting, SettingGroup } from "@kalfa/config";
 import { Arbitrary, Cause, ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { between, SEED, word } from "./GitHub.test-support.ts";
 import { addresses, badAddresses, goodAddresses, pick, showsAny } from "./GitHubLive.test-support.ts";
@@ -23,8 +24,10 @@ const drawn1 = Arbitrary.all({
 });
 
 // S1. Plant: check only that the text parses as a URL (m's `http:` passes); forget the user check (m's user case passes); put the text into the
-// message (m's marker shows); leave the description out; default the address to another text. For longest-wait (ticket 1949, class
-// ag): PollInterval's check, which only parses (`-5 seconds` and `Infinity` pass); the text in the message (the marker shows).
+// message (m's marker shows); leave the description out; default the address to another text. For poll-interval (ticket 2733): a bare
+// `makeFilter` over `Schema.DurationFromString`, as before (`0 seconds`, a negative length and `Infinity` pass). For longest-wait
+// (ticket 1949, class ag): a check that only parses (`-5 seconds` and `Infinity` pass); the text in the message (the marker shows);
+// (ticket 2733) a filter over Effect's reading, as before (`0.4 nanos` and `-0 seconds` pass as zero).
 describe("S1, the settings", () => {
   it.effect.prop(
     "api-url is github.api-url, defaults to GitHub's address, has a description, takes the good addresses and refuses each bad one with a message that holds no part of the text; poll-interval, redirects and longest-wait are named, default, and take and refuse what they should; longest-wait takes a length of time from 0 up and refuses a negative one and Infinity",
@@ -64,7 +67,8 @@ describe("S1, the settings", () => {
 
         expect(Exit.isSuccess(yield* decode(pollInterval.schema, length)), length).toBe(true);
 
-        for (const bad of ["ten", marker, "", `${drawn.amount} parsecs`]) {
+        // (ticket 2733) a length of time above zero: zero, a negative length and Infinity are refused.
+        for (const bad of ["ten", marker, "", `${drawn.amount} parsecs`, "0 seconds", `-${length}`, "Infinity"]) {
           const exit = yield* decode(pollInterval.schema, bad);
 
           expect(Exit.isFailure(exit), `refuses ${bad}`).toBe(true);
@@ -93,7 +97,13 @@ describe("S1, the settings", () => {
         }
 
         // (ag) the texts it refuses: a negative length, Infinity either way, no length, a bare number, words, and the marker.
+        // (ticket 2733) and zero written any way but a whole zero, a fraction of a nano, and more than 15 digits.
         for (const bad of [
+          "0.4 nanos",
+          "-0 seconds",
+          "0.0 seconds",
+          "1.5 nanos",
+          `${"1".repeat(16)} seconds`,
           "-5 seconds",
           `-${length}`,
           "Infinity",
@@ -210,3 +220,149 @@ describe("S2, the start", () => {
     { arbitrary: { seed: SEED, runs: 100 } },
   );
 });
+
+// ---- G1 and G2 (ticket 2733): poll-interval and longest-wait against config's one rule for a length of time
+
+const UNITS = ["nano", "micro", "milli", "second", "minute", "hour", "day", "week"] as const;
+
+/** A class of text, as the plan names it, and whether `github.longest-wait` takes it. */
+type Class = "u" | "d" | "z" | "g" | "i" | "n" | "o" | "w" | "q";
+
+interface Case {
+  readonly id: Class;
+  readonly text: string;
+}
+
+const drawnLength = Arbitrary.all({
+  amount: between(1, 100000),
+  digit: between(1, 9),
+  unit: between(0, UNITS.length - 1),
+  plural: between(0, 1),
+  zeros: between(1, 4),
+});
+
+type DrawnLength = typeof drawnLength extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** Every class from one draw, never the cross product. */
+const lengths = ({ amount, digit, unit, plural, zeros }: DrawnLength): ReadonlyArray<Case> => {
+  const one = UNITS[unit] ?? "second";
+  const s = plural === 1 ? "s" : "";
+  const zero = "0".repeat(zeros);
+
+  return [
+    // (u) a whole amount above zero in every unit, singular and plural.
+    ...UNITS.flatMap((each): ReadonlyArray<Case> => [
+      { id: "u", text: `${amount} ${each}` },
+      { id: "u", text: `${amount} ${each}s` },
+    ]),
+    // (d) fractions with one to three places, and a small one.
+    { id: "d", text: `${amount}.${digit} ${one === "nano" ? "second" : one}${s}` },
+    { id: "d", text: `${amount}.${digit}${digit}${digit} minutes` },
+    { id: "d", text: `0.00${digit} seconds` },
+    // (z) zero, as a fraction or signed: no setting here takes it.
+    { id: "z", text: `0.0 ${one}${s}` },
+    { id: "z", text: `-0 ${one}${s}` },
+    // (g) a negative length.
+    { id: "g", text: `-${amount} ${one}${s}` },
+    { id: "g", text: "-5 seconds" },
+    // (i) both infinities.
+    { id: "i", text: "Infinity" },
+    { id: "i", text: "-Infinity" },
+    // (n) a fraction of a nano.
+    { id: "n", text: `${amount}.${digit} nanos` },
+    { id: "n", text: "1.5 nanos" },
+    // (o) more than 15 digits from the first nonzero one, and 310 digits of nanos.
+    { id: "o", text: `${amount}${"0".repeat(15)} seconds` },
+    { id: "o", text: `${digit}${"0".repeat(309)} nanos` },
+    // (w) a whole zero with a unit: never wait, for longest-wait only.
+    ...UNITS.map((each): Case => ({ id: "w", text: `${zero} ${each}${s}` })),
+    { id: "w", text: "0 seconds" },
+    { id: "w", text: `0   ${one}` },
+    // (q) texts Effect reads as zero only by rounding or sign.
+    { id: "q", text: "0.4 nanos" },
+    { id: "q", text: "0.0000000004 seconds" },
+    { id: "q", text: "-0 seconds" },
+    { id: "q", text: "-0.0 millis" },
+    { id: "q", text: "0.0 seconds" },
+  ];
+};
+
+/** The classes `github.longest-wait` takes; it refuses the rest. */
+const WAITS: ReadonlySet<Class> = new Set(["u", "d", "w"]);
+
+// `apiUrl` stays out of these groups: its check has no JSON Schema form of its own yet, so a group that holds it cannot be written.
+const pollGroup = SettingGroup.make("demo", GitHubSettings.pollInterval, GitHubSettings.redirects);
+
+const waitGroup = SettingGroup.make(
+  "demo",
+  GitHubSettings.pollInterval,
+  GitHubSettings.redirects,
+  GitHubSettings.longestWait,
+);
+
+// G1. Plants: keep today's bare `makeFilter` over `Schema.DurationFromString`: `0 seconds`, a negative length and Infinity are
+// taken, and `jsonSchema` throws, red; `Schema.String.check(Schema.isPattern(/^\d+ \w+$/u))`: `0 seconds` is taken, red.
+it.effect.prop(
+  "G1 poll-interval is config's duration text: github.poll-interval takes a generated text exactly when Setting.DurationText does; zero, a negative length and Infinity are refused by name; and the JSON Schema of a group of poll-interval and redirects is written for both files",
+  { drawn: drawnLength },
+  ({ drawn }) =>
+    Effect.sync(() => {
+      const poll = Schema.is(GitHubSettings.pollInterval.schema);
+      const config = Schema.is(Setting.DurationText);
+      const reached = new Set<Class>();
+
+      for (const one of lengths(drawn)) {
+        expect(poll(one.text), `${one.id}: ${JSON.stringify(one.text)}`).toBe(config(one.text));
+        reached.add(one.id);
+      }
+
+      expect(reached.size, "every class").toBe(9);
+
+      for (const bad of ["0 seconds", `-${drawn.amount} seconds`, "Infinity"]) {
+        expect(poll(bad), `refuses ${bad}`).toBe(false);
+      }
+
+      for (const file of ["repo", "user"] as const) {
+        expect(() => SettingGroup.jsonSchema(pollGroup, file), `the ${file} file's schema`).not.toThrow();
+      }
+    }),
+  { arbitrary: { seed: SEED, runs: 100 } },
+);
+
+// G2. Plants: keep today's filter over Effect's reading: `0.4 nanos` and `-0 seconds` are taken, and `jsonSchema` throws, red; drop
+// the whole zero from the union: `0 seconds` is refused, (w) red; let the whole zero take a fraction, `^0+(?:\.\d+)?\s+...`:
+// `0.4 nanos` is taken, (q) red.
+it.effect.prop(
+  "G2 longest-wait is zero or duration text: github.longest-wait takes a generated text exactly when it is a whole zero with a unit or Setting.DurationText takes it; zero by rounding or sign, a negative length and both infinities are refused by name; and the JSON Schema of a group of poll-interval, redirects and longest-wait is written for both files",
+  { drawn: drawnLength },
+  ({ drawn }) =>
+    Effect.sync(() => {
+      const wait = Schema.is(GitHubSettings.longestWait.schema);
+      const config = Schema.is(Setting.DurationText);
+      const reached = new Set<Class>();
+
+      for (const one of lengths(drawn)) {
+        const label = `${one.id}: ${JSON.stringify(one.text)}`;
+
+        expect(wait(one.text), label).toBe(WAITS.has(one.id));
+
+        // Past a whole zero, longest-wait is config's rule exactly.
+        if (one.id !== "w") {
+          expect(wait(one.text), `${label}: as Setting.DurationText`).toBe(config(one.text));
+        }
+
+        reached.add(one.id);
+      }
+
+      expect(reached.size, "every class").toBe(9);
+
+      for (const bad of ["0.4 nanos", "-0 seconds", `-${drawn.amount} minutes`, "Infinity", "-Infinity"]) {
+        expect(wait(bad), `refuses ${bad}`).toBe(false);
+      }
+
+      for (const file of ["repo", "user"] as const) {
+        expect(() => SettingGroup.jsonSchema(waitGroup, file), `the ${file} file's schema`).not.toThrow();
+      }
+    }),
+  { arbitrary: { seed: SEED, runs: 100 } },
+);
