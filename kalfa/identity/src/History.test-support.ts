@@ -270,20 +270,28 @@ export const signedMove = (ctx: Ctx, move: Move): Signed.Signed => {
 
 // ---- the model: a plain list of keys
 
-/** Why a key of the model is out: a revoke (who signed it and the key it named), or its human starting over (who granted the new key, and the invite). */
+/**
+ * Why a key of the model is out: a revoke (who signed it and the key it named), its human starting over (who granted the new key, and the invite), its human
+ * recovering with a sheet, a sheet spent on a device, or a sheet a new one replaced (who signed, and the new sheet). The last three are
+ * `Recovery.test-support.ts`'s.
+ */
 type Out =
   | { readonly revokedBy: number; readonly revokedKey: number }
-  | { readonly startedOverBy: number; readonly invite: number };
+  | { readonly startedOverBy: number; readonly invite: number }
+  | { readonly recovered: number }
+  | { readonly spent: number }
+  | { readonly replacedBy: number; readonly sheet: number };
 
 /**
- * One key of the model: its number in the world, its kind, its human's number, who let it in (`undefined` for a key that came with the project), why it is
- * out (`undefined` while it is in), and for a key of kind `agent` the agent its grant named.
+ * One key of the model: its number in the world, its kind, its human's number, who granted it (`undefined` for a key that came with the project or by an
+ * `added`), the key whose `added` let it in, why it is out (`undefined` while it is in), and for a key of kind `agent` the agent its grant named.
  */
 export interface Row {
   readonly n: number;
   readonly kind: Kind;
   readonly human: number;
   readonly grantedBy: number | undefined;
+  readonly addedBy?: number;
   readonly out: Out | undefined;
   readonly agent?: Named;
 }
@@ -452,12 +460,25 @@ const stateFor = (ctx: Ctx, out: Out | undefined): State => {
     return State.cases.in.make({});
   }
 
-  return "invite" in out
-    ? State.cases.startedOver.make({
-        startedOverBy: ctx.world(out.startedOverBy).key,
-        invite: ctx.world(out.invite).key,
-      })
-    : State.cases.out.make({ revokedBy: ctx.world(out.revokedBy).key, revokedKey: ctx.world(out.revokedKey).key });
+  const key = (n: number) => ctx.world(n).key;
+
+  if ("invite" in out) {
+    return State.cases.startedOver.make({ startedOverBy: key(out.startedOverBy), invite: key(out.invite) });
+  }
+
+  if ("recovered" in out) {
+    return State.cases.recovered.make({ sheet: key(out.recovered) });
+  }
+
+  if ("spent" in out) {
+    return State.cases.spent.make({ device: key(out.spent) });
+  }
+
+  if ("replacedBy" in out) {
+    return State.cases.replaced.make({ replacedBy: key(out.replacedBy), sheet: key(out.sheet) });
+  }
+
+  return State.cases.out.make({ revokedBy: key(out.revokedBy), revokedKey: key(out.revokedKey) });
 };
 
 /** The keys a project must hold for a model, in the order they came. */
@@ -467,9 +488,11 @@ export const keysFor = (ctx: Ctx, model: Model): ReadonlyArray<Key> =>
     kind: row.kind,
     human: humanId(ctx, row.human),
     origin:
-      row.grantedBy === undefined
-        ? Origin.cases.created.make({})
-        : Origin.cases.granted.make({ grantedBy: ctx.world(row.grantedBy).key }),
+      row.addedBy !== undefined
+        ? Origin.cases.added.make({ addedBy: ctx.world(row.addedBy).key })
+        : row.grantedBy === undefined
+          ? Origin.cases.created.make({})
+          : Origin.cases.granted.make({ grantedBy: ctx.world(row.grantedBy).key }),
     state: stateFor(ctx, row.out),
   }));
 

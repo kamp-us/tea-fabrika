@@ -40,6 +40,11 @@ export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique 
   /** The root main Vitest provided this worker. */
   static readonly provided = Effect.suspend(() => SuiteRoot.from(inject("suiteRoot")));
 
+  /** `instance` on the root main Vitest provided this worker: `localInstance`, with every workerd it
+   *  starts noted, so main Vitest's sweep ends it if this worker is killed. */
+  static readonly instance = (...args: Parameters<typeof localInstance>) =>
+    SuiteRoot.provided.pipe(Effect.flatMap((root) => root.instance(...args)));
+
   /** A new folder in the root, named `prefix` and six random characters. */
   folder(prefix: string) {
     return Effect.sync(() => mkdtempSync(join(this.path, prefix)));

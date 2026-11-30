@@ -35,16 +35,22 @@ const projectAttributes = (held: Held): Record<string, string | number> =>
 const inviteOf = (change: Change.Change): Record<string, string> =>
   "invite" in change && change.invite !== undefined ? { "kalfa.identity.invite": change.invite } : {};
 
+/** The revision an `added` says the device read. */
+const seenOf = (change: Change.Change): Record<string, number> =>
+  Change.Change.guards.added(change) ? { "kalfa.identity.seen": change.seen } : {};
+
 /**
- * The attributes a submit's span takes for the change it was handed: its tag and project when the body reads as a change, the invite it names, and the key.
+ * The attributes a submit's span takes for the change it was handed: its tag and project when the body reads as a change, the invite it names, the revision
+ * an `added` saw, and the key.
  */
-const changeAttributes = (signed: Signed): Record<string, string> =>
+const changeAttributes = (signed: Signed): Record<string, string | number> =>
   Result.match(Change.read(signed.body), {
     onFailure: () => ({ "kalfa.identity.key": signed.key }),
     onSuccess: (change) => ({
       "kalfa.identity.change": change._tag,
       "kalfa.identity.project": change.project,
       ...inviteOf(change),
+      ...seenOf(change),
       "kalfa.identity.key": signed.key,
     }),
   });

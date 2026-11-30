@@ -44,9 +44,9 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { describe, expect, it } from "vitest";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { noTracking, scopedEnv } from "./env.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 
@@ -173,7 +173,7 @@ const startInstance = Effect.fnUntraced(
     const port = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
     const key = yield* SshsigTest.identity;
 
-    const instance: Instance = yield* localInstance(
+    const { instance }: { readonly instance: Instance } = yield* SuiteRoot.instance(
       built,
       yield* RecordWireTest.startupFixture({
         home,

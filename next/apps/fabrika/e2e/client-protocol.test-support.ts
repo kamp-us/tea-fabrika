@@ -37,10 +37,10 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { build } from "../src/build.ts";
-import { localInstance } from "../src/local-instance.ts";
 import { heldPort } from "../src/port.test-support.ts";
 import * as RecordWireTest from "../src/record-wire.test-support.ts";
 import { type Dev, grant, type Home, PERSON, reader, type Waiting } from "./p14.test-support.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -337,7 +337,7 @@ export const served = (h: Home) =>
       catch: () => SuiteError.make({ waited: "Alchemy's local state" }),
     });
 
-    const instance = yield* localInstance(
+    const { instance } = yield* SuiteRoot.instance(
       built,
       yield* RecordWireTest.startupFixture({
         home: h.dir,

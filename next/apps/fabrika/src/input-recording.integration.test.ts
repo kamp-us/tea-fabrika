@@ -11,10 +11,10 @@ import { SecureRandom } from "effect/crypto";
 
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { scopedEnv } from "./env.test-support.ts";
 import { instanceDatabase } from "./instance-database.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 
@@ -148,7 +148,7 @@ const walk = Effect.fnUntraced(function* (tape: ReadonlyArray<number>, reached: 
   // localInstance sets ALCHEMY_HOME, so it goes back as it was too.
   yield* scopedEnv({ FABRIKA_HOME: home }, ["ALCHEMY_HOME"]);
 
-  const instance = yield* localInstance(
+  const { instance } = yield* SuiteRoot.instance(
     built,
     yield* RecordWireTest.startupFixture({
       home,

@@ -338,9 +338,7 @@ const instrumented = Effect.fnUntraced(function* (
   const brain = path.join(home, "instrumented.mjs");
   yield* Effect.promise(() => bundle.write({ file: brain, format: "esm" }));
 
-  const root = yield* SuiteRoot.provided;
-
-  return yield* root.instance({ ...built, brain }, { ...input, home });
+  return yield* SuiteRoot.instance({ ...built, brain }, { ...input, home });
 });
 
 it.live("scenario: T753 L13 real Worker retries the same HTTP owner, shares warm gates and reopens", () =>

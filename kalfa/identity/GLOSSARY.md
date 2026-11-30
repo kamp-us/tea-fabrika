@@ -43,7 +43,7 @@ The first entry of a project, naming its first human, that human's first device 
 _Avoid_: founding, founded, init, setup, bootstrap
 
 **Change**:
-One signed fact about a project's members and keys: created, granted, revoked, invited or accepted, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
+One signed fact about a project's members and keys: created, granted, revoked, invited, accepted or added, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
 _Avoid_: event, entry (the Ledger's), operation, fold
 
 **Membership**:
@@ -136,7 +136,7 @@ The human a sender acts for, whose permissions bound what it may do. The field i
 _Avoid_: for, owner, on behalf of, principal
 
 **Recovery**:
-A human getting back in after losing every device: by the printed sheet, by email, or by an invite as the same human from someone above them. That invite starts the human over: their old keys, passkeys and sheets are out. Nobody can invite the owner as the same human.
+A human getting back in after losing every device: by the printed sheet, by email, or by an invite as the same human from someone above them. By the sheet, every key of that human that was in goes out (`recovered`), and one new device and the next sheet come in. The invite starts the human over: their old keys, passkeys and sheets are out. Nobody can invite the owner as the same human.
 _Avoid_: reset, restore, a new project
 
 **Passkey**:
@@ -144,8 +144,32 @@ A browser's own key of kind `passkey`, unlocked by the human each time it is use
 _Avoid_: WebAuthn key, security key
 
 **Recovery sheet**:
-The printed words that are a key of kind `recovery`, used once. Each human always has one live sheet of their own: using it makes the next. It is the last way back, and the owner's only one.
+The printed words that are a key of kind `recovery`, used once. Its 12 words become the key by HKDF-SHA256 under the app's label. Each human always has one live sheet of their own: using it lets one device in and makes the next. A key of kind `human` can make a new one, which replaces it. It is the last way back, and the owner's only one.
 _Avoid_: seed phrase, backup codes, mnemonic
+
+**Added**:
+A change signed by a human's live sheet that lets one new device in and brings the next sheet, or by a key of kind `human` that brings a new sheet in place of the live one. It carries the revision the device read. The field is `added`; the key it lets in has origin `added { addedBy }`.
+_Avoid_: recovered (a key state), reset, restore, enrolled
+
+**Seen**:
+The project's revision a device read before it signed an `added`. A change to that human's keys after it refuses the `added`; the device reads again and signs again.
+_Avoid_: read, expected, base, version, revision alone
+
+**Spent**:
+A sheet that let a device in. It lets nothing else in.
+_Avoid_: used, burned, consumed
+
+**Replaced**:
+A sheet a new one took the place of, with the key that signed and the new sheet.
+_Avoid_: superseded, rotated (Rotate's), renewed
+
+**Recovered**:
+A key out because its human got back in with their sheet, naming that sheet.
+_Avoid_: revoked (Revoke's), reset, dropped
+
+**Label**:
+The text a sheet's words are made into a key under, passed by the app (`Sheet.Label`). One label per app, never changed, or every sheet's key changes.
+_Avoid_: salt, namespace, domain, context
 
 **Outside account**:
 An account on another site, such as GitHub, known by its numeric id and never by its login name. A host account (Code hosting) and a chat app's account (Conversation) are each one.
