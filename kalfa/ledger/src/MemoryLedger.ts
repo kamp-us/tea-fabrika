@@ -68,7 +68,10 @@ const drafted = (start: State): { readonly draft: Provider.Draft; readonly state
 
       return { revision: Revision.make(entries.length), position: entries.at(-1)?.position ?? Position.make(0) };
     },
-    entries: (stream, after) => heldBy(stream).entries.slice(after).map(toEntry),
+    entries: (stream, after, count) =>
+      heldBy(stream)
+        .entries.slice(after, after + count)
+        .map(toEntry),
     last: () => ({ position: Position.make(state.position), arrivedAt: state.arrivedAt }),
     keep: (kept) => {
       const held = heldBy(kept.stream);

@@ -132,6 +132,12 @@ The Durable Object the Ledger runs in on Cloudflare, apart from every program: i
 every transaction and admission, and answers other objects only with data.
 _Avoid_: Referee (today's name), project object, store object, ledger class (the class is the app's)
 
+**Page**:
+The most entries a read takes from storage at once. A read takes one page each time its caller pulls, and stops at the
+head it saw with its first page; its size follows from the entry size limit.
+_Avoid_: Batch (OpenTelemetry's `messaging.batch.message_count` counts the whole read), chunk (Effect's word for what a
+stream pulls), window, slice
+
 **Stub**:
 What another object holds to reach the Ledger object: a remote ledger over the object call, which checks each call before
 it sends it and each answer before its caller sees it.

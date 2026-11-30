@@ -163,7 +163,7 @@ const GET = `SELECT ${COLUMNS} FROM ledger_entries WHERE stream = ? AND id = ?`;
 
 const HEAD = "SELECT revision, position FROM ledger_entries WHERE stream = ? ORDER BY revision DESC LIMIT 1";
 
-const ENTRIES = `SELECT ${COLUMNS} FROM ledger_entries WHERE stream = ? AND revision > ? ORDER BY revision`;
+const ENTRIES = `SELECT ${COLUMNS} FROM ledger_entries WHERE stream = ? AND revision > ? ORDER BY revision LIMIT ?`;
 
 const LAST = "SELECT position, arrived_at FROM ledger_entries ORDER BY position DESC LIMIT 1";
 
@@ -269,7 +269,8 @@ const drafted = (database: Database, kept: () => void): Provider.Draft => ({
       ? { revision: Revision.make(0), position: Position.make(0) }
       : decoded(() => readHead(row));
   },
-  entries: (stream, after) => rowsOf(database, ENTRIES, [stream, after]).map((row) => decoded(() => toEntry(row))),
+  entries: (stream, after, count) =>
+    rowsOf(database, ENTRIES, [stream, after, count]).map((row) => decoded(() => toEntry(row))),
   last: () => {
     const [row] = rowsOf(database, LAST, []);
 
