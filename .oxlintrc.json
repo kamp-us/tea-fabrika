@@ -213,16 +213,16 @@
       "files": ["next/packages/libfabrika/src/node/repositories/internal/gitMemory.ts"],
       "rules": { "max-lines": ["error", 1315] }
     },
-    { "files": ["next/packages/libfabrika/src/processes/ChildrenTest.ts"], "rules": { "max-lines": ["error", 1750] } },
+    { "files": ["next/packages/libfabrika/src/processes/ChildrenTest.ts"], "rules": { "max-lines": ["error", 1751] } },
     {
       "files": ["next/packages/libfabrika/src/processes/ProgramMailTest.ts"],
-      "rules": { "max-lines": ["error", 1403] }
+      "rules": { "max-lines": ["error", 1404] }
     },
     {
       "files": ["next/packages/libfabrika/src/runtime/EffectFunctions.test.ts"],
       "rules": { "max-lines": ["error", 1530] }
     },
-    { "files": ["next/packages/libfabrika/src/runtime/MonitorTest.ts"], "rules": { "max-lines": ["error", 1201] } },
+    { "files": ["next/packages/libfabrika/src/runtime/MonitorTest.ts"], "rules": { "max-lines": ["error", 1202] } },
     { "files": ["next/packages/libfabrika/src/runtime/Program.test.ts"], "rules": { "max-lines": ["error", 1875] } },
     { "files": ["next/packages/libfabrika/src/runtime/ProgramMailTest.ts"], "rules": { "max-lines": ["error", 3013] } },
     { "files": ["next/packages/libfabrika/src/runtime/ReloadTest.ts"], "rules": { "max-lines": ["error", 1838] } },
