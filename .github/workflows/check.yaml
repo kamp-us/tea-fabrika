@@ -114,8 +114,39 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      # node_modules, restored from main's copy for this exact lockfile, the workspace file, the pnpm version and the
+      # Node version. The install still runs: it checks the restored tree against the lockfile and repairs what the
+      # path list missed. The path list is the root and each glob of pnpm-workspace.yaml.
+      - id: node-modules
+        name: restore node_modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &node-modules |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+            kalfa/*/node_modules
+            programs/*/node_modules
+            .github/ci/node_modules
+            .agents/node_modules
+            .agents/skills/*/scripts/node_modules
+            scripts/node_modules
+            next/packages/*/node_modules
+            next/programs/*/node_modules
+            next/apps/*/node_modules
+            fabrikalfa/node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', '.github/actions/pnpm/action.yml') }}
       - uses: ./.github/actions/pnpm
       - run: pnpm install --frozen-lockfile
+      # TEMPORARY, ticket 2469's measure: this saves on every event, so this pull request can read its own copy. The
+      # final commit either saves on a push to main only or drops both steps. Saved before any test, so nothing a test
+      # writes is packed.
+      - name: save node_modules
+        if: ${{ steps.node-modules.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *node-modules
+          key: ${{ steps.node-modules.outputs.cache-primary-key }}
       - name: turbo
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_run_timeout_minutes) }}
         env:
