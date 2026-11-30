@@ -224,8 +224,8 @@ it.effect.prop(
 /** What git says: both values, so the scrub has something to find. */
 const SAYS = (secrets: ReadonlyArray<string>) => `fatal: unable to access with ${secrets.join(" and ")}`;
 
-// Plant (F24): drop the scrub; read stderr with `limits.bytes` only, so a secret across the mark leaves its first half; read it with `limits.bytes` plus the longest value, scrub and then cut (the old order), so a value that starts past
-// `limits.bytes` and ends past the read leaves its first part, since the scrub moved it to before the cut; scrub with an empty list for `none`, through a pattern that matches the empty text.
+// Plant (F24): drop the scrub; pass `firstText(limits.bytes)` for the transfer with a credential too, so the values stay; keep `firstText(limits.bytes)` and scrub after, so a secret across the mark
+// leaves its first half; scrub with an empty list for `none`, through a pattern that matches the empty text.
 it.effect.prop(
   "F24 the scrub is wired: with a credential, FetchFailed.stderr is the first limits.bytes bytes of everything git said with each value scrubbed, however far into it a value starts, past limits.bytes included, so no part of a value is left, for a user name and a password that hold each other or start each other, an empty one, pattern characters, and a secret across limits.bytes; with none it is the first limits.bytes bytes as git said them",
   {
@@ -362,6 +362,120 @@ it.effect.prop(
       }
 
       expect(reached, "every class of secret").toEqual(SECRET_CLASSES);
+    }),
+  { arbitrary: { runs: 50, seed: 119120 } },
+);
+
+const utf8 = new TextEncoder();
+
+/** The bytes of `said` cut at each of `places`, taken as byte places, so a chunk can end inside a character; two places at one byte give an empty chunk. */
+const byteChunks = (said: string, places: ReadonlyArray<number>): ReadonlyArray<Uint8Array> => {
+  const bytes = utf8.encode(said);
+  const cuts = places.map((place) => place % (bytes.length + 1)).toSorted((a, b) => a - b);
+
+  return [...cuts, bytes.length].map((cut, at) => bytes.subarray(at === 0 ? 0 : cuts[at - 1], cut));
+};
+
+/** Whether the call failed with `FetchFailed` and exactly `expected` as its stderr, told as a yes or no so no text of the answer is printed. */
+const failedWith = (result: Result.Result<unknown, FetchFailure>, code: number, expected: string): boolean =>
+  Result.isFailure(result) &&
+  Schema.is(Remote.FetchFailed)(result.failure) &&
+  result.failure.code === code &&
+  result.failure.stderr === expected;
+
+// Plant (F32): decode with `Stream.decodeText()`, which drops a byte order mark at the head, so a value that opens with one is no longer found; decode each chunk on its
+// own, with no stream mode, so a character a chunk cuts turns into U+FFFD; keep the plain first bytes for the transfer and scrub after, so a value across the mark leaves
+// its head. Today's code answers this law too, its 16 MiB case only slower, since it reads up to `most` times the shrink of the longest value and copies on each chunk.
+it.effect.prop(
+  "F32 the scrub streams, wired: with a credential, FetchFailed.stderr is the model's text cut to limits.bytes for what git said in 2 to 64 byte chunks cut inside a character too, opening with a value or a byte order mark, for every class of secret, and for 16 MiB of one 2000-character password; with none it is the first limits.bytes bytes of what git said",
+  {
+    drawn: anyCredentialArb,
+    small: Arbitrary.all([smallArb(1, 4), smallArb(1, 4)]),
+    before: wideArb,
+    most: int(40, 400),
+    places: Arbitrary.array(int(0, 1_000_000), { minLength: 1, maxLength: 63 }),
+    crowd: Arbitrary.array(int(1, 64), { minLength: 20, maxLength: 40 }),
+  },
+  ({ drawn, small, before, most, places, crowd }) =>
+    Effect.gen(function* () {
+      expect(drawn.classes, "the credential reaches every class").toEqual(ANY_CREDENTIAL_CLASSES);
+      const reached: Array<string> = [];
+
+      const answered = (
+        chunks: ReadonlyArray<Uint8Array>,
+        limit: number,
+        answer: Option.Option<Credentials.Credential>,
+      ) =>
+        Effect.flatMap(
+          open({ ...GOOD, fetch: { code: 128, stderr: chunks } }, "removes", { bytes: limit }),
+          ({ repo }) => askAs(repo, answer),
+        );
+
+      for (const [label, pair] of SECRET_PAIRS(drawn.username, drawn.password, small)) {
+        // A class cut at a code unit (a head of twelve units) can split a four-byte character, which no credential holds, so a lone half becomes U+FFFD.
+        const secrets = pair.map((secret) => secret.replaceAll(/\p{Cs}/gu, "\uFFFD"));
+        const [user = "", password = ""] = secrets;
+        const items = [
+          user,
+          password,
+          `${user}${password}`,
+          ...everyOverlap(user, password),
+          ...everyOverlap(password, user),
+        ];
+        // Values past the mark at every depth, so the read is full mid-stream and later chunks still hold values.
+        const tail = crowd.map((item) => `${before}${items[(item - 1) % items.length]}`).join("");
+
+        // What git said opens with a value, and with a byte order mark before a value, so the decoder's first bytes are one.
+        for (const [index, said] of [
+          `${user}fatal: ${before} '${password}' ${tail}`,
+          `\uFEFF${password}${user}${tail}`,
+        ].entries()) {
+          const chunks = byteChunks(said, places);
+          expect(chunks.length, `${label}, saying ${index}: 2 to 64 chunks`).toBeGreaterThanOrEqual(2);
+
+          const scrubbed = yield* answered(chunks, most, Option.some(credentialFrom({ username: user, password })));
+          expect(
+            failedWith(scrubbed, 128, cutBytes(redactedModel(said, secrets), most)),
+            `${label}, saying ${index}, a credential: stderr is the model's text cut`,
+          ).toBe(true);
+
+          const plain = yield* answered(chunks, most, Option.none());
+          expect(
+            failedWith(plain, 128, cutBytes(said, most)),
+            `${label}, saying ${index}, none: stderr as git said it, cut`,
+          ).toBe(true);
+        }
+
+        reached.push(label);
+      }
+
+      expect(reached, "every class of secret").toEqual(SECRET_CLASSES);
+
+      // (h) 16 MiB of one long password: 256 references to one block of about 64 KB made of whole copies of it. Its last character is in no other place of it, so
+      // it cannot overlap itself and each copy is one placeholder; the user name is in no two copies side by side, so it adds none.
+      const points = Array.from(drawn.password).filter((point) => point !== "\u{10FFFF}");
+      const long = `${Array.from({ length: 1999 }, (_, at) => points[at % points.length]).join("")}\u{10FFFF}`;
+      expect(`${long}${long}`.includes(drawn.username), "the user name is not in the long password's text").toBe(false);
+      const copies = Math.max(1, Math.floor(65_536 / utf8.encode(long).length));
+      const block = utf8.encode(long.repeat(copies));
+      const huge = Array.from({ length: 256 }, () => block);
+      const limit = 4096;
+      const enough = long.repeat(Math.ceil(limit / utf8.encode(long).length) + 1);
+
+      const big = yield* answered(
+        huge,
+        limit,
+        Option.some(credentialFrom({ username: drawn.username, password: long })),
+      );
+      expect(
+        failedWith(big, 128, cutBytes("<redacted>".repeat(Math.ceil(limit / 10) + 1), limit)),
+        "16 MiB, a credential: stderr is placeholders up to the limit",
+      ).toBe(true);
+
+      const bigPlain = yield* answered(huge, limit, Option.none());
+      expect(failedWith(bigPlain, 128, cutBytes(enough, limit)), "16 MiB, none: the first bytes as git said them").toBe(
+        true,
+      );
     }),
   { arbitrary: { runs: 50, seed: 119120 } },
 );

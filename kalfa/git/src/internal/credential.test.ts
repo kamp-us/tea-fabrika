@@ -1,5 +1,5 @@
-// F23 and F30: the two pure parts of the credential's way to git (ticket 1938, slice 2): the bytes a transfer's extra descriptor carries, and the scrub
-// that takes a credential out of what git said. The scrub is held to a plain rule written in the law, not to a pattern: every byte any occurrence of
+// F23, F30 and F31: the two pure parts of the credential's way to git (ticket 1938, slice 2): the bytes a transfer's extra descriptor carries, and the scrub
+// that takes a credential out of what git said, whole (F23, F30) and as it streams in (F31, ticket 2847). The scrub is held to a plain rule written in the law, not to a pattern: every byte any occurrence of
 // any non-empty secret covers, overlapping ones included, becomes a `<redacted>` for each occurrence the cover needs, every other character stays in order,
 // and the cut to a byte count never splits a character.
 import { expect, it } from "@effect/vitest";
@@ -19,9 +19,11 @@ import {
 } from "../Credential.test-support.ts";
 import * as Credentials from "../Credentials.ts";
 import * as Remote from "../Remote.ts";
-import { piped, scrub } from "./credential.ts";
+import { piped, scrub, scrubber, type Scrubbing } from "./credential.ts";
 
 const RUNS = { arbitrary: { runs: 200, seed: 119120 } };
+// F31 folds each draw about ten thousand times, over every class, saying, chunking and cut, so it takes fewer draws.
+const F31_RUNS = { arbitrary: { runs: 30, seed: 119120 } };
 
 const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
   Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
@@ -284,4 +286,184 @@ it.prop(
     expect(overlaps, "the generator lays values over each other").toBeGreaterThan(0);
   },
   RUNS,
+);
+
+/** The longest non-empty value, in UTF-16 code units, as the fold counts its tail. */
+const longestOf = (secrets: ReadonlyArray<string>): number => Math.max(0, ...secrets.map((secret) => secret.length));
+
+/**
+ * What is wrong with one state the fold holds, a line each, and never a value in a line: `Reading` keeps fewer than `most` bytes and counts them right, a tail
+ * shorter than the longest value (none when no value is set), and an `over` within its tail; `Full` keeps at most `most` bytes.
+ */
+const heldWrong = (so: Scrubbing, most: number, longest: number): ReadonlyArray<string> => {
+  const size = byteCount(so.kept);
+
+  if (so._tag === "Full") {
+    return size <= most ? [] : ["Full keeps more bytes than asked"];
+  }
+
+  return [
+    ...(size < most ? [] : ["Reading keeps the bytes asked or more"]),
+    ...(so.bytes === size ? [] : ["Reading counts its kept bytes wrong"]),
+    ...(so.tail.length <= Math.max(0, longest - 1)
+      ? []
+      : [`the tail holds ${so.tail.length} code units, the longest value ${longest}`]),
+    ...(so.over >= 0 && so.over <= so.tail.length ? [] : ["over lies outside the tail"]),
+  ];
+};
+
+/** What is wrong with the fold of `chunks`, a line each: a state it holds after any step, a `Full` that a later chunk changes, or an end that is not `expected`. */
+const foldWrong = (
+  secrets: ReadonlyArray<string>,
+  most: number,
+  chunks: ReadonlyArray<string>,
+  expected: string,
+): ReadonlyArray<string> => {
+  const { empty, step, end } = scrubber(secrets, most);
+  const longest = longestOf(secrets);
+  const problems = heldWrong(empty, most, longest).map((line) => `at the start: ${line}`);
+  let so = empty;
+
+  for (const [at, chunk] of chunks.entries()) {
+    const next = step(so, chunk);
+
+    if (so._tag === "Full" && !(next._tag === "Full" && next.kept === so.kept)) {
+      problems.push(`after chunk ${at}: a Full changed`);
+    }
+
+    problems.push(...heldWrong(next, most, longest).map((line) => `after chunk ${at}: ${line}`));
+    so = next;
+  }
+
+  if (end(so) !== expected) {
+    problems.push("the end is not the model's text cut");
+  }
+
+  return problems;
+};
+
+/** The text cut at each of `places`, taken as code point places, so no chunk splits a character; two places at one point give an empty chunk. */
+const chunkedAt = (said: string, places: ReadonlyArray<number>): ReadonlyArray<string> => {
+  const points = Array.from(said);
+  const cuts = places.map((place) => place % (points.length + 1)).toSorted((a, b) => a - b);
+
+  return [...cuts, points.length].map((cut, at) => points.slice(at === 0 ? 0 : cuts[at - 1], cut).join(""));
+};
+
+// The texts short enough to be fed one code point at a time at every cut, and to be cut in two at every place; a longer one is fed one code point at a time at a
+// small drawn cut, and whole when it is short enough to be cut at every place.
+const EVERY_CUT_UP_TO = 100;
+const EVERY_SPLIT_UP_TO = 400;
+const SMALL_CUT = 64;
+
+// Plant (F31): keep the raw text in the tail and scrub it all at `end` (today's design in the fold's shape), so the tail outgrows the longest value; keep two units less
+// of tail, so an occurrence a chunk cuts is missed; decide a start once the shortest value's length is in, so a longer value that starts there loses to a shorter one;
+// reset `over` to 0 each step, so a value covered from the last chunk is written again; answer `Full` with `kept` uncut, or count `kept.length` in place of its bytes,
+// so it keeps more than asked; answer `Full` only past `most` bytes with no `fit`, so a character too many is kept.
+it.prop(
+  "F31 the scrub as it streams: fed what git said in any chunks (cut at every place, one character each, or at drawn places), the fold ends at the model's text cut to the bytes asked, for every class of secret, a value of 500 to 2000 characters and values crowded past the cut; after every step it keeps fewer bytes than asked and counts them right, a tail shorter than the longest value and an `over` within it, and once `Full` no later chunk changes it",
+  {
+    credential: anyCredentialArb,
+    small: Arbitrary.all([smallArb(1, 4), smallArb(1, 4)]),
+    one: wideArb,
+    two: wideArb,
+    places: Arbitrary.array(int(0, 1_000_000), { minLength: 1, maxLength: 12 }),
+    n: int(0, 1000),
+    size: int(500, 2000),
+    crowd: Arbitrary.array(int(1, 64), { minLength: 20, maxLength: 40 }),
+  },
+  ({ credential, small, one, two, places, n, size, crowd }) => {
+    // (f) a value far longer than a chunk, from the drawn password and filler, so its tail spans many chunks.
+    const base = Array.from(`${credential.password}${one}`);
+    const long = Array.from({ length: size }, (_, at) => base[at % base.length]).join("");
+    // (d) the worst shrink: values of 40 bytes that cannot overlap themselves, each written as the ten bytes of `<redacted>`.
+    const bold = `${"a".repeat(39)}z`;
+
+    const pairs: ReadonlyArray<readonly [label: string, secrets: readonly [string, string]]> = [
+      ...SECRET_PAIRS(credential.username, credential.password, small),
+      ["(f) a value of 500 to 2000 characters", [long, credential.password]],
+      ["(d) values of 40 bytes that shrink to ten", [bold, "b".repeat(30)]],
+    ];
+    expect(
+      pairs.map(([label]) => label),
+      "the generator reaches every secret class",
+    ).toEqual([
+      ...SECRET_CLASSES,
+      "(f) a value of 500 to 2000 characters",
+      "(d) values of 40 bytes that shrink to ten",
+    ]);
+
+    const problems: Array<string> = [];
+    let longSteps = 0;
+
+    for (const [label, secrets] of pairs) {
+      const [user, password] = secrets;
+      const longest = longestOf(secrets);
+      const items = [
+        user,
+        password,
+        `${user}${password}`,
+        ...everyOverlap(user, password),
+        ...everyOverlap(password, user),
+      ];
+      // (d) values at every depth past any cut, so `Full` is reached mid-stream and later chunks still hold values.
+      const crowded = crowd
+        .slice(0, longest > 100 ? 3 : crowd.length)
+        .map((item) => `${two}${items[(item - 1) % items.length]}`)
+        .join("");
+
+      const sayings = [
+        `fatal: ${one} '${user}' ${two} '${password}' ${one}`,
+        `\uFEFF${user}${password}`,
+        `${one}${overlapped(user, password)}${two}${overlapped(password, user)}`,
+        `${user}${user}${password}${one}${password}`,
+        `${one}${crowded}`,
+      ];
+
+      for (const [index, said] of sayings.entries()) {
+        const model = redactedModel(said, secrets);
+        const whole = byteCount(model) + 2;
+        const cuts = CUTS(model, n);
+        const points = Array.from(said);
+        const place = `${label}, saying ${index}`;
+        const check = (kind: string, most: number, chunks: ReadonlyArray<string>) =>
+          problems.push(
+            ...foldWrong(secrets, most, chunks, cutBytes(model, most)).map(
+              (line) => `${place}, ${kind}, cut at ${most}: ${line}`,
+            ),
+          );
+
+        // (b) and (e): drawn places, every cut.
+        for (const most of [...cuts, whole]) {
+          check("drawn places", most, chunkedAt(said, places));
+        }
+
+        // (a) one code point per chunk, so the tail is at its shortest step: the small cuts, and every cut of a short text.
+        for (const most of points.length <= EVERY_CUT_UP_TO
+          ? [...cuts, whole]
+          : [1 + (n % SMALL_CUT), ...(points.length <= EVERY_SPLIT_UP_TO ? [whole] : [])]) {
+          check("one code point each", most, points);
+          longSteps += longest > 100 ? points.length : 0;
+        }
+
+        // (a) two chunks, cut at every code point, for a text short enough.
+        if (points.length <= EVERY_SPLIT_UP_TO) {
+          for (let at = 0; at <= points.length; at += 1) {
+            const chunks = [points.slice(0, at).join(""), points.slice(at).join("")];
+
+            for (const most of [whole, n % whole]) {
+              check("two chunks", most, chunks);
+            }
+          }
+        }
+      }
+    }
+
+    expect(longSteps, "a long value is fed one code point at a time").toBeGreaterThan(0);
+    expect(
+      problems.slice(0, 3),
+      "every fold ends at the model's text cut and holds its bounds after every step",
+    ).toEqual([]);
+  },
+  F31_RUNS,
 );
