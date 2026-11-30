@@ -403,6 +403,16 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       expected: "HostUnreadable",
     },
     {
+      label: "(c4) (k) a matching-refs page that holds a name git refuses that is not in the new branch's way",
+      step: "matching",
+      ask: newOne,
+      edit: (body) => [
+        ...(Array.isArray(body) ? body : []),
+        { ref: `${freshRef}x.lock`, object: { sha: c1, type: "commit" } },
+      ],
+      expected: "HostUnreadable",
+    },
+    {
       label: "(c4) a PATCH answer at another commit",
       step: "patch",
       ask: onX,
@@ -514,7 +524,7 @@ export const reachedGitData = (world: GitDataWorld): string => {
         world.races.some((each) => each.expected !== "a commit" && each.expected._tag === tag),
       ),
     ],
-    ["c4", new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 10],
+    ["c4", new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 11],
     [
       "c5",
       world.emptied.folders.length === 2 &&
