@@ -3,7 +3,8 @@
 // `node:crypto`, which answers in the same tick; WebCrypto's digest waits on a thread for every hash, and M1 to M6 keep
 // running that one.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { Context, Effect, Layer, Option, Ref as Cell, Schema, type Scope } from "effect";
+import { Context, Effect, Layer, Option, Order, Ref as Cell, Schema, type Scope } from "effect";
+import { sort, sortWith } from "effect/Array";
 import * as Digest from "effect/crypto/Digest";
 import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
@@ -115,6 +116,7 @@ type HeldSignature = {
 };
 
 type HeldCommit = {
+  readonly id: string;
   readonly tree: string;
   readonly parents: ReadonlyArray<string>;
   readonly author: HeldSignature;
@@ -132,8 +134,8 @@ export type Held = {
 };
 
 /** The entries of a Map sorted by key, so the same content in another order reads the same. */
-const byKey = <A>(entries: Iterable<readonly [string, A]>): Array<readonly [string, A]> =>
-  [...entries].sort(([one], [two]) => (one < two ? -1 : one > two ? 1 : 0));
+const byKey = <A>(entries: Iterable<readonly [string, A]>): ReadonlyArray<readonly [string, A]> =>
+  sortWith(entries, ([key]) => key, Order.String);
 
 const heldSignature = (signature: Commit.Signature): HeldSignature => ({
   name: signature.name,
@@ -149,6 +151,7 @@ export const held = (store: MemoryRepository.Store): Held => ({
       [
         id,
         {
+          id: commit.id,
           tree: commit.tree,
           parents: [...commit.parents],
           author: heldSignature(commit.author),
@@ -162,7 +165,7 @@ export const held = (store: MemoryRepository.Store): Held => ({
   ),
   blobs: byKey(store.blobs).map(([id, content]) => [id, content.slice()] as const),
   refs: byKey(store.refs),
-  shallow: [...store.shallow].sort(),
+  shallow: sort(store.shallow, Order.String),
 });
 
 /** A seeded memory store, and the store service it reads, so a law can change the store under it. */
