@@ -24,6 +24,7 @@ import {
   Dispatch,
   failure,
   ListCheckRuns,
+  Readme,
   spanText,
   textVariants,
   untyped,
@@ -77,6 +78,11 @@ export const UserById = GitHub.route("GET /user/{account_id}");
 /** (o2) Two routes whose templates both match `/compare/a...b`. */
 export const CompareSplit = GitHub.route("GET /repos/{owner}/{repo}/compare/{base}...{head}");
 
+/** N4: a path one segment past the repository's, and one segment short of a pull's files. */
+export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls");
+
+export const PullFiles = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}/files");
+
 export const CompareJoined = GitHub.route("GET /repos/{owner}/{repo}/compare/{basehead}");
 
 // ---- the live Layer over the stand-in
@@ -101,11 +107,11 @@ export const tokenText = (prefix: string, drawn: string): string =>
 /** An answer that counts its runs and keeps what it was handed: params, query and body, as the Request carried them. */
 interface Recorder {
   readonly answer: GitHubTest.Answer;
-  readonly asked: Array<Pick<GitHub.Request, "params" | "query" | "body">>;
+  readonly asked: Array<Pick<GitHub.Request, "params" | "query" | "body" | "accept">>;
 }
 
 export const recorded = (answer: GitHubTest.Answer): Recorder => {
-  const asked: Array<Pick<GitHub.Request, "params" | "query" | "body">> = [];
+  const asked: Array<Pick<GitHub.Request, "params" | "query" | "body" | "accept">> = [];
 
   return {
     asked,
@@ -116,6 +122,7 @@ export const recorded = (answer: GitHubTest.Answer): Recorder => {
           params: request.params,
           query: request.query,
           ...(request.body === undefined ? {} : { body: request.body }),
+          ...(request.accept === undefined ? {} : { accept: request.accept }),
         });
 
         return answer.reply(request);
@@ -277,6 +284,13 @@ export const sameCases = (draw: SameDraw): ReadonlyArray<Case> => {
       answer: GitHubTest.answer(Dispatch, () => undefined, { status: 204 }),
       program: GitHub.call(Dispatch, { params: { owner, repo, workflow_id: draw.said }, payload: { ref: first } }),
     },
+    // (r4) A text route whose media type the route declares: `accept` reaches the answer as GitHubTest.layer hands it. Every
+    // other case declares none.
+    {
+      name: "r4: a route that declares accept",
+      answer: GitHubTest.answer(Readme, () => `# ${draw.said}\n${first}`),
+      program: GitHub.call(Readme, { params: { owner, repo } }),
+    },
     // (r4) A text route, sent with nobody (a5).
     {
       name: "r4: a text route",
@@ -347,8 +361,9 @@ const claimsOf = (jwt: string): Record<string, unknown> => {
 };
 
 /**
- * (j1) to (j6): bad JWTs made from a good one the real auth-app signed, each well formed up to the check it aims at, and (j7) the
- * good one with its `iss` as text, which must pass. `key` is the App's pool index.
+ * (j1) to (j6), (j8) and (j9): bad JWTs made from a good one the real auth-app signed, each well formed up to the check it
+ * aims at (j8 and j9 pass the signature, so only the header's `alg` refuses them), and (j7) the good one with its `iss` as text,
+ * which must pass. `key` is the App's pool index.
  */
 export const jwtClasses = (
   good: string,
@@ -385,6 +400,16 @@ export const jwtClasses = (
     {
       name: "j6: a claims part that is not base64url JSON",
       jwt: signedWith(right, header, part(`not json ${appId}`)),
+      passes: false,
+    },
+    {
+      name: 'j8: signed with RS256 by the right key, its header says alg "none"',
+      jwt: signedWith(right, part({ alg: "none", typ: "JWT" }), claims),
+      passes: false,
+    },
+    {
+      name: 'j9: signed with RS256 by the right key, its header says alg "HS256"',
+      jwt: signedWith(right, hsHeader, claims),
       passes: false,
     },
     {

@@ -19,11 +19,13 @@ import {
   enterprise,
   GetRepo,
   jwtClasses,
+  ListPulls,
   liveOver,
   loginAnswers,
   marked,
   outcome,
   outside,
+  PullFiles,
   recorded,
   sameCases,
   sameDraws,
@@ -84,10 +86,10 @@ const loginFailure = <A>(exit: Exit.Exit<A, GitHub.GitHubError | GitHub.RateLimi
 };
 
 // N1. Plant: read the query with `Object.fromEntries` (q2, q3); match before `decodeURIComponent` (s); drop the body when it is
-// `null` or `{}` (b); turn a 204's empty text into a `""` body (r3).
+// `null` or `{}` (b); turn a 204's empty text into a `""` body (r3); leave out `accept` (r4).
 describe("N1, the same as the fake", () => {
   it.effect.prop(
-    "N1: for every class of path value, query, payload and reply, call and pages over the live Layer and httpClient end as they do over GitHubTest.layer, and the answer is handed the same params, payload and query, each query value as its text and an empty list as no key",
+    "N1: for every class of path value, query, payload and reply, call and pages over the live Layer and httpClient end as they do over GitHubTest.layer, and the answer is handed the same params, payload, query and accept, each query value as its text and an empty list as no key",
     { draw: sameDraws },
     ({ draw }) =>
       Effect.gen(function* () {
@@ -110,6 +112,7 @@ describe("N1, the same as the fake", () => {
               params: one.params,
               query: asText(one.query),
               ...(one.body === undefined ? {} : { body: one.body }),
+              ...(one.accept === undefined ? {} : { accept: one.accept }),
             }));
 
           expect(read(viaClient.asked), `${each.name}: the same asked`).toStrictEqual(read(viaFake.asked));
@@ -255,10 +258,11 @@ describe("N3, the address", () => {
   );
 });
 
-// N4. Plant: reply 404 or 599 to a request no answer covers; put the request's headers in the message.
+// N4. Plant: reply 404 or 599 to a request no answer covers; put the request's headers in the message; drop the segment-count
+// check in `match`.
 describe("N4, a request no answer covers", () => {
   it.effect.prop(
-    "N4: a request no answer covers dies with its method and path, at a plain call and at an installation login's build; nothing is replied, nothing is logged, and the message holds no token",
+    "N4: a request no answer covers, a template one segment shorter or longer than its path included, dies with its method and path, at a plain call and at an installation login's build; nothing is replied, nothing is logged, and the message holds no token",
     { draw: appDraws },
     ({ draw }) =>
       Effect.gen(function* () {
@@ -275,6 +279,20 @@ describe("N4, a request no answer covers", () => {
         expect(diedWith(call), "a plain call dies, with nothing replied").toBeTypeOf("string");
         expect(diedWith(call), "a plain call dies naming the method and the path").toContain(`GET ${path}`);
         expect(bare.sent(), "nothing read").toEqual([]);
+
+        // A template one segment shorter and one segment longer than the path called covers nothing.
+        const near = GitHubTest.httpClient([repoAnswer({ count: 0 }), GitHubTest.answer(PullFiles, () => [])]);
+        const nearExit = yield* Effect.exit(
+          GitHub.call(ListPulls, { params: { owner: draw.owner, repo: draw.repo } }).pipe(
+            Effect.provide(liveOver(near, tokenLogin(token))),
+          ),
+        );
+
+        expect(diedWith(nearExit), "a shorter and a longer template: it dies, with nothing replied").toBeTypeOf(
+          "string",
+        );
+        expect(diedWith(nearExit), "it dies naming the method and the path").toContain(`GET ${path}/pulls`);
+        expect(near.sent(), "nothing read").toEqual([]);
 
         const pair = keyAt(draw.key);
         const login = new Login.Installation({
@@ -372,7 +390,7 @@ describe("N5, who a request went as, and the log", () => {
 });
 
 // N6. Plant: skip the signature check (j1, j5); check the signature but not `iss` (j2); trust the header's `alg` (j3, j4); compare
-// `iss` as a number, so `"4242"` is refused (j7).
+// `iss` as a number, so `"4242"` is refused (j7); read the header's `alg` as any text (j8, j9).
 describe("N6, the JWT check", () => {
   it.effect.prop(
     "N6: with app given, an App login and an installation login build and every JWT sent verifies; each bad JWT gets GitHub's 401 and its answer does not run, a key of another App fails each login with LoginFailed { cause: ClientError 401 }, and a public key that does not decode dies at build naming the option",
