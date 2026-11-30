@@ -414,6 +414,12 @@
       "imports": ["next-telemetry", "next-shared", "kalfa-config"]
     },
     {
+      "name": "kalfa-codehost-github",
+      "layer": 3,
+      "paths": ["kalfa/codehost/src/github"],
+      "imports": ["kalfa-codehost", "kalfa-github"]
+    },
+    {
       "name": "kalfa-github",
       "layer": 2,
       "paths": ["kalfa/github/src"],
