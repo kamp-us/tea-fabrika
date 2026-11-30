@@ -24,7 +24,5 @@ relation = "fetcher"
 object = "secret:github/app-key"
 
 # The App's key lives in the Worker secret GITHUB_APP_KEY, as PKCS#8 PEM text.
-[[secrets.routes]]
-name = "github/app-key"
-store = "cloudflare"
-item = "GITHUB_APP_KEY"
+[secrets.routes]
+"github/app-key" = { store = "cloudflare", item = "GITHUB_APP_KEY" }

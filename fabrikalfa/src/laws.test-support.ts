@@ -251,10 +251,8 @@ export const tomlOf = (
       `object = ${quoted(row.object)}`,
       "",
     ]),
-    "[[secrets.routes]]",
-    'name = "github/app-key"',
-    'store = "cloudflare"',
-    'item = "GITHUB_APP_KEY"',
+    "[secrets.routes]",
+    '"github/app-key" = { store = "cloudflare", item = "GITHUB_APP_KEY" }',
     "",
   ].join("\n");
 
