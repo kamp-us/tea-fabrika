@@ -170,10 +170,15 @@ const LAST = "SELECT position, arrived_at FROM ledger_entries ORDER BY position 
 const KEEP = `INSERT INTO ledger_entries (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
- * The names that start with a prefix, compared as UTF-8 bytes: `LIKE` and `GLOB` read `%`, `_`, `*` and `?` as wildcards, and `length()` stops at a NUL, so
- * the prefix's byte count is bound. For text with no lone surrogate, which is all a name can be, a byte prefix is a character prefix.
+ * One page of the names that start with a prefix, compared as UTF-8 bytes: `LIKE` and `GLOB` read `%`, `_`, `*` and `?` as wildcards, and `length()` stops at
+ * a NUL, so the prefix's byte count is bound. For text with no lone surrogate, which is all a name can be, a byte prefix is a character prefix. The page walks
+ * the names in byte order (the `BINARY` collation of a UTF-8 database) from the prefix itself, after the last name given, among rows at or under the log's last
+ * position at the list's first page. A name is never empty, so `stream > ''` holds for every one and the first page needs no statement of its own.
+ * `stream >= ?` changes no answer: it is there only so SQLite starts the index at the prefix, not at the first name of the log.
  */
-const NAMES = "SELECT DISTINCT stream FROM ledger_entries WHERE substr(CAST(stream AS BLOB), 1, ?) = CAST(? AS BLOB)";
+const NAMES = `SELECT DISTINCT stream FROM ledger_entries
+  WHERE stream >= ? AND stream > ? AND position <= ? AND substr(CAST(stream AS BLOB), 1, ?) = CAST(? AS BLOB)
+  ORDER BY stream LIMIT ?`;
 
 const encoder = new TextEncoder();
 
@@ -295,8 +300,10 @@ const drafted = (database: Database, kept: () => void): Provider.Draft => ({
     ]);
     kept();
   },
-  names: (prefix) =>
-    rowsOf(database, NAMES, [encoder.encode(prefix).length, prefix]).map((row) => decoded(() => readName(row).stream)),
+  names: ({ prefix, after, upTo, count }) =>
+    rowsOf(database, NAMES, [prefix, after ?? "", upTo, encoder.encode(prefix).length, prefix, count]).map((row) =>
+      decoded(() => readName(row).stream),
+    ),
 });
 
 const isFailed = Schema.is(Provider.Failed);

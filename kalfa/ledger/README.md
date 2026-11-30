@@ -80,9 +80,12 @@ const nextResult = (after: Revision) =>
 - **A wait ends otherwise only when its caller interrupts it.** A caller that must not wait long bounds it with `Effect.timeout`. A wait on a stream name no append
   would take waits until it is interrupted, as such a name reads nothing. An `after` that is no revision, sent past the types, dies with a defect naming `after`.
 - **`streams(prefix)` compares text, character by character.** `%`, `_`, `*`, `?`, `[`, `.` and `\` are plain characters, letter case counts, and the empty prefix
-  lists every stream. A stream exists once it holds an entry: one whose every append was refused is never listed. The names are taken when the list runs, as a
-  read takes its entries. A prefix with a lone surrogate lists nothing, since no stream name holds one; a prefix that is no text, sent past the types, dies with a
-  defect naming `prefix`. The order is no promise, so a caller that needs one sorts.
+  lists every stream. A stream exists once it holds an entry: one whose every append was refused is never listed. A list takes its names from storage one page
+  at a time, each page only when its caller pulls, so a list of many streams holds one page of names, not all of them. A page of names is the same size as a
+  page of a read, since a name counts toward an entry's bytes: 2 names at the default limit. The list gives the log as it stood at its first page: a stream
+  made while it runs is in the next list, and a stream appended to while it runs is given once. A failure of the storage on a later page ends the list with
+  that failure, after the names it already gave. A prefix with a lone surrogate lists nothing, since no stream name holds one; a prefix that is no text, sent
+  past the types, dies with a defect naming `prefix`. The order is no promise, so a caller that needs one sorts.
 
 ## A transaction
 
@@ -355,7 +358,8 @@ const program = Effect.gen(function* () {
 - **A wait hears its own build.** Each build has its own gate, statement cache and count of kept changes, so two layers on two databases share nothing, and a
   step of one may append to the other. Two builds over the *same* database are not supported: each would hear only its own appends in `wait`, and nothing
   catches it.
-- **Reads are not paged.** A read takes every matching entry of its stream in one `SELECT`, as the memory ledger takes its whole slice.
+- **Reads and lists are paged.** A read takes one page of its stream's entries in each `SELECT`, and a list one page of names, walked in UTF-8 byte order
+  after the last name it gave.
 - **The encoding is checked without a pragma.** The build reads the byte length of the text `a` (1 in UTF-8, 2 in UTF-16), the very compare a list makes,
   since a Durable Object's SQLite refuses `PRAGMA encoding`.
 
@@ -487,5 +491,6 @@ No log line holds them either. With the tracer off (`Effect.withTracerEnabled(fa
 A wait makes one span, `ledger.wait`, which lasts as long as the wait: `messaging.system.name` `kalfa.ledger`, `messaging.operation.name` `wait`,
 `kalfa.ledger.after`, `messaging.destination.name` when the stream is a name an append would take, and `kalfa.ledger.revision`, the revision answered. An
 interrupted wait ends its span interrupted. A list makes one, `ledger.streams`: `messaging.operation.name` `streams`, `kalfa.ledger.prefix` when the prefix is
-text with no lone surrogate, and `kalfa.ledger.stream_count`, the names given. Neither has an operation type: a wait answers a revision and no message, and a
+text with no lone surrogate, and `kalfa.ledger.stream_count`, the names given. It lasts the list's whole life, whatever its pages, and a list its caller stops
+early still ends it, counting the names of the pages it took. Neither has an operation type: a wait answers a revision and no message, and a
 list of names is no messaging operation, so `receive` fits neither.
