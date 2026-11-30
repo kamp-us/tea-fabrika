@@ -156,11 +156,12 @@ export const Order: Ordering.Order<RefName> = Ordering.make((a, b) => {
   return delta < 0 ? -1 : delta > 0 ? 1 : 0;
 });
 
-// git cannot hold both: one is a folder of the other. A name is never in its own way.
-const isBeside = (a: RefName, b: RefName): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
+// git cannot hold both: one is a folder of the other. A name is never in its own way, since it does not start with itself and a `/`.
+const isInTheWay = (other: RefName, ref: RefName): boolean =>
+  other.startsWith(`${ref}/`) || ref.startsWith(`${other}/`);
 
 /**
- * The first ref of `among` that git cannot hold beside `ref`, by `Order`, or none.
+ * The first ref of `among` in the way of `ref`, by `Order`, or none: git cannot hold the two at once.
  *
  * **Details**
  *
@@ -169,4 +170,4 @@ const isBeside = (a: RefName, b: RefName): boolean => a !== b && (a.startsWith(`
  * @category combinators
  */
 export const inTheWay = (ref: RefName, among: Iterable<RefName>): Option.Option<RefName> =>
-  Option.fromUndefinedOr([...among].filter((other) => isBeside(other, ref)).toSorted(Order)[0]);
+  Option.fromUndefinedOr([...among].filter((other) => isInTheWay(other, ref)).toSorted(Order)[0]);
