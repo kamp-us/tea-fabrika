@@ -55,9 +55,9 @@ interface AddedMove {
 }
 
 /** Any move of a recovery history. */
-type RMove = AnyMove | AddedMove;
+export type RMove = AnyMove | AddedMove;
 
-const added = (signer: number, device: number | undefined, sheet: number, seen: number): AddedMove => ({
+export const added = (signer: number, device: number | undefined, sheet: number, seen: number): AddedMove => ({
   _: "added",
   signer,
   device,
@@ -111,7 +111,7 @@ const moved = (before: Model, after: Model): ReadonlyArray<number> =>
     .map((row) => row.human);
 
 /** The state after a model is taken: the next revision, stamped on each human whose keys moved. */
-const step = (state: RState, model: Model): RState => {
+export const step = (state: RState, model: Model): RState => {
   const revision = state.revision + 1;
   const keysAt = new Map(state.keysAt);
 
@@ -337,12 +337,12 @@ export const recoveryScene = (scene: Scene, at: number): RFixture => {
 export const headOf = (fixture: RFixture): number => fixture.state.revision;
 
 /** The live sheet of a human in a fixture's model. */
-const liveSheet = (fixture: RFixture, human: number): number =>
+export const liveSheet = (fixture: RFixture, human: number): number =>
   fixture.state.model.rows.find((row) => row.human === human && row.kind === "recovery" && row.out === undefined)?.n ??
   -1;
 
 /** A live key of kind human of a human in a fixture's model. */
-const liveDevice = (fixture: RFixture, human: number): number =>
+export const liveDevice = (fixture: RFixture, human: number): number =>
   fixture.state.model.rows.find((row) => row.human === human && row.kind === "human" && row.out === undefined)?.n ?? -1;
 
 // ---- the classes of the plan, on the scene
@@ -496,7 +496,7 @@ interface RStep {
 }
 
 /** The next move of a recovery history at a state: valid most of the time, and one of each way to be wrong the rest. */
-const nextRMove = (state: RState, at: number, next: (limit: number) => number): RMove => {
+export const nextRMove = (state: RState, at: number, next: (limit: number) => number): RMove => {
   const model = state.model;
   const used = [
     ...model.rows.map((row) => row.n),
