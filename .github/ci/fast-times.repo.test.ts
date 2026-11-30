@@ -851,33 +851,38 @@ it("FT6: scenario: the program, run in a folder of reports and a run summary, ta
   });
 });
 
-// The entry's depth label, in both tables: each depth variable is named with its own value. The old name is unset and
-// the new one is `full`, so a swap of the two values or a dropped name shows.
+// The entry's depth label, in both tables: each depth variable is named with its own value. The program runs twice,
+// the two variables set to the two depths and then swapped, so a dropped name, a swap of the values, or a value written
+// as a fixed word each shows in one of the runs.
 it("FT9: scenario: the program's tables name both depth variables, each with its own value", () => {
   // Plant: drop the new name from the label; read `FABRIKA_TEST_DEPTH`'s value under the new name; misspell the
-  // new name's literal so it differs from `DEPTH_VARIABLE`.
-  inFolder((temp, write) => {
-    write("a/package.json", { name: "@a/a" });
-    write("a/.turbo/test-report.json", reportOf(temp, "a/src/A.test.ts"));
-    write(
-      ".turbo/runs/one.json",
-      summaryOf("turbo run test --affected", [
-        { scope: "@a/a", name: "test", kind: "miss", start: BASE, ms: 1500, exit: 0, directory: "a" },
-      ]),
-    );
+  // new name's literal so it differs from `DEPTH_VARIABLE`; write either name's value as a fixed `unset` or `full`.
+  for (const [old, kalfa] of [
+    ["fast", "full"],
+    ["full", "fast"],
+  ] as const) {
+    inFolder((temp, write) => {
+      write("a/package.json", { name: "@a/a" });
+      write("a/.turbo/test-report.json", reportOf(temp, "a/src/A.test.ts"));
+      write(
+        ".turbo/runs/one.json",
+        summaryOf("turbo run test --affected", [
+          { scope: "@a/a", name: "test", kind: "miss", start: BASE, ms: 1500, exit: 0, directory: "a" },
+        ]),
+      );
 
-    const { FABRIKA_TEST_DEPTH: _old, ...env } = process.env;
-    const text = tablesIn(temp, { ...env, [DEPTH_VARIABLE]: "full" });
-    const labels = text
-      .split("\n")
-      .filter((line) => line.includes("FABRIKA_TEST_DEPTH") || line.includes(DEPTH_VARIABLE));
-    expect(labels).toHaveLength(2);
+      const text = tablesIn(temp, { ...process.env, FABRIKA_TEST_DEPTH: old, [DEPTH_VARIABLE]: kalfa });
+      const labels = text
+        .split("\n")
+        .filter((line) => line.includes("FABRIKA_TEST_DEPTH") || line.includes(DEPTH_VARIABLE));
+      expect(labels).toHaveLength(2);
 
-    for (const line of labels) {
-      expect(line).toContain("FABRIKA_TEST_DEPTH unset");
-      expect(line).toContain(`${DEPTH_VARIABLE} full`);
-    }
-  });
+      for (const line of labels) {
+        expect(line).toContain(`FABRIKA_TEST_DEPTH ${old}`);
+        expect(line).toContain(`${DEPTH_VARIABLE} ${kalfa}`);
+      }
+    });
+  }
 });
 
 afterAll(() => {
