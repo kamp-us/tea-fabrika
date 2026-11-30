@@ -77,8 +77,9 @@ const program = Effect.gen(function* () {
   changed. A replaced file keeps its mode, a new file is `100644`, and the message is kept byte for byte.
 - **Failures every write shares** are `WriteError`: `HostUnavailable`, `HostRefused` and `WriteMayHaveApplied`. Only `WriteMayHaveApplied`
   means the write may have applied: read back before a retry. A read never fails with it.
-- **A write is a value** of one kind (`Write<"commit">`, `Write<"comment">`), as a read is, and only the constructors of `Write` make one.
-  Its kind gives its answer and its failures. It holds its ask as data, and nothing a program can call.
+- **A write is a value** of one kind (`Write<"commit">`, `Write<"comment">`), as a read is, made by `Write.Write.commit` or
+  `Write.Write.comment`. Its kind gives its answer and its failures. It holds its own copy of its ask, as data, and nothing a program can
+  call; its name and attributes come from that copy, so even a write made by hand at run time records what the host is asked.
 - **One writer for each kind of write.** A host commit goes through `CodeHost.CommitWriter`, and a comment through `CodeHost.CommentWriter`;
   each takes a write of its own kind and of no other. They are services beside `CodeHost`, so a program that only reads cannot write, and
   one that only comments cannot commit, by type. A host's layer gives a writer for each kind it offers, so a program that commits over a
@@ -121,7 +122,8 @@ The app records each write; this package does not. Every write goes through its 
 built over the host's one, and sees each of them. A program reaches no write but through the writers its context holds: the root exports
 no way to make a writer, a write holds nothing but `name`, `attributes` and `answered`, a writer found by forging its key string is the
 app's own, recorded one, and a writer taken from another layer writes only to that layer's own host. Everything a record needs is plain
-and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. An error is
+and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. All three come from
+the write's own copy of its ask, the one its writer hands the host, never from a value given beside it. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
 ```ts

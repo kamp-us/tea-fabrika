@@ -80,15 +80,22 @@ that commits through GitHub's `Writer` with memory's `Commits` compiled and then
 - A write is `Write<K>`, typed by its kind alone (`Write<"commit">`, `Write<"comment">`): its answer and failures come
   from one kind table in `src/internal/write.ts`. A write holds its ask as data in a `#` field, never a function, so
   a write made by hand through its constructor at run time hands the forger no adapter function: it can only be
-  carried out by a writer, which is the door the recorder wraps. `Write.Write.commit` and `Write.Write.comment` stay.
+  carried out by a writer, which is the door the recorder wraps. `Write.Write.commit` and `Write.Write.comment` stay
+  (as the two functions of a `Write` object; fix round 3 below).
 - `writerOf(adapter)` in `src/internal/write.ts` makes a kind's writer over one adapter function: the same
   `codehost.<name>` span with the same attributes. No hand list of kinds is left (the recheck's finding 2): a kind is
   one entry of the kind table, one constructor of `Write` and one writer service.
 - The README's recorder wraps each kind's writer.
 
-Doubt (the 20%): two services where there was one means a recorder wraps two; a third kind means a third. A write
-built through the run-time constructor with made-up attributes is still a real write through the recorder, which
-then records the made-up attributes; it reaches no adapter past the recorder.
+Fix round 3 closes the gap the recheck found here: a write's name, attributes and `answered` came in beside its ask,
+so a write built through the run-time constructor could post a real comment while the recorder logged another kind
+and repository. Now each kind is its own class (`CommitWrite`, `CommentWrite`) whose constructor takes only the ask,
+keeps a copy of it read once through the kind's Schema, and derives the name, attributes and `answered` from that copy.
+A writer reads the ask through its kind's `#` field, so a write of the other class fails JavaScript's own brand check
+and the host is asked nothing; an ask the Schema refuses throws when the write is made; and an ask with two faces, or
+one changed after, is the copy the record describes. F7 holds it, over `/memory` and `/github`. 85%.
+
+Doubt (the 20%): two services where there was one means a recorder wraps two; a third kind means a third.
 
 ## The forge paths, all four
 
