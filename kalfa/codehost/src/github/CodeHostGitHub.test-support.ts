@@ -929,8 +929,10 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
       post: CommentOutcome,
     ) =>
     (): StepFailure => ({ label, answers, check, post });
-  const replying = (status: number, body: Record<string, string>) => (route: GitHub.RouteName) =>
-    GitHubTest.layer([raw(route, status, JSON.stringify(body))]);
+  const replying =
+    (status: number, body: Record<string, string>, headers: Readonly<Record<string, string>> = {}) =>
+    (route: GitHub.RouteName) =>
+      GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)]);
   const throwing = (reason: GitHub.GitHubError["reason"]) => (route: GitHub.RouteName) =>
     failing(new GitHub.GitHubError({ operation: route, reason }));
 
@@ -943,20 +945,26 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
         "HostUnavailable",
       )(),
     ),
+    always("(e2) 429", replying(429, { message: `Too many ${word}` }), "HostUnavailable", "HostUnavailable")(),
     always(
-      "(e2) ClientError 429",
-      replying(429, { message: `Too many ${word}` }),
+      "(e2) 403, a primary rate limit",
+      replying(
+        403,
+        { message: `API rate limit exceeded for installation ID ${word}.` },
+        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(DateTime.toEpochMillis(until) / 1000) },
+      ),
       "HostUnavailable",
       "HostUnavailable",
     )(),
+    // The client reads a limit from GitHub's headers, never its text: the primary limit's words alone are a 403 like any other.
     always(
-      "(e2) ClientError 403, a primary rate limit",
+      "(e3) ClientError 403, the primary limit's text and no header",
       replying(403, { message: `API rate limit exceeded for installation ID ${word}.` }),
-      "HostUnavailable",
-      "HostUnavailable",
+      "HostRefused",
+      "HostRefused",
     )(),
     always(
-      "(e2) ClientError 403, a secondary rate limit",
+      "(e2) 403, a secondary rate limit",
       replying(403, { message: `You have exceeded a secondary rate limit. ${word}` }),
       "HostUnavailable",
       "HostUnavailable",
@@ -1034,7 +1042,7 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
   ];
 };
 
-export const STEP_FAILURE_CLASSES = 23;
+export const STEP_FAILURE_CLASSES = 24;
 
 /** (e8): a 201 the post cannot make a `Comment` of. Each may have posted. */
 export const badPosts = (id: number): ReadonlyArray<readonly [label: string, body: Record<string, Schema.Json>]> => [
