@@ -117,10 +117,12 @@ const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => 
 - **What fails the stream.** A page that fails, with the error `call` gives for that reply (`RateLimited` as the service gave it);
   a `link` header that cannot be read, or one with two next links; and a next link to a query this stream already sent, which
   would never end. Each header failure is an `Undecodable` answer that names no part of the header, and the page that came with the
-  header is given first. A stream never ends as if the list were done when it was not.
+  header is given first. A stream never ends as if the list were done when it was not. A stray comma (an empty list element, RFC
+  9110 section 5.6.1.2) is skipped, any number of them; a header with no link in it at all fails the stream.
 - **Which routes.** Only a GET with a declared `success` and no 2xx without a body compiles, since a write sent once per page would
-  repeat it. The types cannot tell which GETs are lists, so any such GET is taken, and a single read is a stream of one page. A
-  route forced past the types dies when the stream runs, naming the route, and nothing is sent.
+  repeat it. A route typed over several route names, such as `GitHub.AnyRoute`, does not compile either. The types cannot tell
+  which GETs are lists, so any such GET is taken, and a single read is a stream of one page. A route forced past the types dies
+  when the stream runs, naming the route, and nothing is sent.
 - **The page size is yours.** Declare `per_page` on the route as the other query keys are, and give it. `pages` sets none, so a
   route with no `per_page` sends none. GitHub lowers a size past its limit (100 for most routes) by itself.
 - **No cap.** There is no page or item limit and no setting for one: a caller bounds a read with `Stream.take`, and a cap in the
@@ -146,7 +148,15 @@ the `GitHub` service gives.
   for a `retry-after` alone or any 429. `until` is, for primary, `x-ratelimit-reset`, else `retry-after`, else one minute from
   now; for secondary, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply.
   `resource` is `x-ratelimit-resource`, there only when GitHub sent one. A 403 that only says "API rate limit exceeded" in its
-  message, with no header, stays a `ClientError`. Nothing waits or sends again.
+  message, with no header, stays a `ClientError`. `until` is GitHub's time, with no margin. The live client and the fake wait
+  until one second past `until` (Octokit's margin, for GitHub's rounding) and send the same request again, as many times as
+  GitHub limits it, and fail with the last `RateLimited` only when the waiting of that one request, in all, would pass
+  `github.longest-wait`. A wait that would pass it fails at once, with no sleep. Only the limited request is sent again: a page
+  of `pages`, never the pages before it. The live client waits above the login, so each resend goes with the login's current
+  token (a new one when the old expired while it waited), and a limited token ask during a call is waited out once, as part of
+  that call. An App or installation login's own check, when the Layer is built, does not wait: a limit there fails the Layer
+  with `RateLimited` at once. The span keeps the limit, its time and its resource of the last limit only. Nothing but a rate
+  limit is sent again.
 - `ServerError`: GitHub answered 5xx. `mayHaveApplied` is `true` for a write, which GitHub may have carried out before it
   failed, and `false` for a read.
 - `Unavailable`: the request got no answer at all. It comes from a live client, never from `call` alone. `mayHaveApplied` is as
@@ -170,8 +180,11 @@ wrapper for a cause is told, in the lint config and by name, to leave this class
 Each call runs in one span, `github.call`, with `http.request.method`, `kalfa.github.operation` (the route text) and, once a
 reply came, `http.response.status_code`. A logged-in call that was sent again also has `kalfa.github.skew`, the whole
 seconds GitHub's clock is ahead of ours that the JWT was signed again with, or `kalfa.github.retries`, how many times a 401
-was sent again; each is there only when it happened. No path, query, header or value is put in it. The package never logs
-and never prints.
+was sent again; each is there only when it happened. A rate-limited reply adds its status; a call that gave up on a limit
+adds `kalfa.github.limit`, `kalfa.github.until` (GitHub's time, as ISO text) and `kalfa.github.resource` when GitHub sent
+one, all of the last limit; a request that waited
+adds `kalfa.github.waits`, how many times, and `kalfa.github.waited`, the ms from its first limit to its last resend. No
+path, query, header or value is put in it. The package never logs and never prints.
 
 ## Call the real GitHub
 
@@ -187,7 +200,8 @@ import { SettingGroup } from "@kalfa/config";
 import { FetchHttpClient } from "effect/http";
 import { Effect, Layer, Redacted } from "effect";
 
-// The app joins GitHub's settings into its own group: github.api-url, github.poll-interval and github.redirects.
+// The app joins GitHub's settings into its own group: github.api-url, github.poll-interval, github.redirects and
+// github.longest-wait.
 const group = SettingGroup.make("demo", ...GitHubSettings.all);
 
 const live = Layer.unwrap(
@@ -200,7 +214,10 @@ const live = Layer.unwrap(
 - **The settings** are checked when the app starts, so a wrong value stops it with its file and line. `github.api-url` is an
   https address with no user, password, query or fragment (default `https://api.github.com`, or `https://<host>/api/v3` for
   GitHub Enterprise Server). `github.poll-interval` is a length of time (default `30 seconds`). `github.redirects` is how many
-  redirects one call follows, 0 to 20 (default 20). The Layer takes only a value that passed, so a plain text does not compile.
+  redirects one call follows, 0 to 20 (default 20). `github.longest-wait` is the longest wait: how long one request may wait
+  out GitHub's rate limits, in all, before it fails with `RateLimited` (default `15 minutes`; `0 seconds` never waits). It is a
+  length of time from 0 up, so a negative one and `Infinity` stop the start. The Layer takes only a value that passed, so a
+  plain text does not compile.
 - **The login** is `GitHub.Login.Token`, `GitHub.Login.App` or `GitHub.Login.Installation`. A plain token is held as a
   `Redacted`, and nothing is checked or sent when its Layer is built. An App or installation login is checked when the Layer is
   built, below.
@@ -270,6 +287,30 @@ const live = GitHubLive.layer({ login: bot, settings });
   `auth: "none"` route are never sent again.
 - **What never shows:** no form of the key, a JWT or an installation token is in an error, a span or a log line.
 
+### A narrowed token of your own
+
+`@kalfa/github/AccessToken` gives `AccessToken`, the token ask as one ordinary operation: a caller that needs a new token for
+each narrowing, and GitHub's whole answer, runs it with `GitHub.call` over a service logged in as the App.
+
+```ts
+import * as GitHub from "@kalfa/github";
+import { AccessToken } from "@kalfa/github/AccessToken";
+
+// POST /app/installations/678/access_tokens, sent as the App, with exactly the parts given.
+const token = GitHub.call(AccessToken, {
+  params: { installation_id: 678 },
+  payload: { repositories: ["hello-world"], permissions: { issues: "write" } },
+});
+```
+
+- **What is sent.** `repositories` and `permissions` as given; a part left out is not sent, never as `null`. The call takes no
+  per-call token: it goes as the App.
+- **What comes back.** `token` as a `Redacted` from the moment it is read, `expires_at` as an instant, and GitHub's own
+  `permissions`, `repository_selection` and `repositories` when GitHub sends them. `permissions` is read whole, as `unknown`, so a
+  caller decodes it with its own Schema and a permission GitHub adds later is seen.
+- **The client keeps none of it.** No cache and no renewal: the caller decides what the token means and when it ends.
+- **Why its own entry point.** The root re-exports `Login`, so a route declared there would load before `route` exists.
+
 The real GitHub is read once per run by `GitHubLive.integration.test.ts`, anonymously: an anonymous read of a repo, `/zen` and
 a missing repo. It skips, with its reason, when GitHub's limit of 60 an hour for the address is used up.
 
@@ -297,14 +338,17 @@ const layer = GitHubTest.layer([
   value is part of the description's answer: every key is optional, at any depth, and a key the description lacks does not
   compile. Fields the caller does not read are fine, as GitHub sends them.
 - **`refuse(op, said)`** replies with a 4xx and GitHub's own error body, which `call` reads as it reads GitHub's. The fake runs
-  the live client's rate-limit rule, so `refuse` with status 429, or a 403 whose message names a secondary rate limit, fails
-  with `RateLimited`.
+  the live client's rate-limit rule, so `refuse` with status 429, or a 403 whose message names a secondary rate limit, is a
+  rate limit: the fake waits it out on the Clock and asks again, as the live client does. A refusal answers the same each time,
+  so it fails with `RateLimited` once the waiting passes the longest wait.
 - **A login** is not needed: the fake stands where the live Layer goes, so a caller's test never logs in. A request the fake is
   handed says who it would go as in `auth` (`Login`, `App`, `None` or `Token`). This package's own laws log in as the App and as
   an installation over this fake, with throwaway keys, in Node and in workerd.
 - **`layer(answers, options)`** answers each request with the first answer for its route text. A request no answer covers dies,
   naming the route, since a test that forgot to declare it has a bug. `poll` is the service's poll interval, 30 seconds by
-  default.
+  default. `longestWait` is the longest wait, `github.longest-wait`'s default of 15 minutes unless given. A test whose answer
+  is a rate limit waits on `TestClock`, so it hangs unless it moves the clock; give `{ longestWait: "0 seconds" }` to see the
+  `RateLimited` at once. Each try calls the answer again, so an answer that counts can limit, then answer.
 - **`pages(op, list)`** answers a list route with several pages: page k of `list` answers the request whose `page` query is k (none
   is 1), and GitHub's `link` header is written between the pages (`next` and `last` on every page but the last, `prev` and `first`
   on every page after the first). Each page is typed as `answer`'s value is, the list holds at least one page, a request past the

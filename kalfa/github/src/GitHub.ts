@@ -332,8 +332,10 @@ export class GitHubError extends Schema.TaggedError<GitHubError, { readonly bran
  * message names a "secondary rate", `primary` when `x-ratelimit-remaining` is `0`, and `secondary` for a `retry-after` alone or
  * any 429. `until` is, for a primary limit, `x-ratelimit-reset`, else `retry-after`, else one minute from now; for a secondary
  * one, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply, and a header that
- * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. No service waits or
- * sends again.
+ * holds no time is read as absent. `resource` is `x-ratelimit-resource`, there only when GitHub sent one. `until` is GitHub's
+ * time, with no margin. The live client and the fake wait until one second past `until` and send the request again, and fail
+ * with the last limit read only when the waiting of that request would pass `github.longest-wait`. The live Layer's login check
+ * at build does not wait.
  *
  * @category errors
  */
@@ -349,8 +351,9 @@ export class RateLimited extends Schema.TaggedError<RateLimited, { readonly bran
  *
  * **Details**
  *
- * `send` answers a request with GitHub's reply, or fails with what the service holds: `GitHubError` or `RateLimited`. `poll`
- * is how often a watch asks again.
+ * `send` answers a request with GitHub's reply, or fails with what the service holds: `GitHubError` or `RateLimited`. The
+ * live client and the fake wait out a rate limit inside `send`; a service made by hand need not. `poll` is how often a watch
+ * asks again.
  *
  * @category services
  */
@@ -603,7 +606,10 @@ const run = Effect.fn("github.call")(function* (
  * `null` is. The call fails with `GitHubError` when the input cannot be encoded (nothing is sent then), when GitHub answers
  * with a 4xx, or when the answer cannot be read, and with `RateLimited` when the service says so. It runs in the span
  * `github.call`, with `http.request.method`, `http.response.status_code` and `kalfa.github.operation`: no path, no query and
- * no value is put in it.
+ * no value is put in it. On a rate-limited reply the live client and the fake add its status; on a call that gives up on a
+ * limit, `kalfa.github.limit`, `kalfa.github.until` and `kalfa.github.resource` (when GitHub sent one) of the last limit; and
+ * on a wait `kalfa.github.waits` (how many) and `kalfa.github.waited` (ms, from the first limit to the last resend), each there
+ * only when it happened.
  *
  * @category calls
  */
@@ -616,13 +622,14 @@ export const call = run as <Op extends AnyRoute>(
 ) => Effect.Effect<Success<Op>, GitHubError | RateLimited, GitHub | Services<Op>>;
 
 /**
- * What `pages` takes beside the route: nothing for a GET with a declared answer and no 2xx without a body, and a readable
- * refusal for any other route, so the argument does not compile.
+ * What `pages` takes beside the route: nothing for one GET route with a declared answer and no 2xx without a body, and a
+ * readable refusal for any other route, so the argument does not compile.
  *
  * **Details**
  *
  * Each member of a union of routes is checked on its own and the results are put together by intersection: a plain union of
- * the checks would be `unknown` as soon as one member passes, and a route that must be refused would get through.
+ * the checks would be `unknown` as soon as one member passes, and a route that must be refused would get through. A route
+ * typed over several route names, such as a widened `AnyRoute`, is refused as a whole.
  *
  * @category models
  */
@@ -723,7 +730,7 @@ const paged = (op: AnyRoute, given: CallInput) =>
  *
  * **Details**
  *
- * Only a GET with a declared success and no 2xx without a body compiles; a route forced past the types dies when the stream runs,
+ * Only one GET route with a declared success and no 2xx without a body compiles; a route forced past the types dies when the stream runs,
  * naming the route, before anything is sent. The first request is the one `call` would send. After each page the `link` header
  * is read by RFC 8288, and the next request is the same request with the query of the `rel="next"` link in place of its own, on the
  * route's own path (GitHub writes `/repositories/<id>/` in its links, and the token never goes to an address GitHub wrote). No

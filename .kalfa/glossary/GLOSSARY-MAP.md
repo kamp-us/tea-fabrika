@@ -179,7 +179,7 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
 - **Host account vs speaker vs sender:** a host account is a name the host knows; Identity says who is behind it through
   a link, as it does for Conversation's speaker. A sender is only the client or summoned agent the gateway or the brain stamped.
-- **Code hosting takes a Permissions proof** by its object when it makes an access grant, and imports neither Permissions nor Secrets; the
+- **Code hosting takes a Permissions proof** by its object, and the actions it allowed, when it makes an access grant, and imports neither Permissions nor Secrets; the
   key it asks the host with is `@kalfa/github`'s (decisions 0057, 0103).
 - **Access grant vs grant:** an access grant is Code hosting's short-lived host credential; a grant is Identity's
   signed entry that lets one new key in. Say "access grant" in full; a bare "grant" is Identity's.

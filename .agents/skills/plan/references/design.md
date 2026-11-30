@@ -93,7 +93,7 @@ checked on every pull
 ## Checks a plan picks
 
 - **A check on the shape of code is a lint rule, never a test:** oxlint's own rule where one exists
-  (`no-restricted-imports`), else ours in `oxlint-plugins/`. A plan asks "lint, type or test?" of
+  (`no-restricted-imports`), else ours in `kalfa/quality/src/oxlint/`. A plan asks "lint, type or test?" of
   every law.
 - **A check that can block needs its false alarms measured first:** about 0% to block, up to 10% to
   only advise (Google, CACM 2018). Every number in a rule needs a source or our own data. A tool's

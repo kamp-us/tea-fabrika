@@ -3,20 +3,33 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Identity: a project's keys, each change signed over exact bytes, and the pure value that applies them in order.",
+  "description": "Identity: a project's keys, each change signed over exact bytes, the pure value that applies them in order, and the Membership service that keeps them in a membership log.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {
     ".": "./src/index.ts",
+    "./memory": "./src/MemoryLog.ts",
+    "./test": "./src/MembershipTest.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {
+    "@kalfa/ledger": "workspace:*",
     "@noble/curves": "2.4.0"
   },
   "peerDependencies": {
-    "effect": "catalog:"
+    "@effect/vitest": "catalog:",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@effect/vitest": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

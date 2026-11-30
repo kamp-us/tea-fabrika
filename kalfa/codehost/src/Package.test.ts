@@ -1,4 +1,4 @@
-// K1 and K2: what the package's own files say. K1 reads the manifest at head, K2 the root entry point. They run in memory on every pull request.
+// K1 to K3: what the package's own files say. K1 reads the manifest at head, K2 the root entry point, K3 what every entry point but `/github` (K4, in its own tests) and the internal write file export. They run in memory on every pull request.
 // The package stands alone (decision on small libraries usable alone): it depends on three other packages of this repository, source control, the
 // settings engine and diagnostics (for the hidden cause of an error), and takes GitHub's client only as an optional peer, for its `/github` entry point
 // (decision 0048). The words K1 looks for are written
@@ -10,12 +10,15 @@ import { Schema } from "effect";
 import * as AccessGrant from "./AccessGrant.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
+import * as CodeHostTestEntry from "./CodeHostTest.ts";
 import * as Comment from "./Comment.ts";
 import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
+import * as InternalWrite from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
+import * as MemoryHostEntry from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
 import * as Settings from "./Settings.ts";
@@ -141,4 +144,92 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.Comment, "the comment").toBe(Comment);
   expect(Codehost.Issue, "the issue").toBe(Issue);
   expect(Codehost.AccessGrant, "the access grant").toBe(AccessGrant);
+});
+
+// K3. Plant: export a shared writer from `CodeHost.ts`; export `writerOf` at the top of the root entry point; export the reader of a write's ask from
+// `internal/write.ts`; export `writerOf` from `/memory` or `/test`.
+it("K3 scenario: every entry point of the manifest gives exactly its own names, the root's CodeHost the reading service, the two writers and make and no writer of every kind, Write only the class, and the internal write file the two write classes, Write and writerOf, and no reader", () => {
+  // scenario: a module's export list is one fixed value; no generated input says what a module exports.
+  const entries: Readonly<Record<string, readonly [module: object, names: ReadonlyArray<string>]>> = {
+    ".": [
+      Codehost,
+      [
+        "AccessGrant",
+        "ChangeRequest",
+        "CodeHost",
+        "Comment",
+        "Errors",
+        "HostAccount",
+        "HostCommit",
+        "Issue",
+        "Read",
+        "RepositoryPath",
+        "Settings",
+        "Write",
+      ],
+    ],
+    "./memory": [
+      MemoryHostEntry,
+      [
+        "BadHost",
+        "MemoryHost",
+        "Unclear",
+        "add",
+        "answer",
+        "answerGrants",
+        "change",
+        "clear",
+        "comment",
+        "commit",
+        "empty",
+        "fail",
+        "failGrants",
+        "file",
+        "give",
+        "grantAs",
+        "grants",
+        "handOut",
+        "hold",
+        "install",
+        "layer",
+        "point",
+        "trouble",
+      ],
+    ],
+    "./test": [
+      CodeHostTestEntry,
+      [
+        "COMMENT_LAWS",
+        "COMMIT_LAWS",
+        "GRANT_LAWS",
+        "LAWS",
+        "accessGrants",
+        "comments",
+        "hostCommits",
+        "lawsRun",
+        "suite",
+      ],
+    ],
+  };
+
+  // `/github` is checked by K4 in `github/CodeHostGitHub.test.ts`: the core's tests do not import the GitHub adapter.
+  expect(
+    Object.keys(manifest().exports)
+      .filter((each) => each !== "./package.json")
+      .toSorted(),
+    "every entry point of the manifest is checked, here or by K4",
+  ).toEqual([...Object.keys(entries), "./github"].toSorted());
+
+  for (const [entry, [module, names]] of Object.entries(entries)) {
+    expect(Object.keys(module).toSorted(), `${entry}: exactly its own names, and no writer`).toEqual(names.toSorted());
+  }
+
+  expect(
+    Object.keys(Codehost.CodeHost).toSorted(),
+    "the root's CodeHost: no writer a program could write past the app's with",
+  ).toEqual(["CodeHost", "CommentWriter", "CommitWriter", "make"].toSorted());
+  expect(Object.keys(Codehost.Write).toSorted(), "the root's Write: the class alone").toEqual(["Write"]);
+  expect(Object.keys(InternalWrite).toSorted(), "the internal write file: no reader of what a value holds").toEqual(
+    ["CommentWrite", "CommitWrite", "Write", "writerOf"].toSorted(),
+  );
 });

@@ -54,6 +54,10 @@ export const raw = (
 
 const POLL = Duration.seconds(30);
 
+// The fake waits out a rate limit by default, as the live client does; these classes test a limit the client gave up on, so it
+// fails at once.
+const NEVER_WAIT = { longestWait: "0 seconds" } as const;
+
 /** A `GitHub` service that fails every request with this error, as a live client or a rate limit does. */
 const failing = (error: GitHub.GitHubError | GitHub.RateLimited): Layer.Layer<GitHub.GitHub> =>
   Layer.succeed(GitHub.GitHub, { send: () => Effect.fail(error), poll: POLL });
@@ -517,7 +521,7 @@ interface ClientFailure {
 const replying =
   (status: number, body: Record<string, string>, headers: Readonly<Record<string, string>> = {}) =>
   (route: GitHub.RouteName) =>
-    GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)]);
+    GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)], NEVER_WAIT);
 
 const failingWith =
   (reason: (route: GitHub.RouteName) => GitHub.GitHubError | GitHub.RateLimited) => (route: GitHub.RouteName) =>
@@ -854,7 +858,9 @@ const fromComments: Layer.Layer<GitHub.GitHub, never, Commenting> = Layer.effect
           Effect.flatMap(
             Ref.modify(cell, (now) => respond(now, request)),
             (answers) =>
-              GitHub.GitHub.use((fake) => fake.send(request)).pipe(Effect.provide(GitHubTest.layer(answers))),
+              GitHub.GitHub.use((fake) => fake.send(request)).pipe(
+                Effect.provide(GitHubTest.layer(answers, NEVER_WAIT)),
+              ),
           ),
         poll: POLL,
       }),
@@ -932,7 +938,7 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
   const replying =
     (status: number, body: Record<string, string>, headers: Readonly<Record<string, string>> = {}) =>
     (route: GitHub.RouteName) =>
-      GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)]);
+      GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)], NEVER_WAIT);
   const throwing = (reason: GitHub.GitHubError["reason"]) => (route: GitHub.RouteName) =>
     failing(new GitHub.GitHubError({ operation: route, reason }));
 

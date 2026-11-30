@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * `CodeHost` is the service that reads and `Read` the value that asks it; `CodeHost.Writer` is the service that writes and `Write` the value it carries out. A host held in memory is `@kalfa/codehost/memory`, and the laws every host adapter passes are `@kalfa/codehost/test`.
+ * `CodeHost` is the service that reads and `Read` the value that asks it; `CodeHost.CommitWriter` and `CodeHost.CommentWriter` are the services that write, one for each kind, and `Write` the value they carry out. A host held in memory is `@kalfa/codehost/memory`, and the laws every host adapter passes are `@kalfa/codehost/test`.
  */
 /**
  * An access grant: the ask, what was given, the service that gives one, and `make`, which wraps an adapter's `give`.
@@ -20,7 +20,7 @@ export * as AccessGrant from "./AccessGrant.ts";
 export * as ChangeRequest from "./ChangeRequest.ts";
 
 /**
- * The services that read from a host and write to it, and `make` and `writer`, which wrap an adapter's reads and writes.
+ * The services that read from a host and write to it, and `make`, which wraps an adapter's reads.
  *
  * @category services
  */
