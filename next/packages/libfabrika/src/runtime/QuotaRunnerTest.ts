@@ -125,8 +125,17 @@ const call = Effect.fnUntraced(function* (
   return yield* use(yield* w.runner(name));
 });
 
-export const suite = (open: (limits: Limits) => Effect.Effect<World, unknown, Scope.Scope>) =>
-  describe("P34c runner quota laws", () => {
+/** The law groups. Each runs in its own file, `QuotaRunner.<group>.test.ts`, so Vitest spreads them over workers. */
+export const groups = ["charges", "full", "replay", "timers"] as const;
+
+export type Group = (typeof groups)[number];
+
+export type Open = (limits: Limits) => Effect.Effect<World, unknown, Scope.Scope>;
+
+// Each law sits inside exactly one group's function, so a law runs in one group and no other.
+// `satisfies` refuses a missing group and an extra one.
+const laws = {
+  charges: (open) => {
     it.effect.prop(
       "Q5 replacements, deletion of replaceable content and unchanged saves charge exact byte deltas",
       { tape: Tape },
@@ -216,6 +225,113 @@ export const suite = (open: (limits: Limits) => Effect.Effect<World, unknown, Sc
       options,
     );
 
+    it.effect.prop(
+      "Q8 reserve exhaustion keeps saved work, faults durably, and only checked person restart resumes",
+      { tape: Tape },
+      ({ tape }) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const w = yield* open(defaults);
+            yield* TestClock.setTime(1_000);
+            expect(yield* w.msg("alpha:1", "healthy", Msg.cases.inc.make({}))).toHaveProperty("_tag", "accepted");
+            const old = yield* w.program("sample/alpha");
+            const location = required(tape[0]).pick % 3;
+            const resource = required(tape[0]).amount % 2 === 0 ? "writes" : "storage";
+            // A limit of N admits N writes, as Q17's cap of 2 admits a message that counts 2. So the room
+            // left is drawn. With none, the call's first recovery write runs out. With one at the
+            // Project alone, the call's recovery writes there may fit, and then a later one, on a
+            // saved alarm, runs out.
+            const spare = required(tape[1]).pick % 2;
+
+            const tighten = (allowance: Limits["recovery"]["process"]) => ({
+              ...allowance,
+              ...(resource === "writes" ? { writes: spare } : { bytes: 1 }),
+            });
+
+            w.limits({
+              ...defaults,
+              recovery: {
+                project: location === 0 ? defaults.recovery.project : tighten(defaults.recovery.project),
+                process: location === 1 ? defaults.recovery.process : tighten(defaults.recovery.process),
+              },
+            });
+            const failure = yield* Effect.result(w.msg("alpha:1", "pending", Msg.cases.throw.make({})));
+            expect(failure).toHaveProperty("_tag", "Failure");
+            const fits = location === 1 && resource === "writes" && spare === 1;
+            const later = fits && (yield* w.local("alpha:1")).fault === null;
+
+            if (later) {
+              // Its recovery writes fit, so this call met no exhaustion: it fails with the step's own failure.
+              expect(failure).toHaveProperty("failure._tag", "ProgramDown");
+              expect(failure).toHaveProperty("failure.reason", "step");
+              expect(failure).toHaveProperty("failure.cause", expect.any(TypeError));
+
+              // Only the alarms the product saved move the clock, until one meets the full window.
+              for (let n = 0; n < 16 && (yield* w.local("alpha:1")).fault === null; n++) {
+                const at = yield* w.alarm("alpha:1");
+                expect(at).not.toBeNull();
+                yield* TestClock.setTime(required(at ?? undefined));
+                yield* Effect.result(call(w, "alpha:1", (r) => r.due(required(at ?? undefined))));
+              }
+
+              // The write that ran out was not charged: the window never passes its limit.
+              expect((yield* w.projectRecovery("alpha:1")).writes).toBeLessThanOrEqual(spare);
+            } else {
+              expect(failure).toHaveProperty("failure._tag", "QuotasError");
+              expect(failure).toHaveProperty("failure.reason._tag", "RecoveryReserveExhausted");
+              expect(failure).toHaveProperty("failure.reason.resource", resource);
+              expect(failure).toHaveProperty("failure.reason.location", location === 1 ? "project" : "process");
+              expect(failure).toHaveProperty("failure.reason.cause._tag", "ProgramDown");
+              expect(failure).toHaveProperty("failure.reason.cause.reason", "step");
+              expect(failure).toHaveProperty("failure.reason.cause.cause", expect.any(TypeError));
+            }
+
+            const stopped = yield* w.local("alpha:1");
+            expect(stopped.fault).not.toBeNull();
+            expect(stopped.fault).toHaveProperty("_tag", "RecoveryReserveExhausted");
+            expect(stopped.fault).toHaveProperty("resource", resource);
+            expect(stopped.fault).toHaveProperty("location", location === 1 ? "project" : "process");
+            const saved = yield* w.journal("alpha:1");
+            const checkpoint = yield* w.checkpoint("alpha:1");
+            const entries = yield* w.entries;
+
+            for (const [n, c] of tape.entries()) {
+              yield* TestClock.setTime(120_000 + n * 60_001);
+
+              if (c.reopen) {
+                yield* w.reopen;
+              }
+
+              yield* Effect.result(
+                call(w, "alpha:1", (r) => (c.pick % 2 === 0 ? r.due(120_000 + n * 60_001) : r.open("poll"))),
+              );
+              expect((yield* w.local("alpha:1")).fault).toEqual(stopped.fault);
+              expect(yield* w.journal("alpha:1")).toEqual(saved);
+              expect(yield* w.checkpoint("alpha:1")).toEqual(checkpoint);
+              expect(yield* w.entries).toEqual(entries);
+              const repeated = yield* Effect.result(w.msg("alpha:1", "pending", Msg.cases.throw.make({})));
+              expect(repeated).toHaveProperty("_tag", "Failure");
+              expect(repeated).toHaveProperty("failure._tag", "QuotasError");
+              expect(repeated).toHaveProperty("failure.reason._tag", "RecoveryReserveExhausted");
+            }
+
+            w.limits(defaults);
+            expect(yield* Effect.result(w.restart("alpha:1", "agent-restart", false))).toHaveProperty(
+              "_tag",
+              "Failure",
+            );
+            expect((yield* w.local("alpha:1")).fault).toEqual(stopped.fault);
+            yield* w.restart("alpha:1", "person-restart", true);
+            yield* w.drain("alpha:1");
+            expect((yield* w.local("alpha:1")).fault).toBeNull();
+            expect((yield* w.program("sample/alpha")).bytes).toBe(old.bytes);
+            expect(yield* w.input("beta:1", "unaffected", Msg.cases.inc.make({}))).toHaveProperty("_tag", "placed");
+          }),
+        ),
+      options,
+    );
+  },
+  full: (open) => {
     it.effect.prop(
       "Q17 an admitted message settles its step once at the exact cap and after reopen",
       { tape: Tape },
@@ -346,113 +462,8 @@ export const suite = (open: (limits: Limits) => Effect.Effect<World, unknown, Sc
     );
 
     it.effect("pinned: Q7 fills a program with a tape of 25 cells", () => fills(WIDE_TAPE));
-
-    it.effect.prop(
-      "Q8 reserve exhaustion keeps saved work, faults durably, and only checked person restart resumes",
-      { tape: Tape },
-      ({ tape }) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const w = yield* open(defaults);
-            yield* TestClock.setTime(1_000);
-            expect(yield* w.msg("alpha:1", "healthy", Msg.cases.inc.make({}))).toHaveProperty("_tag", "accepted");
-            const old = yield* w.program("sample/alpha");
-            const location = required(tape[0]).pick % 3;
-            const resource = required(tape[0]).amount % 2 === 0 ? "writes" : "storage";
-            // A limit of N admits N writes, as Q17's cap of 2 admits a message that counts 2. So the room
-            // left is drawn. With none, the call's first recovery write runs out. With one at the
-            // Project alone, the call's recovery writes there may fit, and then a later one, on a
-            // saved alarm, runs out.
-            const spare = required(tape[1]).pick % 2;
-
-            const tighten = (allowance: Limits["recovery"]["process"]) => ({
-              ...allowance,
-              ...(resource === "writes" ? { writes: spare } : { bytes: 1 }),
-            });
-
-            w.limits({
-              ...defaults,
-              recovery: {
-                project: location === 0 ? defaults.recovery.project : tighten(defaults.recovery.project),
-                process: location === 1 ? defaults.recovery.process : tighten(defaults.recovery.process),
-              },
-            });
-            const failure = yield* Effect.result(w.msg("alpha:1", "pending", Msg.cases.throw.make({})));
-            expect(failure).toHaveProperty("_tag", "Failure");
-            const fits = location === 1 && resource === "writes" && spare === 1;
-            const later = fits && (yield* w.local("alpha:1")).fault === null;
-
-            if (later) {
-              // Its recovery writes fit, so this call met no exhaustion: it fails with the step's own failure.
-              expect(failure).toHaveProperty("failure._tag", "ProgramDown");
-              expect(failure).toHaveProperty("failure.reason", "step");
-              expect(failure).toHaveProperty("failure.cause", expect.any(TypeError));
-
-              // Only the alarms the product saved move the clock, until one meets the full window.
-              for (let n = 0; n < 16 && (yield* w.local("alpha:1")).fault === null; n++) {
-                const at = yield* w.alarm("alpha:1");
-                expect(at).not.toBeNull();
-                yield* TestClock.setTime(required(at ?? undefined));
-                yield* Effect.result(call(w, "alpha:1", (r) => r.due(required(at ?? undefined))));
-              }
-
-              // The write that ran out was not charged: the window never passes its limit.
-              expect((yield* w.projectRecovery("alpha:1")).writes).toBeLessThanOrEqual(spare);
-            } else {
-              expect(failure).toHaveProperty("failure._tag", "QuotasError");
-              expect(failure).toHaveProperty("failure.reason._tag", "RecoveryReserveExhausted");
-              expect(failure).toHaveProperty("failure.reason.resource", resource);
-              expect(failure).toHaveProperty("failure.reason.location", location === 1 ? "project" : "process");
-              expect(failure).toHaveProperty("failure.reason.cause._tag", "ProgramDown");
-              expect(failure).toHaveProperty("failure.reason.cause.reason", "step");
-              expect(failure).toHaveProperty("failure.reason.cause.cause", expect.any(TypeError));
-            }
-
-            const stopped = yield* w.local("alpha:1");
-            expect(stopped.fault).not.toBeNull();
-            expect(stopped.fault).toHaveProperty("_tag", "RecoveryReserveExhausted");
-            expect(stopped.fault).toHaveProperty("resource", resource);
-            expect(stopped.fault).toHaveProperty("location", location === 1 ? "project" : "process");
-            const saved = yield* w.journal("alpha:1");
-            const checkpoint = yield* w.checkpoint("alpha:1");
-            const entries = yield* w.entries;
-
-            for (const [n, c] of tape.entries()) {
-              yield* TestClock.setTime(120_000 + n * 60_001);
-
-              if (c.reopen) {
-                yield* w.reopen;
-              }
-
-              yield* Effect.result(
-                call(w, "alpha:1", (r) => (c.pick % 2 === 0 ? r.due(120_000 + n * 60_001) : r.open("poll"))),
-              );
-              expect((yield* w.local("alpha:1")).fault).toEqual(stopped.fault);
-              expect(yield* w.journal("alpha:1")).toEqual(saved);
-              expect(yield* w.checkpoint("alpha:1")).toEqual(checkpoint);
-              expect(yield* w.entries).toEqual(entries);
-              const repeated = yield* Effect.result(w.msg("alpha:1", "pending", Msg.cases.throw.make({})));
-              expect(repeated).toHaveProperty("_tag", "Failure");
-              expect(repeated).toHaveProperty("failure._tag", "QuotasError");
-              expect(repeated).toHaveProperty("failure.reason._tag", "RecoveryReserveExhausted");
-            }
-
-            w.limits(defaults);
-            expect(yield* Effect.result(w.restart("alpha:1", "agent-restart", false))).toHaveProperty(
-              "_tag",
-              "Failure",
-            );
-            expect((yield* w.local("alpha:1")).fault).toEqual(stopped.fault);
-            yield* w.restart("alpha:1", "person-restart", true);
-            yield* w.drain("alpha:1");
-            expect((yield* w.local("alpha:1")).fault).toBeNull();
-            expect((yield* w.program("sample/alpha")).bytes).toBe(old.bytes);
-            expect(yield* w.input("beta:1", "unaffected", Msg.cases.inc.make({}))).toHaveProperty("_tag", "placed");
-          }),
-        ),
-      options,
-    );
-
+  },
+  replay: (open) => {
     const replay = (tape: typeof History.Type) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -539,7 +550,8 @@ export const suite = (open: (limits: Limits) => Effect.Effect<World, unknown, Sc
           { pick: 1, amount: 3, reopen: true, length: EDGE },
         ]),
     );
-
+  },
+  timers: (open) => {
     const lands = (tape: typeof Timers.Type) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -588,4 +600,8 @@ export const suite = (open: (limits: Limits) => Effect.Effect<World, unknown, Sc
     );
 
     it.effect("pinned: Q19 holds the 25-cell tape", () => lands(WIDE_TAPE));
-  });
+  },
+} satisfies Record<Group, (open: Open) => void>;
+
+export const suite = (open: Open, group: Group) =>
+  describe(`P34c runner quota laws: ${group}`, () => laws[group](open));

@@ -114,12 +114,19 @@ const refusals = () => {
   expectTypeOf([ok, server, moved, bare]).toBeArray();
 };
 
-// T13, the layer. Plant: type it as `Layer<GitHub.GitHub, Error>`, and the line that pins it fails.
+// T13, the layer. Plant: type it as `Layer<GitHub.GitHub, Error>`, and the line that pins it fails; leave the `longestWait` option out
+// (1949), and its line fails.
 const layers = () => {
   expectTypeOf(GitHubTest.layer([])).toEqualTypeOf<Layer.Layer<GitHub.GitHub>>();
   expectTypeOf(
     GitHubTest.layer([GitHubTest.refuse(ListCheckRuns, { status: 404 })], { poll: "5 seconds" }),
   ).toEqualTypeOf<Layer.Layer<GitHub.GitHub>>();
+  expectTypeOf(
+    GitHubTest.layer([GitHubTest.refuse(ListCheckRuns, { status: 429 })], { longestWait: "0 seconds" }),
+  ).toEqualTypeOf<Layer.Layer<GitHub.GitHub>>();
+  expectTypeOf(GitHubTest.layer([], { poll: "5 seconds", longestWait: "15 minutes" })).toEqualTypeOf<
+    Layer.Layer<GitHub.GitHub>
+  >();
 };
 
 it("T9 type: answer takes part of the description's answer and refuses a key it lacks at any depth, with the encoded payload", () => {
