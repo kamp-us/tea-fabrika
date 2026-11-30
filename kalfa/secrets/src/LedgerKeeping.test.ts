@@ -5,7 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
 import { defaults, LedgerAdmission } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Context, Effect, Exit, Layer, Option, Result, Stream } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Option, Result, Stream } from "effect";
 import { fetchAs, proofFor, settings } from "./Fetch.test-support.ts";
 import {
   type AppendCall,
@@ -19,12 +19,16 @@ import {
   memoryLedger,
   type Rules,
   shapeOf,
+  startOn,
   usesOf,
   versionOf,
   wrapped,
 } from "./LedgerSlots.test-support.ts";
 import * as SecretsLedger from "./LedgerSlots.ts";
 import * as MemoryStore from "./MemoryStore.ts";
+import * as Name from "./Name.ts";
+import * as PublicKeys from "./PublicKeys.ts";
+import * as Recorder from "./Recorder.ts";
 import { between, marker, nameTexture, SEED, watched } from "./Secrets.test-support.ts";
 import * as Secrets from "./Secrets.ts";
 import { objectFor, signAs } from "./Sign.test-support.ts";
@@ -73,12 +77,48 @@ const inWorld = <A, E>(
     Effect.provide(MemoryStore.layer({ values: { value: "a value" }, keys: { key: keyRing(seed).key(1) } })),
   );
 
+/** `Secrets` over the memory store's `contents`, with slots handed in: two of these over one keeping layer are two builds that share it. */
+const sharingOn = (
+  contents: MemoryStore.Contents["Service"],
+  app: Declared,
+  recorder: Recorder.Recorder["Service"],
+  publicKeys: PublicKeys.PublicKeys["Service"],
+) =>
+  Secrets.layer({ stores: [MemoryStore.store], declared: [app.secret, app.key], settings: settings(app.routes) }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(MemoryStore.Contents, contents),
+        Layer.succeed(Recorder.Recorder, recorder),
+        Layer.succeed(PublicKeys.PublicKeys, publicKeys),
+      ),
+    ),
+    Layer.orDie,
+  );
+
+/** The keeping slots' public keys, with every read held until `count` reads have been made: so two first signs both read before either keeps. */
+const heldReads = (inner: PublicKeys.PublicKeys["Service"], all: Deferred.Deferred<void>, count: number) => {
+  let reads = 0;
+
+  return PublicKeys.PublicKeys.of({
+    keep: inner.keep,
+    read: (name) =>
+      Effect.tap(inner.read(name), () =>
+        Effect.suspend(() => {
+          reads += 1;
+
+          return reads >= count ? Deferred.succeed(all, undefined) : Effect.void;
+        }).pipe(Effect.andThen(Deferred.await(all))),
+      ),
+  });
+};
+
 /** What a stream holds, by type and version, in order. */
 const life = (entries: ReadonlyArray<Parameters<typeof versionOf>[0]>) =>
   entries.map((entry) => `${entry.type} ${versionOf(entry)}`);
 
 // L9. Plant: make the id at the flush, not when kept (k3: two Signed); keep every fact before connect (k4); stay keeping after connect (k5); stop the
-// flush at the first refusal (k6).
+// flush at the first refusal (k6); send a kept key at connect without reading the keys stream (k7: no Rotated); answer a read after connect with
+// nothing (k8: no Rotated, one key); keep a version twice before connect (k9: two keys sent).
 it.effect.prop(
   "L9 keeping: before connect a sign succeeds and appends nothing, a fetch fails Unreachable; connect sends the key then each Signed once, under the id each got when kept, again after a lost answer; after connect every use is strict; a refusal at connect drops only its entry and shows on secrets.connect",
   { names: nameTexture, seed: marker, text: marker, signs: between(1, 3) },
@@ -227,6 +267,107 @@ it.effect.prop(
           .map((span) => span.attributes.get("error.type")),
         "k6: secrets.connect carries the refusal",
       ).toEqual(["AdmissionRefused"]);
+
+      // (k7) A sign-in after a rotation: version 1 is on the ledger, a person puts version 2, the keeping slots sign with it, then connect. Its
+      // first connect cannot send Rotated, so it sends nothing of the key; the next sends Rotated, then the key, once each, and later signs add none.
+      const k7 = yield* inWorld(seed, memoryLedger, (inner, contents) =>
+        Effect.gen(function* () {
+          yield* sign(app).pipe(Effect.provide(startOn(inner, contents, app)));
+          yield* contents.putKey("key", keyRing(seed).key(2));
+
+          const down: Rules = {
+            append: (call) =>
+              call.type === "Rotated" ? { how: "fail", error: failureOf("StorageFailed", text) } : { how: "pass" },
+          };
+
+          const afterFailed = yield* Effect.gen(function* () {
+            yield* signAll;
+            yield* connect(wrapped(inner, down));
+
+            const keys = yield* entriesOf(inner, keysOf(app.keyName));
+
+            yield* connect(inner);
+            yield* sign(app);
+
+            return keys;
+          }).pipe(Effect.provide(keepingOn(contents, app)));
+
+          yield* sign(app).pipe(Effect.provide(startOn(inner, contents, app)));
+
+          return { afterFailed, keys: yield* entriesOf(inner, keysOf(app.keyName)) };
+        }),
+      );
+
+      expect(life(k7.afterFailed), "k7: a Rotated that failed holds its key back").toEqual(["PublicKey 1"]);
+      expect(life(k7.keys), "k7: Rotated, then the new key, once each").toEqual([
+        "PublicKey 1",
+        "Rotated 2",
+        "PublicKey 2",
+      ]);
+      expect(k7.keys[1]?.body, "k7: Rotated names the store the sign-in used").toEqual({
+        _tag: "Rotated",
+        name: app.keyName,
+        store: "memory",
+        version: "2",
+      });
+
+      // (k8) After connect, the keeping slots read the ledger: a new version is a Rotated and a key, and the public keys come from the ledger.
+      const k8 = yield* inWorld(seed, memoryLedger, (inner, contents) =>
+        Effect.gen(function* () {
+          const read = yield* Effect.gen(function* () {
+            yield* signAll;
+            yield* connect(inner);
+            yield* contents.putKey("key", keyRing(seed).key(2));
+            yield* sign(app);
+
+            return yield* app.key.publicKeys;
+          }).pipe(Effect.provide(keepingOn(contents, app)));
+
+          return { read, keys: yield* entriesOf(inner, keysOf(app.keyName)) };
+        }),
+      );
+
+      expect(life(k8.keys), "k8: a new version after connect is Rotated, then its key").toEqual([
+        "PublicKey 1",
+        "Rotated 2",
+        "PublicKey 2",
+      ]);
+      expect(
+        k8.read.map((key) => key.version),
+        "k8: the public keys are read from the ledger, newest first",
+      ).toEqual(["2", "1"]);
+
+      // (k9) Two builds share one keeping layer, and both first signs read before either keeps: the version is kept once, and sent once.
+      const k9 = yield* inWorld(seed, memoryLedger, (inner, contents) =>
+        Effect.gen(function* () {
+          const recorder = yield* Recorder.Recorder;
+          const slot = yield* PublicKeys.PublicKeys;
+          const all = yield* Deferred.make<void>();
+          const shared = heldReads(slot, all, 2);
+          const calls: Array<AppendCall> = [];
+
+          const exits = yield* Effect.forEach(
+            [0, 1],
+            () => Effect.exit(sign(app).pipe(Effect.provide(sharingOn(contents, app, recorder, shared)))),
+            { concurrency: "unbounded" },
+          );
+          const before = yield* slot.read(Name.SecretName.make(app.keyName));
+
+          yield* connect(wrapped(inner, {}, calls));
+
+          return { exits, before, sent: calls.filter((call) => call.type === "PublicKey").length };
+        }).pipe(Effect.provide(SecretsLedger.keeping)),
+      );
+
+      expect(
+        k9.exits.map((exit) => Exit.isSuccess(exit)),
+        "k9: both builds sign",
+      ).toEqual([true, true]);
+      expect(
+        k9.before.map((key) => key.version),
+        "k9: the version is kept once before connect",
+      ).toEqual(["1"]);
+      expect(k9.sent, "k9: and its key is sent once").toBe(1);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );
