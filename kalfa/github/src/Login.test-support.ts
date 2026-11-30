@@ -1,20 +1,27 @@
 // What the laws of the App and installation logins share: the throwaway keys, the JWT check, the fake GitHub that answers
-// `GET /app` and the token route as GitHub does, the recorder of what the fake was sent, and the generators. Every key here is
+// `GET /app` and the token route as GitHub does, GitHub's clock and how long it takes to answer, the recorder of what the fake
+// was sent and when, the two clocks the laws move, auth-app's retry loop as a model, and the generators. Every key here is
 // made when the file loads and never stored: none is a real key. Each law applies, to each value it draws, one made from it
 // for every class the plan names, so every case a law must reach is in every run.
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import {
   Arbitrary,
   Array as Arr,
+  Clock,
+  DateTime,
+  type Duration,
   Effect,
   Logger,
   Option,
+  Queue,
   Redacted,
   References,
   Schema,
   Tracer,
   type Exit,
 } from "effect";
+import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import { between, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { logIn, type Sent, type Wire } from "./internal/login.ts";
@@ -141,7 +148,7 @@ export const APP_ROUTE = "GET /app";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
 
-const json = (value: unknown, status: number): GitHub.Reply => ({
+export const json = (value: unknown, status: number): GitHub.Reply => ({
   status,
   headers: JSON_HEADERS,
   body: JSON.stringify(value),
@@ -152,6 +159,20 @@ const unauthorized = json(
   { message: "A JSON web token could not be decoded", documentation_url: "https://docs.github.com/rest" },
   401,
 );
+
+/**
+ * GitHub's words for a JWT whose time it does not take (auth-app 8.3.1 `hook.js` lines 7-15): `iat` after GitHub's now, in
+ * either of its two texts, and `exp` at or before it.
+ */
+export const SKEW_TEXTS = {
+  iat: "'Issued at' claim ('iat') must be an Integer representing the time that the assertion was issued",
+  "exp-far": "'Expiration time' claim ('exp') is too far in the future",
+  exp: "'Expiration time' claim ('exp') must be a numeric value representing the future time at which the assertion expires",
+} as const;
+
+/** A 401 with GitHub's `message`, as GitHub sends a refusal. */
+export const refusedWith = (message: string, status = 401): GitHub.Reply =>
+  json({ message, documentation_url: "https://docs.github.com/rest" }, status);
 
 /** The installation token the fake gives on its `index`th ask. Each is new, and `token68` text. */
 export const issuedToken = (appId: number, index: number): string => `ghs_${appId.toString(36)}x${index}zz`;
@@ -169,37 +190,64 @@ export const tokenOk = (appId: number, index: number): GitHub.Reply =>
   );
 
 /** What the fake knows: the App's id and public half, and, when given, how it answers the check instead of GitHub's way. */
-interface FakeOptions {
+export interface FakeOptions {
   readonly appId: number;
   readonly publicPem: string;
   /** The token route's reply for its `index`th ask, once the JWT passed; by default a 201 with a new token. */
   readonly tokenReply?: (index: number) => GitHub.Reply;
   /** `GET /app`'s reply, once the JWT passed; by default a 200 with the App. */
   readonly appReply?: () => GitHub.Reply;
-  /** When it says so, the token route's `index`th request gets no answer at all, as the live wire fails then. */
-  readonly tokenUnanswered?: (index: number) => boolean;
+  /** When it says so, the `index`th request for `route` gets no answer at all, as the live wire fails then. */
+  readonly unanswered?: (route: string, index: number) => boolean;
+  /**
+   * GitHub's clock, as whole seconds from ours, for the `index`th request for `route`. When given, any request with a JWT has
+   * its time judged against it, as GitHub does: `iat` after GitHub's now is refused with the text `says` picks, and `exp` at
+   * or before it with the "numeric value" text. By default GitHub's clock is ours, and no JWT's time is judged.
+   */
+  readonly github?: { readonly offset: (route: string, index: number) => number; readonly says: "iat" | "exp-far" };
+  /** The `date` header every reply carries: GitHub's now in IMF-fixdate by default, none, or a text that is no date. */
+  readonly date?: "readable" | "absent" | "unreadable";
+  /** The reply to the `index`th request for `route`, in place of the fake's own, when it gives one. */
+  readonly routeReply?: (route: string, index: number) => GitHub.Reply | undefined;
+  /** How long the reply to a request for `route` takes, slept on Effect's `Clock`; by default none. */
+  readonly delay?: (route: string) => Duration.Input | undefined;
+  /** Offered each request's route as it is handed to the fake, so a law knows a send happened before it moves the clock. */
+  readonly sent?: Queue.Queue<string>;
 }
 
-/** The fake, and what it was sent, in order. */
+/** The fake, and what it was sent, in order, with the `Clock` time each was sent at. */
 interface Fake {
   readonly wire: Wire;
   readonly seen: ReadonlyArray<Sent>;
+  readonly at: ReadonlyArray<number>;
 }
+
+/** GitHub's answer to a JWT whose time is outside what it takes at its own now, in whole seconds; `undefined` when it takes it. */
+const judged = (jwt: Jwt, now: number, says: "iat" | "exp-far"): GitHub.Reply | undefined =>
+  jwt.claims.iat > now
+    ? refusedWith(SKEW_TEXTS[says])
+    : jwt.claims.exp <= now
+      ? refusedWith(SKEW_TEXTS.exp)
+      : undefined;
 
 /**
  * A fake GitHub over `GitHubTest.layer`: `GET /app` and the token route take only a JWT that verifies with the App's public half
  * and names its id, and answer 401 to any other, as GitHub does; a login route, the installation route and zen answer as
- * GitHub would. Every request it is handed is recorded.
+ * GitHub would. With `github` given, any JWT outside GitHub's clock is refused first. Every request it is handed is recorded,
+ * with the time it was sent at, and every reply carries GitHub's `date`.
  */
 const fake = (options: FakeOptions): Effect.Effect<Fake> =>
   Effect.gen(function* () {
     const seen: Array<Sent> = [];
+    const at: Array<number> = [];
+    const counts = new Map<string, number>();
     let asks = 0;
-    let tokenRequests = 0;
+
+    const jwtOf = (request: GitHub.Request): Jwt | undefined =>
+      request.auth._tag === "Token" ? readJwt(Redacted.value(request.auth.token), options.publicPem) : undefined;
 
     const jwtPasses = (request: GitHub.Request): boolean => {
-      const jwt =
-        request.auth._tag === "Token" ? readJwt(Redacted.value(request.auth.token), options.publicPem) : undefined;
+      const jwt = jwtOf(request);
 
       return jwt !== undefined && jwt.verified && String(jwt.claims.iss) === String(options.appId);
     };
@@ -234,27 +282,55 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
 
     return {
       seen,
+      at,
       wire: {
         poll: service.poll,
         send: (request) =>
-          Effect.suspend(() => {
+          Effect.gen(function* () {
+            const sentAt = yield* Clock.currentTimeMillis;
+            const index = counts.get(request.route) ?? 0;
+            const offset = options.github?.offset(request.route, index) ?? 0;
+
+            counts.set(request.route, index + 1);
             seen.push(request);
+            at.push(sentAt);
 
-            if (request.route === TOKEN_ROUTE) {
-              const index = tokenRequests;
-              tokenRequests += 1;
-
-              if (options.tokenUnanswered?.(index) === true) {
-                return Effect.fail(
-                  new GitHub.GitHubError({
-                    operation: request.route,
-                    reason: new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error("connection reset") }),
-                  }),
-                );
-              }
+            if (options.sent !== undefined) {
+              yield* Queue.offer(options.sent, request.route);
             }
 
-            return service.send(request);
+            if (options.unanswered?.(request.route, index) === true) {
+              return yield* new GitHub.GitHubError({
+                operation: request.route,
+                reason: new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error("connection reset") }),
+              });
+            }
+
+            const jwt = jwtOf(request);
+            const githubNow = Math.floor(sentAt / 1000) + offset;
+            const reply =
+              (options.github === undefined || jwt === undefined
+                ? undefined
+                : judged(jwt, githubNow, options.github.says)) ??
+              options.routeReply?.(request.route, index) ??
+              (yield* service.send(request));
+
+            const delay = options.delay?.(request.route);
+
+            if (delay !== undefined) {
+              yield* Effect.sleep(delay);
+            }
+
+            // GitHub's now when it replies, in IMF-fixdate, as its `date` header is written.
+            const repliedAt = DateTime.makeUnsafe(
+              (Math.floor((yield* Clock.currentTimeMillis) / 1000) + offset) * 1000,
+            );
+            const date =
+              options.date === "absent"
+                ? {}
+                : { date: options.date === "unreadable" ? "not a date" : DateTime.toDateUtc(repliedAt).toUTCString() };
+
+            return { ...reply, headers: { ...reply.headers, ...date } };
           }),
       },
     };
@@ -262,10 +338,11 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
 
 // ---- one run
 
-/** What one run did: how it ended, what the fake was sent, every span it made and every log line it wrote. */
+/** What one run did: how it ended, what the fake was sent and at what `Clock` time, every span it made and every log line it wrote. */
 export interface Run<A, E> {
   readonly exit: Exit.Exit<A, E>;
   readonly seen: ReadonlyArray<Sent>;
+  readonly at: ReadonlyArray<number>;
   readonly spans: ReadonlyArray<Tracer.Span>;
   readonly logs: ReadonlyArray<string>;
 }
@@ -306,8 +383,77 @@ export const observe = <A, E>(
       Effect.exit,
     );
 
-    return { exit, seen: [...made.seen], spans, logs };
+    return { exit, seen: [...made.seen], at: [...made.at], spans, logs };
   });
+
+// ---- the two clocks
+
+/** The time every law of time logs in at: 2026-11-30 09:00:00 UTC, a whole second. */
+export const START = Date.UTC(2026, 10, 30, 9, 0, 0);
+
+export const MINUTE = 60_000;
+
+/**
+ * Runs `effect` with `Date` faked for auth-app and `TestClock` for Effect, both at `START`, so auth-app's `createdAt` and its
+ * signing agree with `Clock` at the login. `moveTo` and `clockTo` move each on its own.
+ */
+export const atStart = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(START);
+    }).pipe(Effect.andThen(TestClock.setTime(START))),
+    () => effect,
+    () => Effect.sync(() => vi.useRealTimers()),
+  );
+
+/** Moves auth-app's `Date` to `moved` after `START`, and leaves `Clock` where it is. */
+export const moveTo = (moved: number) => Effect.sync(() => vi.setSystemTime(START + moved));
+
+/** Moves Effect's `Clock` to `moved` after `START`, and leaves `Date` where it is. */
+export const clockTo = (moved: number) => TestClock.setTime(START + moved);
+
+/** Both clocks to `moved` after `START`. */
+export const bothTo = (moved: number) => moveTo(moved).pipe(Effect.andThen(clockTo(moved)));
+
+/** Takes from `sent` until `route` has been sent `count` times. */
+export const untilSent = (sent: Queue.Queue<string>, route: string, count = 1) =>
+  Effect.gen(function* () {
+    let found = 0;
+
+    while (found < count) {
+      if ((yield* Queue.take(sent)) === route) {
+        found += 1;
+      }
+    }
+  });
+
+// ---- auth-app's loop, as a model
+
+/** auth-app 8.3.1 `hook.js` line 6: a token younger than this may get a stray 401. */
+const FIVE_SECONDS = 5000;
+
+/**
+ * The times auth-app's `sendRequestWithRetries` (`hook.js` lines 70-94) sends at, in ms after the token's `createdAt`: the
+ * first try at `first`, each reply after `delay` ms, and the first `answers` replies 401. A try is followed by another only when
+ * it got 401 and started under 5,000 ms after `createdAt`, and try `k + 1` waits `k` seconds after try `k`'s reply.
+ */
+export const replicationTimes = (first: number, delay: number, answers: number): ReadonlyArray<number> => {
+  const times: Array<number> = [];
+  let start = first;
+
+  for (;;) {
+    times.push(start);
+
+    const unauthorized = times.length <= answers;
+
+    if (!unauthorized || start >= FIVE_SECONDS) {
+      return times;
+    }
+
+    start += delay + times.length * 1000;
+  }
+};
 
 // ---- the generators
 

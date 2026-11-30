@@ -1,6 +1,7 @@
 // The laws of the real stack: `alchemy.run.ts`'s default export, deployed by Alchemy's local dev into workerd, carries the commit from the
 // deploying shell's `FABRIKALFA_COMMIT` to `GET /health`, and refuses to start with a missing or malformed one. They test what ships: the stack,
-// Alchemy's bundle of `src/worker.ts` and Alchemy's binding of the Init `Config` read, end to end. No stand-in could replace them.
+// Alchemy's bundle of `src/worker.ts` and Alchemy's binding of the Init `Config` read, end to end. No stand-in could replace them. A local
+// deploy keeps its state in its own home and reaches no Cloudflare account, though a real deploy keeps state in the account's store.
 //
 // They are integration laws: each deploy starts workerd and binds a port on 127.0.0.1, so they run in CI and in a cloud session, never on the
 // laptop. One commit is drawn per run: each draw is a workerd start. The set-up follows `kalfa/transport/src/cloudflare/Platform.integration.test.ts`.
@@ -94,7 +95,15 @@ const deployLocal = Effect.fnUntraced(function* (value: string | undefined) {
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "fabrikalfa-" });
 
   // Alchemy reads these itself, and the Worker's Init reads the commit, so this one place writes them.
-  yield* withEnv({ ALCHEMY_HOME: path.join(home, "alchemy"), DO_NOT_TRACK: "1", FABRIKALFA_COMMIT: value });
+  // A harness guard, not a law: the Cloudflare variables are unset, so a broken stack that picks the account's state store, as L1's plant
+  // does, cannot reach the account from a session whose shell has them. No assertion checks it.
+  yield* withEnv({
+    ALCHEMY_HOME: path.join(home, "alchemy"),
+    CLOUDFLARE_ACCOUNT_ID: undefined,
+    CLOUDFLARE_API_TOKEN: undefined,
+    DO_NOT_TRACK: "1",
+    FABRIKALFA_COMMIT: value,
+  });
 
   const { deploy } = yield* load(() => import("alchemy/Deploy"));
   const { localState } = yield* load(() => import("alchemy/State/LocalState"));
@@ -105,6 +114,7 @@ const deployLocal = Effect.fnUntraced(function* (value: string | undefined) {
   const { default: stack } = yield* load(() => import("../alchemy.run.ts"));
 
   const deployed = yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
+    // Only for the type: `deploy`'s type asks for a State, but the stack's own state layer wins at run time (alchemy/src/Stack.ts, `make`).
     Effect.provide(localState()),
     Effect.provide(
       Layer.mergeAll(
@@ -128,13 +138,16 @@ const decodeHealth = Schema.decodeUnknownEffect(Schema.fromJsonString(Health));
 layer(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer), { excludeTestServices: true, timeout: "120 seconds" })(
   "the real stack in workerd",
   (it) => {
-    // Plant: `src/worker.ts` hands `serve` a literal commit instead of the Config read.
+    // Plants: `src/worker.ts` hands `serve` a literal commit instead of the Config read. L1: `alchemy.run.ts` keeps `Cloudflare.state()`
+    // for every run, dropping its dev pick of local state.
     it.effect.prop(
-      "H6: deployed locally with FABRIKALFA_COMMIT set to a commit, the Worker answers GET <url>/health with that commit",
+      "H6, L1: deployed locally with FABRIKALFA_COMMIT set to a commit, the Worker answers GET <url>/health with that commit, and the deploy kept its state in the test home",
       { drawn: commit },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const { deployed } = yield* deployLocal(drawn);
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { deployed, dotAlchemy } = yield* deployLocal(drawn);
 
           if (Exit.isFailure(deployed)) {
             return yield* Effect.die(new Error(`the deploy failed: ${Cause.pretty(deployed.cause)}`));
@@ -145,6 +158,7 @@ layer(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer), { excludeTestSe
 
           expect(response.status).toBe(200);
           expect(health).toEqual({ status: "up", commit: drawn });
+          expect(yield* fs.exists(path.join(dotAlchemy, "state"))).toBe(true);
         }).pipe(Effect.scoped),
       { arbitrary: { runs: runsFor({ fast: 1, full: 1 }), seed: SEED, maxShrinks: 0 } },
     );

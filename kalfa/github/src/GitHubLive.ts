@@ -13,6 +13,7 @@
 import { Effect, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient, type HttpClientError, HttpClient, HttpClientRequest, UrlParams } from "effect/http";
 import * as GitHub from "./GitHub.ts";
+import * as limit from "./internal/limit.ts";
 import { type Failure, logIn, type Sent } from "./internal/login.ts";
 import * as wire from "./internal/wire.ts";
 import type * as Login from "./Login.ts";
@@ -107,7 +108,7 @@ export const layer = <L extends Login.Login>(options: {
         const response = yield* exchange(client.execute(built)).pipe(Effect.mapError(unavailable));
         const body = yield* response.text.pipe(Effect.mapError(unavailable));
 
-        return { status: response.status, headers: response.headers, body } satisfies GitHub.Reply;
+        return yield* limit.pass(request.route, { status: response.status, headers: response.headers, body });
       });
 
       return yield* logIn(options.login, {

@@ -43,7 +43,8 @@ export interface Head {
 
 /**
  * What a transaction's step may do. Each call answers at once, from the log as the step has left it so far, so the step sees its own appends. The handle works
- * only while the step runs: a call after the step returned throws an `Error` naming the call. A read whose `after` or `types` is bad throws an `Error` naming it.
+ * only while the step runs: a call after the step returned throws an `Error` naming the call. A read whose `after`, `types` or `options` is bad throws an `Error` naming it; an id
+ * no append would take gets none.
  * `append` answers a `Result`, so a refused append is a value the step reads; a step that must keep none of its appends throws, as the Ledger's `transaction` says.
  *
  * @category models

@@ -56,8 +56,8 @@ cache's host.
 
 ### Deploy
 
-From the app's folder (this repo's: `next/apps/turbo-cache`), with a Cloudflare token that has Workers Scripts Edit, Workers R2 Storage Edit and
-Account Settings Read on the one account. In a cloud session the proxy adds that token, so the value given here is a dummy:
+From the app's folder (this repo's: `next/apps/turbo-cache`), with a Cloudflare token that has Workers Scripts Edit, Workers R2 Storage Edit,
+Account Settings Read and Secrets Store Edit on the one account. In a cloud session the proxy adds that token, so the value given here is a dummy:
 
 ```sh
 CI=true NODE_USE_ENV_PROXY=1 CLOUDFLARE_API_TOKEN=dummy_dummy_dummy_dummy_dummy_dummy_0000 \
@@ -65,8 +65,12 @@ CI=true NODE_USE_ENV_PROXY=1 CLOUDFLARE_API_TOKEN=dummy_dummy_dummy_dummy_dummy_
 ```
 
 `NODE_USE_ENV_PROXY=1` makes Node's `fetch` use the proxy. `CLOUDFLARE_ACCOUNT_ID` must be set too (it is, on this repo's cloud environment).
-State is local and lost with the box, so this repo's deploy passes `--adopt` and takes over the live Worker and bucket by name. Every deploy sets
-the secret from `TURBO_TOKEN_SHA256`, so a deploy without the current hash locks out the current token.
+State lives in the account's Alchemy state store (the `alchemy-state-store` Worker, stack `turbo-cache`, stage `prod`), so it outlives the box.
+A normal deploy passes no `--adopt`. The first deploy under the store finds no rows for the live Worker and bucket: run that one once as
+`pnpm run deploy --adopt`, with `TURBO_TOKEN_SHA256` set as always. `CI=true` keeps the store's credentials file and URL out of the box and the
+log. A cloud session needs host `alchemy-state-store.<account-subdomain>.workers.dev` on the environment's allowed hosts. With `--yes`, which the
+script passes, a deploy may update the store Worker in place when Alchemy expects a newer store. Every deploy sets the secret from
+`TURBO_TOKEN_SHA256`, so a deploy without the current hash locks out the current token.
 
 ### Rotate the token
 
@@ -84,3 +88,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer wrong' "https
 
 With the real token, `/v8/artifacts/status` answers `{"status":"enabled"}`. A cloud session needs the Worker's `workers.dev` host on the
 environment's allowed hosts to reach it.
+
+### A cloud box misses a few
+
+On a cloud box, `turbo run test typecheck --affected` replays all but a handful, and a different handful each run. The Worker is not
+the cause. The box's proxy answers each request with two headers, `Connection: close` and then `Connection: keep-alive`, and closes
+the connection. turbo 2.11.13 builds in hyper 1.8.1, whose client lets the second header win, so it reuses the closed connection. That
+request fails at once, and turbo counts a failed fetch as a miss without logging it, even at `-vvv`. hyper 1.12.0 keeps `close` once
+it has seen it; the fix comes with a turbo release built on it. CI has no proxy and never sees this. The repro and the trace are on
+https://github.com/kamp-us/tea-fabrika/issues/2695.

@@ -38,10 +38,18 @@ export const ManyPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
 
-/** A reply with any status and any body: for an answer GitHub's description cannot type, such as a null fork or a 5xx. */
-export const raw = (route: GitHub.RouteName, status: number, body: string): GitHubTest.Answer => ({
+/**
+ * A reply with any status, any body and any headers past the content type: for an answer GitHub's description cannot type, such
+ * as a null fork, a 5xx or a rate limit.
+ */
+export const raw = (
+  route: GitHub.RouteName,
+  status: number,
+  body: string,
+  headers: Readonly<Record<string, string>> = {},
+): GitHubTest.Answer => ({
   route,
-  reply: () => ({ status, headers: JSON_HEADERS, body }),
+  reply: () => ({ status, headers: { ...JSON_HEADERS, ...headers }, body }),
 });
 
 const POLL = Duration.seconds(30);
@@ -506,8 +514,10 @@ interface ClientFailure {
   readonly list: Expected;
 }
 
-const replying = (status: number, body: Record<string, string>) => (route: GitHub.RouteName) =>
-  GitHubTest.layer([raw(route, status, JSON.stringify(body))]);
+const replying =
+  (status: number, body: Record<string, string>, headers: Readonly<Record<string, string>> = {}) =>
+  (route: GitHub.RouteName) =>
+    GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)]);
 
 const failingWith =
   (reason: (route: GitHub.RouteName) => GitHub.GitHubError | GitHub.RateLimited) => (route: GitHub.RouteName) =>
@@ -535,17 +545,22 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
     refused(403, `Resource not accessible by integration ${word}`),
     refused(403, undefined),
     unavailable(
-      "ClientError 403, a primary rate limit",
-      replying(403, { message: `API rate limit exceeded for installation ID ${word}.` }),
+      "403, a primary rate limit",
+      replying(
+        403,
+        { message: `API rate limit exceeded for installation ID ${word}.` },
+        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(DateTime.toEpochMillis(until) / 1000) },
+      ),
     ),
+    refused(403, `API rate limit exceeded for installation ID ${word}.`),
     unavailable(
-      "ClientError 403, a secondary rate limit",
+      "403, a secondary rate limit",
       replying(403, { message: `You have exceeded a secondary rate limit. ${word}` }),
     ),
     { label: "ClientError 404", answers: replying(404, { message: "Not Found" }), one: "none", list: "HostRefused" },
     refused(410, `Gone ${word}`),
     refused(422, `Validation Failed ${word}`),
-    unavailable("ClientError 429", replying(429, { message: `Too many requests ${word}` })),
+    unavailable("429", replying(429, { message: `Too many requests ${word}` })),
     unavailable("ServerError 500", replying(500, {})),
     unavailable("ServerError 502", replying(502, {})),
     unavailable("ServerError 503", replying(503, {})),
@@ -603,7 +618,7 @@ export const clientFailures = (word: string, until: DateTime.Utc): ReadonlyArray
   ];
 };
 
-export const CLIENT_FAILURE_CLASSES = 23;
+export const CLIENT_FAILURE_CLASSES = 24;
 
 /** A drawn world, whose words GitHub's texts are written around, and a time a rate limit lasts until. */
 export const failures = Arbitrary.all({ world: worlds, seconds: between(1, 4_000_000) });
@@ -914,8 +929,10 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
       post: CommentOutcome,
     ) =>
     (): StepFailure => ({ label, answers, check, post });
-  const replying = (status: number, body: Record<string, string>) => (route: GitHub.RouteName) =>
-    GitHubTest.layer([raw(route, status, JSON.stringify(body))]);
+  const replying =
+    (status: number, body: Record<string, string>, headers: Readonly<Record<string, string>> = {}) =>
+    (route: GitHub.RouteName) =>
+      GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)]);
   const throwing = (reason: GitHub.GitHubError["reason"]) => (route: GitHub.RouteName) =>
     failing(new GitHub.GitHubError({ operation: route, reason }));
 
@@ -928,20 +945,26 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
         "HostUnavailable",
       )(),
     ),
+    always("(e2) 429", replying(429, { message: `Too many ${word}` }), "HostUnavailable", "HostUnavailable")(),
     always(
-      "(e2) ClientError 429",
-      replying(429, { message: `Too many ${word}` }),
+      "(e2) 403, a primary rate limit",
+      replying(
+        403,
+        { message: `API rate limit exceeded for installation ID ${word}.` },
+        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(DateTime.toEpochMillis(until) / 1000) },
+      ),
       "HostUnavailable",
       "HostUnavailable",
     )(),
+    // The client reads a limit from GitHub's headers, never its text: the primary limit's words alone are a 403 like any other.
     always(
-      "(e2) ClientError 403, a primary rate limit",
+      "(e3) ClientError 403, the primary limit's text and no header",
       replying(403, { message: `API rate limit exceeded for installation ID ${word}.` }),
-      "HostUnavailable",
-      "HostUnavailable",
+      "HostRefused",
+      "HostRefused",
     )(),
     always(
-      "(e2) ClientError 403, a secondary rate limit",
+      "(e2) 403, a secondary rate limit",
       replying(403, { message: `You have exceeded a secondary rate limit. ${word}` }),
       "HostUnavailable",
       "HostUnavailable",
@@ -1019,7 +1042,7 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
   ];
 };
 
-export const STEP_FAILURE_CLASSES = 23;
+export const STEP_FAILURE_CLASSES = 24;
 
 /** (e8): a 201 the post cannot make a `Comment` of. Each may have posted. */
 export const badPosts = (id: number): ReadonlyArray<readonly [label: string, body: Record<string, Schema.Json>]> => [

@@ -182,7 +182,7 @@ _Avoid_: repo settings, config, option
 ### Access
 
 **Access grant**:
-A short-lived credential the host gives one host account, limited to some repositories and some actions. GitHub
+A short-lived credential the host gives one host account, limited to one repository and some actions. GitHub
 calls its kind an installation token; that word is said only where GitHub's own thing is meant.
 _Avoid_: token, access token, credential, key, grant (Identity's word)
 
@@ -194,3 +194,12 @@ _Avoid_: permission, scope
 **Expires**:
 What an access grant does when its time is up. After that it opens nothing.
 _Avoid_: times out, revoked, invalid
+
+**Wider**:
+An access grant that opens an action that was not asked. It is refused unless `codehost.grant.wider` allows it, and
+it never opens another repository.
+_Avoid_: broader, extra, over-scoped, escalated
+
+**Narrower**:
+An access grant that does not open every action that was asked. It is always refused.
+_Avoid_: partial, reduced, degraded

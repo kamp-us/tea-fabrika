@@ -215,7 +215,8 @@ it.effect.prop(
   RUNS,
 );
 
-// H5. Plant: map a rate-limit 403 to `HostRefused`; map 404 on the list to `[]`; map 404 on the one read to `HostRefused`; map
+// H5. Plant: keep the message-text check `isRateLimit` (the 403 with the primary limit's text and no header gives
+// `HostUnavailable`); map 404 on the list to `[]`; map 404 on the one read to `HostRefused`; map
 // `RateLimited` to `HostRefused`; map an `Undecodable` answer to `HostUnavailable`; map every `LoginFailed` to `HostRefused` (its
 // ServerError and Unavailable classes go red).
 it.effect.prop(
@@ -482,7 +483,8 @@ it.effect.prop(
   RUNS,
 );
 
-// J2. Plant: map a post's `ServerError` to `HostUnavailable`; map a post's `Undecodable` answer to `HostUnreadable`; drop the number check (g).
+// J2. Plant: keep the message-text check on a post's or a check's `ClientError` (the 403 with the primary limit's text and no header gives
+// `HostUnavailable`); map a post's `ServerError` to `HostUnavailable`; map a post's `Undecodable` answer to `HostUnreadable`; drop the number check (g).
 it.effect.prop(
   "J2 each failure at each step: every client failure at the check and at the post gives the error of the plan's table, a failure at the check posts nothing, and an answer at the check that is not about the target is HostRefused and posts nothing",
   { drawn: commentScene },
