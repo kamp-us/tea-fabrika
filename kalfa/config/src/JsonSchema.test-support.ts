@@ -199,7 +199,9 @@ export type ClaimClass =
   | "own-id"
   | "rule-over-encoded-field"
   | "rule-on-encoded-node"
-  | "rule-on-json-encoded-number";
+  | "rule-on-json-encoded-number"
+  | "rule-over-suspended-encoded-field"
+  | "suspended-rule-on-encoded-node";
 
 export const CLAIM_CLASSES: ReadonlyArray<ClaimClass> = [
   "lie",
@@ -213,6 +215,8 @@ export const CLAIM_CLASSES: ReadonlyArray<ClaimClass> = [
   "rule-over-encoded-field",
   "rule-on-encoded-node",
   "rule-on-json-encoded-number",
+  "rule-over-suspended-encoded-field",
+  "suspended-rule-on-encoded-node",
 ];
 
 const Job = Schema.Struct({ name: Schema.String, counts: Schema.Boolean });
@@ -308,7 +312,46 @@ export const claims = (): ReadonlyArray<{ readonly id: ClaimClass; readonly sche
     // @effect-diagnostics-next-line schemaNumber:off -- a number that may not be finite is the case: a file holds it as text
     schema: Schema.Number.check(JsonSchema.rule<number>("number", { multipleOf: 0.5 }, { expected: "a half" })),
   },
+  {
+    // A rule on a struct whose field is decoded from text behind `Schema.suspend`.
+    id: "rule-over-suspended-encoded-field",
+    schema: Schema.Struct({ n: Schema.suspend(() => Schema.FiniteFromString) }).check(
+      JsonSchema.rule<{ readonly n: number }>(
+        "object",
+        { properties: { n: { type: "string" } } },
+        { expected: "n is text" },
+      ),
+    ),
+  },
+  {
+    // A rule on a node decoded from text, reached only behind `Schema.suspend`.
+    id: "suspended-rule-on-encoded-node",
+    schema: Schema.Struct({
+      n: Schema.suspend(() =>
+        Schema.FiniteFromString.check(
+          JsonSchema.rule<number>("number", { minimum: 0 }, { expected: "not below zero" }),
+        ),
+      ),
+    }),
+  },
 ];
+
+/** A tree of names: a recursive schema, through `Schema.suspend`, with no encoding anywhere. */
+type Tree = { readonly name: string; readonly kids: ReadonlyArray<Tree> };
+
+const TreeSchema: Schema.Codec<Tree> = Schema.Struct({
+  name: Schema.String,
+  kids: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => TreeSchema)),
+});
+
+/** A rule on each node of a recursive tree with no encoding: written, since nothing in it is decoded from another form. */
+export const ruledTree = (draw: RuleDraw): Schema.Codec<Tree> =>
+  Schema.Struct({
+    name: Schema.String,
+    kids: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => TreeSchema)),
+  }).check(
+    JsonSchema.rule<Tree>("object", { properties: { name: { minLength: 1 } } }, { expected: `a named ${draw.word}` }),
+  );
 
 // ---------------------------------------------------------------------------------------------
 // (g) forms that point at a place in a document

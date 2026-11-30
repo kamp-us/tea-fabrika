@@ -10,8 +10,8 @@
 // They run in memory on every pull request; ajv stands for the editor, as ci's A11 does.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Effect } from "effect";
-import { SettingGroup } from "./index.ts";
+import { Effect, Schema } from "effect";
+import { Setting, SettingGroup } from "./index.ts";
 import {
   CLAIM_CLASSES,
   type ClaimClass,
@@ -37,6 +37,7 @@ import {
   RULE_CLASSES,
   type RuleClass,
   RuleDraw,
+  ruledTree,
   rules,
   startAccepts,
   startedWith,
@@ -96,7 +97,8 @@ it.effect.prop(
 
 // Plants: trust any writer that answers an object, as before this ticket: the ticket's lie is written, red; trust a
 // group's own form: (c)'s group with a hand form is written, red. Fix round 1: trust any id, not only Effect's: `own-id`
-// is written, red; write a rule whatever its node encodes: the three encoded rules are written, red.
+// is written, red; write a rule whatever its node encodes: the three encoded rules are written, red. Fix round 2: look
+// for an encoding without following a suspended node: `rule-over-suspended-encoded-field` is written, red.
 it.prop(
   "X6 a hand claim is never written: each hand claim of (c), at each place of (d), makes `jsonSchema` throw for both files, saying the schema cannot be written without loosening it and naming `JsonSchema.rule`",
   { draw: RuleDraw },
@@ -267,6 +269,33 @@ it.prop(
     }
 
     reach.done();
+  },
+  check,
+);
+
+// ---------------------------------------------------------------------------------------------
+// X12, a rule over a recursive schema is written (fix round 2)
+// ---------------------------------------------------------------------------------------------
+
+// Plant: follow a suspended node's thunk with no `seen` guard: the recursive tree never ends, a stack overflow, red.
+it.prop(
+  "X12 a rule over a recursive schema with no encoding is written: a rule on a tree that holds itself through `Schema.suspend`, alone and inside a struct, is written for both files, so the search for an encoding ends on a schema that refers to itself",
+  { draw: RuleDraw },
+  ({ draw }) => {
+    const name = `${draw.table}.${draw.key}`;
+    const tree = ruledTree(draw);
+    const settings = [
+      Setting.make(name, tree).pipe(Setting.withDescription("A tree.")),
+      Setting.make(name, Schema.Struct({ inner: tree })).pipe(Setting.withDescription("A tree in a struct.")),
+    ];
+
+    for (const setting of settings) {
+      const group = SettingGroup.make(draw.app, setting);
+
+      for (const file of FILES) {
+        expect(() => SettingGroup.jsonSchema(group, file), `${setting.description} in the ${file} file`).not.toThrow();
+      }
+    }
   },
   check,
 );
