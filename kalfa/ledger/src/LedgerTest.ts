@@ -5135,9 +5135,10 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
 
     // Plant: catch a throw and treat it as a pass (i); treat any truthy answer as a pass (i); drop the stream guard (i), the entry is kept after the admission's own;
     // drop the duplicate check (j); leave the plain append's admissions outside `gate.during` (i), the inner append is kept and lost; let the gate say only that
-    // the ledger was called, not by which admission (i, the catching call); read a failure's reason twice, outside a try (i, the turning reason).
+    // the ledger was called, not by which admission (i, the catching call); read a failure's reason twice, outside a try (i, the turning
+    // reason: it must refuse with its first reading).
     it.effect.prop(
-      "R10 a broken admission fails loudly and keeps nothing: each way of (i) dies with a defect that names the admission's key, on a plain append and on a step's second tx.append (the transaction dies too, also when the step catches), and keeps nothing, an admission that calls the ledger and catches the throw and one whose reason turns from text into a number included, the charge before it included; a thrown refusal dies too; and (j) a list holding one tag twice dies when the layer is built, naming the key",
+      "R10 a broken admission fails loudly and keeps nothing: each way of (i) dies with a defect that names the admission's key, on a plain append and on a step's second tx.append (the transaction dies too, also when the step catches), and keeps nothing, an admission that calls the ledger and catches the throw included, while one whose reason turns from text into a number after its first read is refused with that first reading and keeps nothing; the charge before it included; a thrown refusal dies too; and (j) a list holding one tag twice dies when the layer is built, naming the key",
       { texture: brokenTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -5173,10 +5174,19 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
                 return { before, exit, after: yield* admittedLog(ledger) };
               }).pipe(Effect.provide(under([charge, admission], recorder())));
 
-              expect(answerKind(ran.exit), `${way}, on ${where}: the call dies`).toBe("defect");
-              expect(defectText(ran.exit), `${way}, on ${where}: the defect names the admission`).toContain(
-                RuleTwo.key,
-              );
+              if (way === "answers a failure whose reason is text when read once and a number after") {
+                // The reason is read once: the text it gave then is the refusal's reason, and nothing turns after.
+                expect(
+                  admissionRefusal(ran.exit),
+                  `${way}, on ${where}: refused with the reason as first read`,
+                ).toEqual([RuleTwo.key, texture.word]);
+              } else {
+                expect(answerKind(ran.exit), `${way}, on ${where}: the call dies`).toBe("defect");
+                expect(defectText(ran.exit), `${way}, on ${where}: the defect names the admission`).toContain(
+                  RuleTwo.key,
+                );
+              }
+
               expect(ran.after, `${way}, on ${where}: and nothing is kept`).toEqual(ran.before);
             }
           }

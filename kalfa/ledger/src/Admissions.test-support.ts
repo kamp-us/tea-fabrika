@@ -588,7 +588,7 @@ export const breakingStep =
 
 // ---- (i) and (j): admissions that break
 
-/** The ways an admission breaks, each on the entry of type `Break`: before it, each lets the entry in. */
+/** The ways an admission breaks, each on the entry of type `Break`: before it, each lets the entry in. The last is no break when the reason is read once, as it must be. */
 export const BROKEN_WAYS = [
   "throws an Error",
   "throws a refusal",
