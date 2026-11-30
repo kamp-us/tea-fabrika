@@ -536,7 +536,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 /** A kind of code host adapter, as the host commit laws reach it: how to seed a host, read it back as a test does, and change it as a person would. */
 export interface CommitSubject<R> {
   /** A new host whose repositories hold these commits and branches: one for each case of each run. */
-  readonly host: (seed: Seed) => Layer.Layer<CodeHost.Writer | Write.Commits | R>;
+  readonly host: (seed: Seed) => Layer.Layer<CodeHost.CommitWriter | R>;
   /** Where a branch is now, read as a test reads the host, never through product code. */
   readonly branch: (
     repository: RepositoryPath,
@@ -567,7 +567,7 @@ const SPAN_KEYS = [
 ] as const;
 
 const commitOf = (ask: HostCommit.HostCommit) =>
-  Effect.result(CodeHost.Writer.use((writer) => writer.write(Write.Write.commit(ask))));
+  Effect.result(CodeHost.CommitWriter.use((writer) => writer.write(Write.Write.commit(ask))));
 
 type Answer = Result.Result<CommitId, HostCommit.Failure | Errors.WriteError>;
 
@@ -595,7 +595,7 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
     });
 
   /** Each case runs on a new host of the world's seed. */
-  const onHost = <A, E>(world: CommitWorld, effect: Effect.Effect<A, E, CodeHost.Writer | Write.Commits | R>) =>
+  const onHost = <A, E>(world: CommitWorld, effect: Effect.Effect<A, E, CodeHost.CommitWriter | R>) =>
     effect.pipe(Effect.provide(subject.host(world.seed)));
 
   /** Where every branch the world names is, in both repositories, as plain data. */
@@ -1053,7 +1053,7 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
 /** A kind of code host adapter, as the comment laws reach it: how to seed a host, read its comments back as a test does, and make its comments fail. */
 export interface CommentSubject<R> {
   /** A new host holding these change requests and issues, and no comment: one for each case of each run. */
-  readonly host: (seed: CommentSeed) => Layer.Layer<CodeHost.Writer | Write.Comments | R>;
+  readonly host: (seed: CommentSeed) => Layer.Layer<CodeHost.CommentWriter | R>;
   /** Every comment the host holds, in the order posted, read as a test reads the host, never through product code. */
   readonly comments: Effect.Effect<ReadonlyArray<HeldComment>, never, R>;
   /** The next comment writes fail with this trouble, or answer again with none. */
@@ -1064,7 +1064,7 @@ export interface CommentSubject<R> {
 export const COMMENT_LAWS: ReadonlyArray<string> = ["W1", "W2", "W3", "W4", "W5", "W6"];
 
 const commentOn = (on: Comment.Target, text: Comment.Text) =>
-  Effect.result(CodeHost.Writer.use((writer) => writer.write(Write.Write.comment(on, text))));
+  Effect.result(CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))));
 
 type CommentAnswer = Result.Result<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>;
 
@@ -1080,7 +1080,7 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
     });
 
   /** Each case runs on a new host of the world's seed. */
-  const onHost = <A, E>(world: CommentWorld, effect: Effect.Effect<A, E, CodeHost.Writer | Write.Comments | R>) =>
+  const onHost = <A, E>(world: CommentWorld, effect: Effect.Effect<A, E, CodeHost.CommentWriter | R>) =>
     effect.pipe(Effect.provide(subject.host(world.seed)));
 
   /** The held comments as plain data, with no id: what a law can know of a comment whose answer it never saw. */

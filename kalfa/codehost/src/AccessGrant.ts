@@ -211,7 +211,7 @@ export type Gives = (asked: Actions) => Actions;
 export const exactly: Gives = (asked) => asked;
 
 /**
- * The service that gives access grants. It is its own service, beside `CodeHost` and `Writer`, so a program that only reads or writes cannot ask
+ * The service that gives access grants. It is its own service, beside `CodeHost` and the writers, so a program that only reads or writes cannot ask
  * for one. `gives` says what this host gives for an ask before it is asked: the set the app's check must allow.
  *
  * @category services

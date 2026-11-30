@@ -22,7 +22,7 @@ import * as Comment from "../Comment.ts";
 import { HostRefused, HostUnavailable, HostUnreadable, type WriteError, WriteMayHaveApplied } from "../Errors.ts";
 import { HostAccount } from "../HostAccount.ts";
 import type { Action } from "../internal/action.ts";
-import { Comments } from "../internal/write.ts";
+import { writerOf } from "../internal/write.ts";
 import type * as Read from "../Read.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
@@ -234,7 +234,7 @@ const reads = (ask: Ask): Read.Reads => ({
 });
 
 /**
- * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads, the `Writer`, and comments. It sends with
+ * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads and the comment writer. It sends with
  * whatever login the `GitHub` service has.
  *
  * **Details**
@@ -247,22 +247,24 @@ const reads = (ask: Ask): Read.Reads => ({
  * A comment reads its target first, on the pulls route for a change request and on the issues route for an issue, and then posts
  * `POST /repos/{owner}/{repo}/issues/{issue_number}/comments`. A target that is not there as its kind is `HostRefused`. A 5xx, no
  * answer to a post that left, and an answer to the post it cannot read are `WriteMayHaveApplied`. Every error made from a failure of
- * the client holds that failure as its hidden cause. A host commit is not offered yet: a program that commits over this layer still
- * needs `Commits`, so it does not compile.
+ * the client holds that failure as its hidden cause. A host commit is not offered yet: the layer gives no `CommitWriter`, so a
+ * program that commits over it still needs one and does not compile.
  *
  * @category layers
  */
 export const layer = (
   settings: Settings.Values,
-): Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Comments, never, GitHub.GitHub> =>
+): Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub> =>
   Layer.effectContext(
     GitHub.GitHub.use((github) => {
       const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
 
       return Effect.succeed(
         Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask), settings)).pipe(
-          Context.add(CodeHost.Writer, CodeHost.writer),
-          Context.add(Comments, Comments.of({ comment: (on, text) => ask(comment(on, text)) })),
+          Context.add(
+            CodeHost.CommentWriter,
+            writerOf("comment", ({ on, text }) => ask(comment(on, text))),
+          ),
         ),
       );
     }),
@@ -406,7 +408,7 @@ const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service
 export const granted = (
   grant: AccessGrant.AccessGrant,
   settings: Settings.Values,
-): Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Comments, never, GitHub.GitHub> =>
+): Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub> =>
   Layer.effectContext(
     GitHub.GitHub.use((service) => {
       const github = sendWith(grant, service);
@@ -415,13 +417,11 @@ export const granted = (
 
       return Effect.succeed(
         Context.make(CodeHost.CodeHost, CodeHost.make(guardedReads(reads(ask), guard), settings)).pipe(
-          Context.add(CodeHost.Writer, CodeHost.writer),
           Context.add(
-            Comments,
-            Comments.of({
-              comment: (on, text) =>
-                Effect.andThen(guard(on.id.repository, ["read", "comment"]), ask(comment(on, text))),
-            }),
+            CodeHost.CommentWriter,
+            writerOf("comment", ({ on, text }) =>
+              Effect.andThen(guard(on.id.repository, ["read", "comment"]), ask(comment(on, text))),
+            ),
           ),
         ),
       );

@@ -7,7 +7,7 @@
  * An app joins `all` into its own group, which checks each value when the app starts, so a wrong value stops the start with its file and line. `CodeHost.make` takes only the values that passed.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
-import { Duration, Option, Schema } from "effect";
+import { Schema } from "effect";
 
 /**
  * Schema for the most items one list read gives: a whole number from 1.
@@ -30,21 +30,12 @@ export const listMost = Setting.make("codehost.list.most", Most).pipe(
   ),
 );
 
-// Duration text is text that `Schema.DurationFromString` decodes to a finite length of time above zero, as `@kalfa/git`'s settings check it.
-const isDurationText = (text: string): boolean =>
-  Option.match(Option.getSuccess(Schema.decodeUnknownResult(Schema.DurationFromString)(text)), {
-    onNone: () => false,
-    onSome: (duration) => Duration.isFinite(duration) && Duration.isPositive(duration),
-  });
-
 /**
- * Schema for how long an access grant lasts: duration text above zero, such as `"1 hour"`. It stays text, so the setting is plain data.
+ * Schema for how long an access grant lasts: duration text above zero, such as `"1 hour"`, by `@kalfa/config`'s one rule. It stays text, so the setting is plain data.
  *
  * @category models
  */
-export const Lasts = Schema.String.check(
-  Schema.makeFilter((text: string) => isDurationText(text) || "Expected a length of time above zero, such as 1 hour"),
-);
+export const Lasts = Setting.DurationText;
 
 /**
  * How long an access grant lasts at most, from the moment it is asked. The host's own time wins when it is sooner.

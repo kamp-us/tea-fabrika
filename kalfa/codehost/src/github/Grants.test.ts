@@ -591,10 +591,12 @@ const calls = (repository: RepositoryPath, number: number, text: Comment.Text) =
   one: Effect.result(CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequest(changeId(repository, number))))),
   list: Effect.result(CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequests(repository, everything)))),
   onChange: Effect.result(
-    CodeHost.Writer.use((writer) => writer.write(Write.Write.comment(onChangeRequest(repository, number), text))),
+    CodeHost.CommentWriter.use((writer) =>
+      writer.write(Write.Write.comment(onChangeRequest(repository, number), text)),
+    ),
   ),
   onIssue: Effect.result(
-    CodeHost.Writer.use((writer) => writer.write(Write.Write.comment(onIssue(repository, number + 1), text))),
+    CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(onIssue(repository, number + 1), text))),
   ),
 });
 
@@ -623,7 +625,7 @@ it.effect.prop(
       const number = fake.one?.expected.id.number ?? 1;
       const grant = yield* grantOf(world.repository, AccessGrant.ACTIONS, DateTime.makeUnsafe(3_600_000));
 
-      const run = (layer: Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Write.Comments, never, GitHub.GitHub>) =>
+      const run = (layer: Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub>) =>
         Effect.gen(function* () {
           const answers = yield* everyCall(world.repository, number, COMMENT_TEXT);
 

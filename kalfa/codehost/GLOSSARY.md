@@ -145,6 +145,15 @@ An ask that changes something on the host, as a value: a host commit or a commen
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
+**Commit writer**:
+The service that makes host commits on one host. A host that makes none gives no commit writer, so a program that commits over it does
+not compile. An app records host commits by wrapping it.
+_Avoid_: committer, writer (one for every kind), commits service
+
+**Comment writer**:
+The service that posts comments on one host, as the commit writer makes host commits.
+_Avoid_: commenter, poster, writer (one for every kind), comments service
+
 **May have applied**:
 A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.
 _Avoid_: unknown, timeout, maybe failed, partial

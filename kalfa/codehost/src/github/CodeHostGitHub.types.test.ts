@@ -19,8 +19,8 @@ class Proof extends Context.Service<Proof, AccessGrant.Proof>()("@kalfa/codehost
 
 // H9. Plant: export `GetPull` from the entry point (the export line fails); give the layer `GitHubLive.layer` inside, so its
 // requirement becomes `HttpClient` (the layer line fails); let `GitHubError` into the reads' error type (the read line fails); leave
-// `Comments` out of the layer (the layer line and the comment line fail). For grants: export `Permissions.needs` (the export line fails);
-// let `granted` take `{ given }` (its `@ts-expect-error` is unused); give `grants` the read values (its `@ts-expect-error` is unused).
+// the comment writer out of the layer (the layer line and the comment line fail). For grants: export `Permissions.needs` (the export line
+// fails); let `granted` take `{ given }` (its `@ts-expect-error` is unused); give `grants` the read values (its `@ts-expect-error` is unused).
 const layerTypes = (
   values: Settings.Values,
   grantValues: Settings.GrantValues,
@@ -31,14 +31,14 @@ const layerTypes = (
   text: Comment.Text,
 ) => {
   expectTypeOf(CodeHostGitHub.layer(values)).toEqualTypeOf<
-    Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Write.Comments, never, GitHub.GitHub>
+    Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub>
   >();
   expectTypeOf<keyof typeof CodeHostGitHub>().toEqualTypeOf<"layer" | "grants" | "granted">();
   expectTypeOf(CodeHostGitHub.grants(grantValues)).toEqualTypeOf<
     Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub>
   >();
   expectTypeOf(CodeHostGitHub.granted(grant, values)).toEqualTypeOf<
-    Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | Write.Comments, never, GitHub.GitHub>
+    Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub>
   >();
 
   const asked = AccessGrant.AccessGrants.use((grants) => grants.grant(ask)).pipe(
@@ -60,7 +60,7 @@ const layerTypes = (
     Effect.Effect<Option.Option<ChangeRequest.ChangeRequest>, Errors.ReadError, GitHub.GitHub>
   >();
 
-  const comment = CodeHost.Writer.use((writer) => writer.write(Write.Write.comment(on, text))).pipe(
+  const comment = CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))).pipe(
     Effect.provide(CodeHostGitHub.layer(values)),
   );
 
@@ -72,7 +72,7 @@ const layerTypes = (
   return CodeHostGitHub.layer({ most: 500 });
 };
 
-it("H9 type: the layer is a Layer of CodeHost, Writer and Comments that needs a GitHub service and fails with nothing, the entry point exports layer, grants and granted, grants is a Layer of AccessGrants over GitHub and takes only the grant values, granted is the layer's type and takes only a grant, a grant over it fails with GrantError and needs the proof, a read over it fails with ReadError, a comment over it with HostUnreadable and WriteError, and a bare number for most does not compile", () => {
+it("H9 type: the layer is a Layer of CodeHost and the comment writer that needs a GitHub service and fails with nothing, the entry point exports layer, grants and granted, grants is a Layer of AccessGrants over GitHub and takes only the grant values, granted is the layer's type and takes only a grant, a grant over it fails with GrantError and needs the proof, a read over it fails with ReadError, a comment over it with HostUnreadable and WriteError, and a bare number for most does not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(layerTypes).toBeFunction();
 });

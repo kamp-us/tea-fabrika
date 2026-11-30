@@ -19,14 +19,15 @@ export type Args = unknown;
 const given = (args: Args, hasArgs: boolean): object => (hasArgs ? { args } : {});
 
 /**
- * What a failed step does to its process, by its `Cause`: a defect anywhere ends the stream with that `Cause`, untouched; else a typed
- * error is reported to the app's `ErrorReporter` and nothing is shown, so the process goes on; else the step interrupted itself, which no
- * type expects, so it is a defect too. This is Effect's own order for recovery: a defect skips the handler, and an interrupt beside a typed
- * error does not.
+ * What a failed step does to its process, by its `Cause`: a defect anywhere ends the stream, and each typed error beside it becomes a
+ * defect too, with its value, its place and its annotations kept, by Effect's own rule (`Effect.orDie`), so the stream's error stays the
+ * input's alone; else a typed error is reported to the app's `ErrorReporter` and nothing is shown, so the process goes on; else the step
+ * interrupted itself, which no type expects, so it is a defect too. This is Effect's own order for recovery: a defect skips the handler,
+ * and an interrupt beside a typed error does not.
  */
-const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<ReadonlyArray<never>, unknown> => {
+const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<ReadonlyArray<never>> => {
   if (Cause.hasDies(cause)) {
-    return Effect.failCause(cause);
+    return Effect.orDie(Effect.failCause(cause));
   }
 
   if (Cause.hasFails(cause)) {
