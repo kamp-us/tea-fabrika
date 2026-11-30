@@ -3,7 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Result, Stream } from "effect";
 import type { Entry } from "../Entry.ts";
-import { pageSize } from "../internal/pages.ts";
+import { PAGE_MOST, pageSize } from "../internal/pages.ts";
 import {
   asId,
   asRevision,
@@ -294,13 +294,16 @@ export const readPageSpans = <E>(subject: Subject<E>, options: SuiteOptions): vo
 
 // ---- L4, in `transactions`
 
+/** The stream L4 writes past the most entries a page ever holds. */
+const LONG = "pages/long";
+
 export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void => {
   const fresh = onFresh(subject);
   const run = runOf(options);
 
-  // Plant: pass the page size as the step's read's count (only the first page).
+  // Plant: pass the page size as the step's read's count (only the first page); cap the step's read at PAGE_MOST (the long stream).
   it.effect.prop(
-    "L4 a step reads past one page: under either page size, a step's read of a stream of any length by pages, from any after, after the step appended to it, gives every entry after it, its own appends included, oldest first",
+    "L4 a step reads past one page: under either page size, a step's read of a stream of any length by pages, from any after, after the step appended to it, gives every entry after it, its own appends included, oldest first, and so does a step's read of a stream longer than the most a page holds",
     { texture: pageTexture },
     ({ texture }) =>
       Effect.forEach(
@@ -338,6 +341,30 @@ export const stepPages = <E>(subject: Subject<E>, options: SuiteOptions): void =
                     read[index],
                     `a page of ${p}, ${each.id} and ${texture.landing} in the step, after ${after}`,
                   ).toEqual(expectedOf(head, p, after, undefined));
+                }
+              }
+
+              // A stream longer than the most a page ever holds, under the default limit only: one step writes it, and one step reads it whole.
+              if (bytes === PAGE_LIMITS[0]) {
+                const long = PAGE_MOST + texture.times;
+                const afters = [0, belowPage(texture.inside, p), PAGE_MOST - 1, long - 1];
+
+                const read = yield* ledger.transaction((tx) => {
+                  for (const revision of upTo(long)) {
+                    const placed = tx.append(LONG, asId(`e${revision}`), entryAt(revision, p));
+
+                    if (Result.isFailure(placed)) {
+                      throw new Error(`the step's append was refused: ${placed.failure._tag}`);
+                    }
+                  }
+
+                  return afters.map((after) => tx.read(LONG, asRevision(after)).map(seen));
+                });
+
+                for (const [index, after] of afters.entries()) {
+                  expect(read[index], `a step's read of ${long} entries, after ${after}`).toEqual(
+                    expectedOf(long, p, after, undefined),
+                  );
                 }
               }
             }),

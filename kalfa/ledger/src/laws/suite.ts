@@ -72,6 +72,28 @@ import {
 } from "./common.ts";
 import { readPages } from "./pages.ts";
 
+const noTextTrap = (): never => {
+  throw new Error("a trap of the stream name was sprung");
+};
+
+/** Stream names that are no text, sent past the types: a number, null, a record, a symbol, and a record whose every look throws. Named by their place. */
+const NO_TEXT_STREAMS: ReadonlyArray<unknown> = [
+  5,
+  null,
+  {},
+  Symbol("ci/requests"),
+  new Proxy(
+    {},
+    {
+      get: noTextTrap,
+      has: noTextTrap,
+      ownKeys: noTextTrap,
+      getPrototypeOf: noTextTrap,
+      getOwnPropertyDescriptor: noTextTrap,
+    },
+  ),
+];
+
 export const suite = <E>(name: string, subject: RemoteSubject<E>, options: SuiteOptions): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
   const fresh = onFreshRemote(subject);
@@ -270,6 +292,14 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
               expect(answerKind(exit), `${refused.id}: reads nothing, with no error`).toBe("ok");
               expect(Exit.isSuccess(exit) ? exit.value : "no answer", `${refused.id}: no entry`).toEqual([]);
+            }
+
+            // (u) A stream name that is no text at all, sent past the types: nothing to read, and no error. The read never hands it to storage.
+            for (const [at, name] of NO_TEXT_STREAMS.entries()) {
+              const exit = yield* Effect.exit(takeRaw(ledger, { stream: name, after: 0 }));
+
+              expect(answerKind(exit), `no text ${at}: reads nothing, with no error`).toBe("ok");
+              expect(Exit.isSuccess(exit) ? exit.value : "no answer", `no text ${at}: no entry`).toEqual([]);
             }
 
             expect(yield* everything(ledger, streamsWritten(moves)), "none of them changed what a read gives").toEqual(
