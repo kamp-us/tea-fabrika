@@ -94,12 +94,27 @@ const beyond = (from: ReadonlyArray<string>, taken: ReadonlyArray<string>): Read
 const WIDE_ONLY: Readonly<Record<string, number>> = { j: 2, l: 3 };
 
 // W1. Plants, each one wrong line in Frontmatter.test-support.ts (run once, never kept): either `wide` default back at `true`, red;
-// SHORT at 5,000, so (j) adds none, red; SHORT at 199, so (j) adds four, red.
+// SHORT at 5,000, so (j) adds none, red; SHORT at 199, so (j) adds four, red; dataVariants takes each group's pool as `true`, red.
 it.effect("pinned: W1 a pool that is not wide leaves out the fixed pieces over 200 characters, and only those", () =>
   Effect.gen(function* () {
     const { seeds } = yield* pinnedRun;
 
     deepStrictEqual(Support.dataVariants(seeds), Support.dataVariants(seeds, false), "dataVariants with no `wide`");
+
+    // A variant that is not wide holds its group's narrow pool: as texts and keys in a text group, as keys in a key group.
+    for (const variant of Support.dataVariants(seeds)) {
+      const text = Support.TEXT_GROUPS.find((g) => g.id === variant.group);
+      const key = Support.KEY_GROUPS.find((g) => g.id === variant.group);
+
+      if (text !== undefined) {
+        deepStrictEqual(variant.pools.texts, text.pool(seeds), `variant ${variant.group}: its texts`);
+        deepStrictEqual(variant.pools.keys, text.pool(seeds), `variant ${variant.group}: its keys`);
+      }
+
+      if (key !== undefined) {
+        deepStrictEqual(variant.pools.keys, key.pool(seeds), `variant ${variant.group}: its keys`);
+      }
+    }
 
     for (const g of [...Support.TEXT_GROUPS, ...Support.KEY_GROUPS]) {
       const narrow = g.pool(seeds);
