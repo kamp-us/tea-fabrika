@@ -24,8 +24,9 @@ permissions:
 jobs:
   stryker:
     runs-on: ubuntu-latest
-    # A first run has no incremental file: 3,726 mutants of two changed files took about 62 minutes here. The cache saves
-    # only when the job ends well, so a limit under the first run's time would make every push start from nothing.
+    # A first run has no incremental file, and a big file is slow: 3,726 mutants of two changed CI files (one of 4,000
+    # lines) took about 62 minutes. The cache saves only when the job ends well, so a limit under a first run's time
+    # would make every push start from nothing.
     timeout-minutes: 120
     steps:
       # The merge commit and its first parent, so the diff is what the pull request changes on today's main.
@@ -33,15 +34,15 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      # Product code: source files, less tests, test support, type declarations, configs, fixtures, the lead tooling
-      # and today's frozen version (CI runs none of its tests).
+      # Product code: source files in kalfa/, next/, packages/ and apps/, less tests, test support, type declarations,
+      # configs and fixtures. CI and lead tooling (.github/, .agents/) is not mutated. The folders are named here, not
+      # as a `mutate` glob in stryker.config.json, because the `--mutate` flag replaces that option.
       - id: files
         name: changed product files
         run: |
-          files=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- \
-            '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' \
+          files=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- kalfa next packages apps \
             ':!*.test.*' ':!*.test-support.*' ':!*.d.ts' ':!*.config.*' ':!**/fixtures/**' \
-            ':!.agents/**' ':!apps/**' ':!packages/**' ':!programs/**' | paste -sd, -)
+            | grep -E '\.[cm]?[jt]sx?$' | paste -sd, -)
           echo "mutate=$files" >> "$GITHUB_OUTPUT"
           [ -n "$files" ] || echo "No product file changed, so no mutants ran." >> "$GITHUB_STEP_SUMMARY"
       - if: steps.files.outputs.mutate != ''
