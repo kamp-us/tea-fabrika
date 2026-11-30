@@ -55,6 +55,9 @@ import {
   metadataTexture,
   modelAdmit,
   ODD_KEYS,
+  TURNING_KEY,
+  turningTag,
+  blockedByStop,
   oddTag,
   orders,
   ordersTexture,
@@ -5136,7 +5139,7 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
     );
 
     // Plant: catch a throw and treat it as a pass (i); treat any truthy answer as a pass (i); drop the stream guard (i), the entry is kept after the admission's own;
-    // drop the duplicate check (j); drop the check that a key is text (j); leave the plain append's admissions outside `gate.during` (i), the inner append is kept and lost; let the gate say only that
+    // drop the duplicate check (j); drop the check that a key is text (j); read a key again after its check (j, the turning key); leave the plain append's admissions outside `gate.during` (i), the inner append is kept and lost; let the gate say only that
     // the ledger was called, not by which admission (i, the catching call); read a failure's reason twice, outside a try (i, the turning
     // reason: it must refuse with its first reading).
     it.effect.prop(
@@ -5226,6 +5229,44 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
             expect(answerKind(exitOdd), `(j) a key that is ${odd.id}: the build dies`).toBe("defect");
             expect(defectText(exitOdd), `(j) a key that is ${odd.id}: naming it as no text`).toMatch(/key/u);
             expect(defectText(exitOdd), `(j) a key that is ${odd.id}: showing what it got`).toContain(odd.shown);
+          }
+
+          // (j) a key that is a BigInt on one of its first reads and text on the others: the build dies, or the admission is named by the text it gave, and a
+          // step that catches its refusal keeps nothing.
+          for (const turnAt of [1, 2, 3, 4, 5, 6]) {
+            const tag = turningTag(turnAt);
+            const refusing = tag.of({ admit: (entry) => (entry.type === STOP_TYPE ? Result.fail("no") : Result.void) });
+
+            const ran = yield* Effect.exit(
+              Effect.gen(function* () {
+                const ledger = yield* Ledger;
+                const plain = yield* Effect.exit(send(ledger, STEP_STREAM, "a", { type: STOP_TYPE, body: {} }));
+                const stepped = yield* Effect.exit(ledger.transaction(blockedByStop()));
+
+                return { plain, stepped, log: yield* admittedLog(ledger) };
+              }).pipe(
+                Effect.provide(
+                  subject.ledger(settingsWithLimit(ROOMY), [tag]).pipe(Layer.provide(Layer.succeed(tag, refusing))),
+                ),
+              ),
+            );
+
+            const label = `(j) a key that is a BigInt on read ${turnAt}`;
+
+            if (Exit.isFailure(ran)) {
+              expect(answerKind(ran), `${label}: the build dies`).toBe("defect");
+              continue;
+            }
+
+            expect(
+              admissionRefusal(ran.value.plain),
+              `${label}: a plain append is refused, naming the key as the text it read`,
+            ).toEqual([TURNING_KEY, "no"]);
+            expect(
+              admissionRefusal(ran.value.stepped),
+              `${label}: a step that catches the refusal fails with it`,
+            ).toEqual([TURNING_KEY, "no"]);
+            expect(ran.value.log, `${label}: and nothing is kept`).toEqual([]);
           }
         }),
       { ...run, arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round((options.runs * 2) / 3)) } },

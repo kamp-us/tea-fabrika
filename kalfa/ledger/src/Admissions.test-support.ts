@@ -569,6 +569,16 @@ export const blockedStep =
     return 2;
   };
 
+/** A step of (j): an append of type `Stop`, whose refusal it catches, then a plain one, and it answers that it is done. */
+export const blockedByStop =
+  () =>
+  (tx: Transaction): string => {
+    attempt(() => tx.append(STEP_STREAM, asId("b"), { type: STOP_TYPE, body: {} }));
+    tx.append(STEP_STREAM, asId("good"), { type: "T", body: {} });
+
+    return "done";
+  };
+
 /** A step of (i): an append that is let in, then one of type `Break`, letting what that throws through or catching it. */
 export const breakingStep =
   (caught: boolean, leaf: number) =>
@@ -748,6 +758,22 @@ export const ODD_KEYS: ReadonlyArray<{ readonly id: string; readonly key: unknow
 
 /** A tag of `RuleOne`'s kind whose key is `key`, made past the types, as a caller from JavaScript can make one. */
 export const oddTag = (key: unknown): typeof RuleOne => Object.assign(Object.create(RuleOne), { key });
+
+/** The text a turning tag's key gives before it turns. */
+export const TURNING_KEY = "@kalfa/ledger/test/Turning";
+
+/** A tag of `RuleOne`'s kind made past the types whose key is a BigInt on its `turnAt`-th read and text on every other. */
+export const turningTag = (turnAt: number): typeof RuleOne => {
+  const reads = { count: 0 };
+
+  return Object.defineProperty(Object.create(RuleOne), "key", {
+    get: () => {
+      reads.count += 1;
+
+      return reads.count === turnAt ? 1n : TURNING_KEY;
+    },
+  });
+};
 
 /** An admission that scribbles on what it is handed: the body and metadata in place, and the stream, id and type set past the types. It lets every entry in. */
 export const scribbler: LedgerAdmission = {
