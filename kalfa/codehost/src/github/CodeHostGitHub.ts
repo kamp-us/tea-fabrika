@@ -28,7 +28,17 @@ import type * as Settings from "../Settings.ts";
 import { type Ask, type ClientFailure, readError, split, writeError } from "./Client.ts";
 import * as Commit from "./Commit.ts";
 import { gives, needs, opened } from "./Permissions.ts";
-import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
+import {
+  GetIssue,
+  GetPull,
+  ListPulls,
+  PostComment,
+  type Pull,
+  PullNumber,
+  RepoInstallation,
+  RevokeToken,
+  User,
+} from "./Routes.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 
@@ -346,8 +356,22 @@ const repositoriesOf = (
 };
 
 /**
+ * Ends a token GitHub gave, sent with the token itself. GitHub's 401 says it takes the token no more, which is the goal: done too. Any
+ * other failure reads as a read's does.
+ */
+const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<string>): AccessGrant.Answer["revoke"] =>
+  GitHub.call(RevokeToken, {}, { token }).pipe(
+    Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
+      reason.status === 401 ? Effect.void : Effect.fail(error),
+    ),
+    Effect.mapError(readError),
+    Effect.provideService(GitHub.GitHub, github),
+  );
+
+/**
  * One ask on GitHub, three requests in order: the App's installation on the repository, a token narrowed to that repository and the
- * asked actions' permissions, and the App's own user, read with the new token. The answer is what GitHub gave, never the ask.
+ * asked actions' permissions, and the App's own user, read with the new token. The answer is what GitHub gave, never the ask, and
+ * carries the revoke of its token. A step after the token that fails revokes the token, since nobody will hold it, and fails as it would.
  */
 const give =
   (github: GitHub.GitHub["Service"]): AccessGrant.Give =>
@@ -361,21 +385,26 @@ const give =
         params: { installation_id: installation.id },
         payload: { repositories: [repo], permissions: needs(asked.actions) },
       }).pipe(Effect.mapError((error) => readError(withoutAnswer(error))));
-      const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
-        Effect.mapError(() => new HostUnreadable({})),
-      );
-      const repositories = yield* repositoriesOf(asked.repository, answer);
-      // A JWT reaches only the App's own routes, so the bot is read with the token just given.
-      const bot = yield* GitHub.call(
-        User,
-        { params: { username: `${installation.app_slug}[bot]` } },
-        { token: answer.token },
-      ).pipe(Effect.mapError(readError));
-      const account = yield* Schema.decodeUnknownEffect(HostAccount)({ id: bot.id, name: bot.login }).pipe(
-        Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
-      );
+      const end = revoke(github, answer.token);
 
-      return { account, repositories, actions, expires: answer.expires_at, secret: answer.token };
+      return yield* Effect.gen(function* () {
+        const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
+          Effect.mapError(() => new HostUnreadable({})),
+        );
+        const repositories = yield* repositoriesOf(asked.repository, answer);
+        // A JWT reaches only the App's own routes, so the bot is read with the token just given.
+        const bot = yield* GitHub.call(
+          User,
+          { params: { username: `${installation.app_slug}[bot]` } },
+          { token: answer.token },
+        ).pipe(Effect.mapError(readError));
+        const account = yield* Schema.decodeUnknownEffect(HostAccount)({ id: bot.id, name: bot.login }).pipe(
+          Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
+        );
+
+        return { account, repositories, actions, expires: answer.expires_at, secret: answer.token, revoke: end };
+        // The revoke's own outcome is on its `github.call` span; the step's error stays the one the caller gets.
+      }).pipe(Effect.onError(() => Effect.ignore(end)));
     }).pipe(Effect.provideService(GitHub.GitHub, github));
 
 /**
@@ -385,7 +414,9 @@ const give =
  * **Details**
  *
  * An ask sends `GET /repos/{owner}/{repo}/installation` and `POST /app/installations/{installation_id}/access_tokens` as the App,
- * then `GET /users/<app_slug>[bot]` with the new token, for the account the grant acts as. What it gives for an ask is what the
+ * then `GET /users/<app_slug>[bot]` with the new token, for the account the grant acts as. A token nobody will hold, because the core
+ * refused the grant or a step after the token failed, is ended at once with a fourth request, `DELETE /installation/token`, sent with
+ * that token; GitHub's 401 there counts as ended. What it gives for an ask is what the
  * ask's permissions cover (`open` brings `close`, `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
  * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
  * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the

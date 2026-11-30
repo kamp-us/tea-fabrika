@@ -220,6 +220,9 @@ AccessGrant.AccessGrants.use((grants) => guard("asker:lead", ask.object, grants.
   `GrantRefused` holds the asked actions, what the host gives, the opened actions, and `answered`, the host's whole answer but its secret: the account, the
   repositories (`"all"` included), the actions as the host wrote them and its expiry, so a record keeps what the host made. `codehost.grant.wider`
   never allows another repository.
+- **A refused answer is revoked.** Nobody holds a refused answer's secret, so the core runs the revoke the answer carries (`answer.revoke`)
+  once, before the refusal returns, and never on a grant. The refusal is the same whether the revoke worked or not, and it is not retried:
+  the secret also runs out on its own. A host that cannot end a secret early answers `Effect.void`.
 - **What is given.** `grant.given` is a `Given`: the account it acts as, the repository, what the host gives for the ask (`gives`, the set
   the app checked), the actions it really opens, and `expires`, the
   sooner of the host's own expiry and `codehost.grant.lasts` counted from before the host was asked. `grant.secret` is a `Redacted`. An
@@ -227,7 +230,8 @@ AccessGrant.AccessGrants.use((grants) => guard("asker:lead", ask.object, grants.
   repository, for an opened action, before `expires` and never at it.
 - **One span for each grant, `codehost.grant`,** with `kalfa.codehost.repository`, `kalfa.codehost.grant.asked` and
   `kalfa.codehost.grant.gives`; on success `kalfa.codehost.grant.opened`, `kalfa.codehost.grant.expires` (ISO text) and
-  `kalfa.codehost.grant.wider` (true when it opens an action outside what the host gives); on a refusal `kalfa.codehost.grant.refused` and its reason. No span holds the secret or the account. `AccessGrants` never retries.
+  `kalfa.codehost.grant.wider` (true when it opens an action outside what the host gives); on a refusal `kalfa.codehost.grant.refused` and its reason, and `kalfa.codehost.grant.revoked` (true or false), with
+  `kalfa.codehost.grant.revoke.error` (the error's tag) when it is false. No span holds the secret or the account. `AccessGrants` never retries.
 - **Two settings.** `codehost.grant.lasts` is duration text above zero, `"1 hour"` at first. `codehost.grant.wider` is true or false, false
   at first. `make` takes them as `Settings.GrantValues`; the read settings stay `Settings.Values`.
 
@@ -332,7 +336,8 @@ grant opens (none for exactly what was asked), its own time for a grant, and the
 `failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
 `HostRefused` (`letter_case` when it is installed in another letter case, as GitHub answers, else `missing`), else the grant opens the asked repository until its own time is up. Each grant's secret is `memory-access-grant-` and 64 bits
 from Effect's `Random`, so no two grants share one, and `access.handed` keeps every secret handed out, a grant the core refused after the host answered
-included (`handOut`). `MemoryHost.grants(grantValues)` is a `Layer<AccessGrants, never, MemoryHost>` over the same host as `MemoryHost.layer`. No key
+included (`handOut`). `access.revoked` keeps every secret it was asked to revoke, in order, a second revoke of one secret twice (`revoke`);
+its revoke never fails. `MemoryHost.grants(grantValues)` is a `Layer<AccessGrants, never, MemoryHost>` over the same host as `MemoryHost.layer`. No key
 signs anything.
 
 ## The laws every adapter passes
@@ -369,14 +374,16 @@ host's comment writer is frozen (W7). The suites write
 to one tally: `lawsRun(name)` names every law of each that ran under that name.
 
 ```ts
-CodeHostTest.accessGrants("my host", { host, fail, secrets }, { runs: 100, timeout: 60_000 });
+CodeHostTest.accessGrants("my host", { host, fail, secrets, revoked }, { runs: 100, timeout: 60_000 });
 ```
 
 A `GrantSubject` says how to make a host from a `GrantSeed` (the repositories it gives grants for, the account, what it opens and its own
-time) with the grant settings, how the next grants fail (a `GrantTrouble`), and every secret the host handed out, a refused grant's included. The suite (N0 to N7) reads what the host gives from its
+time) with the grant settings, how the next grants fail (a `GrantTrouble`), every secret the host handed out, a refused grant's included, and
+every secret it revoked. The suite (N0 to N7 and N9) reads what the host gives from its
 `AccessGrants` service and holds it (N0), grants asks of one action, several and all eight with exactly what the host gives, refuses
 answers wider than what it gives and narrower than the ask, holds the expiry and `opens` at its edge, checks host failures, keeps every secret out of every
-span, log line, error and text, as plain text, JSON, base64, base64url, hex or percent-encoded, and checks the span. Each ask carries a proof of the suite's own stand-in key, `{ object, actions: gives }`, so a
+span, log line, error and text, as plain text, JSON, base64, base64url, hex or percent-encoded, checks the span, and holds that each refused
+answer, and no grant, is revoked once with the very secret handed out (N9). Each ask carries a proof of the suite's own stand-in key, `{ object, actions: gives }`, so a
 runner needs no Permissions. It writes to the same tally.
 
 ## On GitHub
@@ -523,12 +530,15 @@ no cause.
 ### Access grants on GitHub
 
 `grants` needs a `GitHub` service logged in as the App (`GitHub.Login.App` or `GitHub.Login.Installation`): a plain token cannot sign as the
-App, and the first grant over one dies. Each ask sends three requests, in order:
+App, and the first grant over one dies. Each ask sends three requests, in order, and a fourth when nobody will hold the token:
 
 1. `GET /repos/{owner}/{repo}/installation`, as the App: the installation's id and the App's slug. A 404 is `HostRefused` `missing`.
 2. `POST /app/installations/{installation_id}/access_tokens`, as the App (`@kalfa/github/AccessToken`), with the repository's name alone and
    the permissions the asked actions need.
 3. `GET /users/<app_slug>[bot]`, with the new token: the account the grant acts as.
+4. `DELETE /installation/token`, with the new token, only when the core refused the answer or a step after the token failed: GitHub ends
+   the token (204). Its 401 means GitHub takes the token no more, which counts as ended; any other failure reads as a read's does and leaves
+   the grant's error as it was.
 
 What each action needs of GitHub, by GitHub's own permission names (a `write` includes the `read`):
 
@@ -568,15 +578,17 @@ opens, never the ask. So three kinds of ask give more than they name, and the ap
 A failure at any step reads as a read's does (the table above): a 404 (no installation) is `HostRefused` `missing`, a 422 (a permission
 the installation lacks) and a 403 are `HostRefused` `denied`, and a 401 is `HostRefused` `login`; a rate limit, a 5xx and no answer are `HostUnavailable`; an unreadable answer is `HostUnreadable`, and an
 unreadable token answer keeps only its message under it. A grant made but never received opens nothing, so a 5xx on the token route is
-`HostUnavailable`, never `WriteMayHaveApplied`. A refused or failed grant leaves its token live at GitHub until its hour ends; nothing holds it.
+`HostUnavailable`, never `WriteMayHaveApplied`. A token this side never read stays live at GitHub until its hour ends, since it cannot be
+revoked: a token answer that cannot be decoded, and a token made while the call was interrupted mid-request.
 
 **`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
 repository, a host commit needs `push` (GitHub's `contents: write`, which also reads the git data the commit reads), and a comment needs
 `read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
 does not open it fails `HostRefused` `grant`, one that has expired `HostRefused` `expired` (whatever was asked), and nothing is sent. A list read checks once, before its first page.
 
-**The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7, on `grants` over a fake GitHub, and P1 pins
-`grants.gives` to the test's own copy of the table above.
+**The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7 and N9, on `grants` over a fake GitHub, and P1 pins
+`grants.gives` to the test's own copy of the table above. P6 holds the fourth request: sent with the very token, once, on a refusal and on each
+failure after the token step, never before it, and a failed revoke leaves the error as it was.
 
 **The shared commit laws on GitHub.** `Commit.test.ts` runs H1 to H11 on `layer` over a fake Git Data API
 (`GitData.test-support.ts`), which holds blobs, folders, commits and refs per repository, gives a blob or folder one id per content as

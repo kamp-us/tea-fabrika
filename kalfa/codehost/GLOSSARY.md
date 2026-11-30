@@ -232,6 +232,11 @@ _Avoid_: closure, implied actions, scope, extra
 What an access grant does when its time is up. After that it opens nothing.
 _Avoid_: times out, revoked, invalid
 
+**Revoke**:
+To end an access grant's secret at the host before it expires, so the host takes it no more. The core revokes every answer it refuses,
+at once; a grant it gives is not revoked here.
+_Avoid_: cancel, delete, invalidate, expire, kill
+
 **Wider**:
 An access grant that opens an action outside what the host gives for the ask. It is refused unless `codehost.grant.wider`
 allows it, and it never opens another repository.
