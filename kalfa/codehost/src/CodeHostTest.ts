@@ -97,7 +97,7 @@ export const LAWS: ReadonlyArray<string> = ["C1", "C2", "C3", "C4", "C5", "C6", 
 
 export { GRANT_LAWS, type GrantSeed, type GrantSubject, type GrantTrouble } from "./AccessGrantTest.ts";
 
-/** Runs the access grant laws, N1 to N7, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
+/** Runs the access grant laws, N0 to N7, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
 export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options: GrantSuiteOptions): void =>
   grantSuite(name, subject, options, (id) =>
     Effect.sync(() => {
