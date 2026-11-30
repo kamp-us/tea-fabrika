@@ -337,14 +337,17 @@ it.prop(
   ({ at }) => {
     ft3.cases++;
     // Plant: decode a summary's tasks without a schema, so a task with no execution or cache status still reads; or
-    // decode the pick's summaries without one, so a task with no cache status reads as a miss.
+    // decode the pick's summaries without one, so a task with no cache status reads as a miss; or state the gap line
+    // on an unavailable table, which has no count for it to explain.
     const input = BROKEN[at];
     const run = readRun(input);
     const files = readTestFiles(input, root, packageOf);
     expect(run.tasks._tag).toBe("unavailable");
     expect(files._tag).toBe("unavailable");
     expect(rowsUnder(runTable(run, "how"), "###")).toEqual([]);
-    expect(rowsUnder(filesTable(files, { replayed: [], unread: 0 }, "how"), "###")).toEqual([]);
+    const unavailable = filesTable(files, { replayed: [], unread: 0 }, "how");
+    expect(rowsUnder(unavailable, "###")).toEqual([]);
+    expect(unavailable).not.toContain("this table flags at");
     expect(pick([{ path: "a/b/.turbo/test-report.json", input }], [input], root, packageOf)).toEqual({
       files: [],
       left: { replayed: [], unread: 1 },
