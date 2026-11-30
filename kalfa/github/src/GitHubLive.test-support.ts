@@ -233,3 +233,290 @@ export const badTokens = (marker: string): ReadonlyArray<{ readonly name: string
 /** Whether a text is anywhere in `texts`. */
 export const showsAny = (texts: ReadonlyArray<string>, forms: ReadonlyArray<string>): ReadonlyArray<string> =>
   forms.filter((form) => form !== "" && texts.some((each) => each.includes(form)));
+
+// ---- rate limits (ticket 2677)
+
+/** What a rate-limit law draws: the clock in whole seconds, a wait in seconds, a word, and a count of calls left. */
+export const limitDraws = Arbitrary.all({
+  // Up to 2065: Effect reads an RFC 850 date's two-digit year as 1970 to 2069, so a later `now` could not be written that way.
+  now: between(0, 3_000_000_000),
+  wait: between(1, 86_400),
+  marker: word,
+  left: between(1, 4999),
+});
+
+/** One draw of `limitDraws`. */
+type LimitDraw = typeof limitDraws extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** One reply of a limit class: a name that says its class, and the status, headers and body text GitHub would send. */
+export interface Limited {
+  readonly name: string;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+}
+
+/** The headers every JSON reply of GitHub carries. */
+const JSON_TYPE = { "content-type": "application/json; charset=utf-8" } as const;
+
+/** GitHub's whole text for a secondary limit, as Octokit's tests and GitHub's docs quote it. */
+const SECONDARY_TEXT = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.";
+
+/** GitHub's text for a spent primary limit: this client never reads it. */
+const primaryText = (marker: string) => `API rate limit exceeded for installation ID ${marker}.`;
+
+const said = (message: string) => JSON.stringify({ message, documentation_url: "https://docs.github.com/rest" });
+
+/** The headers of a spent primary limit, its reset `reset` epoch seconds. */
+const spent = (reset: number) => ({ "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) });
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+const LONG_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+const two = (value: number) => String(value).padStart(2, "0");
+
+/** An instant, as epoch seconds, in each of RFC 9110's three HTTP date forms, written by hand. */
+const httpDates = (seconds: number) => {
+  const date = new Date(seconds * 1000);
+  const time = `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())}`;
+  const month = MONTHS[date.getUTCMonth()] ?? "Jan";
+  const day = date.getUTCDate();
+
+  return {
+    imf: date.toUTCString(),
+    rfc850: `${LONG_DAYS[date.getUTCDay()] ?? "Sunday"}, ${two(day)}-${month}-${two(date.getUTCFullYear() % 100)} ${time} GMT`,
+    asctime: `${DAYS[date.getUTCDay()] ?? "Sun"} ${month} ${String(day).padStart(2, " ")} ${time} ${date.getUTCFullYear()}`,
+  };
+};
+
+/**
+ * (s) The limits GitHub sends, on 403 and 429 each where it applies, with the limit each is: primary by a spent limit, secondary
+ * by GitHub's text (whole, and with `marker` around it), secondary by `retry-after` alone, and a bare 429 (empty, and JSON that
+ * names no limit).
+ */
+export const limits = (draw: LimitDraw): ReadonlyArray<Limited & { readonly limit: "primary" | "secondary" }> => [
+  ...[403, 429].flatMap((status) => [
+    {
+      name: `s: ${status}, primary, spent with a reset`,
+      status,
+      headers: { ...JSON_TYPE, ...spent(draw.now + draw.wait) },
+      body: said(primaryText(draw.marker)),
+      limit: "primary" as const,
+    },
+    {
+      name: `s: ${status}, secondary by GitHub's text`,
+      status,
+      headers: JSON_TYPE,
+      body: said(SECONDARY_TEXT),
+      limit: "secondary" as const,
+    },
+    {
+      name: `s: ${status}, secondary by the text with a word around it`,
+      status,
+      headers: JSON_TYPE,
+      body: said(`${draw.marker} hit a secondary rate limit ${draw.marker}`),
+      limit: "secondary" as const,
+    },
+    {
+      name: `s: ${status}, secondary by retry-after alone`,
+      status,
+      headers: { ...JSON_TYPE, "retry-after": String(draw.wait) },
+      body: JSON.stringify({ documentation_url: "https://docs.github.com/rest" }),
+      limit: "secondary" as const,
+    },
+  ]),
+  { name: "s: a bare 429, an empty body", status: 429, headers: {}, body: "", limit: "secondary" },
+  {
+    name: "s: a bare 429, JSON that names no limit",
+    status: 429,
+    headers: JSON_TYPE,
+    body: said(draw.marker),
+    limit: "secondary",
+  },
+];
+
+/** (y) The resource GitHub names: each it names in its docs, a drawn word, none, and an empty header. */
+export const resources = (marker: string): ReadonlyArray<{ readonly name: string; readonly header?: string }> => [
+  ...["core", "search", "graphql", "integration_manifest", "code_search"].map((each) => ({
+    name: `y: ${each}`,
+    header: each,
+  })),
+  // A header value is Latin-1 at most, so the drawn word goes in as its percent-encoding.
+  { name: "y: a drawn word", header: encodeURIComponent(marker) },
+  { name: "y: absent" },
+  { name: "y: empty", header: "" },
+];
+
+/** A class's reply, with the resource header set when the resource class sends one. */
+export const withResource = (each: Limited, resource: { readonly header?: string }): Limited => ({
+  ...each,
+  headers: resource.header === undefined ? each.headers : { ...each.headers, "x-ratelimit-resource": resource.header },
+});
+
+/** One reply of (t) or (w): its class, headers and body on any 403 or 429, and the second `until` must be. */
+interface Waited {
+  readonly name: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+  readonly until: number;
+}
+
+/**
+ * (t) The wait each limit gives, in the docs' order: `retry-after` in seconds and as each HTTP date form; the reset when spent;
+ * the one-minute fallback; a reset and a `retry-after` date already past (the reply's own time); and the cases where both are
+ * sent, for each limit.
+ */
+export const waits = ({ now, wait }: LimitDraw): ReadonlyArray<Waited> => {
+  const later = httpDates(now + wait);
+  const past = Math.max(0, now - wait);
+
+  return [
+    { name: "t: retry-after in seconds", headers: { "retry-after": String(wait) }, body: "{}", until: now + wait },
+    { name: "t: retry-after as an IMF-fixdate", headers: { "retry-after": later.imf }, body: "{}", until: now + wait },
+    {
+      name: "t: retry-after as an RFC 850 date",
+      headers: { "retry-after": later.rfc850 },
+      body: "{}",
+      until: now + wait,
+    },
+    {
+      name: "t: retry-after as an asctime date",
+      headers: { "retry-after": later.asctime },
+      body: "{}",
+      until: now + wait,
+    },
+    { name: "t: the reset when spent", headers: spent(now + wait), body: "{}", until: now + wait },
+    { name: "t: the one-minute fallback", headers: {}, body: said(SECONDARY_TEXT), until: now + 60 },
+    { name: "t: a reset already past", headers: spent(past), body: "{}", until: now },
+    {
+      name: "t: a retry-after date already past",
+      headers: { "retry-after": httpDates(past).imf },
+      body: "{}",
+      until: now,
+    },
+    {
+      name: "t: primary with a reset and a retry-after: the reset",
+      headers: { ...spent(now + wait), "retry-after": String(wait + 7) },
+      body: "{}",
+      until: now + wait,
+    },
+    {
+      name: "t: primary, spent with no reset, a retry-after",
+      headers: { "x-ratelimit-remaining": "0", "retry-after": String(wait) },
+      body: "{}",
+      until: now + wait,
+    },
+    {
+      name: "t: secondary with both, spent: the retry-after",
+      headers: { ...spent(now + wait + 7), "retry-after": String(wait) },
+      body: said(SECONDARY_TEXT),
+      until: now + wait,
+    },
+    {
+      name: "t: secondary text, spent with a reset, no retry-after: the reset",
+      headers: spent(now + wait),
+      body: said(SECONDARY_TEXT),
+      until: now + wait,
+    },
+  ];
+};
+
+/** Values a reset or a `retry-after` may hold that give no time: not a number, not whole, below zero, empty, past `DateTime`. */
+const NO_TIME = ["soon", "1.5", "-5", "", "99999999999999999999", "0x10", "1e3"] as const;
+
+/**
+ * (w) Headers that make a reply a limit, then cannot give a time: a spent limit whose reset is missing or holds no time, and
+ * GitHub's secondary text with a `retry-after` that holds no time. Each falls to the fallback, one minute.
+ */
+export const noTimes = ({ now }: LimitDraw): ReadonlyArray<Waited> => [
+  { name: "w: spent, the reset missing", headers: { "x-ratelimit-remaining": "0" }, body: "{}", until: now + 60 },
+  ...NO_TIME.map((value) => ({
+    name: `w: spent, the reset ${JSON.stringify(value)}`,
+    headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": value },
+    body: "{}",
+    until: now + 60,
+  })),
+  ...NO_TIME.map((value) => ({
+    name: `w: the secondary text, retry-after ${JSON.stringify(value)}`,
+    headers: { "retry-after": value },
+    body: said(SECONDARY_TEXT),
+    until: now + 60,
+  })),
+];
+
+/**
+ * (x) Replies that are not a limit: a 403 with a drawn message and no spent header, or calls left; a 403 with the primary
+ * limit's own text and no header; a 403 with a `retry-after` that holds no time; then every sign of a limit on statuses other
+ * than 403 and 429.
+ */
+export const notLimits = (draw: LimitDraw): ReadonlyArray<Limited> => {
+  const signs = {
+    ...JSON_TYPE,
+    ...spent(draw.now + draw.wait),
+    "retry-after": "30",
+  };
+
+  return [
+    { name: "x: 403, a drawn message", status: 403, headers: JSON_TYPE, body: said(draw.marker) },
+    {
+      name: "x: 403, calls left",
+      status: 403,
+      headers: { ...JSON_TYPE, "x-ratelimit-remaining": String(draw.left), "x-ratelimit-reset": String(draw.now) },
+      body: said(draw.marker),
+    },
+    {
+      name: "x: 403, the primary limit's text alone",
+      status: 403,
+      headers: JSON_TYPE,
+      body: said(primaryText(draw.marker)),
+    },
+    {
+      name: "x: 403, a retry-after that holds no time",
+      status: 403,
+      headers: { ...JSON_TYPE, "retry-after": "soon" },
+      body: said(draw.marker),
+    },
+    ...[200, 201, 401, 404, 422, 500, 502].map((status) => ({
+      name: `x: ${status} with every sign of a limit`,
+      status,
+      headers: signs,
+      body: said(SECONDARY_TEXT),
+    })),
+    // A 304 carries no body.
+    { name: "x: 304 with every sign of a limit", status: 304, headers: signs, body: "" },
+  ];
+};
+
+/** (z) GitHub's secondary text in odd case, inside a longer text, at the start and at the end: each a secondary limit on a 403. */
+export const secondaryHits = (marker: string): ReadonlyArray<Limited> =>
+  [
+    `You have exceeded a SECONDARY RATE limit ${marker}`,
+    `You have exceeded a Secondary Rate limit ${marker}`,
+    `${marker} and then, after many calls, a secondary rate limit was hit, ${marker}`,
+    `secondary rate limit ${marker}`,
+    `${marker} hit the secondary rate`,
+  ].map((message, index) => ({
+    name: `z: a hit, form ${index + 1}`,
+    status: 403,
+    headers: JSON_TYPE,
+    body: said(message),
+  }));
+
+/** (z) Near misses of the secondary text, on a 403 with no header: none is a limit. */
+export const secondaryMisses = (marker: string): ReadonlyArray<Limited> => [
+  ...["secondaryrate", "secondary-rate", "secondary rates", "a secondary ratelimit"].map((text) => ({
+    name: `z: a near miss, ${text}`,
+    status: 403,
+    headers: JSON_TYPE,
+    body: said(`${marker} ${text} ${marker}`),
+  })),
+  {
+    name: "z: the text in documentation_url, not in message",
+    status: 403,
+    headers: JSON_TYPE,
+    body: JSON.stringify({ message: marker, documentation_url: "https://docs.github.com/secondary rate limits" }),
+  },
+];

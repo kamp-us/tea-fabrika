@@ -1,5 +1,6 @@
 // The live Layer of ticket 1945's second slice, `GitHubLive.layer`, over the real `FetchHttpClient.layer` with a stand-in for
-// `fetch` (GitHubLive.test-support.ts): H1 to H10, and F3; and H11, the App and installation logins of ticket 2661. Everything
+// `fetch` (GitHubLive.test-support.ts): H1 to H10, and F3; H11, the App and installation logins of ticket 2661; and H12 to H15,
+// the rate limits of ticket 2677, on `TestClock`. Everything
 // runs in memory: the stand-in makes a real `Request` and answers a real `Response`, so no socket opens and no law needs the
 // network. The real GitHub is I1's, in GitHubLive.integration.test.ts. The settings are in Settings.test.ts and the types in
 // GitHubLive.types.test.ts.
@@ -7,6 +8,7 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
   Cause,
+  DateTime,
   Effect,
   Exit,
   Inspectable,
@@ -21,6 +23,7 @@ import {
   Tracer,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import {
   between,
   CreateIssue,
@@ -44,6 +47,11 @@ import {
   goodAddresses,
   goodTokens,
   host,
+  limitDraws,
+  limits,
+  type Limited,
+  noTimes,
+  notLimits,
   pick,
   queryClasses,
   queryString,
@@ -51,8 +59,13 @@ import {
   liveSettings,
   makeRequest,
   reply,
+  resources,
+  secondaryHits,
+  secondaryMisses,
   send,
   showsAny,
+  waits,
+  withResource,
 } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import { app, drawn, installation, issuedToken, keyAt, narrowings, readJwt } from "./Login.test-support.ts";
@@ -1054,26 +1067,63 @@ describe("H9, a redirect keeps the token on GitHub's origin", () => {
   );
 });
 
-const drawn10 = Arbitrary.all({ owner: word, repo: word, documentation: word, message: word, host, marker: word });
+const drawn10 = Arbitrary.all({
+  owner: word,
+  repo: word,
+  documentation: word,
+  message: word,
+  host,
+  marker: word,
+  limit: limitDraws,
+});
+
+/** A fake answer that replies with this status, these headers and this body, as GitHub sent them. */
+const rawAnswer = (route: GitHub.RouteName, sent: Limited): GitHubTest.Answer => ({
+  route,
+  reply: () => ({ status: sent.status, headers: sent.headers, body: sent.body }),
+});
 
 // F3, the fake and the live client agree. Plant: let the fake write `/zen` with `JSON.stringify` (its text differs); let the live client read
-// a text route through JSON (`/zen` fails).
+// a text route through JSON (`/zen` fails); keep the fake's plain `Effect.succeed(found.reply(request))` (the three limits disagree).
 describe("F3, the fake and the live client agree", () => {
   it.effect.prop(
-    "for the repo read, /zen and the 404, call through the fake and call through the live Layer on a stand-in fetch that answers as GitHub did give equal outcomes",
+    "for the repo read, /zen, the 404, a primary 403, a secondary 403 by retry-after and a bare refused 429, call through the fake and call through the live Layer on a stand-in fetch that answers as GitHub did give equal outcomes at the same TestClock time, the three limits a RateLimited",
     { drawn: drawn10 },
     ({ drawn }) =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(drawn.limit.now * 1000);
+
         const full = `${drawn.owner}/${drawn.repo}`;
         const repo = { id: 1296269, full_name: full, private: false };
         const missing = { message: drawn.message, documentation_url: `https://docs.github.com/${drawn.documentation}` };
         const params = { owner: drawn.owner, repo: drawn.repo } as const;
+        const json = { "content-type": "application/json; charset=utf-8" };
+
+        const primary: Limited = {
+          name: "a primary 403",
+          status: 403,
+          headers: {
+            ...json,
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": String(drawn.limit.now + drawn.limit.wait),
+            "x-ratelimit-resource": "core",
+          },
+          body: JSON.stringify({ message: `API rate limit exceeded for ${drawn.marker}.` }),
+        };
+
+        const secondary: Limited = {
+          name: "a secondary 403 by retry-after",
+          status: 403,
+          headers: { ...json, "retry-after": String(drawn.limit.wait) },
+          body: JSON.stringify({ message: drawn.message }),
+        };
 
         const cases: ReadonlyArray<{
           readonly name: string;
           readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
           readonly fake: GitHubTest.Answer;
           readonly answer: Response;
+          readonly limited?: true;
         }> = [
           {
             name: "the repo read",
@@ -1093,6 +1143,20 @@ describe("F3, the fake and the live client agree", () => {
             fake: GitHubTest.refuse(GetRepo, { status: 404, ...missing }),
             answer: reply(JSON.stringify({ ...missing, status: "404" }), 404),
           },
+          ...[primary, secondary].map((each) => ({
+            name: each.name,
+            program: GitHub.call(GetRepo, { params }),
+            fake: rawAnswer(GetRepo.route, each),
+            answer: reply(each.body, each.status, each.headers),
+            limited: true as const,
+          })),
+          {
+            name: "a bare refused 429",
+            program: GitHub.call(GetRepo, { params }),
+            fake: GitHubTest.refuse(GetRepo, { status: 429 }),
+            answer: reply("{}", 429),
+            limited: true,
+          },
         ];
 
         for (const each of cases) {
@@ -1103,12 +1167,20 @@ describe("F3, the fake and the live client agree", () => {
           );
 
           const encoded = (error: GitHub.GitHubError | GitHub.RateLimited | undefined) =>
-            Predicate.isTagged(error, "GitHubError") ? Schema.encodeSync(GitHub.GitHubError)(error) : error;
+            Predicate.isTagged(error, "GitHubError")
+              ? Schema.encodeSync(GitHub.GitHubError)(error)
+              : Predicate.isTagged(error, "RateLimited")
+                ? Schema.encodeSync(GitHub.RateLimited)(error)
+                : error;
 
           const plain = (exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.RateLimited>) =>
             Exit.isSuccess(exit) ? { value: exit.value } : { failure: encoded(failure(exit)) };
 
           assert.deepStrictEqual(plain(viaLive.exit), plain(viaFake), each.name);
+
+          if (each.limited === true) {
+            expect(failure(viaLive.exit)?._tag, `${each.name}: a limit`).toBe("RateLimited");
+          }
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
@@ -1259,5 +1331,184 @@ describe("H11, the live Layer logs in through its own client", () => {
         }
       }),
     { arbitrary: { seed: SEED, runs: 5 } },
+  );
+});
+
+// ---- 2677: a rate limit fails as RateLimited, read from the reply
+
+/** The stand-in's answer for a class's reply: a `Response` with its status, headers and body (no body for a 304 or an empty one). */
+const answering = (sent: Limited) => () => reply(sent.body === "" ? null : sent.body, sent.status, sent.headers);
+
+/** A repository read, by hand through `send` and through `call`: the route text is not the path, so a limit naming the path is seen. */
+const repoReads = (): ReadonlyArray<{
+  readonly name: string;
+  readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
+}> => [
+  { name: "send", program: send(makeRequest({ method: "GET", path: repoPath("o", "r"), auth: GitHub.Auth.None() })) },
+  { name: "call", program: GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }) },
+];
+
+// H12. Plant: Octokit's rule alone, no retry-after step and no bare 429 (the retry-after-alone and bare-429 classes give
+// ClientError); `operation: request.path`; read `x-ratelimit-used` as the resource (y red); always set `resource` (y's absent
+// class red).
+describe("H12, a limit is RateLimited", () => {
+  it.effect.prop(
+    "over the live Layer, send and call on each limit GitHub sends fail with RateLimited naming the route text and the limit's kind, with resource exactly when GitHub sent one that is not empty; never a ClientError, never a defect; one request",
+    { drawn: limitDraws },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(drawn.now * 1000);
+
+        for (const each of limits(drawn)) {
+          for (const resource of resources(drawn.marker)) {
+            for (const read of repoReads()) {
+              const label = `${each.name}, ${resource.name}, ${read.name}`;
+              const run = yield* through(read.program, { login: "ghp_login" }, answering(withResource(each, resource)));
+              const held = failure(run.exit);
+              const sent = resource.header === undefined || resource.header === "" ? undefined : resource.header;
+
+              expect(held?._tag, label).toBe("RateLimited");
+              expect(run.seen, `${label}: one request`).toHaveLength(1);
+
+              if (Predicate.isTagged(held, "RateLimited")) {
+                expect(held.operation, label).toBe("GET /repos/{owner}/{repo}");
+                expect(held.limit, label).toBe(each.limit);
+                expect(Object.hasOwn(held, "resource"), `${label}: a resource exactly when sent`).toBe(
+                  sent !== undefined,
+                );
+                expect(held.resource, label).toBe(sent);
+              }
+            }
+          }
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 40 } },
+  );
+});
+
+// H13. Plant: a fallback of 0 seconds (t's fallback red); read the reset as milliseconds; primary takes retry-after first (t's
+// primary with both red); secondary skips the reset step (t's spent secondary red); `Number(retry-after) || 60` (t's dates give 60
+// seconds); `DateTime.makeUnsafe` for the reset (w's huge reset dies); `Date.now()` for `DateTime.now` (every until off the drawn
+// now); no clamp to now (t's past classes red).
+describe("H13, the wait", () => {
+  it.effect.prop(
+    "on 403 and 429, each limit's until is the time the docs' order gives, from the drawn now on TestClock: retry-after or the reset by the limit's kind, never before now, else one minute; a header that holds no time falls to the next step and never dies",
+    { drawn: limitDraws },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(drawn.now * 1000);
+
+        for (const status of [403, 429]) {
+          for (const each of [...waits(drawn), ...noTimes(drawn)]) {
+            const label = `${status}, ${each.name}`;
+
+            const run = yield* through(
+              repoReads()[0]?.program ?? Effect.void,
+              { login: "ghp_login" },
+              answering({ name: each.name, status, headers: each.headers, body: each.body }),
+            );
+
+            const held = failure(run.exit);
+
+            expect(held?._tag, label).toBe("RateLimited");
+
+            if (Predicate.isTagged(held, "RateLimited")) {
+              expect(DateTime.toEpochMillis(held.until), label).toBe(each.until * 1000);
+            }
+          }
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 40 } },
+  );
+});
+
+// H14. Plant: check the headers before the status (x's 200 with every sign fails); read "API rate limit exceeded" in the message
+// (x's text-only 403 is a limit); `SECONDARY = /secondary/i` (z's near misses are limits); read the whole body for the text (z's
+// documentation_url class); drop the `i` flag (z's odd case is no limit).
+describe("H14, not a limit", () => {
+  it.effect.prop(
+    "a reply that is not a limit comes through send as the stand-in made it, and through call on a 4xx as the ClientError of GitHub's body; GitHub's secondary text in any case and place is a secondary limit",
+    { drawn: limitDraws },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(drawn.now * 1000);
+
+        for (const each of [...notLimits(drawn), ...secondaryMisses(drawn.marker)]) {
+          const make = answering(each);
+          const expected = make();
+          const [bySend, byCall] = repoReads();
+
+          const sent = yield* through(bySend?.program ?? Effect.void, { login: "ghp_login" }, make);
+          const got = Exit.isSuccess(sent.exit) ? sent.exit.value : undefined;
+
+          assert.deepStrictEqual(
+            got,
+            { status: each.status, headers: Object.fromEntries(expected.headers), body: each.body },
+            `${each.name}: the reply as it was`,
+          );
+
+          if (each.status >= 400 && each.status < 500) {
+            const called = yield* through(byCall?.program ?? Effect.void, { login: "ghp_login" }, make);
+            const held = reasonHeld(called.exit);
+            const body: unknown = JSON.parse(each.body);
+
+            expect(held?.reason._tag, each.name).toBe("ClientError");
+
+            if (held?.reason._tag === "ClientError") {
+              expect(held.reason.status, each.name).toBe(each.status);
+              expect(held.reason.message, each.name).toBe(
+                Predicate.hasProperty(body, "message") ? body.message : undefined,
+              );
+            }
+          }
+        }
+
+        for (const each of secondaryHits(drawn.marker)) {
+          const run = yield* through(repoReads()[0]?.program ?? Effect.void, { login: "ghp_login" }, answering(each));
+          const held = failure(run.exit);
+
+          expect(held?._tag, each.name).toBe("RateLimited");
+          expect(Predicate.isTagged(held, "RateLimited") ? held.limit : undefined, each.name).toBe("secondary");
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 40 } },
+  );
+});
+
+const drawn15 = Arbitrary.all({ limit: limitDraws, login: drawn });
+
+// H15. Plant: in login.ts's `asLoginFailure`, wrap `RateLimited` as `LoginFailed` (every class red). Seen red once by hand and
+// undone, so login.ts is unchanged.
+describe("H15, a limit at the login's check", () => {
+  it.effect.prop(
+    "an App or installation Layer whose check GitHub answers with a limit fails to build with RateLimited naming GET /app or the token route, never LoginFailed",
+    { drawn: drawn15 },
+    ({ drawn: draw }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(draw.limit.now * 1000);
+
+        const pair = keyAt(draw.login.key);
+
+        for (const each of limits(draw.limit)) {
+          const logins = [
+            { name: "the App", as: app(draw.login, pair.privatePem), route: "GET /app" },
+            {
+              name: "an installation",
+              as: installation(draw.login, pair.privatePem),
+              route: "POST /app/installations/{installation_id}/access_tokens",
+            },
+          ];
+
+          for (const login of logins) {
+            const label = `${login.name}, ${each.name}`;
+            const run = yield* through(Effect.void, { login: "", as: login.as }, answering(each));
+            const held = failure(run.exit);
+
+            expect(held?._tag, label).toBe("RateLimited");
+            expect(held?.operation, label).toBe(login.route);
+          }
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 10 } },
   );
 });

@@ -215,7 +215,8 @@ it.effect.prop(
   RUNS,
 );
 
-// H5. Plant: map a rate-limit 403 to `HostRefused`; map 404 on the list to `[]`; map 404 on the one read to `HostRefused`; map
+// H5. Plant: keep the message-text check `isRateLimit` (the 403 with the primary limit's text and no header gives
+// `HostUnavailable`); map 404 on the list to `[]`; map 404 on the one read to `HostRefused`; map
 // `RateLimited` to `HostRefused`; map an `Undecodable` answer to `HostUnavailable`; map every `LoginFailed` to `HostRefused` (its
 // ServerError and Unavailable classes go red).
 it.effect.prop(
