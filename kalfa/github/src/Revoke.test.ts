@@ -4,7 +4,8 @@
 //
 // Plant: no revoke ((ud) red: the fake sees the ask alone); the revoke sent as the login, not with the token ((ud) red: not sent
 // with the token); `Effect.ensuring` in place of `onError` ((ok) red: a revoke after a good ask); the revoke's error not ignored
-// ((rt1) to (rt4) red: the login fails with the revoke's error); the guard around the ask too ((ut) red: a revoke is sent).
+// ((rt1) to (rt4) red: the login fails with the revoke's error); the revoke in `onError` with no `Effect.ignore` ((rt1) to (rt4)
+// red: the cause holds the revoke's failure too); the guard around the ask too ((ut) red: a revoke is sent).
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Predicate } from "effect";
 import { failure, SEED } from "./GitHub.test-support.ts";
@@ -49,7 +50,7 @@ const revokeEnds: ReadonlyArray<{ readonly name: string; readonly options: Parti
 
 describe("L11, an installation login ends a token it cannot hand on", () => {
   it.effect.prop(
-    "L11 test: an installation login whose token answer has a token but a detail that does not read, (ud1) to (ud8), sends DELETE /installation/token once, right after the ask, with that very token as its own and no body, and fails as L5 says, LoginFailed { login: installation, cause: Undecodable } with no failure under it; however that revoke ends, (rt1) to (rt4), the failure is the same; an answer whose token is not text, (ut1) to (ut4), and a readable one, (ok), send no revoke; no form of the key or the token shows in an error, a span or a log line",
+    "L11 test: an installation login whose token answer has a token but a detail that does not read, (ud1) to (ud8), sends DELETE /installation/token once, right after the ask, with that very token as its own and no body, and fails as L5 says, LoginFailed { login: installation, cause: Undecodable } with no failure under it; however that revoke ends, (rt1) to (rt4), the failure is the same and the only one in the cause; an answer whose token is not text, (ut1) to (ut4), and a readable one, (ok), send no revoke; no form of the key or the token shows in an error, a span or a log line",
     { draw: drawn },
     ({ draw }) =>
       Effect.gen(function* () {
@@ -67,7 +68,7 @@ describe("L11, an installation login ends a token it cannot hand on", () => {
             GitHub.call(GetRepo, { params: REPO }),
           );
 
-        /** The login failed as L5 says for an Undecodable token answer, and nothing secret shows. */
+        /** The login failed as L5 says for an Undecodable token answer, with that one failure alone, and nothing secret shows. */
         const failsAsL5 = (label: string, done: Effect.Success<ReturnType<typeof run>>) => {
           const failed = loginFailed(failure(done.exit));
 
@@ -76,6 +77,11 @@ describe("L11, an installation login ends a token it cannot hand on", () => {
             `${label}: LoginFailed of the token route, cause Undecodable`,
           ).toEqual([TOKEN_ROUTE, "installation", { tag: "Undecodable", status: undefined }]);
           expect(Predicate.hasProperty(failed?.reason.cause, "cause"), `${label}: no failure under it`).toBe(false);
+          // The revoke's own outcome is not in the login's cause: one failure, and no defect.
+          expect(
+            Exit.isFailure(done.exit) ? done.exit.cause.reasons.map((reason) => reason._tag) : [],
+            `${label}: the cause holds one failure and nothing else`,
+          ).toEqual(["Fail"]);
 
           const secrets = secretsOf(pair.privatePem, done.seen.map(tokenOf), [token]);
           const texts = shown(done);
