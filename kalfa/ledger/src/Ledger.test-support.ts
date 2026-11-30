@@ -1725,8 +1725,26 @@ export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArr
     .filter((shape) => shape.part === "stream")
     .map((shape) => ({ id: shape.id, value: shape.stream }));
 
-/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record, null, and a list holding a record with no prototype, which `String` cannot turn into text. */
-export const BAD_TYPES: ReadonlyArray<unknown> = ["Requested", 5, [1, 2], {}, null, [Object.create(null)]];
+const listTrap = (): never => {
+  throw new Error("a trap of the list was sprung");
+};
+
+/** The classes of (v) that are no list of names: `types` through a cast as text, a number, a list of numbers, a record, null, a list holding a record with no prototype, which `String` cannot turn into text, and a list whose every look throws. */
+export const BAD_TYPES: ReadonlyArray<unknown> = [
+  "Requested",
+  5,
+  [1, 2],
+  {},
+  null,
+  [Object.create(null)],
+  new Proxy(["Requested"], {
+    get: listTrap,
+    has: listTrap,
+    ownKeys: listTrap,
+    getPrototypeOf: listTrap,
+    getOwnPropertyDescriptor: listTrap,
+  }),
+];
 
 /** What the setting law draws once: a negative whole number, a fraction, and a text. */
 export const limitTexture = Arbitrary.all({
