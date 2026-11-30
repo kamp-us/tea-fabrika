@@ -12,8 +12,9 @@ two login retries, plan `.kalfa/quests/auth-app-retries-PLAN.md`). It does not t
 **Said plainly first.** Today a rate limit fails the call with `RateLimited` at once. After this ticket the client waits
 until the time GitHub gave, plus one second, and sends the same request again. It gives up and fails with `RateLimited`
 only when the waiting would run past the new setting `github.longest-wait` (default `15 minutes`). The wait lives in one
-shared helper in `internal/limit.ts`, which both the live client and the fake run, at the same place `limit.pass` runs
-today. The `github.call` span shows the status code, the limit, and how many times and how long the call waited.
+shared helper in `internal/limit.ts`, which both the live client and the fake run: the live client around the service its
+login gives, the fake around its own `send`. (Amended in fix round 1 of https://github.com/kamp-us/tea-fabrika/pull/2730:
+the plan first put the live wait in the wire, under the login; see "Where the wait lives".) The `github.call` span shows the status code, the limit, and how many times and how long the call waited.
 
 ```ts
 // The whole idea, a sketch. internal/limit.ts.
@@ -30,8 +31,9 @@ export const sending = (operation: string, once: Effect.Effect<GitHub.Reply, Git
     Effect.retry(waits(longest)), // wait until wake, while all the waiting stays within longest
   );
 
-// GitHubLive.ts: limit.sending(request.route, exchangeAndRead, longest)
-// TestGitHub.ts: limit.sending(request.route, Effect.sync(() => found.reply(request)), longest)
+// As built (fix round 1): `sending(send, longest)` takes the whole send, `pass` included.
+// GitHubLive.ts: { ...service, send: (request) => limit.sending(service.send(request), longest) }, around what logIn gives
+// TestGitHub.ts: limit.sending(Effect.sync(() => found.reply(request)).pipe(Effect.flatMap(pass)), longest)
 ```
 
 ## Doubts, read first
@@ -96,7 +98,7 @@ and `retries|backoff|Schedule|wait out`. Read every hit.
 
 ## Where the wait lives, and why
 
-Three places were possible. The wait goes in the third.
+Three places were possible. The plan chose the third; fix round 1 moved the live client's wait one step up (below).
 
 1. **In each caller's service** (codehost and the rest): rejected by decision 0058. Every caller would write it again.
 2. **In `call` and `pages`, around `github.send` in `GitHub.ts`'s `read`.** This needs the longest wait inside `call`,
@@ -111,6 +113,15 @@ Three places were possible. The wait goes in the third.
    the token ask's included, waits once and never twice, and `internal/login.ts` is not touched. `pages` reads each page
    through `call`'s `read`, so a limited page waits and resends that page only, never the pages before it, as Effect's
    doc asks. Each request runs inside its `github.call` span, so the helper annotates that span. 85%.
+
+**As built, after fix round 1.** The wire was wrong for one case: `asInstallation` in `internal/login.ts` fetches the token
+once, so a resend from the wire reused a token that could expire during the wait (a token 50 minutes old, a reset 12
+minutes out, a 401 after the wait). So the live wire's `send` is back to one exchange and `limit.pass`, and `GitHubLive.ts`
+wraps the service `logIn` returns: `send: (request) => limit.sending(service.send(request), longest)`. Each resend runs the
+login's send again, so auth-app hands a new token when the old one expired. A limited token ask during a call comes back as
+`RateLimited` (`asLoginFailure` keeps the tag) and is waited out once, by the outer call, in its span. The cost: the Layer's
+own login check at build (`GET /app` or the token ask) is below the wait, so a limit there fails the Layer with
+`RateLimited` at once. The fake keeps its wait around its own `send`. `internal/login.ts` is still not touched.
 
 ## The shape
 
@@ -248,6 +259,9 @@ const once = exchange(client.execute(built)).pipe(
 return yield* limit.sending(request.route, once, longest);
 ```
 
+As built (fix round 1), `send` ends in `limit.pass` as before, and the wait wraps the service:
+`return { ...service, send: (request) => limit.sending(service.send(request), longest) }`.
+
 The header doc and `layer`'s doc gain one sentence each: a rate limit is waited out, and the call fails with
 `RateLimited` only when the waiting would pass `github.longest-wait`.
 
@@ -313,9 +327,10 @@ A second limit: at step 7 GitHub answers 429 with no `retry-after` and no messag
 `waited: 662000`). A third limit at 12:11:02Z with a one-minute fallback would reach 723 s and wait; one with
 `retry-after: 300` would reach 963 s and fail.
 
-An installation login: the outer call's `send` asks auth-app for a token, whose own `GitHub.call` of the token route
-reaches the wire. A limit there is waited out in the token route's own span, with its own budget, and the outer request
-then goes on. The outer request does not wait again for the token's limit.
+An installation login, as built (fix round 1): the outer call's `send` asks auth-app for a token, whose own `GitHub.call`
+of the token route reaches the wire and fails with `RateLimited` at once. That failure comes back through the login as
+`RateLimited`, and the outer call waits it out once, in its own span, then runs the login's send again: a new token ask,
+then the request. At the Layer's build, the check's limit fails the Layer at once.
 
 ## What fact is lost if not recorded now
 
@@ -343,7 +358,9 @@ this package's laws, so these ids are two letters.
   header can carry (refused before the retry: zero requests).
 - **(af) where the request comes from.** `call`; `pages` with the limit on page k of n (2 to 4), the pages before k not
   asked again; a POST with a payload, sent again with the same body; a route of `auth: "none"`; an installation login
-  whose check (the token route) is limited then answered, so the Layer builds after the wait.
+  whose check at build (the token route) is limited, so the Layer fails at once with `RateLimited` (as built, fix round 1).
+- **(ah) above the login (fix round 1).** An installation token 50 to 58 minutes old meets a primary limit 12 minutes out;
+  an hour on, the token ask a call needs is limited.
 - **(ag) the setting's texts.** Good: `15 minutes`, `0 seconds`, `90 seconds`, `1.5 minutes`, `1 hour`, and
   `<amount> <unit>` drawn as S1 draws poll-interval. Bad: `-5 seconds`, `Infinity`, `-Infinity`, `soon`, empty, `15`,
   `fifteen minutes`, and `marker`.
@@ -362,7 +379,8 @@ live Layer on the stand-in `fetch` and through the fake, with the same settings,
 | W4, the limit is on all the waiting: each (ad) case gives the waits and the outcome its row names | test | Effect Arbitrary: (ad), `now`, `marker` | the limit on each wait alone: "the second alone fits" waits, red; `times: 1`: the two-waits cases fail after one, red; `elapsed` left out of the check: the three-minute cases wait three times at 3 m 2 s, red | kalfa/github/src/GitHubLive.test.ts |
 | W5, nothing else is resent: each (ae) case gives the failure it gave before this ticket and the request count it gave (one, or zero for the bad token) | test | Effect Arbitrary: (ae), `marker` | `Effect.retry` with no `while` on the tag: the 500 and the failed exchange are resent, red; the token check inside `once`: still zero requests, no red, so no plant claims it | kalfa/github/src/GitHubLive.test.ts |
 | W6, the span: for a call that waited, the `github.call` span has `kalfa.github.waits` (the count), `kalfa.github.waited` (ms), `http.response.status_code` of the last reply; for a call that gave up, the limited reply's status code and `kalfa.github.limit`, `kalfa.github.until`, `kalfa.github.resource` (when sent) and no `waits`; for a call that never met a limit, none of the `kalfa.github` wait keys. No span holds the path, the query or the token (H4's check, on these spans) | test | Effect Arbitrary: (aa), (ab), and a plain 200 | the status set only in `read`: the given-up case has no status, red; `waits: 0` on every call: the plain case has it, red; `noted` sets the path: H4's check red | kalfa/github/src/GitHubLive.test.ts |
-| W7, where it waits: each (af) case resends only the limited request; `pages` gives all n pages, and pages 1 to k - 1 were asked once each; the POST's second body equals its first; the installation Layer builds after the wait and its first call succeeds | test | Effect Arbitrary: (af), the drawn ids of `Login.test-support.ts` | `Stream.retry` on `pages` in place of the wire: pages before k asked twice, red; the wait around `call` in `GitHub.ts`: the installation case waits twice (two budgets, the outer one too), red at a `longest` the single wait fits but two do not | kalfa/github/src/GitHubLive.test.ts |
+| W7, where it waits: each (af) case resends only the limited request; `pages` gives all n pages, and pages 1 to k - 1 were asked once each; the POST's second body equals its first; the installation Layer's check at build does not wait: one ask, and the Layer fails with the token route's `RateLimited` | test | Effect Arbitrary: (af), the drawn ids of `Login.test-support.ts` | `Stream.retry` on `pages` in place of the wire: pages before k asked twice, red; the wait around `call` in `GitHub.ts`: the pages are not waited, red; the wait in the wire, under the login: the check at build waits, red | kalfa/github/src/GitHubLive.test.ts |
+| W8 (fix round 1), the wait is above the login: (a) a token that expires during the wait is replaced, and the resend carries the new one; (b) a limited token ask during a call waits once, in the call's span, then a new ask and the request succeed | test | Effect Arbitrary: (ah), the drawn ids of `Login.test-support.ts` | the wait in the wire, under the login: (a) one token ask, red; (b) the wait in the token route's span, red | kalfa/github/src/GitHubLive.test.ts |
 | S1 (extended), the setting: `longestWait` is `github.longest-wait`, defaults to `15 minutes`, has a description, takes each (ag) good text and refuses each bad one with a message that holds no part of the text; S2: the group's defaults hold it | test | Effect Arbitrary: (ag), as S1 draws | PollInterval's check (parses only): `-5 seconds` and `Infinity` pass, red; the text in the message: `marker` shows, red; left out of `all`: S2 red | kalfa/github/src/Settings.test.ts |
 | T19 (extended), the type: `GitHubLive.layer` takes `longestWait` only as a `LongestWait`; a plain text does not compile; `Values` has the four keys | type | none: types | `Values` without `longestWait`: the shape check red; `longestWait: string`: the plain-text line compiles, red | kalfa/github/src/GitHubLive.types.test.ts |
 | T13 (extended), the fake's options: `GitHubTest.layer(answers, { longestWait: "0 seconds" })` compiles and is a `Layer<GitHub>` | type | none: types | the option left out: red | kalfa/github/src/TestGitHub.types.test.ts |

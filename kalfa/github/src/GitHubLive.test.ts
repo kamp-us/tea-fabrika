@@ -4,7 +4,7 @@
 // runs in memory: the stand-in makes a real `Request` and answers a real `Response`, so no socket opens and no law needs the
 // network. The real GitHub is I1's, in GitHubLive.integration.test.ts. The settings are in Settings.test.ts and the types in
 // GitHubLive.types.test.ts.
-import { assert, describe, expect, it } from "@effect/vitest";
+import { assert, beforeEach, describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
   Cause,
@@ -175,13 +175,33 @@ interface Options {
 /** How long, on the real clock, one run may take: a loop that never waits never moves `TestClock`, so it would hang the law. */
 const HUNG = Duration.seconds(10);
 
+const HUNG_TEXT = "the run did not end within 10 seconds of real time: it loops with no wait";
+
+// Whether a run of the law now running has hung. Once one has, every later run of that law (fast-check's shrinks) dies at once,
+// so the law fails in about 10 seconds, not after a hung run per shrink. Each law starts clear.
+let hung = false;
+
+beforeEach(() => {
+  hung = false;
+});
+
 /** Runs `effect`, or dies saying it ran on past `HUNG` of real time, so a law fails with a message where it would hang. */
 const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.raceFirst(
-    effect,
-    TestClock.withLive(Effect.sleep(HUNG)).pipe(
-      Effect.andThen(Effect.die("the run did not end within 10 seconds of real time: it loops with no wait")),
-    ),
+  Effect.suspend(() =>
+    hung
+      ? Effect.die(HUNG_TEXT)
+      : Effect.raceFirst(
+          effect,
+          TestClock.withLive(Effect.sleep(HUNG)).pipe(
+            Effect.andThen(
+              Effect.suspend(() => {
+                hung = true;
+
+                return Effect.die(HUNG_TEXT);
+              }),
+            ),
+          ),
+        ),
   );
 
 /** The live Layer over the real `FetchHttpClient.layer`, for a login's token and the settings. */
