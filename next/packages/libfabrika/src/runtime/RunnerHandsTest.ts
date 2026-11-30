@@ -604,7 +604,7 @@ const walk = (
         const inbox = yield* letters(name);
         const answered = Arr.flatMap(inbox, (l) => (Str.endsWith("/answer")(l.id) ? [Str.slice(0, -7)(l.id)] : []));
 
-        for (const id of Array.from(yield* dispatched(name), ...answered)) {
+        for (const id of [...(yield* dispatched(name)), ...answered]) {
           if (!world.seen.has(id)) {
             const [process = "", pos = ""] = Str.split(id, "/");
             const made = Option.getOrUndefined(Arr.findFirst(inbox, (l) => l.pos === Number(pos)));
