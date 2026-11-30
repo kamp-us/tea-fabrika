@@ -74,6 +74,9 @@ const suite = (trace: string, fault: Fault | undefined, target: Target) =>
         [
           VITEST,
           "run",
+          // The package's own config, which makes the run root its fixtures' homes live in.
+          "--config",
+          join(APP, "vitest.config.ts"),
           "--root",
           import.meta.dirname,
           "--maxWorkers=1",
