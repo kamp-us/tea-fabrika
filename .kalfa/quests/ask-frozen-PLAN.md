@@ -37,12 +37,12 @@ Reflect.set(ask, "repository", other);                              // false, no
   in the constructor, such a call gets ordered, checked, frozen actions of its own, and never freezes the caller's array
   in place. The repository is not decoded again: it is a string, which nothing can change, and `Asked`'s Schema class
   checks it before the host is asked (`AccessGrant.ts:368`). The doubt (15%): it moves a line that is not strictly
-  the ticket's. It is one line, in the same file, and law V11's class (n) pins it.
-- **Call 3, 85% (test shape, mine): one new law, V11, in `AccessGrant.test.ts`, beside V10.** It is about the value
+  the ticket's. It is one line, in the same file, and law V12's class (n) pins it.
+- **Call 3, 85% (test shape, mine): one new law, V12, in `AccessGrant.test.ts`, beside V10.** It is about the value
   (V10 is the other reflection law on an ask), so a V id; it also runs a grant to show the harm is gone. It imports
   `MOVES` from `Moves.test-support.ts` and does not edit that file. It cannot use that file's `tampered`, which
   expects the target's prototype to be `Object.prototype` (`Moves.test-support.ts:132`); an ask's is
-  `Ask.prototype`. So V11 has its own short check and its own put-back (about 20 lines) for the class and prototype
+  `Ask.prototype`. So V12 has its own short check and its own put-back (about 20 lines) for the class and prototype
   moves.
 - **Call 4, 80%: no README change in this pull request.** The brief keeps the change to `AccessGrant.ts` and its
   tests, and other lanes are in the package. The class doc comment in `AccessGrant.ts` says the ask is frozen. The
@@ -60,7 +60,7 @@ Reflect.set(ask, "repository", other);                              // false, no
   constructor).
 - `kalfa/codehost/src/Moves.test-support.ts` whole: `MOVES` (r1 to r6) and `tampered`.
 - `kalfa/codehost/src/Write.test.ts` F9 (171-260) and `src/github/ByHand.test.ts` F7 (140-420), with its plant note
-  (343-346): the tamper classes (m1-m5, n1, n2, x) and the plants V11 copies.
+  (343-346): the tamper classes (m1-m5, n1, n2, x) and the plants V12 copies.
 - `kalfa/codehost/src/github/Frozen.test.ts` F10, `AccessGrant.test.ts` (head, G5 to G10, V9, V10),
   `AccessGrant.types.test.ts` T7, `AccessGrant.test-support.ts` whole, `traced` in `CodeHost.test-support.ts:657`.
 - `.kalfa/quests/codehost-frozen-write-PLAN.md` (ticket 2741, the write freeze) and
@@ -186,7 +186,7 @@ The moves are `MOVES` of `Moves.test-support.ts`, (r1) to (r6): `Reflect.set`, `
 
 | Law | Kind | Generated inputs | Plant (product change that turns it red) |
 | --- | --- | --- | --- |
-| **V11, new** (`AccessGrant.test.ts`), title: "V11 an ask is frozen when made: each move a program could make on an ask, its actions, its attributes, its class or its prototype is refused and leaves it as it was, and the grant after it asks the host for the checked repository and actions, or dies with the host asked nothing". For each class: **part 1**, the value is as it was: every step answers `move.refused` (or the single move returns `false` or throws `TypeError`); the ask, `ask.actions` and `ask.attributes` are frozen; own keys and each value are the same (`toBe`), each non-writable and non-configurable; `ask.actions` equals `each.actions`; `ask.attributes` equals V9's expected record; the prototype is `Ask.prototype`. For (n): own fields are the real ones, `actions` is `each.actions` and frozen, and the drawn list is not frozen (the constructor copied it). For (o1): `AccessGrant.ask` after the move gives a frozen ask of `world.repository`, and the class's own keys are as before. For (o2): a fresh ask's prototype keys are `["constructor"]` and its `constructor` is `Ask`. **Part 2**, the grant: on a `grantOnStandIn` with the honest host, the proof fixed **before** the move to `object(world.repository)` and `gives(each.actions)`, either the grant opens `world.repository`, the host was handed exactly one `Asked { world.repository, each.actions }`, and the `codehost.grant` span (read with `traced`) has `kalfa.codehost.repository` = `world.repository`; or, for (x) only, it dies and the host was handed nothing. Classes (o1) and (o2) run inside `Effect.acquireUseRelease`, which puts the class and prototype back, so a red run under a plant leaves V10 and the rest clean | test | Yes: (a), (b), (c) from `grantScene`, 100 runs, `SEED`; the moves and classes above | Drop `Object.freeze(this)` from the constructor: (k1) to (k4) red, and (k1) part 2 red (a grant for the sibling, the host asked for it). `Object.seal(this)` or `Object.preventExtensions(this)` in its place: (k1) r1 red. Drop the freeze of `attributes`: (i3), (i4) red. Drop the freeze of the actions list: (i1), (i2) red. Freeze in `Ask.make` after `new` instead of in the constructor: (n) red (not frozen). Keep the decode in `make`: (n) red (repeats kept). Freeze the caller's list in place instead of the decoded copy: (n) red. Drop `Object.freeze(this.prototype)`: (o2) red. Drop `Object.freeze(this)` from the static block: (o1) red (the forger's ask of the sibling comes back). Swap `#proof` for a public field (a Proxy then reads it): (x) red |
+| **V12, new** (`AccessGrant.test.ts`), title: "V12 an ask is frozen when made: each move a program could make on an ask, its actions, its attributes, its class or its prototype is refused and leaves it as it was, and the grant after it asks the host for the checked repository and actions, or dies with the host asked nothing". For each class: **part 1**, the value is as it was: every step answers `move.refused` (or the single move returns `false` or throws `TypeError`); the ask, `ask.actions` and `ask.attributes` are frozen; own keys and each value are the same (`toBe`), each non-writable and non-configurable; `ask.actions` equals `each.actions`; `ask.attributes` equals V9's expected record; the prototype is `Ask.prototype`. For (n): own fields are the real ones, `actions` is `each.actions` and frozen, and the drawn list is not frozen (the constructor copied it). For (o1): `AccessGrant.ask` after the move gives a frozen ask of `world.repository`, and the class's own keys are as before. For (o2): a fresh ask's prototype keys are `["constructor"]` and its `constructor` is `Ask`. **Part 2**, the grant: on a `grantOnStandIn` with the honest host, the proof fixed **before** the move to `object(world.repository)` and `gives(each.actions)`, either the grant opens `world.repository`, the host was handed exactly one `Asked { world.repository, each.actions }`, and the `codehost.grant` span (read with `traced`) has `kalfa.codehost.repository` = `world.repository`; or, for (x) only, it dies and the host was handed nothing. Classes (o1) and (o2) run inside `Effect.acquireUseRelease`, which puts the class and prototype back, so a red run under a plant leaves V10 and the rest clean | test | Yes: (a), (b), (c) from `grantScene`, 100 runs, `SEED`; the moves and classes above | Drop `Object.freeze(this)` from the constructor: (k1) to (k4) red, and (k1) part 2 red (a grant for the sibling, the host asked for it). `Object.seal(this)` or `Object.preventExtensions(this)` in its place: (k1) r1 red. Drop the freeze of `attributes`: (i3), (i4) red. Drop the freeze of the actions list: (i1), (i2) red. Freeze in `Ask.make` after `new` instead of in the constructor: (n) red (not frozen). Keep the decode in `make`: (n) red (repeats kept). Freeze the caller's list in place instead of the decoded copy: (n) red. Drop `Object.freeze(this.prototype)`: (o2) red. Drop `Object.freeze(this)` from the static block: (o1) red (the forger's ask of the sibling comes back). Swap `#proof` for a public field (a Proxy then reads it): (x) red |
 | **V10**, **V9**, **T7**, **G5 to G10** and the shared `/test` grant laws (`AccessGrantTest.ts`), unchanged | test, type | As today | A freeze changes nothing for an ask nobody moves, so they stay green. A plant that breaks the decode (say `ordered` dropped from the constructor) turns V9 red |
 
 No lint law: a freeze is a run-time fact no rule here reads, and the 2741 pull request chose a test for the same.
@@ -196,18 +196,18 @@ No lint law: a freeze is a run-time fact no rule here reads, and the 2741 pull r
 | File | What changes | Product lines expected |
 | --- | --- | --- |
 | `kalfa/codehost/src/AccessGrant.ts` | `Ask`: the constructor takes the raw list, decodes and freezes it, freezes `attributes` and `this`; `make` passes the list on; the static block freezes the prototype and the class; one sentence in the class doc and the header | about +6 / -2, plus 3 comment lines |
-| `kalfa/codehost/src/AccessGrant.test.ts` | V11 after V10, with its plant comment; the header comment names V11; imports `MOVES` and `traced` | 0 (about +150 test lines) |
+| `kalfa/codehost/src/AccessGrant.test.ts` | V12 after V10, with its plant comment; the header comment names V12; imports `MOVES` and `traced` | 0 (about +150 test lines) |
 
 ### Overlap with other lanes
 
 - **2890** (Actions generator, RepositoryPath alphabet) may edit `Actions` in `AccessGrant.ts` (lines 44-50) and
   `AccessGrant.test-support.ts`. This change touches `Ask` (91-124) and does not edit the test-support file, so a
-  merge conflict is unlikely; V11 reads `grantWorld`, so a new path alphabet only changes what it draws.
+  merge conflict is unlikely; V12 reads `grantWorld`, so a new path alphabet only changes what it draws.
 - **2921** (ghost author) and **2889** (`@kalfa/github/test`) touch neither file.
 
 ## Size
 
-1. One slice, one pull request: V11 first (red on main: (k1) to (k4), (i1) to (i4), (n), (o1), (o2) fail; (x) passes,
+1. One slice, one pull request: V12 first (red on main: (k1) to (k4), (i1) to (i4), (n), (o1), (o2) fail; (x) passes,
    as it does today), then the `Ask` change. About 1 agent hour.
 
 ## Glossary
