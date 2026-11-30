@@ -48,8 +48,8 @@ export const TABLE: readonly Row[] = [
     docsOnly: false,
   },
   {
-    pr: ".agents/skills/lead/scripts/botpush.mjs",
-    paths: [".agents/skills/lead/scripts/botpush.mjs"],
+    pr: ".agents/skills/lead/scripts/worktree.ts",
+    paths: [".agents/skills/lead/scripts/worktree.ts"],
     docsOnly: false,
   },
   {

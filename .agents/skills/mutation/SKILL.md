@@ -44,8 +44,8 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
    behavior changes. Otherwise report unconfirmed and why. Keep static mutants off.
 4. **Survivors advise.** A real survivor never holds the pull request. Kill one with a new or
    tighter law, in test files only, when the law is clear; list the rest in the report. Run the
-   touched tests and `pnpm lint`. Step-commit checks staged formatting.
-5. **Commit** changed laws with the step-commit skill, as `mutation`. Commit with the step-commit skill.
+   touched tests and `pnpm lint`.
+5. **Commit** changed laws with `git add` by name, `git commit` and `git push`.
 6. **Report** actual tested, killed, survived, timeout, compile-error, uncovered,
    reused and unreached counts, plus the seed and `sample.json` totals; each survivor with
    `file:line` and its status, with hand-plant evidence for startup survivors; the laws added;

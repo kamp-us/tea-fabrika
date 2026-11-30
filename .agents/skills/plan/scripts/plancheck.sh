@@ -28,7 +28,7 @@ if ! git -C "$root" rev-parse --show-toplevel >/dev/null 2>&1; then
     [ -n "$root" ] || { echo "plancheck: this script is outside a git checkout and MAIN is not set" >&2; exit 1; }
 fi
 cd "$root"
-python3 - "$plan" "$here/../../step-commit/scripts/exam.py" "$draft" <<'PY'
+python3 - "$plan" "$here/exam.py" "$draft" <<'PY'
 import json, os, re, subprocess, sys
 plan, exam, draft = sys.argv[1:]
 def norm(w):

@@ -9,7 +9,7 @@
 // Why both: a `git worktree add -b <branch> <dir> origin/main` makes the branch track origin/main, so a
 // helper's `git pull` pulls main in ("divergent branches"), and the new folder has no packages, so a
 // commit step's checks fail. Here the branch tracks `origin/<branch>`, which does not exist until the
-// first push (the commit step's publish.ts makes it); `git pull` then pulls only the branch's own work.
+// first push (`git push -u origin <branch>` makes it); `git pull` then pulls only the branch's own work.
 // The install is `pnpm install --frozen-lockfile --prefer-offline` under `nice -n 15`: no lockfile change.
 //
 // It refuses a folder or a branch that already exists, and never removes anything. `<name>` is
