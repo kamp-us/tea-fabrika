@@ -1,7 +1,8 @@
 // P1, P2 and R1's README half: what the package's own files say. It stands alone (decision on small libraries usable alone):
 // it names one other package of this repository, the settings engine, and no other, it reads GitHub's types from one pinned
-// package, and no file in it names the repository. They read the package's own files and the workspace file at head, and ask git which
-// files are the package's, so they run on every pull request. The words P2 looks for are written in pieces, so this file does not hold them whole.
+// package and logs in as an App through another, and no file in it names the repository. They read the package's own files and the workspace file
+// at head, and ask git which files are the package's, so they run on every pull request. The words P2 looks for are written in pieces, so this file
+// does not hold them whole.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -35,17 +36,18 @@ const read = (file: string): string => readFileSync(file, "utf8");
 
 const manifest = () => Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(read(join(root, "package.json")));
 
-/** The version the workspace's catalog holds for the types package, with no range mark. */
-const catalogVersion = (): string | undefined =>
-  /^\s*'@octokit\/openapi-types':\s*(\S+)\s*$/m.exec(read(workspaceFile))?.[1];
+/** The version the workspace's catalog holds for a package of Octokit's, as written there. */
+const catalogVersion = (name: "openapi-types" | "auth-app"): string | undefined =>
+  new RegExp(`^\\s*'@octokit\\/${name}':\\s*(\\S+)\\s*$`, "m").exec(read(workspaceFile))?.[1];
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
-// P1, slice 1, widened in slice 3 to the `./test` export and in 1945's second slice to `@kalfa/config` and the `./Settings` and
-// `./live` exports. Plant: leave `./live` out of `publishConfig.exports`, and its dist pair line fails; add the shared test
-// package to the dev dependencies, and it is named in the failure; move `@kalfa/config` to the peer dependencies; write a
-// range mark before the catalog's version, and the exact-version line fails.
-it("P1 scenario: the manifest has one dependency, the settings engine, and one peer, takes GitHub's types from the catalog, names no other repo package, exports the root, the settings, the live Layer and its test module", () => {
+// P1, slice 1, widened in slice 3 to the `./test` export, in 1945's second slice to `@kalfa/config` and the `./Settings` and
+// `./live` exports, and in 2661 to `@octokit/auth-app`. Plant: leave `./live` out of `publishConfig.exports`, and its dist pair
+// line fails; add the shared test package to the dev dependencies, and it is named in the failure; move `@kalfa/config` to the
+// peer dependencies; write a range mark before a catalog version (`^8.3.1`), and the exact-version line fails; add another
+// repo package to the dependencies, and it is named.
+it("P1 scenario: the manifest has two dependencies, the settings engine and auth-app from the catalog at 8.3.1 exact, and one peer, takes GitHub's types from the catalog, names no other repo package, exports the root, the settings, the live Layer and its test module", () => {
   // scenario: the package's own manifest, the workspace file and the README at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -64,8 +66,9 @@ it("P1 scenario: the manifest has one dependency, the settings engine, and one p
     ),
     "no other package of this repository",
   ).toEqual([]);
-  expect(found.dependencies, "the settings engine is the one dependency").toEqual({
+  expect(found.dependencies, "the settings engine and auth-app are the two dependencies").toEqual({
     [part("@kal", "fa/config")]: "workspace:*",
+    "@octokit/auth-app": "catalog:",
   });
   expect(
     [devOnly(found.devDependencies), found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
@@ -102,11 +105,12 @@ it("P1 scenario: the manifest has one dependency, the settings engine, and one p
     "./test",
   ]);
 
-  const version = catalogVersion();
+  const version = catalogVersion("openapi-types");
 
   expect(version, "the catalog names the types package").toBeDefined();
   expect(version, "an exact version, no range mark").toMatch(/^\d+\.\d+\.\d+$/);
   expect(read(join(root, "README.md")), "the README names the version the types come from").toContain(version ?? "");
+  expect(catalogVersion("auth-app"), "auth-app is pinned exact, at the version the login's cast names").toBe("8.3.1");
 });
 
 /**
@@ -158,9 +162,10 @@ it("R1 scenario: the README carries each route that is checked only at run time"
 const sources = (): ReadonlyArray<string> =>
   files().filter((path) => path.startsWith("src/") && !path.endsWith(".test.ts") && !path.endsWith(".test-support.ts"));
 
-// P3, widened in 1945 to the four reasons. Plant: add a reason class named `Unreachable` to the union, and a reason of that tag is
-// read; write the word in a source file; leave `Unavailable` out of the union, and its reason is refused.
-it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable or Undecodable and nothing else, and no source file names Unreachable", () => {
+// P3, widened in 1945 to the four reasons and in 2661 to LoginFailed. Plant: add a reason class named `Unreachable` to the union,
+// and a reason of that tag is read; write the word in a source file; leave `Unavailable` or `LoginFailed` out of the union, and
+// its reason is refused.
+it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable, Undecodable or LoginFailed and nothing else, and no source file names Unreachable", () => {
   // scenario: the module's own Schema and the package's source at head; no generated input says which tags a union holds.
   const clientError = new GitHub.GitHubError({
     operation: "GET /zen",
@@ -196,7 +201,14 @@ it("P3 scenario: GitHubError's reason is ClientError, ServerError, Unavailable o
   expect(accepted(encode(serverError)), "a 5xx").toBe(true);
   expect(accepted(encode(unavailable)), "no answer at all").toBe(true);
 
-  for (const tag of ["Unreachable", "Timeout", "NotFound", "RateLimited", "LoginFailed"]) {
+  const loginFailed = new GitHub.GitHubError({
+    operation: "GET /app",
+    reason: new GitHub.LoginFailed({ login: "app", cause: new GitHub.KeyRefused({ message: "m" }) }),
+  });
+
+  expect(accepted(encode(loginFailed)), "a login that failed").toBe(true);
+
+  for (const tag of ["Unreachable", "Timeout", "NotFound", "RateLimited", "KeyRefused"]) {
     const foreign = Schema.TaggedStruct(tag, { status: Schema.Int, message: Schema.String }).make({
       status: 500,
       message: "m",

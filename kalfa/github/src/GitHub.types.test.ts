@@ -551,12 +551,10 @@ const routeOptions = () => {
   const nobody = GitHub.route(GET_REPO, { auth: "nobody" });
   // @ts-expect-error `login` is what a route does when it says nothing, so it is no value to write
   const login = GitHub.route(GET_REPO, { auth: "login" });
-  // @ts-expect-error `app` is no way this ticket sends a request
-  const app = GitHub.route(GET_REPO, { auth: "app" });
   // @ts-expect-error a media type is a text
   const accept = GitHub.route(GET_REPO, { accept: 1 });
 
-  expectTypeOf([ok, noBody, noBodyOption, octocat, number, nobody, login, app, accept]).toBeArray();
+  expectTypeOf([ok, noBody, noBodyOption, octocat, number, nobody, login, accept]).toBeArray();
   // The route holds what it was declared with, and the defaults when it left the options out.
   expectTypeOf(GitHub.route(ZEN, { body: "text" }).body).toEqualTypeOf<"text">();
   expectTypeOf(GitHub.route(GET_REPO).body).toEqualTypeOf<"json">();

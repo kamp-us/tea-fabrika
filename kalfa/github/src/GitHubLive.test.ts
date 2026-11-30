@@ -1,7 +1,8 @@
 // The live Layer of ticket 1945's second slice, `GitHubLive.layer`, over the real `FetchHttpClient.layer` with a stand-in for
-// `fetch` (GitHubLive.test-support.ts): H1 to H9, and F3. Everything runs in memory: the stand-in makes a real `Request` and
-// answers a real `Response`, so no socket opens and no law needs the network. The real GitHub is I1's, in
-// GitHubLive.integration.test.ts. The settings are in Settings.test.ts and the types in GitHubLive.types.test.ts.
+// `fetch` (GitHubLive.test-support.ts): H1 to H10, and F3; and H11, the App and installation logins of ticket 2661. Everything
+// runs in memory: the stand-in makes a real `Request` and answers a real `Response`, so no socket opens and no law needs the
+// network. The real GitHub is I1's, in GitHubLive.integration.test.ts. The settings are in Settings.test.ts and the types in
+// GitHubLive.types.test.ts.
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
@@ -54,6 +55,7 @@ import {
   showsAny,
 } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
+import { app, drawn, installation, issuedToken, keyAt, narrowings, readJwt } from "./Login.test-support.ts";
 import { ListBranches } from "./Pages.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
@@ -108,9 +110,13 @@ interface Run<A, E> {
   readonly logs: ReadonlyArray<string>;
 }
 
-/** What a run over the live Layer takes: the login's token, the address, and how many redirects one call follows. */
+/**
+ * What a run over the live Layer takes: the login's token (or, in `as`, an App or installation login in its place), the
+ * address, and how many redirects one call follows.
+ */
 interface Options {
   readonly login: string;
+  readonly as?: GitHub.Login.App | GitHub.Login.Installation;
   readonly apiUrl?: string;
   /** An address put in past its brand by a cast, as a caller who skipped the types could: the Layer takes it as it is. */
   readonly unchecked?: string;
@@ -120,7 +126,7 @@ interface Options {
 /** The live Layer over the real `FetchHttpClient.layer`, for a login's token and the settings. */
 const liveLayer = (options: Options) =>
   GitHubLive.layer({
-    login: new GitHub.Login.Token({ token: Redacted.make(options.login) }),
+    login: options.as ?? new GitHub.Login.Token({ token: Redacted.make(options.login) }),
     settings:
       options.unchecked === undefined
         ? liveSettings(options)
@@ -132,7 +138,7 @@ const through = <A, E>(
   program: Effect.Effect<A, E, GitHub.GitHub>,
   options: Options,
   script: Script,
-): Effect.Effect<Run<A, E>> =>
+): Effect.Effect<Run<A, E | GitHub.GitHubError | GitHub.RateLimited>> =>
   Effect.gen(function* () {
     const stand = standIn(script);
     const spans: Array<Tracer.Span> = [];
@@ -1160,5 +1166,98 @@ describe("H10, the live Layer sends the next page to GitHub's own address", () =
         }
       }),
     { arbitrary: { seed: SEED, runs: 50 } },
+  );
+});
+
+const drawn11 = Arbitrary.all({ address: addresses, login: drawn });
+
+/** The token route's answer, as GitHub sends it. */
+const tokenAnswer = (token: string) =>
+  reply(JSON.stringify({ token, expires_at: "2026-12-01T00:00:00Z", repository_selection: "all" }), 201);
+
+// H11. Plant: give auth-app its default `request` (global `fetch`): the stand-in never sees the token ask, and every class goes red.
+// Send the token ask's redirect with the JWT to the other host: the redirect class goes red.
+describe("H11, the live Layer logs in through its own client", () => {
+  it.effect.prop(
+    "App and installation logins send their check to the address plus the route's path, with our accept, API date, user agent and Bearer <the App's JWT>, the token ask with exactly the narrowing asked; a redirect off the origin drops the JWT; the next call carries Bearer <the installation token>, or the JWT for the App",
+    { drawn: drawn11 },
+    ({ drawn: draw }) =>
+      Effect.gen(function* () {
+        const pair = keyAt(draw.login.key);
+        const token = issuedToken(draw.login.appId, 0);
+        const isJwt = (header: string | undefined) => {
+          const jwt = header?.startsWith("Bearer ") === true ? readJwt(header.slice(7), pair.publicPem) : undefined;
+
+          return jwt?.verified === true && jwt.claims.iss === draw.login.appId;
+        };
+
+        for (const address of goodAddresses(draw.address.host, draw.address.port)) {
+          const base = address.value.endsWith("/") ? address.value.slice(0, -1) : address.value;
+
+          for (const each of narrowings(draw.login)) {
+            const label = `${address.name}, ${each.name}`;
+
+            const run = yield* through(
+              GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }),
+              { login: "", as: installation(draw.login, pair.privatePem, each), apiUrl: address.value },
+              (_seen, index) => (index === 0 ? tokenAnswer(token) : reply(JSON.stringify(REPO_JSON))),
+            );
+
+            const [ask, call] = run.seen;
+
+            expect(Exit.isSuccess(run.exit), label).toBe(true);
+            expect(run.seen, `${label}: the ask, then the call`).toHaveLength(2);
+            expect(ask?.method, label).toBe("POST");
+            expect(ask?.url, `${label}: the token route at the address`).toBe(
+              new URL(`${base}/app/installations/${draw.login.installationId}/access_tokens`).href,
+            );
+            expect(isJwt(ask?.headers.authorization), `${label}: the ask goes as the App`).toBe(true);
+            expect(ask?.headers.accept, label).toBe("application/vnd.github+json");
+            expect(ask?.headers["x-github-api-version"], label).toBe(API_VERSION);
+            expect(ask?.headers["user-agent"], label).toBe("kalfa-github");
+            expect(ask?.redirect, `${label}: fetch follows no redirect itself`).toBe("manual");
+            expect(JSON.parse(ask?.body ?? "{}"), `${label}: the narrowing`).toStrictEqual({
+              ...(each.repositories === undefined ? {} : { repositories: [...each.repositories] }),
+              ...(each.permissions === undefined ? {} : { permissions: { ...each.permissions } }),
+            });
+            expect(call?.url, label).toBe(new URL(`${base}${repoPath("o", "r")}`).href);
+            expect(call?.headers.authorization, `${label}: the call goes with the installation token`).toBe(
+              `Bearer ${token}`,
+            );
+          }
+
+          const asApp = yield* through(
+            GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }),
+            { login: "", as: app(draw.login, pair.privatePem), apiUrl: address.value },
+            (_seen, index) =>
+              index === 0 ? reply(JSON.stringify({ id: draw.login.appId })) : reply(JSON.stringify(REPO_JSON)),
+          );
+
+          expect(Exit.isSuccess(asApp.exit), `${address.name}: the App`).toBe(true);
+          expect(asApp.seen[0]?.url, `${address.name}: GET /app at the address`).toBe(new URL(`${base}/app`).href);
+          expect(asApp.seen[0]?.method, address.name).toBe("GET");
+          expect(isJwt(asApp.seen[0]?.headers.authorization), `${address.name}: GET /app goes as the App`).toBe(true);
+          expect(isJwt(asApp.seen[1]?.headers.authorization), `${address.name}: the call goes as the App`).toBe(true);
+
+          // A redirect of the token ask to another host: the hop carries no JWT, and the login fails on what that host says.
+          const away = yield* through(
+            Effect.void,
+            { login: "", as: installation(draw.login, pair.privatePem), apiUrl: address.value },
+            (_seen, index) =>
+              index === 0
+                ? reply(null, 307, { location: `https://${draw.address.other}/elsewhere` })
+                : reply(JSON.stringify({ message: "Not Found" }), 404),
+          );
+
+          expect(away.seen, `${address.name}: the ask and its hop`).toHaveLength(2);
+          expect(away.seen[1]?.url, address.name).toBe(`https://${draw.address.other}/elsewhere`);
+          expect(
+            Object.hasOwn(away.seen[1]?.headers ?? {}, "authorization"),
+            `${address.name}: no JWT off the origin`,
+          ).toBe(false);
+          expect(Exit.isFailure(away.exit), `${address.name}: the login fails`).toBe(true);
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 5 } },
   );
 });

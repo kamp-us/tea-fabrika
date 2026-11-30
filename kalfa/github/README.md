@@ -49,6 +49,10 @@ export const ListCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{re
   Schema that starts at a string, and it is read from the raw text with no JSON step: a text that is also JSON stays a text.
 - **`auth: "none"`** declares a route that sends no token, however the service is logged in. Such a route takes no `token`
   in `call`.
+- **`auth: "app"`** declares a route only the App may call, such as `GET /repos/{owner}/{repo}/installation`: it is sent with
+  the App's JWT, whether the service is logged in as the App or as one of its installations. It takes no `token` in `call`
+  either, and on a service logged in with a plain token it dies, naming the route, before anything is sent: a plain token
+  cannot sign as the App.
 - **`accept`** is the media type the route asks for, there only when declared.
 
 A path parameter's name comes from the route text, and its type from the description (the run id of a cancel is a
@@ -68,7 +72,7 @@ const runs = GitHub.call(ListCheckRuns, {
 ```
 
 `call` takes a third argument, `{ token }`, a `Redacted` string: the token this one call is sent with, in place of the
-service's login. It does not compile on a route that may be `auth: "none"`; a cast that gets one past the types makes the call
+service's login. It does not compile on a route that may be `auth: "none"` or `auth: "app"`; a cast that gets one past the types makes the call
 die, naming the route and never the token, before anything is sent. The token is never put in the path, the query, a span or an
 error.
 
@@ -140,6 +144,12 @@ the `GitHub` service gives.
   failed, and `false` for a read.
 - `Unavailable`: the request got no answer at all. It comes from a live client, never from `call` alone. `mayHaveApplied` is as
   for `ServerError`, and `cause` is the failure under the HTTP client's error.
+- `LoginFailed`: the App or installation login failed, when the Layer was built or when a token had to be asked for again.
+  `login` is `"app"` or `"installation"`. Its `cause` is `KeyRefused` when the key could not sign (its `message` is
+  auth-app's own, which names the format and holds no part of the key), or the token route's own `ClientError`,
+  `ServerError`, `Unavailable` or `Undecodable`. A wrong App id or a key of another App is a `ClientError` with status 401,
+  as GitHub answers it. An `Undecodable` here keeps its `message` and drops its `cause`, which would hold the token.
+  `operation` is the route the check sent at build, and the caller's route at a later call.
 - `Undecodable`: the input could not be encoded (`side` is `input`, and nothing was sent; a query value a URL cannot carry, such as a `null` or an object, is one), or the answer could not be read
   (`side` is `answer`: the SchemaError is its `cause`, and a status this client does not read has none). Its `message` says
   the path and what was expected, and holds no value; the `cause` does, so read it as private.
@@ -156,8 +166,9 @@ prints.
 
 ## Call the real GitHub
 
-`@kalfa/github/live` gives `GitHubLive.layer({ login, settings })`, a `Layer<GitHub, never, HttpClient>`. The app provides the HTTP
-client, such as `FetchHttpClient.layer`.
+`@kalfa/github/live` gives `GitHubLive.layer({ login, settings })`, a `Layer<GitHub, never, HttpClient>` for a plain token and a
+`Layer<GitHub, GitHubError | RateLimited, HttpClient>` for an App or an installation login. The app provides the HTTP client,
+such as `FetchHttpClient.layer`.
 
 ```ts
 import * as GitHub from "@kalfa/github";
@@ -181,7 +192,9 @@ const live = Layer.unwrap(
   https address with no user, password, query or fragment (default `https://api.github.com`, or `https://<host>/api/v3` for
   GitHub Enterprise Server). `github.poll-interval` is a length of time (default `30 seconds`). `github.redirects` is how many
   redirects one call follows, 0 to 20 (default 20). The Layer takes only a value that passed, so a plain text does not compile.
-- **The login** is `GitHub.Login.Token`, a plain token held as a `Redacted`. Nothing is checked or sent when the Layer is built.
+- **The login** is `GitHub.Login.Token`, `GitHub.Login.App` or `GitHub.Login.Installation`. A plain token is held as a
+  `Redacted`, and nothing is checked or sent when its Layer is built. An App or installation login is checked when the Layer is
+  built, below.
 - **Each request** goes with `accept` (the route's, else `application/vnd.github+json`), `X-GitHub-Api-Version`
   (`GitHub.apiVersion`), `User-Agent: kalfa-github`, `Authorization: Bearer <token>` unless the route sends nobody, and a JSON
   body with its content type when it has one. A query list is sent as its key repeated.
@@ -193,6 +206,52 @@ const live = Layer.unwrap(
 - **What never shows the token:** no URL, no span, no log line, no error and no property of one. No client span is made, so no
   span holds a path or a query, and no trace header goes to GitHub. A request that got no answer fails as `Unavailable`, whose
   cause is what `fetch` raised and never the HTTP client's error, which holds the request's headers.
+
+## Log in as the App
+
+`GitHub.Login.App` logs in as the App itself, and `GitHub.Login.Installation` as one installation of it, through GitHub's own
+`@octokit/auth-app` (8.3.1, pinned exact). The app fetches the key from wherever it keeps secrets and hands it in as a
+`Redacted`: this package reads no file and no store.
+
+```ts
+import * as GitHub from "@kalfa/github";
+import * as GitHubLive from "@kalfa/github/live";
+import { Redacted } from "effect";
+
+// The App: its id from its settings page, and its private key as PKCS#8 PEM text.
+const app = new GitHub.Login.App({ appId: 123456, key: Redacted.make(pkcs8Pem) });
+
+// One installation, narrowed to one repository and two permissions. Leave either out, and it is not sent.
+const bot = new GitHub.Login.Installation({
+  appId: 123456,
+  key: Redacted.make(pkcs8Pem),
+  installationId: 678,
+  repositories: ["hello-world"],
+  permissions: { issues: "write", contents: "write" },
+});
+
+// Fails with GitHubError { reason: LoginFailed } when GitHub refuses the key or the App id.
+const live = GitHubLive.layer({ login: bot, settings });
+```
+
+- **The key must be PKCS#8** (`-----BEGIN PRIVATE KEY-----`). GitHub hands out PKCS#1 (`-----BEGIN RSA PRIVATE KEY-----`).
+  In Node, auth-app turns PKCS#1 into PKCS#8 by itself; in a Worker it cannot, and the login fails with `KeyRefused`, whose
+  message says only PKCS#8 is taken. Convert the key once: `openssl pkcs8 -topk8 -nocrypt -in app.pem -out app.pkcs8.pem`. No
+  Node compatibility flag is needed in a Worker: auth-app signs with WebCrypto there.
+- **The check at build.** An App login sends one `GET /app`, and an installation login asks for its token once, when the Layer
+  is built. A key that cannot sign stops it with `LoginFailed { cause: KeyRefused }` and sends nothing; a key or an App id
+  GitHub refuses stops it with `LoginFailed { cause: ClientError }`.
+- **Who each route goes as.** A route declared `auth: "app"` goes with the App's JWT. Every other route goes as the login: the
+  App's JWT for an App login, the installation token for an installation login. A route declared `auth: "none"` and a call's
+  own `token` go as they say.
+- **The token is auth-app's.** auth-app signs each JWT (ten minutes long), asks for the installation token, keeps it 59
+  minutes, and asks again after that, once for any number of calls at the same time. The client keeps no token of its own. A
+  token GitHub revokes before then fails its calls with a 401 `ClientError`.
+- **Narrowing.** `repositories` takes names and `permissions` takes GitHub's own permissions, each at a level GitHub gives it
+  (`GitHub.Login.Permissions`). An empty list, an empty set, an unknown permission and a level GitHub lacks do not build.
+- **auth-app's one request goes through this client**: the token route is sent with `GitHub.call`, so it gets the same
+  address, headers, redirect rules, span and errors as any call, and the fake below can answer it.
+- **What never shows:** no form of the key, a JWT or an installation token is in an error, a span or a log line.
 
 The real GitHub is read once per run by `GitHubLive.integration.test.ts`, anonymously: an anonymous read of a repo, `/zen` and
 a missing repo. It skips, with its reason, when GitHub's limit of 60 an hour for the address is used up.
@@ -221,6 +280,9 @@ const layer = GitHubTest.layer([
   value is part of the description's answer: every key is optional, at any depth, and a key the description lacks does not
   compile. Fields the caller does not read are fine, as GitHub sends them.
 - **`refuse(op, said)`** replies with a 4xx and GitHub's own error body, which `call` reads as it reads GitHub's.
+- **A login** is not needed: the fake stands where the live Layer goes, so a caller's test never logs in. A request the fake is
+  handed says who it would go as in `auth` (`Login`, `App`, `None` or `Token`). This package's own laws log in as the App and as
+  an installation over this fake, with throwaway keys, in Node and in workerd.
 - **`layer(answers, options)`** answers each request with the first answer for its route text. A request no answer covers dies,
   naming the route, since a test that forgot to declare it has a bug. `poll` is the service's poll interval, 30 seconds by
   default.
@@ -293,4 +355,5 @@ A bump is one catalog line in the workspace file and one `pnpm install`. Then a 
 
 ## What this package never does
 
-It never logs, never prints and imports no other package of its repository, no Node module and no telemetry.
+It never logs, never prints and imports no other package of its repository, no Node module and no telemetry. Its one
+dependency outside its repository is `@octokit/auth-app`, for the App and installation logins.
