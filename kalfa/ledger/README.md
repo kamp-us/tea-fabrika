@@ -38,7 +38,11 @@ const program = Effect.gen(function* () {
   read, `0` for an empty stream. Left out, there is no check.
 - **`read(stream, after, options?)`** is a stream of the entries with a revision above `after`, oldest first, once. `options.types` keeps the entries whose
   `type` is one of them. It is a non-empty list, or it is left out: a read that asks for types and names none fails as `EmptyTypes`, which keeps no entry, so it is no refusal. Options sent past the types
-  whose read throws die naming `options`, in a plain read and in a step's.
+  whose read throws die naming `options`, in a plain read and in a step's. A read takes its entries from storage one page at a time, each page only when its
+  caller pulls, so a read of a big stream holds one page, not the stream. A page holds as many entries as fit 4 MB at the entry size limit, from 1 to 256:
+  2 at the default limit. The read gives the stream as it stood at its first page and stops at that head; an entry appended while it runs is in the next read.
+  A failure of the storage on a later page ends the read with that failure, after the entries it already gave. Its one `ledger.read` span lasts the read's
+  whole life and counts the entries it gave.
 
 - **`wait(stream, after)`** answers a revision past `after` once the stream has grown past it, at once when it already has. See [Waits and lists](#waits-and-lists).
 - **`streams(prefix)`** is a stream of the names of the streams that hold an entry and start with `prefix`, each once, in no promised order.

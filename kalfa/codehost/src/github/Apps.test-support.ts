@@ -1,8 +1,10 @@
 // The hosts of `/github` the forge laws run on, `layer` and `granted`, and what the laws build over one: the app (the host with the
 // README's recorder over its writer, over the context's GitHub for comments and over a fake Git Data API for commits), and the fresh
-// hosts a forger builds by itself, with public imports only.
+// hosts a forger builds by itself, with public imports only; and `holdsLogin`, the check that each request GitHub was sent went with the
+// host's login, to a repository it opens.
+import { expect } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
-import { Context, DateTime, Effect, type Exit, Layer, Option } from "effect";
+import { Context, DateTime, Effect, type Exit, Layer, Option, Redacted } from "effect";
 import type * as AccessGrant from "../AccessGrant.ts";
 import { withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -50,6 +52,30 @@ export const HOSTS: ReadonlyArray<Host> = [
       })),
   },
 ];
+
+/** Who a request went as, the secret of a token or the kind of login, and the repository it went to. */
+const sentAs = (request: GitHub.Request) => ({
+  as: request.auth._tag === "Token" ? Redacted.value(request.auth.token) : request.auth._tag,
+  to: `${request.params["owner"]}/${request.params["repo"]}`,
+});
+
+/** What a host sends `request` as: the service's own login, to any repository; or a grant's secret, to the one repository it opens. */
+const hostSends = (grant: Option.Option<AccessGrant.AccessGrant>, request: GitHub.Request) =>
+  Option.match(grant, {
+    onNone: () => ({ as: "Login", to: sentAs(request).to }),
+    onSome: (each) => ({ as: Redacted.value(each.secret), to: each.given.repository }),
+  });
+
+/** Holds that every request in `requests` went with the login of the host that has `grant`, to a repository it opens. */
+export const holdsLogin = (
+  place: string,
+  grant: Option.Option<AccessGrant.AccessGrant>,
+  requests: ReadonlyArray<GitHub.Request>,
+) =>
+  expect(
+    requests.map(sentAs),
+    `${place}: every request GitHub was sent goes with the host's login, to a repository it opens`,
+  ).toEqual(requests.map((request) => hostSends(grant, request)));
 
 /** The app over GitHub: the host over the context's GitHub, with the README's recorder over its comment writer. */
 export const gitHubApp = (seen: Array<Recorded>, host: HostLayer = CodeHostGitHub.layer(withMost(1000))) =>

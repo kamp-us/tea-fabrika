@@ -7,9 +7,10 @@
  * that let it in, even for a caller past the types. A project, its lists, every key, its origin and its state, every human and its joins, every invite, what
  * it brings and its state, and every agent are frozen. The calls are plain and answer a `Result` or an `Option`, and `apply` never changes the project it is
  * called on. `apply` takes a kept change: the time it was kept at decides whether an invite is still good, so `apply` never reads a clock and a replay decides
- * the same. The signatures are checked with noble's strict verify, which is synchronous.
+ * the same, and it holds the sender the gateway stamped, so a replay checks a `rotated` as the first try did. The signatures are checked with noble's strict
+ * verify, which is synchronous.
  */
-import { Array as Arr, HashMap, Option, Result } from "effect";
+import { Array as Arr, Equal, HashMap, Option, Result } from "effect";
 import * as Change from "./Change.ts";
 import { ChangeRefused, type Reason } from "./Errors.ts";
 import { type HumanId, type KeyId, type ProjectId, publicKey, Revision } from "./Ids.ts";
@@ -71,6 +72,8 @@ type Granted = typeof Change.Granted.Type;
 type Invited = typeof Change.Invited.Type;
 
 type Added = typeof Change.Added.Type;
+
+type Rotated = typeof Change.Rotated.Type;
 
 /** The state of an invite whose key was accepted or granted: the key, its kind and the sheet it carried. */
 type Taken = typeof InviteState.cases.accepted.Type | typeof InviteState.cases.granted.Type;
@@ -166,12 +169,21 @@ export class Project {
     const signer = this.keys.find((key) => key.id === signed.key);
 
     if (signer === undefined) {
-      // Only an accept is signed by a key the project does not have: the new key that answers an invite.
+      // Only a change that brings its own new key is signed by a key the project does not have: an accept, and a rotate.
       const read = Change.read(signed.body);
 
-      return Result.isSuccess(read) && Change.Change.guards.accepted(read.success)
-        ? this.#accept(kept, read.success)
-        : refuse("UnknownKey");
+      if (Result.isFailure(read)) {
+        return refuse("UnknownKey");
+      }
+
+      switch (read.success._tag) {
+        case "accepted":
+          return this.#accept(kept, read.success);
+        case "rotated":
+          return this.#rotate(kept, read.success);
+        default:
+          return refuse("UnknownKey");
+      }
     }
 
     if (!State.guards.in(signer.state)) {
@@ -198,8 +210,8 @@ export class Project {
       return refuse("AlreadyCreated");
     }
 
-    // The accepting key is new: a key of the project never accepts.
-    if (Change.Change.guards.accepted(change)) {
+    // The accepting key and the next key are new: a key of the project never signs the change that brings it.
+    if (Change.Change.guards.accepted(change) || Change.Change.guards.rotated(change)) {
       return refuse("KeyKnown");
     }
 
@@ -389,6 +401,48 @@ export class Project {
     });
 
     return this.#with({ invites: this.#invitesWith(invite, state) });
+  }
+
+  /**
+   * The rotate path: a client replaces its own key. The next key's signature comes first, then the stamp, which must be the very sender the replaced key gets
+   * now, so only a key that is in and of a client kind rotates. The next key takes the replaced key's kind, human and origin and goes last; the replaced key
+   * is rotated to it; an agent whose key it was keeps its place, id and name, with the next key.
+   */
+  #rotate(kept: Kept, change: Rotated): Result.Result<Project, ChangeRefused> {
+    const signed = kept.signed;
+
+    if (signed.key !== change.next || !signs(signed)) {
+      return refuse("BadSignature");
+    }
+
+    if (change.project !== this.id) {
+      return refuse("OtherProject");
+    }
+
+    const stamp = kept.sentBy;
+
+    if (stamp === undefined) {
+      return refuse("NoSender");
+    }
+
+    const old = this.keys.find((key) => key.id === change.key);
+
+    if (old === undefined || !Option.exists(this.sender(old.id), (now) => Equal.equals(now, stamp))) {
+      return refuse("OtherSender");
+    }
+
+    if (this.#used(change.next)) {
+      return refuse("KeyKnown");
+    }
+
+    const rotated = State.cases.rotated.make({ next: change.next });
+    const next: Key = { ...old, id: change.next, state: State.cases.in.make({}) };
+    const keys = this.keys.map((key) => (key.id === old.id ? { ...key, state: rotated } : key));
+    const agents = this.agents.map((agent) =>
+      Option.contains(agent.key, old.id) ? { ...agent, key: Option.some(change.next) } : agent,
+    );
+
+    return this.#with({ keys: [...keys, next], agents });
   }
 
   /**

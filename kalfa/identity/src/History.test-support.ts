@@ -272,15 +272,16 @@ export const signedMove = (ctx: Ctx, move: Move): Signed.Signed => {
 
 /**
  * Why a key of the model is out: a revoke (who signed it and the key it named), its human starting over (who granted the new key, and the invite), its human
- * recovering with a sheet, a sheet spent on a device, or a sheet a new one replaced (who signed, and the new sheet). The last three are
- * `Recovery.test-support.ts`'s.
+ * recovering with a sheet, a sheet spent on a device, a sheet a new one replaced (who signed, and the new sheet), or a client key rotated to the next key.
+ * Recovered, spent and replaced are `Recovery.test-support.ts`'s; rotated is `Rotate.test-support.ts`'s.
  */
 type Out =
   | { readonly revokedBy: number; readonly revokedKey: number }
   | { readonly startedOverBy: number; readonly invite: number }
   | { readonly recovered: number }
   | { readonly spent: number }
-  | { readonly replacedBy: number; readonly sheet: number };
+  | { readonly replacedBy: number; readonly sheet: number }
+  | { readonly rotated: number };
 
 /**
  * One key of the model: its number in the world, its kind, its human's number, who granted it (`undefined` for a key that came with the project or by an
@@ -476,6 +477,10 @@ const stateFor = (ctx: Ctx, out: Out | undefined): State => {
 
   if ("replacedBy" in out) {
     return State.cases.replaced.make({ replacedBy: key(out.replacedBy), sheet: key(out.sheet) });
+  }
+
+  if ("rotated" in out) {
+    return State.cases.rotated.make({ next: key(out.rotated) });
   }
 
   return State.cases.out.make({ revokedBy: key(out.revokedBy), revokedKey: key(out.revokedKey) });

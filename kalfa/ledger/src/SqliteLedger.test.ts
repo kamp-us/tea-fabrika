@@ -1,5 +1,5 @@
-// Q4, Q8 to Q11 and Q13, the SQLite ledger's own laws (ticket 2087) but its failures: a port past its types, a database in UTF-16, a file closed and opened
-// again (e), two databases in one app (f), odd text (c), and one SQLite transaction for each call that writes (g). The failures (Q5, Q6, Q7 and Q12) are
+// Q4, Q8 to Q11, Q13, Q14 and Q15, the SQLite ledger's own laws (tickets 2087 and 2832) but its failures: a port past its types, a database in UTF-16, a file closed and opened
+// again (e), two databases in one app (f), odd text (c), one SQLite transaction for each call that writes (g), and a read that takes one page at a time (2832). The failures (Q5, Q6, Q7 and Q12) are
 // `SqliteLedger.failures.test.ts`; Q1 and Q2, every suite of `/test` on each driver, are `SqliteLedger.node.test.ts` and `SqliteLedger.better.test.ts`, so the
 // files run side by side. Only Q8 writes to disk, inside a temporary folder its scope removes; every other law runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
@@ -7,7 +7,18 @@ import { Arbitrary, Array as Arr, Context, Effect, Exit, Fiber, Layer, Schema, S
 import { TestClock } from "effect/testing";
 import { type Entry, Placed } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
-import { answered, answerKind, asRevision, defectText, send, type Service, take } from "./Ledger.test-support.ts";
+import { pageSize } from "./internal/pages.ts";
+import { lengthsOf, pageTexture } from "./laws/pages.ts";
+import {
+  answered,
+  answerKind,
+  asRevision,
+  defectText,
+  send,
+  type Service,
+  settingsWithLimit,
+  take,
+} from "./Ledger.test-support.ts";
 import { Ledger } from "./Ledger.ts";
 import * as LedgerTest from "./LedgerTest.ts";
 import * as MemoryLedger from "./MemoryLedger.ts";
@@ -525,4 +536,134 @@ it.effect.prop(
       }),
     ),
   run(100),
+);
+
+// ---- Q14 and Q15: a read takes one page at a time
+
+/** The limits Q14 and Q15 run under, as the page laws do (d). */
+const PAGE_LIMITS = [2_000_000, 500_000] as const;
+
+/** Writes `length` entries to `stream`, revisions 1 to `length`. */
+const writeAll = (ledger: Service, stream: string, length: number) =>
+  Effect.forEach(upTo(length), (revision) => send(ledger, stream, `e${revision}`, { type: "T", body: { revision } }), {
+    concurrency: 1,
+    discard: true,
+  });
+
+// Q14. Plant: ENTRIES with no LIMIT, sliced to `count` in the draft. No law that reads answers can see this: only the port sees the rows.
+it.effect.prop(
+  "Q14 a read takes one page from the database: on either driver, under either page size, no run of the database during a read of a stream of any length by pages answers more rows than one page, and the read gives the whole stream",
+  { driver: driverTexture, texture: pageTexture },
+  ({ driver, texture }) =>
+    Effect.forEach(
+      PAGE_LIMITS,
+      (bytes) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const db = yield* opened(driver);
+            const p = pageSize(settingsWithLimit(bytes));
+            const counting = { reading: false, most: 0 };
+            const port: SqliteLedger.Database = {
+              run: (query, params) => {
+                const rows = db.port.run(query, params);
+
+                if (counting.reading) {
+                  counting.most = Math.max(counting.most, rows.length);
+                }
+
+                return rows;
+              },
+              transaction: (body) => db.port.transaction(body),
+            };
+
+            yield* on(SqliteLedger.layer(port, settingsWithLimit(bytes)), (ledger) =>
+              Effect.gen(function* () {
+                for (const [at, each] of lengthsOf(texture, p).entries()) {
+                  const stream = `q14/${at}`;
+
+                  yield* writeAll(ledger, stream, each.length);
+
+                  counting.most = 0;
+                  counting.reading = true;
+                  const given = yield* take(ledger, stream, 0);
+                  counting.reading = false;
+
+                  expect(given.length, `a page of ${p}, ${each.id}: the whole stream`).toBe(each.length);
+                  expect(
+                    counting.most,
+                    `a page of ${p}, ${each.id}: at most one page from the database`,
+                  ).toBeLessThanOrEqual(p);
+                }
+              }),
+            );
+          }),
+        ),
+      { concurrency: 1, discard: true },
+    ),
+  run(50),
+);
+
+// Q15. Plant: end only when the cursor reaches the head (the tail case pulls empty pages forever, and the law times out); move the cursor by `at + count`
+// (the gap case gives a row twice).
+it.effect.prop(
+  "Q15 rows removed between pages: on either driver, under either page size, a read whose rows past its first page are removed outside the ledger before the rest is pulled, every one of them (the tail) or one (a gap), ends, and gives the entries still there, each once, oldest first",
+  { driver: driverTexture, texture: pageTexture },
+  ({ driver, texture }) =>
+    Effect.forEach(
+      PAGE_LIMITS,
+      (bytes) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const db = yield* opened(driver);
+            const p = pageSize(settingsWithLimit(bytes));
+            const lengths = lengthsOf(texture, p).filter((each) => each.length > p);
+            const gap = p + 1 + (texture.inside % p);
+
+            yield* on(SqliteLedger.layer(db.port, settingsWithLimit(bytes)), (ledger) =>
+              Effect.gen(function* () {
+                const cases = [
+                  ...lengths.map((each) => ({
+                    ...each,
+                    removed: "the tail",
+                    gone: (revision: number) => revision > p,
+                  })),
+                  ...lengths
+                    .filter((each) => each.length > 2 * p)
+                    .map((each) => ({
+                      ...each,
+                      removed: `revision ${gap}`,
+                      gone: (revision: number) => revision === gap,
+                    })),
+                ];
+
+                for (const [at, each] of cases.entries()) {
+                  const stream = `q15/${at}`;
+
+                  yield* writeAll(ledger, stream, each.length);
+
+                  const remove = Effect.sync(() => {
+                    for (const revision of upTo(each.length).filter(each.gone)) {
+                      db.port.run("DELETE FROM ledger_entries WHERE stream = ? AND revision = ?", [stream, revision]);
+                    }
+                  });
+
+                  // The first page has been taken once its last entry is given: then the rows go, and the rest is pulled.
+                  const given = yield* Stream.runCollect(
+                    ledger
+                      .read(stream, asRevision(0))
+                      .pipe(Stream.tap((entry) => (entry.revision === p ? remove : Effect.void))),
+                  );
+
+                  expect(
+                    given.map((entry) => entry.revision),
+                    `a page of ${p}, ${each.id}, ${each.removed} removed`,
+                  ).toEqual(upTo(each.length).filter((revision) => revision <= p || !each.gone(revision)));
+                }
+              }),
+            );
+          }),
+        ),
+      { concurrency: 1, discard: true },
+    ),
+  run(50),
 );

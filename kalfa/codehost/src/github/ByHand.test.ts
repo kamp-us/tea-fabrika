@@ -2,9 +2,7 @@ import { expect, it } from "@effect/vitest";
 // F7 on GitHub and over memory: a write built by hand at run time through its constructor, changed after it was made, or patched, is
 // refused with the host asked nothing, or recorded and traced as exactly what the host was asked, by each memory writer and by GitHub's
 // commit writer and comment writer, once over each host of `/github`, `layer` and `granted`. It runs in memory on every pull request.
-import type * as GitHub from "@kalfa/github";
-import { Effect, Exit, Option, Predicate, Redacted } from "effect";
-import type * as AccessGrant from "../AccessGrant.ts";
+import { Effect, Exit, Option, Predicate } from "effect";
 import { SEED, traced } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import { COMMENT_REACHED, commentScene, commentWorld, reachedComments } from "../Comment.test-support.ts";
@@ -22,7 +20,7 @@ import {
   writeByHand,
 } from "../Write.test-support.ts";
 import * as Write from "../Write.ts";
-import { gitHubApp, gitHubCommitApp, HOSTS } from "./Apps.test-support.ts";
+import { gitHubApp, gitHubCommitApp, holdsLogin, HOSTS } from "./Apps.test-support.ts";
 import { OneIssue, PostAComment, recorded, sent } from "./CodeHostGitHub.test-support.ts";
 import { anyTarget } from "./CommentSteps.test-support.ts";
 import { held, looseBody, seededData, stepOf } from "./GitData.test-support.ts";
@@ -77,19 +75,6 @@ const twoFacedComment = (first: Comment.Target, then: Comment.Target, text: Comm
     },
   };
 };
-
-/** Who a request went as, the secret of a token or the kind of login, and the repository it went to. */
-const sentAs = (request: GitHub.Request) => ({
-  as: request.auth._tag === "Token" ? Redacted.value(request.auth.token) : request.auth._tag,
-  to: `${request.params["owner"]}/${request.params["repo"]}`,
-});
-
-/** What a host sends `request` as: the service's own login, to any repository; or a grant's secret, to the one repository it opens. */
-const hostSends = (grant: Option.Option<AccessGrant.AccessGrant>, request: GitHub.Request) =>
-  Option.match(grant, {
-    onNone: () => ({ as: "Login", to: sentAs(request).to }),
-    onSome: (each) => ({ as: Redacted.value(each.secret), to: each.given.repository }),
-  });
 
 /** Builds a value by hand; a constructor that throws gives nothing to hand a writer. */
 const build = (make: () => unknown): Option.Option<unknown> => {
@@ -497,10 +482,7 @@ for (const host of HOSTS) {
                 return { ...run, requests: (yield* held).sent };
               }).pipe(Effect.provide(gitHubCommitApp(seededData(commitWorlds.seed), seen, commitOn.layer)));
 
-              expect(
-                out.requests.map(sentAs),
-                `${place}: every request GitHub was sent goes with the host's login, to a repository it opens`,
-              ).toEqual(out.requests.map((request) => hostSends(commitOn.grant, request)));
+              holdsLogin(place, commitOn.grant, out.requests);
 
               if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
                 expect(
@@ -565,10 +547,7 @@ for (const host of HOSTS) {
               return { ...inner, requests: yield* sent };
             }).pipe(Effect.provide(recorded(anyTarget(1))));
 
-            expect(
-              out.requests.map(sentAs),
-              `${place}: every request GitHub was sent goes with the host's login, to a repository it opens`,
-            ).toEqual(out.requests.map((request) => hostSends(commentOn.grant, request)));
+            holdsLogin(place, commentOn.grant, out.requests);
 
             const postsSent = out.requests.filter((request) => request.route === PostAComment.route);
 

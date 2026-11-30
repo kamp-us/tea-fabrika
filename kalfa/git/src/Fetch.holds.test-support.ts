@@ -4,10 +4,11 @@ import { it, expect } from "@effect/vitest";
 import { Arbitrary, Schema, Effect, Fiber, Option, Result, Duration } from "effect";
 import { TestClock } from "effect/testing";
 import { fetchCarrier, type Scenario, EMPTY, found, call, modelRefs, readBack } from "./Fetch.carrier.test-support.ts";
-import { recorder, type Hold, type FetchLaws } from "./Fetch.subject.test-support.ts";
+import { recorder, type Hold, type FetchSubject } from "./Fetch.subject.test-support.ts";
 import { textureArb, refsModel } from "./History.test-support.ts";
 import { settings, expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
+import type { Laws } from "./SharedChecks.test-support.ts";
 
 /** A drawn remote limit in whole seconds, as F18 and F14 draw theirs. */
 const remoteArb = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3600 })));
@@ -27,7 +28,7 @@ const endsSoon = <A, E>(fiber: Fiber.Fiber<A, E>): Effect.Effect<boolean> =>
     TestClock.withLive(Effect.as(Effect.sleep(ENDS_WITHIN), false)),
   );
 
-export const holds: FetchLaws = (subject, run) => {
+export const holds: Laws<FetchSubject> = (subject, run) => {
   // The call's end is waited for, never guessed: a cut call ends after its fetch folder is removed from the real disk, which no count of yields waits for, so (a) waits on the fiber itself.
   // Plant (F21): copy the commits into the store before the limit ends, as a finalizer, so a fetch that timed out before its read answered adds commits, red at (a);
   // run the stow inside the remote limit (`Effect.timeoutOrElse` around it), so a limit that fires after the listing or a rename answers TimedOut, red at (b) to (e) and
