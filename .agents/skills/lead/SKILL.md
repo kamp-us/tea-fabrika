@@ -26,7 +26,8 @@ and restarts a lane for any failed pull request that nobody is on. If the log go
    then builds until they pass.
 4. **Review:** a fresh agent that wrote none of the code reviews the whole diff.
 5. **Land** on green CI: mark the pull request ready and turn on auto-merge; the merge queue merges it. Read the test
-   diff (`git diff <base> HEAD -- '*.test.*'`) first: a removed or loosened law waits for the owner's read.
+   diff (`git diff <base> HEAD -- '*.test.*'`) first. A law loosened, or removed while the code it tests stays, waits for
+   the owner's read. A law removed with the code it tests lands on green CI; the pull request body names both.
 
 Each step is a fresh agent with a short brief. A brief gives facts and paths, never a summary of the plan or the skill:
 
