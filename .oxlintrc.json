@@ -259,6 +259,130 @@
     // Not a max-lines entry. Tests walk a whole context with no key, to prove a forger finds nothing; Effect 4.1.3
     // has no public way to list a context's entries. Product code never needs that walk.
     { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } },
+    // Not a max-lines entry. fabrikalfa (ticket 2667, X1): only src/Grant.ts asks for an access grant or joins the GitHub grant adapter,
+    // so no other module can make its own proof key and skip the app's checks. The root's bans hold here too. Must stay before the test
+    // override below, which turns no-restricted-imports off for tests.
+    {
+      "files": ["fabrikalfa/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@kalfa/codehost/memory",
+                "message": "The memory host is a test tool: it holds the host's controls. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/permissions/memory",
+                "message": "The memory store is a stand-in for tests: real relationships live on the ledger (decision 0025). Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/identity/memory",
+                "message": "The memory log is a stand-in for tests: it forgets every key at a restart. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/transport/memory",
+                "message": "The memory pair is two sockets joined in the process, for a test that needs a far end. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/transport/cloudflare/memory",
+                "message": "The memory gateway is a stand-in Durable Object for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/codehost/github",
+                "message": "Only fabrikalfa/src/Grant.ts joins the GitHub grant adapter, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+              },
+              {
+                "name": "@kalfa/codehost",
+                "importNames": ["AccessGrant"],
+                "message": "Only fabrikalfa/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "(^|/)MemoryHost(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/codehost/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)permissions/src/MemoryStore(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/permissions/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)MemoryLog(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)transport/src/MemorySocket(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/transport/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)MemoryGateway(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/transport/cloudflare/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    // Not a max-lines entry. fabrikalfa's relationships come from its settings file and are handed to the memory store when the Worker
+    // starts (ticket 2667: the owner's ruling on issue 2659 for fabrikalfa, beside decision 0025), so its one store file may import
+    // @kalfa/permissions/memory. Every other ban above holds. Must stay after the fabrikalfa override and before the test override.
+    {
+      "files": ["fabrikalfa/src/Relationships.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@kalfa/codehost/memory",
+                "message": "The memory host is a test tool: it holds the host's controls. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/identity/memory",
+                "message": "The memory log is a stand-in for tests: it forgets every key at a restart. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/transport/memory",
+                "message": "The memory pair is two sockets joined in the process, for a test that needs a far end. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/transport/cloudflare/memory",
+                "message": "The memory gateway is a stand-in Durable Object for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "name": "@kalfa/codehost/github",
+                "message": "Only fabrikalfa/src/Grant.ts joins the GitHub grant adapter, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+              },
+              {
+                "name": "@kalfa/codehost",
+                "importNames": ["AccessGrant"],
+                "message": "Only fabrikalfa/src/Grant.ts asks for an access grant, behind the app's checks (ticket 2667, X1). Ask for a grant through Grant.grant."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "(^|/)MemoryHost(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/codehost/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)MemoryLog(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)transport/src/MemorySocket(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/transport/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+              },
+              {
+                "regex": "(^|/)MemoryGateway(\\.[cm]?[jt]s)?$",
+                "message": "This is @kalfa/transport/cloudflare/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+              }
+            ]
+          }
+        ]
+      }
+    },
     // Not a max-lines entry. Test files may import a test tool such as @kalfa/codehost/memory. Any later
     // no-restricted-imports ban is off here too: give it its own test override if tests must keep it.
     {
