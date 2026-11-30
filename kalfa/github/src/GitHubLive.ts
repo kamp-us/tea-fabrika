@@ -9,7 +9,7 @@
  * goes to GitHub. `fetch` follows no redirect itself: the client follows each by hand, and drops the token, `proxy-authorization`
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
  * span, no log line and no error. A rate limit is waited out on the Clock, one second past GitHub's time, and the request sent
- * again, while all of one request's waiting stays within `github.longest-wait`.
+ * again through the login, while all of one request's waiting stays within `github.longest-wait`.
  */
 import { Effect, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient, type HttpClientError, HttpClient, HttpClientRequest, UrlParams } from "effect/http";
@@ -48,9 +48,10 @@ const exchange = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
  * A request that got no answer fails as `Unavailable`, whose cause is what `fetch` raised and never the HTTP client's error,
  * which holds the request's headers. A 3xx past `github.redirects` comes back as the reply. A Layer of a plain token fails
  * with nothing; a Layer of an App or an installation fails with `GitHubError`, whose reason is `LoginFailed`, when the key or
- * the App id is refused, and with `RateLimited` when GitHub says to wait longer than `github.longest-wait`. Each request that
- * GitHub rate-limits is sent again one second past the time GitHub gave, and a call fails with `RateLimited` only when its
- * waiting would pass `github.longest-wait`.
+ * the App id is refused, and with `RateLimited` at once when GitHub says to wait: the check at build does not wait. Each
+ * request a call sends that GitHub rate-limits, an installation's token ask included, is sent again one second past the time
+ * GitHub gave, with the login's current token, and the call fails with `RateLimited` only when its waiting would pass
+ * `github.longest-wait`.
  *
  * @category layers
  */
@@ -110,23 +111,20 @@ export const layer = <L extends Login.Login>(options: {
             }),
           });
 
-        // One exchange and its reply, run again on each resend: the request is built once, after the token check.
-        const once = exchange(client.execute(built)).pipe(
-          Effect.mapError(unavailable),
-          Effect.flatMap((response) =>
-            response.text.pipe(
-              Effect.mapError(unavailable),
-              Effect.map((body) => ({ status: response.status, headers: response.headers, body })),
-            ),
-          ),
-        );
+        const response = yield* exchange(client.execute(built)).pipe(Effect.mapError(unavailable));
+        const body = yield* response.text.pipe(Effect.mapError(unavailable));
 
-        return yield* limit.sending(request.route, once, longest);
+        return yield* limit.pass(request.route, { status: response.status, headers: response.headers, body });
       });
 
-      return yield* logIn(options.login, {
+      const service = yield* logIn(options.login, {
         send,
         poll: Schema.decodeSync(Schema.DurationFromString)(options.settings.pollInterval),
       });
+
+      // The wait is above the login, so each resend runs the login's send again: a token that expired while it waited is
+      // asked for again, and a limited token ask is waited out here, once, in the call's own span. The login's own check at
+      // build is below it, so it fails at once.
+      return { ...service, send: (request) => limit.sending(service.send(request), longest) };
     }),
   );

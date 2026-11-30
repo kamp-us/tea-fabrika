@@ -217,8 +217,7 @@ export const layer = (
       return found === undefined
         ? Effect.die(`no fake answer covers ${request.route}: declare one with GitHubTest.answer or GitHubTest.refuse`)
         : limit.sending(
-            request.route,
-            Effect.sync(() => found.reply(request)),
+            Effect.sync(() => found.reply(request)).pipe(Effect.flatMap((reply) => limit.pass(request.route, reply))),
             longest,
           );
     },

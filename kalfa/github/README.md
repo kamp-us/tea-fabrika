@@ -150,7 +150,11 @@ the `GitHub` service gives.
   until one second past `until` (Octokit's margin, for GitHub's rounding) and send the same request again, as many times as
   GitHub limits it, and fail with the last `RateLimited` only when the waiting of that one request, in all, would pass
   `github.longest-wait`. A wait that would pass it fails at once, with no sleep. Only the limited request is sent again: a page
-  of `pages`, never the pages before it, and an installation's token ask on its own. Nothing but a rate limit is sent again.
+  of `pages`, never the pages before it. The live client waits above the login, so each resend goes with the login's current
+  token (a new one when the old expired while it waited), and a limited token ask during a call is waited out once, as part of
+  that call. An App or installation login's own check, when the Layer is built, does not wait: a limit there fails the Layer
+  with `RateLimited` at once. The span keeps the limit, its time and its resource of the last limit only. Nothing but a rate
+  limit is sent again.
 - `ServerError`: GitHub answered 5xx. `mayHaveApplied` is `true` for a write, which GitHub may have carried out before it
   failed, and `false` for a read.
 - `Unavailable`: the request got no answer at all. It comes from a live client, never from `call` alone. `mayHaveApplied` is as
@@ -174,8 +178,9 @@ wrapper for a cause is told, in the lint config and by name, to leave this class
 Each call runs in one span, `github.call`, with `http.request.method`, `kalfa.github.operation` (the route text) and, once a
 reply came, `http.response.status_code`. A logged-in call that was sent again also has `kalfa.github.skew`, the whole
 seconds GitHub's clock is ahead of ours that the JWT was signed again with, or `kalfa.github.retries`, how many times a 401
-was sent again; each is there only when it happened. A rate-limited reply adds its status, `kalfa.github.limit`,
-`kalfa.github.until` (GitHub's time, as ISO text) and `kalfa.github.resource` when GitHub sent one; a request that waited
+was sent again; each is there only when it happened. A rate-limited reply adds its status; a call that gave up on a limit
+adds `kalfa.github.limit`, `kalfa.github.until` (GitHub's time, as ISO text) and `kalfa.github.resource` when GitHub sent
+one, all of the last limit; a request that waited
 adds `kalfa.github.waits`, how many times, and `kalfa.github.waited`, the ms from its first limit to its last resend. No
 path, query, header or value is put in it. The package never logs and never prints.
 

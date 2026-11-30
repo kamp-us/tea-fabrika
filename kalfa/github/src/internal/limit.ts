@@ -1,8 +1,8 @@
 // Whether GitHub's reply is a rate limit, read from its status, its headers and its message: which limit, until when, and
 // for which resource. `read` is pure, with the time handed in; `pass` reads the time from `Clock` and fails with
-// `RateLimited`; `sending` sends a request, and sends it again one second past each limit's time, while all its waiting stays
-// within the longest wait. Not exported from the package: the live Layer and the fake both send through `sending`, so the two
-// cannot drift.
+// `RateLimited`; `sending` runs a send, and runs it again one second past each limit's time, while all its waiting stays within
+// the longest wait. Not exported from the package: the live Layer and the fake both send through `sending`, so the two cannot
+// drift.
 import { DateTime, Duration, Effect, Option, Predicate, Result, Schedule, Schema } from "effect";
 import { Headers } from "effect/http";
 import * as GitHub from "../GitHub.ts";
@@ -84,13 +84,19 @@ export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limi
   }));
 };
 
-/** The reply as it is, or `RateLimited` when `read` says so, at the Clock's time. */
+/**
+ * The reply as it is, or `RateLimited` when `read` says so, at the Clock's time. A limited reply's status goes on the current
+ * span, since `call` reads no reply then: each try writes it again, so the span holds the last.
+ */
 export const pass = (operation: string, reply: GitHub.Reply): Effect.Effect<GitHub.Reply, GitHub.RateLimited> =>
   Effect.map(DateTime.now, (now) => read(reply, now)).pipe(
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.succeed(reply),
-        onSome: (held) => Effect.fail(new GitHub.RateLimited({ operation, ...held })),
+        onSome: (held) =>
+          Effect.annotateCurrentSpan({ "http.response.status_code": reply.status }).pipe(
+            Effect.andThen(Effect.fail(new GitHub.RateLimited({ operation, ...held }))),
+          ),
       }),
     ),
   );
@@ -134,25 +140,27 @@ const waits = (longest: Duration.Duration) =>
     ),
   );
 
-/** What the span keeps of a limited reply: its status, the limit, GitHub's time, and the resource when GitHub named one. */
-const noted = (reply: GitHub.Reply, held: GitHub.RateLimited) =>
+/**
+ * What the span keeps of the limit a request gave up on: the limit, GitHub's time, and the resource when GitHub named one.
+ * Written once, from the last limit: a span attribute cannot be taken away, so an earlier try's resource would stay.
+ */
+const noted = (held: GitHub.RateLimited) =>
   Effect.annotateCurrentSpan({
-    "http.response.status_code": reply.status,
     "kalfa.github.limit": held.limit,
     "kalfa.github.until": DateTime.formatIso(held.until),
     ...(held.resource === undefined ? {} : { "kalfa.github.resource": held.resource }),
   });
 
 /**
- * Sends once, and again one second past each rate limit's time, while all the waiting stays within `longest`; past it, fails
- * with the last limit read. Each try runs `once` again, so it reads its own reply. Nothing but `RateLimited` is sent again.
+ * Runs `send`, and again one second past each rate limit's time, while all the waiting stays within `longest`; past it, fails
+ * with the last limit read. Each try runs `send` again, so it reads its own reply (and, above a login, asks for its token
+ * again). Nothing but `RateLimited` is sent again.
  */
 export const sending = (
-  operation: string,
-  once: Effect.Effect<GitHub.Reply, GitHub.GitHubError>,
+  send: Effect.Effect<GitHub.Reply, Failure>,
   longest: Duration.Duration,
 ): Effect.Effect<GitHub.Reply, Failure> =>
-  once.pipe(
-    Effect.flatMap((reply) => pass(operation, reply).pipe(Effect.tapError((held) => noted(reply, held)))),
+  send.pipe(
     Effect.retry(waits(longest)),
+    Effect.tapError((failed) => (Predicate.isTagged(failed, "RateLimited") ? noted(failed) : Effect.void)),
   );
