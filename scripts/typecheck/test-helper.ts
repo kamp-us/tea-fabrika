@@ -3,30 +3,21 @@
 // code-graph reads as test support (`test-helper.ts`). Ticket 766, today's tooling (0113), following
 // next/'s rules (0033).
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import { type Command, Commands, type Ended } from "./Commands.ts";
 import * as CommandsProcess from "./CommandsProcess.ts";
 
-/**
- * Runs `commands` one after another on CommandsProcess.layer over Node's own spawner, real processes.
- * Hands back how each ended, and for each call of `started`, whether it was handed a pid.
- */
-export const commandsOnNode = (commands: ReadonlyArray<Command>) => {
-  const heard: Array<boolean> = [];
-  const started = (pid: Option.Option<number>) =>
-    Effect.sync(() => {
-      heard.push(Option.isSome(pid));
-    });
-  return Effect.runPromise(
+/** Runs `commands` one after another on CommandsProcess.layer over Node's own spawner, real processes. */
+export const commandsOnNode = (commands: ReadonlyArray<Command>) =>
+  Effect.runPromise(
     Effect.gen(function* () {
       const run = (yield* Commands).run;
       const ended: Array<Ended> = [];
 
       for (const command of commands) {
-        ended.push(yield* run(command, started));
+        ended.push(yield* run(command));
       }
 
-      return { ended, heard };
+      return ended;
     }).pipe(Effect.provide(Layer.provide(CommandsProcess.layer, NodeServices.layer))),
   );
-};
