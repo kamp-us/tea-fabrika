@@ -283,7 +283,8 @@ it("K6 scenario: a part file's group is its name, and a name that is no group th
 const GROUP_FILE = /^SharedLaws\.(.+)\.test-support\.ts$/;
 
 // Plant: define a group again in SharedLaws.test-support.ts and point `GROUPS` at it; export `reads` from the history
-// file; add `SharedLaws.extra.test-support.ts`.
+// file; add `SharedLaws.extra.test-support.ts`; make the reads file only re-export `reads` from another file; define
+// `textInline` in the index, point `GROUPS.text` at it and re-export it from the text file.
 it("K7 scenario: each group of the shared laws is written in the file named for it, and that file holds no other group", async () => {
   const root = new URL("./", import.meta.url);
   const names = filesUnder(root).map((file) => relative(fileURLToPath(root), file));
@@ -302,10 +303,20 @@ it("K7 scenario: each group of the shared laws is written in the file named for 
     expect(Object.keys(groups), `${name} is named for a group`).toContain(group);
 
     const module: Readonly<Record<string, unknown>> = await import(join(fileURLToPath(root), name));
+    const exported = Object.entries(module).filter(([, value]) => every.has(value));
     expect(
-      Object.values(module).filter((value) => every.has(value)),
+      exported.map(([, value]) => value),
       `${name} exports its own group, the one GROUPS runs, and no other`,
     ).toEqual([groups[group]]);
+
+    // A re-export passes the check above, so the file's own text must define the group it exports.
+    const source = readFileSync(join(fileURLToPath(root), name), "utf8");
+    for (const [own] of exported) {
+      expect(
+        source.split("\n").some((line) => line.startsWith(`export const ${own}: Laws = (`)),
+        `${name} defines ${own} itself, as \`export const ${own}: Laws = (\``,
+      ).toBe(true);
+    }
   }
 
   const elsewhere = new Set<unknown>([...Object.values(Rebase), ...Object.values(Squash)]);
