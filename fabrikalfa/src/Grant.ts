@@ -53,7 +53,7 @@ import {
   MayRead,
   model,
 } from "./Model.ts";
-import { AskId, Decided, Granted, GrantFailed, keep, type Record } from "./Record.ts";
+import { AskId, Decided, Granted, GrantFailed, keep, type Record, type Why } from "./Record.ts";
 import * as Settings from "./Settings.ts";
 
 /**
@@ -227,7 +227,7 @@ class Checked extends Context.Service<Checked, Passed>()("fabrikalfa/Grant/Check
 export type Outcome = Data.TaggedEnum<{
   Granted: { readonly records: ReadonlyArray<Record> };
   Refused: { readonly records: ReadonlyArray<Record> };
-  Failed: { readonly records: ReadonlyArray<Record>; readonly reason: GrantFailed["reason"] };
+  Failed: { readonly records: ReadonlyArray<Record>; readonly why: Why };
 }>;
 
 /**
@@ -249,16 +249,17 @@ const drawId: Effect.Effect<AskId, never, SecureRandom.SecureRandom> = SecureRan
 );
 
 /** Why a grant that every check allowed did not come: the host's refusal or failure, or a login that failed. */
-const reasonOf = (error: Errors.GrantError | GitHub.GitHubError | GitHub.RateLimited): GrantFailed["reason"] =>
+const whyOf = (error: Errors.GrantError | GitHub.GitHubError | GitHub.RateLimited): Why =>
   Match.value(error).pipe(
     Match.tagsExhaustive({
-      GrantRefused: (refused) => refused.reason,
-      HostUnavailable: () => "host_unavailable" as const,
-      HostRefused: () => "host_refused" as const,
-      HostUnreadable: () => "host_unreadable" as const,
+      GrantRefused: (refused): Why => ({ reason: refused.reason }),
+      HostUnavailable: (): Why => ({ reason: "host_unavailable" }),
+      // Codehost's own word for the refusal: never its cause, which may hold what GitHub said.
+      HostRefused: (refused): Why => ({ reason: "host_refused", refused: refused.reason }),
+      HostUnreadable: (): Why => ({ reason: "host_unreadable" }),
       // The login is checked when its Layer is built, before any grant request: every failure there is the login's.
-      GitHubError: () => "login" as const,
-      RateLimited: () => "login" as const,
+      GitHubError: (): Why => ({ reason: "login" }),
+      RateLimited: (): Why => ({ reason: "login" }),
     }),
   );
 
@@ -298,13 +299,13 @@ export const grant = (
       wanted: { repository: ask.repository, actions: ask.actions },
     };
     const kept = (record: Granted | GrantFailed) => Effect.as(keep(record, 0), record);
-    const failed = (records: ReadonlyArray<Record>, reason: GrantFailed["reason"]) =>
+    const failed = (records: ReadonlyArray<Record>, why: Why) =>
       Effect.gen(function* () {
         const record = yield* kept(
-          new GrantFailed({ asker, ask: asking.id, at: yield* DateTime.now, for: asking.wanted, reason }),
+          new GrantFailed({ asker, ask: asking.id, at: yield* DateTime.now, for: asking.wanted, why }),
         );
 
-        return Outcome.Failed({ records: [...records, record], reason });
+        return Outcome.Failed({ records: [...records, record], why });
       });
 
     // 1. Every action the host gives, checked and kept, refused ones included. `gives` asks no request.
@@ -337,7 +338,7 @@ export const grant = (
     );
 
     if (Option.isNone(key)) {
-      return yield* failed(checks, "key_missing");
+      return yield* failed(checks, { reason: "key_missing" });
     }
 
     // 3. The App login for this ask only, and the grant. The only place `Checked` is provided, with the guard's `Passed`.
@@ -355,7 +356,7 @@ export const grant = (
 
     // 4. Granted or GrantFailed, kept.
     if (given._tag === "Failure") {
-      return yield* failed(checks, reasonOf(given.failure));
+      return yield* failed(checks, whyOf(given.failure));
     }
 
     const record = yield* kept(

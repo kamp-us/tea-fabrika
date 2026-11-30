@@ -60,7 +60,7 @@ const answer = (outcome: Grant.Outcome) =>
     status: Grant.Outcome.$match(outcome, {
       Granted: () => 200,
       Refused: () => 403,
-      Failed: ({ reason }) => (reason === "key_missing" ? 503 : 502),
+      Failed: ({ why }) => (why.reason === "key_missing" ? 503 : 502),
     }),
   });
 

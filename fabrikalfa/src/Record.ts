@@ -8,7 +8,7 @@
  * body its JSON encoding. No record holds a token, a key or a JWT: a grant's record keeps `Given`, which has no secret.
  */
 // oxlint-disable-next-line no-restricted-imports -- edge: the grant records reuse codehost's Schemas `Actions` and `Given`; this file asks for no grant (X1)
-import { AccessGrant, RepositoryPath } from "@kalfa/codehost";
+import { AccessGrant, Errors, RepositoryPath } from "@kalfa/codehost";
 import { child, EntryId, EntryName, type Failure, type Refusal, RemoteLedger } from "@kalfa/ledger";
 import { Effect, Match, Schema } from "effect";
 import { AskerName } from "./Settings.ts";
@@ -51,28 +51,43 @@ export class Granted extends Schema.TaggedClass<Granted, { readonly brand: uniqu
 }) {}
 
 /**
- * A grant that every check allowed and that did not come: why, as one plain word.
+ * Why a grant that every check allowed did not come. A refusal by the host also says which of codehost's own `HostRefused` reasons it was,
+ * and only that reason does: each is a plain word, never the host's message or the failure under it.
  *
  * - `repositories`, `narrower`, `wider`, `expired`: the host's grant was not the one asked (codehost's `GrantRefused`).
- * - `host_unavailable`, `host_refused`, `host_unreadable`: the host could not answer, said no, or answered what cannot be read.
+ * - `host_refused`: the host said no, and `refused` says why: `login`, `missing`, `letter_case`, `denied` and the rest of codehost's list.
+ * - `host_unavailable`, `host_unreadable`: the host could not answer, or answered what cannot be read.
  * - `key_missing`: the App's key is not in its store. `login`: the App login failed.
+ *
+ * @category records
+ */
+export const Why = Schema.Union([
+  Schema.Struct({
+    reason: Schema.Literals([
+      "repositories",
+      "narrower",
+      "wider",
+      "expired",
+      "host_unavailable",
+      "host_unreadable",
+      "key_missing",
+      "login",
+    ]),
+  }),
+  Schema.Struct({ reason: Schema.Literal("host_refused"), refused: Errors.HostRefused.fields.reason }),
+]);
+
+export type Why = typeof Why.Type;
+
+/**
+ * A grant that every check allowed and that did not come, and why.
  *
  * @category records
  */
 export class GrantFailed extends Schema.TaggedClass<GrantFailed, { readonly brand: unique symbol }>()("GrantFailed", {
   ...fields,
   for: Wanted,
-  reason: Schema.Literals([
-    "repositories",
-    "narrower",
-    "wider",
-    "expired",
-    "host_unavailable",
-    "host_refused",
-    "host_unreadable",
-    "key_missing",
-    "login",
-  ]),
+  why: Why,
 }) {}
 
 /**
