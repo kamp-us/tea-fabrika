@@ -105,9 +105,10 @@ _Avoid_: writer, signer, author, who, a bare `by` (a field names what was done: 
 A client proving its key to the gateway, which admits it or refuses it.
 _Avoid_: hello, initialize, knock, handshake, login
 
-**Proof**:
-A client key and its signature over the sign-in text for one challenge. It claims no sender: the check finds the sender.
-_Avoid_: credential, token, assertion, hello (Transport's frame)
+**Sign-in proof**:
+A client key and its signature over the sign-in text for one challenge. It claims no sender: the check finds the sender. In
+code, `SignIn.Proof`.
+_Avoid_: proof alone (Permissions' word for a passed check), credential, token, assertion, hello (Transport's frame)
 
 **Unknown key**:
 A key that proved itself at sign-in and that the project never had, in or out. The gateway keeps its connection waiting. A key

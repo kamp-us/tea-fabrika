@@ -36,6 +36,10 @@ const frozen = (key: Key): Key =>
 /** A copy of a value, frozen, or the value when it is frozen already. */
 const freeze = <A extends object>(value: A): A => (Object.isFrozen(value) ? value : Object.freeze({ ...value }));
 
+/** An agent, frozen with its key, so no caller can point an agent at another key. */
+const frozenAgent = (agent: Agent): Agent =>
+  Object.isFrozen(agent) ? agent : Object.freeze({ ...agent, key: Object.freeze(agent.key) });
+
 const isIn = (key: Key): boolean => State.guards.in(key.state);
 
 /**
@@ -68,7 +72,7 @@ export class Project {
     this.revision = revision;
     this.humans = Object.freeze(humans.map(freeze));
     this.keys = Object.freeze(keys.map((key) => (Object.isFrozen(key) ? key : frozen(key))));
-    this.agents = Object.freeze(agents.map(freeze));
+    this.agents = Object.freeze(agents.map(frozenAgent));
     Object.freeze(this);
   }
 
@@ -212,6 +216,7 @@ export class Project {
       return refuse("AgentKnown");
     }
 
+    // The same-human part cannot be reached while a project has one human: 2113 or 2116 adds its law once a second human exists.
     if (
       named !== undefined &&
       this.agents.some((agent) => agent.human === human && agent.name === named.name && this.#present(agent))
