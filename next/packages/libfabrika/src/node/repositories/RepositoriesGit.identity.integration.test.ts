@@ -16,7 +16,8 @@ import { fixture, git, gitCommandBudget, runs, withReader } from "./Repositories
 const identityRuns = { ...runs, numRuns: runsFor({ fast: 30, full: 300 }) };
 
 // Fixture, clone, worktree, initial open, then four opens for each move.
-const identityGitCommands = 6 + 1 + 1 + 7 + 4 * 4 * 7;
+// Eleven per open is the pre-2908 count, kept as CI headroom (see test-support).
+const identityGitCommands = 6 + 1 + 1 + 11 + 4 * 4 * 11;
 
 describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) => {
   it(

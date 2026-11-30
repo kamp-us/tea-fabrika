@@ -31,14 +31,14 @@ import { fixture, git, gitCommandBudget, runs, withReader } from "./Repositories
 
 // Fixture (init, clone, add, commit, push, rev-parse), initial open, four moves
 // (at most checkout/add/commit/push plus ls-tree/cat-file), worktree add, alias open.
-const pinnedReadGitCommands = 6 + 8 + 4 * (4 + 2) + 1 + 8;
+const pinnedReadGitCommands = 6 + 12 + 4 * (4 + 2) + 1 + 12;
 
-// Fixture, remove/commit/push, absent open, revert/push, two ls-tree and rev-parse reads, four
-// faulted opens of at most ten commands, remove origin, then the final open's three metadata commands.
-const failedReadGitCommands = 6 + 3 + 7 + 2 + 2 + 4 * 10 + 1 + 3;
+// Fixture, remove/commit/push, absent open, revert/push, four faulted opens,
+// remove origin, then the final open's four metadata commands (pre-2908 counts, see test-support).
+const failedReadGitCommands = 6 + 3 + 12 + 2 + 4 * 11 + 1 + 4;
 
-// Fixture, then add/commit/push and at most eight open commands for each move.
-const legacyGitCommands = 6 + 4 * (3 + 8);
+// Fixture, then add/commit/push and twelve open commands for each move (pre-2908 count, see test-support).
+const legacyGitCommands = 6 + 4 * (3 + 12);
 
 const text = (bytes: Uint8Array | null) => (bytes === null ? null : new TextDecoder().decode(bytes));
 

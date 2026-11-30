@@ -24,12 +24,13 @@ const fetchRuns = { ...runs, numRuns: runsFor({ fast: 20, full: 200 }) };
 
 const missingRuns = { ...runs, numRuns: runsFor({ fast: 10, full: 100 }) };
 
-// Fixture, then for each of four moves: at most four commands, two checks, one open of at most ten
-// commands (eight, and two more when it fetches), and the check after it.
-const fetchGitCommands = 6 + 4 * (4 + 2 + 10 + 1);
+// Fixture, then for each of four moves: at most four commands, two checks, one open, and the check
+// after it. An open counts twelve, as in test-support, for CI headroom.
+const fetchGitCommands = 6 + 4 * (4 + 2 + 12 + 1);
 
-// Fixture, add/commit/push, one ls-tree, one open of eight commands.
-const missingGitCommands = 6 + 3 + 1 + 8;
+// Fixture, add/commit/push, one ls-tree, one open of twelve, doubled: each run builds a whole fixture
+// for one open, so it spends more per command than the laws that open many times.
+const missingGitCommands = 2 * (6 + 3 + 1 + 12);
 
 const settings = ".fabrika/fabrika.toml";
 

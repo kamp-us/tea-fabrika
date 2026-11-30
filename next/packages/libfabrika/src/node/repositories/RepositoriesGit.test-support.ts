@@ -16,7 +16,9 @@ export const runs = { seed: 119120, numRuns: 200 };
 // including scoped setup/cleanup, and count the longest generated tape of four moves.
 // A fixture runs six commands. A complete open of a clone that holds the advertised commit runs
 // eight, and ten when it must fetch; L5 injects the URL lookup, leaving seven real commands per
-// open. Failed opens stop at or before the tenth command.
+// open. Failed opens stop at or before the tenth command. The budgets still count an open as the
+// twelve commands it ran before 2908 (eleven in L5), on purpose: CI's box runs git about twice as
+// slowly as a laptop, and the true counts would leave L1, L2 and L5 too little headroom there.
 export const gitCommandBudget = 10;
 
 export const git = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray<string>) {
