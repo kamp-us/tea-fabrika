@@ -1,6 +1,6 @@
 /**
- * What a build is: the ids of a build request and of its build, a priority class, a job's name and verdict, a repository, the ask itself and the four states a
- * build is in.
+ * What a build is: the ids of a build request and of its build, a priority class, a job's name and verdict, a repository, the ask itself, the five states a
+ * build is in, and an ending with its number.
  *
  * **Details**
  *
@@ -139,8 +139,62 @@ export class Failed extends Schema.TaggedClass<Failed, { readonly brand: unique 
 }) {}
 
 /**
- * Where a build stands: waiting, running, or ended with its verdict.
+ * Schema for what stopped a canceled build. Here only a person: a host's cancel that CI did not send.
  *
  * @category models
  */
-export type Build = Waiting | Running | Passed | Failed;
+export const Canceler = Schema.Literal("person");
+
+export type Canceler = typeof Canceler.Type;
+
+/**
+ * A build that was stopped before it ended, with what stopped it. It has no verdict.
+ *
+ * @category models
+ */
+export class Canceled extends Schema.TaggedClass<Canceled, { readonly brand: unique symbol }>()("Canceled", {
+  ...fields,
+  canceler: Canceler,
+}) {}
+
+/**
+ * Where a build stands: waiting, running, ended with its verdict, or canceled.
+ *
+ * @category models
+ */
+export type Build = Waiting | Running | Passed | Failed | Canceled;
+
+/**
+ * A build's answer: passed or failed.
+ *
+ * @category models
+ */
+export type Verdict = Passed | Failed;
+
+/**
+ * How a build is over: passed, failed or canceled.
+ *
+ * @category models
+ */
+export type Ending = Passed | Failed | Canceled;
+
+/**
+ * Schema for an ending's number: its place among one repository's endings, a whole number from 1 with no gaps.
+ *
+ * @category models
+ */
+export const EndingNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("@kalfa/ci/EndingNumber"),
+);
+
+export type EndingNumber = typeof EndingNumber.Type;
+
+/**
+ * One ending and its number.
+ *
+ * @category models
+ */
+export class Numbered extends Schema.Class<Numbered, { readonly brand: unique symbol }>("@kalfa/ci/Numbered")({
+  number: EndingNumber,
+  ending: Schema.Union([Passed, Failed, Canceled]),
+}) {}
