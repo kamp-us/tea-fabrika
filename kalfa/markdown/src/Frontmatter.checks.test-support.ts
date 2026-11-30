@@ -4,11 +4,17 @@
 // every run. A law keeps the group ids it checked and fails when `REQUIRED` is not all there.
 import { expect } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
-import { Effect, Predicate, Result, Schema } from "effect";
+import { Arbitrary, Effect, Predicate, Result, Schema } from "effect";
 import * as Support from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
 export const runs = (count: number) => ({ arbitrary: { runs: count } });
+
+/** The one run the pinned laws over the long fixed pieces take: F1's run, seed 119120. */
+export const pinnedRun = Effect.map(
+  Arbitrary.sampleEffect(Support.run, { count: 1, seed: 119120 }),
+  ([run]) => run ?? expect.unreachable("no run"),
+);
 
 export const GROUPS = Support.REQUIRED;
 

@@ -1,9 +1,10 @@
 // Ticket 1926: reading and writing a Markdown file's frontmatter against a Schema. Law F1 under S2, S3 and S3 date, S4 and S5 here.
 //
 // The laws run in five files by law group, so each group runs in its own worker (ticket 2813): Frontmatter.test.ts holds F1 under S1
-// over the data, F1 over the long fixed pieces, F9 and F10; Frontmatter.split.test.ts F1 under S1 over the bodies, F3 and F4;
-// Frontmatter.shapes.test.ts F1 under S2 to S5; Frontmatter.form.test.ts F2, F11, F12 and F2's anchor check; Frontmatter.refused.test.ts
-// F5 to F8 and F13. Their shared helpers are in Frontmatter.checks.test-support.ts.
+// over the data, F1 over the long fixed pieces, W1, F9 and F10; Frontmatter.split.test.ts F1 under S1 over the bodies, F3, F3 over the
+// long fixed pieces, and F4; Frontmatter.shapes.test.ts F1 under S2 to S5; Frontmatter.form.test.ts F2 and F11, each also over the long
+// fixed pieces, F12 and F2's anchor check; Frontmatter.refused.test.ts F5 and F6, each also over the long fixed pieces, F7, F8 and F13.
+// Their shared helpers are in Frontmatter.checks.test-support.ts.
 import { it } from "@effect/vitest";
 import { inShape, runs, SHAPES } from "./Frontmatter.checks.test-support.ts";
 import * as Support from "./Frontmatter.test-support.ts";

@@ -1,13 +1,14 @@
 // Ticket 1926: reading and writing a Markdown file's frontmatter against a Schema. Laws F1 under S1 over the bodies, F3 and F4 here.
 //
 // The laws run in five files by law group, so each group runs in its own worker (ticket 2813): Frontmatter.test.ts holds F1 under S1
-// over the data, F1 over the long fixed pieces, F9 and F10; Frontmatter.split.test.ts F1 under S1 over the bodies, F3 and F4;
-// Frontmatter.shapes.test.ts F1 under S2 to S5; Frontmatter.form.test.ts F2, F11, F12 and F2's anchor check; Frontmatter.refused.test.ts
-// F5 to F8 and F13. Their shared helpers are in Frontmatter.checks.test-support.ts.
+// over the data, F1 over the long fixed pieces, W1, F9 and F10; Frontmatter.split.test.ts F1 under S1 over the bodies, F3, F3 over the
+// long fixed pieces, and F4; Frontmatter.shapes.test.ts F1 under S2 to S5; Frontmatter.form.test.ts F2 and F11, each also over the long
+// fixed pieces, F12 and F2's anchor check; Frontmatter.refused.test.ts F5 and F6, each also over the long fixed pieces, F7, F8 and F13.
+// Their shared helpers are in Frontmatter.checks.test-support.ts.
 import { it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Option } from "effect";
-import { BODY_ONLY, missing, roundTrip, runs } from "./Frontmatter.checks.test-support.ts";
+import { BODY_ONLY, missing, pinnedRun, roundTrip, runs } from "./Frontmatter.checks.test-support.ts";
 import * as Support from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
@@ -37,41 +38,50 @@ it.effect.prop(
   runs(300),
 );
 
+// F3's checks over one run's variants and bare files; `wide` takes the long fixed pieces of the pools too.
+const oneSplit = (run: Support.Run, wide: boolean): void => {
+  const checked: Array<string> = [];
+
+  for (const variant of [...Support.dataVariants(run.seeds, wide), ...Support.bodyVariants(run.seeds)]) {
+    const lines = Support.fenceFree(variant.pools.texts);
+
+    for (const fence of ["---\n", "---\r\n"]) {
+      const cut = Frontmatter.split(`${fence}${lines}${fence}${variant.body}`);
+
+      deepStrictEqual(cut.frontmatter, Option.some(lines), `${variant.group}: frontmatter`);
+      strictEqual(cut.body, variant.body, `${variant.group}: body`);
+    }
+
+    checked.push(variant.group);
+  }
+
+  for (const bare of Support.bareFiles(run.seeds)) {
+    const cut = Frontmatter.split(bare.text);
+
+    deepStrictEqual(cut.frontmatter, Option.none(), `${bare.group}: ${JSON.stringify(bare.text.slice(0, 40))}`);
+    strictEqual(cut.body, bare.text, `${bare.group}: the whole file is the body`);
+    checked.push(bare.group);
+  }
+
+  deepStrictEqual(
+    missing(checked, [...Support.TEXT_REQUIRED, ...Support.BARE_REQUIRED]),
+    [],
+    "groups never checked in this run",
+  );
+};
+
 // F3. Plants: compare `line.trim()` with `---`, so (w)'s `--- ` is a fence, red; take the last fence, not the next, (t) red.
 it.prop(
   "F3 the one split: the next fence closes the frontmatter, with LF or CRLF fences; no first fence means none",
   { run: Support.run },
-  ({ run }) => {
-    const checked: Array<string> = [];
-
-    for (const variant of [...Support.dataVariants(run.seeds), ...Support.bodyVariants(run.seeds)]) {
-      const lines = Support.fenceFree(variant.pools.texts);
-
-      for (const fence of ["---\n", "---\r\n"]) {
-        const cut = Frontmatter.split(`${fence}${lines}${fence}${variant.body}`);
-
-        deepStrictEqual(cut.frontmatter, Option.some(lines), `${variant.group}: frontmatter`);
-        strictEqual(cut.body, variant.body, `${variant.group}: body`);
-      }
-
-      checked.push(variant.group);
-    }
-
-    for (const bare of Support.bareFiles(run.seeds)) {
-      const cut = Frontmatter.split(bare.text);
-
-      deepStrictEqual(cut.frontmatter, Option.none(), `${bare.group}: ${JSON.stringify(bare.text.slice(0, 40))}`);
-      strictEqual(cut.body, bare.text, `${bare.group}: the whole file is the body`);
-      checked.push(bare.group);
-    }
-
-    deepStrictEqual(
-      missing(checked, [...Support.TEXT_REQUIRED, ...Support.BARE_REQUIRED]),
-      [],
-      "groups never checked in this run",
-    );
-  },
+  ({ run }) => oneSplit(run, false),
   runs(300),
+);
+
+// F3 on the wide variants. Plant (run once, never kept): `split` takes a line of exactly 5,000 characters as a fence: red here, and the
+// property, whose pieces are 4,999 at most, stays green.
+it.effect("pinned: F3 the one split over the long fixed pieces of every group", () =>
+  Effect.map(pinnedRun, (run) => oneSplit(run, true)),
 );
 
 // F4. Plant: read an unclosed `---` as an empty frontmatter, (x) red.
