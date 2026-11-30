@@ -43,7 +43,7 @@ The first entry of a project, naming its first human, that human's first device 
 _Avoid_: founding, founded, init, setup, bootstrap
 
 **Change**:
-One signed fact about a project's members and keys: created, granted or revoked, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
+One signed fact about a project's members and keys: created, granted, revoked, invited or accepted, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
 _Avoid_: event, entry (the Ledger's), operation, fold
 
 **Membership**:
@@ -67,12 +67,28 @@ What a client hands over to sign a change: a key id and a function that signs by
 _Avoid_: sender (Identity's, who an input came from), key, credential
 
 **Invite**:
-A one-time link, also shown as a QR code, that a human makes so another human can join. It is good for one day.
+A one-time link, also shown as a QR code, that a human makes so another human can join, they can start over, or a key of their own can come in. The invite is a one-time key pair, and the link holds its private half. It brings a new human, the same human or a key of one's own, and it may be accepted for one day after it was kept.
 _Avoid_: invitation, referral, join link
 
+**Invite key**:
+The one-time key pair an invite is. The project knows its public key as the invite's id; the link holds its private half, and it signs one thing, the accept text.
+_Avoid_: token, code, secret, password
+
 **Accept**:
-The invited human's new device answering an invite with its own new key. It lets nothing in alone: a human already in still grants that key.
+The new key answering an invite: signed by the new key, carrying the invite key's signature, the key's kind, and for a human the new sheet's public key. It lets nothing in alone: a human already in still grants that key.
 _Avoid_: knock, claim, redeem
+
+**Own invite**:
+An invite a human makes for a key of their own, of kind human, window, hands or command; once granted it adds the key to the same human with no start-over.
+_Avoid_: self-invite, device code, pairing
+
+**Start over**:
+What an invite as the same human does when its key is granted: every key of that human that was in goes out (`startedOver`), and the new key and sheet come in. The human keeps their id and gains a join.
+_Avoid_: reset (the word for recovery is avoided), wipe, re-enroll
+
+**Kept**:
+A signed change with the time the membership log kept it at. Every change the log holds is one, and a project is built from them.
+_Avoid_: stored, saved, entry (the Ledger's), record
 
 **Join**:
 A human or agent coming into a project. A human joins when the key from their accepted invite is granted; an agent joins when a human summons it, in one step. When an agent summons one, the join carries the brain's stamp and no signature, since a summoned agent holds no key. Joining a talk is Conversation's, not this.
@@ -83,7 +99,7 @@ A summoned agent going out of a project: its human dismisses it, its parent dism
 _Avoid_: remove, revoke (a key's), drop, dismiss (Agents')
 
 **Grant**:
-A signed entry, made by a key of kind `human`, that lets one new key in. A grant of kind `agent` names the agent's id and name.
+A signed entry, made by a key of kind `human`, that lets one new key in. A grant of kind `agent` names the agent's id and name. A grant may name an invite: it then lets in the key that accepted it.
 _Avoid_: approval, admission, invite
 
 **Rotate**:

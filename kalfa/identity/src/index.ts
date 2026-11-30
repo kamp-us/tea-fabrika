@@ -1,11 +1,11 @@
 /**
- * The root entry point of `@kalfa/identity`: a project's keys and agents, each change signed over exact bytes, the pure value that applies them, sign-in and
- * the sender it finds, and the Membership service that keeps the changes in a membership log.
+ * The root entry point of `@kalfa/identity`: a project's keys, humans, invites and agents, each change signed over exact bytes, the pure value that applies
+ * them, sign-in and the sender it finds, and the Membership service that keeps the changes, each with the time it was kept, in a membership log.
  *
  * **Details**
  *
- * `Project.created`, `project.apply` and `SignIn.check` are plain calls that answer a `Result`; `Signed.make` and `SignIn.prove` are Effects whose error and
- * needs are the signer's.
+ * `Project.created`, `project.apply` and `SignIn.check` are plain calls that answer a `Result`; `apply` takes a `Kept` change, so the time an invite is
+ * accepted at comes with it. `Signed.make`, `Signed.accept` and `SignIn.prove` are Effects whose error and needs are the signers'.
  * `Membership` reads and submits through a `MembershipLog`; `@kalfa/identity/memory` gives one kept in the process, and `@kalfa/identity/test` the laws
  * every log passes.
  */
@@ -100,11 +100,17 @@ export type {
    */
   Agent,
   /**
-   * A human of a project.
+   * A human of a project and every time they joined: with the project, or by an invite.
    *
    * @category models
    */
   Human,
+  /**
+   * An invite of a project: the invite key's public key, the human, what it brings, who made it, when, and where it stands.
+   *
+   * @category models
+   */
+  Invite,
   /**
    * A key of a project: what it acts as, whose it is, how it came in and whether it is still in.
    *
@@ -112,6 +118,13 @@ export type {
    */
   Key,
 } from "./Key.ts";
+
+/**
+ * A signed change with the time the membership log kept it at, and the one text a log keeps it as.
+ *
+ * @category models
+ */
+export * as Kept from "./Kept.ts";
 
 export {
   /**
@@ -163,7 +176,7 @@ export {
 export * as SignIn from "./SignIn.ts";
 
 /**
- * A change with the key that signed it, the exact text and the signature, and the one call that makes it.
+ * A change with the key that signed it, the exact text and the signature, and the two calls that make one: `make`, and `accept` for an invite.
  *
  * @category models
  */

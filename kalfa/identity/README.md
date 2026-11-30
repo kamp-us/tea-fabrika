@@ -3,7 +3,8 @@
 A project's keys and agents, each change signed over exact bytes, one pure value that applies them in order, sign-in and the sender
 it finds, and the `Membership` service that keeps the changes in a membership log. The first slice is
 https://github.com/kamp-us/tea-fabrika/issues/2110, the service https://github.com/kamp-us/tea-fabrika/issues/2111, sign-in
-https://github.com/kamp-us/tea-fabrika/issues/2112. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+https://github.com/kamp-us/tea-fabrika/issues/2112, invites https://github.com/kamp-us/tea-fabrika/issues/2113. The words are in
+[`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports no Node module and no telemetry. Of this repository's packages it imports only the Ledger's three failure classes,
 `Unreachable`, `StorageFailed` and `BadRow`, by name, in `src/Errors.ts` alone (decision 0091). Its `/memory` and `/test` entry
@@ -24,7 +25,8 @@ const created = yield* Signed.make(
 
 const started = Project.created(created); // Result<Project, ChangeRefused>, no Effect
 const granted = yield* Signed.make(Change.Granted.make({ project, key: laptopId, kind: "human" }), deviceSigner);
-const next = Result.flatMap(started, (project) => project.apply(granted)); // Result<Project, ChangeRefused>
+const kept = new Kept.Kept({ signed: granted, keptAt }); // the time the membership log kept it at
+const next = Result.flatMap(started, (project) => project.apply(kept)); // Result<Project, ChangeRefused>
 ```
 
 - **`Signed.make(change, signer)`** writes the change's exact text, calls the signer once with its UTF-8 bytes, and keeps the text, the
@@ -32,14 +34,20 @@ const next = Result.flatMap(started, (project) => project.apply(granted)); // Re
   signer's own.
 - **`Project.created(signed)`** starts a project from a signed `created` change: one human, the device key (kind `human`) and the
   sheet key (kind `recovery`).
-- **`project.apply(signed)`** answers the project with one more change, or a `ChangeRefused` that holds only its reason. It never
-  changes the project it is called on, and the same value on the same project always gives the same answer.
+- **`project.apply(kept)`** answers the project with one more change, or a `ChangeRefused` that holds only its reason. It never
+  changes the project it is called on, and the same value on the same project always gives the same answer. A `Kept` is a signed
+  change and the time the membership log kept it at (`keptAt`, whole milliseconds since 1970, as the Ledger's `arrivedAt`). Only an
+  accept reads it, to check the invite's day; `apply` never reads a clock, so a replay decides as the first time did.
 - **`project.keys`** lists every key in the order it came, in or out. A key that is out stays in the list for good, so it can never
   come back in, by a new grant or by an old one sent again.
 - **`project.agents`** lists every agent in the order it came, with its id, its name, its human and its key. An agent whose key is
   out stays in the list, so its id is never used again.
-- **A project is frozen.** The project, its lists, every key, its origin and its state, and every agent are frozen, and the
-  constructor takes a token only `Project.ts` holds. So even code past the types cannot add a key that no change let in.
+- **`project.humans`** lists every human, each with its `joins`, oldest first: `created`, or `invited` with the invite, who invited
+  and who granted. A human who started over has one more join. `project.human(id)` finds one.
+- **`project.invites`** lists every invite in the order it came, open, accepted or granted, and never removes one.
+- **A project is frozen.** The project, its lists, every key, its origin and its state, every human and its joins, every invite, what
+  it brings and its state, and every agent are frozen, and the constructor takes a token only `Project.ts` holds. So even code past
+  the types cannot add a key that no change let in.
 
 ## Agent grants
 
@@ -52,6 +60,44 @@ A grant of kind `agent` names the agent, its id and its name, and no other grant
 An agent's id is 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id, and it is never used again. Its
 name is 1 to 64 letters, digits, `-` and `_`, unique among its human's agents whose key is in. A grant of kind `agent` with no
 `agent` field, or of another kind with one, is `NotAChange`. Every other grant has the same text it had before agents.
+
+## Invites
+
+An invite is a one-time key pair. The project knows its public key as the invite's id; the link the app makes holds its private half,
+and that half signs one thing, the accept text. It brings one of three things:
+
+| `brings` | What the grant does |
+|---|---|
+| `newHuman` | the human named in the invite joins, with the accepting key (kind `human`) and its sheet |
+| `sameHuman` | the human starts over: every key of theirs that is in, of every kind, the sheet included, goes to `startedOver`, and the new key and sheet come in; the human keeps their id and gains a join |
+| `ownKey` (`kind`: `human`, `window`, `hands` or `command`) | one more key of the inviter's own human comes in; nothing goes out, no sheet, no join |
+
+```ts
+// 1. A key of kind human makes the invite. The invite key is drawn by the app; its private half goes in the link.
+const invited = yield* Signed.make(Change.Invited.make({ project, invite: inviteKey.key, human: "h2", brings: { _tag: "newHuman" } }), device);
+// 2. The new device answers: its own key signs the change, and the invite key signs the accept text inside it.
+const accepted = yield* Signed.accept({ project, kind: "human", sheet: sheetId }, newDevice, inviteKey);
+// 3. A human already in grants that key, naming the invite. Only now is anything let in.
+const granted = yield* Signed.make(Change.Granted.make({ project, key: newDevice.key, kind: "human", invite: inviteKey.key }), device);
+```
+
+The accept text is a fixed first line, the project, the invite and the accepting key, each ending in a line feed:
+
+```text
+kalfa-identity-accept\n<project>\n<invite>\n<key>\n
+```
+
+It starts with `k`, as the sign-in text does, and its first line differs from that one, so an invite signature never reads as a
+change or a sign-in proof. Only the link's holder can make it, and it names one accepting key, so a member who copies it from the log
+cannot use it for another key.
+
+An invite may be accepted until one day (86,400,000 ms) after the time its `invited` was kept, by the `keptAt` of the `accepted`;
+exactly one day is still in time. The day bounds the accept, not the grant: a key accepted in time is granted whenever a human gets to
+it. One public key has one use in a project: a key, a sheet, an invite, or a key or sheet waiting on an accepted invite. Who may
+invite whom is the app's Permissions rule, not Identity's. A key of kind `human` may revoke a key of another human.
+
+When a human starts over, every keyed agent of theirs leaves in the same step: an agent is here only while its key is in, so its key
+gets no sender, its name is free again for that human, and its id stays used.
 
 ## Sign-in
 
@@ -132,19 +178,21 @@ program.pipe(Effect.provide(Membership.layer), Effect.provide(MemoryLog.layer));
 ### The membership log
 
 `MembershipLog` is the port, in the Ledger's words: `read(after)` gives every change kept after a revision, oldest first;
-`append(signed, expected)` keeps a change at `expected + 1` while the head is still `expected`, else fails `RevisionConflict`; and
+`append(kept, expected)` keeps a change and its time at `expected + 1` while the head is still `expected`, else fails `RevisionConflict`; and
 `wait(after)` answers once the log has grown past a revision. A log checks nothing but the revision: what is in it was accepted.
 `RevisionConflict` is Identity's own class with the Ledger's name and fields; no caller of `Membership` ever meets it.
 
-`@kalfa/identity/memory` is a log kept in the process. It keeps each change as its one text (`Signed.Json`), so changing a signed
-value after `append` changes nothing kept. `@kalfa/identity/test` holds the laws every log passes (G1 to G5 on the port, M1 to M5
+`@kalfa/identity/memory` is a log kept in the process. It keeps each change and its time as one text (`Kept.Json`), so changing a
+kept value after `append` changes nothing kept. `@kalfa/identity/test` holds the laws every log passes (G1 to G5 on the port, M1 to M9
 through `Membership` over it): `MembershipTest.suite(name, { log: layer }, { runs, timeout })`. It needs `@effect/vitest` and
 `vitest`, both optional peers.
 
 ### Catch-up, and the race
 
 The service holds the newest project and reads only the changes kept after its revision, so a warm service checks one signature
-per new change, never the whole log. Every call runs one at a time under one permit and starts by catching up. `submit` reads,
+per new change, never the whole log. Each try of a `submit` reads `Clock` once, decides with that time and appends the same `Kept`; a
+lost race reads the clock again. A catch-up never reads the clock: it takes each `Kept` as the log gives it. No rule asks that the
+times rise, since two services on one log may have clocks a little apart. Every call runs one at a time under one permit and starts by catching up. `submit` reads,
 decides and appends once with the revision it read (decision 0090). When another writer landed first, it reads again and decides
 again. After 8 lost races in a row the log is broken, and the call dies: no rule refused the change and no log failed.
 
@@ -154,7 +202,7 @@ held. A log whose `append` answers another revision than the one expected breaks
 ### Resend
 
 A resend is the same signed change, byte for byte: the same key, body and signature. It gets the revision it was first kept at and
-is kept once. Ed25519 signing is deterministic, so a client that lost its answer and signs again sends the same bytes. A change
+is kept once, whatever the time: an `accepted` sent again a day later still gets its first revision. Ed25519 signing is deterministic, so a client that lost its answer and signs again sends the same bytes. A change
 with the same key and body but other signature bytes is no resend: the project checks it and refuses it. A new service builds its
 index from the log, so a resend after a restart is found too.
 
@@ -168,10 +216,11 @@ cause is written as `<redacted>`.
 
 | Span | Attributes |
 |---|---|
-| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.reason` when refused |
+| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
 | `identity.view` | `kalfa.identity.project` and `kalfa.identity.revision` when a project is held |
 | `identity.changes` | one per catch-up a subscriber's stream runs, with the project and revision after it |
 | `identity.prove` | `kalfa.identity.project` and `kalfa.identity.key`; the signer's span is its child |
+| `identity.accept` | `kalfa.identity.project`, `kalfa.identity.key` (the accepting key) and `kalfa.identity.invite`; the invite signer's span and `identity.sign` are its children |
 
 `SignIn.check` and `project.sender` make no span: they are plain calls, and the gateway's span is the app's.
 
@@ -203,19 +252,41 @@ never disagree. The check has three steps, in order:
 
 ## What `apply` checks, in order
 
-1. `signed.key` is a key of the project, else `UnknownKey`.
+1. `signed.key` is a key of the project. If not, and the body is an `accepted`, the accept path below runs; else `UnknownKey`.
 2. It is in, else `KeyOut`.
 3. The signature checks against it over the body's bytes, else `BadSignature`.
 4. The body reads as a change (its exact text), else `NotAChange`.
 5. The change names this project, else `OtherProject`.
-6. It is not a `created`, else `AlreadyCreated`.
+6. It is not a `created`, else `AlreadyCreated`. It is not an `accepted`, else `KeyKnown`: the accepting key is new.
 7. The signing key is of kind `human`, else `NotHuman`.
-8. A grant: the key is not in the project, in or out, else `KeyKnown`. A grant of kind `agent`: its id is no agent's id in the
+8. A grant with no invite: the key was never used in the project, as a key in or out, an invite, or a waiting key or sheet, else `KeyKnown`. A grant of kind `agent`: its id is no agent's id in the
    project, now or before, else `AgentKnown`; its name is not the name of an agent of the signer's human whose key is in, else
    `NameTaken`. The key comes in with its granter's human, and the agent with it.
 9. A revoke: the key is in the project and in, else `NotIn`; it is not the signer, else `SelfRevoke`; it is not the sheet, else
    `SheetNotRevoked`. It goes out, and so does every key that is in, of kind `window`, `agent`, `hands` or `command`, that it let in.
    A key of kind `human` never goes out with another: every device is an equal root.
+
+10. An invite: the invite key was never used in the project, else `KeyKnown`. A new human is not in the project, else `HumanKnown`;
+    the same human is, else `UnknownHuman`; an own key is the signer's human's, else `OtherHuman`. It is open, made by the signer at
+    the `keptAt`.
+11. A grant that names an invite: the project has it, else `UnknownInvite`; it was accepted by this key, else `NotAccepted`; the key is
+    not in the project, else `KeyKnown`; the kind is the accepted kind, else `WrongKind`; a new human is still not in, else
+    `HumanKnown`; an own key's grant is signed by a key of that human, else `OtherHuman`. Then it lands as the table under
+    "Invites" says, and the invite is granted.
+
+**The accept path**, for an `accepted` signed by a key the project does not have. The two signatures come first, so nobody without
+the link learns whether an invite exists, is taken or is out of time:
+
+1. The envelope names the accepting key, and the signature checks against it, else `BadSignature`.
+2. The change names this project, else `OtherProject`.
+3. The invite signature checks against the invite's id over the accept text, else `BadSignature`.
+4. The project has the invite, else `UnknownInvite`; `keptAt` is at most one day after it was kept, else `InviteExpired`; it is open,
+   else `InviteTaken`.
+5. A new or the same human: kind `human`, else `WrongKind`; a sheet, else `NoSheet`. An own key: the invite's kind, else `WrongKind`;
+   no sheet, else `SheetCarried`.
+6. The key and the sheet were never used in the project and are not one key, else `KeyKnown`.
+
+Then the invite is accepted, with the key, its kind and the sheet. Nothing is let in: `SignIn.check` still answers `UnknownKey`.
 
 `Project.created` reads the body first, since the key is inside it: `NotAChange`, `NotCreated`, `BadSignature` (the envelope names
 the device and the signature checks against it), then `KeyKnown` when the device and the sheet are one key.
@@ -230,6 +301,9 @@ the device and the signature checks against it), then `KeyKnown` when the device
 | The signed text | `Signed.body` | a span, `ChangeRefused` |
 | A proof's signature | `Proof.signature`, from the client to the gateway | `Sender`, `UnknownKey`, `SignInRefused`, a span |
 | The sign-in text, with the challenge | the bytes handed to the signer, and the check's verify | a span, an error |
+| An invite key's private half | the link, which the app makes, and the invite `Signer`'s closure | any value Identity makes or keeps, a span, an error |
+| An invite key's public key (its id) | `invited`, `accepted`, `granted`, `Invite.id`, a join's `invite`, `startedOver.invite`, the span's `kalfa.identity.invite` | nowhere it is secret: it is public |
+| The invite signature | `Accepted.inviteSignature`, so `Signed.body` | `ChangeRefused`, a span, the project |
 
 2111 and 2118 keep `Signed` whole when they store a change: `grantedBy` comes from `Signed.key`, which is outside the signed body, so
 a log of bodies alone could never rebuild the cascade.
