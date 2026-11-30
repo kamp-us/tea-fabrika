@@ -1,4 +1,4 @@
-// What the translation laws read (R1, R2): the generators of the plan's classes (e) and (f), and the model their cases are read against. The model is the
+// What the translation laws read (R1, R2): the generators of the plan's classes (e), (e2) and (f), and the model their cases are read against. The model is the
 // test's own copy of the plan's rules (the translation table and the rule that tells a cancel from an ending), written as plain data, so a case is valid
 // whatever the code under test does. Each law makes, from each value it draws, one case for every class the plan names, so every class is reached in every
 // run and no run can pass on less.
@@ -33,6 +33,7 @@ interface WireRun {
   readonly head_sha: string;
   readonly status: string;
   readonly conclusion: string | null;
+  readonly created_at: string;
   readonly updated_at: string;
   readonly run_started_at?: string;
   readonly run_attempt: number;
@@ -89,6 +90,9 @@ export const runTexture = Arbitrary.all({
   gaps: Arbitrary.array(between(1, 600), { minLength: 8, maxLength: 8 }),
   startedKnown: pick([true, false]),
   attempt: between(1, 3),
+  // A re-run's attempt, and how many seconds before its start the run was made: GitHub resets `run_started_at` on a re-run, never `created_at`.
+  rerun: between(2, 3),
+  earlier: between(1, 7200),
   sha: text(HEX, 40, 40),
   id: between(1, 1_000_000_000),
 });
@@ -177,16 +181,56 @@ const askedFrom = (texture: RunTexture, jobs: ReadonlyArray<WireJob>): ReadonlyA
   "never-listed",
 ];
 
-const runFrom = (texture: RunTexture, status: string, conclusion: string | null): WireRun => ({
-  id: texture.id,
-  head_branch: "kalfa-ci/build_cland-41",
-  head_sha: texture.sha,
-  status,
-  conclusion,
-  updated_at: iso(texture.started + 3600),
-  ...(texture.startedKnown ? { run_started_at: iso(texture.started) } : {}),
-  run_attempt: texture.attempt,
-});
+/** When a run was made, in seconds: on a first attempt GitHub's start is the run's creation, and a re-run starts the drawn seconds after it. */
+const createdAt = (texture: RunTexture, attempt: number): number =>
+  attempt === 1 ? texture.started : texture.started - texture.earlier;
+
+const runFrom = (
+  texture: RunTexture,
+  status: string,
+  conclusion: string | null,
+  given: { readonly attempt?: number; readonly startedKnown?: boolean } = {},
+): WireRun => {
+  const attempt = given.attempt ?? texture.attempt;
+
+  return {
+    id: texture.id,
+    head_branch: "kalfa-ci/build_cland-41",
+    head_sha: texture.sha,
+    status,
+    conclusion,
+    created_at: iso(createdAt(texture, attempt)),
+    updated_at: iso(texture.started + 3600),
+    ...((given.startedKnown ?? texture.startedKnown) ? { run_started_at: iso(texture.started) } : {}),
+    run_attempt: attempt,
+  };
+};
+
+/** The model's time of a running run: GitHub's start of its latest attempt when sent, else the run's creation; never its `updated_at`. */
+const runningAt = (run: WireRun): string => run.run_started_at ?? run.created_at;
+
+/**
+ * The plan's class (e2): a running run on a first attempt and on a re-run, each with and without `run_started_at`, so its creation, its start and its
+ * last change are three times.
+ */
+const startCases = (texture: RunTexture, asked: ReadonlyArray<string>, jobs: ReadonlyArray<WireJob>) =>
+  [
+    { label: "in_progress, attempt 1, run_started_at sent", attempt: 1, startedKnown: true },
+    { label: "in_progress, attempt 1, no run_started_at", attempt: 1, startedKnown: false },
+    { label: "in_progress, a re-run, run_started_at sent", attempt: texture.rerun, startedKnown: true },
+    { label: "in_progress, a re-run, no run_started_at", attempt: texture.rerun, startedKnown: false },
+  ].map((each): RunCase => {
+    const run = runFrom(texture, "in_progress", null, each);
+
+    return {
+      label: each.label,
+      run,
+      jobs,
+      annotations: {},
+      asked,
+      expected: { kind: "HostRunning", at: runningAt(run) },
+    };
+  });
 
 /** The statuses of a run that has not started, so nothing is reported. */
 const WAITING_STATUSES: ReadonlyArray<string> = ["queued", "waiting", "requested", "pending"];
@@ -208,7 +252,7 @@ const fixedJobs = (texture: RunTexture): ReadonlyArray<WireJob> => [
   added(texture.id + 52, "next (1)", "success", texture.started + 32),
 ];
 
-/** The plan's class (e): one case per row of the translation table but `cancelled`, each made from the same drawn jobs. */
+/** The plan's classes (e) and (e2): one case per row of the translation table but `cancelled`, each made from the same drawn jobs, and (e2)'s running runs. */
 export const tableCases = (texture: RunTexture): ReadonlyArray<RunCase> => {
   const completed = [
     ...drawnJobs(texture, (drawn) => (drawn === "cancelled" ? "failure" : drawn)),
@@ -219,15 +263,18 @@ export const tableCases = (texture: RunTexture): ReadonlyArray<RunCase> => {
   const running = drawnJobs(texture, () => null, "in_progress");
   const updated = iso(texture.started + 3600);
 
+  const inProgress = runFrom(texture, "in_progress", null);
+
   return [
     {
       label: "in_progress",
-      run: runFrom(texture, "in_progress", null),
+      run: inProgress,
       jobs: running,
       annotations: {},
       asked: askedFrom(texture, running),
-      expected: { kind: "HostRunning", at: texture.startedKnown ? iso(texture.started) : updated },
+      expected: { kind: "HostRunning", at: runningAt(inProgress) },
     },
+    ...startCases(texture, askedFrom(texture, running), running),
     ...WAITING_STATUSES.map((status): RunCase => ({
       label: status,
       run: runFrom(texture, status, null),

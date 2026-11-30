@@ -1,8 +1,10 @@
-// W1 and W2 on real workerd: the App and installation logins (ticket 2661) run in a Worker with no Node compatibility, through
+// W1, W2 and W8 on real workerd: the App and installation logins (ticket 2661) run in a Worker with no Node compatibility, through
 // Alchemy's local dev, over the fake GitHub, with a throwaway key the test makes and sends in. It is an integration law: it starts
 // workerd and binds a port on 127.0.0.1, so it runs in main's full run and never on the laptop. L1 to L8 (Login.test.ts) are its
 // stand-in in Node; what only this shows is that auth-app's WebCrypto build is the one bundled, and that it loads and signs in
-// workerd. Each run draws one key and one narrowing: workerd starts once, and the Node laws carry the classes.
+// workerd. W8 (ticket 2889) runs the live Layer over `GitHubTest.httpClient`, whose JWT check must run on WebCrypto there; N1 to N8
+// (TestHttpClient.test.ts) are its stand-in in Node. Each run draws one key and one narrowing: workerd starts once, and the Node
+// laws carry the classes.
 import { generateKeyPairSync } from "node:crypto";
 import { createServer } from "node:net";
 import { NodeServices } from "@effect/platform-node";
@@ -114,11 +116,11 @@ const deployed = Layer.effect(
   }).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
 );
 
-/** Asks the Worker to log in, and reads its answer. */
-const asked = (ask: typeof Ask.Type) =>
+/** Asks the Worker to log in, at `/login` over the fake or at `/live` over the live Layer and the stand-in, and reads its answer. */
+const asked = (ask: typeof Ask.Type, where: "login" | "live" = "login") =>
   Effect.gen(function* () {
     const { port } = yield* Deployed;
-    const response = yield* HttpClientRequest.post(`http://127.0.0.1:${port}/login`).pipe(
+    const response = yield* HttpClientRequest.post(`http://127.0.0.1:${port}/${where}`).pipe(
       HttpClientRequest.bodyJsonUnsafe(ask),
       HttpClient.execute,
     );
@@ -137,7 +139,7 @@ const freshPair = (format: "pkcs8" | "pkcs1") =>
     privateKeyEncoding: { type: format, format: "pem" },
   });
 
-layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })("W1 and W2 on real workerd", (it) => {
+layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })("W1, W2 and W8 on real workerd", (it) => {
   // W1. Plant: import `node:crypto` in `internal/login.ts` (the Worker fails to load without Node compatibility, and it goes red).
   it.effect.prop(
     "W1: in workerd an App login and a narrowed installation login sign with a PKCS#8 key the test sent in: the JWT verifies in Node, the login route carried the fake's token, and the token ask carried the narrowing",
@@ -206,6 +208,44 @@ layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })("W1 and W
           expect(answer.failure?.cause, kind).toBe("KeyRefused");
           expect(answer.failure?.message, `${kind}: names PKCS#8`).toContain("PKCS#8");
         }
+      }),
+    { arbitrary: { seed: SEED, runs: 1 } },
+  );
+
+  // W8. Plant: verify with `node:crypto` in `TestGitHub.ts` (the Worker fails to load without Node compatibility, and it goes red).
+  it.effect.prop(
+    "W8: in workerd the live Layer over GitHubTest.httpClient with app logs in as an installation with a PKCS#8 key the test sent, each JWT checked on WebCrypto, and a key of another App fails the login with LoginFailed { cause: ClientError 401 }",
+    { draw: drawn },
+    ({ draw }) =>
+      Effect.gen(function* () {
+        const pair = freshPair("pkcs8");
+        const ask = {
+          kind: "installation" as const,
+          appId: draw.appId,
+          installationId: draw.installationId,
+          key: pair.privateKey,
+          publicKey: pair.publicKey,
+        };
+
+        const good = yield* asked(ask, "live");
+
+        expect(good.failure, "the installation logs in").toBeUndefined();
+        expect(good.seen.map((each) => each.path)).toEqual([
+          `/app/installations/${draw.installationId}/access_tokens`,
+          "/repos/o/r",
+        ]);
+        expect(good.seen[1]?.token, "the call goes with the fake's token").toBe(WORKER_TOKEN);
+
+        const other = yield* asked({ ...ask, publicKey: freshPair("pkcs8").publicKey }, "live");
+
+        expect(other.failure, "a key of another App").toEqual({
+          operation: "POST /app/installations/{installation_id}/access_tokens",
+          reason: "LoginFailed",
+          login: "installation",
+          cause: "ClientError",
+          status: 401,
+        });
+        expect(other.seen, "the refused ask is logged").toHaveLength(1);
       }),
     { arbitrary: { seed: SEED, runs: 1 } },
   );

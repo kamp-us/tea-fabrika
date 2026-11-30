@@ -49,9 +49,11 @@ const translate = (each: RunCase): Expected => {
   return plain(Translate.hostBuild({ build, run: decodeRun(each.run), jobs, timedOut, asked: each.asked.map(toJob) }));
 };
 
-// R1. Plant: report every job GitHub listed: (e) red; read `skipped` as failed: (e) red; report HostRunning for a queued run: (e) red.
+// R1. Plant: report every job GitHub listed: (e) red; read `skipped` as failed: (e) red; report HostRunning for a queued run: (e) red; date a running run
+// by `updated_at` when there is no `run_started_at`: (e2) red; read `created_at` even when `run_started_at` is sent: (e2) a re-run red; date an ending by
+// `run_started_at ?? created_at` too: (e) red.
 it.effect.prop(
-  "R1 the translation: each row of the table answers its HostBuild for every run of (e); only asked jobs are in jobs; skipped is left out; a run not started answers none",
+  "R1 the translation: each row of the table answers its HostBuild for every run of (e); only asked jobs are in jobs; skipped is left out; a run not started answers none; a running run of (e2) answers HostRunning at run_started_at when GitHub sends it, else at created_at, never at updated_at",
   { drawn: runTexture },
   ({ drawn }) =>
     Effect.sync(() => {
@@ -59,9 +61,13 @@ it.effect.prop(
 
       expect(
         cases.map((each) => each.label),
-        "(e) every row of the table but cancelled, in every run",
+        "(e) every row of the table but cancelled, and (e2) each running run, in every run",
       ).toEqual([
         "in_progress",
+        "in_progress, attempt 1, run_started_at sent",
+        "in_progress, attempt 1, no run_started_at",
+        "in_progress, a re-run, run_started_at sent",
+        "in_progress, a re-run, no run_started_at",
         "queued",
         "waiting",
         "requested",

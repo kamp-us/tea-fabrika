@@ -1,8 +1,8 @@
-// What the host laws of `@kalfa/ci/github` read (R3, G1 to G13, S1): a stand-in GitHub held in memory (refs, commits, runs, jobs and notes), and the
-// generators of the plans' classes (h) to (r), (x) and (y) to (z3). The stand-in is a list of `@kalfa/github/test` answers over one model, served by
-// `GitHubTest.layer`, so the host's real calls, decoding and the client's own rate-limit waiting run. A thin wrapper over that layer's `send` records each
-// request, adds what no reply can say (a dropped connection, a failed login) and one turn of the scheduler per request, so calls made at once meet at
-// GitHub.
+// What the host laws of `@kalfa/ci/github` read (R3, G1 to G14, S1): a stand-in GitHub held in memory (refs, commits, runs, jobs and notes), and the
+// generators of the plans' classes (h) to (r), (x), (y) to (z3) and (aa) to (ac). The stand-in is a list of `@kalfa/github/test` answers over one model,
+// served by `GitHubTest.layer`, so the host's real calls, decoding and the client's own rate-limit waiting run. A thin wrapper over that layer's `send`
+// records each request, adds what no reply can say (a dropped connection, a failed login) and one turn of the scheduler per request, so calls made at once
+// meet at GitHub.
 //
 // The route texts the stand-in answers are written here, as GitHub writes them, and not imported from the entry point: a host that sends another route
 // text dies with the fake's "no fake answer covers".
@@ -136,7 +136,7 @@ interface StandInOptions {
   readonly poll?: Duration.Input;
   /** `ignored`: a list of runs answers every branch's runs whatever branch it asks for, so only the host's own check keeps another branch's out. */
   readonly branchFilter?: "exact" | "ignored";
-  /** `false`: every run is sent with no `run_started_at`, as GitHub sends some. */
+  /** `false`: every run is sent with no `run_started_at`, as GitHub's schema allows, until `startTimes` says otherwise. */
   readonly sendsStart?: boolean;
 }
 
@@ -163,13 +163,15 @@ export class StandIn extends Context.Service<
     readonly cancel: (branch: string) => Effect.Effect<void>;
     /** Changes only the newest push run's `updated_at` on a branch. */
     readonly touch: (branch: string) => Effect.Effect<void>;
-    /** A person's re-run of the newest push run on a branch: the next attempt, ended as told. */
+    /** A person's re-run of the newest push run on a branch: the next attempt, started now (GitHub's "resets on re-run") and ended as told. */
     readonly rerun: (
       branch: string,
       ending: { readonly conclusion: string; readonly jobs: ReadonlyArray<StandJob> },
     ) => Effect.Effect<void>;
     /** The next `times` requests of a route fail as told. */
     readonly fail: (route: string, trouble: Trouble, times?: number) => Effect.Effect<void>;
+    /** Every run is sent with its `run_started_at` from now on, or with none, whatever the world's `sendsStart` said. */
+    readonly startTimes: (send: boolean) => Effect.Effect<void>;
     /** A branch push is refused from now on with a 422 of its own (a commit that changes a workflow file, with no permission for it), or allowed again. */
     readonly refuseRefs: (refuse: boolean) => Effect.Effect<void>;
     /** Every request sent, in order. */
@@ -187,7 +189,7 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as co
 const decodeRefBody = Schema.decodeUnknownSync(Schema.Struct({ ref: Schema.String, sha: Schema.String }));
 
 /** A time as GitHub writes it: to the whole second, as every vector holds it (`2026-11-29T02:27:50Z`). The clock the app reads keeps its milliseconds. */
-const isoText = (millis: number): string =>
+export const isoText = (millis: number): string =>
   new Date(Math.floor(millis / 1000) * 1000).toISOString().replace(".000Z", "Z");
 
 const reply = (
@@ -242,6 +244,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     const troubles = new Map<string, Array<Trouble>>();
     const sent: Array<Sent> = [];
     let refused = false;
+    let sendsStart = options.sendsStart ?? true;
     let candidates = 0;
     let nextRun = 900;
     // The time of the request being answered, written by the wrapper before the fake asks the model.
@@ -368,7 +371,8 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
             conclusion: null,
             created: now,
             updated: now,
-            started: status === "in_progress" ? now : undefined,
+            // GitHub's start of a run's first attempt is its creation, sent while it is queued too.
+            started: now,
             attempt: 1,
             jobs: standJobs(id, listed, status, null),
             notes: new Map(),
@@ -423,9 +427,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           200,
           {
             total_count: all.length,
-            workflow_runs: all
-              .slice((page - 1) * size, page * size)
-              .map((each) => toWire(each, options.sendsStart ?? true)),
+            workflow_runs: all.slice((page - 1) * size, page * size).map((each) => toWire(each, sendsStart)),
           },
           page < last ? { link: [link(page + 1, "next"), link(last, "last")].join(", ") } : {},
         );
@@ -433,9 +435,7 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       getRun: ({ params }) => {
         const run = runs.find((each) => each.id === number(params["run_id"]));
 
-        return run === undefined
-          ? reply(404, { message: "Not Found" })
-          : reply(200, toWire(run, options.sendsStart ?? true));
+        return run === undefined ? reply(404, { message: "Not Found" }) : reply(200, toWire(run, sendsStart));
       },
       listJobs: ({ params }) => {
         const run = runs.find((each) => each.id === number(params["run_id"]));
@@ -554,7 +554,6 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           } else {
             run.status = status;
             run.updated = at;
-            run.started = status === "in_progress" ? (run.started ?? at) : run.started;
             run.jobs = run.jobs.map((job) => ({ ...job, status }));
           }
         }),
@@ -574,11 +573,16 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
         Effect.map(stamp, (at) => {
           const run = newest(branch);
           run.attempt += 1;
+          run.started = at;
           end(run, at, ending);
         }),
       fail: (route, trouble, times = 1) =>
         Effect.sync(() => {
           troubles.set(route, [...(troubles.get(route) ?? []), ...Array.from({ length: times }, () => trouble)]);
+        }),
+      startTimes: (send) =>
+        Effect.sync(() => {
+          sendsStart = send;
         }),
       refuseRefs: (refuse) =>
         Effect.sync(() => {
@@ -931,3 +935,25 @@ export const throughs = (texture: ThroughTexture): ReadonlyArray<Through> =>
     .map((each, index) => ({ each, rank: texture.order[index] ?? 0 }))
     .toSorted((a, b) => a.rank - b.rank)
     .map(({ each }) => each);
+
+/** How many polls a running scene lasts: enough for the latest build of (aa) to start at poll 2 and run 3 polls later, then two more. */
+export const RUNNING_POLLS = 8;
+
+/**
+ * The plan's classes (aa) to (ac). (aa): 1 to 3 builds started through the host at a drawn poll, each moved to `in_progress` 1 to 3 polls later, so its
+ * creation, its move and its `updated_at` are three times. (ab): a re-run (attempt 2) on CI's branch that this host never started, made a drawn 60 to
+ * 7,200 seconds before its start, whose `run_started_at` GitHub stops or starts sending at a drawn poll. (ac): 0 to 3 touches of each running build
+ * before each poll, one second apart.
+ */
+export const runningTexture = Arbitrary.all({
+  pool: text(HEX, 40, 40),
+  word: text(LOWER, 1, 12),
+  builds: Arbitrary.array(Arbitrary.all({ start: between(0, 2), wait: between(1, 3) }), {
+    minLength: 1,
+    maxLength: 3,
+  }),
+  earlier: between(60, 7200),
+  switchAt: between(1, RUNNING_POLLS - 2),
+  // How many rounds of touches come before each poll: in round k, each running build whose count is k or more is touched, one second after round k - 1.
+  touches: Arbitrary.array(between(0, 3), { minLength: RUNNING_POLLS * 4, maxLength: RUNNING_POLLS * 4 }),
+});

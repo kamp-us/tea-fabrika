@@ -134,6 +134,8 @@ host that holds some commits, and how that host holds one more commit and ends a
   or a failed login over one of those waits for the next poll. The client waits out a rate limit itself; one past
   `github.longest-wait` waits until its time. Any other failure ends the stream with `HostError`. `list(since)` reads
   the push runs created since `since` minus the look-back.
+- **Running.** A run `in_progress` is a running build from GitHub's start of its latest attempt, or from the run's
+  creation when GitHub sends no start. That time never moves while the build runs, so `list` and `changes` give the same.
 - **Endings.** A run `success` or `failure` is an ending with each asked job's verdict (`skipped` is left out). A run
   `cancelled` is still an ending when the build was red before it was canceled: a job failed before the first cancel, a
   canceled job's own step failed before that job was canceled, or a job hit its time limit, which GitHub writes only as

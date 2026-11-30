@@ -56,6 +56,7 @@ export const Run = Schema.Struct({
   head_sha: Schema.String,
   status: Schema.NullOr(Schema.String),
   conclusion: Schema.NullOr(Schema.String),
+  created_at: Schema.DateTimeUtcFromString,
   updated_at: Schema.DateTimeUtcFromString,
   run_started_at: Schema.optionalKey(Schema.DateTimeUtcFromString),
   run_attempt: Schema.optionalKey(Schema.Int),

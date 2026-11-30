@@ -1,6 +1,6 @@
-// G3, G4, G6, G9, G12 and G13: the GitHub host's changes, over the stand-in GitHub of `GitHubBuildHost.test-support.ts`: what a reader is told after
-// it joined (in the join's own second too), how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the poll
-// and the client's waits run on the test's clock. In memory, on every pull request.
+// G3, G4, G6, G9, G12, G13 and G14: the GitHub host's changes, over the stand-in GitHub of `GitHubBuildHost.test-support.ts`: what a reader is told
+// after it joined (in the join's own second too), how a poll that failed is asked again, and when CI's branch is deleted. No law waits on real time: the
+// poll and the client's waits run on the test's clock. In memory, on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, DateTime, Effect, Fiber, Option, Predicate, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -15,6 +15,7 @@ import {
   deleteTexture,
   ending,
   failTexture,
+  isoText,
   isPoll,
   JOBS,
   jobsFrom,
@@ -25,7 +26,9 @@ import {
   reader,
   repeatTexture,
   reportFrom,
+  RUNNING_POLLS,
   RUNS,
+  runningTexture,
   sentTo,
   StandIn,
   tick,
@@ -44,9 +47,9 @@ const words = (change: HostBuild): string =>
   ].join(" ");
 
 // G3. Plant: report every run each poll: (m) red; replay the first poll's runs to a late subscriber: (n) red; read a run on any branch as CI's: (m) red;
-// compare a running build by its time, so a run sent with no run_started_at is reported again when only updated_at moves: (m) red.
+// date a running run by updated_at when there is no run_started_at, so a touch moves its time and it is reported again: (m) red.
 it.effect.prop(
-  "G3 changes: each change after the subscriber joined is reported once, in order; an unchanged poll and a change of updated_at alone report nothing new, whether GitHub sends run_started_at or not; runs on other branches or events are never reported; a run seen before joining is not replayed",
+  "G3 changes: each change after the subscriber joined is reported once, in order, a running build at its build's start; an unchanged poll and a change of updated_at alone report nothing new, whether GitHub sends run_started_at or not; runs on other branches or events are never reported; a run seen before joining is not replayed",
   { drawn: pollTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -59,6 +62,8 @@ it.effect.prop(
           const host = yield* BuildHost;
           const standIn = yield* StandIn;
           const state = new Map<BuildId, "queued" | "running" | "ended">();
+          // When each build started: GitHub's start of a first attempt is its run's creation.
+          const startedAt = new Map<BuildId, DateTime.Utc>();
           const expected: Array<string> = [];
           let made = 0;
 
@@ -88,7 +93,7 @@ it.effect.prop(
               state.set(queued, "running");
 
               if (joined) {
-                expected.push(words(new HostRunning({ build: queued, at })));
+                expected.push(words(new HostRunning({ build: queued, at: startedAt.get(queued) ?? at })));
               }
             } else if (step.kind === "end" && running !== undefined) {
               const report = reportFrom(step.verdicts);
@@ -125,6 +130,7 @@ it.effect.prop(
               yield* standIn.hold(commit);
               yield* host.start(build, commit, JOBS);
               state.set(build, "queued");
+              startedAt.set(build, at);
             }
 
             yield* tick;
@@ -545,6 +551,167 @@ it.effect.prop(
   RUNS,
 );
 
+/** A host build's tag and time, as G14 compares a running build. */
+const tagAt = (change: HostBuild): string => `${change._tag} ${DateTime.formatIso(change.at)}`;
+
+/** A time of the stand-in, in milliseconds, as a host build's time reads once GitHub wrote it. */
+const wholeSecondAt = (millis: number): string => DateTime.formatIso(DateTime.makeUnsafe(isoText(millis)));
+
+// G14. Plant: date a running run by updated_at when there is no run_started_at: (ac) the touch before list red; leave a running build's time out of
+// inWords: (ab) red; answer none for a running run with no run_started_at: (aa) with no start red; leave run_started_at out of runKey, so a start
+// time that moves alone is never read again: (ab) red.
+it.effect.prop(
+  "G14 one time for one running build: after every poll, and after one more touch of each running build, list(join) holds each build whose newest report on changes is HostRunning as HostRunning at the same time; a first attempt's time is its run's creation, whether GitHub sends run_started_at or not; a running build whose time moves is reported again at its new time",
+  { drawn: runningTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const commit = toCommit(commitAt(drawn.pool, 1));
+      const restarted = buildAt(drawn.word, 100);
+
+      const builds = drawn.builds.map((each, index) => ({
+        build: buildAt(drawn.word, index),
+        start: each.start,
+        run: each.start + each.wait,
+      }));
+
+      // The scene once as GitHub sends a run's start time, and once as it sends none; (ab) switches it at its drawn poll.
+      for (const sendsStart of [true, false]) {
+        const seen = yield* Effect.gen(function* () {
+          const host = yield* BuildHost;
+          const standIn = yield* StandIn;
+          const checks: Array<{ readonly label: string; readonly got: string; readonly want: string }> = [];
+
+          // GitHub's times reach two hours back from the join, for (ab)'s creation.
+          yield* TestClock.adjust("3 hours");
+          const joined = yield* DateTime.now;
+          const joinedMillis = DateTime.toEpochMillis(joined);
+
+          // (ab) a re-run on CI's branch from before a restart, made a drawn time before its start, changed as the reader joins so it is reported.
+          yield* standIn.add({
+            event: "push",
+            workflow: WORKFLOW,
+            head_branch: ciBranch(restarted),
+            head_sha: commit,
+            status: "in_progress",
+            conclusion: null,
+            created: joinedMillis - drawn.earlier * 1000,
+            updated: joinedMillis,
+            started: joinedMillis,
+            attempt: 2,
+          });
+
+          const watcher = yield* reader;
+
+          // The newest report of each build on changes, and each one list(join) gives as running, compared by tag and time.
+          const compare = (label: string) =>
+            Effect.gen(function* () {
+              const newest = new Map<BuildId, HostBuild>();
+
+              for (const each of yield* Ref.get(watcher.seen)) {
+                newest.set(each.build, each);
+              }
+
+              const listed = new Map((yield* host.list(joined)).map((each) => [each.build, each] as const));
+
+              for (const [build, each] of newest) {
+                if (Predicate.isTagged(each, "HostRunning")) {
+                  const other = listed.get(build);
+                  checks.push({
+                    label: `${label}, ${build}`,
+                    got: other === undefined ? "none" : tagAt(other),
+                    want: tagAt(each),
+                  });
+                }
+              }
+
+              return newest;
+            });
+
+          // The branches running at a poll: (ab)'s, and each build of (aa) moved by then.
+          const runningAt = (poll: number): ReadonlyArray<string> => [
+            ciBranch(restarted),
+            ...builds.filter((each) => each.run <= poll).map((each) => ciBranch(each.build)),
+          ];
+
+          for (let poll = 0; poll < RUNNING_POLLS; poll += 1) {
+            for (const each of builds) {
+              if (each.start === poll) {
+                yield* host.start(each.build, commit, JOBS);
+              }
+
+              if (each.run === poll) {
+                yield* standIn.move(ciBranch(each.build), "in_progress");
+              }
+            }
+
+            if (poll === drawn.switchAt) {
+              // GitHub stops (or starts) sending the run's start, and nothing else of the run changes.
+              yield* standIn.startTimes(!sendsStart);
+            }
+
+            // (ac) rounds of touches, one second apart, then the poll.
+            const branches = runningAt(poll);
+            const rounds = Math.max(0, ...branches.map((_, index) => drawn.touches[poll * 4 + index] ?? 0));
+
+            for (let round = 1; round <= rounds; round += 1) {
+              yield* TestClock.adjust("1 second");
+
+              for (const [index, branch] of branches.entries()) {
+                if ((drawn.touches[poll * 4 + index] ?? 0) >= round) {
+                  yield* standIn.touch(branch);
+                }
+              }
+            }
+
+            yield* TestClock.adjust(`${10 - rounds} seconds`);
+            yield* compare(`after poll ${poll}`);
+          }
+
+          // (ac) one more touch of every running build, after the last poll and before list is read.
+          yield* TestClock.adjust("1 second");
+
+          for (const branch of runningAt(RUNNING_POLLS)) {
+            yield* standIn.touch(branch);
+          }
+
+          const newest = yield* compare("after the last touch");
+          const runs = yield* standIn.runs;
+
+          for (const { build } of builds) {
+            const created = runs.find((run) => run.head_branch === ciBranch(build))?.created ?? 0;
+            const report = newest.get(build);
+
+            checks.push({
+              label: `(aa) ${build} is reported running from its run's creation`,
+              got: report === undefined ? "none" : tagAt(report),
+              want: `HostRunning ${wholeSecondAt(created)}`,
+            });
+          }
+
+          const restartedReport = newest.get(restarted);
+
+          checks.push({
+            label: `(ab) ${restarted} is reported again at its new time`,
+            got: restartedReport === undefined ? "none" : tagAt(restartedReport),
+            want: `HostRunning ${wholeSecondAt(sendsStart ? joinedMillis - drawn.earlier * 1000 : joinedMillis)}`,
+          });
+
+          yield* Fiber.interrupt(watcher.fiber);
+
+          return checks;
+        }).pipe(
+          Effect.provide(world({ startAs: "queued", jobs: ["check", "lint", "e2e.0"], held: [commit], sendsStart })),
+        );
+
+        expect(
+          seen.map((each) => `${each.label}: ${each.got}`),
+          `one time for each running build${sendsStart ? "" : ", with no run_started_at at first"}`,
+        ).toEqual(seen.map((each) => `${each.label}: ${each.want}`));
+      }
+    }),
+  RUNS,
+);
+
 /** When a law's build changes, against the reader's join. */
 const WHENS = ["the second before", "before the join", "after the join", "the next second"] as const;
 
@@ -588,11 +755,12 @@ it.effect.prop(
             const got = yield* Effect.gen(function* () {
               const host = yield* BuildHost;
               const standIn = yield* StandIn;
+              // When the build's run is made: a running build is dated by it (2542's rule).
+              const made = DateTime.toEpochMillis(yield* DateTime.now);
 
               if (which.started) {
                 yield* host.start(build, commit, JOBS);
               } else {
-                const made = DateTime.toEpochMillis(yield* DateTime.now);
                 yield* standIn.add({
                   event: "push",
                   workflow: WORKFLOW,
@@ -654,17 +822,16 @@ it.effect.prop(
               const all = yield* Ref.get(watcher.seen);
               yield* Fiber.interrupt(watcher.fiber);
 
-              return { all: all.filter((each) => each.build === build).map(words), at };
+              return { all: all.filter((each) => each.build === build).map(words), at, made };
             }).pipe(
               Effect.provide(world({ startAs: which.ends ? "in_progress" : "queued", held: [commit] })),
               Effect.withTracer(watch.tracer),
             );
 
-            // GitHub writes the change's time to its whole second.
-            const written = DateTime.makeUnsafe(Math.floor(got.at / 1000) * 1000);
+            // GitHub writes each time to its whole second: an ending is at its change, a running build at its run's creation.
             const told = which.ends
-              ? new HostEnded({ build, at: written, jobs: report })
-              : new HostRunning({ build, at: written });
+              ? new HostEnded({ build, at: DateTime.makeUnsafe(isoText(got.at)), jobs: report })
+              : new HostRunning({ build, at: DateTime.makeUnsafe(isoText(got.made)) });
             const inSecond = when === "before the join" || when === "after the join";
 
             // The first poll that answered: the first of the reader's polls with no reason it failed on its span.

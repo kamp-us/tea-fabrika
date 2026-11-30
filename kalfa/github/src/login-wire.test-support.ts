@@ -1,4 +1,4 @@
-// The words W1 and W2 (Login.integration.test.ts) and their Worker (login-worker.test-support.ts) share: what the test asks, and
+// The words W1, W2 and W8 (Login.integration.test.ts) and their Worker (login-worker.test-support.ts) share: what the test asks, and
 // what the Worker answers. Its own module, so the test reads it without loading the Worker.
 import { Schema } from "effect";
 import * as Login from "./Login.ts";
@@ -9,6 +9,8 @@ export const Ask = Schema.Struct({
   appId: Schema.Int,
   installationId: Schema.Int,
   key: Schema.String,
+  /** W8: the App's public half as SPKI PEM text, which the stand-in HTTP client checks each JWT with. */
+  publicKey: Schema.optionalKey(Schema.String),
   repositories: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   permissions: Schema.optionalKey(Login.Permissions),
 });
@@ -30,6 +32,7 @@ export const Answer = Schema.Struct({
       reason: Schema.String,
       login: Schema.optionalKey(Schema.String),
       cause: Schema.optionalKey(Schema.String),
+      status: Schema.optionalKey(Schema.Int),
       message: Schema.optionalKey(Schema.String),
     }),
   ),

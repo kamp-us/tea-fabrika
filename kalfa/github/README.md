@@ -367,6 +367,51 @@ const layer = GitHubTest.layer([
   ]);
   ```
 
+## Test a caller below the login
+
+`GitHubTest.httpClient(answers, options)` stands where `FetchHttpClient.layer` goes, under the live Layer. The live client and
+auth-app run for real, the App's JWT and the token ask included, and the same answers `layer` takes reply. Use it to test a
+caller that logs in, or that reads who a request went as.
+
+```ts
+import * as GitHub from "@kalfa/github";
+import * as GitHubLive from "@kalfa/github/live";
+import * as GitHubTest from "@kalfa/github/test";
+import { Layer, Redacted } from "effect";
+
+const github = GitHubTest.httpClient([GitHubTest.answer(GetRepo, () => ({ id: 1 })), tokenAnswer], {
+  app: { appId: 4242, publicKey: spkiPem },
+});
+
+const live = GitHubLive.layer({
+  login: new GitHub.Login.Installation({ appId: 4242, key: Redacted.make(pkcs8Pem), installationId: 7 }),
+  settings,
+}).pipe(Layer.provide(github.layer));
+
+// Once a program has run over `live`: every request the stand-in read, in order.
+const sent = github.sent();
+```
+
+- **What it gives.** `layer` is a `Layer<HttpClient>` that needs nothing. `sent()` is a copy of every request it read, in order,
+  refused ones included, each as a `GitHub.Request`: the answer's `route`, the `path` after the address's own, the `params`, the
+  `query`, the `body`, and `auth`, which is `Token` with the bearer text sent (a `Redacted`), or `None`.
+- **`apiUrl`** is GitHub's address as `github.api-url` says it, `https://api.github.com` by default. A request must have its origin
+  and a path under its path (`/api/v3/...` for `https://<host>/api/v3`). Any other request dies, naming its origin and path: an
+  answer that redirects off GitHub lands here.
+- **Which answer.** The path is matched against every answer of the request's method, and the most concrete template wins, as
+  OpenAPI ranks them: `GET /user/repos` before `GET /user/{account_id}`, and `{base}...{head}` before `{basehead}`. Two answers for
+  the same template go by list order. A request no answer covers dies, naming its method and path, as in `layer`.
+- **What the answer is handed.** Path values and query values are texts, as a URL carries them: a number a call sent is its text. A
+  `k[]` key is the list under `k`, and an empty list, which the live client does not send, is no key. A route's `accept` is there
+  only when it is not the live default.
+- **`app`** is `{ appId, publicKey }`, the public half as SPKI PEM text. With it, a bearer that is a JWT (two dots) must be RS256,
+  name the App's id as `iss` (as a number or its text), and verify with the key, or the reply is GitHub's 401, "A JSON web token
+  could not be decoded", and the answer is not run. A bearer with no dot, such as an installation token, is not checked. A key
+  that does not decode stops the Layer when it is built. The check runs on WebCrypto, so it runs in a Worker too.
+- **What it does not do.** It checks no JWT's time, and no route's need for a JWT: read `sent()` for that. It waits out no rate
+  limit and follows no redirect: the live client above it does both, by its own settings, so a `refuse(op, { status: 429 })` runs
+  the live client's wait.
+
 ## What is checked at run time only
 
 These routes have an answer the description cannot describe to the compiler, so `route` takes any `success` for them:
