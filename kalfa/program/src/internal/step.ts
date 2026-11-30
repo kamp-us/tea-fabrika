@@ -111,7 +111,7 @@ export class StepBuffer {
 }
 
 const bufferIn = (context: Context.Context<never>): StepBuffer => {
-  const found: unknown = context.mapUnsafe.get(BufferKey.key);
+  const found: unknown = Context.getOrUndefined(context, BufferKey);
 
   if (found instanceof StepBuffer) {
     return found;

@@ -1,4 +1,230 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**", "vendor/**"]
+  "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**", "vendor/**"],
+  "rules": {
+    "max-lines": ["error", 1000],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "mapUnsafe",
+        "message": "An Effect context's mapUnsafe is its live map. Read a service with Context.get, getOption or getOrUndefined."
+      }
+    ]
+  },
+  // Files already over 1,000 lines, each capped at its size today: may shrink, never grow. Exact paths, never globs.
+  // Kept here, not per package (0098): each entry is a debt to pay down, and lint runs with --disable-nested-config.
+  // Delete an entry when its file is split. Regenerate: .kalfa/quests/max-lines-PLAN.md, "How the list is made".
+  "overrides": [
+    // Today's version (0002): frozen, nothing builds on it, it goes away job by job. Not split.
+    { "files": ["apps/fabrika/e2e.ts"], "rules": { "max-lines": ["error", 3563] } },
+    { "files": ["apps/fabrika/e2e/ask-desk.ts"], "rules": { "max-lines": ["error", 2452] } },
+    { "files": ["apps/fabrika/projects-e2e.ts"], "rules": { "max-lines": ["error", 1734] } },
+    { "files": ["apps/fabrika/src/desk/desk.laws.test.ts"], "rules": { "max-lines": ["error", 1060] } },
+    { "files": ["apps/fabrika/src/desk/desk.ts"], "rules": { "max-lines": ["error", 1285] } },
+    { "files": ["apps/fabrika/src/desk/keymap.ts"], "rules": { "max-lines": ["error", 1070] } },
+    { "files": ["apps/fabrika/src/editor/editor.laws.test.ts"], "rules": { "max-lines": ["error", 1355] } },
+    { "files": ["apps/fabrika/src/host/host.test.ts"], "rules": { "max-lines": ["error", 1086] } },
+    { "files": ["apps/fabrika/src/host/serve.ts"], "rules": { "max-lines": ["error", 1237] } },
+    { "files": ["apps/fabrika/src/main.ts"], "rules": { "max-lines": ["error", 1204] } },
+    { "files": ["apps/fabrika/src/tsh.test.ts"], "rules": { "max-lines": ["error", 1318] } },
+    { "files": ["apps/fabrika/src/tsh.ts"], "rules": { "max-lines": ["error", 1016] } },
+    { "files": ["apps/fabrika/src/window/ask-menu.review4.test.ts"], "rules": { "max-lines": ["error", 1200] } },
+    { "files": ["apps/fabrika/src/window/colors.test.ts"], "rules": { "max-lines": ["error", 1061] } },
+    { "files": ["apps/fabrika/src/window/desk.tsx"], "rules": { "max-lines": ["error", 1399] } },
+    { "files": ["apps/fabrika/src/window/frame.test.ts"], "rules": { "max-lines": ["error", 1719] } },
+    { "files": ["apps/fabrika/src/window/frame.ts"], "rules": { "max-lines": ["error", 1433] } },
+    { "files": ["apps/fabrika/src/window/frame.tsx"], "rules": { "max-lines": ["error", 1475] } },
+    { "files": ["packages/fabrika/src/agents/acp/harness.test.ts"], "rules": { "max-lines": ["error", 1977] } },
+    { "files": ["packages/fabrika/src/host/door.laws.test.ts"], "rules": { "max-lines": ["error", 2902] } },
+    { "files": ["packages/fabrika/src/host/door.ts"], "rules": { "max-lines": ["error", 1016] } },
+    { "files": ["packages/fabrika/src/host/fence.laws.test.ts"], "rules": { "max-lines": ["error", 1002] } },
+    { "files": ["packages/fabrika/src/host/laws.ts"], "rules": { "max-lines": ["error", 1464] } },
+    { "files": ["packages/fabrika/src/host/memory.ts"], "rules": { "max-lines": ["error", 1216] } },
+    { "files": ["packages/fabrika/src/host/rules.ts"], "rules": { "max-lines": ["error", 2097] } },
+    { "files": ["packages/fabrika/src/host/supervisor.ts"], "rules": { "max-lines": ["error", 1221] } },
+    { "files": ["packages/fabrika/src/mcp/bridge.test.ts"], "rules": { "max-lines": ["error", 1136] } },
+    { "files": ["packages/fabrika/src/program/program.test.ts"], "rules": { "max-lines": ["error", 1030] } },
+    { "files": ["packages/fabrika/src/program/program.ts"], "rules": { "max-lines": ["error", 2075] } },
+    { "files": ["packages/fabrika/src/shell/execute.ts"], "rules": { "max-lines": ["error", 1080] } },
+    { "files": ["packages/pipeline/src/code-host-github-writes.test.ts"], "rules": { "max-lines": ["error", 1225] } },
+    { "files": ["packages/pipeline/src/code-host-github.test.ts"], "rules": { "max-lines": ["error", 1214] } },
+    { "files": ["packages/pipeline/src/code-host-github.ts"], "rules": { "max-lines": ["error", 1283] } },
+    { "files": ["packages/pipeline/src/laws/ship-pbt.ts"], "rules": { "max-lines": ["error", 1306] } },
+    { "files": ["packages/pipeline/src/laws/tea-host.ts"], "rules": { "max-lines": ["error", 2206] } },
+    { "files": ["packages/pipeline/src/laws/world/lanes.ts"], "rules": { "max-lines": ["error", 1555] } },
+    { "files": ["packages/pipeline/src/stages/pipeline/lane-harness.ts"], "rules": { "max-lines": ["error", 1549] } },
+    {
+      "files": ["packages/pipeline/src/stages/pipeline/machine.laws.test.ts"],
+      "rules": { "max-lines": ["error", 2650] }
+    },
+    { "files": ["packages/pipeline/src/stages/pipeline/machine.ts"], "rules": { "max-lines": ["error", 1734] } },
+    { "files": ["packages/pipeline/src/stages/pipeline/program.ts"], "rules": { "max-lines": ["error", 2235] } },
+    { "files": ["packages/pipeline/src/stages/pipeline/work.test.ts"], "rules": { "max-lines": ["error", 1173] } },
+    { "files": ["packages/pipeline/src/stages/pipeline/work.ts"], "rules": { "max-lines": ["error", 1203] } },
+    { "files": ["packages/pipeline/src/stages/review/program.test.ts"], "rules": { "max-lines": ["error", 1529] } },
+    { "files": ["packages/pipeline/src/stages/ship/machine.test.ts"], "rules": { "max-lines": ["error", 1034] } },
+    { "files": ["packages/pipeline/src/stages/ship/program.test.ts"], "rules": { "max-lines": ["error", 1184] } },
+    { "files": ["programs/trace/src/window.tsx"], "rules": { "max-lines": ["error", 1190] } },
+    { "files": ["programs/tracker/src/ask-window.laws.test.ts"], "rules": { "max-lines": ["error", 1197] } },
+    { "files": ["programs/tracker/src/ask-window.tsx"], "rules": { "max-lines": ["error", 1394] } },
+    { "files": ["programs/tracker/src/window.tsx"], "rules": { "max-lines": ["error", 1079] } },
+    // next/, kalfa/ and CI tooling: split when next touched (0098).
+    { "files": [".github/ci/gate.repo.test.ts"], "rules": { "max-lines": ["error", 1120] } },
+    { "files": [".github/ci/scheduled.test.ts"], "rules": { "max-lines": ["error", 1250] } },
+    { "files": ["kalfa/ci/src/CI.test.ts"], "rules": { "max-lines": ["error", 2531] } },
+    { "files": ["kalfa/codehost/src/CodeHostTest.ts"], "rules": { "max-lines": ["error", 1416] } },
+    {
+      "files": ["kalfa/codehost/src/github/CodeHostGitHub.test-support.ts"],
+      "rules": { "max-lines": ["error", 1158] }
+    },
+    { "files": ["kalfa/codehost/src/github/CodeHostGitHub.test.ts"], "rules": { "max-lines": ["error", 1526] } },
+    { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
+    { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },
+    { "files": ["kalfa/config/src/Cli.test.ts"], "rules": { "max-lines": ["error", 1150] } },
+    { "files": ["kalfa/config/src/SettingGroup.disk.test.ts"], "rules": { "max-lines": ["error", 1075] } },
+    { "files": ["kalfa/config/src/SettingGroup.edit.test-support.ts"], "rules": { "max-lines": ["error", 1475] } },
+    { "files": ["kalfa/config/src/SettingGroup.flags.test.ts"], "rules": { "max-lines": ["error", 1328] } },
+    { "files": ["kalfa/config/src/SettingGroup.live.test.ts"], "rules": { "max-lines": ["error", 1970] } },
+    { "files": ["kalfa/config/src/SettingGroup.record.test-support.ts"], "rules": { "max-lines": ["error", 1417] } },
+    { "files": ["kalfa/config/src/SettingGroup.record.test.ts"], "rules": { "max-lines": ["error", 1368] } },
+    { "files": ["kalfa/config/src/SettingGroup.shared.test-support.ts"], "rules": { "max-lines": ["error", 1169] } },
+    { "files": ["kalfa/config/src/SettingGroup.snapshot.test-support.ts"], "rules": { "max-lines": ["error", 1713] } },
+    { "files": ["kalfa/config/src/SettingGroup.test.ts"], "rules": { "max-lines": ["error", 1813] } },
+    { "files": ["kalfa/diagnostics/src/Diagnostic.test-support.ts"], "rules": { "max-lines": ["error", 1153] } },
+    { "files": ["kalfa/git/src/Fetch.test-support.ts"], "rules": { "max-lines": ["error", 1243] } },
+    { "files": ["kalfa/git/src/History.test-support.ts"], "rules": { "max-lines": ["error", 4621] } },
+    { "files": ["kalfa/git/src/ProcessRepository.integration.test.ts"], "rules": { "max-lines": ["error", 1695] } },
+    { "files": ["kalfa/git/src/ProcessRepository.test.ts"], "rules": { "max-lines": ["error", 3906] } },
+    { "files": ["kalfa/git/src/ProcessRepository.ts"], "rules": { "max-lines": ["error", 1326] } },
+    { "files": ["kalfa/git/src/SharedLaws.test-support.ts"], "rules": { "max-lines": ["error", 3474] } },
+    { "files": ["kalfa/git/src/internal/parse.test.ts"], "rules": { "max-lines": ["error", 1124] } },
+    { "files": ["kalfa/github/src/GitHub.test.ts"], "rules": { "max-lines": ["error", 1445] } },
+    { "files": ["kalfa/github/src/GitHubLive.test.ts"], "rules": { "max-lines": ["error", 2432] } },
+    { "files": ["kalfa/github/src/Login.test.ts"], "rules": { "max-lines": ["error", 1324] } },
+    { "files": ["kalfa/ledger/src/Ledger.test-support.ts"], "rules": { "max-lines": ["error", 3166] } },
+    { "files": ["kalfa/ledger/src/LedgerTest.ts"], "rules": { "max-lines": ["error", 5578] } },
+    { "files": ["kalfa/markdown/src/Frontmatter.set.test-support.ts"], "rules": { "max-lines": ["error", 1507] } },
+    { "files": ["kalfa/permissions/src/Permissions.test-support.ts"], "rules": { "max-lines": ["error", 1094] } },
+    { "files": ["kalfa/secrets/src/Sign.test.ts"], "rules": { "max-lines": ["error", 1101] } },
+    { "files": ["kalfa/transport/src/Transport.test-support.ts"], "rules": { "max-lines": ["error", 2247] } },
+    {
+      "files": ["kalfa/transport/src/cloudflare/GatewayLaws.test-support.ts"],
+      "rules": { "max-lines": ["error", 2306] }
+    },
+    { "files": ["next/apps/fabrika/src/door.integration.test.ts"], "rules": { "max-lines": ["error", 6365] } },
+    {
+      "files": ["next/apps/fabrika/src/instance-one-file.integration.test.ts"],
+      "rules": { "max-lines": ["error", 1148] }
+    },
+    {
+      "files": ["next/apps/fabrika/src/instance-records.integration.test.ts"],
+      "rules": { "max-lines": ["error", 1170] }
+    },
+    { "files": ["next/apps/fabrika/src/instance-wire.integration.test.ts"], "rules": { "max-lines": ["error", 1324] } },
+    {
+      "files": ["next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts"],
+      "rules": { "max-lines": ["error", 2307] }
+    },
+    { "files": ["next/apps/fabrika/src/runtime.laws.integration.test.ts"], "rules": { "max-lines": ["error", 1162] } },
+    {
+      "files": ["next/apps/fabrika/src/start-child.laws.integration.test.ts"],
+      "rules": { "max-lines": ["error", 1336] }
+    },
+    { "files": ["next/apps/fabrika/src/worker-mail.integration.test.ts"], "rules": { "max-lines": ["error", 1062] } },
+    { "files": ["next/packages/libfabrika/src/Id.test.ts"], "rules": { "max-lines": ["error", 1163] } },
+    { "files": ["next/packages/libfabrika/src/access/Access.test.ts"], "rules": { "max-lines": ["error", 1106] } },
+    { "files": ["next/packages/libfabrika/src/client/Tezgah.laws.test.ts"], "rules": { "max-lines": ["error", 1669] } },
+    {
+      "files": ["next/packages/libfabrika/src/client/WindowMachine.laws.test.ts"],
+      "rules": { "max-lines": ["error", 5152] }
+    },
+    { "files": ["next/packages/libfabrika/src/client/WindowMachine.ts"], "rules": { "max-lines": ["error", 2274] } },
+    {
+      "files": ["next/packages/libfabrika/src/client/WindowStart.laws.test.ts"],
+      "rules": { "max-lines": ["error", 1625] }
+    },
+    {
+      "files": ["next/packages/libfabrika/src/cloudflare/connection.test.ts"],
+      "rules": { "max-lines": ["error", 1562] }
+    },
+    {
+      "files": ["next/packages/libfabrika/src/cloudflare/reload.laws.test.ts"],
+      "rules": { "max-lines": ["error", 1499] }
+    },
+    { "files": ["next/packages/libfabrika/src/cloudflare/runtime.ts"], "rules": { "max-lines": ["error", 2742] } },
+    {
+      "files": ["next/packages/libfabrika/src/email/Email.test-support.ts"],
+      "rules": { "max-lines": ["error", 1093] }
+    },
+    { "files": ["next/packages/libfabrika/src/gateway/Gateway.ts"], "rules": { "max-lines": ["error", 2324] } },
+    {
+      "files": ["next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts"],
+      "rules": { "max-lines": ["error", 1227] }
+    },
+    { "files": ["next/packages/libfabrika/src/gateway/TasksTest.ts"], "rules": { "max-lines": ["error", 1659] } },
+    { "files": ["next/packages/libfabrika/src/mcp/Tools.test.ts"], "rules": { "max-lines": ["error", 1488] } },
+    {
+      "files": ["next/packages/libfabrika/src/node/build/build-assets.integration.test.ts"],
+      "rules": { "max-lines": ["error", 1355] }
+    },
+    {
+      "files": ["next/packages/libfabrika/src/node/build/build-one-file.integration.test.ts"],
+      "rules": { "max-lines": ["error", 1583] }
+    },
+    {
+      "files": ["next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts"],
+      "rules": { "max-lines": ["error", 1608] }
+    },
+    {
+      "files": ["next/packages/libfabrika/src/node/repositories/internal/gitMemory.ts"],
+      "rules": { "max-lines": ["error", 1315] }
+    },
+    { "files": ["next/packages/libfabrika/src/processes/ChildrenTest.ts"], "rules": { "max-lines": ["error", 1750] } },
+    {
+      "files": ["next/packages/libfabrika/src/processes/ProgramMailTest.ts"],
+      "rules": { "max-lines": ["error", 1403] }
+    },
+    {
+      "files": ["next/packages/libfabrika/src/runtime/EffectFunctions.test.ts"],
+      "rules": { "max-lines": ["error", 1530] }
+    },
+    { "files": ["next/packages/libfabrika/src/runtime/MonitorTest.ts"], "rules": { "max-lines": ["error", 1201] } },
+    { "files": ["next/packages/libfabrika/src/runtime/Program.test.ts"], "rules": { "max-lines": ["error", 1875] } },
+    { "files": ["next/packages/libfabrika/src/runtime/ProgramMailTest.ts"], "rules": { "max-lines": ["error", 3013] } },
+    { "files": ["next/packages/libfabrika/src/runtime/ReloadTest.ts"], "rules": { "max-lines": ["error", 1838] } },
+    {
+      "files": ["next/packages/libfabrika/src/runtime/Runner.integration.test.ts"],
+      "rules": { "max-lines": ["error", 3691] }
+    },
+    { "files": ["next/packages/libfabrika/src/runtime/Runner.ts"], "rules": { "max-lines": ["error", 3291] } },
+    {
+      "files": ["next/packages/libfabrika/src/runtime/RunnerAdmissionTest.ts"],
+      "rules": { "max-lines": ["error", 1133] }
+    },
+    { "files": ["next/packages/libfabrika/src/runtime/RunnerHandsTest.ts"], "rules": { "max-lines": ["error", 1285] } },
+    {
+      "files": ["next/packages/libfabrika/src/runtime/RunnerSupervision.integration.test.ts"],
+      "rules": { "max-lines": ["error", 2423] }
+    },
+    { "files": ["next/packages/libfabrika/src/runtime/StartChildTest.ts"], "rules": { "max-lines": ["error", 2296] } },
+    {
+      "files": ["next/packages/libfabrika/src/runtime/internal/supervisor.laws.test.ts"],
+      "rules": { "max-lines": ["error", 1473] }
+    },
+    { "files": ["next/packages/libfabrika/src/settings/TomlEdit.test.ts"], "rules": { "max-lines": ["error", 1049] } },
+    { "files": ["next/packages/libfabrika/src/tasks/TasksTest.ts"], "rules": { "max-lines": ["error", 1338] } },
+    {
+      "files": ["next/packages/libfabrika/src/telemetry/Sink.integration.test.ts"],
+      "rules": { "max-lines": ["error", 1770] }
+    },
+    {
+      "files": ["next/packages/libfabrika/src/transport/Connection.test.ts"],
+      "rules": { "max-lines": ["error", 1068] }
+    },
+    { "files": ["next/programs/pipeline/src/Merger.laws.test.ts"], "rules": { "max-lines": ["error", 1053] } },
+    { "files": ["next/programs/tezgah/src/program.laws.test.ts"], "rules": { "max-lines": ["error", 1270] } },
+    // Not a max-lines entry. Tests walk a whole context with no key, to prove a forger finds nothing; Effect 4.1.3
+    // has no public way to list a context's entries. Product code never needs that walk.
+    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } }
+  ]
 }

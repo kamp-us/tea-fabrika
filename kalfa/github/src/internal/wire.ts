@@ -167,6 +167,16 @@ export const queryValues = (query: Schema.JsonObject): Result.Result<QueryRecord
     ),
   ).pipe(Result.map((entries) => Object.fromEntries(entries)));
 
+/**
+ * The query as the URL writes it: one pair per value, in key order as given, a list's key with `[]` after it, once per item, as
+ * GitHub's description writes a list (`cwes[]=79&cwes[]=284&cwes[]=22`). A bare key given twice GitHub reads as its last value
+ * only. An empty list writes nothing. No route declares a key that ends in `[]`, so no key is written as `k[][]`.
+ */
+export const queryPairs = (query: QueryRecord): ReadonlyArray<readonly [string, string]> =>
+  Object.entries(query).flatMap(([key, value]): ReadonlyArray<readonly [string, string]> =>
+    Array.isArray(value) ? value.map((each) => [`${key}[]`, String(each)] as const) : [[key, String(value)] as const],
+  );
+
 /** Whether a request that got no answer, or a 5xx, may have been carried out: a write that left may have been. */
 export const mayHaveApplied = (method: string, left: boolean): boolean => left && method !== "GET";
 
@@ -260,7 +270,19 @@ const links = (header: string): Result.Result<ReadonlyArray<Link>, string> => {
   };
 
   for (;;) {
+    // RFC 9110 section 5.6.1.2: a recipient skips empty list elements (a stray comma), any number of them. Each costs one step, so
+    // the header size the HTTP client allows is the bound.
     skip();
+
+    while (header[at] === ",") {
+      at += 1;
+      skip();
+    }
+
+    if (at >= header.length) {
+      // A header with no link at all is refused: GitHub leaves the header out when there is no other page.
+      return found.length === 0 ? broken : Result.succeed(found);
+    }
 
     if (header[at] !== "<") {
       return broken;
@@ -320,21 +342,20 @@ const links = (header: string): Result.Result<ReadonlyArray<Link>, string> => {
     });
     skip();
 
-    if (at >= header.length) {
-      return Result.succeed(found);
-    }
-
-    if (header[at] !== ",") {
+    // The comma, and any empty elements after it, are taken at the top of the loop.
+    if (at < header.length && header[at] !== ",") {
       return broken;
     }
-
-    at += 1;
   }
 };
 
 /**
  * The query of the `rel="next"` link of a `link` header, or none. A header that breaks RFC 8288, two next links, or a next URL
  * that does not parse is refused, with a message that names no part of the header.
+ *
+ * A key that ends in `[]` is the list under the key without it, even with one value, since that is how `queryPairs` sends a list
+ * and how GitHub echoes it. A bare key is a text when given once and a list when given twice. A bare key and its `[]` form make
+ * one list, in the link's order.
  */
 export const nextQuery = (link: string | undefined): Result.Result<Option.Option<QueryRecord>, string> => {
   if (link === undefined) {
@@ -358,16 +379,24 @@ export const nextQuery = (link: string | undefined): Result.Result<Option.Option
       return Result.fail("the next link is not a URL");
     }
 
-    const grouped = new Map<string, Array<string>>();
+    const grouped = new Map<string, { readonly values: Array<string>; list: boolean }>();
 
-    for (const [key, value] of parsed.searchParams) {
-      grouped.set(key, [...(grouped.get(key) ?? []), value]);
+    for (const [written, value] of parsed.searchParams) {
+      const list = written.endsWith("[]");
+      const key = list ? written.slice(0, -2) : written;
+      const group = grouped.get(key) ?? { values: [], list: false };
+
+      group.values.push(value);
+      group.list ||= list;
+      grouped.set(key, group);
     }
 
     return Result.succeed(
       Option.some(
         Object.fromEntries(
-          [...grouped].map(([key, values]) => [key, values.length === 1 ? (values[0] ?? "") : values] as const),
+          [...grouped].map(
+            ([key, { values, list }]) => [key, list || values.length > 1 ? values : (values[0] ?? "")] as const,
+          ),
         ),
       ),
     );

@@ -9,7 +9,7 @@
 // fail the test (`test`), or wait to be interrupted (`hold`). Without them the fixture runs plainly.
 import { type ChildProcess as NodeChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { appendFileSync, rmSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { checklist } from "@kampus/checklist";
@@ -36,6 +36,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type Browser, type BrowserContext, chromium, type Page, type WebSocket as PageSocket } from "playwright";
 import type { TestContext } from "vitest";
 import { heldPort } from "../src/port.test-support.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 const APP = resolve(import.meta.dirname, "..");
 
@@ -127,42 +128,20 @@ const note = (row: Readonly<Record<string, unknown>>) =>
     }
   });
 
-/** Undoes, while this worker exits, what its exit would leave behind: a folder, a child process.
- *  Vitest's fork worker calls `process.exit(1)` at the first message it sends once its parent is
- *  gone, and its runner sends a batched task update up to 100 ms after a test starts. So when the
- *  parent Vitest is stopped right after setup, the worker can exit in the middle of the scope's
- *  releases, which then never finish (scheduled run 43798557082 left a `fw.` home). Node runs
- *  `exit` listeners on that exit, synchronously, as the `tmp` package's graceful cleanup does. */
-const onExit = (undo: () => void) => {
-  process.on("exit", undo);
-
-  return () => process.off("exit", undo);
-};
-
 /** One owned resource: acquired, noted, then the planted fault if it names this one; released within
- *  10 s by the scope and noted again. The release is registered before the fault can fire. `undo`,
- *  if given, is the same release done synchronously, kept on the worker's exit until the scope's
- *  release has run. */
+ *  10 s by the scope and noted again. The release is registered before the fault can fire. When the
+ *  worker is killed first (Vitest sends it SIGKILL once its main process is gone), no release runs:
+ *  a home lives in the suite root and a child process is noted there, so main Vitest's sweep ends and
+ *  removes them (`suite-root.global-setup.ts`). */
 const owned = <A, E, R>(
   at: Resource,
   acquire: Effect.Effect<A, E, R>,
   release: (a: A) => Effect.Effect<unknown, unknown>,
   facts: (a: A) => Readonly<Record<string, unknown>> = () => ({}),
-  undo?: (a: A) => void,
 ) =>
-  Effect.acquireRelease(
-    Effect.flatMap(acquire, (a) =>
-      Effect.sync(() => ({ a, off: undo === undefined ? () => {} : onExit(() => undo(a)) })),
-    ),
-    ({ a, off }) =>
-      release(a).pipe(
-        Effect.timeout("10 seconds"),
-        Effect.ignore,
-        Effect.andThen(Effect.sync(off)),
-        Effect.andThen(note({ released: at })),
-      ),
+  Effect.acquireRelease(acquire, (a) =>
+    release(a).pipe(Effect.timeout("10 seconds"), Effect.ignore, Effect.andThen(note({ released: at }))),
   ).pipe(
-    Effect.map(({ a }) => a),
     Effect.tap((a) => note({ acquired: at, ...facts(a) })),
     Effect.tap(() =>
       fault?.at !== at
@@ -190,13 +169,13 @@ export const homeWithCredential = (credential: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const root = yield* SuiteRoot.provided;
 
     const dir = yield* owned(
       "home",
-      fs.makeTempDirectory({ directory: "/tmp", prefix: "fw." }),
+      root.folder("fw."),
       (dir) => fs.remove(dir, { recursive: true, force: true }),
       (dir) => ({ home: dir }),
-      (dir) => rmSync(dir, { recursive: true, force: true }),
     );
 
     const key = join(dir, "person");
@@ -244,6 +223,7 @@ const stop = (c: NodeChildProcess) =>
 /** The real `dev.ts` on a held port in `h`, ready when `/` answers. `env` adds to its environment. */
 export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
+    const root = yield* SuiteRoot.provided;
     const { port } = yield* owned(
       "port",
       heldPort(),
@@ -277,11 +257,10 @@ export const devServer = (h: Home, env: Readonly<Record<string, string>> = {}) =
         c.stderr?.on("data", (b: Buffer) => out.push(b.toString()));
 
         return c;
-      }),
-      stop,
+      }).pipe(Effect.tap((c) => (c.pid === undefined ? Effect.void : root.note(c.pid)))),
+      // Forgotten only once stopped: a dev.ts that outlives its release stays noted for the sweep.
+      (c) => stop(c).pipe(Effect.andThen(c.pid === undefined ? Effect.void : root.forget(c.pid))),
       (c) => ({ pid: c.pid, port }),
-      // dev.ts ends its own detached group on SIGTERM; the exit cannot wait for that.
-      (c) => c.kill("SIGTERM"),
     );
 
     // Ready when the real root answers; a child that exits first fails with what it said.

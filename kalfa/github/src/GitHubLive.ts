@@ -9,7 +9,8 @@
  * goes to GitHub. `fetch` follows no redirect itself: the client follows each by hand, and drops the token, `proxy-authorization`
  * and `cookie` for good once a hop leaves the address's origin, so a token never reaches another host. The token is in no URL, no
  * span, no log line and no error. A rate limit is waited out on the Clock, one second past GitHub's time, and the request sent
- * again through the login, while all of one request's waiting stays within `github.longest-wait`.
+ * again through the login, while all of one request's waiting stays within `github.longest-wait`. A query list goes out as its
+ * key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
  */
 import { Effect, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient, type HttpClientError, HttpClient, HttpClientRequest, UrlParams } from "effect/http";
@@ -83,7 +84,7 @@ export const layer = <L extends Login.Login>(options: {
         }
 
         const built = HttpClientRequest.make(request.method)(request.path, {
-          urlParams: UrlParams.fromInput(request.query),
+          urlParams: UrlParams.make(wire.queryPairs(request.query)),
           headers: {
             accept: request.accept ?? "application/vnd.github+json",
             "x-github-api-version": GitHub.apiVersion,

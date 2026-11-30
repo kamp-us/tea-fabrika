@@ -275,10 +275,12 @@ const drawn1 = Arbitrary.all({
 
 // H1, what a request carries. Plant: join with `new URL(path, apiUrl)` (l's prefix is lost); join by plain concatenation (k's trailing
 // slash writes `//repos`); join a list with commas (o); write the query by hand with no encoding (n's `&` splits a value); send
-// `2026-03-10`; leave the client's trace propagation on (a `traceparent` shows).
+// `2026-03-10`; leave the client's trace propagation on (a `traceparent` shows); write a list as its bare key repeated, as
+// `UrlParams.fromInput` does (o's lists show `exclude=`); write `[]` only for two items or more (o's list of one); write `exclude[]=`
+// for an empty list (o's empty list); write the key's `[]` by hand as `%5B%5D` before encoding (n's marks show `%255B`).
 describe("H1, what a request carries", () => {
   it.effect.prop(
-    "over the real fetch client, the URL is the address with one trailing slash dropped, the filled path, then the query as URLSearchParams writes it, a list as its key repeated; the headers are accept, the API date, a fixed user agent, the token, and a JSON content type exactly when a body goes, whose text is the Request's body as JSON; no trace header",
+    "over the real fetch client, the URL is the address with one trailing slash dropped, the filled path, then the query as URLSearchParams writes it, a list as its key with [] after it once per item and an empty list as nothing; the headers are accept, the API date, a fixed user agent, the token, and a JSON content type exactly when a body goes, whose text is the Request's body as JSON; no trace header",
     { drawn: drawn1 },
     ({ drawn }) =>
       Effect.gen(function* () {
@@ -367,6 +369,35 @@ describe("H1, what a request carries", () => {
         expect(GitHub.apiVersion).toBe(API_VERSION);
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
+  );
+
+  // Plant: go back to `UrlParams.fromInput` (`cwes=79&cwes=284&cwes=22`); write a list as `cwes[0]=79` in the product and in
+  // `queryString` together (the property stays green, this goes red).
+  it.effect(
+    "vector: GitHub's own example of a list, cwes[]=79&cwes[]=284&cwes[]=22, is the query a list of three goes out as",
+    () =>
+      // vector: the example of `cwes` on `GET /advisories` in GitHub's description, `@octokit/openapi-types` 29.0.1, `types.d.ts:92277`.
+      Effect.gen(function* () {
+        const run = yield* through(
+          send(
+            makeRequest({
+              method: "GET",
+              path: "/advisories",
+              query: { cwes: ["79", "284", "22"] },
+              auth: GitHub.Auth.None(),
+            }),
+          ),
+          { login: "unused", apiUrl: "https://api.github.com" },
+          () => reply("[]"),
+        );
+
+        expect(Exit.isSuccess(run.exit)).toBe(true);
+
+        const url = new URL(run.seen[0]?.url ?? "https://api.github.com/");
+
+        expect(url.pathname).toBe("/advisories");
+        expect(decodeURIComponent(url.search)).toBe("?cwes[]=79&cwes[]=284&cwes[]=22");
+      }),
   );
 });
 

@@ -9,18 +9,31 @@
  * its own.
  */
 import { Setting, type SettingGroup } from "@kalfa/config";
-import { Duration, Option, Schema } from "effect";
+import { Schema } from "effect";
 
 const ADDRESS = "an https address with no user, password, query or fragment, as https://api.github.com";
 
-// Whether a text is an address the token may be sent to: https, and nothing a second secret or a second place could hide in.
-const isAddress = (text: string): boolean =>
-  !text.includes("?") &&
-  !text.includes("#") &&
-  Option.match(Schema.decodeUnknownOption(Schema.URLFromString)(text), {
-    onNone: () => false,
-    onSome: (url) => url.protocol === "https:" && url.username === "" && url.password === "",
-  });
+// A host label (RFC 1123): letters, digits and inner hyphens, 1 to 63 long.
+const LABEL = String.raw`[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`;
+
+// The last label starts with a letter, so the URL parser never reads the host as a number (`foo.123`, `0x7f.1`).
+const TOP = String.raw`[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`;
+
+// 0 to 255 with no leading zero (RFC 3986 dec-octet), so `010` is never read as octal.
+const OCTET = String.raw`(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
+
+// 1 to 65535 with no leading zero.
+const PORT = String.raw`(?:[1-9]\d{0,3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])`;
+
+// A path character (RFC 3986 pchar): no `?`, `#`, `\`, white space or bare `%`.
+const PCHAR = String.raw`(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})`;
+
+// The whole rule as one pattern; the `u` flag is what gives it a JSON Schema form. No `@` can come before the path, so there is no
+// user or password; no `?` or `#` anywhere, so no query or fragment.
+const PATTERN = new RegExp(
+  String.raw`^https://(?:(?:${LABEL}\.)*${TOP}|${OCTET}(?:\.${OCTET}){3})(?::${PORT})?(?:/${PCHAR}*)*$`,
+  "u",
+);
 
 /**
  * Where GitHub's REST API answers: an https address with no user, password, query or fragment.
@@ -28,45 +41,50 @@ const isAddress = (text: string): boolean =>
  * **Details**
  *
  * The token goes to this address, so `http:` is refused, and a user or password part would be a second secret in a plain
- * setting. The refusal's message names the rule and holds no part of the text.
+ * setting. It is one pattern, so the editor's JSON Schema checks it exactly: a host name or an IPv4 address, a port from 1 to
+ * 65535, and a path of plain characters and `%` escapes. Every text it takes, the URL parser reads as https on the host as
+ * written, with no user, password, query or fragment. The refusal's message names the rule and holds no part of the text.
  *
  * @category models
  */
-export const ApiUrl = Schema.String.check(Schema.makeFilter((text: string) => isAddress(text) || ADDRESS)).pipe(
-  Schema.brand("@kalfa/github/ApiUrl"),
-);
+export const ApiUrl = Schema.String.check(Schema.isPattern(PATTERN, { message: `Expected ${ADDRESS}` }))
+  .annotate({
+    title: "an https address",
+    description:
+      "Write it as https://, a host, and an optional port and path, with no user, password, query or fragment, such as https://api.github.com or https://<host>/api/v3.",
+  })
+  .pipe(Schema.brand("@kalfa/github/ApiUrl"));
 
 /**
- * A length of time, as `30 seconds`.
+ * A length of time above zero, as `30 seconds`: config's duration text, branded.
  *
  * @category models
  */
-export const PollInterval = Schema.String.check(
-  Schema.makeFilter(
-    (text: string) =>
-      Option.isSome(Schema.decodeUnknownOption(Schema.DurationFromString)(text)) || "a length of time, as 30 seconds",
-  ),
-).pipe(Schema.brand("@kalfa/github/PollInterval"));
+export const PollInterval = Setting.DurationText.pipe(Schema.brand("@kalfa/github/PollInterval"));
+
+// The units config's duration text reads, nanos included.
+const UNITS = "nanos?|micros?|millis?|seconds?|minutes?|hours?|days?|weeks?";
+
+// Never wait: a whole zero and a unit, as `0 seconds`. One pattern, so it has a JSON Schema form; the `u` flag gives it one.
+const NoWait = Schema.String.check(Schema.isPattern(new RegExp(String.raw`^0+\s+(?:${UNITS})$`, "u")));
 
 /**
- * A length of time from 0 up, as `15 minutes`: not negative, and not `Infinity`.
+ * A length of time from 0 up, as `15 minutes`: `0 seconds` never waits, and any other length is config's duration text.
  *
  * **Details**
  *
- * `Schema.DurationFromString` reads `-5 seconds` and `Infinity` too, so this checks the length it read: a request must never wait
- * for ever. The refusal's message names the rule and holds no part of the text.
+ * A request must never wait for ever, so `Infinity` and a negative length are refused, and so is a text Effect reads as zero by
+ * rounding or sign, as `0.4 nanos` or `-0 seconds`: zero is written as a whole zero. The refusal's message names the rule and holds
+ * no part of the text.
  *
  * @category models
  */
-export const LongestWait = Schema.String.check(
-  Schema.makeFilter(
-    (text: string) =>
-      Option.exists(
-        Schema.decodeUnknownOption(Schema.DurationFromString)(text),
-        (length) => Duration.isFinite(length) && !Duration.isNegative(length),
-      ) || "a length of time from 0 up, as 15 minutes",
-  ),
-).pipe(Schema.brand("@kalfa/github/LongestWait"));
+export const LongestWait = Schema.Union([NoWait, Setting.DurationText])
+  .annotate({
+    title: "a length of time from 0 up",
+    description: "Write it as text: 0 seconds to never wait, or a length above zero, such as 15 minutes.",
+  })
+  .pipe(Schema.brand("@kalfa/github/LongestWait"));
 
 /**
  * How many redirects one call follows: from 0 to 20, the most `fetch` follows by itself.

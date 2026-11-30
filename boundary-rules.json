@@ -77,7 +77,7 @@
       "pure": false
     },
     "kalfa-secrets": {
-      "imports": ["kalfa-config", "kalfa-diagnostics", "kalfa-permissions"],
+      "imports": ["kalfa-config", "kalfa-diagnostics", "kalfa-ledger", "kalfa-permissions"],
       "pure": false
     },
     "kalfa-codehost": {
