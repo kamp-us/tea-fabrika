@@ -352,7 +352,7 @@ const reached = (step: typeof Step2997.Type, old: string | undefined, next: stri
     case "multibyte_boundary":
       return nextParts.length > 1 && nextParts[0] === width - 1 + (step.pick % 2);
     case "three_parts":
-      return Arr.join(Arr.sort([oldParts.length, nextParts.length], Order.Number), ",") === "2,3";
+      return Arr.join(Arr.map(Arr.sort([oldParts.length, nextParts.length], Order.Number), String), ",") === "2,3";
   }
 };
 

@@ -411,13 +411,13 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
 
                 if (charged !== undefined) {
                   const size = bytes(text);
-                  const [old, key] = Stored.match(charged.stored, {
-                    // The first save also stores the process's key.
-                    none: () => [0, bytes(options.process)],
-                    some: (row) => [row.size, 0],
+                  // The first save also stores the process's key.
+                  const grown = Stored.match(charged.stored, {
+                    none: () => size + bytes(options.process),
+                    some: (row) => size - row.size,
                   });
                   // One checkpoint write when any row changed: equal text has equal rows at the store's width.
-                  charged.account.change("checkpoint", written > 0 ? 1 : 0, size - old + key, at, isRecovery);
+                  charged.account.change("checkpoint", written > 0 ? 1 : 0, grown, at, isRecovery);
                 }
 
                 for (const { id, rev, pos } of placed) {
