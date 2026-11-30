@@ -65,7 +65,7 @@ export const RuleDraw = Schema.Struct({
 
 export type RuleDraw = typeof RuleDraw.Type;
 
-export const pick = (draw: RuleDraw, n: number): number => draw.picks[n % draw.picks.length] ?? n;
+const pick = (draw: RuleDraw, n: number): number => draw.picks[n % draw.picks.length] ?? n;
 
 /** The length bound a text rule draws: 1 to 6. */
 const bound = (draw: RuleDraw) => (pick(draw, 0) % 6) + 1;
@@ -89,7 +89,7 @@ export type RuleClass = "object" | "array" | "string" | "number";
 export const RULE_CLASSES: ReadonlyArray<RuleClass> = ["object", "array", "string", "number"];
 
 /** One value a rule's setting is read with, and whether its class says the start takes it. */
-export interface Value {
+interface Value {
   readonly label: string;
   readonly value: Plain;
   readonly accepted: boolean;
@@ -98,7 +98,7 @@ export interface Value {
 }
 
 /** One rule of (a): its class, the schema of its setting, what it says it wants, and the values of (b) around its line. */
-export interface Rule {
+interface Rule {
   readonly id: RuleClass;
   readonly schema: PlainCodec;
   readonly expected: string;
