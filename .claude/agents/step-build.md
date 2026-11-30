@@ -1,6 +1,6 @@
 ---
 name: step-build
-description: The laws-and-build step for one ticket. Use when the lead hands a ticket with an approved plan to the one agent that writes its laws and then its build, or sends fixes back to it.
+description: The laws-and-build step for one ticket. Use when the lead hands a ticket with a plan the lead has read to the one agent that writes its laws and then its build, or sends fixes back to it.
 model: opus
 effort: medium
 disallowedTools: Agent

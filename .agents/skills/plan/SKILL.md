@@ -7,8 +7,8 @@ description: Write the plan for one pull request, read-only, as the pipeline's p
 
 You write one pull request's plan, and only the plan file. A good plan lets one agent write the laws and the build
 without asking anything: it starts from the code as built, follows what is already decided, and names a law, with
-the break that turns it red, for every class of input the code must handle. The lead reads it and approves it or
-sends it back. Return it unsigned: only the lead fills the blank approval line on line one.
+the break that turns it red, for every class of input the code must handle. The lead reads it, answers what it can
+and sends a new design call to the owner. The plan carries no approval line.
 
 ## Look first
 
