@@ -137,10 +137,19 @@ it("K3 scenario: no file of the package names a signature for a human being; the
   }
 });
 
-// Plant: export one more helper from either entry; leave `FetchTest` out of `/test`.
+// Plant: export one more helper from either entry; leave `FetchTest` out of `/test`; leak a carrier helper into `FetchTest`.
 it("K4 scenario: the public test entries export only what a caller needs", () => {
   expect(Object.keys(RepositoryTest).sort(), "/test").toEqual(["FetchTest", "settings", "suite"]);
   expect(Object.keys(HistoryTest).sort(), "/test/History").toEqual(["shapes", "textureArb"]);
+  expect(Object.keys(RepositoryTest.FetchTest).sort(), "/test's FetchTest").toEqual([
+    "NOWHERE",
+    "ORIGIN",
+    "fetchCarrier",
+    "holdGate",
+    "readBack",
+    "recorder",
+    "suite",
+  ]);
 });
 
 // What K5 leaves out: a test names a time on purpose, the two test layers hold test settings, and `Settings.ts` is where limits are named.

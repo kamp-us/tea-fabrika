@@ -92,7 +92,9 @@ jobs:
       matrix:
         shard: [test, integration, visual]
     env:
+      # Two names for one depth: next/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (depth.repo.test.ts).
       FABRIKA_TEST_DEPTH: full
+      KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
       # Turborepo's remote cache, as check.yaml's turbo job reads it (kalfa/turbo-cache).
       TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev

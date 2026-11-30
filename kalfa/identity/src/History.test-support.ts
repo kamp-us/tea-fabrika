@@ -3,12 +3,15 @@
 // sign flows a leak law watches. Every generator is an Effect `Arbitrary`, so the package needs no `fast-check`.
 //
 // The model here is a plain list of keys and an `if` for each reason the plan lists, written from the plan's check order, not from the product. A body is
-// bent here with `JSON.stringify` in the schema's field order, so a law that signs a malformed body never leans on the product's own `read`.
+// bent here with `JSON.stringify` in the schema's field order, so a law that signs a malformed body never leans on the product's own `read`. Each row names
+// its human by number (0 is the created human), and the model holds the humans and the invites too: `Invite.test-support.ts` judges the invite moves, and
+// `judge` here counts their keys as used.
 import { Arbitrary, Option, Result, Schema } from "effect";
 import * as Change from "./Change.ts";
 import type { ChangeRefused, Reason } from "./Errors.ts";
 import * as Ids from "./Ids.ts";
-import { type Agent, type Key, type Kind, Origin, State } from "./Key.ts";
+import { Kept } from "./Kept.ts";
+import { type Agent, type Key, type Kind, type OwnKind, Origin, State } from "./Key.ts";
 import { between, bytes, idText, makePair, type Pair, utf8 } from "./Keys.test-support.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
@@ -81,6 +84,13 @@ export interface Ctx {
   readonly agentIds: ReadonlyArray<Ids.AgentId>;
   readonly agentNames: ReadonlyArray<Ids.AgentName>;
 }
+
+/** The id of a human by its number: 0 is the scene's created human, and each other number names one more. */
+export const humanId = (ctx: Ctx, h: number): Ids.HumanId =>
+  h === 0 ? ctx.human : Ids.HumanId.make(`${ctx.human}-${h}`);
+
+/** A signed value as the membership log keeps it, at a time: 0 unless a law needs another. */
+export const kept = (signed: Signed.Signed, keptAt = 0): Kept => new Kept({ signed, keptAt });
 
 export const contextFor = (scene: Scene): Ctx => ({
   world: makeWorld(scene.salt),
@@ -260,29 +270,87 @@ export const signedMove = (ctx: Ctx, move: Move): Signed.Signed => {
 
 // ---- the model: a plain list of keys
 
+/** Why a key of the model is out: a revoke (who signed it and the key it named), or its human starting over (who granted the new key, and the invite). */
+type Out =
+  | { readonly revokedBy: number; readonly revokedKey: number }
+  | { readonly startedOverBy: number; readonly invite: number };
+
 /**
- * One key of the model: its number in the world, its kind, who let it in (`undefined` for a key that came with the project), who put it out, and for a key of
- * kind `agent` the agent its grant named. A project has one human, so every agent is that human's.
+ * One key of the model: its number in the world, its kind, its human's number, who let it in (`undefined` for a key that came with the project), why it is
+ * out (`undefined` while it is in), and for a key of kind `agent` the agent its grant named.
  */
-interface Row {
+export interface Row {
   readonly n: number;
   readonly kind: Kind;
+  readonly human: number;
   readonly grantedBy: number | undefined;
-  readonly out: { readonly revokedBy: number; readonly revokedKey: number } | undefined;
+  readonly out: Out | undefined;
   readonly agent?: Named;
+}
+
+/** What an invite of the model brings. */
+export type BringsRow =
+  | { readonly _: "newHuman" }
+  | { readonly _: "sameHuman" }
+  | { readonly _: "ownKey"; readonly kind: OwnKind };
+
+/** Where an invite of the model stands: the key that accepted it, its kind, the sheet it carried, and who granted it. */
+type InviteStateRow =
+  | { readonly _: "open" }
+  | { readonly _: "accepted"; readonly key: number; readonly kind: OwnKind; readonly sheet: number | undefined }
+  | {
+      readonly _: "granted";
+      readonly key: number;
+      readonly kind: OwnKind;
+      readonly sheet: number | undefined;
+      readonly grantedBy: number;
+    };
+
+/** An invite of the model: the number of its key, the human's number, what it brings, who made it, when, and where it stands. */
+export interface InviteRow {
+  readonly n: number;
+  readonly human: number;
+  readonly brings: BringsRow;
+  readonly invitedBy: number;
+  readonly invitedAt: number;
+  readonly state: InviteStateRow;
+}
+
+/** One join of a human of the model. */
+type JoinRow =
+  | { readonly _: "created" }
+  | { readonly _: "invited"; readonly invite: number; readonly invitedBy: number; readonly grantedBy: number };
+
+/** A human of the model: its number, and how it joined, oldest first. */
+interface HumanRow {
+  readonly h: number;
+  readonly joins: ReadonlyArray<JoinRow>;
 }
 
 export interface Model {
   readonly rows: ReadonlyArray<Row>;
+  readonly humans: ReadonlyArray<HumanRow>;
+  readonly invites: ReadonlyArray<InviteRow>;
 }
 
-/** The model of a project that was just created by key 0 and sheet 1. */
+/** The model of a project that was just created by key 0 and sheet 1, for human 0. */
 export const modelCreated: Model = {
   rows: [
-    { n: 0, kind: "human", grantedBy: undefined, out: undefined },
-    { n: 1, kind: "recovery", grantedBy: undefined, out: undefined },
+    { n: 0, kind: "human", human: 0, grantedBy: undefined, out: undefined },
+    { n: 1, kind: "recovery", human: 0, grantedBy: undefined, out: undefined },
   ],
+  humans: [{ h: 0, joins: [{ _: "created" }] }],
+  invites: [],
 };
+
+/**
+ * Whether a key number was ever used in a model: a key, in or out, an invite's key, or a key or sheet that accepted an invite. One public key has one use.
+ */
+export const usedIn = (model: Model, n: number): boolean =>
+  model.rows.some((row) => row.n === n) ||
+  model.invites.some(
+    (invite) => invite.n === n || (invite.state._ !== "open" && (invite.state.key === n || invite.state.sheet === n)),
+  );
 
 type Verdict = { readonly _: "ok"; readonly model: Model } | { readonly _: "refused"; readonly reason: Reason };
 
@@ -321,28 +389,32 @@ export const judge = (model: Model, move: Move): Verdict => {
   }
 
   if (move._ === "grant") {
-    if (at(move.target) !== undefined) {
+    if (usedIn(model, move.target)) {
       return refused("KeyKnown");
     }
 
-    const row: Row = { n: move.target, kind: move.kind, grantedBy: signer.n, out: undefined };
+    const row: Row = { n: move.target, kind: move.kind, human: signer.human, grantedBy: signer.n, out: undefined };
 
     if (move.kind !== "agent") {
-      return { _: "ok", model: { rows: [...model.rows, row] } };
+      return { _: "ok", model: { ...model, rows: [...model.rows, row] } };
     }
 
-    // An agent's id is never used again, whether its key is in or out; its name is free once its key is out.
+    // An agent's id is never used again, whether its key is in or out; its name is free once its key is out, and unique among its own human's agents.
     const agent = agentOf(move);
 
     if (model.rows.some((each) => each.agent?.id === agent.id)) {
       return refused("AgentKnown");
     }
 
-    if (model.rows.some((each) => each.out === undefined && each.agent?.name === agent.name)) {
+    if (
+      model.rows.some(
+        (each) => each.out === undefined && each.human === signer.human && each.agent?.name === agent.name,
+      )
+    ) {
       return refused("NameTaken");
     }
 
-    return { _: "ok", model: { rows: [...model.rows, { ...row, agent }] } };
+    return { _: "ok", model: { ...model, rows: [...model.rows, { ...row, agent }] } };
   }
 
   const target = at(move.target);
@@ -364,6 +436,7 @@ export const judge = (model: Model, move: Move): Verdict => {
   return {
     _: "ok",
     model: {
+      ...model,
       rows: model.rows.map((row) =>
         row.n === target.n || (row.out === undefined && CLIENT_KINDS.includes(row.kind) && row.grantedBy === target.n)
           ? { ...row, out }
@@ -373,31 +446,46 @@ export const judge = (model: Model, move: Move): Verdict => {
   };
 };
 
+/** The state a key of a model must have. */
+const stateFor = (ctx: Ctx, out: Out | undefined): State => {
+  if (out === undefined) {
+    return State.cases.in.make({});
+  }
+
+  return "invite" in out
+    ? State.cases.startedOver.make({
+        startedOverBy: ctx.world(out.startedOverBy).key,
+        invite: ctx.world(out.invite).key,
+      })
+    : State.cases.out.make({ revokedBy: ctx.world(out.revokedBy).key, revokedKey: ctx.world(out.revokedKey).key });
+};
+
 /** The keys a project must hold for a model, in the order they came. */
 export const keysFor = (ctx: Ctx, model: Model): ReadonlyArray<Key> =>
   model.rows.map((row): Key => ({
     id: ctx.world(row.n).key,
     kind: row.kind,
-    human: ctx.human,
+    human: humanId(ctx, row.human),
     origin:
       row.grantedBy === undefined
         ? Origin.cases.created.make({})
         : Origin.cases.granted.make({ grantedBy: ctx.world(row.grantedBy).key }),
-    state:
-      row.out === undefined
-        ? State.cases.in.make({})
-        : State.cases.out.make({
-            revokedBy: ctx.world(row.out.revokedBy).key,
-            revokedKey: ctx.world(row.out.revokedKey).key,
-          }),
+    state: stateFor(ctx, row.out),
   }));
 
-/** The agents a project must hold for a model, in the order they came: one for each key of kind `agent`, with its key. */
+/** The agents a project must hold for a model, in the order they came: one for each key of kind `agent`, with its key and its human. */
 export const agentsFor = (ctx: Ctx, model: Model): ReadonlyArray<Agent> =>
   model.rows.flatMap((row): ReadonlyArray<Agent> =>
     row.agent === undefined
       ? []
-      : [{ id: row.agent.id, name: row.agent.name, human: ctx.human, key: Option.some(ctx.world(row.n).key) }],
+      : [
+          {
+            id: row.agent.id,
+            name: row.agent.name,
+            human: humanId(ctx, row.human),
+            key: Option.some(ctx.world(row.n).key),
+          },
+        ],
   );
 
 /** The agents a project holds, as plain data: what a law compares with `agentsFor`. */
@@ -441,7 +529,7 @@ interface Step {
 }
 
 /** A source of numbers: each call gives a whole number below `limit`, from the scene's drawn numbers. */
-const numbers = (picks: ReadonlyArray<number>) => {
+export const numbers = (picks: ReadonlyArray<number>) => {
   let index = 0;
 
   return (limit: number): number => {
@@ -452,11 +540,11 @@ const numbers = (picks: ReadonlyArray<number>) => {
   };
 };
 
-const nth = <A>(list: ReadonlyArray<A>, next: (limit: number) => number): A | undefined =>
+export const nth = <A>(list: ReadonlyArray<A>, next: (limit: number) => number): A | undefined =>
   list.length === 0 ? undefined : list[next(list.length)];
 
 /** The next move at a model: a move that is valid most of the time, and one of each way to be wrong the rest. */
-const nextMove = (ctx: Ctx, model: Model, next: (limit: number) => number): Move => {
+export const nextMove = (ctx: Ctx, model: Model, next: (limit: number) => number): Move => {
   const fresh = Math.max(...model.rows.map((row) => row.n)) + 1;
   const live = model.rows.filter((row) => row.out === undefined);
   const humans = live.filter((row) => row.kind === "human");
@@ -646,7 +734,7 @@ const revoke = (signer: number, target: number): Move => ({ _: "revoke", signer,
 const REVOKES: ReadonlyArray<Move> = [revoke(N.L, N.P), revoke(N.L, N.R), revoke(N.D, N.Q)];
 
 /** A project a law probes: the project, the model it must match, and every value signed on the way. */
-interface Fixture {
+export interface Fixture {
   readonly ctx: Ctx;
   readonly project: Project;
   readonly model: Model;
@@ -665,7 +753,7 @@ export const fold = (ctx: Ctx, from: Fixture | undefined, moves: ReadonlyArray<M
   return moves.reduce((fixture, move): Fixture => {
     const verdict = judge(fixture.model, move);
     const signed = signedMove(ctx, move);
-    const applied = fixture.project.apply(signed);
+    const applied = fixture.project.apply(kept(signed));
 
     if (verdict._ !== "ok" || Result.isFailure(applied)) {
       throw new Error(
@@ -694,48 +782,6 @@ export const succeeded = <A, E>(result: Result.Result<A, E>): A => {
   }
 
   return result.success;
-};
-
-// ---- sign flows: what a leak law watches
-
-/** One move of each class the plan names, valid or not: every refusal reason is reached, and a grant and a revoke that are taken. The first two are an agent grant
- * that names an id used before (`AgentKnown`) and one that names a name in use (`NameTaken`). */
-const PROBE_MOVES: ReadonlyArray<Move> = [
-  { _: "grant", signer: N.D, target: 310, kind: "agent", agent: agentFor(N.R2) },
-  { _: "grant", signer: N.D, target: 311, kind: "agent", agent: { id: agentFor(311).id, name: agentFor(N.A).name } },
-  { _: "grant", signer: N.D, target: 300, kind: "window" },
-  { _: "grant", signer: N.L, target: 301, kind: "human" },
-  { _: "revoke", signer: N.L, target: N.W },
-  { _: "grant", signer: N.Z, target: 302, kind: "window" },
-  { _: "grant", signer: N.P, target: 303, kind: "window" },
-  { _: "grant", signer: N.W, target: 304, kind: "window" },
-  { _: "grant", signer: N.D, target: N.L, kind: "window" },
-  { _: "revoke", signer: N.D, target: N.Z },
-  { _: "revoke", signer: N.D, target: N.D },
-  { _: "revoke", signer: N.D, target: N.S },
-  { _: "swapped", signer: N.D, target: 305 },
-  { _: "forged", envelope: N.L, signedBy: N.D, target: 306 },
-  { _: "form", signer: N.D, target: 307, form: "an extra key" },
-  { _: "kind", signer: N.D, target: 308, kind: "passkey" },
-  { _: "other", signer: N.D, target: 309 },
-  { _: "created", signer: N.D },
-];
-
-/**
- * The sign flows of a scene: every change it can write, each signed by the device's stand-in Signer and by a Signer that fails, and one signed value of each
- * class, applied to the final fixture.
- */
-export const signFlows = (scene: Scene) => {
-  const fixture = finalFixture(scene);
-  const { ctx } = fixture;
-
-  return {
-    fixture,
-    signer: ctx.world(N.D),
-    changes: changesFor(scene),
-    applies: PROBE_MOVES.map((move) => signedMove(ctx, move)),
-    pairs: Object.values(N).map((n) => ctx.world(n)),
-  };
 };
 
 // ---- membership: the answers a service over a log must give, the model with its resends

@@ -4,11 +4,13 @@
  * **Details**
  *
  * `take` never changes the value it is called on: the index is a persistent map from each kept change's one text (`Signed.Json`) to its revision. A resend is
- * the same text, byte for byte. A signed value whose text cannot be written got past the types: it is no kept change, and `take` refuses it as `Project` does.
+ * the same text, byte for byte, whatever time it comes at. A signed value whose text cannot be written got past the types: it is no kept change, and `take`
+ * refuses it as `Project` does.
  */
 import { HashMap, Option, Result, Schema } from "effect";
 import type { ChangeRefused } from "../Errors.ts";
 import { Revision } from "../Ids.ts";
+import type { Kept } from "../Kept.ts";
 import { Project } from "../Project.ts";
 import * as Signed from "../Signed.ts";
 
@@ -39,20 +41,20 @@ export class Held {
     return Option.flatMap(textOf(signed), (text) => HashMap.get(this.#kept, text));
   }
 
-  /** One more change: `Project.created` on an empty value, `project.apply` otherwise. */
-  take(signed: Signed.Signed): Result.Result<Held, ChangeRefused> {
+  /** One more kept change: `Project.created` on an empty value, `project.apply` otherwise. */
+  take(kept: Kept): Result.Result<Held, ChangeRefused> {
     const next = Option.match(this.project, {
-      onNone: () => Project.created(signed),
-      onSome: (project) => project.apply(signed),
+      onNone: () => Project.created(kept.signed),
+      onSome: (project) => project.apply(kept),
     });
 
     return Result.map(next, (project) => {
-      const kept = Option.match(textOf(signed), {
+      const index = Option.match(textOf(kept.signed), {
         onNone: () => this.#kept,
         onSome: (text) => HashMap.set(this.#kept, text, project.revision),
       });
 
-      return new Held(Option.some(project), kept);
+      return new Held(Option.some(project), index);
     });
   }
 }

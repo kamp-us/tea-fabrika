@@ -10,7 +10,7 @@
 import { Context, Schema, type Effect } from "effect";
 import type { IdentityUnavailable } from "./Errors.ts";
 import { Revision } from "./Ids.ts";
-import type { Signed } from "./Signed.ts";
+import type { Kept } from "./Kept.ts";
 
 /**
  * An append that named the revision it read, and the log has moved: what it expected and the log's head now.
@@ -30,14 +30,14 @@ export class RevisionConflict extends Schema.TaggedError<RevisionConflict, { rea
 export class MembershipLog extends Context.Service<
   MembershipLog,
   {
-    /** Every change kept after `after`, oldest first: the one at after + 1 first. Past the head: none. */
-    readonly read: (after: Revision) => Effect.Effect<ReadonlyArray<Signed>, IdentityUnavailable>;
+    /** Every change kept after `after`, with the time it was kept at, oldest first: the one at after + 1 first. Past the head: none. */
+    readonly read: (after: Revision) => Effect.Effect<ReadonlyArray<Kept>, IdentityUnavailable>;
     /**
-     * Keeps `signed` at expected + 1 while the head is still `expected`, and answers that revision. Otherwise `RevisionConflict` with the head as `actual`,
-     * and nothing kept. It checks nothing else.
+     * Keeps `kept`, the change and its time, at expected + 1 while the head is still `expected`, and answers that revision. Otherwise `RevisionConflict` with
+     * the head as `actual`, and nothing kept. It checks nothing else.
      */
     readonly append: (
-      signed: Signed,
+      kept: Kept,
       expected: Revision,
     ) => Effect.Effect<Revision, RevisionConflict | IdentityUnavailable>;
     /** Answers a revision past `after` once the log has grown past it, at once if it already has. */

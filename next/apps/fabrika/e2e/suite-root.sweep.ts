@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 /** How long a noted process gets to end on SIGTERM before it is sent SIGKILL. dev.ts force-ends its
  *  own child group 3 s after SIGTERM, so this is above that. */
-const GRACE = 5_000;
+export const GRACE = 5_000;
 
 /** The pids noted under `root`: none when the root or its `pids` folder is gone. */
 const noted = (root: string) => {
