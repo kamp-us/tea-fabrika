@@ -9,6 +9,23 @@
         "property": "mapUnsafe",
         "message": "An Effect context's mapUnsafe is its live map. Read a service with Context.get, getOption or getOrUndefined."
       }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@kalfa/codehost/memory",
+            "message": "The memory host is a test tool: it holds the host's controls. Import it only in a test, test support, *Test.ts or fixture file."
+          }
+        ],
+        "patterns": [
+          {
+            "regex": "(^|/)MemoryHost(\\.ts)?$",
+            "message": "This is @kalfa/codehost/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+          }
+        ]
+      }
     ]
   },
   // Files already over 1,000 lines, each capped at its size today: may shrink, never grow. Exact paths, never globs.
@@ -225,6 +242,12 @@
     { "files": ["next/programs/tezgah/src/program.laws.test.ts"], "rules": { "max-lines": ["error", 1270] } },
     // Not a max-lines entry. Tests walk a whole context with no key, to prove a forger finds nothing; Effect 4.1.3
     // has no public way to list a context's entries. Product code never needs that walk.
-    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } }
+    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } },
+    // Not a max-lines entry. Test files may import a test tool such as @kalfa/codehost/memory. Any later
+    // no-restricted-imports ban is off here too: give it its own test override if tests must keep it.
+    {
+      "files": ["**/*.test.*", "**/*.test-support.ts", "**/*Test.ts", "**/*.fixture.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    }
   ]
 }
