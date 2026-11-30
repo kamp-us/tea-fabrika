@@ -65,6 +65,9 @@ const WITH_ANCHOR = [
   "- &x a\n- *x\n",
   "a: &x |\n  text\n",
   "&top\na: 1\n",
+  "a: *x\n",
+  "- *x\n",
+  "[*x]\n",
   `${Support.UNREAD.find((unread) => unread.name === "an alias bomb")?.lines.join("\n") ?? expect.unreachable("no alias bomb")}\n`,
 ];
 
@@ -79,8 +82,8 @@ const WITHOUT_ANCHOR = [
   "# &x\na: 1\n",
 ];
 
-// T4. Plants on `anchored` (run once, never kept): look only for `alias`, `a: &x 1` red; drop the skip after a scalar mark, `|\n&x\n` red;
-// look for `&` in the text, `a: '&x'` red.
+// T4. Plants on `anchored` (run once, never kept): look only for `alias`, `a: &x` red; look only for `anchor`, `a: *x` red; drop the skip
+// after a scalar mark, `|\n&x\n` red; look for `&` in the text, `a: '&x'` red.
 it("pinned: F2's anchor check finds every anchor and alias yaml's reading makes, and none in text", () => {
   for (const [texts, has] of [
     [WITH_ANCHOR, true],
