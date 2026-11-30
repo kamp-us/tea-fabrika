@@ -253,6 +253,30 @@ const live = GitHubLive.layer({ login: bot, settings });
   address, headers, redirect rules, span and errors as any call, and the fake below can answer it.
 - **What never shows:** no form of the key, a JWT or an installation token is in an error, a span or a log line.
 
+### A narrowed token of your own
+
+`@kalfa/github/AccessToken` gives `AccessToken`, the token ask as one ordinary operation: a caller that needs a new token for
+each narrowing, and GitHub's whole answer, runs it with `GitHub.call` over a service logged in as the App.
+
+```ts
+import * as GitHub from "@kalfa/github";
+import { AccessToken } from "@kalfa/github/AccessToken";
+
+// POST /app/installations/678/access_tokens, sent as the App, with exactly the parts given.
+const token = GitHub.call(AccessToken, {
+  params: { installation_id: 678 },
+  payload: { repositories: ["hello-world"], permissions: { issues: "write" } },
+});
+```
+
+- **What is sent.** `repositories` and `permissions` as given; a part left out is not sent, never as `null`. The call takes no
+  per-call token: it goes as the App.
+- **What comes back.** `token` as a `Redacted` from the moment it is read, `expires_at` as an instant, and GitHub's own
+  `permissions`, `repository_selection` and `repositories` when GitHub sends them. `permissions` is read whole, as `unknown`, so a
+  caller decodes it with its own Schema and a permission GitHub adds later is seen.
+- **The client keeps none of it.** No cache and no renewal: the caller decides what the token means and when it ends.
+- **Why its own entry point.** The root re-exports `Login`, so a route declared there would load before `route` exists.
+
 The real GitHub is read once per run by `GitHubLive.integration.test.ts`, anonymously: an anonymous read of a repo, `/zen` and
 a missing repo. It skips, with its reason, when GitHub's limit of 60 an hour for the address is used up.
 
