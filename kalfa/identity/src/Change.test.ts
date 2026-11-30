@@ -16,6 +16,7 @@ import {
   withKind,
 } from "./History.test-support.ts";
 import * as Ids from "./Ids.ts";
+import { inviteChangesFor } from "./Invite.test-support.ts";
 import { notAPoint, SEED, SMALL_ORDER } from "./Keys.test-support.ts";
 
 // vector: the public keys of RFC 8032's first two Ed25519 test vectors (section 7.1, TEST 1 and TEST 2), in base64url.
@@ -23,9 +24,14 @@ const KEY_ONE = "ed25519:11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
 
 const KEY_TWO = "ed25519:PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw";
 
+/** 64 bytes, 0 to 63, and their base64url text with no padding, written by hand. */
+const SIXTY_FOUR = Uint8Array.from({ length: 64 }, (_, index) => index);
+
+const SIXTY_FOUR_TEXT = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw";
+
 // C1. Plant: write the keys sorted by name (the `created` text turns); leave out the line feed; write with two spaces of indent; write `kind` before `key`; write `agent`
-// before `kind`; write `"agent":null` on a window grant (the old pin is red).
-it("C1 format: the text of a created change, a granted change, an agent's grant and a revoked change is exactly the pinned text, keys in field order and one line feed at the end", () => {
+// before `kind`; write `"agent":null` on a window grant (the old pin is red); write `brings` before `human`; write `"sheet":null` on an own accept.
+it("C1 format: the text of a created change, a granted change, an agent's grant, a revoked change, an invite of each kind, an accepted change with and without a sheet, and a grant that names an invite is exactly the pinned text, keys in field order and one line feed at the end", () => {
   // format: decision 0085 fixes these texts; no generated input says what a text a signature covers must be.
   const key = Schema.decodeSync(Ids.KeyId);
   const project = Schema.decodeSync(Ids.ProjectId)("p1");
@@ -58,6 +64,50 @@ it("C1 format: the text of a created change, a granted change, an agent's grant 
   expect(agentText).toBe(
     `{"_tag":"granted","project":"p1","key":"${KEY_ONE}","kind":"agent","agent":{"id":"a1","name":"lead"}}\n`,
   );
+
+  const human = Schema.decodeSync(Ids.HumanId)("h2");
+  const invited = (brings: typeof Change.Invited.Type.brings) =>
+    Change.text(Change.Invited.make({ project, invite: key(KEY_ONE), human, brings }));
+
+  expect(invited({ _tag: "newHuman" })).toBe(
+    `{"_tag":"invited","project":"p1","invite":"${KEY_ONE}","human":"h2","brings":{"_tag":"newHuman"}}\n`,
+  );
+  expect(invited({ _tag: "sameHuman" })).toBe(
+    `{"_tag":"invited","project":"p1","invite":"${KEY_ONE}","human":"h2","brings":{"_tag":"sameHuman"}}\n`,
+  );
+  expect(invited({ _tag: "ownKey", kind: "command" })).toBe(
+    `{"_tag":"invited","project":"p1","invite":"${KEY_ONE}","human":"h2","brings":{"_tag":"ownKey","kind":"command"}}\n`,
+  );
+  expect(
+    Change.text(
+      Change.Accepted.make({
+        project,
+        invite: key(KEY_ONE),
+        key: key(KEY_TWO),
+        kind: "human",
+        sheet: key(KEY_ONE),
+        inviteSignature: SIXTY_FOUR,
+      }),
+    ),
+  ).toBe(
+    `{"_tag":"accepted","project":"p1","invite":"${KEY_ONE}","key":"${KEY_TWO}","kind":"human","sheet":"${KEY_ONE}","inviteSignature":"${SIXTY_FOUR_TEXT}"}\n`,
+  );
+  expect(
+    Change.text(
+      Change.Accepted.make({
+        project,
+        invite: key(KEY_ONE),
+        key: key(KEY_TWO),
+        kind: "command",
+        inviteSignature: SIXTY_FOUR,
+      }),
+    ),
+  ).toBe(
+    `{"_tag":"accepted","project":"p1","invite":"${KEY_ONE}","key":"${KEY_TWO}","kind":"command","inviteSignature":"${SIXTY_FOUR_TEXT}"}\n`,
+  );
+  expect(Change.text(Change.Granted.make({ project, key: key(KEY_TWO), kind: "human", invite: key(KEY_ONE) }))).toBe(
+    `{"_tag":"granted","project":"p1","key":"${KEY_TWO}","kind":"human","invite":"${KEY_ONE}"}\n`,
+  );
 });
 
 /** The reason a body is no change, or `change` when it is one. */
@@ -69,9 +119,9 @@ const reading = (body: string) => {
 
 // C2. Plant: read with `onExcessProperty: "ignore"` and no write-back compare ((i) passes: an extra key, and keys in another order); widen `granted`'s kind to
 // all seven ((w) passes); drop the point check from `KeyId` (a body naming an (x) key passes); drop the check that an agent's grant names the agent and only an
-// agent's ((n4) passes).
+// agent's ((n4) passes); drop the length check of `inviteSignature` (the 63-byte line passes).
 it.effect.prop(
-  "C2 read: the text of every change reads back as that change, an agent's grant with drawn id and name included, and a body that is another text for a change, an extra key, a kind no grant takes, an agent field that does not fit the kind, a key that is no point or of small order, or no change at all is NotAChange",
+  "C2 read: the text of every change reads back as that change, an agent's grant with drawn id and name, an invite of each kind, an accept with and without a sheet and a grant that names an invite included, and a body that is another text for a change, an extra key, a kind no grant takes, an agent field that does not fit the kind, a key that is no point or of small order, an invite signature of 63 bytes, what an invite brings with an extra key or an own key of kind agent, a grant whose invite is null, or no change at all is NotAChange",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -83,7 +133,11 @@ it.effect.prop(
         "the generator reaches the created change, each of the five kinds and the revoked change",
       ).toBe(GRANT_KINDS.length + 2);
 
-      for (const change of changes) {
+      const inviteChanges = inviteChangesFor(ctx);
+
+      expect(inviteChanges.length, "an invite of each kind, two accepts and a grant that names an invite").toBe(6);
+
+      for (const change of [...changes, ...inviteChanges]) {
         const read = Change.read(Change.text(change));
 
         expect(Result.isSuccess(read) ? read.success : read.failure, `${change._tag}: its text reads back`).toEqual(
@@ -149,6 +203,35 @@ it.effect.prop(
             },
           ];
         }),
+        // The invite's changes: a bent text of each, an invite signature of 63 bytes, what an invite brings with an extra key, an own key of kind agent, and
+        // a grant whose invite is null.
+        ...inviteChanges.flatMap((change) =>
+          FORMS.map((form) => ({ id: `${change._tag}: ${form}`, body: formed(change, form) })),
+        ),
+        ...inviteChanges
+          .filter((change) => change._tag === "accepted")
+          .map((change) => ({
+            id: "accepted: a 63-byte invite signature",
+            body: Change.text(change).replace(
+              /"inviteSignature":"[^"]*"/u,
+              `"inviteSignature":"${Buffer.from(new Uint8Array(63)).toString("base64url")}"`,
+            ),
+          })),
+        {
+          id: "invited: brings with an extra key",
+          body: (inviteChanges[0] ? Change.text(inviteChanges[0]) : "").replace(
+            '{"_tag":"newHuman"}',
+            '{"_tag":"newHuman","kind":"human"}',
+          ),
+        },
+        {
+          id: "invited: an own key of kind agent",
+          body: (inviteChanges[2] ? Change.text(inviteChanges[2]) : "").replace('"kind":"command"', '"kind":"agent"'),
+        },
+        {
+          id: "granted: an invite of null",
+          body: Change.text(grant).replace(/\}\n$/u, ',"invite":null}\n'),
+        },
         { id: "empty", body: "" },
         { id: "only a line feed", body: "\n" },
         { id: "no object", body: "null\n" },

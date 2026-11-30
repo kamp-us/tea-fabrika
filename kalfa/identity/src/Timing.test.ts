@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
+import { Kept } from "./Kept.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
 
@@ -107,7 +108,7 @@ it("T1 scenario: Project.created and 99 applies of signed grants and revokes tak
   let project = Result.isSuccess(created) ? created.success : undefined;
 
   for (const entry of entries.slice(1)) {
-    const next = project?.apply(entry);
+    const next = project?.apply(new Kept({ signed: entry, keptAt: 0 }));
 
     project = next !== undefined && Result.isSuccess(next) ? next.success : undefined;
   }

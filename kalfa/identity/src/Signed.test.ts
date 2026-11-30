@@ -13,6 +13,7 @@ import {
   createdSigned,
   fixedScene,
   granted,
+  kept,
   sceneTexture,
   startProject,
 } from "./History.test-support.ts";
@@ -114,7 +115,7 @@ it.effect.prop(
 
       const project = Result.isSuccess(started) ? started.success : startProject(ctx);
 
-      expect(answer(project.apply(grantSigned)), "and a granted change").toBe("ok");
+      expect(answer(project.apply(kept(grantSigned))), "and a granted change").toBe("ok");
 
       // One byte of the body changed, to another letter of an id: the body is still a change, so it is the signature that refuses it.
       const changed = (signed: Signed.Signed): Signed.Signed => {
@@ -128,7 +129,7 @@ it.effect.prop(
       };
 
       expect(answer(Project.created(changed(created))), "a created change with one byte changed").toBe("BadSignature");
-      expect(answer(project.apply(changed(grantSigned))), "a granted change with one byte changed").toBe(
+      expect(answer(project.apply(kept(changed(grantSigned)))), "a granted change with one byte changed").toBe(
         "BadSignature",
       );
 
@@ -154,9 +155,11 @@ it.effect.prop(
         expect(
           answer(
             project.apply(
-              new Signed.Signed(
-                { key: small, body: Change.text(granted(ctx, 10, "window")), signature: allPass },
-                { disableChecks: true },
+              kept(
+                new Signed.Signed(
+                  { key: small, body: Change.text(granted(ctx, 10, "window")), signature: allPass },
+                  { disableChecks: true },
+                ),
               ),
             ),
           ),
@@ -164,7 +167,7 @@ it.effect.prop(
         ).toBe("UnknownKey");
       }
 
-      expect(answer(startProject(ctx).apply(createdSigned(ctx))), "a created change is no change for apply").toBe(
+      expect(answer(startProject(ctx).apply(kept(createdSigned(ctx)))), "a created change is no change for apply").toBe(
         "AlreadyCreated",
       );
     }).pipe(Effect.provide(webCrypto)),

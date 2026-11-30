@@ -1,7 +1,9 @@
-// T2, S5 and T4, the spans. T4: `prove` makes one span, `identity.prove`, and `check` and `sender` make none. T2: `make` makes one span, `identity.sign`, with the change's tag, the project and the key, and the signer's own span is its child; `Project.created` and `apply` make none. It runs in
+// T2, S5, T4 and T5, the spans. T5: `accept` makes one span, `identity.accept`, the parent of the invite signer's span and of `identity.sign`, and a kept submit
+// carries the time it was kept at and the invite its change names. T4: `prove` makes one span, `identity.prove`, and `check` and `sender` make none. T2: `make` makes one span, `identity.sign`, with the change's tag, the project and the key, and the signer's own span is its child; `Project.created` and `apply` make none. It runs in
 // memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Option, Predicate, Result, Stream, type Tracer } from "effect";
+import { TestClock } from "effect/testing";
 import * as Change from "./Change.ts";
 import {
   bookStep,
@@ -11,12 +13,14 @@ import {
   emptyBook,
   type Expected,
   finalFixture,
+  kept,
   N,
   sceneTexture,
   signedMove,
   submittedFor,
   validGrants,
 } from "./History.test-support.ts";
+import { inviteFixture, inviteTexture, validAccepts, withSameInvite } from "./Invite.test-support.ts";
 import { SEED, watched } from "./Keys.test-support.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog } from "./MembershipLog.ts";
@@ -78,7 +82,7 @@ it.effect.prop(
           const created = Project.created(createdSigned(ctx));
 
           const applied = fixture.project.apply(
-            signedMove(ctx, { _: "grant", signer: N.D, target: 300, kind: "window" }),
+            kept(signedMove(ctx, { _: "grant", signer: N.D, target: 300, kind: "window" })),
           );
 
           return [Result.isSuccess(created), Result.isSuccess(applied)];
@@ -96,10 +100,13 @@ const submitAttributes = (signed: Signed.Signed, answer: Expected): Record<strin
   const change = Result.isSuccess(read)
     ? { "kalfa.identity.change": read.success._tag, "kalfa.identity.project": read.success.project }
     : {};
+  // A change that is kept carries the time it was kept at: 0, on the test clock.
   const end =
     answer._ === "refused"
       ? { "kalfa.identity.answer": "refused", "kalfa.identity.reason": answer.reason }
-      : { "kalfa.identity.answer": answer._, "kalfa.identity.revision": answer.revision };
+      : answer._ === "kept"
+        ? { "kalfa.identity.answer": "kept", "kalfa.identity.revision": answer.revision, "kalfa.identity.keptAt": 0 }
+        : { "kalfa.identity.answer": answer._, "kalfa.identity.revision": answer.revision };
 
   return { ...change, "kalfa.identity.key": signed.key, ...end };
 };
@@ -253,4 +260,101 @@ it.effect.prop(
       expect(none.length, "check and sender make no span").toBe(0);
     }),
   { arbitrary: { runs: 100, seed: SEED } },
+);
+
+/** A signer whose sign makes a span of its own, as Secrets' sign does. */
+const spanned = (pair: Signed.Signer<never, never>, name: string): Signed.Signer<never, never> => ({
+  key: pair.key,
+  sign: (bytes) => pair.sign(bytes).pipe(Effect.withSpan(name)),
+});
+
+/** The span id of a span's parent, if it has one. */
+const parentOf = (span: Tracer.Span | undefined) => span?.parent.pipe(Option.map((parent) => parent.spanId));
+
+// T5. Plant: name the span `identity.accepted`; leave out `kalfa.identity.keptAt`; leave out `kalfa.identity.invite` on the submit span.
+it.effect.prop(
+  "T5 spans: accept makes one span, identity.accept, with the project, the accepting key and the invite as its only attributes, the parent of the invite signer's span and of identity.sign; a kept submit's span carries the time it was kept at, and one whose change names an invite carries the invite",
+  { scene: sceneTexture, time: inviteTexture },
+  ({ scene, time }) =>
+    Effect.gen(function* () {
+      const fx = withSameInvite(inviteFixture(scene, time.t0));
+      const { ctx } = fx;
+
+      for (const { note, move } of validAccepts(fx)) {
+        if (move._ !== "accept") {
+          return expect.fail("an accept");
+        }
+
+        const device = ctx.world(move.device);
+        const inviteKey = ctx.world(move.invite);
+        const answer = {
+          project: ctx.project,
+          kind: move.kind,
+          ...(move.sheet === undefined ? {} : { sheet: ctx.world(move.sheet).key }),
+        };
+        const { exit, spans } = yield* watched(
+          Signed.accept(answer, spanned(device, "device.sign"), spanned(inviteKey, "invite.sign")),
+        );
+        const ours = spans.find((span) => span.name === "identity.accept");
+        const sign = spans.find((span) => span.name === "identity.sign");
+
+        expect(Exit.isSuccess(exit), `${note}: it accepts`).toBe(true);
+        expect(spans.map((span) => span.name).toSorted(), `${note}: these four spans and no other`).toEqual([
+          "device.sign",
+          "identity.accept",
+          "identity.sign",
+          "invite.sign",
+        ]);
+        expect(attributesOf(ours), `${note}: the project, the accepting key and the invite`).toEqual({
+          "kalfa.identity.project": ctx.project,
+          "kalfa.identity.key": device.key,
+          "kalfa.identity.invite": inviteKey.key,
+        });
+        expect(
+          parentOf(spans.find((span) => span.name === "invite.sign")),
+          `${note}: the invite signer's span is ours'`,
+        ).toEqual(Option.fromNullishOr(ours?.spanId));
+        expect(parentOf(sign), `${note}: identity.sign is ours'`).toEqual(Option.fromNullishOr(ours?.spanId));
+        expect(
+          parentOf(spans.find((span) => span.name === "device.sign")),
+          `${note}: the device's span is identity.sign's`,
+        ).toEqual(Option.fromNullishOr(sign?.spanId));
+      }
+
+      // Every value of the fixture through a service at a drawn time: a kept one carries the time, and one that names an invite carries it.
+      yield* TestClock.setTime(time.t0);
+
+      const { spans } = yield* watched(
+        Effect.gen(function* () {
+          const log = yield* MemoryLog.make;
+          const membership = yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));
+
+          for (const signed of fx.signed) {
+            yield* membership.submit(signed);
+          }
+        }),
+      );
+      const submits = spans.filter((span) => span.name === "identity.submit");
+
+      expect(submits.length, "one span per value").toBe(fx.signed.length);
+
+      for (const [index, span] of submits.entries()) {
+        const signed = fx.signed[index] ?? expect.fail("a value");
+        const read = Change.read(signed.body);
+        const change = Result.isSuccess(read) ? read.success : expect.fail("a change");
+        const named = "invite" in change && change.invite !== undefined ? change.invite : undefined;
+
+        expect(span.attributes.get("kalfa.identity.answer"), `${index} ${change._tag}: kept`).toBe("kept");
+        expect(span.attributes.get("kalfa.identity.keptAt"), `${index} ${change._tag}: the time`).toBe(time.t0);
+        expect(span.attributes.get("kalfa.identity.invite"), `${index} ${change._tag}: the invite it names`).toBe(
+          named,
+        );
+      }
+
+      expect(
+        submits.filter((span) => span.attributes.has("kalfa.identity.invite")).length,
+        "the invites, the accepts and the grants of an invite name it",
+      ).toBeGreaterThanOrEqual(6);
+    }),
+  { arbitrary: { runs: 20, seed: SEED } },
 );

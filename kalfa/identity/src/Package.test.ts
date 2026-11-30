@@ -12,8 +12,10 @@ import * as Change from "./Change.ts";
 import * as Errors from "./Errors.ts";
 import * as Ids from "./Ids.ts";
 import * as Root from "./index.ts";
+import * as Accept from "./internal/accept.ts";
 import * as Curve from "./internal/ed25519.ts";
 import * as Held from "./internal/held.ts";
+import * as KeptFile from "./Kept.ts";
 import * as Key from "./Key.ts";
 import * as Membership from "./Membership.ts";
 import * as MembershipLog from "./MembershipLog.ts";
@@ -91,16 +93,18 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
   }
 });
 
-// P2. Plant: export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`.
-it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kind, Membership, MembershipLog, Project, ProjectId, Revision, RevisionConflict, Sender, Signed, SignIn, SignInRefused and UnknownKey, the very ones their files make, SignIn with only Challenge, Proof, check, fromBytes and prove, the types Agent, Key, Human and Signer, and nothing from internal/", () => {
+// P2. Plant: export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
+// `text`.
+it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, Project, ProjectId, Revision, RevisionConflict, Sender, Signed, SignIn, SignInRefused and UnknownKey, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, the types Agent, Invite, Key, Human and Signer, and nothing from internal/", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
-  expect(Object.keys(Root).toSorted(), "the root exports its nineteen names and no other").toEqual([
+  expect(Object.keys(Root).toSorted(), "the root exports its twenty names and no other").toEqual([
     "AgentId",
     "AgentName",
     "Change",
     "ChangeRefused",
     "HumanId",
     "IdentityUnavailable",
+    "Kept",
     "KeyId",
     "Kind",
     "Membership",
@@ -129,6 +133,11 @@ it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change
   expect(Root.RevisionConflict, "the lost race").toBe(MembershipLog.RevisionConflict);
   expect(Root.Revision, "the revision").toBe(Ids.Revision);
   expect(Root.Signed.Json, "Signed.Json").toBe(Signed.Json);
+  expect(typeof Root.Signed.accept, "Signed.accept is a function").toBe("function");
+  expect(Root.Signed.accept, "Signed.accept").toBe(Signed.accept);
+  expect(Object.keys(Root.Kept).toSorted(), "Kept's two names").toEqual(["Json", "Kept"]);
+  expect(Root.Kept.Kept, "Kept.Kept").toBe(KeptFile.Kept);
+  expect(Root.Kept.Json, "Kept.Json").toBe(KeptFile.Json);
 
   expect(Root.ProjectId, "the project id").toBe(Ids.ProjectId);
   expect(Root.HumanId, "the human id").toBe(Ids.HumanId);
@@ -152,8 +161,8 @@ it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change
   expect(Root.SignIn.fromBytes, "SignIn.fromBytes").toBe(SignIn.fromBytes);
 
   // The types the root gives: this line does not compile without them.
-  const types: [Root.Agent?, Root.Key?, Root.Human?, Root.Signer<never, never>?, Root.Sender?] = [];
-  expect(types, "the types Agent, Key, Human, Signer and Sender are the root's").toEqual([]);
+  const types: [Root.Agent?, Root.Key?, Root.Human?, Root.Invite?, Root.Signer<never, never>?, Root.Sender?] = [];
+  expect(types, "the types Agent, Key, Human, Invite, Signer and Sender are the root's").toEqual([]);
 
   // Nothing of internal/: none of its functions, at the root or one level into any of its names.
   const reached = Object.values(Root).flatMap((each) =>
@@ -161,6 +170,7 @@ it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change
   );
 
   for (const [file, internal] of [
+    ["accept.ts", Accept],
     ["ed25519.ts", Curve],
     ["held.ts", Held],
   ] as const) {
@@ -428,6 +438,7 @@ it("L3 scenario: /memory and /test stand alone: MemoryLog.ts, MembershipTest.ts 
 
   expect([...reached].toSorted(), "the files the law reads").toEqual([
     "History.test-support.ts",
+    "Invite.test-support.ts",
     "Keys.test-support.ts",
     "MembershipTest.ts",
     "MemoryLog.ts",
