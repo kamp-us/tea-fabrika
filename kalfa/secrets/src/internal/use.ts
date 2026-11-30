@@ -11,6 +11,7 @@ import type * as Secret from "../Secret.ts";
 import type * as Signature from "../Signature.ts";
 import type * as SigningKey from "../SigningKey.ts";
 import * as Store from "../Store.ts";
+import type * as Kept from "./kept.ts";
 import { type Declaration, Routed } from "./start.ts";
 
 /** What a use reads: where each declaration is held, the recorder, the slot of kept public keys, and what the stores' ports need. */
@@ -19,8 +20,8 @@ interface World {
   readonly recorder: Context.Service.Shape<typeof Recorder.Recorder>;
   readonly publicKeys: Context.Service.Shape<typeof PublicKeys.PublicKeys>;
   readonly context: Context.Context<any>;
-  /** The versions of each name this process has kept the public key of, so a sign reads the slot once for each. */
-  readonly seen: Map<string, Set<string>>;
+  /** The versions of each name this process has kept, so a sign reads the slot once for each, one first sign of a name at a time. */
+  readonly kept: Kept.Kept;
 }
 
 /**
@@ -112,8 +113,9 @@ export const fetch = (world: World) =>
 
 /**
  * Signs bytes with a declared signing key for a proof. The checks are a fetch's. The first sign of a version in this process reads the
- * kept public keys: a version that is not kept is kept now, and `Rotated` is recorded first when older ones are. `Signed` is recorded
- * before the signature comes back, and a failure to keep or to record gives no signature.
+ * kept public keys: a version that is not kept is kept now, and `Rotated` is recorded first when older ones are. Signs of one name that
+ * run at once take that first step one at a time, so it runs once. `Signed` is recorded before the signature comes back, and a failure
+ * to keep or to record gives no signature.
  */
 export const sign = (world: World) =>
   Effect.fn("secrets.sign")(function* <A extends Signature.Algorithm>(
@@ -143,23 +145,21 @@ export const sign = (world: World) =>
 
     yield* Effect.annotateCurrentSpan("kalfa.secrets.version", version);
 
-    const kept = world.seen.get(name) ?? new Set<string>();
+    yield* world.kept.once(
+      name,
+      version,
+      Effect.gen(function* () {
+        const before = yield* world.publicKeys.read(name);
 
-    if (!kept.has(version)) {
-      const before = yield* world.publicKeys.read(name).pipe(Effect.mapError(unavailable));
+        if (!before.some((each) => each.version === version)) {
+          if (before.length > 0) {
+            yield* world.recorder.record(new Recorder.Rotated({ name, store, version }));
+          }
 
-      if (!before.some((each) => each.version === version)) {
-        if (before.length > 0) {
-          yield* world.recorder
-            .record(new Recorder.Rotated({ name, store, version }))
-            .pipe(Effect.mapError(unavailable));
+          yield* world.publicKeys.keep(name, publicKey);
         }
-
-        yield* world.publicKeys.keep(name, publicKey).pipe(Effect.mapError(unavailable));
-      }
-
-      world.seen.set(name, kept.add(version));
-    }
+      }).pipe(Effect.mapError(unavailable)),
+    );
 
     yield* world.recorder.record(new Recorder.Signed({ name, store, version })).pipe(Effect.mapError(unavailable));
 
