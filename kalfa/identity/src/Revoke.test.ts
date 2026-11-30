@@ -8,11 +8,12 @@ import {
   contextFor,
   fold,
   judge,
-  keysHeld,
+  kept,
   keysFor,
+  keysHeld,
   liveFixture,
-  N,
   type Move,
+  N,
   sceneTexture,
   signedMove,
   succeeded,
@@ -164,7 +165,7 @@ it.effect.prop(
       const before = keysHeld(afterR.project);
 
       for (const each of probes) {
-        const result = afterR.project.apply(signedMove(ctx, each.move));
+        const result = afterR.project.apply(kept(signedMove(ctx, each.move)));
 
         expect(answer(result), `${each.cls} ${each.note}`).toBe(each.reason);
         expect(judge(afterR.model, each.move), `${each.cls} ${each.note}: and the model agrees`).toEqual({
@@ -176,13 +177,13 @@ it.effect.prop(
       expect(keysHeld(afterR.project), "refusals changed nothing").toEqual(before);
 
       // A key revoked a second time is NotIn, and the project after the first is the one that answers.
-      const once = succeeded(live.project.apply(signedMove(ctx, revoke(N.L, N.R1))));
+      const once = succeeded(live.project.apply(kept(signedMove(ctx, revoke(N.L, N.R1)))));
 
       expect(
-        Result.isSuccess(once.apply(signedMove(ctx, revoke(N.L, N.R1)))),
+        Result.isSuccess(once.apply(kept(signedMove(ctx, revoke(N.L, N.R1))))),
         "a second revoke of one key is refused",
       ).toBe(false);
-      expect(answer(once.apply(signedMove(ctx, revoke(N.L, N.R1)))), "with NotIn").toBe("NotIn");
+      expect(answer(once.apply(kept(signedMove(ctx, revoke(N.L, N.R1))))), "with NotIn").toBe("NotIn");
       expect(contextFor(scene).project, "the project the probes name").toBe(ctx.project);
     }),
   { arbitrary: { runs: 60, seed: SEED } },

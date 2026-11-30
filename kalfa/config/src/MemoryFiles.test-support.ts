@@ -372,7 +372,7 @@ export const live = (seed: LiveSeed = {}): Effect.Effect<LiveDisk> =>
 // ---------------------------------------------------------------------------------------------
 // A writable disk: files, folders and links that a program changes, as the disk calls of `SettingGroup` do (ticket 1843,
 // slice 3). `writable` is a small POSIX in the calls those use: a write with the `"w"` and `"wx"` flags, `rename`, `remove`
-// with `force`, `makeDirectory`, `realPath` over links, and a fault planted per call and path. SettingGroup.disk.test.ts
+// with `force`, `makeDirectory`, `realPath` over links, and a fault planted per call and path. SettingGroup.disk.*.test.ts
 // runs on it, and R2 (SettingGroup.disk.integration.test.ts) checks it against a real temp folder, as R1 checks `make`.
 // What it copies from the real disk, as Effect's Node backend reports it:
 // - a write with `"wx"` fails `AlreadyExists` when anything is at the path, a link included, and a write with `"w"` goes

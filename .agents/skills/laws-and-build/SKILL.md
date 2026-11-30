@@ -58,8 +58,9 @@ raised timeout, weaker assertion or `as` cast to quiet it.
 
 ## Checks and commits
 
-Run the checks in `AGENTS.md`, "Checks". CI runs laws at `FABRIKA_TEST_DEPTH=full`, so run each new law file once that
-way; bound a slow law's inputs until it passes, and see its plant still red. Run `pnpm lint` before you report: a pull
+Run the checks in `AGENTS.md`, "Checks". CI runs laws at full depth, so run each new law file once with the variable its
+helpers read set to `full` (`KALFA_QUALITY_VITEST_DEPTH` for `@kalfa/quality/vitest`, `FABRIKA_TEST_DEPTH` for
+`@kampus/vitest`); bound a slow law's inputs until it passes, and see its plant still red. Run `pnpm lint` before you report: a pull
 request's CI lint skips the whole-repo passes, so an unused export or a stale dead-exports ledger fails only in the
 merge queue. Commit with plain git, your own paths by name, plain-word subjects, and push each commit. Leave the pull
 request as it is: the lead marks it ready and merges.

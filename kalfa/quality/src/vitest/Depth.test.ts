@@ -8,7 +8,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
-import { decodeDepth, depth, LEAST, runsAt, runsFor } from "./Depth.ts";
+import { DEPTH_VARIABLE, decodeDepth, depth, LEAST, runsAt, runsFor } from "./Depth.ts";
 
 const SEED = 119120;
 
@@ -22,7 +22,9 @@ it.effect("pinned: unset is fast, the two words name themselves, and this run re
     expect(decodeDepth(undefined)).toBe("fast");
     expect(decodeDepth("fast")).toBe("fast");
     expect(decodeDepth("full")).toBe("full");
-    const set = yield* Config.option(Config.String("KALFA_QUALITY_VITEST_DEPTH"));
+    // D4: the name is exported once, and it is the protocol's name.
+    expect(DEPTH_VARIABLE).toBe("KALFA_QUALITY_VITEST_DEPTH");
+    const set = yield* Config.option(Config.String(DEPTH_VARIABLE));
     expect(depth).toBe(decodeDepth(Option.getOrUndefined(set)));
   }),
 );

@@ -218,9 +218,9 @@ it.effect.prop(
   RUNS,
 );
 
-// G3. Plant: wrap the adapter's call in `Effect.retry`; map `WriteMayHaveApplied` to `HostUnavailable`; hand the adapter the caller's own ask, not the package's copy.
+// G3. Plant: wrap the adapter's call in `Effect.retry`; map `WriteMayHaveApplied` or `HostUnreadable` to `HostUnavailable`; hand the adapter the caller's own ask, not the package's copy.
 it.effect.prop(
-  "G3 the core writes once: on a stand-in commit service that answers HostUnavailable, an id or WriteMayHaveApplied, write hands it the ask exactly once, as its own copy, and gives its answer unchanged",
+  "G3 the core writes once: on a stand-in commit service that answers HostUnavailable, HostUnreadable, an id or WriteMayHaveApplied, write hands it the ask exactly once, as its own copy, and gives its answer unchanged",
   { drawn: commitScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -228,14 +228,16 @@ it.effect.prop(
       expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
 
       const unavailable = new HostUnavailable({});
+      const unreadable = new HostUnreadable({});
       const unclear = new WriteMayHaveApplied({});
 
       const answers: ReadonlyArray<{
         readonly label: string;
-        readonly answer: Effect.Effect<CommitId, HostCommit.Failure | WriteError>;
-        readonly expected: Result.Result<CommitId, HostCommit.Failure | WriteError>;
+        readonly answer: Effect.Effect<CommitId, HostCommit.Failure | HostUnreadable | WriteError>;
+        readonly expected: Result.Result<CommitId, HostCommit.Failure | HostUnreadable | WriteError>;
       }> = [
         { label: "HostUnavailable", answer: Effect.fail(unavailable), expected: Result.fail(unavailable) },
+        { label: "HostUnreadable", answer: Effect.fail(unreadable), expected: Result.fail(unreadable) },
         { label: "an id", answer: Effect.succeed(world.c0), expected: Result.succeed(world.c0) },
         { label: "WriteMayHaveApplied", answer: Effect.fail(unclear), expected: Result.fail(unclear) },
       ];

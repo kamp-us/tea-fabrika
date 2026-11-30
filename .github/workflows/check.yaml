@@ -85,7 +85,7 @@ jobs:
           CI_CONFIG: ${{ vars.CI_CONFIG }}
         run: node .github/ci/config.mjs
 
-  # Every package a change reaches: its tests and its types, at fast depth (FABRIKA_TEST_DEPTH unset), on
+  # Every package a change reaches: its tests and its types, at fast depth (both depth names unset), on
   # turbo's remote cache (kalfa/turbo-cache; its README is the token's runbook). TURBO_API, TURBO_TEAM and TURBO_TOKEN are
   # Turborepo's own variables; a wrong or missing token gets 401, and turbo then runs every task with no hit. TURBO_SCM_BASE is the event's base
   # commit: a pull request's base, a merge queue group's base, or what main held before a push. The tests run apart from

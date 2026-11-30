@@ -74,6 +74,9 @@ const suite = (trace: string, fault: Fault | undefined, target: Target) =>
         [
           VITEST,
           "run",
+          // The package's own config, which makes the suite root its fixtures' homes live in.
+          "--config",
+          join(APP, "vitest.config.ts"),
           "--root",
           import.meta.dirname,
           "--maxWorkers=1",
@@ -191,10 +194,11 @@ const leftBehind = (trace: ReadonlyArray<Row>) =>
     return left;
   });
 
-/** Wait for the child to note that it holds `at`, then signal it. The look is every 10 ms, so the
- *  signal can land in the first 100 ms of a test, while Vitest still owes its worker a batched task
- *  update: the worker then exits at that send, in the middle of its releases (scheduled run
- *  43798557082, a `fw.` home left behind). The fixture undoes what an exit leaves on that exit. */
+/** Wait for the child to note that it holds `at`, then signal it. The child's main Vitest exits at
+ *  once, and since vitest 5.1.1 its watchdog then sends the worker SIGKILL, so the worker's own
+ *  releases and `exit` listeners never run (CI run 46218044428, a `fh.` home left behind). What the
+ *  fixtures own lives in the suite root, which main Vitest's `exit` sweep ends and removes
+ *  (`suite-root.global-setup.ts`). */
 const interrupt = (child: ChildProcess, trace: string, signal: NodeJS.Signals) =>
   Effect.gen(function* () {
     while (!Arr.some(rows(trace), (r) => r.holding !== undefined)) {
@@ -254,6 +258,10 @@ const run = (fault: Fault | undefined, signal: NodeJS.Signals, target: Target = 
         ports: [],
         homes: [],
       });
+      expect(
+        Arr.filter(seen, (row) => row.acquired === "server" && row.pid === undefined),
+        `${label}: the server row names its process, so the law can see it end`,
+      ).toEqual([]);
 
       return acquired;
     }),
@@ -323,6 +331,16 @@ describe("P14 slice 1: S1.6 browser and server resources close and the child sui
     { timeout: 20 * 60_000 },
     (context) => walk(ONE_FILE, context),
   );
+
+  it("pinned: an interruption just after the home is made leaves no home, though the worker is killed (CI run 46218044428)", (context) =>
+    scopedSuite(run({ at: "home", kind: "hold" }, "SIGINT", ONE_FILE), context));
+
+  // On Linux (the cloud box that ran this law for ticket 2858), workerd did not outlive its SIGKILLed
+  // worker even with nothing noted: only a defunct workerd was left, and its port closed. So there,
+  // with the workerd unnoted, this law goes red only through `run`'s check that the server row names
+  // its pid. The 2778 probe saw workerd outlive the worker, with parent 1.
+  it("pinned: an interruption while the one-file instance runs leaves no workerd, listener or home, though the worker is killed (ticket 2858)", (context) =>
+    scopedSuite(run({ at: "server", kind: "hold" }, "SIGINT", ONE_FILE), context));
 });
 
 describe("P14 slice 2, L16: the first-window suite's resources close and its child exits", () => {
@@ -332,8 +350,11 @@ describe("P14 slice 2, L16: the first-window suite's resources close and its chi
   it("pinned: an acquisition trace failure releases the home whose release used to be registered after logging", (context) =>
     scopedSuite(run({ at: "home", kind: "trace" }, "SIGTERM", FIRST_WINDOW), context));
 
-  it("pinned: an interruption just after the port is held leaves no home, though the worker exits mid-release", (context) =>
+  it("pinned: an interruption just after the port is held leaves no home, though the worker is killed", (context) =>
     scopedSuite(run({ at: "port", kind: "hold" }, "SIGINT", FIRST_WINDOW), context));
+
+  it("pinned: an interruption while dev.ts runs leaves no dev.ts, listener or home, though the worker is killed", (context) =>
+    scopedSuite(run({ at: "server", kind: "hold" }, "SIGINT", FIRST_WINDOW), context));
 
   it(
     "generated fault walks over the first-window suite: success, setup failure, test failure and interruption after each reached acquisition",

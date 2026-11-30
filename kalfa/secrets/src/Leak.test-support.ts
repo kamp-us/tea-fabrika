@@ -4,6 +4,7 @@ import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
 import * as Recorder from "./Recorder.ts";
 import { holder } from "./Secrets.test-support.ts";
+import * as Signer from "./Signer.ts";
 
 /** The route's name, the store's id and its first item: the words a fact holds. */
 export const NAME = Schema.decodeUnknownSync(Name.SecretName)("transport/turn-key");
@@ -27,5 +28,6 @@ export const flow = Effect.fn("secrets.flow")(
 
     return { contents, held, facts: yield* recorded.facts };
   },
-  Effect.provide(Layer.merge(MemoryStore.layer(), MemoryStore.recorder)),
+  // The memory store's generates port asks for the `Signer`, though a read makes no key.
+  Effect.provide(Layer.mergeAll(MemoryStore.layer(), MemoryStore.recorder, Signer.layer)),
 );

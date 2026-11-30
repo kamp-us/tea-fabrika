@@ -312,6 +312,12 @@ const startOf = (input: unknown): number => {
   return Result.isSuccess(decoded) ? (decoded.success.execution.startTime ?? 0) : 0;
 };
 
+/**
+ * `@kalfa/quality`'s depth variable, `DEPTH_VARIABLE` there; FT9 holds the two names equal. A literal, not an import:
+ * the package's index loads Vitest's config and throws on a bad depth, and this report step must not.
+ */
+const NEW_DEPTH = "KALFA_QUALITY_VITEST_DEPTH";
+
 /** The values each `--name value` pair gives, in order. */
 const values = (args: readonly string[], name: string): string[] =>
   args.flatMap((arg, i) => (arg === name && args[i + 1] !== undefined ? [args[i + 1] ?? ""] : []));
@@ -322,7 +328,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   const out = values(args, "--out")[0] ?? join(root, ".turbo", "fast-times");
   const env = process.env;
   const runner = `${env["ImageOS"] ?? env["RUNNER_OS"] ?? "a local machine"} (${availableParallelism()} cores)`;
-  const depth = `FABRIKA_TEST_DEPTH ${env["FABRIKA_TEST_DEPTH"] ?? "unset, so fast"}`;
+  const depth = `FABRIKA_TEST_DEPTH ${env["FABRIKA_TEST_DEPTH"] ?? "unset"} and ${NEW_DEPTH} ${env[NEW_DEPTH] ?? "unset"} (unset is fast)`;
   const summaries = globSync(".turbo/runs/*.json", { cwd: root }).map((path) => join(root, path));
 
   const runs = summaries

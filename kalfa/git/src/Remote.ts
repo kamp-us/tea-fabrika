@@ -29,12 +29,17 @@ export type Name = typeof Name.Type;
 // A control character, a space or a backslash: the URL parser drops a tab, a line feed and a carriage return, so the text it reads is not the text git gets.
 const HIDDEN = /[\p{Cc}\p{Zs}\\]/u;
 
+// The schemes a fetch takes. `http://` is taken only to the loopback addresses below.
+const SCHEMES = ["https://", "file://", "http://"];
+
+const LOOPBACK = /^(?:127\.0\.0\.1|\[::1\])(?::\d+)?$/;
+
 const isWebOrFile = (text: string): boolean => {
   if (text.includes("?") || text.includes("#")) {
     return false;
   }
 
-  const scheme = text.startsWith("https://") ? "https://" : text.startsWith("file://") ? "file://" : undefined;
+  const scheme = SCHEMES.find((each) => text.startsWith(each));
 
   if (scheme === undefined || !URL.canParse(text)) {
     return false;
@@ -50,8 +55,13 @@ const isWebOrFile = (text: string): boolean => {
     return false;
   }
 
+  // Plain `http` only to this machine's loopback address, written out: no name a hosts file can point elsewhere.
+  if (scheme === "http://" && !LOOPBACK.test(authority)) {
+    return false;
+  }
+
   // A file URL names no host and no path that starts with two slashes: `file:///abs/path`.
-  return scheme === "https://" || (authority === "" && !rest.startsWith("//"));
+  return scheme !== "file://" || (authority === "" && !rest.startsWith("//"));
 };
 
 // An absolute path, as git takes a local repository. A path that starts with two slashes names a host on some systems.
@@ -60,11 +70,11 @@ const isPath = (text: string): boolean => text.startsWith("/") && !text.startsWi
 const isUrl = (text: string): boolean => !HIDDEN.test(text) && (isPath(text) || isWebOrFile(text));
 
 /**
- * Schema for a remote's URL as this package takes it: `https://host[:port]/path`, `file:///abs/path` or an absolute path.
+ * Schema for a remote's URL as this package takes it: `https://host[:port]/path`, `http://127.0.0.1[:port]/path`, `http://[::1][:port]/path`, `file:///abs/path` or an absolute path.
  *
  * **Details**
  *
- * It holds no user, password, query or fragment and no space or control character, and its host is the text the URL parser reads, but for capital letters, which it lowers: a capital letter is accepted, a default port is not written out, and an international name is written as the parser writes it (`xn--`). A file URL's path does not start with two slashes. `http://`, `ssh://`, `git@host:path`, `ext::`, `fd::` and relative paths are refused.
+ * It holds no user, password, query or fragment and no space or control character, and its host is the text the URL parser reads, but for capital letters, which it lowers: a capital letter is accepted, a default port is not written out, and an international name is written as the parser writes it (`xn--`). A file URL's path does not start with two slashes. `http://` is taken only to `127.0.0.1` and `[::1]`, written so, with or without a port, and never to `localhost` or another name; every other rule of `https` holds for it. `ssh://`, `git@host:path`, `ext::`, `fd::` and relative paths are refused.
  *
  * @category models
  */

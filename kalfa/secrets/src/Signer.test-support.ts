@@ -254,9 +254,14 @@ interface Known {
   readonly algorithm: Signature.Algorithm;
 }
 
-/** A stand-in for the `Signer`: it reads only the texts it wrote, signs with a function of the key and the bytes, and checks by the table of keys it made. */
+/**
+ * A stand-in for the `Signer`: it reads only the texts it wrote, makes a new key on each generate, signs with a function of the key and the bytes,
+ * and checks by the table of keys it made.
+ */
 interface StandIn {
   readonly layer: Layer.Layer<Signer.Signer>;
+  /** How many keys its `generate` has made. */
+  readonly generated: () => number;
   /** A key of the algorithm made from a seed, as `read` of its text gives it. */
   readonly key: (algorithm: Signature.Algorithm, seed: string) => Signer.PrivateKey;
   /** The text a person puts in a store for that key, in a form `read` takes. */
@@ -296,7 +301,16 @@ export const standIn = (): StandIn => {
   const parse = (held: Redacted.Redacted<string>) =>
     [...written].find(([candidate]) => Equal.equals(held, Redacted.make(candidate)))?.[1];
 
+  let made = 0;
+
   const layer = Layer.succeed(Signer.Signer, {
+    // A seed with a bar in it, which a drawn seed never holds, so a made key is never one a law put by hand.
+    generate: (algorithm) =>
+      Effect.sync(() => {
+        made += 1;
+
+        return key(algorithm, `generated|${made}`);
+      }),
     read: (algorithm, held) =>
       Effect.suspend(() => {
         const parsed = parse(held);
@@ -328,7 +342,7 @@ export const standIn = (): StandIn => {
     fingerprint: (spki) => Effect.sync(() => Name.Version.make(`fp:${Base64Url.encode(spki)}`)),
   });
 
-  return { layer, key, text };
+  return { layer, key, text, generated: () => made };
 };
 
 // ---- what a law signs: the plan's class (v)
@@ -381,8 +395,19 @@ interface Import {
   readonly buffer: Uint8Array;
 }
 
-/** What a WebCrypto that is watched kept: each PKCS#8 import, each PKCS#8 body it wrote out, and each key a sign was asked to use. */
+/** One key WebCrypto was asked to make: the algorithm's name, whether it may be exported, and what it may do. */
+interface Generate {
+  readonly algorithm: string;
+  readonly extractable: boolean;
+  readonly usages: ReadonlyArray<string>;
+}
+
+/**
+ * What a WebCrypto that is watched kept: each key it was asked to make, each PKCS#8 import, each PKCS#8 body it wrote out, and each key a sign was
+ * asked to use.
+ */
 interface Kept {
+  readonly generated: Array<Generate>;
   readonly imports: Array<Import>;
   /** The PKCS#8 bodies `exportKey` gave, each over the very bytes it handed out: Effect's crypto writes an Ed25519 key's body through it. */
   readonly exported: Array<Uint8Array>;
@@ -390,11 +415,11 @@ interface Kept {
 }
 
 /**
- * The real `Crypto` with `importKey`, `exportKey` and `sign` watched: it keeps the buffers they are given or give, and the keys, and still does the work. Every other member
+ * The real `Crypto` with `generateKey`, `importKey`, `exportKey` and `sign` watched: it keeps the buffers they are given or give, and the keys, and still does the work. Every other member
  * is the real one's, a method bound to the real object, since Node's methods refuse any other `this`.
  */
 export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly kept: Kept } => {
-  const kept: Kept = { imports: [], exported: [], signedWith: [] };
+  const kept: Kept = { generated: [], imports: [], exported: [], signedWith: [] };
 
   /** A method of an object that lives on its prototype, bound to the object, or nothing when the property is no method. */
   const method = (object: object, property: string | symbol): ((...args: ReadonlyArray<never>) => void) | undefined => {
@@ -402,6 +427,18 @@ export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly
     const found = members[property];
 
     return Predicate.isFunction(found) ? found.bind(object) : undefined;
+  };
+
+  const generateKey = (...args: Parameters<SubtleCrypto["generateKey"]>) => {
+    const [algorithm, extractable, usages] = args;
+
+    kept.generated.push({
+      algorithm: Predicate.isString(algorithm) ? algorithm : algorithm.name,
+      extractable,
+      usages: [...usages],
+    });
+
+    return real.subtle.generateKey(...args);
   };
 
   const importKey = (...args: Parameters<SubtleCrypto["importKey"]>) => {
@@ -438,6 +475,7 @@ export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly
   const subtle = new Proxy(real.subtle, {
     get: (target, property) =>
       Match.value(property).pipe(
+        Match.when("generateKey", () => generateKey),
         Match.when("importKey", () => importKey),
         Match.when("exportKey", () => exportKey),
         Match.when("sign", () => sign),

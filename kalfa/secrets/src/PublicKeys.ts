@@ -31,9 +31,13 @@ export const PublicKey = Schema.Struct({
 export class PublicKeys extends Context.Service<
   PublicKeys,
   {
-    /** Keeps a version's public key. Keeping a version that is kept again changes nothing. */
+    /**
+     * Keeps a version's public key, and the store it came from. Keeping a version that is kept again changes nothing. A slot that sends the key
+     * later names that store in the `Rotated` it sends before it.
+     */
     readonly keep: (
       name: typeof Name.SecretName.Type,
+      store: typeof Name.StoreId.Type,
       key: typeof PublicKey.Type,
     ) => Effect.Effect<void, Errors.SlotFailure | Errors.SlotRefusal>;
     /** Every kept public key of the name, in the order they were kept. */

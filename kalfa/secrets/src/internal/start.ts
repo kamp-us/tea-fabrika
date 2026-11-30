@@ -22,12 +22,13 @@ interface Address {
 }
 
 /**
- * Where a declaration is held: a declared secret with the `holds` port of the store it is routed to, or a declared signing key with the `signs` port
- * of its store.
+ * Where a declaration is held: a declared secret with the `holds` port of the store it is routed to, a given signing key with the `signs` port of its
+ * store, or a generated one with its store's `signs` and `generates`, so a generated key is never routed to a store that cannot make it.
  */
 export type Routed = Data.TaggedEnum<{
   Secret: Address & { readonly holds: Store.Holds<any, any> };
   Key: Address & { readonly signs: Store.Signs<any, any> };
+  Generated: Address & { readonly signs: Store.Signs<any, any>; readonly generates: Store.Generates<any, any> };
 }>;
 
 export const Routed = Data.taggedEnum<Routed>();
@@ -89,10 +90,15 @@ export const start = Effect.fnUntraced(function* (options: {
     const address = { store: route.store, item, text: route.item };
 
     if ("algorithm" in declaration) {
-      const { signs } = store;
+      const { signs, generates } = store;
 
       if (signs === undefined) {
         return yield* new Errors.RouteRefused({ secret: name, store: route.store, reason: "port", port: "signs" });
+      }
+
+      // Only a generated key needs a store that makes keys; a given one is put in by a person.
+      if (declaration.kind === "generated" && generates === undefined) {
+        return yield* new Errors.RouteRefused({ secret: name, store: route.store, reason: "port", port: "generates" });
       }
 
       if (RANK[store.place] > RANK[declaration.place]) {
@@ -104,7 +110,12 @@ export const start = Effect.fnUntraced(function* (options: {
         });
       }
 
-      routed.set(declaration, Routed.Key({ signs, ...address }));
+      routed.set(
+        declaration,
+        declaration.kind === "generated" && generates !== undefined
+          ? Routed.Generated({ signs, generates, ...address })
+          : Routed.Key({ signs, ...address }),
+      );
     } else {
       const { holds } = store;
 

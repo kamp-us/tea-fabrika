@@ -1,11 +1,10 @@
 # @kalfa/secrets
 
 Secrets by name: a value few may read, known to everyone else only by its name. The package so far holds the words a secret store is
-built from, the laws every store passes, declaring, routing and fetching a secret, signing with a given signing key, two stores:
-memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets (`@kalfa/secrets/cloudflare`), and the slots that record each use
-on the ledger (`@kalfa/secrets/ledger`). Making and
-replacing a generated key is https://github.com/kamp-us/tea-fabrika/issues/2101, not built yet. The words
-are in [`GLOSSARY.md`](./GLOSSARY.md).
+built from, the laws every store passes, declaring, routing and fetching a secret, signing with a given signing key, generating and
+rotating a generated signing key, two stores: memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets
+(`@kalfa/secrets/cloudflare`), and the slots that record each use on the ledger (`@kalfa/secrets/ledger`). The words are in
+[`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports `@kalfa/config`, `@kalfa/diagnostics` and `@kalfa/ledger`, and no other package of this repository, no Node module and no
 telemetry. The core takes from the Ledger only its six error classes, by name
@@ -39,7 +38,7 @@ const value = yield* TurnKey.pipe(MayFetchSecret.guard(subject, TurnKey.object))
 
 // Wired once. `values` is what the app's own settings group gave for `SecretsSettings.all`.
 Secrets.layer({ stores: [SecretsMemory.store], declared: [TurnKey], settings: values });
-// Layer<Secrets, RouteMissing | RouteRefused, Recorder | SecretsMemory.Contents>
+// Layer<Secrets, RouteMissing | RouteRefused, Recorder | PublicKeys | SecretsMemory.Contents | Signer>
 ```
 
 ```toml
@@ -58,7 +57,8 @@ item = "turn-key"
   store is asked. So does a secret that is not in `declared`: it is checked by reference, so a copy of the same name is refused.
 - **The start check.** `Secrets.layer` checks every declared secret before the first use, in the order they are declared, and fails on
   the first problem: `RouteMissing` for a name with no route, and `RouteRefused` for a route to a store no one listed (`store`), an
-  item the store does not read (`item`), or a store without the port the secret needs (`port`, naming `holds`). Two stores with one
+  item the store does not read (`item`), or a store without the port the secret needs (`port`, naming `holds`, `signs` or
+  `generates`). Two stores with one
   id, or two declarations of one name, are faults in code and die. A declaration listed twice is one. A route for a name nobody
   declared is left alone.
 - **A fetch** reads the routed item, records `Fetched` with the name, the store and the store's version, and only then gives the
@@ -130,11 +130,54 @@ yield* AppKey.publicKeys; // every public key kept for the name, newest first
   nowhere: not in a fact, a kept key, a span, a log or an error.
 - **A kept public key** holds a version, an algorithm and its SPKI bytes. The `PublicKeys` service is the slot an app fills with its
   ledger, `@kalfa/secrets/ledger`; `SecretsMemory.publicKeys` keeps them in a list for tests. Every version stays readable, so a signature made before a
-  replacement still checks, with `Signer.verify`.
+  replacement still checks, with `Signer.verify`. A key is kept with the store it came from; only the keeping slots use that store, to name it in
+  the `Rotated` they send before the key.
 - **A version is the fingerprint of the public key**, `sha256:` and the SHA-256 of its SPKI in base64url. It is never a hash of the
   key's text, so a ledger holds nothing to test a guess against.
 - **Spans** are `secrets.sign`, `secrets.public-key` and `secrets.public-keys`, with `kalfa.secrets.name`, `kalfa.secrets.store` and,
   on success, `kalfa.secrets.version`, and no other attribute.
+
+## Generate and rotate a generated key
+
+```ts
+import { Signature, SigningKey } from "@kalfa/secrets";
+
+// Declared once, by the app: `rotate` is the proof key of its permission to generate and rotate the key.
+const ClientKey = SigningKey.make("identity/client", {
+  algorithm: Signature.ed25519,
+  sign: MaySignAsClient,
+  rotate: MayManageKeys,
+  place: "memory",
+});
+
+yield* ClientKey.generate.pipe(MayManageKeys.guard(subject, ClientKey.object));
+// PublicKey; fails NameTaken | StoreCannot | SecretsUnavailable | SecretsRefused
+yield* ClientKey.rotate.pipe(MayManageKeys.guard(subject, ClientKey.object));
+// PublicKey; fails SecretMissing | StoreCannot | SecretsUnavailable | SecretsRefused
+```
+
+- **Only a generated key has these calls.** A given key has neither: a person puts it in and replaces it in its store. The declaration
+  holds its `rotate` proof key and does not show it. A generated key signs, and reads its public keys, as a given key does.
+- **The route.** A generated key's store needs both `signs` and `generates`: a store without `signs` is `RouteRefused` port `signs`, one
+  without `generates` port `generates`, in that order, then the place. The Cloudflare store has neither, so a generated key routed there
+  stops the start at port `signs`.
+- **The checks are a sign's.** A key not in `declared`, and a proof for another object, die before any store is asked.
+- **Generate** makes the key at its routed item, which must hold nothing: an item that holds a value, a key a person put there or a key
+  made before is `NameTaken`, naming the secret, the store and the item, and nothing is made. The store's answer is recorded as
+  `Generated`, the public key is kept, and only then the public key comes back: its version, its algorithm and its SPKI, never the
+  private key.
+- **Rotate** makes a new version under the same name, only of a key the store made, with a mark of the key's algorithm: nothing there is
+  `SecretMissing` `absent`, a value or a key a person put in by hand (over a made one too) `kind`, and a made key of another algorithm
+  `algorithm`. `Rotated` is recorded and the new key kept under the name's lock, so a first sign of the new version that runs at once
+  records the same `Rotated`, and the name gets one. The newest version signs, and every older one's public key stays, so an old
+  signature still checks.
+- **A store that will not** answers `StoreCannot`: `login` when its own login does not allow it, `algorithm` when it cannot make a key of
+  that algorithm. A retry will not help.
+- **A failure after the store answered** gives no public key. `SecretsUnavailable` with `StoreFailed` means the store did not change; a
+  slot's failure, or `SecretsRefused`, means the key was made and not recorded. A second generate is then `NameTaken`, and the first sign
+  keeps the key without a `Generated`.
+- **Spans** are `secrets.generate` and `secrets.rotate`, with `kalfa.secrets.name`, `kalfa.secrets.store` and, on success,
+  `kalfa.secrets.version`, and no other attribute. The store's spans and the ledger's are its children.
 
 ### Held keys and the non-extractable key
 
@@ -167,7 +210,7 @@ const store = Store.make({
 ```
 
 `Store.make` gives a store its types from what it is given: its id, the type of its items (as a route's text decodes to them) and
-what its ports need. `Store.Needs` of a store, or of a union of stores, is what they need.
+what its three ports need. `Store.Needs` of a store, or of a union of stores, is what they need.
 
 - **`holds`** reads an item, for the secret `name` that was asked for. It answers `Found`, with the value as a `Redacted` that the store has already labeled with that name, and a `Version`, or `Missing`, with a reason:
   `absent` (nothing is there; an empty text is nothing), `kind` (the other kind of secret is) or `algorithm` (a key of another
@@ -178,6 +221,13 @@ what its ports need. `Store.Needs` of a store, or of a union of stores, is what 
 - **`signs`**, for a signing key, takes `sign(item, name, algorithm, bytes)` and `current(item, name, algorithm)`. A sign answers `Found` with
   the signature, the version that made it and its public key, or `Missing` with `absent`, `kind` or `algorithm`. `current` answers the
   public key now. A store that signs may hold nothing readable.
+- **`generates`**, for a generated signing key, takes `generate(item, name, algorithm)` and `rotate(item, name, algorithm)`. The store makes
+  the key inside itself, or in our process and writes it at once, and gives back only its public key. It saves a mark with each key it
+  makes (`Store.Mark`: made by kalfa, with this algorithm), so a key a person put in by hand is never rotated. A generate on an item that
+  holds anything is `Taken`. A rotate makes a new version only of a key the store made with a mark of the algorithm asked: nothing there
+  is `Missing absent`, a value or a key without a mark `Missing kind`, and a mark of another algorithm `Missing algorithm`. Either call
+  answers `Cannot` when the store will not and a retry will not help: `login` (its own login does not allow it) or `algorithm` (it cannot
+  make a key of that algorithm).
 - **`place`** is where a signing key's private key sits while it signs: `store`, `runtime` or `memory`, tight to loose.
 - **A port runs in the caller's fiber.** Its spans are children of the use's span, and it sees the caller's tracer and references. The
   services it needs come from the start, unless the caller provides its own copy, which wins, as in Effect's `HttpClient.layerMergedContext`.
@@ -185,7 +235,8 @@ what its ports need. `Store.Needs` of a store, or of a union of stores, is what 
 ## The Recorder
 
 A use of a secret leaves a fact. `Fetched` holds the name, the store and the version of one fetch, and nothing else; `Signed` is the same
-for one sign, and `Rotated` marks a name that met a version newer than the ones kept. Each is a Schema,
+for one sign, `Rotated` marks a name that met a version newer than the ones kept or was rotated, and `Generated` a generated key's first
+version. Each is a Schema,
 so a ledger saves exactly those and refuses a name, a store id or a version that is none. The `Recorder` service takes a fact. A slot of
 its own fails with `RecordFailed` when it cannot write, which holds its cause as a `Hidden.Cause`, as `StoreFailed` does; a slot on the
 ledger fails with the Ledger's own `Unreachable`, `StorageFailed` or `BadRow`, and is refused with its `AdmissionRefused`, `TooBig` or
@@ -203,9 +254,10 @@ Secrets.layer({ stores, declared, settings }).pipe(Layer.provide(SecretsLedger.l
 ```
 
 - **Two streams for each name.** `secrets/uses/<name>` holds `Fetched` and `Signed`; `secrets/keys/<name>` holds a key's life,
-  `PublicKey` and `Rotated`. Keys live apart so a read of the public keys never scans the uses.
+  `Generated`, `PublicKey` and `Rotated`. Keys live apart so a read of the public keys never scans the uses.
 - **Ids.** A use's id is its kind and 32 random hex digits, drawn once, before the first send, so two uses are two entries and a
-  resent use is one. A key's id is built from its version: `public-key:v:<version>` and `rotated:v:<version>`. A version that is
+  resent use is one. A key's id is built from its version: `public-key:v:<version>`, `rotated:v:<version>` and
+  `generated:v:<version>`. A version that is
   no entry id as it stands (a space, a `/`, a letter past ASCII) is written as `b:` and its UTF-8 bytes in base64url instead. So a
   second `Rotated` of one version, after a failed keep or from another process, is a resend the ledger answers once.
 - **Entries.** An entry's type is the fact's tag and its body the fact's own encoding: `_tag`, `name`, `store` and `version`. A
@@ -219,9 +271,10 @@ Secrets.layer({ stores, declared, settings }).pipe(Layer.provide(SecretsLedger.l
   mistake, and the refusal names it.
 - **The keeping slots**, `SecretsLedger.keeping`, are for the one signing that comes before any ledger connection: a command's own
   sign-in. Until `Keeping.connect`, they keep each `Signed` and each kept key in memory, under the id each got when kept, and answer
-  reads from memory; any other fact fails `Unreachable`. `connect` makes both slots strict at once, then sends what was kept, in
+  reads from memory; any other fact fails `Unreachable`, so a generate or a rotate before `connect` fails `SecretsUnavailable` with
+  `Unreachable` after the store made the key: a command generates only once connected. `connect` makes both slots strict at once, then sends what was kept, in
   order. A kept key goes as a first sign would keep it: when the ledger holds older keys of its name, `Rotated` goes first, naming the
-  store of the key's `Signed`. A failure stays kept, and the next `connect` sends it again under the same id; a refusal is dropped. `connect` never fails:
+  store the key was kept from. A failure stays kept, and the next `connect` sends it again under the same id; a refusal is dropped. `connect` never fails:
   what went wrong is on its span, `secrets.connect`, as `error.type`. A command that never connects loses what it kept.
 
 ## The memory store
@@ -235,8 +288,14 @@ import * as SecretsMemory from "@kalfa/secrets/memory";
 const layer = SecretsMemory.layer({ values: { "app-key": "a value" } }); // Layer<Contents>
 ```
 
-Each put makes the next version of its item, counted from 1. A seed is what a person had already put, as version 1. The empty text
-is nothing. Two builds of one layer share nothing. `SecretsMemory.recorder` is a recorder that keeps every fact in order, and
+Each put makes the next version of its item, counted from 1, and so does each key it makes. A seed is what a person had already put,
+as version 1. The empty text is nothing. Two builds of one layer share nothing.
+
+It also makes signing keys, with the `Signer`: `Signer.generate` makes a key in WebCrypto that cannot be exported (`extractable: false`),
+so only its public key ever becomes bytes. An RSA key is 3072 bits with exponent 65537, as Effect's own. So an app that lists
+`SecretsMemory.store` provides `Signer.layer`, as it does for `Store.signingFromHeld`: `Store.Needs<typeof SecretsMemory.store>` is
+`Contents | Signer`. The mark goes with the key: a key put by hand over a made one has none. It never answers `Cannot`: it has no login,
+and it makes keys of both algorithms. `SecretsMemory.recorder` is a recorder that keeps every fact in order, and
 `Recorded` reads them.
 
 ## The Cloudflare store
@@ -280,6 +339,11 @@ a value.
 
 The subject's `versions` says what a version labels: `"each item"`, whose version moves only with its own puts and take-outs, as the
 memory store's does, or `"whole store"`, one version for every item at once, as a Cloudflare Worker version is.
+
+`signsSuite` holds the laws of a store that signs (M2), and `generatesSuite` those of a store that makes keys (M3): a generate on an item
+that holds nothing makes a key that signs and checks, one on an item holding anything is `Taken` and changes nothing, and a rotate gives a
+new version only to a made key of the algorithm asked, refusing nothing, a value, a key put by hand and a made key of another algorithm
+for the reasons above.
 
 ## What never shows a value
 

@@ -92,7 +92,9 @@ jobs:
       matrix:
         shard: [test, integration, visual]
     env:
+      # Two names for one depth: next/ reads FABRIKA_TEST_DEPTH, @kalfa/quality the other (depth.repo.test.ts).
       FABRIKA_TEST_DEPTH: full
+      KALFA_QUALITY_VITEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
       # Turborepo's remote cache, as check.yaml's turbo job reads it (kalfa/turbo-cache).
       TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
@@ -102,6 +104,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The test counts, from CI_CONFIG and its defaults in config.mjs, as check.yaml's config job reads them: how many
+      # package test tasks turbo runs at once, and how many Vitest workers each one starts. Left at their defaults, turbo
+      # runs 10 tasks at once and Vitest starts a worker per core but one, so the 4 cores held about 20 workers and 38
+      # tests of unrelated laws ran into their 60 s limit (run 46408431732, ticket 2389).
+      - id: config
+        name: resolve CI_CONFIG
+        env:
+          CI_CONFIG: ${{ vars.CI_CONFIG }}
+        run: node .github/ci/config.mjs
 
       - uses: ./.github/actions/pnpm
 
@@ -116,9 +127,13 @@ jobs:
         timeout-minutes: &next-limit 45
         env:
           TASKS: ${{ matrix.shard == 'test' && 'test check' || format('test:{0}', matrix.shard) }}
+          CONCURRENCY: ${{ steps.config.outputs.turbo_test_concurrency }}
+          # Vitest reads it over a `--maxWorkers` flag, so the visual leg gets none: its scripts pin one worker each.
+          # Vitest takes an empty value as unset.
+          VITEST_MAX_WORKERS: ${{ matrix.shard != 'visual' && steps.config.outputs.turbo_test_max_workers || '' }}
         run: |-
           # shellcheck disable=SC2086 # TASKS holds one or two task names, split into words on purpose.
-          pnpm exec turbo run $TASKS --continue --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
+          pnpm exec turbo run $TASKS --continue --concurrency="$CONCURRENCY" --filter='!./packages/*' --filter='!./programs/*' --filter='!./apps/*'
       # Main's full run keeps the tested @kalfa/config archive (SC22): P2 runs on the integration leg, and receipt.ts
       # says kept, absent or refused (the step fails). Right after the tests, so it binds what the law just wrote.
       - name: package receipt

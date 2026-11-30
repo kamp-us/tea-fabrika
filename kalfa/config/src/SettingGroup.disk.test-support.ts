@@ -1,3 +1,26 @@
+// The disk laws run in the SettingGroup.disk.{write,rename,faults,refused}.test.ts files (ticket 2811), over the
+// harness at the end of this file.
+//
+// What a disk call does, as these laws hold it to (the plan's "Slice 3: the disk half"):
+// - `SettingGroup.set(group, setting, value, file, { repo })` and `SettingGroup.remove(group, setting, file, { repo })`
+//   each answer an `Effect<void, SettingsError, FileSystem | Path>`. The file is found as the start finds it: the repo's
+//   at `<repo>/.<app>/<app>.toml`, the user's at `$<APP>_HOME/<app>.toml`, else `$HOME/.<app>/<app>.toml`.
+// - The text is the slice 2 edit's answer for the file's old text. It is written the way git writes its config: a link
+//   is followed to its target, `<file>.lock` is made with the exclusive `"wx"` flag (a lock already there fails `write`),
+//   the new text goes into the lock, and one rename puts the lock over the file. The file's own path is never written.
+// - A set makes the app's own folder when it is missing, and a missing parent of that folder is a `write` error. A remove
+//   of a file or folder that is not there succeeds and writes nothing.
+// - A refused edit, an edit that changes nothing and a failed write leave the file as it was and no lock behind. A
+//   refused read is `read`, and a refused lock, write or rename is `write`; neither names the file's text.
+// - Each call ends one span, `config.set` or `config.remove`, with the app, the setting's name, the file and whether the
+//   text changed, and never a value or the file's text.
+//
+// Every law is a property over generated typed files (slice 2's SettingGroup.edit.test-support.ts) and what the disk
+// holds (this file, the plan's classes (u), (v) and (w)): each class is built from the drawn seeds in every run, a law
+// keeps the ids it reached, and it fails when one is missing. The disk is the stand-in in
+// MemoryFiles.test-support.ts, watched with `Recorder`; R2 checks the stand-in against a real folder. Each law names its
+// plant: break one thing in the code, run the law, see it red, undo it. R2 is in SettingGroup.disk.integration.test.ts,
+// the type laws T5 and T9 in SettingGroup.types.test.ts.
 import { inspect } from "node:util";
 /**
  * What the laws of the disk calls `SettingGroup.set` and `SettingGroup.remove` (ticket 1843, slice 3) share: the draw, the three classes of what a disk holds, the answer of a call as data, the hiding scenes and the R2 cases.
@@ -11,12 +34,38 @@ import { inspect } from "node:util";
  */
 import { expect } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
-import { Cause, ConfigProvider, Effect, Exit, FileSystem, Path, PlatformError, Result, Schema } from "effect";
+import { Recorder, runsFor } from "@kampus/vitest";
+import {
+  Cause,
+  ConfigProvider,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Logger,
+  Path,
+  PlatformError,
+  References,
+  Result,
+  Schema,
+  Tracer,
+} from "effect";
 import { Setting, SettingGroup } from "./index.ts";
-import type * as MemoryFiles from "./MemoryFiles.test-support.ts";
-import { Draw, fileAt } from "./SettingGroup.edit.test-support.ts";
+import { RemoveEmptyDir } from "./internal/removeEmptyDir.ts";
+import * as MemoryFiles from "./MemoryFiles.test-support.ts";
+import {
+  Draw,
+  type Draws,
+  fileAt,
+  groupFor,
+  type Position,
+  positions,
+  spliceFor,
+  valued,
+  valuesFor,
+} from "./SettingGroup.edit.test-support.ts";
 
-export const ROOT = "/work";
+const ROOT = "/work";
 
 const HOME = "/people/one";
 
@@ -59,7 +108,7 @@ export type DiskDraw = typeof DiskDraw.Type;
 export type Site = "repo" | "demo-home" | "home" | "no-home";
 
 /** One place of a configuration file: the file, the environment that finds it, and the names a person reads. */
-export interface Place {
+interface Place {
   readonly site: Site;
   readonly app: string;
   readonly file: Setting.File;
@@ -515,3 +564,134 @@ export const runCase = Effect.fnUntraced(function* (c: Case, root: string) {
         : { reason: "done" },
   };
 });
+
+export const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
+
+// A slow law runs as PARTS laws of a third of the full runs each (34 of 100 full, 9 of 25 fast), so no one law is the whole cost: 100 runs took 16 to 22 s of CI's
+// 60 s limit for each of the disk files' slowest laws. The parts together run the full count, and each draws every class.
+export const PARTS = [1, 2, 3] as const;
+
+export const third = { arbitrary: { runs: runsFor({ fast: 9, full: 34 }), size: 100 } };
+
+// ---------------------------------------------------------------------------------------------
+// The harness: one disk call on a disk in memory, watched.
+// ---------------------------------------------------------------------------------------------
+
+type Group = ReturnType<typeof groupFor>;
+
+interface Scene {
+  readonly group: Group;
+  readonly setting: Setting.Any;
+  readonly place: Place;
+  readonly seed: MemoryFiles.Seed;
+  /** The environment cannot be read: its provider fails, as a source that is down does. */
+  readonly unreadable?: boolean;
+  readonly op: { readonly kind: "set"; readonly value: unknown } | { readonly kind: "remove" };
+}
+
+interface OnDisk {
+  readonly files: Readonly<Record<string, string>>;
+  readonly folders: ReadonlyArray<string>;
+  readonly links: Readonly<Record<string, string>>;
+}
+
+/** What one call left: its answer, the calls the file system saw, the disk before and after, the spans and the log lines. */
+export const run = (scene: Scene) => {
+  const disk = MemoryFiles.writable(scene.seed);
+  const spans: Array<Tracer.NativeSpan> = [];
+  const logs: Array<string> = [];
+
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+
+      return span;
+    },
+  });
+
+  const logger = Logger.map(Logger.formatStructured, (entry) => {
+    logs.push(JSON.stringify(entry));
+  });
+
+  const options = { repo: ROOT };
+  const { op, place, group, setting } = scene;
+
+  const call =
+    op.kind === "set"
+      ? SettingGroup.set(group, setting, op.value, place.file, options)
+      : SettingGroup.remove(group, setting, place.file, options);
+
+  const state = Effect.gen(function* (): Effect.fn.Return<OnDisk> {
+    return { files: yield* disk.files, folders: yield* disk.folders, links: yield* disk.links };
+  });
+
+  return Effect.gen(function* () {
+    const before = yield* state;
+    const exit = yield* Effect.exit(call);
+    const calls = yield* Recorder.calls(FileSystem.FileSystem);
+    const after = yield* state;
+
+    return { answer: answer(exit), calls, before, after, spans, logs };
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Recorder.layer(FileSystem.FileSystem, disk.fileSystem),
+        Layer.succeed(RemoveEmptyDir)(disk.removeEmptyDir),
+        Path.layer,
+        ConfigProvider.layer(
+          scene.unreadable === true
+            ? ConfigProvider.make(() => Effect.fail(new ConfigProvider.SourceError({ message: "refused" })))
+            : ConfigProvider.fromEnv({ env: { ...place.env } }),
+        ),
+      ),
+    ),
+    Effect.provide(Logger.layer([logger])),
+    Effect.provideService(References.MinimumLogLevel, "All"),
+    Effect.provideService(Tracer.Tracer, tracer),
+  );
+};
+
+export type Seen = Effect.Success<ReturnType<typeof run>>;
+
+type Call = Seen["calls"][number];
+
+export const renames = (calls: ReadonlyArray<Call>) => calls.flatMap((c) => (c.method === "rename" ? [c.args] : []));
+
+/** Every write of text to `path`: a write with any flag. */
+export const writes = (calls: ReadonlyArray<Call>, path: string) =>
+  calls.flatMap((c) =>
+    (c.method === "writeFileString" || c.method === "writeFile") && c.args[0] === path ? [c.args] : [],
+  );
+
+export const done = Answer.cases.done.make({});
+
+/** The disk is as it was: no file, folder or link added, changed or taken away, and no lock left. */
+export const asWas = (found: Seen, label: string) => {
+  expect(found.after.files, `${label}: the files are as they were`).toEqual(found.before.files);
+  expect(found.after.folders, `${label}: the folders are as they were`).toEqual(found.before.folders);
+  expect(found.after.links, `${label}: the links are as they were`).toEqual(found.before.links);
+  expect(renames(found.calls), `${label}: nothing is renamed`).toEqual([]);
+};
+
+export const held = (draw: DiskDraw, text: string) => ({ text, dots: draw.disk.dots, lock: draw.disk.lock });
+
+export const place = (draw: DiskDraw, p: { readonly app: string }, file: Setting.File, n: number, site?: Site) =>
+  placeFor(p.app, site ?? siteFor(draw, file, n), draw.disk.moved);
+
+export const label = (p: Position, at: Place, extra = "") =>
+  `${p.ids.join("")} ${p.names.path.join(".")} ${p.mode} in ${at.site}${extra === "" ? "" : ` ${extra}`}`;
+
+/** The places a key sits and the values each is set to, for one draw. */
+export const cases = (draw: Draws) =>
+  [...positions(draw), ...valued(draw)].flatMap((p) => valuesFor(draw, p).map((value) => ({ p, value })));
+
+/** The sets that change the text, each with the text a set must leave. */
+export const changing = (draw: Draws) =>
+  cases(draw).flatMap(({ p, value }) => {
+    const splice = spliceFor(p, value);
+
+    return splice === "same" ? [] : [{ p, value }];
+  });
+
+export const USER_PLACES = ["u:demo-home", "u:home"] as const;

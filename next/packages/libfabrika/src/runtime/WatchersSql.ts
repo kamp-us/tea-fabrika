@@ -23,8 +23,10 @@ const stored = <A>(f: () => A) =>
     catch: (cause) => (Schema.is(WatchersError)(cause) ? cause : new WatchersError({ reason: new Storage({ cause }) })),
   });
 
+const TABLE = "CREATE TABLE IF NOT EXISTS process_watchers (name TEXT PRIMARY KEY, value TEXT NOT NULL)";
+
+/** The saved membership as the machine's Model; the table must exist. */
 const load = (sql: Sql, name: string) => {
-  sql.exec("CREATE TABLE IF NOT EXISTS process_watchers (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
   const [row] = sql.exec("SELECT value FROM process_watchers WHERE name=?", name);
 
   if (row === undefined) {
@@ -65,6 +67,24 @@ export const layer = (
     Watchers,
     Effect.gen(function* () {
       const manager = yield* WatcherManager;
+      let ready = false;
+
+      // Made before any transaction: a CREATE inside one that rolls back would leave `ready` true
+      // and no table. A call that fails first leaves `ready` false.
+      const tables = () => {
+        if (!ready) {
+          sql.exec(TABLE);
+          ready = true;
+        }
+      };
+
+      // Each membership change reads and writes the row in one transaction.
+      const change = (msg: typeof Msg.Type) =>
+        stored(() => {
+          tables();
+
+          return sql.transaction(() => step(msg));
+        });
 
       const step = (msg: typeof Msg.Type) => {
         const before = load(sql, descriptor.name);
@@ -93,7 +113,7 @@ export const layer = (
 
       const end = Effect.fn("watchers.end")(function* (client: string, position: number) {
         const at = yield* Clock.currentTimeMillis;
-        yield* stored(() => sql.transaction(() => step(Msg.cases.end.make({ client }))));
+        yield* change(Msg.cases.end.make({ client }));
         yield* Effect.annotateCurrentSpan({ ...attributes(), client, position, at, reason: "gone" });
       });
 
@@ -112,9 +132,7 @@ export const layer = (
         open: Effect.fn("watchers.open")(function* (client: string, whole: Extract<Update, { type: "whole" }>) {
           const at = yield* Clock.currentTimeMillis;
 
-          const evicted = yield* stored(() =>
-            sql.transaction(() => step(Msg.cases.open.make({ watch: { client, at, position: whole.rev } }))),
-          );
+          const evicted = yield* change(Msg.cases.open.make({ watch: { client, at, position: whole.rev } }));
 
           const outcome = yield* deliver(client, whole);
           yield* Effect.annotateCurrentSpan({
@@ -132,7 +150,12 @@ export const layer = (
           }
         }),
         publish: Effect.fn("watchers.publish")(function* (patch: Update) {
-          const state = yield* stored(() => sql.transaction(() => load(sql, descriptor.name)));
+          // One read changes no row, so it takes no transaction.
+          const state = yield* stored(() => {
+            tables();
+
+            return load(sql, descriptor.name);
+          });
           const clients = state._tag === "empty" ? [] : state.clients;
           let failures = 0;
           let sent = 0;

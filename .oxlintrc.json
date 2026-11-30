@@ -1,7 +1,67 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**", "vendor/**"],
-  "rules": { "max-lines": ["error", 1000] },
+  "rules": {
+    "max-lines": ["error", 1000],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "mapUnsafe",
+        "message": "An Effect context's mapUnsafe is its live map. Read a service with Context.get, getOption or getOrUndefined."
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "@kalfa/codehost/memory",
+            "message": "The memory host is a test tool: it holds the host's controls. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/permissions/memory",
+            "message": "The memory store is a stand-in for tests: real relationships live on the ledger (decision 0025). Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/identity/memory",
+            "message": "The memory log is a stand-in for tests: it forgets every key at a restart. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/transport/memory",
+            "message": "The memory pair is two sockets joined in the process, for a test that needs a far end. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "name": "@kalfa/transport/cloudflare/memory",
+            "message": "The memory gateway is a stand-in Durable Object for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          }
+        ],
+        "patterns": [
+          {
+            "regex": "(^|/)MemoryHost(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/codehost/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            // Folder and name: kalfa/secrets/src/MemoryStore.ts has the same name and is not banned.
+            "regex": "(^|/)permissions/src/MemoryStore(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/permissions/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "regex": "(^|/)MemoryLog(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/identity/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            // Folder and name: the memory gateway imports ../MemorySocket.ts, and it is a test tool too.
+            "regex": "(^|/)transport/src/MemorySocket(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/transport/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
+          },
+          {
+            "regex": "(^|/)MemoryGateway(\\.[cm]?[jt]s)?$",
+            "message": "This is @kalfa/transport/cloudflare/memory's file, a stand-in for tests. Import it only in a test, test support, *Test.ts or fixture file."
+          }
+        ]
+      }
+    ]
+  },
   // Files already over 1,000 lines, each capped at its size today: may shrink, never grow. Exact paths, never globs.
   // Kept here, not per package (0098): each entry is a debt to pay down, and lint runs with --disable-nested-config.
   // Delete an entry when its file is split. Regenerate: .kalfa/quests/max-lines-PLAN.md, "How the list is made".
@@ -63,16 +123,9 @@
     { "files": [".github/ci/gate.repo.test.ts"], "rules": { "max-lines": ["error", 1120] } },
     { "files": [".github/ci/scheduled.test.ts"], "rules": { "max-lines": ["error", 1250] } },
     { "files": ["kalfa/ci/src/CI.test.ts"], "rules": { "max-lines": ["error", 2531] } },
-    { "files": ["kalfa/codehost/src/CodeHostTest.ts"], "rules": { "max-lines": ["error", 1416] } },
-    {
-      "files": ["kalfa/codehost/src/github/CodeHostGitHub.test-support.ts"],
-      "rules": { "max-lines": ["error", 1158] }
-    },
-    { "files": ["kalfa/codehost/src/github/CodeHostGitHub.test.ts"], "rules": { "max-lines": ["error", 1526] } },
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
     { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },
     { "files": ["kalfa/config/src/Cli.test.ts"], "rules": { "max-lines": ["error", 1150] } },
-    { "files": ["kalfa/config/src/SettingGroup.disk.test.ts"], "rules": { "max-lines": ["error", 1075] } },
     { "files": ["kalfa/config/src/SettingGroup.edit.test-support.ts"], "rules": { "max-lines": ["error", 1475] } },
     { "files": ["kalfa/config/src/SettingGroup.flags.test.ts"], "rules": { "max-lines": ["error", 1328] } },
     { "files": ["kalfa/config/src/SettingGroup.live.test.ts"], "rules": { "max-lines": ["error", 1970] } },
@@ -82,18 +135,13 @@
     { "files": ["kalfa/config/src/SettingGroup.snapshot.test-support.ts"], "rules": { "max-lines": ["error", 1713] } },
     { "files": ["kalfa/config/src/SettingGroup.test.ts"], "rules": { "max-lines": ["error", 1813] } },
     { "files": ["kalfa/diagnostics/src/Diagnostic.test-support.ts"], "rules": { "max-lines": ["error", 1153] } },
-    { "files": ["kalfa/git/src/Fetch.test-support.ts"], "rules": { "max-lines": ["error", 1243] } },
-    { "files": ["kalfa/git/src/History.test-support.ts"], "rules": { "max-lines": ["error", 4621] } },
     { "files": ["kalfa/git/src/ProcessRepository.integration.test.ts"], "rules": { "max-lines": ["error", 1695] } },
-    { "files": ["kalfa/git/src/ProcessRepository.test.ts"], "rules": { "max-lines": ["error", 3906] } },
-    { "files": ["kalfa/git/src/ProcessRepository.ts"], "rules": { "max-lines": ["error", 1326] } },
-    { "files": ["kalfa/git/src/SharedLaws.test-support.ts"], "rules": { "max-lines": ["error", 3474] } },
+    { "files": ["kalfa/git/src/ProcessRepository.ts"], "rules": { "max-lines": ["error", 1201] } },
     { "files": ["kalfa/git/src/internal/parse.test.ts"], "rules": { "max-lines": ["error", 1124] } },
     { "files": ["kalfa/github/src/GitHub.test.ts"], "rules": { "max-lines": ["error", 1445] } },
     { "files": ["kalfa/github/src/GitHubLive.test.ts"], "rules": { "max-lines": ["error", 2432] } },
     { "files": ["kalfa/github/src/Login.test.ts"], "rules": { "max-lines": ["error", 1324] } },
     { "files": ["kalfa/ledger/src/Ledger.test-support.ts"], "rules": { "max-lines": ["error", 3166] } },
-    { "files": ["kalfa/ledger/src/LedgerTest.ts"], "rules": { "max-lines": ["error", 5578] } },
     { "files": ["kalfa/markdown/src/Frontmatter.set.test-support.ts"], "rules": { "max-lines": ["error", 1507] } },
     { "files": ["kalfa/permissions/src/Permissions.test-support.ts"], "rules": { "max-lines": ["error", 1094] } },
     { "files": ["kalfa/secrets/src/Sign.test.ts"], "rules": { "max-lines": ["error", 1101] } },
@@ -125,10 +173,6 @@
     { "files": ["next/packages/libfabrika/src/Id.test.ts"], "rules": { "max-lines": ["error", 1163] } },
     { "files": ["next/packages/libfabrika/src/access/Access.test.ts"], "rules": { "max-lines": ["error", 1106] } },
     { "files": ["next/packages/libfabrika/src/client/Tezgah.laws.test.ts"], "rules": { "max-lines": ["error", 1669] } },
-    {
-      "files": ["next/packages/libfabrika/src/client/WindowMachine.laws.test.ts"],
-      "rules": { "max-lines": ["error", 5152] }
-    },
     { "files": ["next/packages/libfabrika/src/client/WindowMachine.ts"], "rules": { "max-lines": ["error", 2274] } },
     {
       "files": ["next/packages/libfabrika/src/client/WindowStart.laws.test.ts"],
@@ -137,10 +181,6 @@
     {
       "files": ["next/packages/libfabrika/src/cloudflare/connection.test.ts"],
       "rules": { "max-lines": ["error", 1562] }
-    },
-    {
-      "files": ["next/packages/libfabrika/src/cloudflare/reload.laws.test.ts"],
-      "rules": { "max-lines": ["error", 1499] }
     },
     { "files": ["next/packages/libfabrika/src/cloudflare/runtime.ts"], "rules": { "max-lines": ["error", 2742] } },
     {
@@ -153,7 +193,6 @@
       "rules": { "max-lines": ["error", 1227] }
     },
     { "files": ["next/packages/libfabrika/src/gateway/TasksTest.ts"], "rules": { "max-lines": ["error", 1659] } },
-    { "files": ["next/packages/libfabrika/src/mcp/Tools.test.ts"], "rules": { "max-lines": ["error", 1488] } },
     {
       "files": ["next/packages/libfabrika/src/node/build/build-assets.integration.test.ts"],
       "rules": { "max-lines": ["error", 1355] }
@@ -213,6 +252,147 @@
       "rules": { "max-lines": ["error", 1068] }
     },
     { "files": ["next/programs/pipeline/src/Merger.laws.test.ts"], "rules": { "max-lines": ["error", 1053] } },
-    { "files": ["next/programs/tezgah/src/program.laws.test.ts"], "rules": { "max-lines": ["error", 1270] } }
+    { "files": ["next/programs/tezgah/src/program.laws.test.ts"], "rules": { "max-lines": ["error", 1270] } },
+    // Not a max-lines entry. Tests walk a whole context with no key, to prove a forger finds nothing; Effect 4.1.3
+    // has no public way to list a context's entries. Product code never needs that walk.
+    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } },
+    // Not a max-lines entry. Test files may import a test tool such as @kalfa/codehost/memory. Any later
+    // no-restricted-imports ban is off here too: give it its own test override if tests must keep it.
+    {
+      "files": ["**/*.test.*", "**/*.test-support.ts", "**/*Test.ts", "**/*.fixture.ts"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    // Not a max-lines entry. A fabrika test starts a local instance with SuiteRoot.instance
+    // (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it
+    // when a worker is killed. The same test files the override above names, and only those: this block's options replace the repo-wide bans for the files it
+    // matches, and the test override above has already turned those off for tests. Must stay after that override
+    // and before the three-file block below, which repeats this pattern because its options replace this block's.
+    // Exceptions: the suite root itself; local-instance.integration.test.ts (deploy mocked, and W2 hands
+    // localInstance its own listener); P19Brain.test-support.ts (a launchd job under Electron, so no Vitest worker
+    // and no suite root).
+    {
+      "files": [
+        "next/apps/fabrika/**/*.test.*",
+        "next/apps/fabrika/**/*.test-support.ts",
+        "next/apps/fabrika/**/*Test.ts",
+        "next/apps/fabrika/**/*.fixture.ts"
+      ],
+      "excludeFiles": [
+        "next/apps/fabrika/e2e/suite-root.test-support.ts",
+        "next/apps/fabrika/src/local-instance.integration.test.ts",
+        "next/apps/fabrika/e2e/node/P19Brain.test-support.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)local-instance(\\.[jt]s)?$",
+                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    // Not a max-lines entry. These fixtures start processes and make temp homes; both go through the suite root
+    // (next/apps/fabrika/e2e/suite-root.test-support.ts), so main Vitest's sweep ends and removes them when a
+    // worker is killed. A local instance goes through the suite root too, which notes its workerd. Must stay
+    // after the test override above, which turns both rules off for tests. Exact paths, never globs: a new
+    // fixture file joins by its path.
+    {
+      "files": [
+        "next/apps/fabrika/e2e/p14.test-support.ts",
+        "next/apps/fabrika/e2e/one-file.visual.test.ts",
+        "next/apps/fabrika/src/settings-start.integration.test.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:child_process",
+                "message": "Start a child with SuiteRoot.spawn (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes it so main Vitest's sweep ends it if this worker is killed."
+              },
+              {
+                "name": "child_process",
+                "message": "Start a child with SuiteRoot.spawn (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes it so main Vitest's sweep ends it if this worker is killed."
+              },
+              {
+                "name": "effect/process",
+                "message": "Start a child with SuiteRoot.spawn (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes it so main Vitest's sweep ends it if this worker is killed."
+              },
+              {
+                "name": "node:fs",
+                "importNames": ["mkdtemp", "mkdtempSync"],
+                "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+              },
+              {
+                "name": "fs",
+                "importNames": ["mkdtemp", "mkdtempSync"],
+                "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+              },
+              {
+                "name": "node:fs/promises",
+                "importNames": ["mkdtemp"],
+                "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+              },
+              {
+                "name": "fs/promises",
+                "importNames": ["mkdtemp"],
+                "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+              },
+              {
+                "name": "node:os",
+                "importNames": ["tmpdir"],
+                "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+              },
+              {
+                "name": "os",
+                "importNames": ["tmpdir"],
+                "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "(^|/)local-instance(\\.[jt]s)?$",
+                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
+              }
+            ]
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "makeTempDirectory",
+            "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          {
+            "property": "makeTempDirectoryScoped",
+            "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          // The same makers reached through a default, namespace or `promises` import: fs.mkdtempSync, fsp.mkdtemp, os.tmpdir().
+          {
+            "property": "mkdtemp",
+            "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          {
+            "property": "mkdtempSync",
+            "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          {
+            "property": "tmpdir",
+            "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+          },
+          // process.getBuiltinModule("node:child_process") loads a module without an import.
+          {
+            "property": "getBuiltinModule",
+            "message": "Start a child with SuiteRoot.spawn (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes it so main Vitest's sweep ends it if this worker is killed."
+          }
+        ]
+      }
+    }
   ]
 }
