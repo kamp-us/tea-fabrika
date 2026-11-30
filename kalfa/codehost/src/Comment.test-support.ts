@@ -10,7 +10,7 @@ import type * as ChangeRequest from "./ChangeRequest.ts";
 import { between, changeId, listing, scene, WHITE_SPACE, type World, worldFrom } from "./CodeHost.test-support.ts";
 import * as Comment from "./Comment.ts";
 import * as Errors from "./Errors.ts";
-import type { Comments } from "./internal/write.ts";
+import { type Comments, CommentsAdapter } from "./internal/write.ts";
 import * as Issue from "./Issue.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 
@@ -330,11 +330,11 @@ export interface CommentCalls {
 export const countingComments = (
   answer: Effect.Effect<Comment.Comment, Errors.HostUnreadable | Errors.WriteError>,
   calls: CommentCalls,
-): Comments["Service"] => ({
-  comment: (on, text) =>
+): Comments["Service"] =>
+  new CommentsAdapter((on, text) =>
     Effect.suspend(() => {
       calls.asks.push({ on, text });
 
       return answer;
     }),
-});
+  );

@@ -41,7 +41,7 @@ import {
 } from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
 import type * as HostCommit from "./HostCommit.ts";
-import { Comments, Commits } from "./internal/write.ts";
+import { Comments, CommentsAdapter, Commits, CommitsAdapter, writer } from "./internal/write.ts";
 import type * as Issue from "./Issue.ts";
 import type * as Read from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
@@ -579,21 +579,19 @@ export const layer = (
           ),
       };
 
-      const commits = Commits.of({
-        commit: (ask) =>
-          Ref.modify(
-            cell,
-            step("commit", (now) => commit(now, ask)),
-          ).pipe(Effect.flatMap(Effect.fromResult)),
-      });
+      const commits = new CommitsAdapter((ask) =>
+        Ref.modify(
+          cell,
+          step("commit", (now) => commit(now, ask)),
+        ).pipe(Effect.flatMap(Effect.fromResult)),
+      );
 
-      const comments = Comments.of({
-        comment: (on, text) =>
-          Ref.modify(
-            cell,
-            step("comment", (now) => comment(now, on, text)),
-          ).pipe(Effect.flatMap(Effect.fromResult)),
-      });
+      const comments = new CommentsAdapter((on, text) =>
+        Ref.modify(
+          cell,
+          step("comment", (now) => comment(now, on, text)),
+        ).pipe(Effect.flatMap(Effect.fromResult)),
+      );
 
       const controls: MemoryHost["Service"] = {
         get: Ref.get(cell),
@@ -608,7 +606,7 @@ export const layer = (
       };
 
       return Context.make(CodeHost.CodeHost, CodeHost.make(reads, settings)).pipe(
-        Context.add(CodeHost.Writer, CodeHost.writer),
+        Context.add(CodeHost.Writer, writer),
         Context.add(Commits, commits),
         Context.add(Comments, comments),
         Context.add(MemoryHost, controls),

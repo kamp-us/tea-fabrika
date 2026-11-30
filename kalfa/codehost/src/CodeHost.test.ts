@@ -43,7 +43,7 @@ import {
   reachedCommits,
 } from "./HostCommit.test-support.ts";
 import type * as HostCommit from "./HostCommit.ts";
-import { Comments, Commits } from "./internal/write.ts";
+import { Comments, Commits, writer } from "./internal/write.ts";
 import * as Read from "./Read.ts";
 import * as Write from "./Write.ts";
 
@@ -244,7 +244,7 @@ it.effect.prop(
         const calls: Calls = { asks: [] };
 
         const found = yield* Effect.result(
-          CodeHost.writer
+          writer
             .write(Write.Write.commit(world.asks.a))
             .pipe(Effect.provideService(Commits, countingCommits(answer, calls))),
         );
@@ -298,7 +298,7 @@ it.effect.prop(
 
           const { answer: found, spans } = yield* traced(
             Effect.result(
-              CodeHost.writer
+              writer
                 .write(Write.Write.comment(target.on, text.text))
                 .pipe(Effect.provideService(Comments, countingComments(Effect.fromResult(answer), calls))),
             ),
