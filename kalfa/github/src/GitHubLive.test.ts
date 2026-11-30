@@ -1422,9 +1422,10 @@ describe("H13, the wait", () => {
   );
 });
 
-// H14. Plant: check the headers before the status (x's 200 with every sign fails); read "API rate limit exceeded" in the message
-// (x's text-only 403 is a limit); `SECONDARY = /secondary/i` (z's near misses are limits); read the whole body for the text (z's
-// documentation_url class); drop the `i` flag (z's odd case is no limit).
+// H14. Plant: `Number(remaining) === 0` for spent (x's remaining "" and "00" are limits); check the headers before the status
+// (x's 200 with every sign fails); read "API rate limit exceeded" in the message (x's text-only 403 is a limit);
+// `SECONDARY = /secondary/i` (z's near misses are limits); read the whole body for the text (z's documentation_url class); drop
+// the `i` flag (z's odd case is no limit).
 describe("H14, not a limit", () => {
   it.effect.prop(
     "a reply that is not a limit comes through send as the stand-in made it, and through call on a 4xx as the ClientError of GitHub's body; GitHub's secondary text in any case and place is a secondary limit",

@@ -467,6 +467,14 @@ export const notLimits = (draw: LimitDraw): ReadonlyArray<Limited> => {
       headers: { ...JSON_TYPE, "x-ratelimit-remaining": String(draw.left), "x-ratelimit-reset": String(draw.now) },
       body: said(draw.marker),
     },
+    // Only the text "0" is a spent limit: each of these reads as zero by `Number`, and none is GitHub's "0". A value with a space
+    // around "0" cannot be sent, since fetch's Headers trims it to "0".
+    ...["", "00", "-0", "0.0", "0x0"].map((remaining) => ({
+      name: `x: 403, remaining ${JSON.stringify(remaining)}, which is not "0"`,
+      status: 403,
+      headers: { ...JSON_TYPE, "x-ratelimit-remaining": remaining, "x-ratelimit-reset": String(draw.now + draw.wait) },
+      body: said(draw.marker),
+    })),
     {
       name: "x: 403, the primary limit's text alone",
       status: 403,
