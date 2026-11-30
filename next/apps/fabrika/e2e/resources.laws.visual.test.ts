@@ -335,6 +335,10 @@ describe("P14 slice 1: S1.6 browser and server resources close and the child sui
   it("pinned: an interruption just after the home is made leaves no home, though the worker is killed (CI run 46218044428)", (context) =>
     scopedSuite(run({ at: "home", kind: "hold" }, "SIGINT", ONE_FILE), context));
 
+  // On Linux (the cloud box that ran this law for ticket 2858), workerd did not outlive its SIGKILLed
+  // worker even with nothing noted: only a defunct workerd was left, and its port closed. So there,
+  // with the workerd unnoted, this law goes red only through `run`'s check that the server row names
+  // its pid. The 2778 probe saw workerd outlive the worker, with parent 1.
   it("pinned: an interruption while the one-file instance runs leaves no workerd, listener or home, though the worker is killed (ticket 2858)", (context) =>
     scopedSuite(run({ at: "server", kind: "hold" }, "SIGINT", ONE_FILE), context));
 });

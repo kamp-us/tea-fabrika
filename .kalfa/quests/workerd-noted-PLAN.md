@@ -260,6 +260,10 @@ callback".
 - **dev.ts's workerd.** settings-start's `dev()` and the first-window fixture start dev.ts with `SuiteRoot.spawn`;
   dev.ts's own workerd is a grandchild the sweep does not see. L16's `server` hold on `FIRST_WINDOW` passes today, so
   dev.ts's own group stop seems to cover it, but nothing here proves it for a dev.ts that is SIGKILLed.
+- **Whether workerd outlives a killed worker on every system.** On the Linux cloud box that ran W4, a
+  SIGKILLed worker left only a defunct workerd, its port closed, even with nothing noted. There W4's
+  pinned law, with the workerd unnoted, goes red only through its check that the server row names its
+  pid, not through a workerd left running. The 2778 probe saw workerd outlive the worker, with parent 1.
 - **Lint holds three files by name,** as before. The other real-workerd callers stay unnoted until they join.
 
 ## Findings
