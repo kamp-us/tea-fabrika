@@ -26,5 +26,6 @@ with a reason.
   Permissions (`@kalfa/permissions`) imports the Ledger's error classes and nothing else of it ([0091](../.kalfa/decisions/0091-permissions-and-identity-cores-may-import-the-ledgers-error-classes.md)), so it ranks above the Ledger;
   its `/memory` entry point imports no kalfa package.
   Program (`@kalfa/program`) imports no kalfa package in this slice and ranks lowest, beside Source control.
+  Identity (`@kalfa/identity`) imports no kalfa package in this slice and ranks lowest, beside Source control and Program.
 - **Keep the import graph small.** Each new edge needs a reason. Fewer edges keep each package
   usable alone.

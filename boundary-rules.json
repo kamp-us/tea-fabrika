@@ -92,6 +92,10 @@
       "imports": ["kalfa-ledger"],
       "pure": false
     },
+    "kalfa-identity": {
+      "imports": [],
+      "pure": false
+    },
     "kalfa-program": {
       "imports": [],
       "pure": false
@@ -133,6 +137,7 @@
     "kalfa/codehost": "kalfa-codehost",
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/permissions": "kalfa-permissions",
+    "kalfa/identity": "kalfa-identity",
     "kalfa/program": "kalfa-program",
     "kalfa/transport": "kalfa-transport",
     "kalfa/turbo-cache": "kalfa-turbo-cache"
