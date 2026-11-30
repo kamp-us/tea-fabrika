@@ -110,9 +110,9 @@ words are ours. The client names no operation: each entry point declares the Git
   credential, made from an access grant.
 - **Checking what goes public is no context** (decision 0059). A repo does it with its own tooling, which can fill
   git's pre-push hook; no kalfa package names it.
-- **`@kalfa/github` uses Secrets:** a GitHub App logs in with a token signed by Secrets' signing key, so the private
-  key never leaves Secrets. The installation token it gets back is GitHub's word; `@kalfa/codehost/github` turns it
-  into an access grant, and no other context sees one.
+- **`@kalfa/github` uses Secrets:** a GitHub App's key is a secret, fetched from Secrets and used to log in as the
+  App (decision 0103). The installation token it gets back is GitHub's word, said only inside a `/github` entry
+  point; `@kalfa/codehost/github` turns it into an access grant, and no other context sees one.
 - **Pipeline hands a change request to Delivery at Ready.** Pipeline is Delivery's customer and uses Delivery's
   words as they are; Delivery never says ticket, step, plan, law or fix round. Pipeline's steps (plan, tests, build,
   review) end when it marks the change request ready; Pipeline has no land step and only hears how it ended. Its
@@ -180,7 +180,9 @@ words are ours. The client names no operation: each entry point declares the Git
 - **Host gate:** Code quality's host gate says whether this machine may run test files; it checks no text.
 - **Host account vs speaker vs sender:** a host account is a name the host knows; Identity says who is behind it through
   a link, as it does for Conversation's speaker. A sender is only the client or summoned agent the gateway or the brain stamped.
-- **Code hosting uses Secrets** to sign an access grant's request with a signing key, which never leaves Secrets.
+- **Code hosting uses Secrets** for the key it asks the host with when it makes an access grant.
+- **Access grant vs grant:** an access grant is Code hosting's short-lived host credential; a grant is Identity's
+  signed entry that lets one new key in. Say "access grant" in full; a bare "grant" is Identity's.
 - **Verdict** means two things: in Delivery, whether a change candidate passed its checks; in CI, a build's passed
   or failed, which Delivery's is read from.
 - **Identity, Permissions and Configuration are asked by many.** Any context may ask who is acting,
