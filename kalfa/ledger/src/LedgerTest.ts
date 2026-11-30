@@ -152,6 +152,8 @@ import {
   Who,
   whoLayer,
   writerMetadata,
+  leftStamped,
+  metadataShapes,
 } from "./Ledger.test-support.ts";
 import { Ledger, type Step, type Transaction } from "./Ledger.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
@@ -2481,7 +2483,12 @@ const answerTexts = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =
 };
 
 /** What the twin laws draw once: the appends of (a), the histories, shapes and sizes of (e) and (f), and the steps of (g). */
-const stampTwinTexture = Arbitrary.all({ stamped: stampedTexture, twin: twinTexture, step: stepTexture });
+const stampTwinTexture = Arbitrary.all({
+  stamped: stampedTexture,
+  twin: twinTexture,
+  step: stepTexture,
+  change: changeTexture,
+});
 
 /** What the span law draws once: the appends of (a), the spans of (d), the steps of (g), and a secret for (y). */
 const stampSpanTexture = Arbitrary.all({
@@ -2587,9 +2594,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
     });
 
   describe(`${name}: the stamp laws of a Ledger`, () => {
-    // Plant: merge the writer's metadata over the stamped one (a); apply only the first tag (b); keep the writer's value on none (b); spread `right` into `left`'s slot (b).
+    // Plant: merge the writer's metadata over the stamped one (a); apply only the first tag (b); keep the writer's value on none (b); spread `right` into `left`'s slot (b);
+    // make `stamp` answer `entry => entry` (a).
     it.effect.prop(
-      "H3 two stamps fill two slots: through wrap(Left, Right) every entry read back has left and right exactly as each fill answered for it (absent for none), every other slot the writer sent unchanged, a writer's value under left or right replaced or removed, its type and body as sent, and Right sees Left's slot as stamped before it",
+      "H3 two stamps fill two slots: through wrap(Left, Right) every entry read back has left and right exactly as each fill answered for it (absent for none), every other slot the writer sent unchanged, a writer's value under left or right replaced or removed, its type and body as sent, and Right sees Left's slot as stamped before it; and stamp(Left), read now, sets left alone",
       { texture: stampedTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -2634,6 +2642,21 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
                 expect(entry.metadata, `${label}: the stamps' slots, and the writer's others`).toEqual(want.metadata);
               }
             }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), scripts.layer)));
+
+            // One tag's stamp, read now with no ledger: it sets `left` as Left answered on its one fill, and changes nothing else.
+            const now = yield* LedgerMiddleware.stamp(Left).pipe(Effect.provide(scripted(Left, pair.left, played())));
+
+            for (const move of moves) {
+              const made = now(move.entry);
+              const label = `${pair.id}, stamp(Left) of ${move.id} (${move.writer})`;
+
+              expect(made.type, `${label}: the type as sent`).toBe(move.entry.type);
+              expect(made.body, `${label}: the body as sent`).toBe(move.entry.body);
+              expect(
+                viaRecord(made.metadata ?? {}),
+                `${label}: left as Left answered, and the writer's others`,
+              ).toEqual(leftStamped(move.entry.metadata, pair.left));
+            }
           }
         }),
       run,
@@ -2749,9 +2772,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
       run,
     );
 
-    // Plant: spread the caller's entry in `stampAll` without the one read (f); stamp an entry whose metadata is no record (f); drop `options` on the way in (e).
+    // Plant: spread the caller's entry in `stampAll` without the one read (f); stamp an entry whose metadata is no record (f); drop `options` on the way in (e);
+    // judge metadata with `Schema.is(Metadata)` in place of step 6's read (f); hand on the caller's entry when its metadata is `undefined` (f).
     it.effect.prop(
-      "H5 nothing in the ledger reads a slot: every call of (a), (e), (f) and (g) through wrap(Left, Right) answers what the same call answers on a twin ledger, unwrapped, sent the entry the stamps made, and the two logs read the same; every bad entry of (f) is refused naming the part it is refused for unwrapped, a size counts the stamps' bytes, and no call dies",
+      "H5 nothing in the ledger reads a slot: every call of (a), (e), (f) and (g) through wrap(Left, Right) answers what the same call answers on a twin ledger, unwrapped, sent the entry the stamps made, and the two logs read the same; every bad entry of (f) is refused naming the part it is refused for unwrapped, a size counts the stamps' bytes, metadata that is no record or that turns as it is read (f, z) answers as with no stamp and never carries a writer's left, and no call dies",
       { texture: stampTwinTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -2908,6 +2932,66 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               each.kept ? said.placed(1, 1) : said.tooBig(stampedBytes, limit),
             );
           }
+
+          // (f) at the metadata's own level, and (z): values that are no record, or that turn as they are read. Each is made new for each ledger, since
+          // some count their reads: the wrapped ledger answers what the unwrapped one answers, no call dies, and no kept entry holds a writer's left.
+          const levels: ReadonlyArray<{ readonly id: string; readonly made: () => ReadonlyArray<Sample<unknown>> }> = [
+            { id: "(f) metadata", made: () => metadataShapes(texture.stamped.forged, texture.twin.shape.word) },
+            {
+              id: "(z) a value that turns as it is read",
+              made: () => changes(texture.change).map((change) => ({ id: change.id, value: change.entry })),
+            },
+          ];
+
+          for (const level of levels) {
+            const sentOn = (layer: Layer.Layer<Ledger, E>) =>
+              Effect.gen(function* () {
+                const ledger = yield* Ledger;
+                const made = level.made();
+
+                const answers = yield* Effect.forEach(
+                  made,
+                  (each, at) =>
+                    Effect.map(
+                      Effect.exit(sendRaw(ledger, { stream: `m${at}`, id: "e1", entry: each.value })),
+                      answered,
+                    ),
+                  { concurrency: 1 },
+                );
+
+                const read = yield* Effect.exit(
+                  everything(
+                    ledger,
+                    made.map((_, at) => `m${at}`),
+                  ),
+                );
+
+                return { ids: made.map((each) => each.id), answers, read };
+              }).pipe(Effect.provide(layer));
+
+            const unwrapped = yield* sentOn(bare());
+            const stamped = yield* sentOn(
+              wrapped(LedgerMiddleware.wrap(Left, Right), leftRight(fixed, { kind: "none" }).layer),
+            );
+
+            for (const [at, id] of stamped.ids.entries()) {
+              expect(Arr.getUnsafe(stamped.answers, at), `${level.id}, ${id}: answers as with no stamp`).toBe(
+                Arr.getUnsafe(unwrapped.answers, at),
+              );
+            }
+
+            expect(died(stamped.answers), `${level.id}: no call died`).toEqual([]);
+            expect(answerKind(stamped.read), `${level.id}: every stream reads`).toBe("ok");
+
+            const kept = Exit.isSuccess(stamped.read) ? stamped.read.value : [];
+
+            expect(
+              kept.filter(
+                (entry) => JSON.stringify(entry.metadata["left"]) !== JSON.stringify(viaText(texture.stamped.left)),
+              ),
+              `${level.id}: every kept entry holds Left's value, never the writer's`,
+            ).toEqual([]);
+          }
         }),
       run,
     );
@@ -2973,9 +3057,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
       run,
     );
 
-    // Plant: wrap the fills in `Effect.withSpan("ledger.stamp")` (d); read the fills inside the inner append's span (d); write a slot's value as JSON text (d).
+    // Plant: wrap the fills in `Effect.withSpan("ledger.stamp")` (d); read the fills inside the inner append's span (d); write a slot's value as JSON text (d);
+    // keep the build's span in what a layer captures (d).
     it.effect.prop(
-      "H7 the trace slot comes back whole: each entry's trace slot is exactly the trace id, span id and sampled flag of the innermost span the test opened around its call, and absent with no span, that span is the parent of the call's ledger span, and inside a transaction every entry holds the span around the transaction",
+      "H7 the trace slot comes back whole: each entry's trace slot is exactly the trace id, span id and sampled flag of the innermost span the test opened around its call, and absent with no span, that span is the parent of the call's ledger span, inside a transaction every entry holds the span around the transaction, and a layer built inside a span never writes the build's span",
       { texture: traceTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -3058,6 +3143,53 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             undefined,
             around.spanId,
           ]);
+
+          // A layer built inside a span, by Effect.withSpan around its build and by Layer.withSpan: a call with no span has no trace slot, and a call in a span
+          // holds that span, never the build's.
+          const first = Arr.getUnsafe(texture.calls, 0);
+          const sampled = Arr.getUnsafe(first.sampled, 0) === 1;
+
+          const calls = Effect.gen(function* () {
+            const ledger = yield* Ledger;
+
+            yield* send(ledger, "built/none", "n1", PLAIN);
+
+            const span = yield* Effect.gen(function* () {
+              yield* send(ledger, "built/spanned", "s1", PLAIN);
+
+              return traced(yield* Effect.orDie(Effect.currentSpan));
+            }).pipe(Effect.withSpan("test.after.build", { sampled }));
+
+            return {
+              span,
+              none: (yield* take(ledger, "built/none", asRevision(0))).map((entry) => entry.metadata),
+              spanned: (yield* take(ledger, "built/spanned", asRevision(0))).map((entry) => entry.metadata),
+            };
+          });
+
+          const layered = () => wrapped(LedgerMiddleware.wrap(Trace), traceLayer);
+
+          const builds = [
+            {
+              id: "Effect.withSpan around Layer.build",
+              run: Effect.scoped(
+                Effect.flatMap(Layer.build(layered()).pipe(Effect.withSpan("test.build", { sampled })), (built) =>
+                  Effect.provide(calls, built),
+                ),
+              ),
+            },
+            {
+              id: "Layer.withSpan",
+              run: Effect.provide(calls, layered().pipe(Layer.withSpan("test.build", { sampled }))),
+            },
+          ];
+
+          for (const build of builds) {
+            const seen = yield* build.run;
+
+            expect(seen.none, `${build.id}: a call with no span has no trace slot`).toEqual([{}]);
+            expect(seen.spanned, `${build.id}: a call in a span holds that span`).toEqual([{ trace: seen.span }]);
+          }
         }),
       run,
     );

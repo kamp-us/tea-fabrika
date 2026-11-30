@@ -2976,6 +2976,86 @@ export const stampedMetadata = (writer: Metadata | undefined, left: Script, righ
   return viaRecord(slotted(withLeft, "right", scriptValue(right, call, withLeft)));
 };
 
+/** The metadata `stamp(Left)` makes of a writer's, on its one fill: the writer's slots as JSON writes them, with `left` as `Left` answered. Nothing else changes. */
+export const leftStamped = (writer: Metadata | undefined, left: Script): Metadata => {
+  const kept = viaRecord(writer ?? {});
+
+  return viaRecord(slotted(kept, "left", scriptValue(left, 1, kept)));
+};
+
+/** A class whose instance holds a forged `left`: no plain record, so step 6 refuses it. */
+class ForgedSlots {
+  readonly left: Json;
+  readonly other = 1;
+
+  constructor(left: Json) {
+    this.left = left;
+  }
+}
+
+/** The traps of a metadata Proxy, each of which throws in one class of (f). */
+const METADATA_TRAPS = ["ownKeys", "get", "getOwnPropertyDescriptor", "getPrototypeOf", "has"] as const;
+
+/**
+ * The metadata-level classes of (f), made new on each call since some count their reads: a class instance and a `Date` and a `Map` holding a forged `left`, a
+ * Proxy with each trap throwing, a slot getter that throws on its nth read, a slot that is a BigInt on its first reads and a forged text after, and an entry
+ * whose metadata is `undefined` and whose `type` throws, or turns, on its second read.
+ */
+export const metadataShapes = (forged: Json, word: string): ReadonlyArray<Sample<unknown>> => {
+  const throwing = (): never => {
+    throw new Error("probe");
+  };
+
+  const date = Object.assign(new Date(0), { left: forged });
+  const map = new Map([["left", forged]]);
+
+  const throwsAt = (nth: number) => {
+    const reads = { count: 0 };
+
+    return Object.defineProperty({ note: word }, "left", {
+      enumerable: true,
+      get: () => {
+        reads.count += 1;
+
+        return reads.count === nth ? throwing() : word;
+      },
+    });
+  };
+
+  const typeOnce = (later: () => string) => {
+    const reads = { count: 0 };
+
+    return Object.defineProperty({ body: {}, metadata: undefined }, "type", {
+      enumerable: true,
+      get: () => {
+        reads.count += 1;
+
+        return reads.count === 1 ? "T" : later();
+      },
+    });
+  };
+
+  return [
+    { id: "a class instance holding a forged left", value: { type: "T", body: {}, metadata: new ForgedSlots(forged) } },
+    { id: "a Date holding a forged left", value: { type: "T", body: {}, metadata: date } },
+    { id: "a Map holding a forged left", value: { type: "T", body: {}, metadata: map } },
+    ...METADATA_TRAPS.map((trap) => ({
+      id: `a Proxy whose ${trap} throws`,
+      value: { type: "T", body: {}, metadata: new Proxy({ a: 1, left: forged }, { [trap]: throwing }) },
+    })),
+    ...[1, 2, 3, 4].map((nth) => ({
+      id: `a slot getter that throws on read ${nth}`,
+      value: { type: "T", body: {}, metadata: throwsAt(nth) },
+    })),
+    {
+      id: "a slot that is a BigInt on its first two reads and a forged text after",
+      value: { type: "T", body: {}, metadata: getting("left", turning(2, 1n, `forged-${word}`)) },
+    },
+    { id: "metadata undefined, and a type that throws on its second read", value: typeOnce(throwing) },
+    { id: "metadata undefined, and a type that turns on its second read", value: typeOnce(() => `other-${word}`) },
+  ];
+};
+
 /** What the context law draws once: the name the app gives at the top, and the one a route provides around a call. */
 export const contextTexture = Arbitrary.all({
   top: textBetween(NAME_CHARS, 1, 20),
