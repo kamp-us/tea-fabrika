@@ -469,6 +469,10 @@ writes nothing when the tree is the parent's, else writes the commit with `write
 author and message as given, the settings' committer. So `NoChange` comes before a NUL in the message is checked. It moves no
 ref. A refusal after `editTree` can leave the edit's unreachable objects behind, as a refused merge commit can.
 
+`CommitEdit.check(changes, at)` is the check `editTree` runs, `NotAFile` then `PathInTheWay`, for another package's adapter that edits a
+tree it does not hold as git, such as a code host's: `at` says what the base tree holds at a path (`CommitEdit.Kind`), so it refuses the same
+paths git does.
+
 **How `@kalfa/git/process` makes the tree, and why.** It asks `cat-file --batch-check` for the commit and `<commit>^{tree}`,
 lists with `ls-tree -z` every folder on a changed path that the base has, top down, writes each new content with
 `hash-object -t blob -w --no-filters --stdin`, and then, deepest folder first, makes each changed folder with `mktree -z`.
