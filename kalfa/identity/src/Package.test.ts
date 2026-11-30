@@ -423,21 +423,18 @@ it("L1 pinned: a property's name is no global read, as Stryker's instrumentation
   ).toEqual(["crypto", "console", "Buffer", "process", "crypto"]);
 });
 
-// L2. Plant: import `@noble/curves/ed25519.js` in `Project.ts`; import `@scure/bip39` in `Sheet.ts`.
-it("L2 scenario: @noble/curves and @noble/hashes are imported by src/internal/ed25519.ts and src/internal/words.ts and by no other product file, and @scure/bip39 by src/internal/words.ts alone", () => {
-  // scenario: as L1.
+// L2. Plant: import `@noble/curves/ed25519.js` in `Project.ts`; import `@scure/bip39` in `Sheet.ts`; import `@noble/curves/ed25519.js` in
+// `internal/words.ts`.
+it("L2 scenario: @noble/curves is imported by src/internal/ed25519.ts alone, and @noble/hashes and @scure/bip39 by src/internal/words.ts alone, each package checked on its own", () => {
+  // scenario: as L1. Test support may take scure's word list as data: it is no product file.
   const importers = (scope: string) =>
     sources()
-      .filter((file) => parse(file).imports.some(({ from }) => from.startsWith(scope)))
+      .filter((file) => parse(file).imports.some(({ from }) => from === scope || from.startsWith(`${scope}/`)))
       .toSorted();
 
-  expect(importers(part("@noble/", "")), "the two files that hold the curve and the hashes").toEqual([
-    join("internal", "ed25519.ts"),
-    join("internal", "words.ts"),
-  ]);
-  expect(importers(part("@scure/", "")), "the one file that holds the word list").toEqual([
-    join("internal", "words.ts"),
-  ]);
+  expect(importers(NOBLE_CURVES), "the one file that holds the curve").toEqual([join("internal", "ed25519.ts")]);
+  expect(importers(NOBLE_HASHES), "the one file that holds the hashes").toEqual([join("internal", "words.ts")]);
+  expect(importers(SCURE_BIP39), "the one file that holds the word list").toEqual([join("internal", "words.ts")]);
 });
 
 /** A file's local imports that are test support, as paths from the source folder. */
