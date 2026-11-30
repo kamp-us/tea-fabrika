@@ -1,5 +1,5 @@
-// T1 to T7, the types of the services: what each read gives back, the four errors, the adapter's functions and the settings values, the shape of the
-// services and the memory host's layer, and the kinds of write as requirements. They are checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error`
+// T1 to T10, the types of the services: what each read gives back, the four errors, the adapter's functions and the settings values, the shape of the
+// services and the memory host's layer, the kinds of write as requirements, and `Write`'s constructors read-only. They are checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error`
 // below is a mistake the plan names, and it must stay a compile error. Each helper holds a law's lines, and its `it` only names it, so the file also
 // runs under vitest by path and holds no value the types alone could give.
 import { expectTypeOf, it } from "@effect/vitest";
@@ -419,6 +419,14 @@ const controlTypes = ({ layer, host, cell }: ControlParts) => {
   return refused;
 };
 
+// T10. Plant: drop `Object.freeze` from `Write`, and each `@ts-expect-error` line is unused.
+const frozenTypes = (forged: { readonly [K in keyof typeof Write.Write]: (typeof Write.Write)[K] }) => {
+  // @ts-expect-error a constructor of `Write` is read-only: no program re-points it for the code after it
+  Write.Write.commit = forged.commit;
+  // @ts-expect-error the same for a comment
+  Write.Write.comment = forged.comment;
+};
+
 it("T1 type: each read gives its own type, and a made-up answer, an object literal, a wrong argument and a missing filter do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(readTypes).toBeFunction();
@@ -462,4 +470,9 @@ it("T8 type: over two hosts composed, a commit and a comment each go through the
 it("T9 type: the memory host's value has no key a program can call and no object made by hand is one, get and update are functions of /memory that need MemoryHost, and a program that forged its key keeps its own service as a requirement", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(controlTypes).toBeFunction();
+});
+
+it("T10 type: Write's constructors are read-only, so a program that re-points one does not compile", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(frozenTypes).toBeFunction();
 });

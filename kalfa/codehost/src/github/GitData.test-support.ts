@@ -641,8 +641,7 @@ const change = (f: (data: GitData) => GitData): Effect.Effect<void, never, GitDa
   GitDataCell.use((cell) => Cell.update(cell, f));
 
 /** The layer under test over a fake that holds `data`, with the cell beside it. */
-export const gitDataHost = (data: GitData) =>
-  CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(gitData(data)));
+const gitDataHost = (data: GitData) => CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(gitData(data)));
 
 /** The shared commit suite's subject: the layer under test over a fake Git Data API that holds the seed. */
 export const commitSubject: CodeHostTest.CommitSubject<GitDataCell> = {

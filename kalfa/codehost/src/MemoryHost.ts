@@ -1,9 +1,11 @@
 /**
- * The memory host, the `@kalfa/codehost/memory` entry point: a code host held as a plain value, and the controls to change it.
+ * The memory host, the `@kalfa/codehost/memory` entry point: a code host held as a plain value, and the controls to change it. A test tool:
+ * oxlint refuses an import of this entry point, or of this file, outside test, test support, `*Test.ts` and fixture files (the root
+ * `.oxlintrc.json`).
  *
  * **Details**
  *
- * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, through which `get` reads it and `update` takes a step on it. The controls are `get` and `update` of this file, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value holds nothing a program can call, so a forged key or a walk of the context reaches no control; they reach only this memory host. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
+ * It imports this package's own files and Source control's values, errors and edit check. The host is a value (`Host`) with pure functions over it, and one service, `MemoryHost`, through which `get` reads it and `update` takes a step on it. The controls are `get` and `update` of this file, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value holds nothing a program can call, so a forged key or a walk of the context reaches no control; they reach only this memory host. A write to the context's map changes what the lookups after it give, not the host: the reads, writers and grants hold the host's cell from the layer's build. It answers every change request exactly as held, ignores the limit (the core counts), and gives an empty list for a repository it holds nothing for. It makes a host commit by the rule `HostCommit` gives, with the edit check git uses, and posts a comment on a change request or an issue it holds as that kind, in that repository. It offers every kind of write.
  */
 import * as CommitEdit from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";

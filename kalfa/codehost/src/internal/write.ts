@@ -11,7 +11,8 @@
  * of this file that it never exports. A layer gives one writer service for each kind it offers (`CodeHost.CommitWriter`,
  * `CodeHost.CommentWriter`), made by `writerOf` over its own adapter function, which no one else holds. A writer reads the ask through its
  * kind's `#` field, so a write of another class fails JavaScript's own brand check and the host is asked nothing. A host that lacks a kind
- * gives no writer for it, so a program that writes that kind keeps the writer as a requirement and does not compile where it runs.
+ * gives no writer for it, so a program that writes that kind keeps the writer as a requirement and does not compile where it runs. `Write`
+ * and each writer `writerOf` makes are frozen too, so no program can re-point a constructor or a writer for the code after it.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, Schema } from "effect";
@@ -217,33 +218,35 @@ const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) =
 };
 
 /**
- * The constructors of a write: a host commit, and a comment on a change request or an issue.
+ * The constructors of a write: a host commit, and a comment on a change request or an issue. Frozen, so no program can re-point them for the
+ * code that runs after it.
  *
  * @category constructors
  */
-export const Write = {
+export const Write = Object.freeze({
   /** Makes a host commit and answers its id. */
   commit: (ask: HostCommit.HostCommit): Write<"commit"> => new CommitWrite(ask),
   /** Posts a comment on a change request or an issue and answers the comment's id and link. */
   comment: (on: Comment.Target, text: Comment.Text): Write<"comment"> => new CommentWrite({ on, text }),
-};
+});
 
 /**
  * A layer's writer of one kind, over the layer's own adapter function: one span `codehost.<name>` for each write, with the write's attributes, and what `answered` gives of the answer only on success. It hands the adapter each write once and never retries, since only the caller knows if a retry is safe.
  *
  * **Details**
  *
- * The adapter is held only here, so a writer taken from one layer writes only to that layer's host, wherever it runs. No entry point exports this, so a program writes only through the writers its context holds.
+ * The adapter is held only here, so a writer taken from one layer writes only to that layer's host, wherever it runs. No entry point exports this, so a program writes only through the writers its context holds. The writer is frozen when made, so no program re-points its `write` for the code after it.
  *
  * The span's attributes follow OpenTelemetry's version control names where they exist (`vcs.change.id`, `vcs.ref.head.name`, `vcs.ref.base.revision`, `vcs.ref.head.revision`) and `kalfa.codehost.*` where they do not. No path, message, comment text or file content is ever an attribute.
  *
  * @category constructors
  */
-export const writerOf = <K extends Name>(kind: K, adapter: Adapter<K>): Writer<K> => ({
-  write: (write) =>
-    // A write of another class fails `askOf`'s `#` read, so it dies here and the host is asked nothing.
-    Effect.suspend(() => adapter(askOf[kind](write))).pipe(
-      Effect.tap((answer) => Effect.annotateCurrentSpan(answeredOf[kind](write, answer))),
-      Effect.withSpan(`codehost.${write.name}`, { attributes: write.attributes }),
-    ),
-});
+export const writerOf = <K extends Name>(kind: K, adapter: Adapter<K>): Writer<K> =>
+  Object.freeze({
+    write: (write: Write<K>) =>
+      // A write of another class fails `askOf`'s `#` read, so it dies here and the host is asked nothing.
+      Effect.suspend(() => adapter(askOf[kind](write))).pipe(
+        Effect.tap((answer) => Effect.annotateCurrentSpan(answeredOf[kind](write, answer))),
+        Effect.withSpan(`codehost.${write.name}`, { attributes: write.attributes }),
+      ),
+  });

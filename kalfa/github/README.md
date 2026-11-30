@@ -212,9 +212,11 @@ const live = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-- **The settings** are checked when the app starts, so a wrong value stops it with its file and line. `github.api-url` is an
-  https address with no user, password, query or fragment (default `https://api.github.com`, or `https://<host>/api/v3` for
-  GitHub Enterprise Server). `github.poll-interval` is a length of time above zero, in `@kalfa/config`'s duration text
+- **The settings** are checked when the app starts, so a wrong value stops it with its file and line. `github.api-url` is
+  `https://`, a host name or an IPv4 address, and an optional port and path, with no user, password, query or fragment
+  (default `https://api.github.com`, or `https://<host>/api/v3` for GitHub Enterprise Server). It is one pattern, so the
+  editor's JSON Schema checks it exactly; an odd spelling the URL parser would rewrite, as `HTTPS://` or a space around
+  it, and a bare IPv6 host stop the start. `github.poll-interval` is a length of time above zero, in `@kalfa/config`'s duration text
   (default `30 seconds`), so zero, a negative one and `Infinity` stop the start. `github.redirects` is how many
   redirects one call follows, 0 to 20 (default 20). `github.longest-wait` is the longest wait: how long one request may wait
   out GitHub's rate limits, in all, before it fails with `RateLimited` (default `15 minutes`; `0 seconds` never waits). It is
