@@ -78,7 +78,10 @@ const TaskDrawn = Schema.Struct({
 
 type TaskDrawn = typeof TaskDrawn.Type;
 
-/** A task as a summary lists it; its folder and outputs default to its package's and, for a test, its report. */
+/**
+ * A task as a summary lists it; its folder defaults to its package's, and its outputs to its report for a test and to
+ * `null` for any other task, as turbo 2.11.13 writes a task that names no outputs.
+ */
 type SummaryTask = {
   readonly scope: string;
   readonly name: string;
@@ -87,7 +90,7 @@ type SummaryTask = {
   readonly ms: number;
   readonly exit: number;
   readonly directory?: string;
-  readonly outputs?: readonly string[];
+  readonly outputs?: readonly string[] | null;
 };
 
 /** Each task once: turbo lists a package's task once per run. */
@@ -111,7 +114,7 @@ const summaryOf = (command: string, tasks: readonly SummaryTask[]) => ({
         : { local: false, remote: false, status: "MISS", timeSaved: 0 },
     execution: { startTime: t.start, endTime: t.start + t.ms, exitCode: t.exit },
     directory: t.directory ?? t.scope.slice(1),
-    outputs: t.outputs ?? (t.name === "test" ? [".turbo/test-report.json"] : []),
+    outputs: t.outputs !== undefined ? t.outputs : t.name === "test" ? [".turbo/test-report.json"] : null,
   })),
 });
 
@@ -328,11 +331,13 @@ it.prop(
 // write it, the one that started last decides, and a tie between a hit and a miss leaves it out. A report no task
 // writes was measured by a run turbo did not make. Each drawn report is one class:
 //   m: one writer, a miss. h: one writer, a hit. f: a hit, then a miss in a later run (the label's `--force` run).
-//   b: a miss, then a hit. t: a hit and a miss that started at once. d: no writer. p: no writer, and its files sit in
-//   a package whose own test task is a hit.
+//   b: a miss, then a hit. t: a hit and a miss that started at once. q: two misses that started at once. d: no
+//   writer. p: no writer, and its files sit in a package whose own test task is a hit.
 // Across the reports: n, two packages' reports at the same output name, one kept and one left out; o, a hit task in a
-// report's folder whose outputs do not hold it (none, or a glob), next to the writer; r, a path given absolute; s,
-// summaries listed out of their runs' order; u, unreadable summaries among the rest; x, a report that is not Vitest's.
+// report's folder whose outputs do not hold it (null, as turbo writes none, or a glob), next to the writer; r, a path
+// given absolute; s, summaries listed out of their runs' order; u, unreadable summaries among the rest; k, a summary
+// whose cache status turbo never writes; w, one test task that writes two reports, counted once with both reports'
+// files; x, a report that is not Vitest's. Every run also lists the root's `//#check`, folder "" and outputs null.
 const WRITERS = ["kalfa/ledger", "kalfa/git", "next/packages/vitest", "kalfa/identity"] as const;
 
 const PACKAGES: Readonly<Record<string, string>> = {
@@ -348,13 +353,15 @@ const packageIn = (path: string) =>
 
 const ReportDrawn = Schema.Struct({
   folder: Schema.Literals(WRITERS),
-  kind: Schema.Literals(["m", "h", "f", "b", "t", "d", "p"]),
+  kind: Schema.Literals(["m", "h", "f", "b", "t", "q", "d", "p"]),
   // The run of a lone writer, or which two runs hold two: 0 and 1, 0 and 2, or 1 and 2.
   at: between(0, 2),
   // In a tie, whether the earlier-listed run's writer is the hit.
   flip: Schema.Boolean,
   sibling: Schema.Literals(["none", "typecheck", "build"]),
   absolute: Schema.Boolean,
+  // Whether the test task also writes a second report beside the first.
+  twin: Schema.Boolean,
   // One report in four is not Vitest's JSON.
   broken: between(0, 3),
   files: Schema.Array(
@@ -388,6 +395,8 @@ const writersOf = (r: ReportDrawn): Writer[] => {
       return [at(early, false), at(late, true)];
     case "t":
       return [at(early, r.flip), at(late, !r.flip, startIn(early, r.folder))];
+    case "q":
+      return [at(early, false), at(late, false, startIn(early, r.folder))];
     default:
       return [];
   }
@@ -400,8 +409,22 @@ const measured = (writers: readonly Writer[]) => {
   return writers.filter((w) => w.start === latest).every((w) => !w.hit);
 };
 
-// Summaries that do not decode: one that reads as the latest writer of a report if its missing cache is not caught.
+// Summaries that do not decode, each the latest writer of a report if read: one whose cache status is not turbo's
+// `HIT` or `MISS`, and one with no cache status.
 const UNREADABLE: readonly unknown[] = [
+  {
+    execution: { command: "turbo run test" },
+    tasks: [
+      {
+        taskId: "@kalfa/ledger#test",
+        command: "run test",
+        directory: "kalfa/ledger",
+        outputs: [".turbo/test-report.json"],
+        cache: { status: "hit" },
+        execution: { startTime: BASE + 3 * 600_000, endTime: BASE + 3 * 600_000 + 1 },
+      },
+    ],
+  },
   {
     execution: { command: "turbo run test" },
     tasks: [
@@ -418,7 +441,7 @@ const UNREADABLE: readonly unknown[] = [
   null,
 ];
 
-const FT5_CLASSES = ["b", "d", "f", "h", "m", "n", "o", "p", "r", "s", "t", "u", "x"];
+const FT5_CLASSES = ["b", "d", "f", "h", "k", "m", "n", "o", "p", "q", "r", "s", "t", "u", "w", "x"];
 
 const ft5 = { cases: 0, classes: new Set<string>() };
 
@@ -426,15 +449,33 @@ it.prop(
   "FT5: the pick keeps the files of each report whose latest writer task missed or that no task writes, and lists each other report's task with its file count and the unread summaries",
   {
     drawn: Schema.Array(ReportDrawn).check(Schema.isMaxLength(6)),
-    unread: between(0, 2),
+    unread: between(0, 3),
     rotate: between(0, 4),
     reverse: Schema.Boolean,
   },
   ({ drawn, unread, rotate, reverse }) => {
     ft5.cases++;
     const reports = drawn.filter((r, i) => drawn.findIndex((q) => q.folder === r.folder) === i);
-    const tasks: SummaryTask[][] = [[], [], []];
-    const task = (scope: string, name: string, hit: boolean, start: number, directory: string, outputs: string[]) => ({
+    const tasks: SummaryTask[][] = [0, 1, 2].map((run) => [
+      {
+        scope: "//",
+        name: "check",
+        kind: "miss",
+        start: BASE + run * 600_000,
+        ms: 500,
+        exit: 0,
+        directory: "",
+        outputs: null,
+      },
+    ]);
+    const task = (
+      scope: string,
+      name: string,
+      hit: boolean,
+      start: number,
+      directory: string,
+      outputs: readonly string[] | null,
+    ) => ({
       scope,
       name,
       kind: hit ? ("hit" as const) : ("miss" as const),
@@ -450,13 +491,14 @@ it.prop(
       const pkg = PACKAGES[r.folder] ?? "";
 
       for (const w of writers) {
-        tasks[w.run]?.push(task(pkg, "test", w.hit, w.start, r.folder, [".turbo/test-report.json"]));
+        const outputs = [".turbo/test-report.json", ...(r.twin ? [".turbo/twin-report.json"] : [])];
+        tasks[w.run]?.push(task(pkg, "test", w.hit, w.start, r.folder, outputs));
       }
 
       const last = writers.at(-1);
 
       if (last !== undefined && r.sibling !== "none") {
-        const outputs = r.sibling === "typecheck" ? [] : ["dist/**"];
+        const outputs = r.sibling === "typecheck" ? null : ["dist/**"];
         tasks[last.run]?.push(task(pkg, r.sibling, true, last.start + 1, r.folder, outputs));
       }
     }
@@ -476,8 +518,18 @@ it.prop(
     const ordered = reverse ? turned.toReversed() : turned;
     const runOrder = ordered.filter((s) => s.run >= 0).map((s) => s.run);
 
-    const input = reports.map((r) => {
+    const input = reports.flatMap((r) => {
       const unowned = r.kind === "d" || r.kind === "p";
+
+      return unowned || !r.twin
+        ? [reportOf(r, unowned, ".turbo/test-report.json", "src")]
+        : [
+            reportOf(r, unowned, ".turbo/test-report.json", "src"),
+            reportOf(r, unowned, ".turbo/twin-report.json", "twin"),
+          ];
+    });
+
+    function reportOf(r: ReportDrawn, unowned: boolean, output: string, sub: string) {
       const slug = r.folder.replaceAll("/", "-");
       const filesIn = r.kind === "p" ? ".github/ci" : r.folder;
 
@@ -486,12 +538,12 @@ it.prop(
           ? resolve(root, "..", "runner-temp", `${slug}.json`)
           : `tmp/${slug}.json`
         : r.absolute
-          ? resolve(root, r.folder, ".turbo/test-report.json")
-          : `${r.folder}/.turbo/test-report.json`;
+          ? resolve(root, r.folder, output)
+          : `${r.folder}/${output}`;
 
       const files = r.files
         .filter((f, i) => r.files.findIndex((g) => g.name === f.name) === i)
-        .map((f) => ({ path: `${filesIn}/src/${f.name}.test.ts`, seconds: f.ms / 1000 }));
+        .map((f) => ({ path: `${filesIn}/${sub}/${f.name}.test.ts`, seconds: f.ms / 1000 }));
 
       const report =
         r.broken === 0
@@ -507,7 +559,7 @@ it.prop(
             };
 
       return { r, path, report, files: r.broken === 0 ? [] : files, writers: writersOf(r) };
-    });
+    }
 
     const kept = input.filter((one) => one.writers.length === 0 || measured(one.writers));
     const replayed = input.filter((one) => !kept.includes(one));
@@ -517,6 +569,10 @@ it.prop(
 
       if (one.r.broken === 0) {
         ft5.classes.add("x");
+      }
+
+      if (one.r.twin && replayed.includes(one)) {
+        ft5.classes.add("w");
       }
 
       if (one.r.absolute && replayed.includes(one)) {
@@ -541,6 +597,8 @@ it.prop(
 
     if (unread > 0 && input.some((one) => one.writers.length > 0)) {
       ft5.classes.add("u");
+      // The first unreadable summary is the one whose cache status turbo never writes.
+      ft5.classes.add("k");
     }
 
     const picked = pick(
@@ -556,7 +614,12 @@ it.prop(
 
     const left: LeftOut = {
       replayed: byName(
-        replayed.map((one) => ({ task: `${PACKAGES[one.r.folder] ?? ""}#test`, files: one.files.length })),
+        [...new Set(replayed.map((one) => `${PACKAGES[one.r.folder] ?? ""}#test`))].map((name) => ({
+          task: name,
+          files: replayed
+            .filter((one) => `${PACKAGES[one.r.folder] ?? ""}#test` === name)
+            .reduce((sum, one) => sum + one.files.length, 0),
+        })),
         (row) => row.task,
       ),
       unread,
@@ -654,9 +717,54 @@ it("FT4: each package with its own config writes a JSON report on every run, whe
   }
 });
 
+// FT7. pinned: turbo 2.11.13 writes `"outputs": null` for a task that names no outputs, as a real
+// `turbo run typecheck --filter=@kampus/vitest --summarize` shows, and the root's `//#check` has folder "" (a dry run of
+// `turbo run check`). Read as broken, every such summary was unread and its test task's hit went unseen.
+it("FT7: pinned: a summary whose typecheck and root check tasks have null outputs is read, and its replayed test task is left out", () => {
+  // Plant: decode `outputs` as an array of strings only, so a null makes the summary unread.
+  const summary = {
+    ...summaryOf("turbo run test typecheck --affected", [
+      { scope: "@kalfa/git", name: "test", kind: "hit", start: BASE, ms: 200, exit: 0, directory: "kalfa/git" },
+      {
+        scope: "@kalfa/git",
+        name: "typecheck",
+        kind: "miss",
+        start: BASE + 1,
+        ms: 900,
+        exit: 0,
+        directory: "kalfa/git",
+      },
+      { scope: "//", name: "check", kind: "miss", start: BASE + 2, ms: 900, exit: 0, directory: "" },
+    ]),
+  };
+
+  expect(summary.tasks.map((t) => [t.taskId, t.directory, t.outputs])).toEqual([
+    ["@kalfa/git#test", "kalfa/git", [".turbo/test-report.json"]],
+    ["@kalfa/git#typecheck", "kalfa/git", null],
+    ["//#check", "", null],
+  ]);
+
+  const report = {
+    testResults: [
+      {
+        name: resolve(root, "kalfa/git/src/Ref.test.ts"),
+        status: "passed",
+        startTime: BASE,
+        endTime: BASE + 39_000,
+        assertionResults: [],
+      },
+    ],
+  };
+
+  expect(pick([{ path: "kalfa/git/.turbo/test-report.json", input: report }], [summary], root, packageIn)).toEqual({
+    files: [],
+    left: { replayed: [{ task: "@kalfa/git#test", files: 1 }], unread: 0 },
+  });
+});
+
 // The entry end to end, in a folder of two packages' reports and one run summary: a's test task was replayed, b's ran.
 // The property FT5 covers the classes; this checks only that the entry tables what `pick` keeps.
-it("FT6: the program, run in a folder of reports and a run summary, tables only the files this run measured and names the replayed task", () => {
+it("FT6: scenario: the program, run in a folder of reports and a run summary, tables only the files this run measured and names the replayed task", () => {
   // Plant: the entry keeps flattening every report itself.
   const temp = realpathSync(mkdtempSync(join(tmpdir(), "fast-times-")));
 
