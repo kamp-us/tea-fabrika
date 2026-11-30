@@ -51,6 +51,7 @@ import * as ChildrenLedger from "./ChildrenLedger.ts";
 import { type From, Mailbox } from "./Mailbox.ts";
 import { Owner, Recipient, Start } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
+import type { DownPolicy, RestartRequest } from "./RestartReason.test-support.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -859,7 +860,7 @@ const walk = (
           const held = world.names.get(name) as Held;
           yield* manager((p) => p.exit(held.current, CRASHED, from()));
           yield* manager((p) =>
-            p.down(held.current, { reason: "brake", crashes: 3, until: 1_800_000_000_000 }, from()),
+            p.down(held.current, { reason: "step", crashes: 3, until: 1_800_000_000_000 } satisfies DownPolicy, from()),
           );
           held.state = "down";
           break;
@@ -876,9 +877,9 @@ const walk = (
                 id: `restart:${held.current}`,
                 name,
                 after: held.current,
-                reason: "crashed",
+                reason: "restart",
                 code: { program: held.program, hash: HASH },
-              }),
+              } satisfies RestartRequest),
               from(),
             ),
           );

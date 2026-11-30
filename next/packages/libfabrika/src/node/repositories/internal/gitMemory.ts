@@ -1210,20 +1210,18 @@ export const make = Effect.fnUntraced(function* () {
         return fatal(`Not a valid object name ${spelled}`);
       }
 
-      if (files.length > 1 || Arr.some(files, (file) => Function.pipe(file, Str.endsWith("/")) || file === "")) {
+      if (Arr.some(files, (file) => Function.pipe(file, Str.endsWith("/")) || file === "")) {
         return yield* unsupported(["ls-tree", ...args]);
       }
 
       const end = set.has("-z") ? "\0" : "\n";
 
+      // Git walks the tree once: each path found is listed once, in tree order, whatever order it was asked in.
+      const found = Arr.map([...new Set(files)], (file) => [file, lookup(here.store, tree, file)] as const);
       const listed =
         files.length === 0
           ? [...readTree(here.store, tree)].sort(treeOrder)
-          : (() => {
-              const entry = lookup(here.store, tree, files[0] ?? "");
-
-              return entry === null ? [] : [[files[0] ?? "", entry] as const];
-            })();
+          : Arr.filter(found, (pair): pair is readonly [string, Entry] => pair[1] !== null).sort(treeOrder);
 
       return answer(
         0,

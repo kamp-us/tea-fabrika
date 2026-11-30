@@ -42,6 +42,7 @@ import { ExitReason } from "../processes/ExitReason.ts";
 import { Mailbox } from "../processes/Mailbox.ts";
 import { Owner, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
+import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import * as Audit from "../runtime/Audit.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
 import { nodeExecution } from "../runtime/Execution.ts";
@@ -764,7 +765,7 @@ it.effect(
                   after: first.process,
                   reason: "restart",
                   code: { program: "test/usage-fixture", hash: CODE.hash },
-                }),
+                } satisfies RestartRequest),
                 FROM,
               );
 
