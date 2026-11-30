@@ -16,6 +16,18 @@ class NoObject extends Context.Service<NoObject, { readonly subject: string }>()
 /** A key whose proof names its object and no actions: not a proof a grant can read either. */
 class NoActions extends Context.Service<NoActions, { readonly object: string }>()("@kalfa/codehost/test/NoActions") {}
 
+/**
+ * The module's exports that are a function from an ask to its proof key: there must be none. The name list in T7 catches a new export of any shape;
+ * this catches an existing name retyped into a reader, such as `exactly` made `<I>(ask: Ask<I>) => readProof(ask)`.
+ */
+type ProofReaders = {
+  [K in keyof typeof AccessGrant]: (typeof AccessGrant)[K] extends (
+    ask: AccessGrant.Ask<StandInProof>,
+  ) => Context.Key<StandInProof, AccessGrant.Proof>
+    ? K
+    : never;
+}[keyof typeof AccessGrant];
+
 /** True for `any`, which could hold anything: the walk skips it, since Effect's own types hold some. */
 type IsAny<T> = 0 extends 1 & T ? true : false;
 
@@ -39,7 +51,9 @@ declare const nothing: unique symbol;
 
 /**
  * `Path()` when some call signature of `V` returns a key whose service is a proof. Read by assignability, which tries every signature: `infer`
- * reads only the last one, so a reader in an earlier overload would hide.
+ * reads only the last one, so a reader in an earlier overload would hide. Known gap: a value with a reader signature beside one that returns
+ * `any`, `never` or a `never`-service key fits the `nothing` check too and is skipped. `ProofReaders` catches that at the top level; below it, it
+ * is https://github.com/kamp-us/tea-fabrika/issues/2986.
  */
 type ReaderHere<V, Path extends string> = V extends (...args: never) => Context.Key<unknown, AccessGrant.Proof>
   ? V extends (...args: never) => Context.Key<unknown, typeof nothing>
@@ -148,7 +162,8 @@ interface LookAlikes {
 // file; drop or rename any export. Each of these turns the module's walk red with its path: hang the reader as a static on `AccessGrant`, `Given`,
 // `Asked` or `AccessGrants`, as a static getter, under a symbol key, or in an object static; put it on `object` as a property; give `AccessGrant` a
 // method that returns the key, or the key wrapped in an object; add a static that wraps it, or one that takes `Ask<unknown>`; retype `exactly` into a
-// reader, or into an overload whose first signature is a reader, or give `Given` such an overloaded static. Break the walk (no function branch, no
+// reader, or into an overload whose first signature is a reader, or give `Given` such an overloaded static. Retype `exactly` into an overload of a
+// reader and a signature that returns `any`, `never` or a `never`-service key, and `ProofReaders` goes red. Break the walk (no function branch, no
 // reader read by assignability, no symbol or number keys, no `any` or `never` guard) and the fixtures' or look-alikes' line goes red.
 const grantTypes = (
   repository: RepositoryPath,
@@ -230,6 +245,7 @@ const grantTypes = (
   >();
   expectTypeOf<MustBeNever<ProofKeyPaths<LookAlikes>>>().toEqualTypeOf<never>();
   expectTypeOf<MustBeNever<ProofKeyPaths<typeof AccessGrant>>>().toEqualTypeOf<never>();
+  expectTypeOf<MustBeNever<ProofReaders>>().toEqualTypeOf<never>();
 
   // The failures of a grant: a refusal and the three host failures, no list's TooMany and no write's WriteMayHaveApplied.
   expectTypeOf<Errors.GrantError>().toEqualTypeOf<
