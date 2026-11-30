@@ -15,12 +15,14 @@ import * as Root from "./index.ts";
 import * as Accept from "./internal/accept.ts";
 import * as Curve from "./internal/ed25519.ts";
 import * as Held from "./internal/held.ts";
+import * as Words from "./internal/words.ts";
 import * as KeptFile from "./Kept.ts";
 import * as Key from "./Key.ts";
 import * as Membership from "./Membership.ts";
 import * as MembershipLog from "./MembershipLog.ts";
 import * as Project from "./Project.ts";
 import * as SenderFile from "./Sender.ts";
+import * as SheetFile from "./Sheet.ts";
 import * as Signed from "./Signed.ts";
 import * as SignIn from "./SignIn.ts";
 
@@ -32,6 +34,10 @@ const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 const QUALITY = part("@kal", "fa/quality");
 
 const NOBLE_CURVES = part("@noble/", "curves");
+
+const NOBLE_HASHES = part("@noble/", "hashes");
+
+const SCURE_BIP39 = part("@scure/", "bip39");
 
 const LEDGER = part("@kal", "fa/ledger");
 
@@ -53,8 +59,8 @@ const manifest = () =>
 
 const OURS = [part("@kal", "fa/"), part("@kam", "pus/"), part("@tea-", "fabrika/"), part("@dem", "lik/")];
 
-// P1. Plant: add `@kalfa/diagnostics`; point `./test` at another file; make `vitest` a required peer.
-it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves at exactly 2.4.0 and the Ledger from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory, /test and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
+// P1. Plant: add `@kalfa/diagnostics`; point `./test` at another file; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`.
+it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory, /test and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -71,9 +77,11 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
     named.filter((name) => OURS.some((scope) => name.startsWith(scope))),
     "no other package of this repository, in any list",
   ).toEqual([]);
-  expect(found.dependencies, "the signature library at exactly 2.4.0, and the Ledger").toEqual({
+  expect(found.dependencies, "the signature, hash and word-list libraries at exactly 2.4.0, and the Ledger").toEqual({
     [LEDGER]: "workspace:*",
     [NOBLE_CURVES]: "2.4.0",
+    [NOBLE_HASHES]: "2.4.0",
+    [SCURE_BIP39]: "2.4.0",
   });
   expect(Object.keys(found.devDependencies), "the signature library is no dev dependency").not.toContain(NOBLE_CURVES);
   expect(Object.keys(found.peerDependencies).toSorted(), "the peers").toEqual(["@effect/vitest", "effect", "vitest"]);
@@ -94,10 +102,10 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
 });
 
 // P2. Plant: export `internal/ed25519.ts`'s `verifies` from the root; export `internal/held.ts`'s `Held`; export `SignIn`'s `text`; export `internal/accept.ts`'s
-// `text`.
-it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, Project, ProjectId, Revision, RevisionConflict, Sender, Signed, SignIn, SignInRefused and UnknownKey, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, the types Agent, Invite, Key, Human and Signer, and nothing from internal/", () => {
+// `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`.
+it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, UnknownKey and WordsRefused, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human and Signer, and nothing from internal/", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
-  expect(Object.keys(Root).toSorted(), "the root exports its twenty names and no other").toEqual([
+  expect(Object.keys(Root).toSorted(), "the root exports its twenty-two names and no other").toEqual([
     "AgentId",
     "AgentName",
     "Change",
@@ -114,11 +122,18 @@ it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change
     "Revision",
     "RevisionConflict",
     "Sender",
+    "Sheet",
     "SignIn",
     "SignInRefused",
     "Signed",
     "UnknownKey",
+    "WordsRefused",
   ]);
+  expect(Object.keys(Root.Sheet).toSorted(), "Sheet's three names").toEqual(["Label", "make", "signer"]);
+  expect(Root.Sheet.Label, "Sheet.Label").toBe(SheetFile.Label);
+  expect(Root.Sheet.make, "Sheet.make").toBe(SheetFile.make);
+  expect(Root.Sheet.signer, "Sheet.signer").toBe(SheetFile.signer);
+  expect(Root.WordsRefused, "the words refused").toBe(Errors.WordsRefused);
   expect(Object.keys(Root.SignIn).toSorted(), "SignIn's five names, and not its text").toEqual([
     "Challenge",
     "Proof",
@@ -173,6 +188,7 @@ it("P2 scenario: the root entry point exports exactly AgentId, AgentName, Change
     ["accept.ts", Accept],
     ["ed25519.ts", Curve],
     ["held.ts", Held],
+    ["words.ts", Words],
   ] as const) {
     for (const [name, inner] of Object.entries(internal)) {
       expect(reached.includes(inner), `internal/${file}'s ${name} is not reachable from the root`).toBe(false);
@@ -343,9 +359,11 @@ it("L1 scenario: the product files import no package of this repository but the 
       "MembershipTest.ts",
       "MemoryLog.ts",
       "Project.ts",
+      "Sheet.ts",
       "Signed.ts",
       join("internal", "ed25519.ts"),
       join("internal", "held.ts"),
+      join("internal", "words.ts"),
     ]),
   );
 
@@ -405,14 +423,21 @@ it("L1 pinned: a property's name is no global read, as Stryker's instrumentation
   ).toEqual(["crypto", "console", "Buffer", "process", "crypto"]);
 });
 
-// L2. Plant: import `@noble/curves/ed25519.js` in `Project.ts`.
-it("L2 scenario: @noble/curves and @noble/hashes are imported by src/internal/ed25519.ts and by no other product file", () => {
+// L2. Plant: import `@noble/curves/ed25519.js` in `Project.ts`; import `@scure/bip39` in `Sheet.ts`.
+it("L2 scenario: @noble/curves and @noble/hashes are imported by src/internal/ed25519.ts and src/internal/words.ts and by no other product file, and @scure/bip39 by src/internal/words.ts alone", () => {
   // scenario: as L1.
-  const importers = sources().filter((file) =>
-    parse(file).imports.some(({ from }) => from.startsWith(part("@noble/", ""))),
-  );
+  const importers = (scope: string) =>
+    sources()
+      .filter((file) => parse(file).imports.some(({ from }) => from.startsWith(scope)))
+      .toSorted();
 
-  expect(importers, "the one file that holds the curve").toEqual([join("internal", "ed25519.ts")]);
+  expect(importers(part("@noble/", "")), "the two files that hold the curve and the hashes").toEqual([
+    join("internal", "ed25519.ts"),
+    join("internal", "words.ts"),
+  ]);
+  expect(importers(part("@scure/", "")), "the one file that holds the word list").toEqual([
+    join("internal", "words.ts"),
+  ]);
 });
 
 /** A file's local imports that are test support, as paths from the source folder. */
