@@ -4,6 +4,7 @@
 // carries a write only to its own layer's host, is in `github/CodeHostGitHub.test.ts`, since it builds GitHub hosts too. They run in
 // memory on every pull request.
 import { expect, it } from "@effect/vitest";
+import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, HashMap, Option, Schema } from "effect";
 import { SEED, withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
@@ -168,6 +169,10 @@ it.effect.prop(
 // ---------------------------------------------------------------------------------------------------------
 // F9: the moves a program could make on `Write` or a writer, to re-point it for the code after it
 // ---------------------------------------------------------------------------------------------------------
+
+/** Whether `host` holds the commit `id` in `repository`. */
+const holdsCommit = (host: MemoryHost.Host, repository: HostCommit.HostCommit["repository"], id: CommitId) =>
+  Option.isSome(Option.flatMap(HashMap.get(host.repositories, repository), (store) => HashMap.get(store.commits, id)));
 
 /** What one move gave, for each key it touched: what `Reflect` answered, or how `Object.assign` ended. */
 type Answered = boolean | "TypeError" | "other error" | "assigned";
@@ -380,7 +385,8 @@ it.effect.prop(
             }),
           );
 
-          // (o4) the memory host's commit writer: the host holds the commit after.
+          // (o4) the memory host's commit writer: the host holds, after the write, a commit it did not hold before, so an answer
+          // the host already held, as a forged writer's is, does not pass.
           yield* Effect.gen(function* () {
             const held = yield* CodeHost.CommitWriter;
 
@@ -390,17 +396,17 @@ it.effect.prop(
               forgedCommits,
               move,
               Effect.gen(function* () {
+                const before = yield* MemoryHost.get;
                 const made = yield* held.write(Write.Write.commit(each.ask));
                 const after = yield* MemoryHost.get;
 
                 expect(
-                  Option.isSome(
-                    Option.flatMap(HashMap.get(after.repositories, each.ask.repository), (store) =>
-                      HashMap.get(store.commits, made),
-                    ),
-                  ),
-                  `(o4) ${each.label}: the host holds the commit`,
-                ).toBe(true);
+                  holdsCommit(before, each.ask.repository, made),
+                  `(o4) ${each.label}: the commit is new to the host`,
+                ).toBe(false);
+                expect(holdsCommit(after, each.ask.repository, made), `(o4) ${each.label}: the host holds it`).toBe(
+                  true,
+                );
               }),
             );
           }).pipe(Effect.provide(MemoryHost.layer(seeded(commitWorlds.seed), withMost(1000))));
