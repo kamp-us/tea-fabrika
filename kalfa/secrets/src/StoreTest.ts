@@ -43,6 +43,11 @@ export interface Subject<Item, R> {
   readonly remove: (item: Item) => Effect.Effect<void, never, R>;
   /** Items the store takes, written as a route writes them: at least three, each different. */
   readonly items: ReadonlyArray<string>;
+  /**
+   * What a version labels: `each item`, whose version changes only with its own puts and take-outs, or `whole store`, one version for
+   * every item at once, which any change moves, as a Cloudflare Worker version does. M1e checks the one the store says.
+   */
+  readonly versions: "each item" | "whole store";
 }
 
 export interface SuiteOptions {
@@ -248,9 +253,10 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
       run,
     );
 
-    // Plant: read every item from the first one's place; keep one value for the whole store; take every item's value out with one's.
+    // Plant: read every item from the first one's place; keep one value for the whole store; take every item's value out with one's; for
+    // `each item`, a take-out moves every other item's version; for `whole store`, tack the item onto the version.
     it.effect.prop(
-      "M1e items: an item reads what was put in it and nothing of another item, and taking one out leaves the others",
+      "M1e items: an item reads what was put in it and nothing of another item, and taking one out leaves the others, each with its own version kept for a store whose version labels each item, and all read at one moment with one version for a store whose version labels the whole store",
       { texture: valueTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -282,11 +288,19 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
             answers.rest.map(({ held }) => outcome(held)),
             "taking the first out leaves only it gone",
           ).toEqual(["missing absent", "found", "found"]);
-          // The values, not the versions: a store whose version labels all its items at once, as a Cloudflare Worker version does, gives the
-          // others a new version when one is taken out, and each put being a new version is M1b's law.
-          expect(reads(answers.rest.slice(1)), "and the others still read what was put in them").toEqual(
-            answers.rest.slice(1).map(() => FOUND),
-          );
+          const versionsOf = (each: typeof answers.all) => [...new Set(reads(each).map((read) => read?.version))];
+
+          if (subject.versions === "each item") {
+            expect(reads(answers.rest.slice(1)), "and the others read what they did").toEqual(
+              reads(answers.all.slice(1)),
+            );
+          } else {
+            expect(reads(answers.rest.slice(1)), "and the others still read what was put in them").toEqual(
+              answers.rest.slice(1).map(() => FOUND),
+            );
+            expect(versionsOf(answers.all), "every item read at one moment has one version").toHaveLength(1);
+            expect(versionsOf(answers.rest.slice(1)), "and after the take-out too").toHaveLength(1);
+          }
         }),
       run,
     );

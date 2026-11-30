@@ -34,6 +34,7 @@ const memorySubject: StoreTest.Subject<string, MemoryStore.Contents> = {
   put: (item, value) => MemoryStore.Contents.use((contents) => contents.put(item, value)),
   remove: (item) => MemoryStore.Contents.use((contents) => contents.remove(item)),
   items: ["app-key", "turn-key", "client-7f3a"],
+  versions: "each item",
 };
 
 StoreTest.suite("memory", memorySubject, { runs: 200, timeout: 60_000 });

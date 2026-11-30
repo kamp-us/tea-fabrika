@@ -120,7 +120,8 @@ const onServing = Store.make({
   },
 });
 
-// C1. Plant: give every read one fixed version (M1b, M1g); trim the value (M1a); hand the value out as plain text (M1a); label it with the item (M1h).
+// C1. Plant: give every read one fixed version (M1b, M1g); trim the value (M1a); hand the value out as plain text (M1a); label it with the item (M1h);
+// tack the item onto the version (M1e, whole store).
 StoreTest.suite(
   "cloudflare",
   {
@@ -129,6 +130,7 @@ StoreTest.suite(
     put: (item, value) => Worker.use((worker) => Effect.sync(() => worker.put(item, value))),
     remove: (item) => Worker.use((worker) => Effect.sync(() => worker.remove(item))),
     items: ["GITHUB_APP_KEY", "TURN_KEY", "client_7f3a"],
+    versions: "whole store",
   },
   { runs: 200, timeout: 60_000 },
 );
