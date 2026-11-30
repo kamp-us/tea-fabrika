@@ -1,6 +1,7 @@
-// N0 to N8, P1 to P5, Q1 and Q2: access grants on GitHub, and Code hosting sent with one. N0 to N7 run the shared grant laws of `/test` on
+// N0 to N8, P1 to P5, Q1 to Q3: access grants on GitHub, and Code hosting sent with one. N0 to N7 run the shared grant laws of `/test` on
 // `grants` over the fake GitHub of Grants.test-support.ts; P1 holds the action table, P2 to P5 what a grant reads, sends and hides; Q1 and Q2
-// hold `granted`. They run in memory on every pull request, on the test clock, so the client's real decoding runs on GitHub's own JSON.
+// hold `granted` for reads and comments, and Q3 for a host commit. They run in memory on every pull request, on the test clock, so the
+// client's real decoding runs on GitHub's own JSON.
 import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
@@ -41,6 +42,8 @@ import {
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import { gitData, held as heldGitData, seededData } from "./GitData.test-support.ts";
+import { GIT_DATA_REACHED, gitDataScene, gitDataWorld, reachedGitData } from "./GitDataWorld.test-support.ts";
 import {
   addedByRows,
   type Broken,
@@ -750,6 +753,80 @@ it.effect.prop(
           }
 
           expect(requests.length === 0, `${label}: ${refused ? "nothing sent" : "sent"}`).toBe(refused);
+        }
+      }
+    }),
+  RUNS,
+);
+
+// ---------------------------------------------------------------------------------------------------------
+// Q3: a host commit sent with one grant
+// ---------------------------------------------------------------------------------------------------------
+
+// Plant: guard the commit with `["read"]` (no push red); guard it after the parent read (every refusal sends a request, red).
+it.effect.prop(
+  "Q3 test: a commit through granted fails HostRefused and sends nothing without push, on another repository, on the asked path in another case, and at and after expires; with push alone, just before expires, every request goes with the grant's secret and the commit is made",
+  { drawn: gitDataScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = gitDataWorld(drawn);
+      expect(reachedGitData(world), "the generator reaches every class").toBe(GIT_DATA_REACHED);
+      const { repository, asks } = world.core;
+      const expires = DateTime.makeUnsafe(3_600_000);
+      const noPush = AccessGrant.ACTIONS.filter((action) => action !== "push");
+      const slash = repository.indexOf("/");
+      const sibling = `${repository.slice(0, slash)}/${repository.slice(slash + 1)}-other` as RepositoryPath;
+      const folded = [...repository]
+        .map((each) => (each === each.toLowerCase() ? each.toUpperCase() : each.toLowerCase()))
+        .join("") as RepositoryPath;
+
+      const cases: ReadonlyArray<{
+        readonly label: string;
+        readonly on: RepositoryPath;
+        readonly actions: ReadonlyArray<AccessGrant.Action>;
+        readonly at: number;
+        readonly made: boolean;
+      }> = [
+        { label: "(g) every action but push", on: repository, actions: noPush, at: 0, made: false },
+        { label: "(g) another repository", on: sibling, actions: AccessGrant.ACTIONS, at: 0, made: false },
+        ...(folded === repository
+          ? []
+          : [{ label: "(g) another letter case", on: folded, actions: AccessGrant.ACTIONS, at: 0, made: false }]),
+        { label: "(i) at expires", on: repository, actions: ["push"], at: 3_600_000, made: false },
+        { label: "(i) after expires", on: repository, actions: ["push"], at: 3_600_001, made: false },
+        { label: "(i) push alone, just before", on: repository, actions: ["push"], at: 3_599_999, made: true },
+      ];
+
+      for (const each of cases) {
+        yield* TestClock.setTime(0);
+        const grant = yield* grantOf(each.on, each.actions, expires);
+        yield* TestClock.setTime(each.at);
+
+        const { answer, requests } = yield* Effect.gen(function* () {
+          const answer = yield* Effect.result(
+            CodeHost.CommitWriter.use((writer) => writer.write(Write.Write.commit(asks.a))),
+          );
+
+          return { answer, requests: (yield* heldGitData).sent };
+        }).pipe(
+          Effect.provide(
+            CodeHostGitHub.granted(grant, withMost(1000)).pipe(Layer.provideMerge(gitData(seededData(world.seed)))),
+          ),
+        );
+
+        if (each.made) {
+          expect(Result.isSuccess(answer), `${each.label}: the commit is made`).toBe(true);
+          expect(
+            requests.map((request) =>
+              request.auth._tag === "Token" ? Redacted.value(request.auth.token) : request.auth._tag,
+            ),
+            `${each.label}: every request with the grant's secret`,
+          ).toEqual(requests.map(() => GRANT_SECRET));
+        } else {
+          expect(Result.isFailure(answer) ? answer.failure._tag : "a commit", `${each.label}: refused`).toBe(
+            "HostRefused",
+          );
+          expect(requests, `${each.label}: nothing sent`).toEqual([]);
         }
       }
     }),

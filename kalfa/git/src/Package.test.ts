@@ -2,16 +2,19 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-// K1 to K6: what the package's own files say. It stands alone (decision on small libraries usable alone):
+// K1 to K7: what the package's own files say. It stands alone (decision on small libraries usable alone):
 // it names no other package of this repository, it has no dependencies, and no file in it names the repository. K5 holds its
 // code free of a fixed limit: every limit is a setting. K6 holds the memory run of the shared laws whole: one file per group.
+// K7 holds where each group's laws are written: in the file named for the group.
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import manifest from "../package.json" with { type: "json" };
 import * as HistoryTest from "./HistoryTest.ts";
 import { MEMORY, memorySubject } from "./MemorySeed.test-support.ts";
+import * as Rebase from "./Rebase.test-support.ts";
 import * as RepositoryTest from "./RepositoryTest.ts";
 import { GROUPS, part } from "./SharedLaws.test-support.ts";
+import * as Squash from "./Squash.test-support.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
 // settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
@@ -273,4 +276,51 @@ it("K6 scenario: a part file's group is its name, and a name that is no group th
       /no group of the shared laws/,
     );
   }
+});
+
+// The files the shared laws are written in, as git lists them: `SharedLaws.<group>.test-support.ts` for each group but
+// those of rebase and squash, which their own files hold.
+const GROUP_FILE = /^SharedLaws\.(.+)\.test-support\.ts$/;
+
+// Plant: define a group again in SharedLaws.test-support.ts and point `GROUPS` at it; export `reads` from the history
+// file; add `SharedLaws.extra.test-support.ts`; make the reads file only re-export `reads` from another file; define
+// `textInline` in the index, point `GROUPS.text` at it and re-export it from the text file.
+it("K7 scenario: each group of the shared laws is written in the file named for it, and that file holds no other group", async () => {
+  const root = new URL("./", import.meta.url);
+  const names = filesUnder(root).map((file) => relative(fileURLToPath(root), file));
+  const groups: Readonly<Record<string, unknown>> = GROUPS;
+  const every = new Set(Object.values(groups));
+  const files: Array<string> = [];
+
+  for (const name of names) {
+    const group = GROUP_FILE.exec(name)?.[1];
+
+    if (group === undefined) {
+      continue;
+    }
+
+    files.push(group);
+    expect(Object.keys(groups), `${name} is named for a group`).toContain(group);
+
+    const module: Readonly<Record<string, unknown>> = await import(join(fileURLToPath(root), name));
+    const exported = Object.entries(module).filter(([, value]) => every.has(value));
+    expect(
+      exported.map(([, value]) => value),
+      `${name} exports its own group, the one GROUPS runs, and no other`,
+    ).toEqual([groups[group]]);
+
+    // A re-export passes the check above, so the file's own text must define the group it exports.
+    const source = readFileSync(join(fileURLToPath(root), name), "utf8");
+    for (const [own] of exported) {
+      expect(
+        source.split("\n").some((line) => line.startsWith(`export const ${own}: Laws = (`)),
+        `${name} defines ${own} itself, as \`export const ${own}: Laws = (\``,
+      ).toBe(true);
+    }
+  }
+
+  const elsewhere = new Set<unknown>([...Object.values(Rebase), ...Object.values(Squash)]);
+  const own = Object.keys(groups).filter((group) => !elsewhere.has(groups[group]));
+
+  expect(files.toSorted(), "one file for each group that rebase and squash do not hold").toEqual(own.toSorted());
 });
