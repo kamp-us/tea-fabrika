@@ -255,6 +255,8 @@ CodeHostGitHub.layer(values); // Layer<CodeHost | Writer | Comments, never, GitH
 | any other `ClientError` | `HostRefused` |
 | `Undecodable` answer | `HostUnreadable` |
 | `Undecodable` input (a token no header can carry) | `HostRefused` |
+| `LoginFailed` (the login's token could not be asked again) over a `ServerError` or `Unavailable` | `HostUnavailable` |
+| `LoginFailed` over any other cause (a key that cannot sign, a refused key or App id) | `HostRefused` |
 
 **What it cannot read.** A pull request whose fork was deleted (`head.repo: null`) or whose author was deleted (`user: null`) is
 `HostUnreadable`, since the core's source branch must name a repository and its author must be an account. A list that holds one fails whole,
@@ -278,6 +280,7 @@ are the comment's id and link; the rest is dropped.
 | post | 201 that reads as a `Comment` | the comment |
 | post | a rate limit; `Unavailable` that never left | `HostUnavailable` |
 | post | any other `ClientError` (403 locked, 404, 410, 422 blank or too long), `Undecodable` input | `HostRefused` |
+| check or post | `LoginFailed`: nothing was sent, so as on a read | `HostUnavailable` or `HostRefused` |
 | post | `ServerError` (5xx); `Unavailable` that left; `Undecodable` answer; a 201 whose `id` or `html_url` is no comment's | `WriteMayHaveApplied` |
 
 **Every error holds its cause.** An error the layer makes from a failure of the client, on a read or a comment, holds that very

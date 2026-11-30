@@ -1,7 +1,7 @@
 // The values and generators the laws of `@kalfa/codehost/github` share: GitHub's own JSON for a change request, a fake GitHub
 // that answers from a cell of held change requests (the subject the shared suite runs on), a recorder of the requests the layer
 // sends, the generators (A) to (I) of the plan, and for comments a fake that holds change requests, issues and comments (the subject the comment
-// suite runs on) and the client failures (e1) to (e8) and (g) at each step of a comment. Text, numbers, branches and commit ids come from the core's `scene`, so each
+// suite runs on) and the client failures (e1) to (e9) and (g) at each step of a comment. Text, numbers, branches and commit ids come from the core's `scene`, so each
 // run is new data.
 //
 // The fake routes below are declared here, with GitHub's own route text, and not imported from the entry point: a law reads
@@ -904,7 +904,7 @@ interface StepFailure {
   readonly post: CommentOutcome;
 }
 
-/** (e1) to (e7), with GitHub's text drawn around its words. */
+/** (e1) to (e7) and (e9), with GitHub's text drawn around its words. */
 export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<StepFailure> => {
   const always =
     (
@@ -980,6 +980,24 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
       "HostRefused",
       "HostRefused",
     )(),
+    // (e9) A login that failed when its token was asked again, before the request went out: nothing was posted, so the
+    // check and the post give the read's error, an outage under it unavailable and any other cause refused.
+    ...(
+      [
+        ["KeyRefused", new GitHub.KeyRefused({ message: word }), "HostRefused"],
+        ["ClientError 401", new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }), "HostRefused"],
+        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused"],
+        ["ServerError 502", new GitHub.ServerError({ status: 502, mayHaveApplied: true }), "HostUnavailable"],
+        ["Unavailable", new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }), "HostUnavailable"],
+      ] as const
+    ).map(([name, cause, expected]) =>
+      always(
+        `(e9) LoginFailed, ${name}`,
+        throwing(new GitHub.LoginFailed({ login: "installation", cause })),
+        expected,
+        expected,
+      )(),
+    ),
     always(
       "(e7) Undecodable answer, a body that is no JSON",
       (route, ok) => GitHubTest.layer([raw(route, ok, `{ ${word}`)]),
@@ -1001,7 +1019,7 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
   ];
 };
 
-export const STEP_FAILURE_CLASSES = 18;
+export const STEP_FAILURE_CLASSES = 23;
 
 /** (e8): a 201 the post cannot make a `Comment` of. Each may have posted. */
 export const badPosts = (id: number): ReadonlyArray<readonly [label: string, body: Record<string, Schema.Json>]> => [
