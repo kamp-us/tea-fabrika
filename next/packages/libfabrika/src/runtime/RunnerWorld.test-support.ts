@@ -4,7 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { Machine } from "@demlik/tea/effect";
 import { Recorder } from "@kampus/vitest";
-import { Context, Effect, Function, Layer, Option, Result, Schema } from "effect";
+import { Context, Effect, Function, Layer, Option, Result, Schema, Stream } from "effect";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { Mailbox, ProcessManager, ProcessStore, Writer } from "../coordination/index.ts";
@@ -24,6 +24,7 @@ import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherM
 import { workerExecution } from "./Execution.ts";
 import { stepper } from "./Program.ts";
 import { ProgramRunner } from "./Runner.ts";
+import { type Before, StepFault } from "./StepFault.ts";
 
 /** The key of each Msg and answer these laws write or expect, made by a schema (0569, 0562). */
 const Tag = Schema.TaggedUnion({
@@ -101,9 +102,13 @@ const memory = Effect.acquireRelease(
 /**
  * How a world is made: `append` is what the door does with a fresh letter, `die` (the default) for
  * laws that send none or `send` to put it in the inbox. `wrap` wraps the runner's own `Sql`, so a law
- * can count what it is sent.
+ * can count what it is sent. `before` is the trusted step hook, run before every supervised step.
  */
-type Options = { readonly append?: "die" | "send"; readonly wrap?: (sql: Sql) => Sql };
+type Options = {
+  readonly append?: "die" | "send";
+  readonly wrap?: (sql: Sql) => Sql;
+  readonly before?: (input: Before) => Effect.Effect<void>;
+};
 
 /**
  * A runner over a recorded ledger, with its inbox seeded by `seed` and its placings saved before it
@@ -169,6 +174,7 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
     Layer.succeed(Alarm, { set: () => Effect.void }),
     Layer.succeed(WatcherManager, { publish: () => Effect.void }),
     Layer.succeed(Recording, { flush: Effect.void }),
+    options.before === undefined ? Layer.empty : Layer.succeed(StepFault, { before: options.before }),
     Layer.effect(
       CheckedWriter,
       Mailbox.useSync((mailbox) => ({
@@ -278,5 +284,13 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
     yield* life.save({ saved: { v: 1, build: BUILD, model: { count: 0 }, after: 0 }, turn: null, cmds: [] }, [placing]);
   });
 
-  return { seed, open, reads, earlier };
+  /** The name's current process state, as its manager reads it: `ended` keeps its exit reason. */
+  const state = Context.get(context, ProcessManager)
+    .status(NAME)
+    .pipe(Effect.map((status) => status.state));
+
+  /** The ids of every letter in the inbox, in order. */
+  const inbox = Stream.runCollect(mailbox.receive(NAME, 0)).pipe(Effect.map(Arr.map((letter) => letter.id)));
+
+  return { seed, open, reads, earlier, inbox, state };
 });
