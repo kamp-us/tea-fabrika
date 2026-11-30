@@ -7,7 +7,7 @@ import type * as CommitEdit from "@kalfa/git/CommitEdit";
 import type { CommitId } from "@kalfa/git/CommitId";
 import type * as Ref from "@kalfa/git/Ref";
 import type * as Repository from "@kalfa/git/Repository";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option, type Ref as EffectRef, Result } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type * as Comment from "./Comment.ts";
@@ -376,6 +376,49 @@ const composedTypes = ({ memory, github, ask, on, text }: ComposedParts) => {
   return [forged, refused];
 };
 
+/** A service a forger declared by hand under the memory host's key. */
+class MineControls extends Context.Service<MineControls, unknown>()("@kalfa/codehost/MemoryHost") {}
+
+interface ControlParts {
+  readonly layer: ReturnType<typeof MemoryHost.layer>;
+  readonly host: MemoryHost.Host;
+  readonly cell: EffectRef.Ref<MemoryHost.Host>;
+}
+
+// T9. Plant: put `get` and `update` back on the memory host's value, and the keys line and the literal's `@ts-expect-error` fail; make `Controls` an
+// interface with a `cell` field, and the literal compiles; type `update` with no requirement by a cast, and its line fails.
+const controlTypes = ({ layer, host, cell }: ControlParts) => {
+  expectTypeOf<keyof MemoryHost.MemoryHost["Service"]>().toBeNever();
+  expectTypeOf<typeof MemoryHost.get>().toEqualTypeOf<Effect.Effect<MemoryHost.Host, never, MemoryHost.MemoryHost>>();
+  expectTypeOf<typeof MemoryHost.update>().toEqualTypeOf<
+    (
+      step: (host: MemoryHost.Host) => Result.Result<MemoryHost.Host, MemoryHost.BadHost>,
+    ) => Effect.Effect<void, MemoryHost.BadHost, MemoryHost.MemoryHost>
+  >();
+
+  // An object with today's members, made first and given after, so no check of a literal's extra keys hides the real one.
+  const made = { get: Effect.succeed(host), update: () => Effect.void, cell };
+
+  // A program that yields a hand-declared service under the memory host's key keeps it as its own requirement over the memory host.
+  const forging = Effect.gen(function* () {
+    const held = yield* MineControls;
+
+    return held;
+  }).pipe(Effect.provide(layer));
+
+  expectTypeOf(forging).toEqualTypeOf<Effect.Effect<unknown, never, MineControls>>();
+
+  const refused = [
+    // @ts-expect-error an object made by hand is no memory host's value: only the layer makes one
+    ((value: MemoryHost.MemoryHost["Service"]) => value)(made),
+    // @ts-expect-error a program that forged the memory host's key still needs its own service, so it cannot run
+    // @effect-diagnostics-next-line missingEffectContext:off -- the compiler error on this line is the law
+    Effect.runPromise(forging),
+  ];
+
+  return refused;
+};
+
 it("T1 type: each read gives its own type, and a made-up answer, an object literal, a wrong argument and a missing filter do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(readTypes).toBeFunction();
@@ -414,4 +457,9 @@ it("T7 type: a write holds no key a program could call but name, attributes and 
 it("T8 type: over two hosts composed, a commit and a comment each go through the one host that gives their writer, the recheck's forge of a commit through GitHub's comment writer does not compile, and a commit over GitHub alone keeps its writer as a requirement", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(composedTypes).toBeFunction();
+});
+
+it("T9 type: the memory host's value has no key a program can call and no object made by hand is one, get and update are functions of /memory that need MemoryHost, and a program that forged its key keeps its own service as a requirement", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(controlTypes).toBeFunction();
 });

@@ -75,3 +75,7 @@ _Avoid_: renew, refresh, roll
 **Recorder**:
 The slot that takes a fact each time a secret is used: the name, the store and the version of the use, never the value. An app fills it with the ledger; the memory store fills it with a list, for tests.
 _Avoid_: logger, audit log, journal
+
+**Keeping recorder**:
+The recorder for the one signing that comes before any ledger connection: a command's own sign-in. It keeps that use's entry, lets the signature come back, and appends the entry once, as soon as the ledger connects. Every other use is recorded before it returns.
+_Avoid_: buffer, outbox, queue, offline recorder

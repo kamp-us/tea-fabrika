@@ -22,7 +22,7 @@ class NumberObject extends Context.Service<NumberObject, { readonly object: numb
   "@kalfa/secrets/types/NumberObject",
 ) {}
 
-// D1. Plant: type the proof key as `Context.Key<I, unknown>`, and the no-object lines compile; type `object` as `string`, and the literal line fails;
+// D1. Plant: leave `SecretsRefused` out of `Secret`'s error type; type the proof key as `Context.Key<I, unknown>`, and the no-object lines compile; type `object` as `string`, and the literal line fails;
 // give the secret no `Secrets` in its needs, and the needs line fails; type the success as a plain `string`, and the hidden-value line fails; add
 // `SecretMalformed` to the errors, and the errors line fails; drop `MayFetch` from the needs, and the guard line fails.
 const secretTypes = () => {
@@ -31,7 +31,9 @@ const secretTypes = () => {
 
   // Yielding it is the fetch: a hidden value, two failures, and the proof key and the service as needs.
   expectTypeOf<Effect.Success<typeof TurnKey>>().toEqualTypeOf<Redacted.Redacted<string>>();
-  expectTypeOf<Effect.Error<typeof TurnKey>>().toEqualTypeOf<Errors.SecretMissing | Errors.SecretsUnavailable>();
+  expectTypeOf<Effect.Error<typeof TurnKey>>().toEqualTypeOf<
+    Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused
+  >();
   expectTypeOf<Effect.Services<typeof TurnKey>>().toEqualTypeOf<MayFetch | Secrets.Secrets>();
 
   // A proof key with more than an object is a proof key too, and its own key is what the secret needs.

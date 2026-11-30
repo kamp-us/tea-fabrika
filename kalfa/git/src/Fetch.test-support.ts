@@ -54,7 +54,7 @@ import {
 import * as Remote from "./Remote.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings, type SuiteOptions } from "./RepositoryTest.ts";
+import { settings, type Plain, type SuiteOptions } from "./RepositoryTest.ts";
 import type * as Settings from "./Settings.ts";
 import * as Tree from "./Tree.ts";
 
@@ -122,8 +122,8 @@ export interface FetchSeeded {
   readonly nowhere: Remote.Url;
   /** Whether the local repository is shallow now. */
   readonly shallow: Effect.Effect<boolean>;
-  /** Anything that changes when the local repository changes. */
-  readonly fingerprint: Effect.Effect<unknown>;
+  /** The local repository read out as plain data when it runs, anything that changes when it changes. */
+  readonly fingerprint: Effect.Effect<Plain>;
   /** Text that must never appear in a span, such as the repositories' paths. */
   readonly hidden: ReadonlyArray<string>;
   /** Points a ref of the remote at its commit `commit`, by index. */

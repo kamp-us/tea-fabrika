@@ -1,8 +1,8 @@
-// M1 to M5: the memory host. M1 is its own value and controls for change requests, M3 for commits, M4 for issues and comments, M5 for access
-// grants; M2 runs the four suites of `/test` on it. They run in memory on every pull request.
+// M1 to M6: the memory host. M1 is its own value and controls for change requests, M3 for commits, M4 for issues and comments, M5 for access
+// grants; M2 runs the four suites of `/test` on it; M6 holds that a forged key reaches no control. They run in memory on every pull request.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Context, Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { askOf, granted, grantScene, grantSettings, grantWorld, opened } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
@@ -96,14 +96,13 @@ it.effect.prop(
       ).toEqual(["changeRequest"]);
 
       const seen = yield* Effect.gen(function* () {
-        const controls = yield* MemoryHost.MemoryHost;
-        const before = yield* controls.get;
+        const before = yield* MemoryHost.get;
         const shown = shownBy(before);
 
-        yield* controls.update((each) => MemoryHost.add(each, extra));
+        yield* MemoryHost.update((each) => MemoryHost.add(each, extra));
 
-        const failed = yield* Effect.result(controls.update((each) => MemoryHost.add(each, first)));
-        const after = yield* controls.get;
+        const failed = yield* Effect.result(MemoryHost.update((each) => MemoryHost.add(each, first)));
+        const after = yield* MemoryHost.get;
 
         return { before, shown, failed, after, afterShown: shownBy(after) };
       }).pipe(Effect.provide(MemoryHost.layer(holding(world.held), world.settings)));
@@ -124,19 +123,14 @@ CodeHostTest.suite(
   "memory",
   {
     host: (held, settings) => MemoryHost.layer(holding(held), settings),
-    change: (changeRequest) =>
-      MemoryHost.MemoryHost.use((controls) => controls.update((host) => MemoryHost.change(host, changeRequest))).pipe(
-        Effect.orDie,
-      ),
+    change: (changeRequest) => MemoryHost.update((host) => MemoryHost.change(host, changeRequest)).pipe(Effect.orDie),
     fail: (name, error) =>
-      MemoryHost.MemoryHost.use((controls) =>
-        controls.update((host) =>
-          Result.succeed(
-            Option.match(error, {
-              onNone: () => MemoryHost.answer(host, name),
-              onSome: (each) => MemoryHost.fail(host, name, each),
-            }),
-          ),
+      MemoryHost.update((host) =>
+        Result.succeed(
+          Option.match(error, {
+            onNone: () => MemoryHost.answer(host, name),
+            onSome: (each) => MemoryHost.fail(host, name, each),
+          }),
         ),
       ).pipe(Effect.orDie),
   },
@@ -316,14 +310,13 @@ it.effect.prop(
       ).toEqual([...world.contents.main]);
 
       const seen = yield* Effect.gen(function* () {
-        const controls = yield* MemoryHost.MemoryHost;
         const writer = yield* CodeHost.CommitWriter;
-        const before = heldCount(yield* controls.get);
+        const before = heldCount(yield* MemoryHost.get);
         const failed = yield* Effect.result(writer.write(Write.Write.commit(world.asks.staleBack)));
-        const afterFailed = yield* controls.get;
-        yield* controls.update((each) => Result.succeed(MemoryHost.trouble(each, "commit", new HostRefused({}))));
+        const afterFailed = yield* MemoryHost.get;
+        yield* MemoryHost.update((each) => Result.succeed(MemoryHost.trouble(each, "commit", new HostRefused({}))));
         const refused = yield* Effect.result(writer.write(Write.Write.commit(world.asks.a)));
-        const afterRefused = yield* controls.get;
+        const afterRefused = yield* MemoryHost.get;
 
         return { before, failed, afterFailed, refused, afterRefused };
       }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
@@ -457,7 +450,7 @@ it.effect.prop(
           seen.push(Result.isSuccess(answer) ? Redacted.value(answer.success.secret) : answer.failure._tag);
         }
 
-        const host = yield* MemoryHost.MemoryHost.use((controls) => controls.get);
+        const host = yield* MemoryHost.get;
 
         return { seen, handed: host.access.handed.map(Redacted.value) };
       }).pipe(Effect.provide(layer));
@@ -482,20 +475,15 @@ CodeHostTest.accessGrants(
     host: (seed, settings) =>
       Layer.provideMerge(MemoryHost.grants(settings), MemoryHost.layer(granting(seed), withMost(1000))),
     fail: (trouble) =>
-      MemoryHost.MemoryHost.use((controls) =>
-        controls.update((host) =>
-          Result.succeed(
-            Option.match(trouble, {
-              onNone: () => MemoryHost.answerGrants(host),
-              onSome: (each) => MemoryHost.failGrants(host, each),
-            }),
-          ),
+      MemoryHost.update((host) =>
+        Result.succeed(
+          Option.match(trouble, {
+            onNone: () => MemoryHost.answerGrants(host),
+            onSome: (each) => MemoryHost.failGrants(host, each),
+          }),
         ),
       ).pipe(Effect.orDie),
-    secrets: Effect.map(
-      MemoryHost.MemoryHost.use((controls) => controls.get),
-      (host) => host.access.handed,
-    ),
+    secrets: Effect.map(MemoryHost.get, (host) => host.access.handed),
   },
   { runs: 100, timeout: 60_000 },
 );
@@ -506,28 +494,22 @@ CodeHostTest.hostCommits(
   {
     host: (seed) => MemoryHost.layer(seeded(seed), withMost(1000)),
     branch: (repository, name) =>
-      Effect.map(
-        MemoryHost.MemoryHost.use((controls) => controls.get),
-        (host) => Option.flatMap(store(host, repository), (each) => HashMap.get(each.branches, name)),
+      Effect.map(MemoryHost.get, (host) =>
+        Option.flatMap(store(host, repository), (each) => HashMap.get(each.branches, name)),
       ),
     commit: (repository, id) =>
-      Effect.map(
-        MemoryHost.MemoryHost.use((controls) => controls.get),
-        (host) => Option.flatMap(store(host, repository), (each) => HashMap.get(each.commits, id)),
+      Effect.map(MemoryHost.get, (host) =>
+        Option.flatMap(store(host, repository), (each) => HashMap.get(each.commits, id)),
       ),
     point: (repository, name, to) =>
-      MemoryHost.MemoryHost.use((controls) =>
-        controls.update((host) => MemoryHost.point(host, repository, name, to)),
-      ).pipe(Effect.orDie),
+      MemoryHost.update((host) => MemoryHost.point(host, repository, name, to)).pipe(Effect.orDie),
     trouble: (trouble) =>
-      MemoryHost.MemoryHost.use((controls) =>
-        controls.update((host) =>
-          Result.succeed(
-            Option.match(trouble, {
-              onNone: () => MemoryHost.clear(host, "commit"),
-              onSome: (each) => MemoryHost.trouble(host, "commit", toMemory(each)),
-            }),
-          ),
+      MemoryHost.update((host) =>
+        Result.succeed(
+          Option.match(trouble, {
+            onNone: () => MemoryHost.clear(host, "commit"),
+            onSome: (each) => MemoryHost.trouble(host, "commit", toMemory(each)),
+          }),
         ),
       ).pipe(Effect.orDie),
   },
@@ -625,15 +607,14 @@ it.effect.prop(
       ).toEqual(["comment Unclear", "commit HostRefused"]);
 
       const seen = yield* Effect.gen(function* () {
-        const controls = yield* MemoryHost.MemoryHost;
         const writer = yield* CodeHost.CommentWriter;
         const text = world.texts[0]?.text ?? Schema.decodeSync(Comment.Text)("x");
-        const before = yield* controls.get;
+        const before = yield* MemoryHost.get;
         const posted = yield* Effect.result(writer.write(Write.Write.comment(world.targets.b.on, text)));
-        const after = yield* controls.get;
-        yield* controls.update((each) => Result.succeed(MemoryHost.trouble(each, "comment", new HostRefused({}))));
+        const after = yield* MemoryHost.get;
+        yield* MemoryHost.update((each) => Result.succeed(MemoryHost.trouble(each, "comment", new HostRefused({}))));
         const refused = yield* Effect.result(writer.write(Write.Write.comment(world.targets.b.on, text)));
-        const afterRefused = yield* controls.get;
+        const afterRefused = yield* MemoryHost.get;
 
         return { before, posted, after, refused, afterRefused };
       }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
@@ -674,9 +655,8 @@ it.effect.prop(
 
       for (const [label, host] of hosts) {
         const seen = yield* Effect.gen(function* () {
-          const controls = yield* MemoryHost.MemoryHost;
           const found = yield* forge(before);
-          const start = yield* controls.get;
+          const start = yield* MemoryHost.get;
 
           for (const [, value] of [
             ["forged CommitWriter", Option.getOrUndefined(found.commits)],
@@ -688,7 +668,7 @@ it.effect.prop(
             }
           }
 
-          return { found, start, end: yield* controls.get };
+          return { found, start, end: yield* MemoryHost.get };
         }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
 
         // (r) first: the forge truly gets the writers, so what follows is not a pass for finding nothing.
@@ -716,8 +696,8 @@ it.effect.prop(
         );
 
         // Every value is probed: none of them, handed a drawn ask, target or text, writes. `CodeHost` reads; a writer takes only a write of
-        // its kind, and F4 and F6 hold that it carries one only to its own layer's host; `MemoryHost`'s controls are the memory host's own
-        // and reach only it (the README says a forged key reaches them).
+        // its kind, and F4 and F6 hold that it carries one only to its own layer's host; `MemoryHost`'s value holds nothing to call, as M6
+        // holds.
         expect(seen.end, `${label}: calling every key of every forged value leaves the host as it was`).toBe(
           seen.start,
         );
@@ -732,24 +712,105 @@ it.effect.prop(
   RUNS,
 );
 
+/** A service a forger declared by hand under the memory host's key, with none of the package's classes. */
+class ForgedControls extends Context.Service<ForgedControls, unknown>()("@kalfa/codehost/MemoryHost") {}
+
+/** The forger's step, handed to every function it reaches: a new host with a new `made` for every host, so a step that lands is seen. */
+const forgersStep = (host: MemoryHost.Host): Result.Result<MemoryHost.Host, MemoryHost.BadHost> =>
+  Result.succeed({ ...host, made: host.made + 1 });
+
+// M6. Plant: put `get` and `update` back as members of the value; keep the cell in a public `readonly cell`; give `Controls` a public `static
+// open`; make `get` a getter on `Controls`'s prototype; let `layer` add the `Ref` itself under the key.
+it.effect.prop(
+  "M6 a forger over the memory host's controls: a service declared by hand under MemoryHost's key, and the value under that key found by walking the context, reach the very value the package's key finds, a value with no key but its class's constructor and no static but length, name and prototype, and calling every key of it with a drawn step leaves the host as it was, on an empty host, a host of change requests, of commits, of comments and of handed-out grants",
+  { drawn: scene, commits: commitScene, comments: commentScene, grants: grantScene },
+  ({ drawn, commits, comments, grants }) =>
+    Effect.gen(function* () {
+      const changes = worldFrom(drawn);
+      const commitWorlds = commitWorld(commits);
+      const commentWorlds = commentWorld(comments);
+      const grantWorlds = grantWorld(grants);
+      const handOne = Effect.asVoid(granted(askOf(grantWorlds, grantWorlds.asks.b)));
+      // Each case: its host, what runs on it first, and how many secrets the host has handed out after that.
+      const cases: ReadonlyArray<
+        readonly [string, MemoryHost.Host, Effect.Effect<void, never, AccessGrant.AccessGrants>, number]
+      > = [
+        ["(h1) an empty host", MemoryHost.empty, Effect.void, 0],
+        ["(h2) a host of change requests", holding(changes.held), Effect.void, 0],
+        ["(h3) a host of commits", seeded(commitWorlds.seed), Effect.void, 0],
+        ["(h4) a host of comments", commentHost(commentWorlds.seed), Effect.void, 0],
+        [
+          "(h5) a host that handed out a grant",
+          MemoryHost.install(MemoryHost.empty, grantWorlds.repository),
+          handOne,
+          1,
+        ],
+      ];
+
+      for (const [label, host, before, handed] of cases) {
+        const layer = Layer.provideMerge(
+          MemoryHost.grants(grantSettings(grantWorlds, false)),
+          MemoryHost.layer(host, withMost(1000)),
+        );
+
+        yield* Effect.gen(function* () {
+          yield* before;
+
+          // `granted` keeps a refused grant as a result, so a grant that failed would leave (h5) an empty host unseen.
+          expect((yield* MemoryHost.get).access.handed.length, `${label}: the host handed out what the case says`).toBe(
+            handed,
+          );
+
+          const own = yield* MemoryHost.MemoryHost;
+          const byKey = yield* Effect.serviceOption(ForgedControls);
+          const context = yield* Effect.context<never>();
+          const walked = [...context.mapUnsafe].filter(([key]) => key === MemoryHost.MemoryHost.key);
+
+          // (r) first: the forge truly gets the value, so what follows is not a pass for finding nothing.
+          expect(Option.getOrUndefined(byKey), `${label}: the forge reaches the memory host's value by its key`).toBe(
+            own,
+          );
+          expect(walked.length, `${label}: the forge finds one value under the key with no key`).toBe(1);
+          expect(walked[0]?.[1], `${label}: the very value the package's key finds`).toBe(own);
+
+          expect(labels(own), `${label}: the value holds nothing a program can call`).toEqual([
+            "constructor",
+            "static length",
+            "static name",
+            "static prototype",
+          ]);
+
+          const start = yield* MemoryHost.get;
+          expect(start.made, `${label}: MemoryHost.get reads the host the layer holds`).toBe(host.made);
+
+          const ran = [yield* probe(own, [forgersStep]), yield* probe(own, [])];
+          const end = yield* MemoryHost.get;
+
+          expect(ran, `${label}: no key of the value gives an Effect, with the forger's step or with nothing`).toEqual([
+            [],
+            [],
+          ]);
+          expect(end, `${label}: calling every key of the value leaves the host as it was`).toBe(start);
+          expect(end.made, `${label}: and the forger's step never landed`).toBe(start.made);
+        }).pipe(Effect.provide(layer));
+      }
+    }),
+  RUNS,
+);
+
 // M2, the comment laws. Plant: leave this call out, so no W law runs and the tally below fails.
 CodeHostTest.comments(
   "memory",
   {
     host: (seed) => MemoryHost.layer(commentHost(seed), withMost(1000)),
-    comments: Effect.map(
-      MemoryHost.MemoryHost.use((controls) => controls.get),
-      (host) => host.comments,
-    ),
+    comments: Effect.map(MemoryHost.get, (host) => host.comments),
     trouble: (trouble) =>
-      MemoryHost.MemoryHost.use((controls) =>
-        controls.update((host) =>
-          Result.succeed(
-            Option.match(trouble, {
-              onNone: () => MemoryHost.clear(host, "comment"),
-              onSome: (each) => MemoryHost.trouble(host, "comment", toMemory(each)),
-            }),
-          ),
+      MemoryHost.update((host) =>
+        Result.succeed(
+          Option.match(trouble, {
+            onNone: () => MemoryHost.clear(host, "comment"),
+            onSome: (each) => MemoryHost.trouble(host, "comment", toMemory(each)),
+          }),
         ),
       ).pipe(Effect.orDie),
   },

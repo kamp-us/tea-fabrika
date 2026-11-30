@@ -41,7 +41,11 @@ export interface SigningKey<A extends Signature.Algorithm, R, E = never> {
   readonly place: Store.Place;
   readonly sign: (
     bytes: Uint8Array,
-  ) => Effect.Effect<Signed<A>, Errors.SecretMissing | Errors.SecretsUnavailable | E, R | Secrets.Secrets>;
+  ) => Effect.Effect<
+    Signed<A>,
+    Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused | E,
+    R | Secrets.Secrets
+  >;
   /** The public key the store holds now. It needs no proof: a public key is public. */
   readonly publicKey: Effect.Effect<
     typeof PublicKeys.PublicKey.Type,
