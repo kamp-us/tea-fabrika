@@ -159,15 +159,15 @@ The builder checks with `tsc` whether `browsersPath` must be exported for `Home.
 
 ## One value traced through
 
-CI's visual leg on Linux. The runner's env has `HOME=/home/runner`, no `XDG_CACHE_HOME`, no browser variable.
-`playwright install` put Chromium under `/home/runner/.cache/ms-playwright`.
+CI's visual leg on Linux. The runner's env has `HOME=~` (the runner's home), no `XDG_CACHE_HOME`, no browser variable.
+`playwright install` put Chromium under `~/.cache/ms-playwright`.
 
 1. Vitest starts a worker for `instance.visual.test.ts` and runs `Setup.ts`.
-2. `homedir()` is `/home/runner`; `browsersPath` finds no name in `NAMES`, platform is `linux`, `XDG_CACHE_HOME` is
-   unset, so it answers `/home/runner/.cache/ms-playwright`.
+2. `homedir()` is the runner's home, `~`; `browsersPath` finds no name in `NAMES`, platform is `linux`, `XDG_CACHE_HOME` is
+   unset, so it answers `~/.cache/ms-playwright`.
 3. `freshHome` sets `PLAYWRIGHT_BROWSERS_PATH` to that, then `HOME=/tmp/hh-AbC123`, then drops the XDG folders.
 4. The test file imports `playwright`; its registry reads `PLAYWRIGHT_BROWSERS_PATH` and finds
-   `/home/runner/.cache/ms-playwright/chromium_headless_shell-1248/…`. The launch works.
+   `~/.cache/ms-playwright/chromium_headless_shell-1248/…`. The launch works.
 5. The next file in the same worker runs `Setup.ts` again: `homedir()` is now `/tmp/hh-AbC123`, but
    `PLAYWRIGHT_BROWSERS_PATH` is set, so `browsersPath` answers undefined and the pin stays.
 6. `resources.laws.visual` spawns a child Vitest; the child inherits `PLAYWRIGHT_BROWSERS_PATH`, and its launch works.
