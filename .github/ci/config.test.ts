@@ -115,10 +115,23 @@ const strings: fc.Arbitrary<Partial<Record<StringKey, string>>> = fc.record(
 // The keys an unknown-key refusal may print: the test's own copy of the module's rule.
 const PLAIN = /^[A-Za-z0-9_-]{1,64}$/;
 
-// The value of an unknown key: any JSON value, or a string holding the marker.
-const unknownValue = fc.oneof(
-  fc.jsonValue(),
+// A number no error holds by chance: four digits or more, whole or not, either sign.
+const distinctNumber = fc.oneof(
+  fc.integer({ min: 1000, max: 99999 }),
+  fc.integer({ min: -99999, max: -1000 }),
+  fc.double({ min: 1000.01, max: 99999, noNaN: true }),
+);
+
+// The value of an unknown key, each one that no error holds by chance: a number as above, a string holding the marker,
+// or an array or object of those, as the live variable's numbers and a pasted URL would be.
+const unknownLeaf = fc.oneof(
+  distinctNumber,
   fc.string({ maxLength: 8 }).map((text) => `${text}${MARKER}`),
+);
+const unknownValue = fc.oneof(
+  unknownLeaf,
+  fc.array(unknownLeaf, { minLength: 1, maxLength: 3 }),
+  fc.dictionary(fc.stringMatching(/^[a-z]{1,6}$/), unknownLeaf, { minKeys: 1, maxKeys: 2 }),
 );
 
 /** An object of the drawn entries, built so an own `__proto__` key stays an own key. */
@@ -283,7 +296,7 @@ const refusedText = (parts: RefusedParts, more: Record<string, unknown> = {}): f
     text,
     names: parts.names,
     unknown: Object.keys(more),
-    shown: parts.shown,
+    shown: [...parts.shown, ...Object.values(more).flatMap(shownOf)],
   }));
 
 const badNumber = badNumberParts.chain((parts) => refusedText(parts));
