@@ -145,7 +145,6 @@
     { "files": ["kalfa/github/src/GitHubLive.test.ts"], "rules": { "max-lines": ["error", 2432] } },
     { "files": ["kalfa/github/src/Login.test.ts"], "rules": { "max-lines": ["error", 1324] } },
     { "files": ["kalfa/ledger/src/Ledger.test-support.ts"], "rules": { "max-lines": ["error", 3166] } },
-    { "files": ["kalfa/ledger/src/LedgerTest.ts"], "rules": { "max-lines": ["error", 5578] } },
     { "files": ["kalfa/markdown/src/Frontmatter.set.test-support.ts"], "rules": { "max-lines": ["error", 1507] } },
     { "files": ["kalfa/permissions/src/Permissions.test-support.ts"], "rules": { "max-lines": ["error", 1094] } },
     { "files": ["kalfa/secrets/src/Sign.test.ts"], "rules": { "max-lines": ["error", 1101] } },
