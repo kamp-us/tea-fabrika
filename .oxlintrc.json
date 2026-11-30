@@ -267,14 +267,19 @@
     },
     // Not a max-lines entry. A fabrika test starts a local instance with SuiteRoot.instance
     // (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it
-    // when a worker is killed. Test files only: this block's options replace the repo-wide bans for the files it
+    // when a worker is killed. The same test files the override above names, and only those: this block's options replace the repo-wide bans for the files it
     // matches, and the test override above has already turned those off for tests. Must stay after that override
     // and before the three-file block below, which repeats this pattern because its options replace this block's.
     // Exceptions: the suite root itself; local-instance.integration.test.ts (deploy mocked, and W2 hands
     // localInstance its own listener); P19Brain.test-support.ts (a launchd job under Electron, so no Vitest worker
     // and no suite root).
     {
-      "files": ["next/apps/fabrika/**/*.test.*", "next/apps/fabrika/**/*.test-support.ts"],
+      "files": [
+        "next/apps/fabrika/**/*.test.*",
+        "next/apps/fabrika/**/*.test-support.ts",
+        "next/apps/fabrika/**/*Test.ts",
+        "next/apps/fabrika/**/*.fixture.ts"
+      ],
       "excludeFiles": [
         "next/apps/fabrika/e2e/suite-root.test-support.ts",
         "next/apps/fabrika/src/local-instance.integration.test.ts",
@@ -286,7 +291,7 @@
           {
             "patterns": [
               {
-                "regex": "(^|/)local-instance(\\.ts)?$",
+                "regex": "(^|/)local-instance(\\.[jt]s)?$",
                 "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
               }
             ]
@@ -355,7 +360,7 @@
             ],
             "patterns": [
               {
-                "regex": "(^|/)local-instance(\\.ts)?$",
+                "regex": "(^|/)local-instance(\\.[jt]s)?$",
                 "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
               }
             ]
