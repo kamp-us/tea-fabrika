@@ -41,11 +41,11 @@ const catalogVersion = (name: "openapi-types" | "auth-app"): string | undefined 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // P1, slice 1, widened in slice 3 to the `./test` export, in 1945's second slice to `@kalfa/config` and the `./Settings` and
-// `./live` exports, and in 2661 to `@octokit/auth-app`. Plant: leave `./live` out of `publishConfig.exports`, and its dist pair
+// `./live` exports, in 2661 to `@octokit/auth-app`, and in 1954 to the `./AccessToken` export. Plant: leave `./live` out of `publishConfig.exports`, and its dist pair
 // line fails; add the shared test package to the dev dependencies, and it is named in the failure; move `@kalfa/config` to the
 // peer dependencies; write a range mark before a catalog version (`^8.3.1`), and the exact-version line fails; add another
 // repo package to the dependencies, and it is named.
-it("P1 scenario: the manifest has two dependencies, the settings engine and auth-app from the catalog at 8.3.1 exact, and one peer, takes GitHub's types from the catalog, names no other repo package, exports the root, the settings, the live Layer and its test module", () => {
+it("P1 scenario: the manifest has two dependencies, the settings engine and auth-app from the catalog at 8.3.1 exact, and one peer, takes GitHub's types from the catalog, names no other repo package, exports the root, the settings, the live Layer, the token ask and its test module", () => {
   // scenario: the package's own manifest, the workspace file and the README at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -78,7 +78,15 @@ it("P1 scenario: the manifest has two dependencies, the settings engine and auth
   expect(devOnly(found.devDependencies)["@octokit/openapi-types"], "the types come through the catalog").toBe(
     "catalog:",
   );
-  expect(Object.keys(found.exports).toSorted()).toEqual([".", "./Settings", "./live", "./package.json", "./test"]);
+  expect(Object.keys(found.exports).toSorted()).toEqual([
+    ".",
+    "./AccessToken",
+    "./Settings",
+    "./live",
+    "./package.json",
+    "./test",
+  ]);
+  expect(found.exports["./AccessToken"], "the token ask is its own export").toBe("./src/AccessToken.ts");
   expect(found.exports["./test"], "the test module is its own export").toBe("./src/TestGitHub.ts");
   expect(found.exports["./Settings"], "the settings are their own export").toBe("./src/Settings.ts");
   expect(found.exports["./live"], "the live Layer is its own export").toBe("./src/GitHubLive.ts");
@@ -95,8 +103,13 @@ it("P1 scenario: the manifest has two dependencies, the settings engine and auth
     types: "./dist/TestGitHub.d.ts",
     default: "./dist/TestGitHub.js",
   });
+  expect(found.publishConfig.exports["./AccessToken"], "and so has the token ask").toEqual({
+    types: "./dist/AccessToken.d.ts",
+    default: "./dist/AccessToken.js",
+  });
   expect(Object.keys(found.publishConfig.exports).toSorted(), "the published exports match").toEqual([
     ".",
+    "./AccessToken",
     "./Settings",
     "./live",
     "./package.json",
