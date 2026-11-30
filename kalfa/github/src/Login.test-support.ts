@@ -192,7 +192,7 @@ export const tokenBody = (token: string): Readonly<Record<string, unknown>> => (
 export const tokenOk = (appId: number, index: number): GitHub.Reply => json(tokenBody(issuedToken(appId, index)), 201);
 
 /** A token answer with one key left out. */
-export const leftOut = (sent: Readonly<Record<string, unknown>>, key: string): object =>
+const leftOut = (sent: Readonly<Record<string, unknown>>, key: string): object =>
   Object.fromEntries(Object.entries(sent).filter(([each]) => each !== key));
 
 /** GitHub's 201 with a changed answer: JSON of any shape. */
