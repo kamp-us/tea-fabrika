@@ -87,6 +87,10 @@ const endedRed = (jobs: ReadonlyArray<Job>, late: ReadonlySet<number>): boolean 
  * What the host says of a build from its run and the jobs of the run's latest attempt: `timedOut` holds the ids of the canceled jobs whose notes say they
  * hit their time limit, and `asked` the jobs the build asked for. None while the run has not started.
  *
+ * A running build is running from GitHub's start of the run's latest attempt, or from the run's creation when GitHub sends no start: on a first attempt
+ * GitHub's start is its creation. Neither moves while the run runs, so every read of one running build gives one time. An ending or a cancel is at the
+ * run's `updated_at`, which for a completed run is when it ended.
+ *
  * @category destructors
  */
 export const hostBuild = (input: {
@@ -100,7 +104,7 @@ export const hostBuild = (input: {
   const at = run.updated_at;
 
   if (run.status === "in_progress") {
-    return Option.some(new HostRunning({ build, at: run.run_started_at ?? at }));
+    return Option.some(new HostRunning({ build, at: run.run_started_at ?? run.created_at }));
   }
 
   if (run.status !== "completed") {

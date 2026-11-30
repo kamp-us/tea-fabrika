@@ -84,13 +84,13 @@ const failed = (error: GitHub.GitHubError | GitHub.RateLimited): Effect.Effect<n
   Effect.andThen(noted(error), Effect.fail(new HostError()));
 
 /**
- * A host build as plain words, to tell whether a run says something new: its tag and, for an ending or a cancel, its time and each job's verdict by name. A
- * running build's time is left out: a run GitHub sends with no `run_started_at` is dated by its `updated_at`, which moves while it runs.
+ * A host build as plain words, to tell whether a run says something new: its tag, its time, and for an ending each job's verdict by name. A running
+ * build's time is compared too, so a time that moves is reported again, and `changes` gives the time `list` gives.
  */
 const inWords = (build: HostBuild): string =>
   [
     build._tag,
-    ...(Predicate.isTagged(build, "HostRunning") ? [] : [DateTime.formatIso(build.at)]),
+    DateTime.formatIso(build.at),
     ...(Predicate.isTagged(build, "HostEnded")
       ? Object.entries(build.jobs)
           .toSorted(([a], [b]) => (a < b ? -1 : 1))
