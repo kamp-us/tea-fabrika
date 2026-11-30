@@ -1,17 +1,19 @@
-// Ticket 1926: reading and writing a Markdown file's frontmatter against a Schema. Laws F1, F9 and F10 here.
+// Ticket 1926: reading and writing a Markdown file's frontmatter against a Schema. Laws F1, W1, F9 and F10 here.
 //
 // The laws run in five files by law group, so each group runs in its own worker (ticket 2813): Frontmatter.test.ts holds F1 under S1
-// over the data, F1 over the long fixed pieces, F9 and F10; Frontmatter.split.test.ts F1 under S1 over the bodies, F3 and F4;
-// Frontmatter.shapes.test.ts F1 under S2 to S5; Frontmatter.form.test.ts F2, F11, F12 and F2's anchor check; Frontmatter.refused.test.ts
-// F5 to F8 and F13. Their shared helpers are in Frontmatter.checks.test-support.ts.
-import { expect, it } from "@effect/vitest";
+// over the data, F1 over the long fixed pieces, W1, F9 and F10; Frontmatter.split.test.ts F1 under S1 over the bodies, F3, F3 over the
+// long fixed pieces, and F4; Frontmatter.shapes.test.ts F1 under S2 to S5; Frontmatter.form.test.ts F2 and F11, each also over the long
+// fixed pieces, F12 and F2's anchor check; Frontmatter.refused.test.ts F5 and F6, each also over the long fixed pieces, F7, F8 and F13.
+// Their shared helpers are in Frontmatter.checks.test-support.ts.
+import { it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
-import { Arbitrary, Effect, Result, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import {
   BODY_ONLY,
   GROUPS,
   inShape,
   missing,
+  pinnedRun,
   roundTrip,
   runs,
   SHAPES,
@@ -61,13 +63,56 @@ it.effect.prop(
 // the data when a text is exactly 5,000 characters: the fixed piece goes red here, and the property, whose pieces are 4,999 at most, does not.
 it.effect("pinned: F1 write then read over the long fixed pieces of every group", () =>
   Effect.gen(function* () {
-    const [run] = yield* Arbitrary.sampleEffect(Support.run, { count: 1, seed: 119120 });
-    const wide = run ?? expect.unreachable("no run");
+    const wide = yield* pinnedRun;
 
     yield* dataS1(wide, true);
 
     for (const shape of SHAPES) {
       yield* inShape(shape, wide, true);
+    }
+  }),
+);
+
+// What `from` holds beyond `taken`, each piece counted as often as it comes: a drawn piece may equal a fixed one.
+const beyond = (from: ReadonlyArray<string>, taken: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const left = [...taken];
+
+  return from.filter((piece) => {
+    const found = left.indexOf(piece);
+
+    if (found < 0) {
+      return true;
+    }
+
+    left.splice(found, 1);
+
+    return false;
+  });
+};
+
+// The wide-only fixed pieces of each group: (j)'s two texts of 5,000 characters and (l)'s three long keys.
+const WIDE_ONLY: Readonly<Record<string, number>> = { j: 2, l: 3 };
+
+// W1. Plants, each one wrong line in Frontmatter.test-support.ts (run once, never kept): either `wide` default back at `true`, red;
+// SHORT at 5,000, so (j) adds none, red; SHORT at 199, so (j) adds four, red.
+it.effect("pinned: W1 a pool that is not wide leaves out the fixed pieces over 200 characters, and only those", () =>
+  Effect.gen(function* () {
+    const { seeds } = yield* pinnedRun;
+
+    deepStrictEqual(Support.dataVariants(seeds), Support.dataVariants(seeds, false), "dataVariants with no `wide`");
+
+    for (const g of [...Support.TEXT_GROUPS, ...Support.KEY_GROUPS]) {
+      const narrow = g.pool(seeds);
+      const wide = g.pool(seeds, true);
+      const added = beyond(wide, narrow);
+
+      deepStrictEqual(narrow, g.pool(seeds, false), `group ${g.id}: a pool with no \`wide\``);
+      deepStrictEqual(beyond(narrow, wide), [], `group ${g.id}: the narrow pool holds a piece the wide one has not`);
+      strictEqual(added.length, WIDE_ONLY[g.id] ?? 0, `group ${g.id}: the pieces only the wide pool holds`);
+
+      for (const piece of added) {
+        strictEqual(piece.length > 200, true, `group ${g.id}: a wide-only piece of ${piece.length} characters`);
+      }
     }
   }),
 );
