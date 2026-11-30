@@ -5,12 +5,13 @@ import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
 import { defaults, LedgerAdmission } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Context, Deferred, Effect, Exit, Layer, Option, Result, Stream } from "effect";
-import { fetchAs, proofFor, settings } from "./Fetch.test-support.ts";
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Result, Stream } from "effect";
+import { fetchAs, memoryRoute, proofFor, type Route, settings } from "./Fetch.test-support.ts";
 import {
   type AppendCall,
   declared,
   type Declared,
+  drawnVersions,
   entriesOf,
   failureIn,
   failureOf,
@@ -31,7 +32,7 @@ import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
 import { between, marker, nameTexture, SEED, watched } from "./Secrets.test-support.ts";
 import * as Secrets from "./Secrets.ts";
-import { objectFor, signAs } from "./Sign.test-support.ts";
+import { declareKey, objectFor, signAs } from "./Sign.test-support.ts";
 import * as Signer from "./Signer.ts";
 
 /** One process whose slots keep until `connect`: `Secrets` over the memory store's `contents`, and the keeping service. */
@@ -374,4 +375,165 @@ it.effect.prop(
       expect(k9.sent, "k9: and its key is sent once").toBe(1);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
+);
+
+/** L15's three signing keys under one drawn name: `m` and `f` on the memory store's item `key`, `d` on the drawn store's. */
+const threeKeys = (base: string) => {
+  const names = { m: `${base}/m`, d: `${base}/d`, f: `${base}/f` };
+
+  return {
+    names,
+    keys: { m: declareKey(names.m), d: declareKey(names.d), f: declareKey(names.f) },
+    routes: [
+      memoryRoute(names.m, "key"),
+      { name: names.d, store: "drawn", item: "key" },
+      memoryRoute(names.f, "key"),
+    ] satisfies ReadonlyArray<Route>,
+  };
+};
+
+type ThreeKeys = ReturnType<typeof threeKeys>;
+
+/** `Secrets` over the memory store's `contents` and the `drawn` store, declaring the three keys, with both slots from `slots`. */
+const threeOn = (
+  contents: MemoryStore.Contents["Service"],
+  drawn: ReturnType<typeof drawnVersions>,
+  app: ThreeKeys,
+  slots: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys>,
+) =>
+  Secrets.layer({
+    stores: [MemoryStore.store, drawn.store],
+    declared: [app.keys.m, app.keys.d, app.keys.f],
+    settings: settings(app.routes),
+  }).pipe(
+    Layer.provide(Layer.mergeAll(Layer.succeed(MemoryStore.Contents, contents), Signer.layer, slots)),
+    Layer.orDie,
+  );
+
+/**
+ * Public keys whose every keep runs `inner`'s, then says so and never returns: a sign held between its keep and its `Signed`. Each `interrupted` forks
+ * one sign, waits for its keep (or its end), and interrupts it, as Ctrl-C would, at that exact point.
+ */
+const heldAfterKeep = (inner: PublicKeys.PublicKeys["Service"]) => {
+  let entered: Deferred.Deferred<void> | undefined;
+
+  const slot = PublicKeys.PublicKeys.of({
+    read: inner.read,
+    keep: (...args: Parameters<PublicKeys.PublicKeys["Service"]["keep"]>) =>
+      inner
+        .keep(...args)
+        .pipe(
+          Effect.andThen(
+            Effect.suspend(() => (entered === undefined ? Effect.void : Deferred.succeed(entered, undefined))),
+          ),
+          Effect.andThen(Effect.never),
+        ),
+  });
+
+  const interrupted = <A, E, R>(use: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const signal = yield* Deferred.make<void>();
+
+      entered = signal;
+
+      const fiber = yield* Effect.forkChild(use);
+
+      yield* Effect.raceFirst(Deferred.await(signal), Effect.asVoid(Fiber.await(fiber)));
+      yield* Fiber.interrupt(fiber);
+
+      return yield* Fiber.await(fiber);
+    });
+
+  return { slot, interrupted };
+};
+
+// L15. Plant: (m) keep the key with no store and fill it only from a later Signed, as before: no Rotated for m or d; (d) name the first kept key's store
+// on every Rotated: d's Rotated names memory; (f) send Rotated whenever a store is known, dropping `before.length > 0`: f gets a Rotated.
+it.effect.prop(
+  "L15 keeping store: a sign held after its keep and interrupted before its Signed, then a late connect, sends one Rotated naming the store the key was kept from, then the key; a name with no older key gets the key alone; the interrupted sign leaves no Signed",
+  { names: nameTexture, seed: marker },
+  ({ names, seed }) =>
+    Effect.gen(function* () {
+      const app = threeKeys(names.segments.join("/"));
+      const drawn = drawnVersions();
+      const signWith = (key: ThreeKeys["keys"]["m"], name: string) => signAs(key, objectFor(name), new Uint8Array([1]));
+
+      const ran = yield* inWorld(seed, memoryLedger, (inner, contents) =>
+        Effect.gen(function* () {
+          // The strict phase: m and d each sign version 1, so the ledger holds an older key of each. f never signs.
+          yield* Effect.gen(function* () {
+            yield* signWith(app.keys.m, app.names.m);
+            yield* signWith(app.keys.d, app.names.d);
+          }).pipe(
+            Effect.provide(
+              threeOn(
+                contents,
+                drawn,
+                app,
+                SecretsLedger.layer.pipe(Layer.provide(Layer.succeed(RemoteLedger, inner))),
+              ),
+            ),
+          );
+
+          // A person puts version 2 in both stores.
+          yield* contents.putKey("key", keyRing(seed).key(2));
+          drawn.set("2");
+
+          // The keeping phase: each first sign of version 2 is interrupted between its keep and its Signed; then a late connect.
+          const exits = yield* Effect.gen(function* () {
+            const recorder = yield* Recorder.Recorder;
+            const held = heldAfterKeep(yield* PublicKeys.PublicKeys);
+            const slots = Layer.mergeAll(
+              Layer.succeed(Recorder.Recorder, recorder),
+              Layer.succeed(PublicKeys.PublicKeys, held.slot),
+            );
+
+            const all = yield* Effect.forEach(
+              [
+                [app.keys.m, app.names.m],
+                [app.keys.d, app.names.d],
+                [app.keys.f, app.names.f],
+              ] as const,
+              ([key, name]) => held.interrupted(signWith(key, name)),
+            ).pipe(Effect.provide(threeOn(contents, drawn, app, slots)));
+
+            yield* connect(inner);
+
+            return all;
+          }).pipe(Effect.provide(SecretsLedger.keeping));
+
+          const of = (name: string) =>
+            Effect.all({ keys: entriesOf(inner, keysOf(name)), uses: entriesOf(inner, usesOf(name)) });
+
+          return { exits, m: yield* of(app.names.m), d: yield* of(app.names.d), f: yield* of(app.names.f) };
+        }),
+      );
+
+      expect(
+        ran.exits.map((exit) => Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)),
+        "each held sign ends interrupted, and only that",
+      ).toEqual([true, true, true]);
+
+      for (const [id, store] of [
+        ["m", "memory"],
+        ["d", "drawn"],
+      ] as const) {
+        expect(life(ran[id].keys), `${id}: one Rotated, then the new key`).toEqual([
+          "PublicKey 1",
+          "Rotated 2",
+          "PublicKey 2",
+        ]);
+        expect(ran[id].keys[1]?.body, `${id}: Rotated names the store the key was kept from`).toEqual({
+          _tag: "Rotated",
+          name: app.names[id],
+          store,
+          version: "2",
+        });
+        expect(life(ran[id].uses), `${id}: only the strict phase's Signed`).toEqual(["Signed 1"]);
+      }
+
+      expect(life(ran.f.keys), "f: no older key, so the key alone and no Rotated").toEqual(["PublicKey 2"]);
+      expect(life(ran.f.uses), "f: the interrupted sign leaves no Signed").toEqual([]);
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
 );
