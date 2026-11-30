@@ -182,6 +182,11 @@ The place a fetch asks, once for each call and with the URL git will use, for th
 a credential or none, or fails. It is the call's requirement, so the program that fetches picks what fills it, at its top.
 _Avoid_: credential provider, auth hook, login prompt
 
+**Scrub**:
+Taking a credential's values out of what git said before any of it is kept: every character a value covers becomes
+`<redacted>`, then the text is cut to `limits.bytes`. It runs as git's stderr arrives, so no more than the limit is held.
+_Avoid_: mask, sanitize, censor, strip, redact (the placeholder's word, not the act's)
+
 **Filler**:
 What fills the credential slot: one that gives no credential, for a local path or a public remote, or one that reads an
 access grant. The program picks it by name.

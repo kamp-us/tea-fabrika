@@ -1,15 +1,16 @@
 /**
  * How a credential reaches git for one fetch, and how it is taken out of what git says: the credential helper git runs, the bytes the helper reads,
- * and the scrub of git's stderr.
+ * and the scrub of git's stderr as it arrives.
  *
  * **Details**
  *
  * This is no entry point. `ProcessRepository.ts` uses it for the one transfer that has a credential.
  */
-import { Redacted } from "effect";
+import { Channel, Effect, Redacted, Stream } from "effect";
 import type * as Credentials from "../Credentials.ts";
 import type * as Remote from "../Remote.ts";
 import { fit } from "./bytes.ts";
+import type { Keep } from "./command.ts";
 
 /**
  * The credential helper a fetch runs, as git's `credential.helper` value: fixed text, holding no secret, the same on every fetch.
@@ -55,24 +56,79 @@ export const piped = (url: Remote.Url, credential: Credentials.Credential): Uint
 
 const REDACTED = "<redacted>";
 
+/** Whether a code unit is the second half of a surrogate pair, where no character starts. */
+const isSecondHalf = (unit: number): boolean => unit >= 0xdc00 && unit < 0xe000;
+
 /**
- * How many bytes of git's stderr to read, so that `scrub` of them cut to `most` bytes leaves no part of any secret.
+ * How many bytes of UTF-8 a text takes, counted without encoding it, as `TextEncoder` writes it: a surrogate pair is one four-byte character, and a lone half
+ * is the three bytes of U+FFFD.
+ */
+const utf8Size = (text: string): number => {
+  let size = 0;
+
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at);
+
+    if (unit < 0x80) {
+      size += 1;
+    } else if (unit < 0x800) {
+      size += 2;
+    } else if (unit >= 0xd800 && unit < 0xdc00 && isSecondHalf(text.charCodeAt(at + 1))) {
+      size += 4;
+      at += 1;
+    } else {
+      size += 3;
+    }
+  }
+
+  return size;
+};
+
+/**
+ * What the scrub holds while git's stderr arrives.
  *
  * **Details**
  *
- * Scrubbing shrinks text: a secret of `L` bytes becomes the ten bytes of `<redacted>`, so each byte of the scrubbed text stands for at most `ceil(L / 10)` bytes of the read, and `L` is at most the longest secret's length. A read of `most` times that, plus the longest secret's length, puts the end of the read, where a secret can be cut in two and stay in part, past the first `most` bytes of the scrubbed text, whatever the secrets before it were. The read is cut back to a whole character, which takes at most the last few bytes of it, and those belong to a character that is cut: a secret that is cut in part starts before that character or is taken out whole with it, so what lies before the secret is the same bytes. No secret: `most`.
+ * Positions are UTF-16 code units. `L` is the longest non-empty secret's length in them.
  */
-export const reach = (most: number, secrets: ReadonlyArray<string>): number => {
-  const longest = Math.max(0, ...secrets.map((secret) => encoder.encode(secret).length));
+export type Scrubbing =
+  /**
+   * Still reading. `kept` is the scrubbed text so far, under `most` bytes, and `bytes` is its UTF-8 size. `tail` is the text whose starts are not decided yet,
+   * shorter than `L`. `over` is how much of the tail's head an occurrence already taken covers, from 0 to the tail's length.
+   */
+  | {
+      readonly _tag: "Reading";
+      readonly kept: string;
+      readonly bytes: number;
+      readonly tail: string;
+      readonly over: number;
+    }
+  /** The scrubbed text reached `most` bytes: `kept` is the answer, cut at a character. Every later chunk is drained unkept. */
+  | { readonly _tag: "Full"; readonly kept: string };
 
-  return most * Math.max(1, Math.ceil(longest / REDACTED.length)) + longest;
-};
+/**
+ * The scrub as a fold over the text of git's stderr, chunk by chunk: where to start, one step per chunk, and the answer at the end.
+ *
+ * **Details**
+ *
+ * A step costs its chunk plus the tail, and holds under `most` bytes of scrubbed text and under `L` code units of tail, so the read is linear in what git
+ * says and holds near `most`, however long a secret is.
+ */
+interface Scrubber {
+  readonly empty: Scrubbing;
+  readonly step: (so: Scrubbing, text: string) => Scrubbing;
+  readonly end: (so: Scrubbing) => string;
+}
 
-/** Where each occurrence of `secret` starts and ends in `text`, overlapping ones included. */
-const occurrences = (text: string, secret: string): ReadonlyArray<readonly [start: number, end: number]> => {
+/** Where each occurrence of `secret` starts and ends in `text`, overlapping ones included, for the starts before `edge`. */
+const occurrences = (
+  text: string,
+  secret: string,
+  edge: number,
+): ReadonlyArray<readonly [start: number, end: number]> => {
   const found: Array<readonly [number, number]> = [];
 
-  for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
+  for (let at = text.indexOf(secret); at !== -1 && at < edge; at = text.indexOf(secret, at + 1)) {
     found.push([at, at + secret.length]);
   }
 
@@ -80,27 +136,89 @@ const occurrences = (text: string, secret: string): ReadonlyArray<readonly [star
 };
 
 /**
- * Git's stderr with every byte any occurrence of any non-empty secret covers taken out, then cut to `most` bytes at a character.
+ * The scrub of git's stderr as a fold: every code unit any occurrence of any non-empty secret covers is taken out, and the text is cut to `most` bytes at a
+ * character.
  *
  * **Details**
  *
- * Occurrences may overlap, such as a user name whose tail is the password's head, so this is a cover and not a pass of replacements: from the left, each occurrence that reaches past what the ones taken already cover is taken, and writes `<redacted>` once. Among occurrences that start at one place, the longest is taken first. Each taken occurrence covers at most the longest secret's length of new bytes, so `reach` holds. The caller reads `reach(most, secrets)` bytes of stderr, so no secret is left in part by the end of the read.
+ * Occurrences may overlap, such as a user name whose tail is the password's head, so this is a cover and not a pass of replacements: from the left, each
+ * occurrence that reaches past what the ones taken already cover is taken, and writes `<redacted>` once. Among occurrences that start at one place, the
+ * longest is taken first. A start is decided once `L` code units of text from it have come in, since every occurrence there then lies whole in what came:
+ * the text before the decided starts is written, and the rest waits as the tail. The scrubbed text only grows at its end, so once it holds `most` bytes
+ * its cut is the cut of the whole scrub, and the rest is drained unkept.
  */
-export const scrub = (stderr: string, secrets: ReadonlyArray<string>, most: number): string => {
-  const found = secrets
-    .filter((secret) => secret !== "")
-    .flatMap((secret) => occurrences(stderr, secret))
-    .toSorted(([startA, endA], [startB, endB]) => startA - startB || endB - endA);
+export const scrubber = (secrets: ReadonlyArray<string>, most: number): Scrubber => {
+  const wanted = secrets.filter((secret) => secret !== "");
+  const longest = Math.max(0, ...wanted.map((secret) => secret.length));
 
-  let scrubbed = "";
-  let covered = 0;
+  // Decides every start before `edge` in `window`, from `over` covered on: what it writes, and how far the last occurrence taken reaches.
+  const decide = (window: string, edge: number, over: number) => {
+    const found = wanted
+      .flatMap((secret) => occurrences(window, secret, edge))
+      .toSorted(([startA, endA], [startB, endB]) => startA - startB || endB - endA);
 
-  for (const [start, end] of found) {
-    if (end > covered) {
-      scrubbed += `${stderr.slice(covered, start)}${REDACTED}`;
-      covered = end;
+    const pieces: Array<string> = [];
+    let covered = over;
+
+    for (const [start, end] of found) {
+      if (end > covered) {
+        pieces.push(window.slice(covered, start), REDACTED);
+        covered = end;
+      }
     }
-  }
 
-  return fit(`${scrubbed}${stderr.slice(covered)}`, most);
+    if (covered < edge) {
+      pieces.push(window.slice(covered, edge));
+    }
+
+    return { written: pieces.join(""), covered };
+  };
+
+  const step = (so: Scrubbing, text: string): Scrubbing => {
+    if (so._tag === "Full") {
+      return so;
+    }
+
+    const window = `${so.tail}${text}`;
+    // The starts with `L` code units of text from them. One that would split a character moves past it: no secret starts with a second half.
+    const reach = Math.max(0, window.length - Math.max(0, longest - 1));
+    const edge = isSecondHalf(window.charCodeAt(reach)) ? reach + 1 : reach;
+    const { written, covered } = decide(window, edge, so.over);
+    const kept = `${so.kept}${written}`;
+    const bytes = so.bytes + utf8Size(written);
+
+    return bytes >= most
+      ? { _tag: "Full", kept: fit(kept, most) }
+      : { _tag: "Reading", kept, bytes, tail: window.slice(edge), over: Math.max(0, covered - edge) };
+  };
+
+  const end = (so: Scrubbing): string =>
+    so._tag === "Full" ? so.kept : fit(`${so.kept}${decide(so.tail, so.tail.length, so.over).written}`, most);
+
+  return {
+    empty: most > 0 ? { _tag: "Reading", kept: "", bytes: 0, tail: "", over: 0 } : { _tag: "Full", kept: "" },
+    step,
+    end,
+  };
 };
+
+/**
+ * How the transfer with a credential keeps its stderr: decoded and scrubbed as it arrives, so at most `most` bytes of scrubbed text are held, and the rest
+ * read and dropped so a full pipe never stalls git.
+ *
+ * **Details**
+ *
+ * The decoder keeps a byte order mark as a character and carries a character a chunk cuts into the next chunk, so the text is what one decode of all the
+ * bytes gives.
+ */
+export const scrubbed =
+  (secrets: ReadonlyArray<string>, most: number): Keep =>
+  (stderr) => {
+    const { empty, step, end } = scrubber(secrets, most);
+
+    return stderr.pipe(
+      Stream.pipeThroughChannel(Channel.decodeText("utf-8", { ignoreBOM: true })),
+      Stream.runFold(() => empty, step),
+      Effect.map(end),
+    );
+  };

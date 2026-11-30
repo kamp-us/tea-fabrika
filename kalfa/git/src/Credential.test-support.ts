@@ -5,6 +5,7 @@
 import { Arbitrary, Redacted, Schema } from "effect";
 import * as Credentials from "./Credentials.ts";
 import { partArb } from "./History.test-support.ts";
+import { scrubber } from "./internal/credential.ts";
 
 /** What the user name and the password of a drawn credential each hold, so a leak of either is seen whole. */
 export const CREDENTIAL_CLASSES = [
@@ -267,3 +268,13 @@ export const wideArb: Arbitrary.Arbitrary<string> = Arbitrary.array(
   Arbitrary.schema(Schema.Literals([..."abXY 019.:'_-", "é", "ß", "設", "語", "😀", "🎉"])),
   { minLength: 0, maxLength: 30 },
 ).pipe(Arbitrary.map((characters) => characters.join("")));
+
+/**
+ * Git's stderr with every byte any occurrence of any non-empty secret covers taken out, then cut to `most` bytes at a character: the fold over the whole
+ * text as one chunk, the plain statement of the rule the scrub laws hold.
+ */
+export const scrub = (stderr: string, secrets: ReadonlyArray<string>, most: number): string => {
+  const { empty, step, end } = scrubber(secrets, most);
+
+  return end(step(empty, stderr));
+};
