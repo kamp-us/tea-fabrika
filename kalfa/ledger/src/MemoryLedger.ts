@@ -8,8 +8,9 @@
  * nothing kept. Its state is one value, changed by one `SubscriptionRef.modify` for each append and for each whole transaction, so the decision and the keep are
  * one step, and each state is published only once it is kept. A wait reads the published states in its own fiber, and takes one turn of the scheduler before it
  * answers, so no reader's code runs inside an append. A step may not call the ledger it runs in, since that call would keep under the step's own modify and be
- * lost: a gate says while a step runs, and such a call dies. It logs nothing and raises no `Failure`: nothing in memory can fail to answer. One build gives the
- * Ledger and the `RemoteLedger`, as one ledger.
+ * lost: a gate says while a step runs, and such a call dies. The admissions it is handed run inside that same modify, on a draft, so what they append is kept
+ * with the entry or not at all, and they are under the gate too. It logs nothing and raises no `Failure`: nothing in memory can fail to answer. One build gives
+ * the Ledger and the `RemoteLedger`, as one ledger.
  */
 import {
   Clock,
@@ -29,7 +30,8 @@ import { Placed, Position, Revision } from "./Entry.ts";
 import type { Entry, NewEntry } from "./Entry.ts";
 import type { EntryId } from "./EntryId.ts";
 import { EmptyTypes, Refusal } from "./Errors.ts";
-import type { IdReused, RevisionConflict } from "./Errors.ts";
+import type { AdmissionRefused, IdReused, RevisionConflict } from "./Errors.ts";
+import * as Admissions from "./internal/admissions.ts";
 import * as Checks from "./internal/checks.ts";
 import * as Spans from "./internal/spans.ts";
 import {
@@ -41,6 +43,7 @@ import {
   type Step,
   type Transaction,
 } from "./Ledger.ts";
+import type { AnyAdmission } from "./LedgerAdmission.ts";
 import { defaults, Settings } from "./Settings.ts";
 
 /** One entry as the memory ledger holds it: JSON as text, as a SQLite row will. */
@@ -175,7 +178,7 @@ class Refused extends Data.TaggedClass("Refused")<{ readonly refusal: Refusal }>
 /** A step that threw anything else, or that was no step: the transaction dies with what was thrown. */
 class Died extends Data.TaggedClass("Died")<{ readonly thrown: unknown }> {}
 
-/** What a transaction answers and how many entries it kept. */
+/** What a transaction answers and how many entries it kept, charges included. */
 interface Ran<A> {
   readonly answer: A;
   readonly kept: number;
@@ -198,6 +201,9 @@ const isPlainAnswer = (answer: unknown): boolean => {
 
 /** What a step calling its own ledger dies with, the call inside and the transaction around it. */
 const CALLED_INSIDE = "a transaction's step may not call the ledger it runs in: it uses the handle it is given";
+
+/** What an admission calling its own ledger dies with, the call inside and the append around it. */
+const ADMISSION_CALLED_INSIDE = "an admission may not call the ledger it runs in: it uses the handle it is given";
 
 /**
  * Whether a step of one ledger is running, and whether that ledger was called while it ran. A plain cell, not a `Ref`: a step is plain and synchronous, so a call it
@@ -231,23 +237,27 @@ class Gate {
   }
 }
 
+/** One append's decision and keep on a draft, as a handle's `append` makes it: with the admissions for a step's handle, without them for an admission's. */
+type Keep = (
+  state: State,
+  checked: Checks.Checked,
+) => readonly [Result.Result<Answer, IdReused | RevisionConflict>, State];
+
+/** A draft of the state that a handle reads and writes, and that the caller keeps or drops when the handle is done. */
+interface Draft {
+  state: State;
+}
+
 /**
- * One step on a draft of the state. Every call of the handle reads and writes the draft, and the draft is the new state only if the step returns. The step is
- * plain and synchronous, so nothing else runs while it does, and the draft and its counters belong to this one call.
+ * A handle over a draft. Every call reads and writes `draft.state`, and works only until `close`: a call after it throws an `Error` naming the call and saying
+ * why, from `closed`. Its appends keep through `keep`.
  */
-const run = <A>(
-  current: State,
-  step: Step<A>,
-  now: number,
-  settings: Settings,
-): readonly [Result.Result<Ran<A>, Refused | Died>, State] => {
-  let draft = current;
-  let kept = 0;
+const handle = (draft: Draft, settings: Settings, keep: Keep, closed: string): Admissions.Opened => {
   let open = true;
 
   const guard = (call: string) => {
     if (!open) {
-      throw new Error(`${call} was called after its transaction's step returned`);
+      throw new Error(`${call} was called after ${closed}`);
     }
   };
 
@@ -271,7 +281,7 @@ const run = <A>(
         throw new Error(`types must be a list of at least one name: got ${Checks.shown(types)}`);
       }
 
-      return slice(draft, stream, after, types);
+      return slice(draft.state, stream, after, types);
     },
     get: (stream, id) => {
       guard("get");
@@ -281,14 +291,14 @@ const run = <A>(
         return Option.none();
       }
 
-      const held = heldBy(draft, stream);
+      const held = heldBy(draft.state, stream);
 
       return Option.flatMapNullishOr(HashMap.get(held.ids, id), (at) => held.entries[at]).pipe(Option.map(toEntry));
     },
     head: (stream): Head => {
       guard("head");
 
-      const { entries } = heldBy(draft, stream);
+      const { entries } = heldBy(draft.state, stream);
 
       return {
         revision: Revision.make(entries.length),
@@ -304,7 +314,7 @@ const run = <A>(
         return Result.fail(checked.failure.refusal);
       }
 
-      const [decided, next] = place(draft, checked.success, now);
+      const [decided, next] = keep(draft.state, checked.success);
 
       if (Result.isFailure(decided)) {
         // The test stays for the type: `place` may answer a RevisionConflict, which needs an expected revision, and a step's append gives none.
@@ -315,16 +325,113 @@ const run = <A>(
         throw new Error("a transaction's append has no expected revision to conflict with");
       }
 
-      draft = next;
-      kept += decided.success.answer === "placed" ? 1 : 0;
+      draft.state = next;
 
       return Result.succeed(decided.success.placed);
     },
   };
 
-  const ran = Result.try(() => step(tx));
+  return {
+    tx,
+    close: () => {
+      open = false;
+    },
+  };
+};
 
-  open = false;
+/** What one append answers once the admissions have run: a placement, a refusal of steps 9 and 10, an admission's refusal, or a broken admission. */
+type Entered = Result.Result<Answer, IdReused | RevisionConflict | AdmissionRefused | Admissions.Broke>;
+
+/**
+ * One append's decision, admissions and keep, on the state it read (steps 9 to 12): what a plain append and a step's `tx.append` both call. A resend, a reused
+ * id and a moved head answer before any admission. Else each admission runs on a draft of the state, with a handle whose appends run no admission, and the
+ * entry is kept after their charges. A refusal or a broken admission keeps nothing, the charges included.
+ */
+const enter = (
+  held: ReadonlyArray<Admissions.Held>,
+  state: State,
+  checked: Checks.Checked,
+  now: number,
+  settings: Settings,
+): readonly [Entered, State] => {
+  const first = place(state, checked, now);
+  const [decided] = first;
+
+  if (held.length === 0 || Result.isFailure(decided) || decided.success.answer === "resent") {
+    return first;
+  }
+
+  const draft: Draft = { state };
+  const plain: Keep = (current, each) => place(current, each, now);
+
+  const admitted = Admissions.run(held, checked, () =>
+    handle(draft, settings, plain, "its admission's admit returned"),
+  );
+
+  if (Result.isFailure(admitted)) {
+    return [Result.fail(admitted.failure), state];
+  }
+
+  return place(draft.state, checked, now);
+};
+
+/**
+ * One step on a draft of the state. Every call of the handle reads and writes the draft, and the draft is the new state only if the step returns and no admission
+ * refused or broke on one of its appends. The step is plain and synchronous, so nothing else runs while it does, and the draft belongs to this one call.
+ */
+const run = <A>(
+  held: ReadonlyArray<Admissions.Held>,
+  current: State,
+  step: Step<A>,
+  now: number,
+  settings: Settings,
+): readonly [Result.Result<Ran<A>, Refused | Died | AdmissionRefused | Admissions.Broke>, State] => {
+  const draft: Draft = { state: current };
+  // What an admission did to one of the step's appends: once set, the transaction fails with it, whatever the step then does.
+  let marked: AdmissionRefused | Admissions.Broke | undefined = undefined;
+  let opened: Admissions.Opened | undefined = undefined;
+
+  // A step's append, with the admissions: a refusal is thrown out of `tx.append` as the refusal itself, and a broken admission as its defect.
+  const admitting: Keep = (state, checked) => {
+    const [entered, next] = enter(held, state, checked, now, settings);
+
+    if (Result.isSuccess(entered)) {
+      return [Result.succeed(entered.success), next];
+    }
+
+    const failure = entered.failure;
+
+    if (Predicate.isTagged(failure, "Broke")) {
+      marked = failure;
+      opened?.close();
+
+      throw failure.defect;
+    }
+
+    if (Predicate.isTagged(failure, "AdmissionRefused")) {
+      marked = failure;
+      opened?.close();
+
+      throw failure;
+    }
+
+    return [Result.fail(failure), next];
+  };
+
+  opened = handle(
+    draft,
+    settings,
+    admitting,
+    "its transaction's step returned, or an admission refused one of its appends",
+  );
+
+  const ran = Result.try(() => step(opened.tx));
+
+  opened.close();
+
+  if (marked !== undefined) {
+    return [Result.fail(marked), current];
+  }
 
   if (Result.isFailure(ran)) {
     return [
@@ -347,22 +454,27 @@ const run = <A>(
     ];
   }
 
-  return [Result.succeed({ answer: ran.success, kept }), draft];
+  return [Result.succeed({ answer: ran.success, kept: draft.state.position - current.position }), draft.state];
 };
 
 /**
- * A new, empty memory ledger, given as the Ledger and as the `RemoteLedger`, one service under both keys. A setting the schema refuses dies when the layer is
- * built, naming `limits.bytes`. Each build starts empty.
+ * A new, empty memory ledger, given as the Ledger and as the `RemoteLedger`, one service under both keys, with the app's admissions in their order. A setting
+ * the schema refuses dies when the layer is built, naming `limits.bytes`, and so does a list that holds one tag twice, naming its key. The layer needs each
+ * admission's layer. Each build starts empty.
  *
  * @category layers
  */
-export const layer = (settings: Settings = defaults): Layer.Layer<Ledger | RemoteLedger> =>
+export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = readonly []>(
+  settings: Settings = defaults,
+  admissions?: Admissions,
+): Layer.Layer<Ledger | RemoteLedger, never, Admissions[number]["Identifier"]> =>
   Layer.effectContext(
     Effect.gen(function* () {
       if (!isSettings(settings)) {
         return yield* Effect.die(new Error("settings: limits.bytes must be a whole number of 1 or more"));
       }
 
+      const held = yield* Admissions.hold(admissions ?? []);
       const state = yield* SubscriptionRef.make(EMPTY);
       const gate = new Gate();
 
@@ -404,16 +516,39 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger | Remot
         yield* Effect.annotateCurrentSpan(Spans.Attribute.bytes, checked.success.bytes);
 
         const now = yield* Clock.currentTimeMillis;
-        const decided = yield* SubscriptionRef.modify(state, (current) => place(current, checked.success, now));
 
-        if (Result.isFailure(decided)) {
-          yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, decided.failure._tag);
+        // The admissions run under the gate, as a step does: one that calls this ledger breaks, and the append keeps nothing.
+        const decided = yield* SubscriptionRef.modify(state, (current): readonly [Entered, State] => {
+          const watched = gate.during(() => enter(held, current, checked.success, now, settings));
+          const [entered] = watched.answer;
 
-          if (Predicate.isTagged(decided.failure, "RevisionConflict")) {
-            yield* Effect.annotateCurrentSpan(Spans.Attribute.actualRevision, decided.failure.actual);
+          if (!watched.called || (Result.isFailure(entered) && Predicate.isTagged(entered.failure, "Broke"))) {
+            return watched.answer;
           }
 
-          return yield* decided.failure;
+          return [Result.fail(new Admissions.Broke({ defect: new Error(ADMISSION_CALLED_INSIDE) })), current];
+        });
+
+        if (Result.isFailure(decided)) {
+          const failure = decided.failure;
+
+          if (Predicate.isTagged(failure, "Broke")) {
+            yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, Spans.otherError);
+
+            return yield* Effect.die(failure.defect);
+          }
+
+          yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, failure._tag);
+
+          if (Predicate.isTagged(failure, "RevisionConflict")) {
+            yield* Effect.annotateCurrentSpan(Spans.Attribute.actualRevision, failure.actual);
+          }
+
+          if (Predicate.isTagged(failure, "AdmissionRefused")) {
+            yield* Effect.annotateCurrentSpan(Spans.Attribute.admission, failure.admission);
+          }
+
+          return yield* failure;
         }
 
         yield* Effect.annotateCurrentSpan({
@@ -481,23 +616,38 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger | Remot
 
         // A step that called this ledger keeps nothing, whatever it then did: the call died, and the draft may hold what it read before it.
         const ran = yield* SubscriptionRef.modify(state, (current) => {
-          const watched = gate.during(() => run(current, step, now, settings));
+          const watched = gate.during(() => run(held, current, step, now, settings));
 
-          return watched.called
-            ? [Result.fail(new Died({ thrown: new Error(CALLED_INSIDE) })), current]
-            : watched.answer;
+          const [ran] = watched.answer;
+
+          // An admission that called this ledger broke, and its own defect names it.
+          return !watched.called || (Result.isFailure(ran) && Predicate.isTagged(ran.failure, "Broke"))
+            ? watched.answer
+            : [Result.fail(new Died({ thrown: new Error(CALLED_INSIDE) })), current];
         });
 
         if (Result.isFailure(ran)) {
-          if (Predicate.isTagged(ran.failure, "Refused")) {
-            yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, ran.failure.refusal._tag);
+          const failure = ran.failure;
 
-            return yield* ran.failure.refusal;
+          if (Predicate.isTagged(failure, "Refused")) {
+            yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, failure.refusal._tag);
+
+            return yield* failure.refusal;
+          }
+
+          // An admission of this ledger refused one of the step's appends: the span names it, as an append's does.
+          if (Predicate.isTagged(failure, "AdmissionRefused")) {
+            yield* Effect.annotateCurrentSpan({
+              [Spans.Attribute.errorType]: failure._tag,
+              [Spans.Attribute.admission]: failure.admission,
+            });
+
+            return yield* failure;
           }
 
           yield* Effect.annotateCurrentSpan(Spans.Attribute.errorType, Spans.otherError);
 
-          return yield* Effect.die(ran.failure.thrown);
+          return yield* Effect.die(Predicate.isTagged(failure, "Broke") ? failure.defect : failure.thrown);
         }
 
         yield* Effect.annotateCurrentSpan(Spans.Attribute.batchCount, ran.success.kept);

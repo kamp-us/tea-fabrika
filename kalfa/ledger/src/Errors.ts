@@ -41,7 +41,8 @@ export class TooBig extends Schema.TaggedError<TooBig, { readonly brand: unique 
 }) {}
 
 /**
- * An admission said no: which one, and its reason as text. Raised first by the admissions of a later slice.
+ * An admission said no, inside the append: which one, by its tag's key, and its reason as short text a person reads. It holds no body and no metadata, as no
+ * refusal does.
  *
  * @category refusals
  */

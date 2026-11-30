@@ -46,6 +46,9 @@ The `RemoteLedger` is the same Ledger without `transaction`, as a client reaches
 with the Ledger's types. A package's read code asks for it, so it runs the same in the app and in a command, and `(yield* RemoteLedger).transaction` does not
 compile. Every layer that gives the Ledger gives the `RemoteLedger` too, as the same ledger.
 
+What an app adds around the calls: [stamps](#stamps) fill slots of each entry's metadata on the caller's side, and [admissions](#admissions) let each
+entry in or refuse it inside the append.
+
 An entry's `type` is open text its writer picks. It is not a `_tag`, which is one name out of a fixed set that Effect writes (see Entry type in `GLOSSARY.md`).
 
 A body and every slot of metadata are JSON (`Schema.Json`), so a body typed as a TypeScript `interface` does not compile, since an interface has no index
@@ -184,6 +187,72 @@ const post = Effect.gen(function* () {
 - **`stamp(tag)`** is one tag's stamp, read now, an `Effect<Stamp>` with `Stamp` the plain `(entry: NewEntry) => NewEntry`: for a package that builds an
   entry by hand, or a test.
 
+## Admissions
+
+An admission is a rule a package or the app adds that lets an entry in or refuses it, inside the append. Every admission must let the entry in. What an
+admission appends, such as a quota's charge, is kept with the entry or not at all. The code name is `LedgerAdmission`; CI's word for its own check is
+seating, not admission.
+
+```ts
+import { Context, Layer, Result } from "effect";
+import { defaults, EntryId, LedgerAdmission } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
+
+// A package declares its admission: a plain Effect tag whose service is { admit }.
+class Quota extends Context.Service<Quota, LedgerAdmission.LedgerAdmission>()("app/Quota") {}
+
+// Its layer, plain Effect: admit is synchronous, and gets the entry on its way in and the append's handle.
+const quota = Layer.succeed(Quota, Quota.of({
+  admit: (entry, tx) => {
+    if (!entry.stream.startsWith("bot/")) return Result.void;
+
+    const next = tx.head("quota/bot").revision + 1;
+
+    if (next > 100) return Result.fail("the bot used its 100 actions");
+
+    const charged = tx.append("quota/bot", EntryId.make(`charge-${next}`), { type: "Charged", body: { stream: entry.stream } }); // runs no admission
+
+    return Result.isFailure(charged) ? Result.fail(`the charge was refused: ${charged.failure._tag}`) : Result.void;
+  },
+}));
+
+// The app hands the provider's layer its list, in its order. Leave out an admission's layer and the program does not compile.
+const ledger = MemoryLedger.layer(defaults, [Quota]).pipe(Layer.provide(quota));
+// The 101st bot append fails as AdmissionRefused { admission: "app/Quota", reason: "the bot used its 100 actions" } and keeps nothing.
+```
+
+- **A tag** is a plain `Context.Service<Self, LedgerAdmission.LedgerAdmission>`, keyed as a package keys its tags (`"@kalfa/<package>/<file>.<Name>"`). Its
+  service is `{ admit }`, and its layer is plain `Layer.succeed` or `Layer.effect`: there is no tag maker and no layer helper.
+- **`admit(entry, tx)`** is synchronous and answers a `Result`: `Result.void` lets the entry in, and `Result.fail(reason)` refuses it. `entry` is an
+  `Incoming`: the stream, id, type, body and metadata the entry will be kept with, read back from the checked text, and a new copy for each admission, so no
+  admission can change what is kept or what the next one sees. It has no revision, position or arrival yet: an admission runs before the entry has a place,
+  and what it appends is placed first (the plan's doubt D1, `.kalfa/quests/kalfa-ledger-2085-PLAN.md`).
+- **The list is the layer's second parameter**, `layer(settings, [A, B])`, a `Layer<Ledger, never, A | B>`: the app gives each admission's layer, so one left
+  out does not compile. The admissions run in the list's order, and the order changes only which refusal comes back. A list that holds one tag twice dies
+  when the layer is built, naming the key. An empty list, or none, admits every entry and changes nothing.
+- **Every admission runs on every entry** a writer appends, plain or inside a transaction's step, whatever its metadata says. It reads its own slots as the
+  entry will be kept with them, after the stamps. The Ledger itself reads no slot.
+- **The id and the checks come first.** An entry that steps 1 to 8 refuse, a resend, a reused id and a moved head (steps 9 and 10) answer before any admission
+  runs, so nothing is charged twice, and a writer that must read again hears it before any rule spends work on an entry that cannot be kept.
+- **The handle `tx`** is the step's handle: `read`, `get`, `head` and `append`, on the log as it is without the entry, with the charges of the admissions before
+  it in this append. An admission's append runs steps 1 to 10 and no admission. Each admission gets its own handle, which works only while its `admit` runs:
+  a call after it returned throws an `Error` naming the call. An append to the stream being admitted throws, and breaks the admission whatever it then answers.
+- **The first refusal stops.** No later admission runs, and the append fails as `AdmissionRefused { admission, reason }`, with the tag's key and the reason,
+  keeping nothing, the earlier admissions' charges included. A later append takes the position it would have had if the refused one had never run.
+- **A reason is short text a person reads.** It holds no body or metadata, as no refusal does: a package that wants a code word makes its reason that word.
+- **Inside a step**, a refused `tx.append` throws the `AdmissionRefused` itself: it is never a value of the `Result`, which carries only `BadEntry`, `TooBig` and
+  `IdReused`. The transaction fails with that refusal and keeps nothing, also when the step catches it: every later call of the handle throws an `Error`, and
+  the step's answer is dropped (the plan's doubt D3). An admission inside a step sees the step's earlier appends.
+- **A broken admission** is a defect of its package: one that throws (a thrown refusal too, since an admission refuses by its answer), answers no `Result` of
+  text (a `Promise`, an `Effect`, `undefined`, an object shaped as one), appends to the stream it admits, or calls the ledger it runs in. The append dies
+  with a defect that names the admission, and keeps nothing; inside a step, the transaction dies, also when the step catches.
+- **No span of its own.** An admission and its appends make no span. A refused append's `ledger.append` span sets `error.type` `AdmissionRefused` and
+  `kalfa.ledger.admission` to the key, ends failed, and has no answer, revision or position; a refused transaction's `ledger.transaction` span sets the same
+  two. A broken one sets `error.type` `_OTHER`. The reason goes into no span and no log line: it is a package's text, and the refusal carries it to the caller.
+  A transaction's `messaging.batch.message_count` counts its charges, since they are entries.
+- **For a provider:** `internal/admissions.ts` holds step 11 for every provider. Its layer calls `hold(admissions)` once when it is built, and each append calls
+  `run(held, checked, open)` between `decide` and its keep, with an `open` that makes a handle over its own draft. The draft and its undo are the provider's.
+
 ## Entry ids
 
 An `EntryId` is 1 to 255 characters of letters, digits, `-`, `_`, `.` and `:`. Another package's own id is this type under its own name, with no mapping:
@@ -198,7 +267,8 @@ joins them: a name that holds `.` or `:`, or a parent that is no `EntryId`, sent
 
 A refusal says the Ledger will not keep this entry, and a failure says it could not answer. Each is a `Schema.TaggedError`, so it crosses a wire as data, and so does an `Exit` that failed with one.
 
-- **Refusals**, as `Refusal`: `BadEntry` (says which part was bad, never its content), `IdReused`, `TooBig` (the bytes and the limit), `AdmissionRefused`,
+- **Refusals**, as `Refusal`: `BadEntry` (says which part was bad, never its content), `IdReused`, `TooBig` (the bytes and the limit), `AdmissionRefused`
+  (the admission's key and its reason as text),
   `RevisionConflict` (the revision expected and the head's now).
 - **`EmptyTypes`**, the one error of a read of its own: it asked for entries by type and named no type. It is neither a refusal nor a failure.
 - **Failures**, as `Failure`: `Unreachable`, `BadRow` and `StorageFailed`. Each holds its cause as `Hidden.Cause` of `@kalfa/diagnostics`, a `Redacted` in memory, since a driver's own error can quote a row:
@@ -215,23 +285,24 @@ settings engine, so the app that puts the Ledger together reads the value throug
 
 ## The memory ledger
 
-`@kalfa/ledger/memory` gives `layer(settings?)`, a new, empty Ledger kept in the process, for tests and small tools. `limits.bytes` defaults to 2,000,000. A
-setting the schema refuses, such as `0`, `1.5` or `NaN` sent past the types, dies with a defect naming `limits.bytes` when the layer is built. Each build of
-the layer starts empty.
+`@kalfa/ledger/memory` gives `layer(settings?, admissions?)`, a new, empty Ledger kept in the process, for tests and small tools, with the app's
+[admissions](#admissions) in their order. `limits.bytes` defaults to 2,000,000. A setting the schema refuses, such as `0`, `1.5` or `NaN` sent past the types,
+dies with a defect naming `limits.bytes` when the layer is built. Each build of the layer starts empty.
 
 It keeps each entry's body and metadata as JSON text, as a SQLite row will, and parses them again on the way out, so a caller that changes what it sent or what
 it read changes nothing kept. Its whole state is one value, changed by one `SubscriptionRef.modify` for each append and for each whole transaction, so the decision and the keep are one step,
 and a state is published only once it is kept: a transaction publishes once, when it keeps, and never its draft. A wait reads the published states in its own
 fiber and takes one turn of the scheduler before it answers, so the caller's code after a wait never runs inside the append that woke it. It logs nothing and
-raises no `Failure`: nothing in memory can fail to answer. One build gives the Ledger and the `RemoteLedger`, one service under both keys.
+raises no `Failure`: nothing in memory can fail to answer. One build gives the Ledger and the `RemoteLedger`, one service under both keys. The admissions run
+inside the modify, on a draft, so their charges are kept with the entry or not at all.
 
 `read` takes its entries when it runs, so an append made while a caller consumes the stream is not in it. A stream name that no append would take reads
 nothing. A bad `after` or a bad `types` sent past the types dies with a defect naming `after` or `types`.
 
 ## One append, step by step
 
-Every provider keeps this order, and `internal/checks.ts` holds it as two pure functions, `check` (steps 1 to 8) and `decide` (steps 9 and 10), so no provider writes it again. The first
-refusal wins, and a refused append keeps nothing.
+Every provider keeps this order, and `internal/checks.ts` holds it as two pure functions, `check` (steps 1 to 8) and `decide` (steps 9 and 10), and
+`internal/admissions.ts` holds step 11 (`run`), so no provider writes it again. The first refusal wins, and a refused append keeps nothing.
 
 1. The stream is non-empty text with no lone surrogate, else `BadEntry` for the `stream`.
 2. The id is an `EntryId`, else `BadEntry` for the `id`.
@@ -245,7 +316,10 @@ refusal wins, and a refused append keeps nothing.
    nothing is kept; with another type or body it is `IdReused`. Metadata takes no part. This runs before step 10, so a writer that lost its answer is never refused
    by its own entry, even with a stale `expectedRevision`.
 10. `expectedRevision` is given and is not the stream's head revision: `RevisionConflict` with the revision expected and the head now. The Ledger never tries again on its own.
-11. Otherwise the entry is kept at the revision after the head and the position after the log's, and `arrivedAt` is the Ledger's clock, never lower than the last one.
+11. The admissions run, in the app's order, on the log as it is without this entry (see [Admissions](#admissions)). The first refusal is `AdmissionRefused`
+    with its key and reason, and keeps nothing, the earlier admissions' charges included. A broken admission dies. An empty list skips this step.
+12. Otherwise the entry is kept at the revision after the head and the position after the log's, after the admissions' charges, and `arrivedAt` is the Ledger's
+    clock, never lower than the last one.
 
 ## The laws every provider passes
 
@@ -255,7 +329,10 @@ settings, given as the Ledger and the `RemoteLedger`) and the number of runs and
 expected revision and the two callers at one head, that no refusal holds a body or metadata, and that both keys of one build are one ledger). `waits`
 holds the laws of a wait (at once when past, only once grown, many at once, no reader's code inside an append, its guards), and `streams` those of a list
 (each matching name once, only kept streams, its guards). `transactions` holds the laws of a transaction (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
-makes its spans on the Ledger's own side runs apart. `stamps` holds the laws of stamps (two slots filled, read once in the caller's context, nothing in the ledger reads a slot, resends, the trace slot, spans, and a wrong build), and wraps the subject's ledger itself, so every provider runs it unchanged. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
+makes its spans on the Ledger's own side runs apart. `stamps` holds the laws of stamps (two slots filled, read once in the caller's context, nothing in the ledger reads a slot, resends, the trace slot, spans, and a wrong build), and wraps the subject's ledger itself, so every provider runs it unchanged. `admissions` holds the laws of admissions (every admission in order, a refusal
+undoes everything, an admission's append runs none, the id and the checks first, every entry, inside a step, the handle, broken admissions, and what an
+admission cannot change) and `admissionSpans` their span and secret laws; they take an `AdmissionSubject`, how to make the provider's ledger with some
+settings and a list of admissions, and hand it the test admissions themselves. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
 
 ```ts
 LedgerTest.suite("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
@@ -264,6 +341,8 @@ LedgerTest.spans("memory", { ledger: (settings) => MemoryLedger.layer(settings) 
 LedgerTest.waits("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 300, timeout: 60_000 });
 LedgerTest.streams("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 300, timeout: 60_000 });
 LedgerTest.stamps("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
+LedgerTest.admissions("memory", { ledger: (settings, admissions) => MemoryLedger.layer(settings, admissions) }, { runs: 300, timeout: 60_000 });
+LedgerTest.admissionSpans("memory", { ledger: (settings, admissions) => MemoryLedger.layer(settings, admissions) }, { runs: 300, timeout: 60_000 });
 ```
 
 ## Spans
@@ -271,7 +350,7 @@ LedgerTest.stamps("memory", { ledger: (settings) => MemoryLedger.layer(settings)
 An append makes one span, `ledger.append`, also when it is refused, a transaction makes one, `ledger.transaction` (see above), and a read makes one, `ledger.read`, with the messaging names of OpenTelemetry
 (`messaging.system.name` `kalfa.ledger`, `messaging.operation.name`, `messaging.operation.type`, `messaging.destination.name`, `messaging.message.id`,
 `messaging.batch.message_count`) and `kalfa.ledger.*` for the rest (the entry's type, the expected revision, the bytes, the answer, the revision and position,
-the limit, the actual revision, `after` and the types). An attribute is set only once the check for its value has passed, and `error.type` is the refusal's
+the limit, the actual revision, `after`, the types, and the admission that refused). An attribute is set only once the check for its value has passed, and `error.type` is the refusal's
 `_tag` when the call failed. A stream name, an id and a type are names, so they go into spans, and no secret may be one; a body, metadata and a slot never do.
 No log line holds them either. With the tracer off (`Effect.withTracerEnabled(false)`) no span is made.
 
