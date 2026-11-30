@@ -113,11 +113,13 @@ const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => 
 - **The next page.** After each page the `link` header is read as RFC 8288 writes it. The next request is the same request with
   the query of the `rel="next"` link in place of its own, sent on the route's own path: GitHub writes its links with
   `/repositories/<id>/` in the path, and the token never goes to an address GitHub wrote. No header, or none with a next link,
-  ends the stream. The real GitHub serves the link's query on the route's own path (law I2 reads it).
+  ends the stream. The real GitHub serves the link's query on the route's own path (law I2 reads it). A link's key with `[]`
+  after it is read as the list under the key without it, so a list query goes out on page 2 as it did on page 1.
 - **What fails the stream.** A page that fails, with the error `call` gives for that reply (`RateLimited` as the service gave it);
   a `link` header that cannot be read, or one with two next links; and a next link to a query this stream already sent, which
   would never end. Each header failure is an `Undecodable` answer that names no part of the header, and the page that came with the
-  header is given first. A stream never ends as if the list were done when it was not.
+  header is given first. A stream never ends as if the list were done when it was not. A stray comma (an empty list element, RFC
+  9110 section 5.6.1.2) is skipped, any number of them; a header with no link in it at all fails the stream.
 - **Which routes.** Only a GET with a declared `success` and no 2xx without a body compiles, since a write sent once per page would
   repeat it. A route typed over several route names, such as `GitHub.AnyRoute`, does not compile either. The types cannot tell
   which GETs are lists, so any such GET is taken, and a single read is a stream of one page. A route forced past the types dies
@@ -212,17 +214,20 @@ const live = Layer.unwrap(
 
 - **The settings** are checked when the app starts, so a wrong value stops it with its file and line. `github.api-url` is an
   https address with no user, password, query or fragment (default `https://api.github.com`, or `https://<host>/api/v3` for
-  GitHub Enterprise Server). `github.poll-interval` is a length of time (default `30 seconds`). `github.redirects` is how many
+  GitHub Enterprise Server). `github.poll-interval` is a length of time above zero, in `@kalfa/config`'s duration text
+  (default `30 seconds`), so zero, a negative one and `Infinity` stop the start. `github.redirects` is how many
   redirects one call follows, 0 to 20 (default 20). `github.longest-wait` is the longest wait: how long one request may wait
-  out GitHub's rate limits, in all, before it fails with `RateLimited` (default `15 minutes`; `0 seconds` never waits). It is a
-  length of time from 0 up, so a negative one and `Infinity` stop the start. The Layer takes only a value that passed, so a
+  out GitHub's rate limits, in all, before it fails with `RateLimited` (default `15 minutes`; `0 seconds` never waits). It is
+  `0 seconds` (a whole zero with any unit) or a length above zero in duration text, so a negative one, `Infinity` and a zero
+  written any other way, as `0.4 nanos` or `-0 seconds`, stop the start. The Layer takes only a value that passed, so a
   plain text does not compile.
 - **The login** is `GitHub.Login.Token`, `GitHub.Login.App` or `GitHub.Login.Installation`. A plain token is held as a
   `Redacted`, and nothing is checked or sent when its Layer is built. An App or installation login is checked when the Layer is
   built, below.
 - **Each request** goes with `accept` (the route's, else `application/vnd.github+json`), `X-GitHub-Api-Version`
   (`GitHub.apiVersion`), `User-Agent: kalfa-github`, `Authorization: Bearer <token>` unless the route sends nobody, and a JSON
-  body with its content type when it has one. A query list is sent as its key repeated.
+  body with its content type when it has one. A query list is sent as its key with `[]` after it, once per item
+  (`exclude[]=a&exclude[]=b`), as GitHub's description writes it; an empty list sends nothing.
 - **A token a header cannot carry** (not RFC 6750's `token68`) fails the call as `Undecodable` input, naming no part of it, before
   anything is sent: Node's `fetch` would put the token in its own error message.
 - **A redirect** is followed by the client, never by `fetch`. Once a hop leaves the address's origin (another host, scheme or

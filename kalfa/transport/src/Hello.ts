@@ -3,9 +3,9 @@
  *
  * **Details**
  *
- * The three frames are ordinary notifications of the format, with the method words `challenge`, `hello` and `answer`. Transport carries the challenge, the proof and the answer for the app and reads none of them: each is the app's own schema. `connect` is the client's side and keeps its one connection open for the stream that follows. `challenge`, `accept` and `answer` are the gateway's side, one frame at a time, and touch no socket.
+ * The three frames are ordinary notifications of the format, with the method words `challenge`, `hello` and `answer`. Transport carries the challenge, the proof and the answer for the app and reads none of them: each is the app's own schema. `connect` is the client's side and keeps its one connection open for the stream that follows. `challenge`, `accept` and `answer` are the gateway's side, one frame at a time, and touch no socket. Each app schema's hello and answer schemas are built once, and held only while the app holds its schema.
  */
-import { Context, Effect, Option, Predicate, Schema, SchemaTransformation, Tracer } from "effect";
+import { Context, Effect, Function, Option, Predicate, Schema, SchemaTransformation, Tracer } from "effect";
 import type { Duration, Scope } from "effect";
 import { Socket } from "effect/socket";
 import type { Format, FormatError } from "./Format.ts";
@@ -82,16 +82,27 @@ export interface Answer<A> {
 const helloValue = <T, E, RD, RE>(proof: Schema.Codec<T, E, RD, RE>) =>
   Schema.Struct({ versions: Schema.Array(Version), features: Schema.Array(Schema.String), proof });
 
-const HelloValue = <H extends Schema.Top>(proof: H) =>
-  helloValue<H["Type"], H["Encoded"], H["DecodingServices"], H["EncodingServices"]>(proof);
-
 const answerCase = <T, E, RD, RE>(answer: Schema.Codec<T, E, RD, RE>) =>
   Schema.TaggedStruct("Answer", { version: Version, ping: Ping, answer });
 
-const AnswerCase = <A extends Schema.Top>(answer: A) =>
-  answerCase<A["Type"], A["Encoded"], A["DecodingServices"], A["EncodingServices"]>(answer);
+type HelloValue<H extends Schema.Top> = ReturnType<
+  typeof helloValue<H["Type"], H["Encoded"], H["DecodingServices"], H["EncodingServices"]>
+>;
 
-const AnswerValue = <A extends Schema.Top>(answer: A) => Schema.Union([AnswerCase(answer), NoSharedVersion]);
+type AnswerCase<A extends Schema.Top> = ReturnType<
+  typeof answerCase<A["Type"], A["Encoded"], A["DecodingServices"], A["EncodingServices"]>
+>;
+
+// Each app schema's hello and answer schemas, built on its first use and held only while the app holds its schema: a new schema is a
+// new AST, which misses Effect's compile cache, and an app may make schemas at run time.
+const helloValues = Function.memoize((proof: Schema.Top) => helloValue(proof));
+const answerValues = Function.memoize((answer: Schema.Top) => Schema.Union([answerCase(answer), NoSharedVersion]));
+
+// The one cast in each: the cache cannot carry each key's type, and the value was built from this very key.
+const HelloValue = <H extends Schema.Top>(proof: H) => helloValues(proof) as HelloValue<H>;
+
+const AnswerValue = <A extends Schema.Top>(answer: A) =>
+  answerValues(answer) as Schema.Union<readonly [AnswerCase<A>, typeof NoSharedVersion]>;
 
 // The highest version in both lists, when there is one.
 const pick = (client: ReadonlyArray<number>, gateway: ReadonlyArray<number>): Option.Option<number> =>
@@ -253,7 +264,7 @@ export const answer = <A extends Schema.Top>(schema: A) =>
   Effect.fn("transport.answer")(function* (
     reply: Answer<A["Type"]> | NoSharedVersion,
   ): Effect.fn.Return<Frame, FormatError, Format | A["EncodingServices"]> {
-    const value = Schema.is(NoSharedVersion)(reply) ? reply : AnswerCase(schema).make(reply);
+    const value = Schema.is(NoSharedVersion)(reply) ? reply : AnswerValue(schema).members[0].make(reply);
 
     return yield* send("answer")(AnswerValue(schema))({ value, trace: Option.none() });
   });

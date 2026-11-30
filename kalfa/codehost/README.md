@@ -261,9 +261,11 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
 for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
-service, `MemoryHost`, whose `get` reads the host and whose `update` takes one step on it. A step that fails changes nothing. The controls
-sit on `MemoryHost` and never on `CodeHost` or a writer. A program that forges `MemoryHost`'s key string reaches them, and they reach only
-this memory host, never a real one. It answers every change request exactly as held
+service, `MemoryHost`. `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step on it. A step that fails changes
+nothing. The controls are those two functions of `/memory`, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value
+holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member; only `/memory`'s functions
+open it, and they reach only this memory host, never a real one. A program that imports `/memory` holds them: that entry point is the test
+tool. It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
 `Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
 
@@ -331,17 +333,15 @@ runner needs no Permissions. It writes to the same tally.
 
 ## On GitHub
 
-`@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same comment,
-the same errors. It offers comments and no host commit yet: a program that commits over it still needs a `CommitWriter` and does not compile. The
-host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665. It gives access grants, and the same reads and comment sent
-with one grant's secret.
+`@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same host
+commit, the same comment, the same errors. It gives access grants, and the same reads, commits and comments sent with one grant's secret.
 
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 
-CodeHostGitHub.layer(values); // Layer<CodeHost | CommentWriter, never, GitHub.GitHub>
+CodeHostGitHub.layer(values); // Layer<CodeHost | CommitWriter | CommentWriter, never, GitHub.GitHub>
 CodeHostGitHub.grants(grantValues); // Layer<AccessGrants, never, GitHub.GitHub>, over a service logged in as the App
-CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommentWriter, never, GitHub.GitHub>, sent with the grant's secret
+CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | CommentWriter, never, GitHub.GitHub>, sent with the grant's secret
 ```
 
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
@@ -400,7 +400,54 @@ are the comment's id and link; the rest is dropped.
 | check or post | `LoginFailed`: nothing was sent, so as on a read | `HostUnavailable` or `HostRefused` |
 | post | `ServerError` (5xx); `Unavailable` that left; `Undecodable` answer; a 201 whose `id` or `html_url` is no comment's | `WriteMayHaveApplied` |
 
-**Every error holds its cause.** An error the layer makes from a failure of the client, on a read or a comment, holds that very
+**A host commit** follows the rule of `HostCommit` with GitHub's Git Data routes. For a branch it is on (`OnBranch`), in order:
+
+1. `GET /repos/{owner}/{repo}/git/commits/{parent}`: the parent is a commit of this repository, and its root folder. A 404 is
+   `NoSuchCommit`.
+2. `GET /repos/{owner}/{repo}/git/trees/{sha}`: the root, and each folder along each changed path, each read once and whole.
+3. Git's own edit check (`CommitEdit.check`) over what those folders hold: `NotAFile`, then `PathInTheWay`. Nothing is written yet. A
+   submodule (`160000`) is no file, as a link and a folder are not.
+4. `POST /repos/{owner}/{repo}/git/blobs`: each new content, as base64, so any bytes survive.
+5. `POST /repos/{owner}/{repo}/git/trees`: each changed folder, deepest first, with its whole entry list. It never sends `base_tree` or a
+   `null` sha: a removed file is left out, and a folder left with no entry is left out of the one above it. A folder whose entries are the
+   ones read keeps its id and is not posted, so an edit that changes no file gives the parent's root back: `NoChange`, and nothing more is
+   sent.
+6. `POST /repos/{owner}/{repo}/git/commits` with the message, the root folder and `parents: [parent]`. No author or committer: GitHub makes
+   the commit as the token's account, at its own clock.
+7. `GET /repos/{owner}/{repo}/git/ref/heads/{branch}`, the lease read, the last request before the write. A 404 or another commit is
+   `RefMoved`, and nothing moves.
+8. `PATCH /repos/{owner}/{repo}/git/refs/heads/{branch}` with `{ sha, force: false }`. `force` can only be false, by type.
+
+For a new branch (`NewBranch`), steps 7 and 8 are `GET /repos/{owner}/{repo}/git/matching-refs/heads/{first part}`, every page, then
+`POST /repos/{owner}/{repo}/git/refs`. Of the refs that answer, the branch itself is `RefMoved`, and the first by code points that is a
+folder of it or below it is `RefInTheWay`; a name that only starts with the same text (`bx` beside `b`) is no folder of it. `{ref}` is sent
+as `encodeURIComponent` writes it, slashes included, as Octokit does.
+
+**The race that stays.** GitHub's REST API has no compare-and-swap on a ref, so the lease is a read and then the write. In the one round
+trip between them, a person who moves the branch *back* to an ancestor of the parent loses that move, since the PATCH is then a
+fast-forward. A move anywhere else is refused: GitHub answers 422 "not a fast forward", the branch is read again, and the write fails
+`RefMoved`. GitHub's GraphQL `updateRefs` takes the commit a ref must be at, and would close this window; `@kalfa/github` speaks only
+REST today.
+
+| Step | Client answer | Code hosting |
+|---|---|---|
+| any | a rate limit | `HostUnavailable` |
+| parent read | 404 | `NoSuchCommit` |
+| branch read | 404 | `RefMoved` |
+| a read or an object post | any other `ClientError`, `Undecodable` input | `HostRefused` |
+| a read or an object post | `ServerError` (5xx), `Unavailable`, `Undecodable` answer, or an answer this side refuses | `HostUnavailable` |
+| ref write | 422, read again | `RefMoved` or `RefInTheWay` when the read says so, else `HostRefused` (a rule or a protection) |
+| ref write | any other `ClientError`, `Undecodable` input | `HostRefused` |
+| ref write | `ServerError`; `Unavailable` that left; `Undecodable` answer; an answer at another commit | `WriteMayHaveApplied` |
+| any | `LoginFailed`: nothing was sent | `HostUnavailable` or `HostRefused`, as on a read |
+
+A failure before the ref write changes nothing anyone can reach, so it is never `WriteMayHaveApplied`: a blob, folder or commit no ref
+points at is invisible, and a retry makes the same blobs and folders again. An answer it cannot read before the ref write is
+`HostUnavailable`, since a commit's failures hold no `HostUnreadable`. An answer this side refuses is a folder GitHub cut (`truncated`), an
+entry of a mode git does not write or a name with a `/`, an id that is not 40 hex (a sha256 repository), or an answer about another
+commit or ref.
+
+**Every error holds its cause.** An error the layer makes from a failure of the client, on a read, a commit or a comment, holds that very
 `GitHubError` or `RateLimited` as its hidden cause (`Redacted.value(error.cause)`); one made from an answer the core's words refuse holds
 its `SchemaError`. JSON writes `"<redacted>"` for it, and no span or render shows it, so GitHub's text and the caller's input never leave
 the process. A guard of the core (another id, a filter it fails, a deleted fork, a target of the other kind) has no failure under it and
@@ -454,10 +501,27 @@ unreadable token answer keeps only its message under it. A grant made but never 
 `HostUnavailable`, never `WriteMayHaveApplied`. A refused or failed grant leaves its token live at GitHub until its hour ends; nothing holds it.
 
 **`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
-repository, and a comment needs `read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
+repository, a host commit needs `push` (GitHub's `contents: write`, which also reads the git data the commit reads), and a comment needs
+`read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
 does not open it, or has expired, fails `HostRefused` and sends nothing. A list read checks once, before its first page.
 
 **The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7, on `grants` over a fake GitHub, and P1 pins
 `grants.gives` to the test's own copy of the table above.
 
-No law reads the real GitHub here: CI's test legs carry no token, and the first real read and comment come with a real grant.
+**The shared commit laws on GitHub.** `CodeHostGitHub.test.ts` runs H1 to H10 on `layer` over a fake Git Data API
+(`GitData.test-support.ts`), which holds blobs, folders, commits and refs per repository, gives a blob or folder one id per content as
+GitHub does, and refuses a PATCH that is not a fast-forward. GC1 to GC9 pin what a commit sends and how each step fails.
+
+No law reads the real GitHub here: CI's test legs carry no token. The owner's try, `CodeHostGitHub.try.integration.test.ts`, asks three
+grants and makes commits on a throwaway branch with the GitHub App's key, then deletes the branch. It skips with no key set, and nothing
+in CI runs it. From the repo root:
+
+```sh
+KALFA_TRY_APP_ID=<the App's id> \
+KALFA_TRY_APP_KEY="$(cat <path to the App's PKCS#8 key file>)" \
+KALFA_TRY_REPOSITORY=kamp-us/tea-fabrika \
+  pnpm exec vitest run kalfa/codehost/src/github/CodeHostGitHub.try.integration.test.ts
+```
+
+It writes one JSON summary with Vitest's `annotate`: actions, outcomes, commit ids, branch and file names, the account name and true or
+false, and never a token, a key or an expiry time.

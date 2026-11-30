@@ -2,7 +2,7 @@
  * What `Secrets` does with a declaration: the checks that come before any store is asked, the fetch, the sign and the two reads of a
  * public key.
  */
-import { Context, Effect, Redacted } from "effect";
+import { Context, Effect, Match, Redacted } from "effect";
 import * as Errors from "../Errors.ts";
 import * as Name from "../Name.ts";
 import type * as PublicKeys from "../PublicKeys.ts";
@@ -65,7 +65,11 @@ const prove = (declaration: Declaration, proof: Name.Proof) =>
     ? Effect.void
     : Effect.die(`the proof is for ${proof.object}, not for ${declaration.object}`);
 
-/** What a use of a declaration says about it before a store is asked: its name, its store, and the failure it gives when it cannot go on. */
+/**
+ * What a use of a declaration says about it before a store is asked: its name, its store, and the failure it gives when it cannot go on. A
+ * store's failure and a slot's failure are `SecretsUnavailable`; a slot's refusal, from a Ledger that will not keep the entry, is
+ * `SecretsRefused`. Each holds the very failure as its reason.
+ */
 const about = (
   declaration: Declaration,
   routed: { readonly store: typeof Name.StoreId.Type; readonly text: string },
@@ -76,8 +80,15 @@ const about = (
   return {
     name,
     store,
-    unavailable: (reason: Errors.StoreFailed | Errors.RecordFailed) =>
-      new Errors.SecretsUnavailable({ secret: name, store, reason }),
+    unavailable: (reason: Errors.StoreFailed) => new Errors.SecretsUnavailable({ secret: name, store, reason }),
+    fromSlot: (error: Errors.SlotFailure | Errors.SlotRefusal): Errors.SecretsUnavailable | Errors.SecretsRefused => {
+      const refused = (reason: Errors.SlotRefusal) => new Errors.SecretsRefused({ secret: name, store, reason });
+
+      return Match.value(error).pipe(
+        Match.tags({ AdmissionRefused: refused, TooBig: refused, IdReused: refused }),
+        Match.orElse((reason) => new Errors.SecretsUnavailable({ secret: name, store, reason })),
+      );
+    },
     missing: (reason: Store.Missing["reason"]) =>
       new Errors.SecretMissing({ secret: name, store, item: routed.text, reason }),
   };
@@ -93,7 +104,7 @@ export const fetch = (world: World) =>
 
     yield* prove(secret, proof);
 
-    const { name, store, unavailable, missing } = about(secret, routed);
+    const { name, store, unavailable, fromSlot, missing } = about(secret, routed);
 
     yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
 
@@ -106,7 +117,7 @@ export const fetch = (world: World) =>
     const { value, version } = held.value;
 
     yield* Effect.annotateCurrentSpan("kalfa.secrets.version", version);
-    yield* world.recorder.record(new Recorder.Fetched({ name, store, version })).pipe(Effect.mapError(unavailable));
+    yield* world.recorder.record(new Recorder.Fetched({ name, store, version })).pipe(Effect.mapError(fromSlot));
 
     return value;
   });
@@ -127,7 +138,7 @@ export const sign = (world: World) =>
 
     yield* prove(key, proof);
 
-    const { name, store, unavailable, missing } = about(key, routed);
+    const { name, store, unavailable, fromSlot, missing } = about(key, routed);
 
     yield* Effect.annotateCurrentSpan({ "kalfa.secrets.name": name, "kalfa.secrets.store": store });
 
@@ -158,10 +169,10 @@ export const sign = (world: World) =>
 
           yield* world.publicKeys.keep(name, publicKey);
         }
-      }).pipe(Effect.mapError(unavailable)),
+      }).pipe(Effect.mapError(fromSlot)),
     );
 
-    yield* world.recorder.record(new Recorder.Signed({ name, store, version })).pipe(Effect.mapError(unavailable));
+    yield* world.recorder.record(new Recorder.Signed({ name, store, version })).pipe(Effect.mapError(fromSlot));
 
     return { signature, version, algorithm: key.algorithm };
   });
@@ -203,7 +214,10 @@ export const publicKeys = (world: World) =>
       unavailable,
     );
 
-    const kept = yield* world.publicKeys.read(name).pipe(Effect.mapError(unavailable));
+    // A read is never refused, so its failure is always `SecretsUnavailable`.
+    const kept = yield* world.publicKeys
+      .read(name)
+      .pipe(Effect.mapError((reason) => new Errors.SecretsUnavailable({ secret: name, store, reason })));
 
     const newest = kept.toReversed();
 
