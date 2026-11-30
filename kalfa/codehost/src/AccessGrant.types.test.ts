@@ -16,8 +16,19 @@ class NoObject extends Context.Service<NoObject, { readonly subject: string }>()
 /** A key whose proof names its object and no actions: not a proof a grant can read either. */
 class NoActions extends Context.Service<NoActions, { readonly object: string }>()("@kalfa/codehost/test/NoActions") {}
 
+/** The module's exports that take an ask and give back its proof key: there must be none. */
+type ProofReaders = {
+  [K in keyof typeof AccessGrant]: (typeof AccessGrant)[K] extends (
+    ask: AccessGrant.Ask<StandInProof>,
+  ) => Context.Key<StandInProof, AccessGrant.Proof>
+    ? K
+    : never;
+}[keyof typeof AccessGrant];
+
 // T7. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
-// to `GrantError`; make `Proof.actions` optional (the no-actions line compiles); give `make` a default `gives` (the no-gives line compiles).
+// to `GrantError`; make `Proof.actions` optional (the no-actions line compiles); give `make` a default `gives` (the no-gives line compiles); keep
+// `get proof()` on `Ask` or add any public member that returns the key; make the reader a public `static`; export the reader, or a `const` that
+// wraps it under any name.
 const grantTypes = (
   repository: RepositoryPath,
   grants: AccessGrant.AccessGrants["Service"],
@@ -56,6 +67,14 @@ const grantTypes = (
   expectTypeOf<keyof CodeHost.CommentWriter["Service"]>().toEqualTypeOf<"write">();
   expectTypeOf<keyof AccessGrant.AccessGrants["Service"]>().toEqualTypeOf<"gives" | "grant">();
 
+  // The proof key is the module's own: no member of an ask, no static of `Ask` and no export of the module gives it back, so only the app, which
+  // made the key, can fill it.
+  expectTypeOf<keyof AccessGrant.Ask<StandInProof>>().toEqualTypeOf<
+    "repository" | "actions" | "object" | "attributes"
+  >();
+  expectTypeOf<keyof typeof AccessGrant.Ask>().toEqualTypeOf<"prototype" | "make">();
+  expectTypeOf<ProofReaders>().toEqualTypeOf<never>();
+
   // The failures of a grant: a refusal and the three host failures, no list's TooMany and no write's WriteMayHaveApplied.
   expectTypeOf<Errors.GrantError>().toEqualTypeOf<
     Errors.GrantRefused | Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable
@@ -69,7 +88,6 @@ const grantTypes = (
     actions: ask.actions,
     object: ask.object,
     attributes: ask.attributes,
-    proof: StandInProof,
   };
 
   const refused = [
@@ -78,6 +96,8 @@ const grantTypes = (
     Effect.runPromise(program.pipe(Effect.provideService(AccessGrant.AccessGrants, grants))),
     // @ts-expect-error an object with every public key of an ask is no ask: only `ask` makes one
     grants.grant(forged),
+    // @ts-expect-error the proof key is the module's own: code outside it cannot read it from an ask
+    ask.proof,
     // @ts-expect-error the constructor is private: a caller cannot make an ask with `new`
     new AccessGrant.Ask(repository, ask.actions, StandInProof),
     // @ts-expect-error an ask names at least one action
@@ -95,7 +115,7 @@ const grantTypes = (
   return [given, refused];
 };
 
-it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, and a forged ask, no action, a key with no object or no actions, make with no gives and TooMany do not compile", () => {
+it("T7 type: a grant gives an AccessGrant, fails GrantError and needs the proof key, what the host gives is actions known from the service, a program with no guard does not run, the grant is on neither CodeHost nor a writer, no member, static or export gives an ask's proof key back, and a forged ask, no action, a key with no object or no actions, make with no gives, TooMany and ask.proof do not compile", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(grantTypes).toBeFunction();
 });

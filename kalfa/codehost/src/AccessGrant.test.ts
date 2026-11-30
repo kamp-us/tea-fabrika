@@ -1,7 +1,7 @@
-// G5 to G10 and V9: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give` and `gives`, `make` checks the
+// G5 to G10, V9 and V10: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give` and `gives`, `make` checks the
 // proof's object and actions before the host is asked (G5), checks the answer in the rule's order (G6), hands `give` each ask once and counts the
 // expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9). G10 holds why a grant does not open an action. V9 holds
-// the words: the actions, the ask, the object and the Schemas. They run in memory on every pull request, on the test clock.
+// the words: the actions, the ask, the object and the Schemas. V10 holds that no reflection on an ask finds its proof key. They run in memory on every pull request, on the test clock.
 import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Equal, Exit, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -588,6 +588,33 @@ it.prop(
       expires: DateTime.formatIso(world.start),
       gives: AccessGrant.ACTIONS,
     });
+  },
+  RUNS,
+);
+
+// V10. Plant: in the constructor, `Object.defineProperty(this, "proof", { value: proof })`; or add `get [Symbol.for("kalfa.proof")]()` that
+// returns `#proof`. Both are invisible to T7's types.
+it.prop(
+  "V10 an ask's proof key stays inside it: over asks of one action, of comment and drawn picks with repeats, and of every action reversed, the ask's own keys are its four public fields, its prototype's are only constructor, and no own value is the key",
+  { drawn: grantScene },
+  ({ drawn }) => {
+    const world = grantWorld(drawn);
+    expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+    for (const each of [world.asks.a, world.asks.b, world.asks.c]) {
+      const ask = askOf(world, each);
+
+      expect(Reflect.ownKeys(ask).map(String).toSorted(), `${each.label}: the ask's own keys`).toEqual([
+        "actions",
+        "attributes",
+        "object",
+        "repository",
+      ]);
+      expect(Reflect.ownKeys(Object.getPrototypeOf(ask)), `${each.label}: its prototype's keys`).toEqual([
+        "constructor",
+      ]);
+      expect(Object.values(ask), `${each.label}: no own value is the proof key`).not.toContain(StandInProof);
+    }
   },
   RUNS,
 );
