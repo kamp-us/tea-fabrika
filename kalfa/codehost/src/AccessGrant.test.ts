@@ -2,7 +2,7 @@
 // proof's object and actions before the host is asked (G5), checks the answer in the rule's order (G6), hands `give` each ask once and counts the
 // expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9). G10 holds why a grant does not open an action. V9 holds
 // the words: the actions, the ask, the object and the Schemas. V10 holds that no reflection on an ask finds its proof key. V11 holds that Actions,
-// Asked and Given draw their own valid values; V12, that an ask is frozen, is in `Frozen.test.ts`. They run in memory on every pull request, on
+// Asked and Given draw their own valid values; V13, that an ask is frozen, is in `Frozen.test.ts`. They run in memory on every pull request, on
 // the test clock.
 import { expect, it } from "@effect/vitest";
 import {
