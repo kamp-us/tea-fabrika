@@ -82,13 +82,14 @@ const Report = Schema.Struct({
 });
 
 // The pick's own read of a run summary: each task's folder, the outputs it names from there, when it started and
-// whether the cache replayed it. A summary without these still gives its run table through `Summary`.
+// whether the cache replayed it. Turbo 2.11.13 writes `null` outputs for a task that names none, such as a typecheck
+// or the root's `//#check` (folder ""). A summary without these still gives its run table through `Summary`.
 const Writers = Schema.Struct({
   tasks: Schema.Array(
     Schema.Struct({
       taskId: Schema.String,
       directory: Schema.String,
-      outputs: Schema.Array(Schema.String),
+      outputs: Schema.NullOr(Schema.Array(Schema.String)),
       cache: Schema.Struct({ status: Schema.Literals(["HIT", "MISS"]) }),
       execution: Schema.Struct({ startTime: Schema.Finite }),
     }),
@@ -109,10 +110,10 @@ export type Picked = { readonly files: readonly TestFile[]; readonly left: LeftO
 /**
  * Whether `task` writes the report at `path`, a path from the root: one of its outputs, from its folder, is that path.
  * Outputs are compared as literal paths, so a glob output never matches; the test task's one output is the literal
- * `.turbo/test-report.json` (FT4 pins it).
+ * `.turbo/test-report.json` (FT4 pins it). A task with `null` outputs writes nothing.
  */
 const writes = (task: Writer, path: string): boolean =>
-  task.outputs.some((output) => join(task.directory, output) === path);
+  (task.outputs ?? []).some((output) => join(task.directory, output) === path);
 
 /**
  * The task that replayed a report, of the tasks that write it: a hit among those that started last, so the label's
