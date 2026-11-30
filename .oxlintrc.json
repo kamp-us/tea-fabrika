@@ -396,7 +396,8 @@
     },
     // Not a max-lines entry. kalfa/ci/src/DocsOnly.ts imports nothing, not even a Node module or a type: it is a pure
     // function of path strings that any runtime runs as it is (kalfa/ci/README.md, "The docs-only classifier").
-    // The layer rules hold it apart from this repo's modules; this block refuses every import, re-export and import().
+    // The layer rules hold it apart from this repo's modules; this block refuses every import, re-export, import()
+    // and import type (import("effect").X).
     // Its options replace the repo-wide bans for this file, which "." covers anyway. Keep it last: a later block whose
     // files reach this file and that sets no-restricted-imports replaces this one whole.
     {
@@ -412,7 +413,9 @@
               }
             ]
           }
-        ]
+        ],
+        // no-restricted-imports does not see a type written as import("effect").X or typeof import("node:fs").
+        "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": true }]
       }
     }
   ]
