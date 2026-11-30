@@ -822,11 +822,11 @@ describe("P16 copied-file real instance, serial", () => {
 
                             let model = (await turn(SealedTurn, program, "init", [null])).model;
 
-                            // The probe answers slowly, so an allowed fetch is still pending here: read until it settles.
-                            while (model.outbound === "pending") {
+                            // Read at least once, so the read step always runs, then until the fetch settles.
+                            do {
                               await Effect.runPromiseWith(services)(Effect.sleep("10 millis"));
                               model = (await turn(SealedTurn, program, "step", [model, { _tag: "read" }])).model;
-                            }
+                            } while (model.outbound === "pending");
 
                             const closed = (seen: typeof model) =>
                               assert.deepEqual(seen, { keys: [], outbound: "denied" });
