@@ -1,7 +1,9 @@
 // Whether GitHub's reply is a rate limit, read from its status, its headers and its message: which limit, until when, and
 // for which resource. `read` is pure, with the time handed in; `pass` reads the time from `Clock` and fails with
-// `RateLimited`. Nothing here waits or sends again. Not exported from the package: the live Layer and the fake use it.
-import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
+// `RateLimited`; `sending` sends a request, and sends it again one second past each limit's time, while all its waiting stays
+// within the longest wait. Not exported from the package: the live Layer and the fake both send through `sending`, so the two
+// cannot drift.
+import { DateTime, Duration, Effect, Option, Predicate, Result, Schedule, Schema } from "effect";
 import { Headers } from "effect/http";
 import * as GitHub from "../GitHub.ts";
 import * as wire from "./wire.ts";
@@ -91,4 +93,66 @@ export const pass = (operation: string, reply: GitHub.Reply): Effect.Effect<GitH
         onSome: (held) => Effect.fail(new GitHub.RateLimited({ operation, ...held })),
       }),
     ),
+  );
+
+// Octokit's margin, @octokit/plugin-throttling 11.0.5 dist-src/index.js:126: "Add one second so we retry _after_ the reset
+// time". On every limit, not only the primary's: `retry-after` is whole seconds too, and one second more never sends early.
+// It is GitHub's rounding, not a setting of ours.
+const MARGIN = Duration.seconds(1);
+
+/** When to send again: one second past the time GitHub gave. */
+const wake = (held: GitHub.RateLimited): DateTime.Utc => DateTime.addDuration(held.until, MARGIN);
+
+type Failure = GitHub.GitHubError | GitHub.RateLimited;
+
+/**
+ * The waits of one request: until each limit's wake, while the time from the first limit to the next send stays within
+ * `longest`. A failure that is not a limit, and a wait that would pass `longest`, end it with no sleep.
+ */
+const waits = (longest: Duration.Duration) =>
+  Schedule.forever.pipe(
+    Schedule.setInputType<Failure>(),
+    Schedule.modifyDelay(({ input, now }) =>
+      Effect.succeed(
+        Predicate.isTagged(input, "RateLimited")
+          ? Duration.millis(Math.max(0, DateTime.toEpochMillis(wake(input)) - now))
+          : Duration.zero,
+      ),
+    ),
+    Schedule.while(
+      ({ input, elapsed, duration }) =>
+        Predicate.isTagged(input, "RateLimited") &&
+        Duration.isLessThanOrEqualTo(Duration.sum(Duration.millis(elapsed), duration), longest),
+    ),
+    // Runs only for a wait that happens: `attempt` is how many so far, and `waited` the time from the first limit to this
+    // wait's end, in ms.
+    Schedule.tap(({ attempt, elapsed, duration }) =>
+      Effect.annotateCurrentSpan({
+        "kalfa.github.waits": attempt,
+        "kalfa.github.waited": elapsed + Duration.toMillis(duration),
+      }),
+    ),
+  );
+
+/** What the span keeps of a limited reply: its status, the limit, GitHub's time, and the resource when GitHub named one. */
+const noted = (reply: GitHub.Reply, held: GitHub.RateLimited) =>
+  Effect.annotateCurrentSpan({
+    "http.response.status_code": reply.status,
+    "kalfa.github.limit": held.limit,
+    "kalfa.github.until": DateTime.formatIso(held.until),
+    ...(held.resource === undefined ? {} : { "kalfa.github.resource": held.resource }),
+  });
+
+/**
+ * Sends once, and again one second past each rate limit's time, while all the waiting stays within `longest`; past it, fails
+ * with the last limit read. Each try runs `once` again, so it reads its own reply. Nothing but `RateLimited` is sent again.
+ */
+export const sending = (
+  operation: string,
+  once: Effect.Effect<GitHub.Reply, GitHub.GitHubError>,
+  longest: Duration.Duration,
+): Effect.Effect<GitHub.Reply, Failure> =>
+  once.pipe(
+    Effect.flatMap((reply) => pass(operation, reply).pipe(Effect.tapError((held) => noted(reply, held)))),
+    Effect.retry(waits(longest)),
   );

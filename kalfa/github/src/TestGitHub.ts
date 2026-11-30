@@ -23,6 +23,9 @@ const TEXT_HEADERS = { "content-type": "text/plain; charset=utf-8" } as const;
 /** How often a watch asks again, when a test says nothing: the protocol's default poll interval. */
 const POLL = "30 seconds";
 
+/** How long one request may wait out a rate limit, when a test says nothing: `github.longest-wait`'s default. */
+const LONGEST_WAIT = "15 minutes";
+
 type OperationRoute<Op extends GitHub.AnyRoute> =
   Op extends GitHub.Route<
     infer R,
@@ -162,8 +165,9 @@ export const answer = <
  * **Details**
  *
  * The reply goes through `call`'s real reading, so a test sees the `ClientError` a caller would. Each field given is in the
- * body, and each left out is not. A 429, or a 403 whose message names a secondary rate limit, fails as `RateLimited`, as the
- * live client does.
+ * body, and each left out is not. A 429, or a 403 whose message names a secondary rate limit, is a rate limit, as the live
+ * client reads it: the fake waits it out on the Clock and asks again, as the live client does, and fails as `RateLimited` only
+ * past `layer`'s `longestWait`. A refusal answers the same each time, so give `longestWait: "0 seconds"` to fail at once.
  *
  * @category constructors
  */
@@ -191,25 +195,36 @@ export const refuse = (
  * **Details**
  *
  * The answer is found in the list, in order, never by a record lookup. A request no answer covers dies, naming the route.
- * A reply that GitHub would mark as a rate limit fails as `RateLimited`, by the live client's own rule, at the Clock's time.
- * `poll` is how often a watch asks again: 30 seconds by default.
+ * A reply that GitHub would mark as a rate limit is waited out on the Clock by the live client's own rule, one second past
+ * GitHub's time, and the answer asked again; the call fails as `RateLimited` only when its waiting would pass `longestWait`
+ * (15 minutes by default, `github.longest-wait`'s; `"0 seconds"` fails at once). A test whose answer limits waits on
+ * `TestClock`, so it moves the clock or gives `longestWait: "0 seconds"`. `poll` is how often a watch asks again: 30 seconds by
+ * default.
  *
  * @category layers
  */
 export const layer = (
   answers: ReadonlyArray<Answer>,
-  options?: { readonly poll?: Duration.Input },
-): Layer.Layer<GitHub.GitHub> =>
-  Layer.succeed(GitHub.GitHub, {
+  options?: { readonly poll?: Duration.Input; readonly longestWait?: Duration.Input },
+): Layer.Layer<GitHub.GitHub> => {
+  const longest = Duration.fromInputUnsafe(options?.longestWait ?? LONGEST_WAIT);
+
+  return Layer.succeed(GitHub.GitHub, {
     send: (request) => {
       const found = answers.find((each) => each.route === request.route);
 
+      // Each try calls the answer again, so an answer can limit, then answer; one that throws dies with what it threw.
       return found === undefined
         ? Effect.die(`no fake answer covers ${request.route}: declare one with GitHubTest.answer or GitHubTest.refuse`)
-        : limit.pass(request.route, found.reply(request));
+        : limit.sending(
+            request.route,
+            Effect.sync(() => found.reply(request)),
+            longest,
+          );
     },
     poll: Duration.fromInputUnsafe(options?.poll ?? POLL),
   });
+};
 
 /**
  * A fake answer for a list route: a list of pages, each part of the description's answer, with GitHub's `link` header written
