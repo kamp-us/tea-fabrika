@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "@effect/vitest";
+import { Schema } from "effect";
 import * as fc from "fast-check";
 import { runsFor } from "./Depth.ts";
 import { Absolute, ArbHost, BrowsersEnv, HomePlatforms } from "./Home.test-support.ts";
 import { freshHome } from "./Home.ts";
+import { RunFolder } from "./RunFolder.ts";
 import { SEED } from "./Seed.ts";
 
 // freshHome gives each call a new empty HOME under the temp folder, drops every XDG folder, keeps every other
@@ -40,7 +42,11 @@ it("FH1: freshHome points HOME at a new empty folder under the temp folder, drop
 
         try {
           for (let call = 0; call < calls; call++) {
-            freshHome(env, temp, call === 0 ? host : { ...host, homedir: env.HOME ?? "" });
+            freshHome(
+              env,
+              Schema.decodeSync(RunFolder)(temp),
+              call === 0 ? host : { ...host, homedir: env.HOME ?? "" },
+            );
             const folder = env.HOME ?? "";
             expect(dirname(folder)).toBe(temp);
             expect(folder).not.toBe(before.HOME);
@@ -106,7 +112,7 @@ it("FH2: the browser the real Playwright finds is the same before freshHome and 
         let homedir = before.homedir;
 
         for (let call = 0; call < calls; call++) {
-          freshHome(env, temp, { platform: process.platform, homedir });
+          freshHome(env, Schema.decodeSync(RunFolder)(temp), { platform: process.platform, homedir });
           // The next file in the worker reads the home this call made, as Setup.ts does with os.homedir().
           homedir = env.HOME ?? homedir;
           const after = await ask(env, cwd);
@@ -141,7 +147,7 @@ it("pinned: FH4: a test file run through base finds Playwright's browsers in the
   try {
     const { stdout } = await run(
       join(import.meta.dirname, "..", "..", "node_modules", ".bin", "vitest"),
-      ["run", "--config", join(FIXTURES, "vitest.config.ts")],
+      ["run", "--config", join(FIXTURES, "vitest.config.ts"), "browsers.fixture"],
       { cwd: join(import.meta.dirname, "..", ".."), env },
     );
     const found = /browser: (\S+)/.exec(stdout)?.[1];
