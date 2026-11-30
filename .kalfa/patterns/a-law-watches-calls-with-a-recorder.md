@@ -21,7 +21,7 @@ sequenceDiagram
 ```
 
 ```ts
-// .agents/skills/lead/scripts/pr/PushesTest.ts:17-29
+// .agents/skills/lead/scripts/pr/PushesTest.ts:17-29, at commit 0aaafaa^ (deleted since)
 export type Failing = Recorder.Fails<Pushes["Service"]>;
 
 export const layer = (r: Remote, fails: Failing = {}): Layer.Layer<Pushes | Recorder.Recorded<Pushes>> =>
@@ -36,7 +36,7 @@ export const layer = (r: Remote, fails: Failing = {}): Layer.Layer<Pushes | Reco
     { fails },
   );
 
-// .agents/skills/lead/scripts/pr/Publish.test.ts:87-95, trimmed: the read sits inside the provide
+// .agents/skills/lead/scripts/pr/Publish.test.ts:87-95 at commit 0aaafaa^ (deleted since), trimmed: the read sits inside the provide
 const m = memory([], { pushes: { push: new PushRefused({ reason: "rejected" }) } });
 return Effect.gen(function* () {
   const e = yield* Effect.flip(Publish.publish(ask(b, head)));

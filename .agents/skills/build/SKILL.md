@@ -11,7 +11,7 @@ and hold no exam path.
 
 The brief gives the facts: the ticket, its version, the worktree, branch and head, the approved
 plan, and what is special about this quest
-([the laws and build brief](../lead/SKILL.md#laws-and-build-brief-template)). This skill holds the rest.
+([the laws and build brief](../lead/SKILL.md#steps)). This skill holds the rest.
 [`AGENTS.md`, "Finish your task"](../../../AGENTS.md#finish-your-task) says when to keep going.
 
 A fix round after a review resumes you, the same agent, with your context: you write each fault's
@@ -104,8 +104,8 @@ These hold in every build round, so the brief does not repeat them.
   `nice -n 15 pnpm exec turbo run test --affected` once, as `AGENTS.md`, "Checks", asks, and
   your report names each red in it that is not yours (a lockfile or tsconfig change reaches every
   package: run the test files of what you touched, each by path, and leave the full run to CI);
-  one `pnpm typecheck`; then `sh .agents/skills/lead/scripts/loosening.sh <the brief's head> HEAD`,
-  with your reading of each hit.
+  one `pnpm typecheck`; then read `git diff <the brief's head> HEAD -- '*.test.*'` and say whether any
+  law is loosened.
 - **Commit and push:** `git add` your own paths by name, `git commit`, `git push -u origin <branch>`,
   in a few commits that each read whole, after the laws commit, with plain-word subjects, no trailer
   naming a chat tool and no session link. A build commit holds no exam path. No force push. A refused

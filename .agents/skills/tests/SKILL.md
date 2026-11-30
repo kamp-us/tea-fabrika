@@ -13,7 +13,7 @@ code; the product code follows in build commits. A law you change after the laws
 
 The brief gives the facts: the ticket, its version, the worktree and branch, the approved plan, and
 what is special about this quest
-([the laws and build brief](../lead/SKILL.md#laws-and-build-brief-template)). This skill holds the rest.
+([the laws and build brief](../lead/SKILL.md#steps)). This skill holds the rest.
 [`AGENTS.md`, "Finish your task"](../../../AGENTS.md#finish-your-task) says when to keep going.
 
 A fix round after a review resumes you, the same agent, with your context: you write each fault's
@@ -134,7 +134,7 @@ this skill for the law. The reviewer reads that law on its recheck.
 
 Every new or changed law is a property, or an example labeled vector, format, pinned or scenario
 with its reason.
-[The lead skill's "Land it" step](../lead/SKILL.md#steps) says what a `loosening.sh` hit on one means.
+[The lead skill's "Land" step](../lead/SKILL.md#steps) says what a loosened law means.
 
 ## Outside your task
 

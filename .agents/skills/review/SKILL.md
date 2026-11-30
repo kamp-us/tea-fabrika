@@ -11,7 +11,7 @@ merge.
 
 The brief gives the facts: the ticket, its version, the worktree, branch and reviewed head, the
 approved plan, the decided notes, the last fixes, and what to look hardest at this round
-([the review brief](../lead/SKILL.md#review-brief-template)). This skill holds the rest.
+([the review brief](../lead/SKILL.md#steps)). This skill holds the rest.
 [`AGENTS.md`, "Finish your task"](../../../AGENTS.md#finish-your-task) says when to keep going.
 
 Never print npm, pnpm or env settings. The runner strips secret settings and redacts saved output.
@@ -87,8 +87,8 @@ Never print npm, pnpm or env settings. The runner strips secret settings and red
      the law generates flows: made-up words, keys and passes, operation orders, refusals and
      failures. Check every named output, including encoded URL forms, and a leak planted in each.
      A scenario only supplements the property. Report a missing marker or flow law as a defect.
-   - `sh .agents/skills/lead/scripts/loosening.sh $(git merge-base origin/main HEAD) HEAD`: read
-     every hit and say whether any law is truly loosened.
+   - `git diff $(git merge-base origin/main HEAD) HEAD -- '*.test.*'`: read it and say whether any
+     law is loosened or removed.
    - The docs rows the plan gives the lead (glossary terms, follows rows): say which are
      owed and missing.
    - Shots on the pull request when the plan asks for them, at its layouts: the brief names the

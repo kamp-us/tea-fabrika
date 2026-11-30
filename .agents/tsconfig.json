@@ -46,12 +46,5 @@
       }
     ]
   },
-  "include": ["raw.d.ts", "skills/**/*.ts"],
-  "exclude": [
-    // Fails on its own: the checks it breaks, with counts. Fix the file, then delete its line.
-    // TS2769 x6
-    "skills/plan/scripts/plancheck.draft.test.ts",
-    // TS2769 x2
-    "skills/plan/scripts/plancheck.test.ts"
-  ]
+  "include": ["raw.d.ts", "skills/**/*.ts"]
 }
