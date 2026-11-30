@@ -1,7 +1,7 @@
 // What the laws of the live Layer share: the generators, and the helpers that build a reply, the settings and a request. The stand-in for
 // `fetch` is in GitHubLive.test.ts, since it makes Promises. Each law applies, to each value it draws, one made from it for every class of odd value, so every case a law must reach is
 // in every run and no run can pass on less.
-import { Arbitrary, Array as Arr, Schema } from "effect";
+import { Arbitrary, Array as Arr, Option, Schema } from "effect";
 import { between, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import * as Settings from "./Settings.ts";
@@ -131,6 +131,92 @@ export const badAddresses = (host: string, drawn: string): ReadonlyArray<Address
     { name: "m: a query", value: `https://${host}/api/v3?${marker}=1` },
     { name: "m: a query on the root", value: `https://${host}?${marker}` },
     { name: "m: a fragment", value: `https://${host}/api/v3#${marker}` },
+  ];
+};
+
+/**
+ * The rule in the URL parser's own words (ticket 2770, today's check before it): no `?` or `#`, and the text parses as `https:` with
+ * no user or password. The parser is the one `fetch` uses, so it is the oracle of what the token would be sent to.
+ */
+export const parsedRule = (text: string): boolean =>
+  !text.includes("?") &&
+  !text.includes("#") &&
+  Option.match(Schema.decodeUnknownOption(Schema.URLFromString)(text), {
+    onNone: () => false,
+    onSome: (url) => url.protocol === "https:" && url.username === "" && url.password === "",
+  });
+
+/** The host as the text writes it, between `https://` and the port or path, lower-cased as a URL keeps it. */
+export const writtenHost = (text: string): string => (/^https:\/\/([^/:]*)/u.exec(text)?.[1] ?? "").toLowerCase();
+
+/** The host the URL parser reads from the text, or nothing when it does not parse. */
+export const parsedHost = (text: string): string | undefined =>
+  Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(Schema.URLFromString)(text), (url) => url.hostname));
+
+/** Four octets for a dotted IPv4 host, each from 0 to 255. */
+export const octets = Arbitrary.array(between(0, 255), { minLength: 4, maxLength: 4 });
+
+/**
+ * (p) More addresses the setting takes (ticket 2770): a dotted IPv4 host, the edge ports, every path character and a `%` escape,
+ * a punycode label, the host in capitals, a single label, dot segments and an empty segment.
+ */
+export const moreAddresses = (host: string, ip: ReadonlyArray<number>): ReadonlyArray<Address> => {
+  const dotted = ip.join(".");
+
+  return [
+    { name: "p: an IPv4 host", value: `https://${dotted}` },
+    { name: "p: an IPv4 host, a port and a prefix", value: `https://${dotted}:8443/api/v3` },
+    { name: "p: the lowest port", value: `https://${host}:1` },
+    { name: "p: https's own port", value: `https://${host}:443/api/v3` },
+    { name: "p: the highest port", value: `https://${host}:65535/` },
+    { name: "p: an escaped slash", value: `https://${host}/api%2Fv3` },
+    { name: "p: every other path mark", value: `https://${host}/a:@!$&'()*+,;=~-._b` },
+    { name: "p: a punycode label", value: `https://xn--bcher-kva.${host}` },
+    { name: "p: the host in capitals", value: `https://${host.toUpperCase()}/api/v3` },
+    { name: "p: a single label", value: "https://localhost:8443" },
+    { name: "p: dot segments", value: `https://${host}/api/../v3` },
+    { name: "p: an empty segment", value: `https://${host}//x` },
+  ];
+};
+
+/**
+ * (e) Odd spellings today's check took, since the URL parser rewrites them, and the setting refuses (ticket 2770): a scheme not in
+ * lower case, space around or a tab inside, slashes missing or turned, an empty user or password, a bare IPv6 host, an IPv4 address
+ * written short, in hex or with a leading zero, port 0, a port with a leading zero, an empty port, a space or a bare `%` in the path,
+ * a host not in ASCII, a trailing dot, an underscore and an escape in the host. `marker` is in each, so a message that shows any part
+ * of the text is seen.
+ */
+export const oddAddresses = (host: string, drawn: string): ReadonlyArray<Address> => {
+  const marker = `qz9${drawn.replace(/[^A-Za-z0-9]/gu, "")}`;
+
+  return [
+    { name: "e: the scheme in capitals", value: `HTTPS://${marker}.${host}` },
+    { name: "e: the scheme capitalized", value: `Https://${host}/${marker}` },
+    { name: "e: a leading space", value: ` https://${host}/${marker}` },
+    { name: "e: a trailing space", value: `https://${host}/${marker} ` },
+    { name: "e: a tab inside", value: `https://${host}/a\t${marker}` },
+    { name: "e: no slashes", value: `https:${marker}.${host}` },
+    { name: "e: one slash", value: `https:/${marker}.${host}` },
+    { name: "e: three slashes", value: `https:///${marker}.${host}` },
+    { name: "e: backslashes", value: `https:\\\\${marker}.${host}` },
+    { name: "e: a backslash in the path", value: `https://${host}\\${marker}` },
+    { name: "e: an empty user", value: `https://@${marker}.${host}` },
+    { name: "e: an empty user and password", value: `https://:@${marker}.${host}` },
+    { name: "e: a bare IPv6 host", value: `https://[::1]/${marker}` },
+    { name: "e: a bare IPv6 host and a port", value: `https://[::1]:8443/${marker}` },
+    { name: "e: an IPv4 address written short", value: `https://127.1/${marker}` },
+    { name: "e: an IPv4 address in hex", value: `https://0x7f.1/${marker}` },
+    { name: "e: three parts", value: `https://1.2.3/${marker}` },
+    { name: "e: an octet with a leading zero", value: `https://010.0.0.1/${marker}` },
+    { name: "e: port 0", value: `https://${host}:0/${marker}` },
+    { name: "e: a port with a leading zero", value: `https://${host}:08443/${marker}` },
+    { name: "e: an empty port", value: `https://${host}:/${marker}` },
+    { name: "e: a space in the path", value: `https://${host}/${marker} b` },
+    { name: "e: a bare percent", value: `https://${host}/${marker}%zz` },
+    { name: "e: a host not in ASCII", value: `https://bücher.${host}/${marker}` },
+    { name: "e: a trailing dot", value: `https://${host}./${marker}` },
+    { name: "e: an underscore in the host", value: `https://h_x.${host}/${marker}` },
+    { name: "e: an escape in the host", value: `https://%61pi.${host}/${marker}` },
   ];
 };
 

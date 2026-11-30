@@ -137,10 +137,19 @@ export const recoveryStore = <S extends Kept>(
   const encode = Schema.encodeUnknownSync(Row);
   const check = Schema.decodeUnknownSync(options.schema);
 
+  // The tables exist once one call has made them; a call that fails first leaves `ready` false.
+  let ready = false;
+
   const tables = () => {
+    if (ready) {
+      return;
+    }
+
     for (const query of TABLES) {
       sql.exec(query);
     }
+
+    ready = true;
   };
 
   // The store's own error, thrown in the step, passes through; anything else is kept under a reason.
