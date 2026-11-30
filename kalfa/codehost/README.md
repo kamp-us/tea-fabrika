@@ -56,7 +56,7 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
 import { CodeHost, HostCommit, Write } from "@kalfa/codehost";
 
 const program = Effect.gen(function* () {
-  const writer = yield* CodeHost.Writer;
+  const writer = yield* CodeHost.CommitWriter;
   const ask = new HostCommit.HostCommit({
     repository,
     on: new HostCommit.OnBranch({ branch, parent: seen }), // the branch is at `seen` now
@@ -64,7 +64,7 @@ const program = Effect.gen(function* () {
     message: "Update the readme\n",
   });
   return yield* writer.write(Write.Write.commit(ask)); // the CommitId of the new commit
-}); // Effect<CommitId, HostCommit.Failure | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.Writer | Write.Commits>
+}); // Effect<CommitId, HostCommit.Failure | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommitWriter>
 ```
 
 - **A host commit** is one commit the host makes on `on.parent` with the edit applied. `OnBranch` moves the branch to it only if the branch
@@ -77,15 +77,16 @@ const program = Effect.gen(function* () {
   changed. A replaced file keeps its mode, a new file is `100644`, and the message is kept byte for byte.
 - **Failures every write shares** are `WriteError`: `HostUnavailable`, `HostRefused` and `WriteMayHaveApplied`. Only `WriteMayHaveApplied`
   means the write may have applied: read back before a retry. A read never fails with it.
-- **A write is a value** (`Write<A, E, R>`), as a read is, and only the constructors of `Write` make one. `Writer` is its own service beside
-  `CodeHost`, so a program that only reads cannot write, by type.
-- **Each kind of write is in the program's requirements.** A host commit needs `Write.Commits`, and a comment `Write.Comments`. A host's
-  layer provides the kinds it offers, so a program that commits over a host with no commits keeps `Commits` as a requirement and does not
-  compile. `Write` exports the two as types only, and the services' values hold nothing a program can call: a program names them, and
-  only `Writer.write` carries a write out.
+- **A write is a value** of one kind (`Write<"commit">`, `Write<"comment">`), as a read is, and only the constructors of `Write` make one.
+  Its kind gives its answer and its failures. It holds its ask as data, and nothing a program can call.
+- **One writer for each kind of write.** A host commit goes through `CodeHost.CommitWriter`, and a comment through `CodeHost.CommentWriter`;
+  each takes a write of its own kind and of no other. They are services beside `CodeHost`, so a program that only reads cannot write, and
+  one that only comments cannot commit, by type. A host's layer gives a writer for each kind it offers, so a program that commits over a
+  host with no commits keeps `CommitWriter` as a requirement and does not compile. Over two hosts composed, each kind's writer is the one
+  host that gave it.
 - **One span for each write, `codehost.commit`,** with `kalfa.codehost.repository`, `vcs.ref.head.name` (the branch),
   `vcs.ref.base.revision` (the parent), `kalfa.codehost.branch.new`, `kalfa.codehost.changes` (how many paths) and, only on success,
-  `vcs.ref.head.revision` (the new commit). No path, message or file content is ever an attribute. `Writer` never retries.
+  `vcs.ref.head.revision` (the new commit). No path, message or file content is ever an attribute. A writer never retries.
 
 ## Write: a comment
 
@@ -93,11 +94,11 @@ const program = Effect.gen(function* () {
 import { CodeHost, Comment, Issue, Write } from "@kalfa/codehost";
 
 const program = Effect.gen(function* () {
-  const writer = yield* CodeHost.Writer;
+  const writer = yield* CodeHost.CommentWriter;
   const on = new Comment.OnIssue({ id: new Issue.IssueId({ repository, number }) }); // or new Comment.OnChangeRequest({ id })
   const text = yield* Schema.decodeUnknownEffect(Comment.Text)(asked); // Markdown, kept byte for byte
   return yield* writer.write(Write.Write.comment(on, text)); // Comment { id, link }
-}); // Effect<Comment.Comment, HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.Writer | Write.Comments>
+}); // Effect<Comment.Comment, HostUnreadable | HostUnavailable | HostRefused | WriteMayHaveApplied, CodeHost.CommentWriter>
 ```
 
 - **A comment** is text a host account posts on a change request or an issue. Its target says which kind it is on, `OnChangeRequest` or
@@ -108,7 +109,7 @@ const program = Effect.gen(function* () {
   posted. Then the comment is posted and the host gives it an id and a link (`https://`).
 - **Failures** are the three `WriteError`s and one of a comment's own, `HostUnreadable`: the host's answer about the target could not be
   read, and nothing was posted. An answer to the post itself it cannot read is `WriteMayHaveApplied`, since the comment may be up.
-- **A retry may post twice.** A comment has no lease and no key the host could tell a retry by, and `Writer` never retries. After
+- **A retry may post twice.** A comment has no lease and no key the host could tell a retry by, and a writer never retries. After
   `WriteMayHaveApplied`, nothing in this package can read a comment back yet: record the unclear result and do not retry.
 - **One span, `codehost.comment`,** with `kalfa.codehost.repository`, `kalfa.codehost.target` (`issue` or `change_request`), the number as
   `kalfa.codehost.issue.id` or `vcs.change.id`, `kalfa.codehost.comment.length` (code points) and, only on success,
@@ -116,25 +117,26 @@ const program = Effect.gen(function* () {
 
 ### Recording a write
 
-The app records each write; this package does not. Every write goes through `Writer.write`, so the app provides a `Writer` built over the
-adapter's one, and sees each of them. A program reaches no write but through the `Writer` its context holds: the root exports no writer, a
-write holds nothing but `name`, `attributes` and `answered`, an adapter service found by forging its key string holds nothing to call,
-and a `Writer` taken from another layer writes only to that layer's own host. Everything a record needs is plain and safe to keep: `write.name` and `write.attributes` say what was
-asked, and `write.answered(answer)` what came back, so a recorder that sees the answer only as a type variable still records it. An error is
+The app records each write; this package does not. Every write goes through its kind's writer, so the app provides each kind's writer
+built over the host's one, and sees each of them. A program reaches no write but through the writers its context holds: the root exports
+no way to make a writer, a write holds nothing but `name`, `attributes` and `answered`, a writer found by forging its key string is the
+app's own, recorded one, and a writer taken from another layer writes only to that layer's own host. Everything a record needs is plain
+and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
 ```ts
-// The app's code, not this package's.
-const recording = Layer.effect(
-  CodeHost.Writer,
+// The app's code, not this package's: one recorder for each kind the host offers.
+const recordingCommits = Layer.effect(
+  CodeHost.CommitWriter,
   Effect.gen(function* () {
-    const inner = yield* CodeHost.Writer;
-    const ledger = yield* Ledger; // captured at build, so `write` keeps its own requirement
+    const inner = yield* CodeHost.CommitWriter;
+    const ledger = yield* Ledger; // captured at build, so `write` needs nothing more
     return {
       write: (write) => inner.write(write).pipe(Effect.onExit((exit) => record(ledger, write, exit))),
     };
   }),
 );
+const recordingComments = /* the same over CodeHost.CommentWriter */;
 ```
 
 ## Access grants
@@ -209,12 +211,12 @@ checks it, so an adapter never trusts the ask: it answers what the host said. An
 
 ## An adapter's side
 
-An adapter is an entry point of this package (`/memory`, `/github`), since the adapter services of the kinds of write, their values
-(`CommitsAdapter`, `CommentsAdapter`) and `writerOver` live in a file no entry point exports.
+An adapter is an entry point of this package (`/memory`, `/github`), since `writerOf`, which makes a kind's writer, lives in a file no
+entry point exports.
 
 ```ts
 import * as CodeHost from "../CodeHost.ts";
-import { Comments, CommentsAdapter, Commits, CommitsAdapter, writerOver } from "../internal/write.ts";
+import { writerOf } from "../internal/write.ts";
 
 // One typed function for each kind of read. No switch on a kind, and no cast.
 const reads: Read.Reads = {
@@ -222,20 +224,17 @@ const reads: Read.Reads = {
   changeRequests: (repository, filter, most) => /* Effect<ReadonlyArray<ChangeRequest>, ReadError> */,
 };
 
-// One service for each kind of write the host offers, its function held where no program reaches it. Check an edit with git's own rule,
-// so every host refuses the same paths.
-const adapters = Context.make(Commits, new CommitsAdapter((ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */)).pipe(
-  Context.add(Comments, new CommentsAdapter((on, text) => /* Effect<Comment, HostUnreadable | WriteError> */)),
-);
-
 Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
-  Context.add(CodeHost.Writer, writerOver(adapters)), // one span for each write, carried with these adapters and never the caller's
-  Context.merge(adapters), // so a program's requirements name the kinds this host offers
+  // One writer for each kind of write the host offers, over its own function, which no program reaches: one span for each write. Check an
+  // edit with git's own rule, so every host refuses the same paths.
+  Context.add(CodeHost.CommitWriter, writerOf<"commit">((ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */)),
+  Context.add(CodeHost.CommentWriter, writerOf<"comment">(({ on, text }) => /* Effect<Comment, HostUnreadable | WriteError> */)),
 );
 ```
 
-A host that does not offer a kind leaves its service out, and a program that asks it does not compile. A new kind is one more service and
-one more constructor of `Write`, and the hosts that offer it add the service to their layer.
+A host that does not offer a kind leaves its writer out, and a program that writes it does not compile. A new kind is one more entry of the
+kind table in `src/internal/write.ts`, one more constructor of `Write` and one more writer service, and the hosts that offer it add the
+writer to their layer. No other list names the kinds.
 
 `most` lets an adapter stop paging past `most` and one. The core still counts, so an adapter that forgets cannot give a long list. A write's
 adapter maps a host answer that came after the branch may have moved, such as a timeout on the ref step, to `WriteMayHaveApplied`.
@@ -245,10 +244,10 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
 for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
 service, `MemoryHost`, whose `get` reads the host and whose `update` takes one step on it. A step that fails changes nothing. The controls
-sit on `MemoryHost` and never on `CodeHost` or `Writer`. A program that forges `MemoryHost`'s key string reaches them, and they reach only
+sit on `MemoryHost` and never on `CodeHost` or a writer. A program that forges `MemoryHost`'s key string reaches them, and they reach only
 this memory host, never a real one. It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
-`Layer<CodeHost | Writer | Commits | Comments | MemoryHost>`.
+`Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
 
 For commits, each repository holds commits by id and branches. `hold` seeds a commit (its parents first), `point` moves, makes or removes a
 branch as a person's push would, with no lease, and `trouble` makes the next commit writes fail: `HostUnavailable`, `HostRefused`, or
@@ -314,14 +313,14 @@ Permissions. It writes to the same tally.
 ## On GitHub
 
 `@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same comment,
-the same errors. It offers comments and no host commit yet: a program that commits over it still needs `Commits` and does not compile. The
+the same errors. It offers comments and no host commit yet: a program that commits over it still needs a `CommitWriter` and does not compile. The
 host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665. It gives no `AccessGrants` yet: the grant on GitHub, an
 installation token narrowed to the asked repository and actions, is https://github.com/kamp-us/tea-fabrika/issues/2662.
 
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 
-CodeHostGitHub.layer(values); // Layer<CodeHost | Writer | Comments, never, GitHub.GitHub>
+CodeHostGitHub.layer(values); // Layer<CodeHost | CommentWriter, never, GitHub.GitHub>
 ```
 
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
