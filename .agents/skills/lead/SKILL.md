@@ -59,11 +59,11 @@ what breaks, each option with its cost, and your lean with how sure you are.
 ## Cloud sessions
 
 A cloud session's git proxy pushes branches but refuses tag pushes and branch deletes. Cloud sessions cannot start
-workflow runs or set repo variables or secrets. A ticket that needs one of those names it as an owner step up front.
-The proxy refuses `actions/variables` too, so read CI's live settings (`CI_CONFIG`, resolved against its defaults)
-from the log of the `config` job of the latest finished main run. It shows what that run read: a change to the
-variable shows at the next push to main. The run page's job summary shows the same table to a person; the API does
-not return it.
+workflow runs or set repo variables or secrets. A ticket that needs one of those names it as an owner step up front,
+and in its pull request body's `## Config to set`, as the pr skill says. The proxy refuses `actions/variables` too, so
+read CI's live settings (`CI_CONFIG`, resolved against its defaults) from the log of the `config` job of the latest
+finished main run. It shows what that run read: a change to the variable shows at the next push to main. The run
+page's job summary shows the same table to a person; the API does not return it.
 
 ```sh
 run=$(gh api 'repos/kamp-us/tea-fabrika/actions/workflows/check.yaml/runs?branch=main&event=push&status=completed&per_page=1' --jq '.workflow_runs[0].id')
