@@ -15,7 +15,7 @@ export const runs = (count: number) => ({ arbitrary: { runs: count } });
 // The parts together run the full count.
 export const PARTS = [1, 2, 3] as const;
 
-export type Failure = Frontmatter.NoFrontmatter | Frontmatter.BadFrontmatter;
+type Failure = Frontmatter.NoFrontmatter | Frontmatter.BadFrontmatter;
 
 // The reason of a BadFrontmatter, or the tag of what else it was.
 export const tagOrReason = (error: Failure): string =>
