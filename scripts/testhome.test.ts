@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { provided, runsFor } from "@kalfa/quality/vitest";
 import fc from "fast-check";
 import { expect, it } from "vitest";
@@ -183,4 +184,6 @@ it("scenario: L4 worker sees an isolated home and no XDG folders", () => {
     },
   );
   expect(ran.status, ran.stderr + ran.stdout).toBe(0);
+  // Vitest ends 0 when the name pattern matches nothing, so the child must have run L4, and only L4.
+  expect(stripVTControlCharacters(ran.stdout), ran.stdout).toMatch(/Tests\s+1 passed/);
 });
