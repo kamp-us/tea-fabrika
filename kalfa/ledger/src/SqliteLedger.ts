@@ -4,11 +4,11 @@
  * **Details**
  *
  * The ledger reaches the database through a small port, `Database`: one call that runs a statement and answers its rows at once, and one that runs a body as
- * one SQLite transaction. An adapter makes one from a `node:sqlite` `DatabaseSync`, typed by the few calls it makes, so this file imports no driver and no Node
- * module. It is the shared core (`internal/provider.ts`) on that port: an append, its admissions and their charges are one SQLite transaction, and so is a
- * whole transaction's step. A database that throws answers `StorageFailed`, and a row that does not read back answers `BadRow`, each with the thrown value as
- * its hidden cause. A wait hears the appends of its own build only, so two builds over one database are not supported. The ledger never opens or closes the
- * database: the app owns it, its file and its life.
+ * one SQLite transaction. Two adapters make one from a `node:sqlite` `DatabaseSync` and from a `better-sqlite3` `Database`; each is typed by the few calls it
+ * makes, so this file imports no driver and no Node module, and a driver loads only where the app made one. It is the shared core (`internal/provider.ts`)
+ * on that port: an append, its admissions and their charges are one SQLite transaction, and so is a whole transaction's step. A database that throws answers
+ * `StorageFailed`, and a row that does not read back answers `BadRow`, each with the thrown value as its hidden cause. A wait hears the appends of its own
+ * build only, so two builds over one database are not supported. The ledger never opens or closes the database: the app owns it, its file and its life.
  */
 import { Effect, Layer, Predicate, Redacted, Result, Schema, SubscriptionRef } from "effect";
 import { type Entry, Metadata, Position, Revision } from "./Entry.ts";
@@ -49,6 +49,23 @@ export interface NodeSqlite {
   };
   readonly exec: (query: string) => void;
   readonly isTransaction: boolean;
+}
+
+/**
+ * What the better-sqlite3 adapter calls: a `better-sqlite3` `Database` fits it.
+ *
+ * @category models
+ */
+export interface BetterSqlite3 {
+  // Generic in its parameters, as better-sqlite3's own `prepare` is: the adapter names the list it binds.
+  readonly prepare: <Params extends Array<unknown>>(
+    query: string,
+  ) => {
+    readonly reader: boolean;
+    readonly all: (...params: Params) => ReadonlyArray<Readonly<Record<string, unknown>>>;
+    readonly run: (...params: Params) => unknown;
+  };
+  readonly transaction: <A>(body: () => A) => { readonly immediate: () => A };
 }
 
 /** Each statement prepared once per query text, for one database: the cache belongs to the adapter made for it. */
@@ -98,6 +115,31 @@ export const fromNodeSqlite = (db: NodeSqlite): Database => {
         throw thrown;
       }
     },
+  };
+};
+
+/**
+ * The port over a better-sqlite3 `Database`. A statement that answers rows runs with `all`, any other with `run`, since better-sqlite3 refuses `all` on a
+ * write; a transaction is its own `transaction(body).immediate()`.
+ *
+ * @category adapters
+ */
+export const fromBetterSqlite3 = (db: BetterSqlite3): Database => {
+  const prepared = cached((query) => db.prepare<Array<Value>>(query));
+
+  return {
+    run: (query, params) => {
+      const statement = prepared(query);
+
+      if (statement.reader) {
+        return statement.all(...params);
+      }
+
+      statement.run(...params);
+
+      return [];
+    },
+    transaction: (body) => db.transaction(body).immediate(),
   };
 };
 
