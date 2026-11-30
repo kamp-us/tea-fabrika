@@ -208,6 +208,8 @@ No new domain words. "Stand-in" is plain English for what the READMEs call the m
 
 - **A permissions product file can import its own `./MemoryStore.ts`.** The cost of not banning secrets' file. P2
   keeps it off the root; nothing keeps it out of, say, `Permission.ts`.
+- **A CommonJS `require("@kalfa/identity/memory")` (or permissions') passes.** The same gap PR 2828 has. These are ESM
+  packages, so a product file would need `createRequire` to reach it.
 - **The rule reads the import text, not where it resolves.** A product file that imports a test-support file which
   re-exports `/memory` is not caught (the same limit PR 2828 named).
 - **A file named like a test is trusted as one,** and another repo that uses these packages gets no lint from ours.
