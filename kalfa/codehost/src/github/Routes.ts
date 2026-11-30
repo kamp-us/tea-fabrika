@@ -1,0 +1,53 @@
+/**
+ * GitHub's words: the operations Code hosting declares on GitHub's REST API, with only the fields it reads. Not exported by the
+ * package: no route and no Schema of GitHub's leaves the `/github` entry point.
+ */
+import * as GitHub from "@kalfa/github";
+import { Schema } from "effect";
+
+const Account = Schema.Struct({ id: Schema.Int, login: Schema.String });
+
+const Repository = Schema.Struct({ id: Schema.Int, full_name: Schema.String });
+
+/**
+ * A pull request, only the fields Code hosting reads: the same for the one read and the list.
+ *
+ * **Details**
+ *
+ * `null` is taken where GitHub really sends it, past its description: a fork that was deleted has `head.repo: null`, and an
+ * account that was deleted is `user: null`. The translator reads both as an answer it cannot read.
+ *
+ * @category models
+ */
+export const Pull = Schema.Struct({
+  number: Schema.Int,
+  state: Schema.Literals(["open", "closed"]),
+  // Absent on a host with no drafts: then it is not a draft.
+  draft: Schema.optionalKey(Schema.Boolean),
+  merged_at: Schema.NullOr(Schema.String),
+  merge_commit_sha: Schema.NullOr(Schema.String),
+  title: Schema.String,
+  body: Schema.NullOr(Schema.String),
+  user: Schema.NullOr(Account),
+  head: Schema.Struct({ ref: Schema.String, sha: Schema.String, repo: Schema.NullOr(Repository) }),
+  base: Schema.Struct({ ref: Schema.String, repo: Repository }),
+});
+
+export type Pull = typeof Pull.Type;
+
+/**
+ * Reads one pull request by its number. GitHub answers 404 for a number it has none of, an issue's number included.
+ *
+ * @category routes
+ */
+export const GetPull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", { success: Pull });
+
+/**
+ * Lists a repository's pull requests in one of GitHub's two states, or both, a page at a time.
+ *
+ * @category routes
+ */
+export const ListPulls = GitHub.route("GET /repos/{owner}/{repo}/pulls", {
+  query: { state: Schema.Literals(["open", "closed", "all"]), per_page: Schema.Int },
+  success: Schema.Array(Pull),
+});
