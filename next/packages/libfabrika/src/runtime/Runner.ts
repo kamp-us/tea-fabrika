@@ -16,7 +16,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Formatter from "effect/Formatter";
 import * as Layer from "effect/Layer";
-import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -86,6 +85,7 @@ import {
 import { HandsInput } from "./Hands.ts";
 import { HandsTasks } from "./HandsTasks.ts";
 import { crashWord, fromFailure } from "./internal/exitReason.ts";
+import { handOver, Turn } from "./internal/handoff.ts";
 import { handsDelivery, Replied } from "./internal/handsDelivery.ts";
 import { type Failure, type Phase, Policy, type Receipt, Work } from "./internal/recovery.ts";
 import { firstPast, found, type Found, otherWriter } from "./internal/resend.ts";
@@ -221,9 +221,6 @@ const Dispatched = Schema.Union([
 type Dispatched = typeof Dispatched.Type;
 
 const decodeDispatched = Schema.decodeUnknownResult(Schema.Array(Dispatched));
-
-/** The turn a crash may cut: an input stepped and about to be appended. */
-const Turn = Schema.TaggedUnion({ prepared: { id: Schema.NonEmptyString } });
 
 /** The runtime's own events and lifecycle events a program may never write, even if declared. */
 const RESERVED = new Set<string>([
@@ -1079,46 +1076,7 @@ export class ProgramRunner extends Context.Service<
                 const previous = yield* rootStore.select(j.after);
                 const next = yield* rootStore.select(j.process);
 
-                yield* Match.valueTags(j.origin, {
-                  manual: () =>
-                    Effect.gen(function* () {
-                      const checkpoint = yield* previous.load;
-
-                      if (checkpoint === null) {
-                        return;
-                      }
-
-                      // Keep the accepted turn in the index without carrying its rejected model.
-                      const prepared = Schema.decodeUnknownOption(Turn)(checkpoint.turn);
-
-                      if (Option.isSome(prepared) && (yield* previous.placedByAny(prepared.value.id)) === null) {
-                        const accepted = yield* Stream.runHead(
-                          mailbox
-                            .read(s.name, checkpoint.saved.after)
-                            .pipe(Stream.filter((letter) => letter.id === prepared.value.id)),
-                        );
-
-                        if (Option.isSome(accepted)) {
-                          const { id, rev, pos } = accepted.value;
-                          yield* previous.save(checkpoint, [{ id, rev, pos }]);
-                        }
-                      }
-                    }),
-                  crash: () =>
-                    Effect.gen(function* () {
-                      // A successor that already holds a checkpoint keeps it, and neither is read.
-                      if (yield* next.exists) {
-                        return;
-                      }
-
-                      const checkpoint = yield* previous.load;
-
-                      // The turn is the acceptance marker until its letter is indexed.
-                      if (checkpoint !== null) {
-                        yield* next.save({ ...checkpoint, cmds: [] });
-                      }
-                    }),
-                });
+                yield* handOver(j.origin, previous, next, (after) => mailbox.read(s.name, after));
 
                 yield* fault("after_checkpoint");
                 const status = yield* p.status(s.name);
