@@ -29,7 +29,6 @@ export const startupFixture = <A extends StartsTest.Fixture & { readonly home: s
   );
 
 export const recordCall = Effect.fnUntraced(function* <A>(invoke: () => Promise<A>) {
-  // oxlint-disable-next-line fabrika/no-promises -- edge: the local instance record proxy exposes Promise-returning stub calls
   return yield* Effect.tryPromise({
     try: invoke,
     catch: (cause: unknown) => Schema.decodeUnknownSync(Failure)(cause),

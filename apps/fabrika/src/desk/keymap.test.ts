@@ -534,7 +534,17 @@ describe("spell, the file's words for a key", () => {
 
   /** Every named key and f-key, and each modifier, in the words `spell` gives back. */
   const SPELLINGS = [
-    ...["left", "right", "up", "down", "tab", "backspace", "delete", "home", "end", "pageup", "pagedown"],
+    "left",
+    "right",
+    "up",
+    "down",
+    "tab",
+    "backspace",
+    "delete",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
     ...Array.from({ length: 24 }, (_, i) => `f${i + 1}`),
     "space",
     "ctrl+x",

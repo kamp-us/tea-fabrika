@@ -14,7 +14,6 @@
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
     "test:visual": "vitest run visual.test --maxWorkers=1 --no-file-parallelism --testTimeout=120000 --hookTimeout=120000",
-    "lint": "node ../../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

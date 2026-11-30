@@ -318,7 +318,7 @@ export const live = (seed: LiveSeed = {}): Effect.Effect<LiveDisk> =>
             return;
           }
 
-          for (const [at, held] of [...files]) {
+          for (const [at, held] of Array.from(files)) {
             if (at.startsWith(`${path}/`)) {
               files.delete(at);
               gone(held, at);
@@ -334,7 +334,7 @@ export const live = (seed: LiveSeed = {}): Effect.Effect<LiveDisk> =>
             }
           }
 
-          for (const [at] of [...folders]) {
+          for (const [at] of Array.from(folders)) {
             if (at === path || at.startsWith(`${path}/`)) {
               folders.delete(at);
             }

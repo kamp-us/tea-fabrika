@@ -38,9 +38,7 @@ const wait = (merges: ReadonlyArray<number>) => ({
 
 const issue = fc.option(fc.integer({ min: 1, max: 9999 }), { nil: null });
 
-const law = <A, E>(effect: Effect.Effect<A, E>) =>
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest awaits the Promise a test hands back
-  Effect.runPromise(effect);
+const law = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 describe("the mutation heartbeat, today's tooling: when it is late", () => {
   it("is late exactly when some merge since the last passing run is older than the limit", () => {

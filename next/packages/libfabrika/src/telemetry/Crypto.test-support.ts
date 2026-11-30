@@ -39,7 +39,6 @@ export const paused = Effect.fnUntraced(function* (marker: string) {
   const fail = (cause: unknown) => new Cause.UnknownError(cause, "the real digest failed");
 
   const real = (algorithm: Parameters<Digest>[0], data: Parameters<Digest>[1]) =>
-    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto hashes only through a Promise
     Effect.tryPromise({ try: () => globalThis.crypto.subtle.digest(algorithm, data), catch: fail });
 
   const digest: Digest = (algorithm, data) => {
@@ -53,7 +52,6 @@ export const paused = Effect.fnUntraced(function* (marker: string) {
         )
       : real(algorithm, data);
 
-    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a WebCrypto digest answers a Promise
     return Effect.runPromise(work);
   };
 
@@ -72,7 +70,6 @@ export const rejecting = (failure: unknown) => {
   const digest: Digest = (_algorithm, data) => {
     asked.push(copied(data));
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: a WebCrypto digest rejects through its Promise
     return Promise.reject(failure);
   };
 

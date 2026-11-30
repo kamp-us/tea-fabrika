@@ -1,0 +1,32 @@
+# Decision 0097's two text rules (no em dash, no real home folder path), as gitleaks rules in .gitleaks.toml, over every
+# file of the checkout. It has no path filter, so a pull request of plans alone, which starts no check.yaml run, is read
+# too. The binary is pinned and built as check.yaml builds actionlint: the gitleaks action needs a license key for an
+# organization's repository. Any finding fails the job.
+name: text-rules
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+
+concurrency:
+  group: text-rules-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: gitleaks
+        run: |-
+          go install github.com/zricethezav/gitleaks/v8@v8.30.0
+          "$(go env GOPATH)/bin/gitleaks" dir --no-banner --max-decode-depth 0 --redact -c .gitleaks.toml .

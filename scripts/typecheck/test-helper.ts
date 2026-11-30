@@ -17,7 +17,6 @@ export const commandsOnNode = (commands: ReadonlyArray<Command>) => {
     Effect.sync(() => {
       heard.push(Option.isSome(pid));
     });
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a Promise-based test awaits it
   return Effect.runPromise(
     Effect.gen(function* () {
       const run = (yield* Commands).run;

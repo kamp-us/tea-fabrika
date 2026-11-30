@@ -208,9 +208,7 @@ export const suite = (rig: Rig) =>
             }),
           );
 
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each scoped SQLite replay
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(once(tape)));
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async assertion returns a Promise
         yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 40 }));
       }),
     );
@@ -234,7 +232,6 @@ export const suite = (rig: Rig) =>
                     writes++;
 
                     if (failAt === writes) {
-                      // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: the SQLite driver throws on a full disk; the sink must hold the batch
                       throw new Error("SQLITE_FULL");
                     }
                   }
@@ -317,9 +314,7 @@ export const suite = (rig: Rig) =>
         const replay = (tape: ReadonlyArray<Cell>) =>
           Effect.forEach([true, false], (warm) => once(tape, warm), { concurrency: 1, discard: true });
 
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each scoped SQLite replay
         const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(replay(tape)));
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async assertion returns a Promise
         yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 40 }));
       }),
     );
@@ -434,9 +429,7 @@ export const suite = (rig: Rig) =>
             }),
           ).pipe(Effect.provide(TestClock.layer()));
 
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: fast-check awaits each scoped SQLite replay with its own test clock
         const property = fc.asyncProperty(DeliveryTape, (tape) => Effect.runPromiseWith(context)(once(tape)));
-        // oxlint-disable-next-line fabrika/no-promises -- edge: fast-check's async assertion returns a Promise
         yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 40 }));
       }),
     );

@@ -332,9 +332,7 @@ export const served = (h: Home) =>
     // Held in this scope before the instance, so it is given back after the instance closes.
     const { port } = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Alchemy's module is loaded at the test's boundary, as chaos-revoke loads it
     const { localState } = yield* Effect.tryPromise({
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Alchemy loads only after localInstance's telemetry switch
       try: () => import("alchemy/State/LocalState"),
       catch: () => SuiteError.make({ waited: "Alchemy's local state" }),
     });
@@ -395,7 +393,6 @@ type Served = Effect.Success<ReturnType<typeof served>>;
 
 /** One typed control call, as the chaos-revoke suite's `invoke` makes it, awaited; `method` names it in the failure. */
 const invoke = Effect.fnUntraced(function* <A>(method: string, call: () => Promise<A>) {
-  // oxlint-disable-next-line fabrika/no-promises -- edge: the local instance's Durable Object RPC answers a Promise
   return yield* Effect.tryPromise({
     try: call,
     catch: () => SuiteError.make({ waited: `the control endpoint's ${method}` }),

@@ -33,7 +33,6 @@ import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import packageJson from "../../../../package.json" with { type: "json" };
 import entry from "./mutbox-entry.sh?raw";
-// oxlint-disable-next-line fabrika/use-import-extensions -- Vitest reads this exact file as text through ?raw.
 import dockerfile from "./mutbox.Dockerfile?raw";
 import {
   baseNode,

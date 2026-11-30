@@ -180,7 +180,6 @@ const value = (all: ReadonlyArray<Member>, key: string): Result.Result<JsonSchem
     return Result.fail("no_port_schema");
   }
 
-  // oxlint-disable-next-line fabrika/no-of -- anyOf is JSON Schema's keyword for alternatives.
   return Result.succeed(rest.length === 0 ? first : { anyOf: mine });
 };
 

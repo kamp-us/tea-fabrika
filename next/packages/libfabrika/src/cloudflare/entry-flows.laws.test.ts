@@ -225,7 +225,6 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
       });
 
       // SAFETY: the hibernating socket code calls only the attachment pair, `send` and `close`, which this double has.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Node supplies hibernating socket methods without workerd's nominal brand
       const socket = {
         deserializeAttachment: () => attached,
         serializeAttachment: (next: typeof attached) => {
@@ -239,7 +238,6 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
 
       // Only platform handles are doubled. The five consumer implementations run unchanged.
       // SAFETY: the five entries call only the object's id, its SQL storage, key-value storage, alarms and sockets, all doubled below.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Node supplies only the storage and socket members these entries call
       const ctx = {
         id: {
           name: Match.value(path).pipe(
@@ -289,7 +287,6 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
       } as unknown as DurableObjectState;
 
       // SAFETY: the entries reach only INSTANCE and the four object namespaces plus RECORD and MEASUREMENTS, each doubled below.
-      // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Alchemy owns the complete binding brands; these doubles implement the observed calls
       const env = {
         INSTANCE: encoded,
         UNRELATED_PASSWORD: secret,
@@ -376,7 +373,6 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
           Effect.provideService(
             ObjectState,
             // SAFETY: `ctx` holds the storage handles `fromDurableObjectState` reads; its type differs from Alchemy's only in Request brands.
-            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: Alchemy and the global Worker types disagree on raw Request brands; this double supplies the same storage handles
             fromDurableObjectState(ctx as unknown as Parameters<typeof fromDurableObjectState>[0]),
           ),
           Effect.provideService(Scope.Scope, scope),

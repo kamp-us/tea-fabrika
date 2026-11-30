@@ -196,7 +196,7 @@ describe("a terminal made again", () => {
     const before = made.map(rows);
 
     for (const look of ["light", "dark"]) {
-      for (const change of [...changes]) {
+      for (const change of Array.from(changes)) {
         change();
       }
 

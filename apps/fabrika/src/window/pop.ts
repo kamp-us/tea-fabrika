@@ -268,7 +268,7 @@ interface Run {
 /** A name in runs: the first place each typed word matches is marked. */
 export const marked = (name: string, query: string): readonly Run[] => {
   const lower = name.toLowerCase();
-  const on = new Array<boolean>(name.length).fill(false);
+  const on = Array.from({ length: name.length }, () => false);
 
   for (const word of query.toLowerCase().split(/\s+/).filter(Boolean)) {
     const at = lower.indexOf(word);

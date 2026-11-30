@@ -212,16 +212,11 @@ export const inlineStylesheet = Effect.fn("build.css")(function* (file: string) 
     filename: yield* fs.realPath(file).pipe(Effect.mapError(refusal)),
     errorRecovery: false,
     resolver: {
-      resolve: (specifier: string, from: string) =>
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: lightningcss awaits its resolver's answer
-        Effect.runPromiseWith(context)(found(specifier, from)),
-      read: (target: string) =>
-        // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: lightningcss awaits each file it reads
-        Effect.runPromiseWith(context)(checked(target)),
+      resolve: (specifier: string, from: string) => Effect.runPromiseWith(context)(found(specifier, from)),
+      read: (target: string) => Effect.runPromiseWith(context)(checked(target)),
     },
   };
 
-  // oxlint-disable-next-line fabrika/no-promises -- edge: lightningcss takes a resolver only in bundleAsync
   const result = yield* Effect.tryPromise({ try: () => bundleAsync(bundling), catch: refusal });
 
   if (cyclic(edges)) {

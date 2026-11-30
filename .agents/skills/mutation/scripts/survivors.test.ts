@@ -239,7 +239,7 @@ describe("survivors, which laws load a file", () => {
           const files = Arr.map(Arr.range(0, n - 1), name);
           const { laws, bare } = coverage(files, reached);
           expect(bare).toEqual(Arr.filter(files, (f) => !Arr.some(tests, (t) => closure(t).has(f))));
-          expect(laws).toEqual([...Arr.map(tests, name)].sort());
+          expect(laws).toEqual(Arr.map(tests, name).sort());
         },
       ),
       options,

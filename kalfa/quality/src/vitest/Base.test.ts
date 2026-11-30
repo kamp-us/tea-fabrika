@@ -23,7 +23,7 @@ it.prop(
     expect(merged.test?.testTimeout).toBe(60_000);
     expect(merged.test?.hookTimeout).toBe(60_000);
     const setup = [merged.test?.setupFiles ?? []].flat();
-    expect(setup).toEqual([...[base.test?.setupFiles ?? []].flat()]);
+    expect(setup).toEqual([base.test?.setupFiles ?? []].flat());
     expect(setup.length).toBeGreaterThan(0);
 
     for (const file of setup) {

@@ -619,7 +619,6 @@ describe("RecordManager.remote, the record object's stub", () => {
             call.pipe(
               Effect.provide(
                 RecordManager.remote(() => {
-                  // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: fixture models a synchronous throw from stub(name)
                   throw generated;
                 }),
               ),

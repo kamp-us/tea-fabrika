@@ -61,7 +61,6 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
         AuthProvidersLive,
       );
 
-      // oxlint-disable-next-line fabrika/no-stage-word -- Alchemy's own key picks its deployment state
       return deploy({ stack: stack(built, checked, local), stage: "local", dev: true, scope }).pipe(
         Effect.provide(localState()),
         Effect.provide(engine),

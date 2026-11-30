@@ -6,7 +6,6 @@
   "description": "Permissions: declare a model of what a subject may do on an object, check a permission, and guard a step so it runs only with a proof.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "lint": "node ../../oxlint-plugins/lint.ts .",
     "typecheck": "tsc --noEmit -p ."
   },
   "exports": {

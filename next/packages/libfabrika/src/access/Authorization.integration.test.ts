@@ -143,7 +143,7 @@ const worldOn = (db: DatabaseSync, path: string, fail: boolean) => {
   const sql: Sql = {
     ...base,
     exec: (query, ...args) => {
-      if (fail && /^INSERT INTO entries/.test(query) && args[1] === "notes") {
+      if (fail && query.startsWith("INSERT INTO entries") && args[1] === "notes") {
         throw new Error("planted storage error, body must not become a tag");
       }
 

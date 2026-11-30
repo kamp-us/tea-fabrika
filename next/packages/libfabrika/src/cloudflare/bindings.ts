@@ -42,7 +42,7 @@ export const MailReplies = Schema.TaggedUnion({
       m: Schema.Json,
       ref: Schema.NullOr(Schema.String),
       grant: Schema.Struct({ source: Schema.String, to: Schema.String }),
-      from: Line.mapFields(({ _tag, body, ...fields }) => fields),
+      from: Line.mapFields(({ _tag, body: _body, ...fields }) => fields),
       arrivedAt: Schema.Number,
       rev: Schema.Number,
       pos: Schema.Number,

@@ -37,7 +37,7 @@ export function sha256Hex(message: string): string {
   view.setUint32(blocks.length - 8, Math.floor(bits / 0x100000000));
   view.setUint32(blocks.length - 4, bits >>> 0);
   const h = [...H0];
-  const w = new Array<number>(64).fill(0);
+  const w = Array.from({ length: 64 }, () => 0);
 
   for (let offset = 0; offset < blocks.length; offset += 64) {
     for (let i = 0; i < 16; i++) {

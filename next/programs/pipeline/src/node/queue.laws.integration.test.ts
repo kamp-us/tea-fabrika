@@ -134,7 +134,6 @@ const stores = Effect.gen(function* () {
       const handle = held.get(part);
 
       if (handle === undefined) {
-        // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: Sql is synchronous and the caller must connect its part first.
         throw new Error("database part was not acquired");
       }
 

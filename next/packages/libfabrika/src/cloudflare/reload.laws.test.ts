@@ -182,7 +182,6 @@ const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: Readonly
   };
 
   // SAFETY: the reload path reads the Project's name, its storage and the tail export, which this fixture gives.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node fixture implements the platform members Project reads; only workerd can construct a full DurableObjectState
   const ctx = {
     id: { name: "project-test" },
     storage,
@@ -228,7 +227,6 @@ const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: Readonly
   const run = <A, E>(work: Effect.Effect<A, E, ProjectService>) => Effect.suspend(() => Effect.provide(work, context));
 
   // SAFETY: the composition calls PROJECT's code install, failure and object calls and PROCESS's lifecycle calls, doubled below.
-  // oxlint-disable-next-line fabrika/no-type-assertions -- Node binding doubles implement only the RPC methods this composition calls, without workerd's nominal brands
   const env = {
     INSTANCE: Formatter.formatJson(START),
     PROJECT: {

@@ -459,7 +459,7 @@ export const platformLaws = <R>(
           const rest = [yield* nextReply(world, session.client), yield* nextReply(world, session.client)];
 
           expect(
-            [...rest.map(({ seq }) => seq)].sort((left, right) => left - right),
+            rest.map(({ seq }) => seq).sort((left, right) => left - right),
             "the release and the held call each answer once",
           ).toEqual([1, seed.frames + 1]);
         }),

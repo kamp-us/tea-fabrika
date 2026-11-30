@@ -94,7 +94,6 @@ const stopped = Effect.callback<never, Stopped>((resume) => {
 
 /** Vitest aborts its signal on timeout. Wait for that interruption's finalizers before the worker exits. */
 export const suite = <A>(body: Effect.Effect<A, unknown, import("effect").Scope.Scope>, context: TestContext) => {
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: Vitest starts this scoped Effect with its cancellation signal
   const running = Effect.runPromise(
     Effect.scoped(
       body.pipe(
@@ -107,7 +106,6 @@ export const suite = <A>(body: Effect.Effect<A, unknown, import("effect").Scope.
   );
 
   const finished = () =>
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Vitest cleanup waits for the same Promise after a timeout or failure
     running.then(
       () => {},
       () => {},
@@ -318,17 +316,13 @@ export type Dev = Effect.Success<ReturnType<typeof devServer>>;
 export const browser = Effect.gen(function* () {
   const server = yield* owned(
     "browser",
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's launch is a Promise
     Effect.promise(() => chromium.launchServer({ headless: true })),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's close is a Promise
     (s) => Effect.promise(() => s.close()),
     (s) => ({ pid: s.process().pid }),
   );
 
   return yield* Effect.acquireRelease(
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's connect is a Promise
     Effect.promise(() => chromium.connect(server.wsEndpoint())),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's close is a Promise
     (b) => Effect.promise(() => b.close()).pipe(Effect.timeout("10 seconds"), Effect.ignore),
   );
 });
@@ -337,9 +331,7 @@ export const browser = Effect.gen(function* () {
 export const profile = (b: Browser) =>
   owned(
     "context",
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's newContext is a Promise
     Effect.promise(() => b.newContext()),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's close is a Promise
     (c) => Effect.promise(() => c.close()),
   );
 
@@ -360,7 +352,6 @@ export const tab = (context: BrowserContext, url: string) =>
 
     const page = yield* owned(
       "page",
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's newPage is a Promise
       Effect.promise(() => context.newPage()).pipe(
         Effect.tap((p) =>
           Effect.sync(() => {
@@ -374,11 +365,9 @@ export const tab = (context: BrowserContext, url: string) =>
           }),
         ),
       ),
-      // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's close is a Promise
       (p) => Effect.promise(() => p.close()),
     );
 
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's goto is a Promise
     yield* Effect.promise(() => page.goto(`${url}/`));
 
     return { page, seen };
@@ -398,13 +387,11 @@ const LINE = /node next\/apps\/fabrika\/grant\.ts client (\S+) (\S+) --code[ =](
 
 /** Waits for the tab's waiting screen and reads its line. */
 export const waiting = (page: Page) =>
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's waitForFunction is a Promise
   Effect.promise(() =>
     page.waitForFunction((source) => new RegExp(source).exec(document.body.innerText)?.[0] ?? false, LINE.source, {
       timeout: 60_000,
     }),
   ).pipe(
-    // oxlint-disable-next-line fabrika/no-promises -- edge: a Playwright handle's value is a Promise
     Effect.flatMap((handle) => Effect.promise(() => handle.jsonValue())),
     Effect.map((value): Waiting => {
       const line = String(value);
@@ -547,7 +534,6 @@ const ROWS = `(async () => {
 
 /** The tab's own rows store, read back: every row it kept for the door. */
 export const rows = (page: Page): Effect.Effect<ReadonlyArray<unknown>> =>
-  // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's evaluate is a Promise
   Effect.promise(() => page.evaluate<ReadonlyArray<unknown>>(ROWS));
 
 /** One row of a checklist tile as a person or a screen reader meets it: its box's name and state. */
@@ -568,7 +554,6 @@ export const tile = (page: Page, name: string) => {
     /** Waits until a person can use the tile: its region is not `inert`. A lost link makes the tile
      *  inert until its view opens again on the next dial, and a press in between is dropped on
      *  purpose, so a press waits for this as a person waits for the tile to come back. */
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's waitFor is a Promise
     live: Effect.promise(() => region.and(page.locator(":not([inert])")).waitFor({ timeout: 30_000 })),
     /** A row's box as a person presses it: the label around the checkbox named `item`. The checkbox
      *  itself is a hidden one-pixel input under the drawn box, so a pointer never lands on it; a
@@ -577,11 +562,9 @@ export const tile = (page: Page, name: string) => {
       region.locator("label").filter({ has: page.getByRole("checkbox", { name: item, exact: true }) }),
     remove: (item: string) => region.getByRole("button", { name: `Remove ${item}`, exact: true }),
     /** The words of the tile's state slot as a person reads them: `Online`, `Ended (crashed)` and so on. */
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's innerText is a Promise
     state: Effect.promise(() => region.locator(".tile-state").innerText()),
     /** The words of the tile's body as a person reads them, and whether its first part is drawn in
      *  the tile guideline's text token, `--tile-text`, as its empty state's word is. */
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's evaluate is a Promise
     body: Effect.promise(() =>
       region.locator(".tile-body").evaluate((body) => {
         const probe = document.createElement("span");
@@ -597,7 +580,6 @@ export const tile = (page: Page, name: string) => {
         };
       }),
     ),
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's ariaSnapshot is a Promise
     shown: Effect.promise(() => region.ariaSnapshot()).pipe(
       Effect.map((yaml): ReadonlyArray<Row> =>
         Arr.flatMap(Str.split(yaml, "\n"), (line) => {
@@ -611,7 +593,6 @@ export const tile = (page: Page, name: string) => {
       ),
     ),
     /** The text of every element the field's `aria-describedby` names: its refusal words, or "". */
-    // oxlint-disable-next-line fabrika/no-promises -- edge: Playwright's evaluate is a Promise
     refusal: Effect.promise(() =>
       field.evaluate((el) =>
         (el.getAttribute("aria-describedby") ?? "")

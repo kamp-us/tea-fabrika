@@ -877,7 +877,7 @@ export const facts = (s: Scene): ReadonlyArray<Fact> =>
       ...(/\r(?!\n)/u.test(inner) ? (["break:cr"] as const) : []),
       ...(/(?<!\r)\n/u.test(inner) ? (["break:lf"] as const) : []),
       ...(/(?<!\r)\n$/u.test(e.spec.description) ? (["final:lf"] as const) : []),
-      ...(/\r\n$/u.test(e.spec.description) ? (["final:crlf"] as const) : []),
+      ...(e.spec.description.endsWith("\r\n") ? (["final:crlf"] as const) : []),
       ...(e.spec.fileOnly ? (["mark:file-only"] as const) : []),
       ...(e.spec.live ? (["mark:live"] as const) : []),
       ...(e.setting === debounce ? (["mark:window"] as const) : []),

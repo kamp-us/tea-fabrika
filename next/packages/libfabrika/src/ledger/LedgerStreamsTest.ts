@@ -126,11 +126,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
 
         const sql: Sql = {
           exec: () => {
-            // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: a synchronous database driver throws
             throw failure;
           },
           transaction: () => {
-            // oxlint-disable-next-line fabrika/no-throw-in-effect-gen -- edge: a synchronous database driver throws
             throw failure;
           },
           size: () => 0,

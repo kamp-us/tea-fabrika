@@ -242,7 +242,6 @@ const decodeSendInput = Schema.decodeUnknownResult(SendInput);
 
 const decodeChunksInput = Schema.decodeUnknownResult(ChunksInput);
 
-// oxlint-disable-next-line fabrika/no-hand-tag -- a reader that knows no cases: any program's Msg or Cmd, so its key is an open string (as for ledger/Log.ts)
 const decodeTarget = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String, to: Schema.String }));
 
 const isRefusal = Schema.is(MailRefusal);
@@ -380,14 +379,10 @@ const decodeAddress = Schema.decodeUnknownOption(Schema.Struct({ to: Schema.Stri
 /** A send_chunks's operands without its items: what every answer echoes, `{_tag, to, as}`, so the
  *  answer's row stays small however close to the input cap the items came. A `to` or `as` that is
  *  not short text stays out too, as an oversize start_child's long name does. */
-const withoutItems = (
-  cmd: unknown,
-  // oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: it echoes or answers any program's Cmd, one with no def included, so its key is an open string (as for ledger/Log.ts)
-): { readonly _tag: string; readonly to?: string; readonly as?: string } => {
+const withoutItems = (cmd: unknown): { readonly _tag: string; readonly to?: string; readonly as?: string } => {
   const address = Option.getOrUndefined(decodeAddress(cmd));
 
   return {
-    // oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: it echoes or answers any program's Cmd, one with no def included, so its key is an open string (as for ledger/Log.ts)
     _tag: SEND_CHUNKS,
     ...(address !== undefined && fitsText(address.to) ? { to: address.to } : {}),
     ...(address !== undefined && fitsText(address.as) ? { as: address.as } : {}),
@@ -416,7 +411,6 @@ const oversized = (cmd: unknown): Option.Option<Pick<Dispatched, "cmd" | "oversi
   const input = type === START_CHILD ? decodeStartChild(cmd) : Option.none();
 
   if (Option.isNone(input)) {
-    // oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: it echoes or answers any program's Cmd, one with no def included, so its key is an open string (as for ledger/Log.ts)
     return Option.some({ cmd: { _tag: type }, oversize: "bad_cmd" });
   }
 
@@ -427,7 +421,6 @@ const oversized = (cmd: unknown): Option.Option<Pick<Dispatched, "cmd" | "oversi
     return Option.none();
   }
 
-  // oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: it echoes or answers any program's Cmd, one with no def included, so its key is an open string (as for ledger/Log.ts)
   const kept = { _tag: type, ...(fitsText(program) ? { program } : {}), ...(fitsText(name) ? { name } : {}) };
 
   return Option.some({
@@ -446,7 +439,6 @@ type Delivery = typeof Delivery.Type;
 
 const decodeDelivery = Schema.decodeUnknownEffect(Delivery);
 
-// oxlint-disable-next-line fabrika/no-hand-tag -- a reader that knows no cases: any program's Msg or Cmd, so its key is an open string (as for ledger/Log.ts)
 const Typed = Schema.Struct({ _tag: Schema.String });
 
 const decodeTyped = Schema.decodeUnknownOption(Typed);
@@ -1896,14 +1888,12 @@ export class ProgramRunner extends Context.Service<
           return type !== START_CHILD && type !== STOP_CHILD && type !== EXIT
             ? job.cmd
             : outcome === "err"
-              ? // oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: it echoes any program's Cmd, one with no def included, so its key is an open string (as for ledger/Log.ts)
-                { _tag: type }
+              ? { _tag: type }
               : withoutInput(job.cmd);
         };
 
         const ok = Effect.fnUntraced(function* (job: Dispatched, value: unknown) {
           return yield* Effect.map(at, (time) => ({
-            // oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: it echoes or answers any program's Cmd, one with no def included, so its key is an open string (as for ledger/Log.ts)
             _tag: `${cmdType(job)}_ok`,
             cmd: echo(job, "ok"),
             value,
@@ -1913,7 +1903,6 @@ export class ProgramRunner extends Context.Service<
 
         const err = Effect.fnUntraced(function* (job: Dispatched, reason: string, error: unknown = failure(reason)) {
           return yield* Effect.map(at, (time) => ({
-            // oxlint-disable-next-line fabrika/no-hand-tag -- a writer that knows no cases: it echoes or answers any program's Cmd, one with no def included, so its key is an open string (as for ledger/Log.ts)
             _tag: `${cmdType(job)}_err`,
             cmd: echo(job, "err"),
             error,
