@@ -87,8 +87,9 @@ The oldest app version a repo configuration accepts. An older app refuses to loa
 _Avoid_: required version, engine, pin
 
 **Duration text**:
-A length of time a setting holds as text, such as `10 seconds`: a number above zero, a space and a unit from nanos to
-weeks. A package decodes it where it reads it. Nanos take a whole number, a fraction has at most three places.
+A length of time a setting holds as text, such as `10 seconds`: a number above zero, white space and a unit from nanos
+to weeks. A package decodes it where it reads it. Nanos take a whole number, a fraction has at most three places, and
+a number has a whole part of at most 15 digits.
 _Avoid_: duration string, time text, length, timeout
 
 ### When a change applies

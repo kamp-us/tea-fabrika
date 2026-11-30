@@ -16,7 +16,7 @@ import type * as Schema from "effect/Schema";
  *
  * **Details**
  *
- * A number above zero, white space and a unit from nanos to weeks, singular or plural. Nanos take a whole number, a fraction has at most three places, and a number at most 15 digits from its first nonzero one. Every text it takes, `Schema.DurationFromString` reads as finite and above zero: decode it with that where it is read. It is one pattern, so `SettingGroup.jsonSchema` writes it exactly.
+ * A number above zero, white space and a unit from nanos to weeks, singular or plural. Nanos take a whole number, a fraction has at most three places, and a number has a whole part of at most 15 digits. Every text it takes, `Schema.DurationFromString` reads as finite and above zero: decode it with that where it is read. It is one pattern, so `SettingGroup.jsonSchema` writes it exactly.
  *
  * @category schemas
  */

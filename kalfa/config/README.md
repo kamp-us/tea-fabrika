@@ -94,9 +94,9 @@ export const branchWait = Setting.make("delivery.branch-wait", Setting.DurationT
 // Where it is read: const wait = Schema.decodeSync(Schema.DurationFromString)(values.branchWait)
 ```
 
-`Setting.DurationText` is a length of time above zero, as text: a number, a space and a unit from nanos to weeks,
-such as `10 seconds` or `1.5 hours`. Nanos take a whole number, a fraction has at most three places, and a number at
-most 15 digits. Every text it takes, `Schema.DurationFromString` reads as finite and above zero. It is one pattern, so
+`Setting.DurationText` is a length of time above zero, as text: a number above zero, white space and a unit from nanos to
+weeks, such as `10 seconds` or `1.5 hours`. Nanos take a whole number, a fraction has at most three places, and a
+number has a whole part of at most 15 digits. Every text it takes, `Schema.DurationFromString` reads as finite and above zero. It is one pattern, so
 `SettingGroup.jsonSchema` writes it exactly. A check written as a bare `Schema.makeFilter` over
 `Schema.DurationFromString` has no JSON Schema form, and `jsonSchema` throws for it.
 

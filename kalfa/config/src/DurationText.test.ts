@@ -4,8 +4,8 @@
 //
 // What the code does, as these laws hold it to (the plan's "The shape"):
 // - `Setting.DurationText` is one pattern over text: a number above zero, white space and a unit from nanos to weeks.
-//   Nanos take a whole number, a fraction has at most three places, and a number at most 15 digits from its first
-//   nonzero one. Every text it takes, Effect's `Schema.DurationFromString` reads as finite and above zero (D1).
+//   Nanos take a whole number, a fraction has at most three places, and a number has a whole part of at most
+//   15 digits. Every text it takes, Effect's `Schema.DurationFromString` reads as finite and above zero (D1).
 // - It takes exactly the whole amounts and the fractions, and refuses the rest; each refused text Effect would read
 //   above zero is a named narrowing (D2).
 // - It has an exact JSON Schema form, which reads each value as the schema does (D3).
