@@ -77,8 +77,8 @@ export class WriteMayHaveApplied extends Schema.TaggedError<WriteMayHaveApplied,
 export type WriteError = HostUnavailable | HostRefused | WriteMayHaveApplied;
 
 /**
- * The host's access grant is not the one asked: it opens another repository, less or more than was asked, or it is already out of time. It holds the
- * actions asked, the actions the host opened, and the host's whole answer but its secret, so a record of the refusal keeps what the host made: the
+ * The host's access grant is not the one asked: it opens another repository, less than was asked, more than the host gives for the ask, or it is
+ * already out of time. It holds the actions asked, what the host gives for them, the actions the host opened, and the host's whole answer but its secret, so a record of the refusal keeps what the host made: the
  * account, the repositories (`"all"` included), the actions and until when.
  *
  * @category errors
@@ -88,6 +88,7 @@ export class GrantRefused extends Schema.TaggedError<GrantRefused, { readonly br
   {
     reason: Schema.Literals(["repositories", "narrower", "wider", "expired"]),
     asked: Schema.Array(Action),
+    gives: Schema.Array(Action),
     opened: Schema.Array(Action),
     answered: Answered,
   },
