@@ -260,7 +260,10 @@
     // has no public way to list a context's entries. Product code never needs that walk.
     { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } },
     // Not a max-lines entry. fabrikalfa (ticket 2667, X1): only src/Grant.ts asks for an access grant or joins the GitHub grant adapter,
-    // so no other module can make its own proof key and skip the app's checks. The root's bans hold here too. Must stay before the test
+    // so no other module can make its own proof key and skip the app's checks. No other module may declare a secret, start Secrets, or
+    // reach the Worker's env, where the App's key is. A file that already holds the env (worker.ts, which gives it; Ask.ts and Grant.ts,
+    // which read it through the store's WorkerVersion) can read any binding of it: no lint rule stops that, so those three carry edge lines.
+    // The root's bans hold here too. Must stay before the test
     // override below, which turns no-restricted-imports off for tests.
     {
       "files": ["fabrikalfa/src/**"],
@@ -306,6 +309,24 @@
                 "name": "@kalfa/github",
                 "importNames": ["Login"],
                 "message": "Only fabrikalfa/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
+              },
+              {
+                "name": "@kalfa/secrets",
+                "importNames": ["Secret", "Secrets"],
+                "message": "Only fabrikalfa/src/Grant.ts declares a secret or starts Secrets: a declaration of its own would fetch the App's key past the grant's checks (ticket 2667, X1)."
+              },
+              {
+                "name": "@kalfa/secrets/cloudflare",
+                "message": "The Cloudflare store reads the Worker's env, where the App's key is: only Grant.ts, Ask.ts and worker.ts reach it (ticket 2667, X1)."
+              },
+              {
+                "name": "cloudflare:workers",
+                "message": "This module hands out the Worker's env, where the App's key is: fabrikalfa reaches the platform through Alchemy, and the env only in worker.ts (ticket 2667, X1)."
+              },
+              {
+                "name": "@alchemy.run/cloudflare",
+                "importNames": ["WorkerEnvironment"],
+                "message": "WorkerEnvironment is the Worker's env, where the App's key is: only worker.ts reads it (ticket 2667, X1)."
               }
             ],
             "patterns": [
@@ -377,6 +398,24 @@
                 "name": "@kalfa/github",
                 "importNames": ["Login"],
                 "message": "Only fabrikalfa/src/Grant.ts builds the App's login, after the asker's checks and the key's (ticket 2667, X1). Ask for a grant through Grant.grant."
+              },
+              {
+                "name": "@kalfa/secrets",
+                "importNames": ["Secret", "Secrets"],
+                "message": "Only fabrikalfa/src/Grant.ts declares a secret or starts Secrets: a declaration of its own would fetch the App's key past the grant's checks (ticket 2667, X1)."
+              },
+              {
+                "name": "@kalfa/secrets/cloudflare",
+                "message": "The Cloudflare store reads the Worker's env, where the App's key is: only Grant.ts, Ask.ts and worker.ts reach it (ticket 2667, X1)."
+              },
+              {
+                "name": "cloudflare:workers",
+                "message": "This module hands out the Worker's env, where the App's key is: fabrikalfa reaches the platform through Alchemy, and the env only in worker.ts (ticket 2667, X1)."
+              },
+              {
+                "name": "@alchemy.run/cloudflare",
+                "importNames": ["WorkerEnvironment"],
+                "message": "WorkerEnvironment is the Worker's env, where the App's key is: only worker.ts reads it (ticket 2667, X1)."
               }
             ],
             "patterns": [
