@@ -19,7 +19,7 @@ import { execFileSync } from "node:child_process"; // edge: the one `gh` call ev
  * With `--issue` it also
  * keeps one GitHub issue, titled `TITLE` and labeled `LABEL`: late opens it (or comments on the open
  * one), a green check closes it, a pause leaves it as it was. The label is not `ci-scheduled`:
- * that one switches on a sev1 (sev skill), and whether a dead mutation run is one is the owner's call.
+ * that one switches on a sev1 (the sev-commander skill), and whether a dead mutation run is one is the owner's call.
  *
  * Settings, each an environment variable the workflow sets (limits are settings):
  *
