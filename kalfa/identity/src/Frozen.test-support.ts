@@ -1,9 +1,11 @@
 // What A5 shares about frozen values: each value a project holds that untyped code could change, and whether a change from untyped code throws.
+import { Option } from "effect";
 import type { Project } from "./Project.ts";
 
 /**
  * Each value a project holds that untyped code could change: the four lists, every key, each key's origin and state, every human, its joins and each join,
- * every invite, what it brings, its state and the sheet its state names, and every agent and its key.
+ * every invite, what it brings, its state and the sheet its state names, and every agent, its key and the key that signed its `left`. A key or a `left` that is
+ * none is Effect's one shared value, not the project's, so it is listed only when some.
  */
 export const holdings = (project: Project): ReadonlyArray<readonly [string, object]> => [
   ["keys", project.keys],
@@ -22,7 +24,10 @@ export const holdings = (project: Project): ReadonlyArray<readonly [string, obje
   ]),
   ...project.agents.flatMap((agent, index) => [
     [`agent ${index}`, agent] as const,
-    [`agent ${index} key`, agent.key] as const,
+    ...(Option.isSome(agent.key) ? [[`agent ${index} key`, agent.key] as const] : []),
+    ...(agent._tag === "summoned" && Option.isSome(agent.leftBy)
+      ? [[`agent ${index} left by`, agent.leftBy] as const]
+      : []),
   ]),
   ...project.humans.map((human, index) => [`human ${index}`, human] as const),
   ...project.keys.flatMap((key, index) => [

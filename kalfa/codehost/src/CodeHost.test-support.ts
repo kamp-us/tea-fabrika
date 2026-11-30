@@ -5,6 +5,7 @@
 // A generator's reach is part of its law: `reached` names the classes the plan's Generators section lists, each one read off the drawn value itself, so a
 // class dropped from a generator fails the law that names it, loudly.
 import { Arbitrary, Effect, Option, Predicate, Schema, type Tracer, Tracer as Trace } from "effect";
+import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
@@ -155,7 +156,7 @@ interface Spec {
   readonly mergedAs: CommitId;
   readonly title: string;
   readonly description: string;
-  readonly author: Option.Option<HostAccount.HostAccount>;
+  readonly author: Author.Author;
 }
 
 const build = (spec: Spec): ChangeRequest.ChangeRequest => {
@@ -212,12 +213,26 @@ const sameRepository = (
   b: Option.Option<RepositoryPath.RepositoryPath>,
 ): boolean => (Option.isNone(a) ? Option.isNone(b) : Option.isSome(b) && a.value === b.value);
 
-/** What the filter must give, written here by its rule and not by `Filter.matches`: the state is listed (or no list) and the source is the filter's (or none). */
+const isGhost = Author.Author.isAnyOf(["Ghost"]);
+
+/** The same author, by hand and not by `Equal`: both the ghost, or two accounts of one id, whatever their names. */
+const sameAuthor = (a: Author.Author, b: Author.Author): boolean =>
+  Author.Author.match(a, {
+    Account: ({ account }) =>
+      Author.Author.match(b, { Account: (other) => other.account.id === account.id, Ghost: () => false }),
+    Ghost: () => isGhost(b),
+  });
+
+/**
+ * What the filter must give, written here by its rule and not by `Filter.matches`: the state is listed (or no list), the source is the filter's (or
+ * none) and the author is the filter's (or none).
+ */
 export const passes = (filter: ChangeRequest.Filter, changeRequest: ChangeRequest.ChangeRequest): boolean =>
   (filter.states === undefined || filter.states.includes(changeRequest._tag)) &&
   (filter.source === undefined ||
     (sameRepository(filter.source.repository, changeRequest.source.repository) &&
-      filter.source.name === changeRequest.source.name));
+      filter.source.name === changeRequest.source.name)) &&
+  (filter.author === undefined || sameAuthor(filter.author, changeRequest.author));
 
 /** The change requests of one repository that pass a filter, ordered by number: the answer every honest adapter gives. */
 export const modelList = (
@@ -271,9 +286,18 @@ const sourceBranch = (repository: RepositoryPath.RepositoryPath, name: string): 
 const goneSource = (name: string): ChangeRequest.SourceBranch =>
   new ChangeRequest.SourceBranch({ repository: Option.none(), name: branch(name) });
 
-/** Every text an author shows, its name and its id, or none for an author that is gone. */
-export const accountTexts = (author: Option.Option<HostAccount.HostAccount>): ReadonlyArray<string> =>
-  Option.match(author, { onNone: () => [], onSome: (account) => [...forms(account.name), String(account.id)] });
+/** Every text an author shows, its account's name and id, or none for the ghost, which holds neither. */
+export const accountTexts = (author: Author.Author): ReadonlyArray<string> =>
+  Author.Author.match(author, {
+    Account: ({ account }) => [...forms(account.name), String(account.id)],
+    Ghost: () => [],
+  });
+
+/** The branch of (l2), the change request by the ghost: a name of its own, so a filter can name its source. */
+const ghostBranch = (drawn: Scene): string => `${drawn.branches[1]}-8`;
+
+/** An author that is an account. */
+const by = (account: HostAccount.HostAccount): Author.Account => new Author.Account({ account });
 
 /** The world of a scene. */
 export const worldFrom = (drawn: Scene): World => {
@@ -294,7 +318,7 @@ export const worldFrom = (drawn: Scene): World => {
     target,
     newest: commit(`a${drawn.hexes[0]}`),
     mergedAs: commit(`b${drawn.hexes[1]}`),
-    author: Option.some(a),
+    author: by(a),
   };
 
   const text = (n: number) => ({
@@ -312,7 +336,7 @@ export const worldFrom = (drawn: Scene): World => {
       tag: "Open",
       number: n + 1,
       source: sourceBranch(repository, `${two}-1`),
-      author: Option.some(b),
+      author: by(b),
     },
     { ...base, ...text(2), tag: "Merged", number: n + 2, source: sourceBranch(repository, `${three}-2`) },
     {
@@ -321,21 +345,21 @@ export const worldFrom = (drawn: Scene): World => {
       tag: "Closed",
       number: n + 3,
       source: sourceBranch(repository, `${one}-3`),
-      author: Option.some(b),
+      author: by(b),
     },
     // A fork's: its source branch is in another repository than its target, and it has the name of another one's.
     { ...base, ...text(4), tag: "Open", number: n + 4, source: sourceBranch(other, shared) },
     { ...base, ...text(5), tag: "Draft", number: n + 5, source: sourceBranch(repository, `${three}-5`) },
     // (e2) and (q2): a source whose repository is gone, with the name the one here and the fork's share.
     { ...base, ...text(6), tag: "Closed", number: n + 6, source: goneSource(shared) },
-    // (l2): an author that is gone.
+    // (l2): an author the host no longer has, the ghost.
     {
       ...base,
       ...text(8),
       tag: "Draft",
       number: n + 8,
-      source: sourceBranch(repository, `${two}-8`),
-      author: Option.none(),
+      source: sourceBranch(repository, ghostBranch(drawn)),
+      author: Author.ghost,
     },
   ];
 
@@ -347,7 +371,7 @@ export const worldFrom = (drawn: Scene): World => {
       tag: "Open",
       number: n,
       source: sourceBranch(other, shared),
-      author: Option.some(b),
+      author: by(b),
     },
     { ...base, ...text(7), repository: other, tag: "Draft", number: n + 7, source: sourceBranch(other, `${one}-7`) },
   ];
@@ -387,7 +411,7 @@ export const listing = (
       mergedAs: commit(`b${world.scene.hexes[1]}`),
       title: `${world.marker} list ${index}`,
       description: "",
-      author: Option.some(hostAccount(world.scene.account, `${world.marker} person`)),
+      author: by(hostAccount(world.scene.account, `${world.marker} person`)),
     }),
   );
 
@@ -422,6 +446,19 @@ export const filtersFor = (world: World): ReadonlyArray<readonly [label: string,
     ["the gone source with the same name", new ChangeRequest.Filter({ source: goneSource(world.shared) })],
     ["open from the fork", new ChangeRequest.Filter({ states: ["Open"], source: fork })],
     ["merged from here", new ChangeRequest.Filter({ states: ["Merged"], source: here })],
+    // (u): `a`'s id under another name, so only an account compared by id passes `a`'s change requests.
+    ["a by another name", new ChangeRequest.Filter({ author: by(world.accounts.sameId[1]) })],
+    // (u2)
+    ["the ghost", new ChangeRequest.Filter({ author: Author.ghost })],
+    // (u3): a state, a source and an author together.
+    [
+      "draft here by the ghost",
+      new ChangeRequest.Filter({
+        states: ["Draft"],
+        source: sourceBranch(world.repository, ghostBranch(world.scene)),
+        author: Author.ghost,
+      }),
+    ],
   ];
 };
 
@@ -435,6 +472,7 @@ export const reached = (world: World): string => {
   const inRepository = held.filter((each) => each.id.repository === world.repository);
   const inOther = held.filter((each) => each.id.repository === world.other);
   const names = held.map((each) => each.source.name);
+  const filters = filtersFor(world).map(([, filter]) => filter);
 
   const classes: ReadonlyArray<readonly [string, boolean]> = [
     ["a", held.some(Predicate.isTagged("Draft"))],
@@ -457,7 +495,7 @@ export const reached = (world: World): string => {
         world.accounts.sameName[0].name === world.accounts.sameName[1].name &&
         world.accounts.sameName[0].id !== world.accounts.sameName[1].id,
     ],
-    ["l2", held.some((each) => Option.isNone(each.author))],
+    ["l2", held.some((each) => isGhost(each.author))],
     [
       "p",
       held.some((each) => Predicate.isTagged(each, "Draft") || Predicate.isTagged(each, "Open")) &&
@@ -491,16 +529,57 @@ export const reached = (world: World): string => {
         held.some((each) => each.title.includes("设") && each.title.includes("\u{1F600}")) &&
         held.some((each) => each.description.includes("\n")) &&
         held.some((each) => each.description === "") &&
-        held.every((each) => Option.match(each.author, { onNone: () => true, onSome: (one) => one.name.length > 0 })),
+        held.every((each) =>
+          Author.Author.match(each.author, { Account: ({ account }) => account.name.length > 0, Ghost: () => true }),
+        ),
     ],
     ["s", names.some((name) => name.includes("/") && /\P{ASCII}/u.test(name))],
+    [
+      "u",
+      filters.some(
+        (filter) =>
+          filter.author !== undefined &&
+          Author.Author.match(filter.author, {
+            Account: ({ account }) =>
+              inRepository.some((each) =>
+                Author.Author.match(each.author, {
+                  Account: (one) => one.account.id === account.id && one.account.name !== account.name,
+                  Ghost: () => false,
+                }),
+              ),
+            Ghost: () => false,
+          }) &&
+          inRepository.some((each) => passes(filter, each)),
+      ),
+    ],
+    [
+      "u2",
+      filters.some(
+        (filter) =>
+          filter.author !== undefined &&
+          isGhost(filter.author) &&
+          filter.states === undefined &&
+          filter.source === undefined &&
+          inRepository.some((each) => passes(filter, each)),
+      ),
+    ],
+    [
+      "u3",
+      filters.some(
+        (filter) =>
+          filter.states !== undefined &&
+          filter.source !== undefined &&
+          filter.author !== undefined &&
+          inRepository.some((each) => passes(filter, each)),
+      ),
+    ],
   ];
 
   return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join(" ");
 };
 
 /** What `reached` must give for every world. */
-export const REACHED = "a b c d e e2 f g k l l2 p q q2 r s";
+export const REACHED = "a b c d e e2 f g k l l2 p q q2 r s u u2 u3";
 
 // ---------------------------------------------------------------------------------------------------------
 // Repository paths (t)

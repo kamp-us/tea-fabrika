@@ -1,4 +1,4 @@
-// V12, an ask is frozen when made: each move a program could make on an ask (each own key alone, inside its actions and attributes, a
+// V13, an ask is frozen when made: each move a program could make on an ask (each own key alone, inside its actions and attributes, a
 // foreign newTarget, a Proxy, its class, its prototype) is refused and leaves it as made, and the grant after it asks the host for the
 // repository and actions the guard checked. The six moves are `Moves.test-support.ts`'s; the writers' freeze laws are F9 (`Write.test.ts`)
 // and F10 (`github/Frozen.test.ts`). Split from `AccessGrant.test.ts`, whose other V laws hold the ask's words. It runs in memory on every
@@ -168,12 +168,12 @@ const grantsChecked = (label: string, world: GrantWorld, each: AskCase, ask: Acc
     expect(spanned, `${label}: the span names the checked repository`).toEqual([world.repository]);
   });
 
-// V12. Plant: drop `Object.freeze(this)` from the constructor ((k1) to (k4) red); `Object.seal(this)` in its place ((k1) r1 red); drop the
+// V13. Plant: drop `Object.freeze(this)` from the constructor ((k1) to (k4) red); `Object.seal(this)` in its place ((k1) r1 red); drop the
 // freeze of `attributes` ((i3), (i4) red); drop the freeze of the actions list ((i1), (i2) red); keep the decode in `make` ((n) red); an
 // unfrozen copy of the actions in `attributes` (every class red); drop the `Actions` decode and keep `ordered` ((n) empty list red); drop
 // `Object.freeze(this.prototype)` ((o2) red); drop `Object.freeze(this)` from the static block ((o1) red); a public proof field for `#proof` ((x) red).
 it.effect.prop(
-  "V12 an ask is frozen when made: each move a program could make on an ask, its actions, its attributes, its class or its prototype is refused and leaves it as it was, and the grant after it asks the host for the checked repository and actions, or dies with the host asked nothing",
+  "V13 an ask is frozen when made: each move a program could make on an ask, its actions, its attributes, its class or its prototype is refused and leaves it as it was, and the grant after it asks the host for the checked repository and actions, or dies with the host asked nothing",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {

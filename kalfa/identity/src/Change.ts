@@ -22,6 +22,9 @@ export const Created = Schema.TaggedStruct("created", {
   sheet: KeyId,
 });
 
+/** An agent's id and name, as a grant of kind `agent` and a `joined` name it. */
+const Named = Schema.Struct({ id: AgentId, name: AgentName });
+
 /**
  * A key of a human lets one new key in. A grant of kind `agent` names the agent, its id and its name, and no other grant names one. A grant that names an invite
  * lets in the key that accepted it.
@@ -32,7 +35,7 @@ export const Granted = Schema.TaggedStruct("granted", {
   project: ProjectId,
   key: KeyId,
   kind: Schema.Literals(["human", "window", "agent", "hands", "command"]),
-  agent: Schema.optionalKey(Schema.Struct({ id: AgentId, name: AgentName })),
+  agent: Schema.optionalKey(Named),
   invite: Schema.optionalKey(KeyId),
 }).check(
   Schema.makeFilter(
@@ -101,11 +104,25 @@ export const Added = Schema.TaggedStruct("added", {
 export const Rotated = Schema.TaggedStruct("rotated", { project: ProjectId, key: KeyId, next: KeyId });
 
 /**
+ * A key of kind `human` summons one agent that acts for the signer's human and holds no key. The id is the summoner's own; it is never used again.
+ *
+ * @category models
+ */
+export const Joined = Schema.TaggedStruct("joined", { project: ProjectId, agent: Named });
+
+/**
+ * A key of kind `human` of a summoned agent's own human makes the agent leave. Its name is free again; its id never is.
+ *
+ * @category models
+ */
+export const Left = Schema.TaggedStruct("left", { project: ProjectId, agent: AgentId });
+
+/**
  * Every change.
  *
  * @category models
  */
-export const Change = Schema.Union([Created, Granted, Revoked, Invited, Accepted, Added, Rotated]).pipe(
+export const Change = Schema.Union([Created, Granted, Revoked, Invited, Accepted, Added, Rotated, Joined, Left]).pipe(
   Schema.toTaggedUnion("_tag"),
 );
 

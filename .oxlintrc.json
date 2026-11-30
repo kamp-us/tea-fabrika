@@ -122,7 +122,6 @@
     // next/, kalfa/ and CI tooling: split when next touched (0098).
     { "files": [".github/ci/gate.repo.test.ts"], "rules": { "max-lines": ["error", 1120] } },
     { "files": [".github/ci/scheduled.test.ts"], "rules": { "max-lines": ["error", 1250] } },
-    { "files": ["kalfa/ci/src/CI.test.ts"], "rules": { "max-lines": ["error", 2531] } },
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
     { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },
     { "files": ["kalfa/config/src/Cli.test.ts"], "rules": { "max-lines": ["error", 1150] } },
@@ -237,10 +236,6 @@
       "rules": { "max-lines": ["error", 2423] }
     },
     { "files": ["next/packages/libfabrika/src/runtime/StartChildTest.ts"], "rules": { "max-lines": ["error", 2296] } },
-    {
-      "files": ["next/packages/libfabrika/src/runtime/internal/supervisor.laws.test.ts"],
-      "rules": { "max-lines": ["error", 1473] }
-    },
     { "files": ["next/packages/libfabrika/src/settings/TomlEdit.test.ts"], "rules": { "max-lines": ["error", 1049] } },
     { "files": ["next/packages/libfabrika/src/tasks/TasksTest.ts"], "rules": { "max-lines": ["error", 1338] } },
     {

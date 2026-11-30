@@ -2,8 +2,10 @@
 // it, and joins them once at the end, so no byte is copied on each chunk; past the cap every chunk is read and dropped.
 // F36 and F37: how a command reads a list whose length the caller limits (ticket 2894). The fold keeps the chunks on the one list the read
 // started with, so no list is copied on each chunk, and the read answers the list whole or the files limit at one entry over.
+// F38: the lister stops reading stdout once the list is full (ticket 2913). Its stdout goes on after the list, so a read that does not stop
+// pulls more, and a pull is what the law counts.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Duration, Effect, Result, Schema } from "effect";
+import { Arbitrary, Duration, Effect, PlatformError, Ref, Result, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { wideArb } from "../Credential.test-support.ts";
 import { expectFailure, settings } from "../Repository.test-support.ts";
@@ -185,6 +187,113 @@ it.effect.prop(
             );
           }
         }
+      }
+    }),
+  { arbitrary: { runs: 100, seed: 119120 } },
+);
+
+// One more whole entry, as each pull past the list gives it.
+const MORE = utf8.encode(`${META}\0more\0`);
+
+// How many pulls past the list the stdout gives before it fails: far more than any cap here needs (a cap is at most 51).
+const TAIL = 100;
+
+/** A stdout that does not end of its own: pull i gives list[i], each pull past the list gives MORE, and pull list.length + TAIL fails. Every pull is counted. */
+const endless = (
+  list: ReadonlyArray<Uint8Array>,
+  pulls: Ref.Ref<number>,
+): Stream.Stream<Uint8Array, PlatformError.PlatformError> =>
+  Stream.fromEffectRepeat(
+    Effect.flatMap(
+      Ref.getAndUpdate(pulls, (n) => n + 1),
+      (at) =>
+        at < list.length + TAIL
+          ? Effect.succeed(list[at] ?? MORE)
+          : Effect.fail(
+              PlatformError.badArgument({
+                module: "ChildProcess",
+                method: "stdout",
+                description: "read past the stop",
+              }),
+            ),
+    ),
+  );
+
+/** How many pulls it takes to hold cap + 1 entries: the least k whose first k chunks hold 2 * (cap + 1) NULs. */
+const stopAt = (list: ReadonlyArray<Uint8Array>, cap: number): number => {
+  const wanted = 2 * (cap + 1);
+  let nuls = 0;
+
+  for (const [at, chunk] of list.entries()) {
+    nuls += nulsOf([chunk]);
+
+    if (nuls >= wanted) {
+      return at + 1;
+    }
+  }
+
+  // Each pull past the list adds two NULs.
+  return list.length + Math.ceil((wanted - nuls) / 2);
+};
+
+/** The given spawner, with each child's stdout swapped for `endless` and its exit code noted when asked. */
+const endlessSpawner = (
+  inner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  list: ReadonlyArray<Uint8Array>,
+  pulls: Ref.Ref<number>,
+  asked: Ref.Ref<boolean>,
+): ChildProcessSpawner.ChildProcessSpawner["Service"] =>
+  ChildProcessSpawner.make((command) =>
+    Effect.map(inner.spawn(command), (handle) =>
+      ChildProcessSpawner.makeHandle({
+        ...handle,
+        stdout: endless(list, pulls),
+        exitCode: Effect.andThen(Ref.set(asked, true), handle.exitCode),
+      }),
+    ),
+  );
+
+// Plant (F38): `firstEntries`'s rule `() => true`, so the read goes on to the tail's failure; the rule `!full(entries + 1)`, so it stops one entry late;
+// `Sink.reduce` with no stop; ask `handle.exitCode` before the `full` check.
+it.effect.prop(
+  "F38 lister stops reading once the list is full: given a stdout that goes on after the list (one more entry each pull, then a failure), for any cap c it answers TooMany { limit: files, most: c } after exactly the pulls that hold c + 1 entries, pulls no more, and never asks the exit code",
+  {
+    paths: Arbitrary.array(wideArb, { minLength: 0, maxLength: 40 }),
+    places: Arbitrary.array(int(0, 1_000_000), { minLength: 1, maxLength: 63 }),
+    pick: int(0, 50),
+  },
+  ({ paths, places, pick }) =>
+    Effect.gen(function* () {
+      const list = cutAt(utf8.encode(paths.map((path) => `${META}\0${path}\0`).join("")), places);
+      const n = paths.length;
+      const stand = yield* standIn(() => ({ code: 0, stderr: ["warning: ", "a note"] }));
+
+      // (d) every class of cap: none, one less than the list, the list, one more, and a drawn one.
+      for (const cap of [0, Math.max(0, n - 1), n, n + 1, pick]) {
+        const pulls = yield* Ref.make(0);
+        const asked = yield* Ref.make(false);
+
+        const answer = yield* Effect.gen(function* () {
+          const spawner = endlessSpawner(yield* ChildProcessSpawner.ChildProcessSpawner, list, pulls, asked);
+
+          return yield* Effect.result(
+            lister(spawner, "/repo", {}, settings(), Duration.seconds(5))(["diff-tree", "-r", "-z"], cap),
+          );
+        }).pipe(Effect.provide(stand.layer));
+
+        expect(Result.isFailure(answer), `${n} entries, cap ${cap}: the files limit`).toBe(true);
+
+        if (Result.isFailure(answer)) {
+          expectFailure(
+            answer.failure,
+            Repository.TooMany,
+            { limit: "files", most: cap },
+            `${n} entries, cap ${cap}: TooMany at the cap`,
+          );
+        }
+
+        expect(yield* Ref.get(pulls), `${n} entries, cap ${cap}: pulls exactly to the stop`).toBe(stopAt(list, cap));
+        expect(yield* Ref.get(asked), `${n} entries, cap ${cap}: no exit code asked`).toBe(false);
       }
     }),
   { arbitrary: { runs: 100, seed: 119120 } },

@@ -7,6 +7,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Equal, type Layer, Option, Predicate, Result, Schema, type Tracer } from "effect";
 import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.ts";
+import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   accountTexts,
@@ -138,8 +139,8 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 
   describe(`${name}: the shared laws of a code host adapter`, () => {
     // Plant: answer by number alone (f); answer by repository alone (g); lose `mergedAs` in the held value (c); give a fork's source the target's
-    // repository (e); read a `Draft` as `Open` (a); read an `Open` as `Draft` (b); `/github` fails a gone fork or author (e2, l2), or reads a
-    // gone fork as the asked repository (e2).
+    // repository (e); read a `Draft` as `Open` (a); read an `Open` as `Draft` (b); `/github` fails a gone fork or a `user: null` (e2, l2), or reads a
+    // gone fork as the asked repository (e2); `/github` writes the ghost as an account of the `ghost` login's shape, which `AccountId` refuses (l2).
     it.effect.prop(
       "C1 one read: each held change request of every class is read back equal to what was held, and an id not held gives none, never an error",
       { drawn: scene },
@@ -278,7 +279,8 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
       run,
     );
 
-    // Plant: `/memory` ignores `states` (p); it compares the source's name only (q); `matches` takes a gone repository as any (q2).
+    // Plant: `/memory` ignores `states` (p); it compares the source's name only (q); `matches` takes a gone repository as any (q2); `matches` ignores
+    // `author` (u2, u3), compares accounts by name (u) or takes the ghost as any author (u2); `/github` drops the author key before `matches` (u2).
     it.effect.prop(
       "C4 filters: a list read gives exactly the held change requests the filter passes, ordered by number",
       { drawn: scene },
@@ -315,6 +317,23 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           expect(sizes.get("the source here"), "the source here is one change request").toBe(1);
           expect(sizes.get("the fork's source with the same name"), "and the fork's is another").toBe(1);
           expect(sizes.get("a source no one has"), "a source no one has gives none").toBe(0);
+
+          // An account is named by its id, whatever its name, and the ghost is one author of its own.
+          const byA = world.held.filter(
+            (each) =>
+              each.id.repository === world.repository &&
+              Author.Author.match(each.author, {
+                Account: ({ account }) => account.id === world.accounts.sameId[0].id,
+                Ghost: () => false,
+              }),
+          );
+
+          expect(sizes.get("a by another name"), "an account under another name gives every one by its id").toBe(
+            byA.length,
+          );
+          expect(byA.length, "and there are several").toBeGreaterThan(1);
+          expect(sizes.get("the ghost"), "the ghost is the author of one").toBe(1);
+          expect(sizes.get("draft here by the ghost"), "and a state, a source and the ghost together give it").toBe(1);
 
           yield* done("C4");
         }),

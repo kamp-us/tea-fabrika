@@ -160,7 +160,7 @@ export const created = (ctx: Ctx, device: number, sheet: number): Change.Change 
   });
 
 /** The agent a grant of kind `agent` names. */
-interface Named {
+export interface Named {
   readonly id: Ids.AgentId;
   readonly name: Ids.AgentName;
 }
@@ -501,9 +501,12 @@ export const keysFor = (ctx: Ctx, model: Model): ReadonlyArray<Key> =>
     state: stateFor(ctx, row.out),
   }));
 
+/** An agent's four fields every case has: its id, its name, its human and its key, if any. What the keyed-agent laws compare. */
+export type AgentHeld = Pick<Agent, "id" | "name" | "human" | "key">;
+
 /** The agents a project must hold for a model, in the order they came: one for each key of kind `agent`, with its key and its human. */
-export const agentsFor = (ctx: Ctx, model: Model): ReadonlyArray<Agent> =>
-  model.rows.flatMap((row): ReadonlyArray<Agent> =>
+export const agentsFor = (ctx: Ctx, model: Model): ReadonlyArray<AgentHeld> =>
+  model.rows.flatMap((row): ReadonlyArray<AgentHeld> =>
     row.agent === undefined
       ? []
       : [
@@ -517,7 +520,7 @@ export const agentsFor = (ctx: Ctx, model: Model): ReadonlyArray<Agent> =>
   );
 
 /** The agents a project holds, as plain data: what a law compares with `agentsFor`. */
-export const agentsHeld = (project: Project): ReadonlyArray<Agent> =>
+export const agentsHeld = (project: Project): ReadonlyArray<AgentHeld> =>
   project.agents.map((agent) => ({ id: agent.id, name: agent.name, human: agent.human, key: agent.key }));
 
 /** The keys a project holds, as plain data: what a law compares with `keysFor`. */

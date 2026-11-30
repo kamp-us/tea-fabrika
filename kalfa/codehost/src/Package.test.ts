@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as AccessGrant from "./AccessGrant.ts";
+import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as CodeHostTestEntry from "./CodeHostTest.ts";
@@ -129,7 +130,7 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
 });
 
 // K2. Plant: leave `Errors` out of the root; export a copy of `Read` and not the module itself; leave `Write` out of the root; export a copy of
-// `Comment`; leave `Issue` out of the root; export a copy of `AccessGrant`.
+// `Comment`; leave `Issue` out of the root; export a copy of `AccessGrant`; leave `Author` out of the root, or export a copy of it.
 it("K2 scenario: the root entry point gives the modules of the core, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(Codehost.CodeHost, "the service").toBe(CodeHost);
@@ -144,6 +145,7 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.Comment, "the comment").toBe(Comment);
   expect(Codehost.Issue, "the issue").toBe(Issue);
   expect(Codehost.AccessGrant, "the access grant").toBe(AccessGrant);
+  expect(Codehost.Author, "the author").toBe(Author);
 });
 
 // K3. Plant: export a shared writer from `CodeHost.ts`; export `writerOf` at the top of the root entry point; export the reader of a write's ask from
@@ -155,6 +157,7 @@ it("K3 scenario: every entry point of the manifest gives exactly its own names, 
       Codehost,
       [
         "AccessGrant",
+        "Author",
         "ChangeRequest",
         "CodeHost",
         "Comment",
