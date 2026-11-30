@@ -184,7 +184,7 @@ const strict = (ledger: RemoteLedger["Service"]) => {
   return {
     recorder: Recorder.Recorder.of({ record: (fact) => Effect.flatMap(factEntry(fact), append) }),
     publicKeys: PublicKeys.PublicKeys.of({
-      keep: (name, key) => append(keyEntry(name, key)),
+      keep: (name, _store, key) => append(keyEntry(name, key)),
       read: (name) => readKeys(ledger, name),
     }),
   };
@@ -206,13 +206,12 @@ export const layer: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys, never
 // ---- the keeping slots
 
 /**
- * What the keeping slots keep to send: a `Signed` entry, or a kept public key. A key is sent as the strict slots would keep it, so whether a
- * `Rotated` goes before it is read from the ledger at `connect`. The store that `Rotated` names is the key's own sign's: the key is kept first, and
- * its `Signed`, recorded next, gives it the store.
+ * What the keeping slots keep to send: a `Signed` entry, or a kept public key with the store it came from. A key is sent as the strict slots would
+ * keep it, so whether a `Rotated` goes before it is read from the ledger at `connect`, and that `Rotated` names the store the key was kept with.
  */
 type Kept = Data.TaggedEnum<{
   Use: { readonly pending: Pending };
-  Key: { readonly name: SecretName; readonly key: PublicKey; readonly store: typeof Name.StoreId.Type | undefined };
+  Key: { readonly name: SecretName; readonly key: PublicKey; readonly store: typeof Name.StoreId.Type };
 }>;
 
 const Kept = Data.taggedEnum<Kept>();
@@ -233,21 +232,20 @@ const State = Data.taggedEnum<State>();
 
 /**
  * Sends a key kept before connect as a first sign would have kept it on the ledger: it reads the name's kept keys, and sends `Rotated` first when
- * older ones are kept and this version is not. The key itself is always sent, so a key whose answer was lost goes again under its id. `Rotated`
- * names the store of the key's `Signed`; a key whose sign was interrupted between the keep and the record has no store to name and goes without it.
- * Both ids come from the version, so a resend is answered once.
+ * older ones are kept and this version is not, naming the store the key was kept from. The key itself is always sent, so a key whose answer was lost
+ * goes again under its id. Both ids come from the version, so a resend is answered once.
  */
 const sendKey = (
   ledger: RemoteLedger["Service"],
   name: SecretName,
   key: PublicKey,
-  store: typeof Name.StoreId.Type | undefined,
+  store: typeof Name.StoreId.Type,
 ): Effect.Effect<void, Refusal | Failure> =>
   Effect.gen(function* () {
     const before = yield* readKeys(ledger, name);
     const older = before.length > 0 && !before.some((each) => each.version === key.version);
 
-    if (older && store !== undefined) {
+    if (older) {
       const rotated = yield* factEntry(new Recorder.Rotated({ name, store, version: key.version }));
 
       yield* ledger.append(rotated.stream, rotated.id, rotated.entry);
@@ -313,17 +311,7 @@ export const keeping: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | Ke
               ? Effect.map(factEntry(fact), (pending) =>
                   State.Keeping({
                     ...held,
-                    pending: [
-                      ...held.pending.map((each) =>
-                        Kept.$is("Key")(each) &&
-                        each.store === undefined &&
-                        each.name === fact.name &&
-                        each.key.version === fact.version
-                          ? Kept.Key({ ...each, store: fact.store })
-                          : each,
-                      ),
-                      Kept.Use({ pending }),
-                    ],
+                    pending: [...held.pending, Kept.Use({ pending })],
                   }),
                 )
               : Effect.fail(notConnected()),
@@ -332,7 +320,7 @@ export const keeping: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | Ke
     });
 
     const publicKeys = PublicKeys.PublicKeys.of({
-      keep: (name, key) =>
+      keep: (name, store, key) =>
         either(
           (held) => {
             const kept = held.keys.get(name) ?? [];
@@ -341,12 +329,12 @@ export const keeping: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | Ke
               kept.some((each) => each.version === key.version)
                 ? held
                 : State.Keeping({
-                    pending: [...held.pending, Kept.Key({ name, key, store: undefined })],
+                    pending: [...held.pending, Kept.Key({ name, key, store })],
                     keys: new Map([...held.keys, [name, [...kept, key]]]),
                   }),
             );
           },
-          (slots) => slots.publicKeys.keep(name, key),
+          (slots) => slots.publicKeys.keep(name, store, key),
         ),
       read: (name) =>
         Effect.flatMap(SynchronizedRef.get(state), (current) =>

@@ -256,7 +256,7 @@ export const slots = (
       }).pipe(
         Context.add(MemoryStore.Recorded, { facts: Effect.sync(() => [...facts]) }),
         Context.add(PublicKeys.PublicKeys, {
-          keep: (name, key) =>
+          keep: (name, _store, key) =>
             Effect.suspend(() => {
               log.push("keep");
 

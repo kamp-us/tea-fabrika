@@ -67,13 +67,13 @@ const heldKeeps = (hold: Hold): Layer.Layer<PublicKeys.PublicKeys> =>
     Effect.map(Effect.service(PublicKeys.PublicKeys), (inner) =>
       PublicKeys.PublicKeys.of({
         read: inner.read,
-        keep: (name, key) =>
+        keep: (name, store, key) =>
           name === hold.name && key.version === hold.version
             ? Deferred.succeed(hold.entered, undefined).pipe(
                 Effect.andThen(Deferred.await(hold.open)),
-                Effect.andThen(inner.keep(name, key)),
+                Effect.andThen(inner.keep(name, store, key)),
               )
-            : inner.keep(name, key),
+            : inner.keep(name, store, key),
       }),
     ),
   ).pipe(Layer.provide(MemoryStore.publicKeys));

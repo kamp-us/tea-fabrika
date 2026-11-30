@@ -262,7 +262,7 @@ export const publicKeys: Layer.Layer<PublicKeys.PublicKeys> = Layer.sync(PublicK
   const kept = new Map<string, Array<typeof PublicKeys.PublicKey.Type>>();
 
   return {
-    keep: (name, key) =>
+    keep: (name, _store, key) =>
       Effect.sync(() => {
         const list = kept.get(name) ?? [];
 

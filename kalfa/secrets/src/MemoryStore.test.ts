@@ -116,6 +116,9 @@ StoreTest.generatesSuite(
 /** The name the reads below ask for. */
 const NAME = Schema.decodeUnknownSync(Name.SecretName)("transport/turn-key");
 
+/** The memory store's id, as a kept key names the store it came from. */
+const memoryId = Schema.decodeUnknownSync(Name.StoreId)(MemoryStore.store.id);
+
 /** A read of the memory store, which needs the `Signer` its generates port asks for, though a read never makes a key. */
 const memoryRead = (item: string) => holder(MemoryStore.store).read(item, NAME).pipe(Effect.provide(Signer.layer));
 
@@ -331,7 +334,7 @@ describe("the memory store", () => {
             const known = model.get(name) ?? [];
             const before = yield* slot.read(name);
 
-            yield* slot.keep(name, given);
+            yield* slot.keep(name, memoryId, given);
 
             const after = yield* slot.read(name);
 
@@ -352,6 +355,7 @@ describe("the memory store", () => {
               again += 1;
               yield* slot.keep(
                 Schema.decodeUnknownSync(Name.SecretName)(name),
+                memoryId,
                 key(Number(each.version), 1 - Signature.all.findIndex((one) => one.name === each.algorithm), [
                   ...each.spki,
                   1,
