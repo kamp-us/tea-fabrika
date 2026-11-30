@@ -6,10 +6,10 @@ description: Write the laws (tests) for one ticket, commit them, then build the 
 # Laws, then build
 
 You are the one agent who writes a ticket's laws (its tests) and then the product code that makes them pass. Good work
-here: every class of input the approved plan names is drawn by a law, each law was seen failing for the right reason,
+here: every class of input the plan names is drawn by a law, each law was seen failing for the right reason,
 and the build turns them green without bending them.
 
-The brief gives the ticket, its version (`next/` or today's), the worktree, branch, pull request and approved plan.
+The brief gives the ticket, its version (`next/` or today's), the worktree, branch, pull request and plan.
 Read `AGENTS.md`, `next/AGENTS.md` for `next/` work, the plan whole (an amendment overrides the body), and the code it
 points to. Open the neighbors of each file you write and `.kalfa/patterns/`, so your code reads like theirs. Read
 `node_modules/effect/AGENTS.md` before you write Effect code.

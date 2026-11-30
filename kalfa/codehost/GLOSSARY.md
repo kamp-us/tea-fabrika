@@ -133,6 +133,25 @@ _Avoid_: neutral, skipped, canceled, stale
 Putting a check, or a new state of one, on a commit.
 _Avoid_: report, set status, publish
 
+### Writes
+
+**Host commit**:
+A commit the host makes on a branch from an edit, with the branch moved to it only if the branch is where the caller
+saw it, or made when the caller says it is new. A Worker makes its commits this way, since it cannot run git.
+_Avoid_: push, upload, save, commit through the API, remote commit
+
+**Write**:
+An ask that changes something on the host, as a value: a host commit for now. It may fail as any write does, and only
+"may have applied" means something may have changed.
+_Avoid_: mutation, command, action (an access grant's word), request
+
+**May have applied**:
+A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.
+_Avoid_: unknown, timeout, maybe failed, partial
+
+Source control's words (edit, branch, ref, commit, parent) are used as they are. `RefMoved` keeps its Source control
+meaning; there is no new word for the lease.
+
 ### Rules and settings
 
 **Ref rule**:

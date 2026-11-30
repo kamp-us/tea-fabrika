@@ -1,6 +1,8 @@
-// G1 and G2: the guards of the core, on stand-in adapters that answer wrongly. Whatever adapter fills `Reads`, `get` checks the answer is about the ask
-// and counts a list itself. They run in memory on every pull request.
+// G1 to G3: the guards of the core, on stand-in adapters. Whatever adapter fills `Reads`, `get` checks the answer is about the ask and counts a list
+// itself (G1, G2); whatever adapter fills `Writes`, `write` hands it each write once and gives its answer unchanged (G3). They run in memory on every
+// pull request.
 import { expect, it } from "@effect/vitest";
+import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, Option, Predicate, Result } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
@@ -21,8 +23,18 @@ import {
   worldFrom,
 } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
-import type { ReadError } from "./Errors.ts";
+import { HostUnavailable, type ReadError, type WriteError, WriteMayHaveApplied } from "./Errors.ts";
+import {
+  type Calls,
+  COMMIT_REACHED,
+  commitScene,
+  commitWorld,
+  countingWrites,
+  reachedCommits,
+} from "./HostCommit.test-support.ts";
+import type * as HostCommit from "./HostCommit.ts";
 import * as Read from "./Read.ts";
+import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
@@ -191,6 +203,47 @@ it.effect.prop(
       );
 
       expect(spans.filter((span) => span.name === "codehost.get").length, "one span for the failed read").toBe(1);
+    }),
+  RUNS,
+);
+
+// G3. Plant: wrap the adapter's call in `Effect.retry`; map `WriteMayHaveApplied` to `HostUnavailable`.
+it.effect.prop(
+  "G3 the core writes once: on a stand-in adapter that answers HostUnavailable, an id or WriteMayHaveApplied, write hands it the ask exactly once and gives its answer unchanged",
+  { drawn: commitScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = commitWorld(drawn);
+      expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
+
+      const unavailable = new HostUnavailable({});
+      const unclear = new WriteMayHaveApplied({});
+
+      const answers: ReadonlyArray<{
+        readonly label: string;
+        readonly answer: Effect.Effect<CommitId, HostCommit.Failure | WriteError>;
+        readonly expected: Result.Result<CommitId, HostCommit.Failure | WriteError>;
+      }> = [
+        { label: "HostUnavailable", answer: Effect.fail(unavailable), expected: Result.fail(unavailable) },
+        { label: "an id", answer: Effect.succeed(world.c0), expected: Result.succeed(world.c0) },
+        { label: "WriteMayHaveApplied", answer: Effect.fail(unclear), expected: Result.fail(unclear) },
+      ];
+
+      for (const { label, answer, expected } of answers) {
+        const calls: Calls = { asks: [] };
+
+        const found = yield* Effect.result(
+          CodeHost.writer(countingWrites(answer, calls)).write(Write.Write.commit(world.asks.a)),
+        );
+
+        expect(calls.asks, `${label}: the adapter is handed the ask exactly once`).toEqual([world.asks.a]);
+        expect(calls.asks[0], `${label}: the very ask`).toBe(world.asks.a);
+        expect(Result.isSuccess(found), `${label}: the same kind of answer`).toBe(Result.isSuccess(expected));
+        expect(
+          Result.isSuccess(found) ? found.success : found.failure,
+          `${label}: the answer unchanged, the very value`,
+        ).toBe(Result.isSuccess(expected) ? expected.success : expected.failure);
+      }
     }),
   RUNS,
 );

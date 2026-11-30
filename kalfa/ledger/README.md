@@ -122,6 +122,65 @@ const found = (person: string) =>
   appends inside make no `ledger.append` span. Every append of a transaction takes the one clock reading made when it began.
 - **A `RemoteLedger` has no `transaction`** (a step cannot cross a wire); the providers that run where the log is (the memory ledger, SQLite, an object) do.
 
+## Stamps
+
+A stamp fills one slot of every entry's metadata, on the caller's side, before the Ledger sees the entry. Each package owns one slot and fills it; the
+Ledger reads no slot. The code name is `LedgerMiddleware`, after Effect's `RpcMiddleware`.
+
+```ts
+import { Context, Effect, Layer, Option } from "effect";
+import { EntryId, Ledger, LedgerMiddleware } from "@kalfa/ledger";
+import * as MemoryLedger from "@kalfa/ledger/memory";
+
+class Asker extends Context.Service<Asker, { readonly name: string }>()("app/Asker") {}
+
+// A package declares its tag: the slot's name, and what its layer needs.
+class AskerStamp extends LedgerMiddleware.Service<AskerStamp, { requires: Asker }>()("app/AskerStamp", { slot: "asker" }) {}
+
+// Its layer: an Effect read once per call, in the caller's context, that answers the slot's value for each entry.
+const asker = LedgerMiddleware.layer(AskerStamp, Effect.map(Effect.service(Asker), (who) => () => Option.some(who.name)));
+
+// The app wraps its Ledger with the stamps it wants, in its order.
+const ledger = LedgerMiddleware.wrap(AskerStamp).pipe(
+  Layer.provide(MemoryLedger.layer()),
+  Layer.provide(asker),
+  Layer.provide(Layer.succeed(Asker, Asker.of({ name: "the app" }))), // leave this out and the program does not compile
+);
+
+// A route says who asked around its handler; the caller's context wins over what the layer holds.
+const post = Effect.gen(function* () {
+  const ledger = yield* Ledger;
+
+  return yield* ledger.append("bot/actions", EntryId.make("comment-1"), { type: "CommentPosted", body: { issue: 2411 } });
+}).pipe(Effect.provideService(Asker, Asker.of({ name: "board-token" })));
+// kept metadata: { asker: "board-token" }
+```
+
+- **A tag** is a class made by `LedgerMiddleware.Service<Self, { requires }>()(id, { slot })`. `slot` is a static of the class, and `requires` is the
+  service its layer needs, in the types only. Its service is `{ fill }`: an `Effect` that cannot fail and needs nothing, of a function from an entry to
+  its slot's value, some JSON or none. A package encodes its value with its own schema first, as for a body, and decodes `entry.metadata[Tag.slot]` with
+  it on the way back.
+- **`layer(tag, fill)`** gives the tag's layer. `fill` may need only what the tag declares, and the layer needs exactly that, so an app that leaves out a
+  stamp's layer, or what that layer needs, does not compile. Each call runs `fill` in the caller's context merged over the layer's, so a service the caller
+  provides around a call wins. The span the layer was built in is left out, so `Effect.currentSpan` is the caller's span, and none for a call with none.
+- **`wrap(...tags)`** is a `Layer<Ledger>` over a `Ledger`: every `append`, and every `tx.append` inside a `transaction`, carries each tag's slot. The fills
+  run once per call, in the order given, before the call: once for a plain append and once for a whole transaction, however many appends its step makes.
+  Each tag's function is handed the entry as stamped so far. `read` is not touched. Two tags with one slot, or one tag twice, die when the layer is built,
+  naming the slot.
+- **A slot belongs to its stamp.** What a writer sent under a stamp's slot is replaced, and removed when the stamp answers none, so a forged value never
+  rides through. Every other slot the writer sent stays as it was, and the type and body are not touched.
+- **The caller's entry is read once**, as step 3 of an append reads it. An entry that is no plain object of `type`, `body` and maybe `metadata` is handed
+  on as it came. The metadata is read once, as step 6 reads it, and the stamps set their slots on the plain record that read gives. Metadata step 6 would refuse goes on, unstamped, with the type and body as read and metadata the Ledger refuses, so the Ledger refuses it naming its part, as it does with no stamp, and never reads the caller's entry again.
+- **The Ledger checks the stamped entry.** The size counts the stamps' bytes, a resend compares the type and body only (metadata takes no part), and the
+  entry keeps its first metadata.
+- **A fill that dies, or a function that throws,** is a defect of its package: the call dies and keeps nothing, and a transaction keeps none of its step's
+  appends.
+- **No span of its own.** A stamped append is the provider's one `ledger.append` and a stamped transaction its one `ledger.transaction`. The fills run
+  before the inner call, outside its span, so a trace stamp records the writer's span, and the `ledger.append` span is that span's child. No slot's value
+  goes into a span, a log line or a refusal.
+- **`stamp(tag)`** is one tag's stamp, read now, an `Effect<Stamp>` with `Stamp` the plain `(entry: NewEntry) => NewEntry`: for a package that builds an
+  entry by hand, or a test.
+
 ## Entry ids
 
 An `EntryId` is 1 to 255 characters of letters, digits, `-`, `_`, `.` and `:`. Another package's own id is this type under its own name, with no mapping:
@@ -187,20 +246,21 @@ refusal wins, and a refused append keeps nothing.
 
 ## The laws every provider passes
 
-`@kalfa/ledger/test` gives `suite`, `transactions` and `spans`, which take a `Subject` (how to make an empty ledger of the provider's kind with some settings,
-given as the Ledger and the `RemoteLedger`) and the number of runs and the time limit of each law, and `waits` and `streams`, which take a `RemoteSubject` (the
-same, given as the `RemoteLedger` alone, as a client over a connection has it; every `Subject` is one). `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
+`@kalfa/ledger/test` gives `suite`, `transactions`, `spans` and `stamps`, which take a `Subject` (how to make an empty ledger of the provider's kind with some
+settings, given as the Ledger and the `RemoteLedger`) and the number of runs and the time limit of each law, and `waits` and `streams`, which take a
+`RemoteSubject` (the same, given as the `RemoteLedger` alone, as a client over a connection has it; every `Subject` is one). `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
 expected revision and the two callers at one head, that no refusal holds a body or metadata, and that both keys of one build are one ledger). `waits`
 holds the laws of a wait (at once when past, only once grown, many at once, no reader's code inside an append, its guards), and `streams` those of a list
 (each matching name once, only kept streams, its guards). `transactions` holds the laws of a transaction (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
-makes its spans on the Ledger's own side runs apart. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
+makes its spans on the Ledger's own side runs apart. `stamps` holds the laws of stamps (two slots filled, read once in the caller's context, nothing in the ledger reads a slot, resends, the trace slot, spans, and a wrong build), and wraps the subject's ledger itself, so every provider runs it unchanged. The tools they use, `vitest` and `@effect/vitest`, are optional peers of the package, loaded by this entry point only.
 
 ```ts
 LedgerTest.suite("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 LedgerTest.transactions("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
-LedgerTest.spans("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 100, timeout: 60_000 });
-LedgerTest.waits("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
-LedgerTest.streams("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
+LedgerTest.spans("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
+LedgerTest.waits("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 300, timeout: 60_000 });
+LedgerTest.streams("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 300, timeout: 60_000 });
+LedgerTest.stamps("memory", { ledger: (settings) => MemoryLedger.layer(settings) }, { runs: 200, timeout: 60_000 });
 ```
 
 ## Spans

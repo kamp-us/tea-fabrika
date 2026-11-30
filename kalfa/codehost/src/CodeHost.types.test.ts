@@ -1,16 +1,22 @@
-// T1 to T4, the types of the service: what each read gives back, the four errors, the adapter's functions and the settings values, and the shape of the
+// T1 to T5, the types of the services: what each read gives back, the four errors, the adapter's functions and the settings values, and the shape of the
 // service and the memory host's layer. They are checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error`
 // below is a mistake the plan names, and it must stay a compile error. Each helper holds a law's lines, and its `it` only names it, so the file also
 // runs under vitest by path and holds no value the types alone could give.
 import { expectTypeOf, it } from "@effect/vitest";
+import type * as CommitEdit from "@kalfa/git/CommitEdit";
+import type { CommitId } from "@kalfa/git/CommitId";
+import type * as Ref from "@kalfa/git/Ref";
+import type * as Repository from "@kalfa/git/Repository";
 import { Effect, type Layer, Option } from "effect";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type * as Errors from "./Errors.ts";
+import * as HostCommit from "./HostCommit.ts";
 import type * as MemoryHost from "./MemoryHost.ts";
 import * as Read from "./Read.ts";
 import type * as RepositoryPath from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
+import * as Write from "./Write.ts";
 
 interface Parts {
   readonly id: ChangeRequest.ChangeRequestId;
@@ -149,12 +155,75 @@ const inputTypes = (fields: Fields, values: Settings.Values, mergedAs: ChangeReq
   return [badOne, badList, refused];
 };
 
-// T4. Plant: put `update` on `CodeHost`, and the shape line fails; give the memory host's layer a requirement, and the layer line fails.
+// T4. Plant: put `update` or `write` on `CodeHost`, and the shape line fails; put `trouble` on `Writer`, and its shape line fails; give the memory host's
+// layer a requirement, or leave `Writer` out of it, and the layer line fails.
 const serviceTypes = (layer: ReturnType<typeof MemoryHost.layer>) => {
   expectTypeOf<CodeHost.CodeHost["Service"]>().toEqualTypeOf<{
     readonly get: <A>(read: Read.Read<A>) => Effect.Effect<A, Errors.ReadError>;
   }>();
-  expectTypeOf(layer).toEqualTypeOf<Layer.Layer<CodeHost.CodeHost | MemoryHost.MemoryHost>>();
+  expectTypeOf<CodeHost.Writer["Service"]>().toEqualTypeOf<{
+    readonly write: <A, E>(write: Write.Write<A, E>) => Effect.Effect<A, E | Errors.WriteError>;
+  }>();
+  expectTypeOf(layer).toEqualTypeOf<Layer.Layer<CodeHost.CodeHost | CodeHost.Writer | MemoryHost.MemoryHost>>();
+};
+
+interface WriteParts {
+  readonly ask: HostCommit.HostCommit;
+  readonly writer: CodeHost.Writer["Service"];
+  readonly branch: Ref.BranchName;
+  readonly parent: CommitId;
+}
+
+// T5. Plant: make `Write`'s constructor public, and the `new` line compiles; add `WriteMayHaveApplied` to `ReadError`, and the never line fails; type
+// `changes` as `ReadonlyMap<string, …>`, and the edit line fails; type `write` as `(w: Write<unknown, unknown>) => Effect<unknown, …>`, and the answer
+// lines fail.
+const writeTypes = ({ ask, writer, branch, parent }: WriteParts) => {
+  expectTypeOf(Write.Write.commit(ask)).toEqualTypeOf<Write.Write<CommitId, HostCommit.Failure>>();
+  expectTypeOf(writer.write(Write.Write.commit(ask))).toEqualTypeOf<
+    Effect.Effect<CommitId, HostCommit.Failure | Errors.WriteError>
+  >();
+  expectTypeOf<Errors.WriteError>().toEqualTypeOf<
+    Errors.HostUnavailable | Errors.HostRefused | Errors.WriteMayHaveApplied
+  >();
+  expectTypeOf<Errors.WriteMayHaveApplied["_tag"]>().toEqualTypeOf<"WriteMayHaveApplied">();
+  expectTypeOf<Extract<Errors.ReadError, Errors.WriteMayHaveApplied>>().toBeNever();
+  expectTypeOf<HostCommit.Failure>().toEqualTypeOf<
+    | Repository.NoSuchCommit
+    | Repository.NotAFile
+    | Repository.PathInTheWay
+    | CommitEdit.NoChange
+    | Repository.RefMoved
+    | Repository.RefInTheWay
+  >();
+
+  // The edit of an ask is git's own Edit, each the other's type.
+  expectTypeOf<HostCommit.HostCommit["changes"]>().toEqualTypeOf<Repository.Edit>();
+
+  // An adapter's commit is one typed function, so an object of it is `Writes` with no cast.
+  const writes = {
+    commit: (_ask: HostCommit.HostCommit) => Effect.succeed(parent),
+  } satisfies Write.Writes;
+
+  expectTypeOf(CodeHost.writer(writes)).toEqualTypeOf<CodeHost.Writer["Service"]>();
+
+  // An object made first and passed after, so no check of an object literal's extra keys hides the real one: it is refused only because a write is nominal.
+  const name: Write.Name = "commit";
+  const forged = { name, attributes: {}, to: (_writes: Write.Writes) => Effect.succeed(parent) };
+
+  const refused = [
+    // @ts-expect-error an object with every public key of a write is no write: only the constructors of Write make one
+    writer.write(forged),
+    // @ts-expect-error the constructor is private: a caller cannot make a write of a made-up answer type with `new`
+    new Write.Write<string, never>("commit", {}, () => Effect.succeed("made up")),
+    // @ts-expect-error a commit answers a commit id, never a made-up type
+    writer.write<string, never>(Write.Write.commit(ask)),
+    // @ts-expect-error a branch the caller saw names where it saw it
+    new HostCommit.OnBranch({ branch }),
+    // @ts-expect-error a new branch names the parent of its commit
+    new HostCommit.NewBranch({ branch }),
+  ];
+
+  return [writes, refused];
 };
 
 it("T1 type: each read gives its own type, and a made-up answer, an object literal, a wrong argument and a missing filter do not compile", () => {
@@ -172,7 +241,12 @@ it("T3 type: an object of the two typed functions is Reads with no cast, and a w
   expectTypeOf(inputTypes).toBeFunction();
 });
 
-it("T4 type: CodeHost is exactly get, and the memory host's layer is a Layer of CodeHost and MemoryHost with no error and no requirement", () => {
+it("T4 type: CodeHost is exactly get, Writer exactly write, and the memory host's layer is a Layer of CodeHost, Writer and MemoryHost with no error and no requirement", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(serviceTypes).toBeFunction();
+});
+
+it("T5 type: a commit write is a Write of a CommitId and its failures, the writer gives them with WriteError, WriteError is exactly three classes and no read error, an ask's edit is git's Edit, and a made-up write or a branch with no parent does not compile", () => {
+  // type: checked by tsc; the helper holds the lines.
+  expectTypeOf(writeTypes).toBeFunction();
 });

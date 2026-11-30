@@ -11,6 +11,7 @@ import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
 import * as Root from "./index.ts";
 import * as Ledger from "./Ledger.ts";
+import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import * as Settings from "./Settings.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
@@ -127,8 +128,8 @@ const unavailable = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
   names.filter((name) => name.endsWith(part("Un", "available")));
 
 // E1 (amended). Plant: export a second `RemoteLedger` made again; leave `RevisionConflict` out of `Refusal`; put `EmptyTypes` in `Refusal`; export a copy of `EntryId` (the same schema made again); export a copy of `child`; drop `Placed` from
-// the root; export `Failure` with two members; name an export `ChatUnavailable`; export a second `Settings` made again.
-it("E1 scenario: the root entry point gives the Ledger, the RemoteLedger, the ids, the entries, the settings and the nine errors with the two unions, the very ones their files make", () => {
+// the root; export `Failure` with two members; name an export `ChatUnavailable`; export a second `Settings` made again; export a copy of `wrap` from the root (2084).
+it("E1 scenario: the root entry point gives the Ledger, the RemoteLedger, the ids, the entries, the settings, the nine errors with the two unions and the stamps' module, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(Root.Ledger, "the service").toBe(Ledger.Ledger);
   expect(Root.RemoteLedger, "the service as a client reaches it").toBe(Ledger.RemoteLedger);
@@ -156,6 +157,12 @@ it("E1 scenario: the root entry point gives the Ledger, the RemoteLedger, the id
   expect(Root.StorageFailed, "StorageFailed").toBe(Errors.StorageFailed);
   expect(Root.Refusal, "the refusals").toBe(Errors.Refusal);
   expect(Root.Failure, "the failures").toBe(Errors.Failure);
+
+  // The stamps' module, by its name, with its four calls as its file makes them.
+  expect(Root.LedgerMiddleware.Service, "the tag maker").toBe(LedgerMiddleware.Service);
+  expect(Root.LedgerMiddleware.layer, "a middleware's layer").toBe(LedgerMiddleware.layer);
+  expect(Root.LedgerMiddleware.stamp, "one tag's stamp").toBe(LedgerMiddleware.stamp);
+  expect(Root.LedgerMiddleware.wrap, "the wrap").toBe(LedgerMiddleware.wrap);
 
   expect(
     new Set(Errors.Refusal.members),

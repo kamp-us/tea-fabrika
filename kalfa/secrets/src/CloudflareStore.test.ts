@@ -499,8 +499,8 @@ describe("the Cloudflare store", () => {
 
   /**
    * One start and one fetch of `name` from the binding `item` holding `text`, on the Worker version `id`: what the fetch gave, the facts, and every
-   * span the start and the fetch made. A store's port runs in the context the start took, so a span or an annotation it makes lands under
-   * `secrets.layer`, and only a watch over both sees it.
+   * span the start and the fetch made. A store's port runs in the caller's context over the one the start took, so a span it made would land
+   * under `secrets.fetch` and the list would show it. The watch also covers the start, to see `secrets.layer`.
    */
   const fetchThrough = (name: string, item: string, text: string, id: string) =>
     Effect.gen(function* () {
@@ -577,7 +577,8 @@ describe("the Cloudflare store", () => {
 
   const ids = Arbitrary.schema(Schema.String.check(Schema.isUUID()));
 
-  // C6. Plant: add a span `secrets.cloudflare.read` in the store; annotate the current span with the item; record version `1`.
+  // C6. Plant: add a span `secrets.cloudflare.read` in the store; annotate the current span with `kalfa.secrets.item` in the store's `read`; record
+  // version `1`.
   it.effect.prop(
     "C6 the TURN key: transport/turn-key, declared with Secret.make and routed to cloudflare item TURN_KEY, fetches the text there whole, records one Fetched with the Worker version's id and ends one span secrets.fetch with the name, the store and the version, neither holding the value",
     { texture: valueTexture, id: ids },

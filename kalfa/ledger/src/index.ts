@@ -15,3 +15,5 @@ export * from "./Errors.ts";
 export * from "./Ledger.ts";
 
 export * from "./Settings.ts";
+
+export * as LedgerMiddleware from "./LedgerMiddleware.ts";

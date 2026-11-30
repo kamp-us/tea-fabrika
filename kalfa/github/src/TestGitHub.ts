@@ -29,7 +29,7 @@ type OperationRoute<Op extends GitHub.AnyRoute> =
     Schema.Constraint,
     Schema.Constraint,
     "json" | "text",
-    "login" | "none"
+    "login" | "none" | "app"
   >
     ? R
     : never;
@@ -41,7 +41,7 @@ type OperationBody<Op extends GitHub.AnyRoute> =
     Schema.Constraint,
     Schema.Constraint,
     infer B,
-    "login" | "none"
+    "login" | "none" | "app"
   >
     ? B
     : never;
@@ -62,7 +62,7 @@ export interface Asked<Op extends GitHub.AnyRoute> {
     Schema.Constraint,
     infer P extends Schema.Constraint,
     "json" | "text",
-    "login" | "none"
+    "login" | "none" | "app"
   >
     ? Check.AskedBody<P, R>
     : never;
