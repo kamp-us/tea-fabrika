@@ -47,6 +47,25 @@ but a smaller surface costs nothing and T6 already holds it.
 They are no word a caller of the package sees (the root exports neither), so no glossary entry. The README's
 "An adapter's side" names them.
 
+**Call 5, 80% (amendment, fix round 1 of the review): each layer's `Writer` carries a write with that layer's own adapter
+values, never the caller's.** The review found path 4 still open: `writer` was one shared value, and a write read its
+adapter from the caller's context. So a program could build a fresh `MemoryHost.layer(...)`, take its `Writer`, and
+call `write` inside the app's context: it posted on the app's real host, and the app's recorder saw nothing. Now
+`src/internal/write.ts` exports `writerOver(adapters)`, where `adapters` is the `Context` of the layer's own
+`Commits` and `Comments`. Its `write` takes the caller's context, removes both adapter keys from it, adds the layer's
+own, and carries the write in that. A kind the layer does not offer is simply absent: no "no such kind" branch, no
+guard. The write keeps its kind in `R` as today, and a write of a kind the layer lacks dies when it runs ("service not
+found"), since the caller's adapter of that kind is never used. The shared `writer` value goes away. Each layer
+builds `writerOver` from the same `Context` it provides, so it offers every kind it provides. Doubt (the 20%):
+whether removing the caller's adapter for a kind the layer lacks, instead of leaving it, is the right default; leaving
+it would reopen path 4 for that kind.
+
+The laws of this amendment: F6 (a fresh layer's `Writer`, used in the app's context, reaches no adapter of the app's
+host, over `/memory` and `/github`); F1 and F2 probe every value the layer adds, `Writer`, `CodeHost` and the memory
+controls included, for "the host is as it was", and hold the "no key at all" check on the adapter values only; the
+probe reads each class's own keys (statics) too, and calls each function with the value itself first; K3 holds the
+whole export list of every entry point in `package.json`.
+
 ## The forge paths, all four
 
 | # | Path | Today | After |
