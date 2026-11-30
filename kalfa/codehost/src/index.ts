@@ -1,9 +1,9 @@
 /**
- * The root entry point of `@kalfa/codehost`: read a change request from a code host, and what a host answers.
+ * The root entry point of `@kalfa/codehost`: read a change request from a code host, make a commit on a branch through it, and what a host answers.
  *
  * **Details**
  *
- * `CodeHost` is the service and `Read` the value that asks it. A host held in memory is `@kalfa/codehost/memory`, and the laws every host adapter passes are `@kalfa/codehost/test`.
+ * `CodeHost` is the service that reads and `Read` the value that asks it; `CodeHost.Writer` is the service that writes and `Write` the value it carries out. A host held in memory is `@kalfa/codehost/memory`, and the laws every host adapter passes are `@kalfa/codehost/test`.
  */
 /**
  * The change request classes, its id, source branch and filter.
@@ -13,14 +13,14 @@
 export * as ChangeRequest from "./ChangeRequest.ts";
 
 /**
- * The service that reads from a host, and `make`, which wraps an adapter's reads.
+ * The services that read from a host and write to it, and `make` and `writer`, which wrap an adapter's reads and writes.
  *
  * @category services
  */
 export * as CodeHost from "./CodeHost.ts";
 
 /**
- * The four ways a read fails.
+ * How a read or a write fails.
  *
  * @category errors
  */
@@ -32,6 +32,13 @@ export * as Errors from "./Errors.ts";
  * @category models
  */
 export * as HostAccount from "./HostAccount.ts";
+
+/**
+ * A host commit: the ask of one commit on a branch, and every failure of its own.
+ *
+ * @category writes
+ */
+export * as HostCommit from "./HostCommit.ts";
 
 /**
  * A question to the host as a value, and the typed functions an adapter fills.
@@ -53,3 +60,10 @@ export * as RepositoryPath from "./RepositoryPath.ts";
  * @category settings
  */
 export * as Settings from "./Settings.ts";
+
+/**
+ * A change to the host as a value, and the typed functions an adapter fills.
+ *
+ * @category writes
+ */
+export * as Write from "./Write.ts";
