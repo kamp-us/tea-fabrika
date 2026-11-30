@@ -20,8 +20,8 @@ export const SPACE = "fabrika-client";
 
 export const refused = { reason: "bad_signature" };
 
-// P1's saved vectors (fixtures/next/sshsig/README.md), made once by real `ssh-keygen -Y sign`.
-const VECTORS = resolve(import.meta.dirname, "../../../../../fixtures/next/sshsig");
+// P1's saved vectors (../../fixtures/sshsig/README.md), made once by real `ssh-keygen -Y sign`.
+const VECTORS = resolve(import.meta.dirname, "../../fixtures/sshsig");
 
 export const at = (name: string): string => readFileSync(join(VECTORS, name), "utf8");
 

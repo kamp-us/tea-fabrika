@@ -44,7 +44,7 @@ LedgerTest.streams("memory", memory, { runs: 300, timeout: 60_000 });
 // scenario: one call of `stamps` on the memory ledger; the suite carries the generated laws.
 LedgerTest.stamps("memory", memory, { runs: 200, timeout: 60_000 });
 
-// M2. Plant: skip the one read and spread the caller's entry, so B1 and B4 fail (a getter entry dies); hand `tx.append` on unstamped and `append` stamped twice,
+// M2. Plant: skip the one read and spread the caller's entry, so B1 fails (a getter entry dies); hand `tx.append` on unstamped and `append` stamped twice,
 // so T4 fails. scenario: three calls on the memory ledger under `wrap()`; the suites carry the generated laws.
 const wrappedMemory: LedgerTest.Subject<never> = {
   ledger: (settings) => LedgerMiddleware.wrap().pipe(Layer.provide(MemoryLedger.layer(settings))),

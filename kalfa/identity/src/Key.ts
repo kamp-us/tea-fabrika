@@ -1,8 +1,8 @@
 /**
- * A key of a project: what it acts as, whose it is, how it came in and whether it is still in.
+ * A key of a project: what it acts as, whose it is, how it came in and whether it is still in, and an agent of a project.
  */
-import { Schema } from "effect";
-import { type HumanId, KeyId } from "./Ids.ts";
+import { type Option, Schema } from "effect";
+import { type AgentId, type AgentName, type HumanId, KeyId } from "./Ids.ts";
 
 /**
  * What a key acts as.
@@ -52,4 +52,17 @@ export interface Key {
 export interface Human {
   readonly id: HumanId;
   readonly origin: typeof Origin.cases.created.Type;
+}
+
+/**
+ * An agent of a project: its id, never used again, its name, the human it acts for, and the key it signs in with. A keyed agent's key is always some; an agent
+ * that holds no key has none. An agent stays in the project forever, as a key does.
+ *
+ * @category models
+ */
+export interface Agent {
+  readonly id: AgentId;
+  readonly name: AgentName;
+  readonly human: HumanId;
+  readonly key: Option.Option<KeyId>;
 }

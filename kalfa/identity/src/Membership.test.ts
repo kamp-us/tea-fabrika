@@ -8,6 +8,7 @@ import {
   bytesOf,
   created,
   emptyBook,
+  fixedAgents,
   flipped,
   sceneTexture,
   signedMove,
@@ -181,6 +182,7 @@ it.effect(
         other: "u4",
         human: "u4",
         picks: [1],
+        ...fixedAgents,
       });
       const signed = items[0]?.signed ?? fail();
 

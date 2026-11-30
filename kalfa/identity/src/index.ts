@@ -1,10 +1,11 @@
 /**
- * The root entry point of `@kalfa/identity`: a project's keys, each change signed over exact bytes, the pure value that applies them, and the
- * Membership service that keeps them in a membership log.
+ * The root entry point of `@kalfa/identity`: a project's keys and agents, each change signed over exact bytes, the pure value that applies them, sign-in and
+ * the sender it finds, and the Membership service that keeps the changes in a membership log.
  *
  * **Details**
  *
- * `Project.created` and `project.apply` are plain calls that answer a `Result`; `Signed.make` is an Effect whose error and needs are the signer's.
+ * `Project.created`, `project.apply` and `SignIn.check` are plain calls that answer a `Result`; `Signed.make` and `SignIn.prove` are Effects whose error and
+ * needs are the signer's.
  * `Membership` reads and submits through a `MembershipLog`; `@kalfa/identity/memory` gives one kept in the process, and `@kalfa/identity/test` the laws
  * every log passes.
  */
@@ -29,9 +30,33 @@ export {
    * @category failures
    */
   IdentityUnavailable,
+  /**
+   * A sign-in refused: one answer for every reason, so it never tells who is in.
+   *
+   * @category refusals
+   */
+  SignInRefused,
+  /**
+   * A key that proved itself at sign-in and that the project never had. The gateway keeps its connection waiting.
+   *
+   * @category refusals
+   */
+  UnknownKey,
 } from "./Errors.ts";
 
 export {
+  /**
+   * An agent's id: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id. It is never used again.
+   *
+   * @category models
+   */
+  AgentId,
+  /**
+   * An agent's name: 1 to 64 letters, digits, `-` and `_`, unique among its human's agents that are still here.
+   *
+   * @category models
+   */
+  AgentName,
   /**
    * A human's id: 1 to 64 letters, digits, `-` and `_`.
    *
@@ -68,6 +93,12 @@ export {
 } from "./Key.ts";
 
 export type {
+  /**
+   * An agent of a project: its id, its name, the human it acts for and the key it signs in with, if it has one.
+   *
+   * @category models
+   */
+  Agent,
   /**
    * A human of a project.
    *
@@ -114,6 +145,22 @@ export {
    */
   Project,
 } from "./Project.ts";
+
+export {
+  /**
+   * Who an input came from: a window, hands, command or agent sender, each with the human it acts for.
+   *
+   * @category models
+   */
+  Sender,
+} from "./Sender.ts";
+
+/**
+ * Sign-in: the challenge, the proof a client makes with `prove`, and the pure `check` that finds its sender.
+ *
+ * @category models
+ */
+export * as SignIn from "./SignIn.ts";
 
 /**
  * A change with the key that signed it, the exact text and the signature, and the one call that makes it.

@@ -1,8 +1,9 @@
 # @kalfa/identity
 
-A project's keys, each change signed over exact bytes, one pure value that applies them in order, and the `Membership` service that
-keeps them in a membership log. The first slice is https://github.com/kamp-us/tea-fabrika/issues/2110, the service
-https://github.com/kamp-us/tea-fabrika/issues/2111. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+A project's keys and agents, each change signed over exact bytes, one pure value that applies them in order, sign-in and the sender
+it finds, and the `Membership` service that keeps the changes in a membership log. The first slice is
+https://github.com/kamp-us/tea-fabrika/issues/2110, the service https://github.com/kamp-us/tea-fabrika/issues/2111, sign-in
+https://github.com/kamp-us/tea-fabrika/issues/2112. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports no Node module and no telemetry. Of this repository's packages it imports only the Ledger's three failure classes,
 `Unreachable`, `StorageFailed` and `BadRow`, by name, in `src/Errors.ts` alone (decision 0091). Its `/memory` and `/test` entry
@@ -35,8 +36,72 @@ const next = Result.flatMap(started, (project) => project.apply(granted)); // Re
   changes the project it is called on, and the same value on the same project always gives the same answer.
 - **`project.keys`** lists every key in the order it came, in or out. A key that is out stays in the list for good, so it can never
   come back in, by a new grant or by an old one sent again.
-- **A project is frozen.** The project, its lists, every key, its origin and its state are frozen, and the constructor takes a token
-  only `Project.ts` holds. So even code past the types cannot add a key that no change let in.
+- **`project.agents`** lists every agent in the order it came, with its id, its name, its human and its key. An agent whose key is
+  out stays in the list, so its id is never used again.
+- **A project is frozen.** The project, its lists, every key, its origin and its state, and every agent are frozen, and the
+  constructor takes a token only `Project.ts` holds. So even code past the types cannot add a key that no change let in.
+
+## Agent grants
+
+A grant of kind `agent` names the agent, its id and its name, and no other grant names one:
+
+```text
+{"_tag":"granted","project":"p1","key":"ed25519:<43 characters>","kind":"agent","agent":{"id":"a1","name":"lead"}}\n
+```
+
+An agent's id is 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id, and it is never used again. Its
+name is 1 to 64 letters, digits, `-` and `_`, unique among its human's agents whose key is in. A grant of kind `agent` with no
+`agent` field, or of another kind with one, is `NotAChange`. Every other grant has the same text it had before agents.
+
+## Sign-in
+
+```ts
+import { SignIn } from "@kalfa/identity";
+
+// The client, on a connection: it signs the gateway's challenge inside Identity's sign-in text.
+const proof = yield* SignIn.prove(projectId, challenge, signer); // Effect<Proof, E, R>, one span, identity.prove
+
+// The gateway, in the app: a plain call.
+const answer = SignIn.check(project, proof, challenge); // Result<Sender, UnknownKey | SignInRefused>
+project.sender(key); // Option<Sender>: the sender check gives, or none
+```
+
+The gateway draws 32 bytes for each connection, makes the challenge with `SignIn.fromBytes` (43 base64url characters, one text per
+value), and spends it once. That is the app's: `check` cannot tell a fresh challenge from one used before. A proof is the client's
+key and its signature, and claims nothing else. The client signs exactly these bytes:
+
+```text
+kalfa-identity-sign-in\n<project id>\n<challenge>\n
+```
+
+The text starts with `k` and every change text starts with `{`, so a sign-in text is never a change and a change text is never a
+sign-in text. It holds the project, so a proof made for one project is no proof at another, even for a key both hold. It holds no
+key: the signature checks against the key the proof names.
+
+`check` runs four steps, in order:
+
+1. The signature checks against the proof's key over the sign-in text of this project and challenge, else `SignInRefused`. It comes
+   first, so nobody can name a key they do not hold and learn it is unknown.
+2. The project never had the key, in or out: `UnknownKey` with that key. The gateway keeps the connection waiting.
+3. The key is in and of a client kind: its sender.
+4. Else `SignInRefused`: the key is out, or of a kind that never signs in (`human`, `passkey`, `recovery`).
+
+`SignInRefused` has no field and one message, so a refusal never tells who is in. `UnknownKey` holds only the key that proved itself.
+
+### Sender
+
+`Sender` is a Schema of four kinds, each with `actsFor`, the human it acts for:
+
+| Kind | Fields |
+|---|---|
+| `window`, `hands`, `command` | `key`, `actsFor` |
+| `agent` | `id`, `name`, `actsFor`, and `key` for an agent that signs in with one |
+
+A key of kind `window`, `hands` or `command` acts for its own human, who is the human of the key that granted it. An agent's key gives
+the agent its grant named. `project.sender(key)` gives the same sender `check` gives, without a proof.
+
+Every key above a sender is live: only a key of kind `human` grants, every such key is a root, and a revoke takes out every client key
+its target let in. Law Q7 holds that over every history.
 
 ## Membership
 
@@ -106,6 +171,9 @@ cause is written as `<redacted>`.
 | `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.reason` when refused |
 | `identity.view` | `kalfa.identity.project` and `kalfa.identity.revision` when a project is held |
 | `identity.changes` | one per catch-up a subscriber's stream runs, with the project and revision after it |
+| `identity.prove` | `kalfa.identity.project` and `kalfa.identity.key`; the signer's span is its child |
+
+`SignIn.check` and `project.sender` make no span: they are plain calls, and the gateway's span is the app's.
 
 A stream held open for days writes a span per wake, since a span is written only when it ends. No signature, body or private key
 goes in a span or an error.
@@ -142,7 +210,9 @@ never disagree. The check has three steps, in order:
 5. The change names this project, else `OtherProject`.
 6. It is not a `created`, else `AlreadyCreated`.
 7. The signing key is of kind `human`, else `NotHuman`.
-8. A grant: the key is not in the project, in or out, else `KeyKnown`. It comes in with its granter's human.
+8. A grant: the key is not in the project, in or out, else `KeyKnown`. A grant of kind `agent`: its id is no agent's id in the
+   project, now or before, else `AgentKnown`; its name is not the name of an agent of the signer's human whose key is in, else
+   `NameTaken`. The key comes in with its granter's human, and the agent with it.
 9. A revoke: the key is in the project and in, else `NotIn`; it is not the signer, else `SelfRevoke`; it is not the sheet, else
    `SheetNotRevoked`. It goes out, and so does every key that is in, of kind `window`, `agent`, `hands` or `command`, that it let in.
    A key of kind `human` never goes out with another: every device is an equal root.
@@ -155,9 +225,11 @@ the device and the signature checks against it), then `KeyKnown` when the device
 | Value | May go | Never goes |
 |---|---|---|
 | A private key | the Signer's closure, owned by Secrets or a test | any value Identity makes or keeps, a span, an error |
-| A public key (a `KeyId`) | changes, `Signed.key`, the project, the span's `kalfa.identity.key` | nowhere it is secret: it is public |
+| A public key (a `KeyId`) | changes, `Signed.key`, the project, `Proof.key`, `UnknownKey.key`, `Sender.key`, the span's `kalfa.identity.key` | nowhere it is secret: it is public |
 | A signature | `Signed.signature` only | the project, a `Key`, `ChangeRefused`, a span |
 | The signed text | `Signed.body` | a span, `ChangeRefused` |
+| A proof's signature | `Proof.signature`, from the client to the gateway | `Sender`, `UnknownKey`, `SignInRefused`, a span |
+| The sign-in text, with the challenge | the bytes handed to the signer, and the check's verify | a span, an error |
 
 2111 and 2118 keep `Signed` whole when they store a change: `grantedBy` comes from `Signed.key`, which is outside the signed body, so
 a log of bodies alone could never rebuild the cascade.

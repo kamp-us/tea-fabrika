@@ -2,10 +2,13 @@
 // project is a pure value. They run in memory on every pull request. Each law that names a class of the plan makes one value of that class in every run, so every class is reached in every run.
 import { expect, it } from "@effect/vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { Effect, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 import { Base64Url } from "effect/encoding";
 import * as Change from "./Change.ts";
 import {
+  agentFor,
+  agentsFor,
+  agentsHeld,
   answer,
   contextFor,
   created,
@@ -24,6 +27,7 @@ import {
   keysHeld,
   keysFor,
   livesIn,
+  misnamed,
   modelAfter,
   modelCreated,
   N,
@@ -406,6 +410,105 @@ it.effect.prop(
   { arbitrary: { runs: 50, seed: SEED } },
 );
 
+// G2. Plant: check only ids of agents whose key is in ((n1)'s out line is red); count an out agent's name as taken ((n3) is red); drop the name check ((n2) is red);
+// drop the struct check ((n4) is taken).
+it.effect.prop(
+  "G2 agent grants: a key of kind human lets in an agent's key, and the agent comes onto the project's agents last, with its id, its name, the signer's human and its key; an id an agent had, its key in or out, is AgentKnown; a name an agent of the human holds while its key is in is NameTaken; a name whose agent's key is out is free; and an agent field that does not fit the kind is NotAChange",
+  { scene: sceneTexture, at: between(0, 1_000_000) },
+  ({ scene, at }) =>
+    Effect.sync(() => {
+      const { fixture, ctx, pair, project } = world(scene);
+      const id = (text: string) => Ids.AgentId.make(`${text}${at}`);
+      const name = (text: string) => Ids.AgentName.make(`${text}${at}`);
+      const agentGrant = (
+        signer: number,
+        target: number,
+        agent: { readonly id: Ids.AgentId; readonly name: Ids.AgentName },
+      ): Extract<Move, { readonly _: "grant" }> => ({
+        _: "grant",
+        signer,
+        target,
+        kind: "agent",
+        agent,
+      });
+      const lands = (move: Extract<Move, { readonly _: "grant" }>, label: string) => {
+        const next = project.apply(signedMove(ctx, move));
+        const agent = move.agent ?? agentFor(move.target);
+
+        expect(answer(next), `${label}: taken`).toBe("ok");
+        expect(agentsHeld(succeeded(next)), `${label}: the agent is last, the others as they were`).toEqual([
+          ...agentsHeld(project),
+          { id: agent.id, name: agent.name, human: ctx.human, key: Option.some(pair(move.target).key) },
+        ]);
+        expect(keysHeld(succeeded(next)).at(-1)?.id, `${label}: and its key is in`).toBe(pair(move.target).key);
+      };
+
+      expect(agentsHeld(project), "the fixture's agents: A, in, and R2, out").toEqual(agentsFor(ctx, fixture.model));
+      expect(agentsHeld(project).length, "two agents").toBe(2);
+
+      // A fresh agent, granted by the device and by a second human key, with the scene's drawn id and name, and with a fresh one.
+      for (const signer of [N.D, N.L]) {
+        const drawn = {
+          id: scene.agentIds[at % scene.agentIds.length] ?? id("d"),
+          name: scene.agentNames[at % scene.agentNames.length] ?? name("d"),
+        };
+        const move = agentGrant(signer, 600 + signer, drawn);
+        const verdict = judge(fixture.model, move);
+
+        if (verdict._ === "ok") {
+          lands(move, `key ${signer} grants a drawn agent`);
+        } else {
+          expect(answer(project.apply(signedMove(ctx, move))), `key ${signer}, a drawn agent the model refuses`).toBe(
+            verdict.reason,
+          );
+        }
+
+        lands(agentGrant(signer, 610 + signer, { id: id("f"), name: name("f") }), `key ${signer} grants a fresh agent`);
+      }
+
+      // (n1): A's id, A in; R2's id, R2 out.
+      for (const [label, n] of [
+        ["in", N.A],
+        ["out", N.R2],
+      ] as const) {
+        expect(
+          answer(project.apply(signedMove(ctx, agentGrant(N.D, 620, { id: agentFor(n).id, name: name("n1") })))),
+          `(n1) the id of an agent whose key is ${label}`,
+        ).toBe("AgentKnown");
+      }
+
+      // (n2): A's name, A in.
+      expect(
+        answer(project.apply(signedMove(ctx, agentGrant(N.L, 621, { id: id("n2"), name: agentFor(N.A).name })))),
+        "(n2) the name of an agent whose key is in",
+      ).toBe("NameTaken");
+
+      // (n3): R2's name, R2 out.
+      lands(
+        agentGrant(N.D, 622, { id: id("n3"), name: agentFor(N.R2).name }),
+        "(n3) the name of an agent whose key is out",
+      );
+
+      // (n4): an agent field that does not fit the kind, signed validly by the device.
+      for (const { id: label, body } of misnamed(ctx, 623)) {
+        expect(answer(project.apply(signText(body, pair(N.D)))), `(n4) ${label}`).toBe("NotAChange");
+      }
+
+      // A revoke of A frees its name, and never its id.
+      const freed = succeeded(project.apply(signedMove(ctx, revoke(N.D, N.A))));
+
+      expect(
+        answer(freed.apply(signedMove(ctx, agentGrant(N.D, 624, { id: id("n5"), name: agentFor(N.A).name })))),
+        "A's name, once A is out",
+      ).toBe("ok");
+      expect(
+        answer(freed.apply(signedMove(ctx, agentGrant(N.D, 625, { id: agentFor(N.A).id, name: name("n5") })))),
+        "A's id, once A is out",
+      ).toBe("AgentKnown");
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
+);
+
 const A3_RUNS = 300;
 
 /** What A3 saw across its runs: each answer and each kind of move. */
@@ -416,9 +519,10 @@ const counted = (kind: string): void => {
 };
 
 // A3. Plant: let a grant of kind human hang under its granter for the cascade ((a): the human key goes out with its granter); refuse a revoke whose key let nothing in ((c)); drop the cascade;
-// put every key a revoked key let in out, of any kind; leave a key's origin as `created` after a grant.
+// put every key a revoked key let in out, of any kind; leave a key's origin as `created` after a grant; check NameTaken before AgentKnown (a grant that hits both gets the
+// other reason); add the agent before the KeyKnown check.
 it.effect.prop(
-  "A3 model: for every history, each step's answer, accepted or refused and with which reason, and every key's id, kind, human, origin and state after it, are the model's",
+  "A3 model: for every history, each step's answer, accepted or refused and with which reason, every key's id, kind, human, origin and state after it, and every agent's id, name, human and key, are the model's",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -433,16 +537,22 @@ it.effect.prop(
         counted(`move ${step.move._}`);
         counted(step.verdict._ === "ok" ? "ok" : step.verdict.reason);
 
+        if (step.move._ === "grant" && step.move.kind === "agent") {
+          counted(`agent grant ${step.verdict._ === "ok" ? "ok" : step.verdict.reason}`);
+        }
+
         if (step.verdict._ === "ok") {
           expect(answer(result), `${label}: taken`).toBe("ok");
           project = succeeded(result);
           expect(keysHeld(project), `${label}: the keys after it`).toEqual(keysFor(ctx, step.verdict.model));
+          expect(agentsHeld(project), `${label}: the agents after it`).toEqual(agentsFor(ctx, step.verdict.model));
         } else {
           expect(answer(result), `${label}: refused with the model's reason`).toBe(step.verdict.reason);
         }
       }
 
       expect(keysHeld(project), "the keys after the history").toEqual(keysFor(ctx, modelAfter(steps)));
+      expect(agentsHeld(project), "the agents after the history").toEqual(agentsFor(ctx, modelAfter(steps)));
     }),
   { arbitrary: { runs: A3_RUNS, seed: SEED } },
 );
@@ -468,6 +578,9 @@ it("A3.1 scenario: the histories of A3 reached every answer and every kind of mo
     "NotIn",
     "SelfRevoke",
     "SheetNotRevoked",
+    "AgentKnown",
+    "NameTaken",
+    "agent grant ok",
     "move grant",
     "move revoke",
     "move created",
@@ -538,10 +651,15 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
-/** Each value a project holds that untyped code could change: the two lists, every key, and each key's origin and state. */
+/** Each value a project holds that untyped code could change: the three lists, every key, each key's origin and state, and every agent and its key. */
 const holdings = (project: Project): ReadonlyArray<readonly [string, object]> => [
   ["keys", project.keys],
   ["humans", project.humans],
+  ["agents", project.agents],
+  ...project.agents.flatMap((agent, index) => [
+    [`agent ${index}`, agent] as const,
+    [`agent ${index} key`, agent.key] as const,
+  ]),
   ...project.humans.map((human, index) => [`human ${index}`, human] as const),
   ...project.keys.flatMap((key, index) => [
     [`key ${index}`, key] as const,
@@ -561,9 +679,10 @@ const throws = (change: () => void): boolean => {
   }
 };
 
-// A5. Plant: drop the freeze of each `Key` (an assignment to a key's state goes through); drop the token check (the construct line makes a project).
+// A5. Plant: drop the freeze of each `Key` (an assignment to a key's state goes through); drop the token check (the construct line makes a project); drop the freeze of
+// `agents` (a push to the agents goes through); don't freeze an agent's key (an assignment to its value goes through, and the agent's sender is lost).
 it.effect.prop(
-  "A5 frozen: after any accepted history the keys, the humans, every key, its origin and its state are frozen, a push or an assignment from untyped code throws, and the constructor without the module's token throws",
+  "A5 frozen: after any accepted history, and in a project with agents in and out, the keys, the humans, the agents, every key, its origin and its state, and every agent and its key are frozen, a push or an assignment from untyped code throws, and the constructor without the module's token throws",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -580,6 +699,8 @@ it.effect.prop(
       }
 
       const project = projects.at(-1) ?? startProject(ctx);
+      const withAgents = finalFixture(scene).project;
+      projects.push(withAgents);
       const stranger = {
         id: ctx.world(N.Z).key,
         kind: "human",
@@ -631,6 +752,31 @@ it.effect.prop(
         "an assignment of the project's keys",
       ).toBe(true);
       expect(keysHeld(project), "and the project holds what it held").toEqual(before);
+
+      const agents: Array<unknown> = Object(withAgents.agents);
+      const agent: Record<string, unknown> = Object(withAgents.agents[0]);
+      const agentKey: Record<string, unknown> = Object(withAgents.agents[0]?.key);
+      const agentsBefore = agentsHeld(withAgents);
+      const sendersBefore = withAgents.keys.map((key) => withAgents.sender(key.id));
+
+      expect(withAgents.agents.length, "the fixture holds agents").toBeGreaterThan(0);
+      expect(
+        throws(() => agents.push(agent)),
+        "a push to the agents",
+      ).toBe(true);
+      expect(
+        throws(() => (agent["name"] = "taken")),
+        "an assignment to an agent's name",
+      ).toBe(true);
+      expect(
+        throws(() => (agentKey["value"] = stranger.id)),
+        "an assignment to an agent's key",
+      ).toBe(true);
+      expect(agentsHeld(withAgents), "and the agents are as they were").toEqual(agentsBefore);
+      expect(
+        withAgents.keys.map((key) => withAgents.sender(key.id)),
+        "and every key's sender is as it was",
+      ).toEqual(sendersBefore);
 
       // No project but those `created` and `apply` make: the constructor takes the module's own token, which no caller holds.
       expect(

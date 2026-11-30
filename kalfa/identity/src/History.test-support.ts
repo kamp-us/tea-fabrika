@@ -4,11 +4,11 @@
 //
 // The model here is a plain list of keys and an `if` for each reason the plan lists, written from the plan's check order, not from the product. A body is
 // bent here with `JSON.stringify` in the schema's field order, so a law that signs a malformed body never leans on the product's own `read`.
-import { Arbitrary, Result, Schema } from "effect";
+import { Arbitrary, Option, Result, Schema } from "effect";
 import * as Change from "./Change.ts";
 import type { ChangeRefused, Reason } from "./Errors.ts";
 import * as Ids from "./Ids.ts";
-import { type Key, type Kind, Origin, State } from "./Key.ts";
+import { type Agent, type Key, type Kind, Origin, State } from "./Key.ts";
 import { between, bytes, idText, makePair, type Pair, utf8 } from "./Keys.test-support.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
@@ -42,16 +42,25 @@ const makeWorld = (salt: Uint8Array): World => {
 
 // ---- the scene: what every law draws once
 
-/** What a law draws once: a salt for its keys, two project ids, a human id and the numbers a walker picks its moves from. */
+/** What a law draws once: a salt for its keys, two project ids, a human id, the numbers a walker picks its moves from, and the few agent ids and names its agent grants
+ * pick from, so two grants often name one id or one name. */
 export const sceneTexture = Arbitrary.all({
   salt: bytes(32),
   project: idText(0, 30),
   other: idText(0, 30),
   human: idText(0, 30),
   picks: Arbitrary.array(between(0, 1_000_000), { minLength: 300, maxLength: 300 }),
+  agentIds: Arbitrary.array(Arbitrary.schema(Ids.AgentId), { minLength: 3, maxLength: 3 }),
+  agentNames: Arbitrary.array(Arbitrary.schema(Ids.AgentName), { minLength: 3, maxLength: 3 }),
 });
 
 export type Scene = Drawn<typeof sceneTexture>;
+
+/** The agent ids and names of a scene no draw made: three of each, so agent grants still meet. */
+export const fixedAgents = {
+  agentIds: ["a1", "a2", "a3"].map((id) => Ids.AgentId.make(id)),
+  agentNames: ["lead", "scout", "lead-2"].map((name) => Ids.AgentName.make(name)),
+};
 
 /** A scene no draw made, for a law that is a scenario: every key comes from `byte` repeated. */
 export const fixedScene = (byte: number): Scene => ({
@@ -60,14 +69,17 @@ export const fixedScene = (byte: number): Scene => ({
   other: "",
   human: "",
   picks: [0],
+  ...fixedAgents,
 });
 
 /** The ids and keys of one scene. The two project ids start with different letters, so they never meet. */
-interface Ctx {
+export interface Ctx {
   readonly world: World;
   readonly project: Ids.ProjectId;
   readonly other: Ids.ProjectId;
   readonly human: Ids.HumanId;
+  readonly agentIds: ReadonlyArray<Ids.AgentId>;
+  readonly agentNames: ReadonlyArray<Ids.AgentName>;
 }
 
 export const contextFor = (scene: Scene): Ctx => ({
@@ -75,6 +87,8 @@ export const contextFor = (scene: Scene): Ctx => ({
   project: Schema.decodeSync(Ids.ProjectId)(`p${scene.project}`),
   other: Schema.decodeSync(Ids.ProjectId)(`q${scene.other}`),
   human: Schema.decodeSync(Ids.HumanId)(`h${scene.human}`),
+  agentIds: scene.agentIds,
+  agentNames: scene.agentNames,
 });
 
 // ---- bodies: the exact text of a change, written by this file
@@ -98,8 +112,8 @@ export const FORMS = [
 type Form = (typeof FORMS)[number];
 
 /** The fields of a change as written, read back from its text, so a body can be bent without a hand-written tag. */
-const fieldsFrom = (change: Change.Change): Readonly<Record<string, string>> =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)))(Change.text(change));
+const fieldsFrom = (change: Change.Change): Readonly<Record<string, unknown>> =>
+  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(Change.text(change));
 
 /** The same change, written as a body that is not its one text. */
 export const formed = (change: Change.Change, form: Form): string => {
@@ -135,13 +149,45 @@ export const created = (ctx: Ctx, device: number, sheet: number): Change.Change 
     sheet: ctx.world(sheet).key,
   });
 
-/** A grant of the key of a number, in the project given or the scene's. */
+/** The agent a grant of kind `agent` names. */
+interface Named {
+  readonly id: Ids.AgentId;
+  readonly name: Ids.AgentName;
+}
+
+/** The agent a grant of a number names when the move names none: its id and name come from the number, so two numbers never share one. */
+export const agentFor = (target: number): Named => ({
+  id: Ids.AgentId.make(`a${target}`),
+  name: Ids.AgentName.make(`n${target}`),
+});
+
+/**
+ * A grant of the key of a number, in the project given or the scene's. A grant of kind `agent` names the agent given, or the number's own; no other kind
+ * names one.
+ */
 export const granted = (
   ctx: Ctx,
   target: number,
   kind: GrantKind,
   project: Ids.ProjectId = ctx.project,
-): Change.Change => Change.Granted.make({ project, key: ctx.world(target).key, kind });
+  agent: Named = agentFor(target),
+): Change.Change =>
+  kind === "agent"
+    ? Change.Granted.make({ project, key: ctx.world(target).key, kind, agent: { id: agent.id, name: agent.name } })
+    : Change.Granted.make({ project, key: ctx.world(target).key, kind });
+
+/** (n4): a grant's text whose agent field does not fit its kind: an agent's grant with no agent, or a window's grant that names one. Both are validly written. */
+export const misnamed = (ctx: Ctx, target: number): ReadonlyArray<{ readonly id: string; readonly body: string }> => {
+  const agent = agentFor(target);
+
+  return [
+    { id: "kind agent with no agent", body: withKind(granted(ctx, target, "window"), "agent") },
+    {
+      id: "kind window with an agent",
+      body: `${JSON.stringify({ ...fieldsFrom(granted(ctx, target, "window")), agent: { id: agent.id, name: agent.name } })}\n`,
+    },
+  ];
+};
 
 /** A revoke of the key of a number. */
 export const revoked = (ctx: Ctx, target: number): Change.Change =>
@@ -162,7 +208,14 @@ export const changesFor = (scene: Scene): ReadonlyArray<Change.Change> => {
 
 /** One move of a history. Each is one signed value. */
 export type Move =
-  | { readonly _: "grant"; readonly signer: number; readonly target: number; readonly kind: GrantKind }
+  | {
+      readonly _: "grant";
+      readonly signer: number;
+      readonly target: number;
+      readonly kind: GrantKind;
+      /** The agent a grant of kind `agent` names; with none, the target's own (`agentFor`). */
+      readonly agent?: Named;
+    }
   | { readonly _: "revoke"; readonly signer: number; readonly target: number }
   | { readonly _: "created"; readonly signer: number }
   | { readonly _: "other"; readonly signer: number; readonly target: number }
@@ -171,6 +224,10 @@ export type Move =
   | { readonly _: "swapped"; readonly signer: number; readonly target: number }
   | { readonly _: "forged"; readonly envelope: number; readonly signedBy: number; readonly target: number };
 
+/** The agent a grant move names. */
+const agentOf = (move: { readonly target: number; readonly agent?: Named }): Named =>
+  move.agent ?? agentFor(move.target);
+
 /** The signed value of a move. */
 export const signedMove = (ctx: Ctx, move: Move): Signed.Signed => {
   const pair = (n: number) => ctx.world(n);
@@ -178,7 +235,7 @@ export const signedMove = (ctx: Ctx, move: Move): Signed.Signed => {
 
   switch (move._) {
     case "grant":
-      return signText(body(granted(ctx, move.target, move.kind)), pair(move.signer));
+      return signText(body(granted(ctx, move.target, move.kind, ctx.project, agentOf(move))), pair(move.signer));
     case "revoke":
       return signText(body(revoked(ctx, move.target)), pair(move.signer));
     case "created":
@@ -203,12 +260,16 @@ export const signedMove = (ctx: Ctx, move: Move): Signed.Signed => {
 
 // ---- the model: a plain list of keys
 
-/** One key of the model: its number in the world, its kind, who let it in (`undefined` for a key that came with the project) and who put it out. */
+/**
+ * One key of the model: its number in the world, its kind, who let it in (`undefined` for a key that came with the project), who put it out, and for a key of
+ * kind `agent` the agent its grant named. A project has one human, so every agent is that human's.
+ */
 interface Row {
   readonly n: number;
   readonly kind: Kind;
   readonly grantedBy: number | undefined;
   readonly out: { readonly revokedBy: number; readonly revokedKey: number } | undefined;
+  readonly agent?: Named;
 }
 
 export interface Model {
@@ -260,12 +321,28 @@ export const judge = (model: Model, move: Move): Verdict => {
   }
 
   if (move._ === "grant") {
-    return at(move.target) === undefined
-      ? {
-          _: "ok",
-          model: { rows: [...model.rows, { n: move.target, kind: move.kind, grantedBy: signer.n, out: undefined }] },
-        }
-      : refused("KeyKnown");
+    if (at(move.target) !== undefined) {
+      return refused("KeyKnown");
+    }
+
+    const row: Row = { n: move.target, kind: move.kind, grantedBy: signer.n, out: undefined };
+
+    if (move.kind !== "agent") {
+      return { _: "ok", model: { rows: [...model.rows, row] } };
+    }
+
+    // An agent's id is never used again, whether its key is in or out; its name is free once its key is out.
+    const agent = agentOf(move);
+
+    if (model.rows.some((each) => each.agent?.id === agent.id)) {
+      return refused("AgentKnown");
+    }
+
+    if (model.rows.some((each) => each.out === undefined && each.agent?.name === agent.name)) {
+      return refused("NameTaken");
+    }
+
+    return { _: "ok", model: { rows: [...model.rows, { ...row, agent }] } };
   }
 
   const target = at(move.target);
@@ -314,6 +391,18 @@ export const keysFor = (ctx: Ctx, model: Model): ReadonlyArray<Key> =>
             revokedKey: ctx.world(row.out.revokedKey).key,
           }),
   }));
+
+/** The agents a project must hold for a model, in the order they came: one for each key of kind `agent`, with its key. */
+export const agentsFor = (ctx: Ctx, model: Model): ReadonlyArray<Agent> =>
+  model.rows.flatMap((row): ReadonlyArray<Agent> =>
+    row.agent === undefined
+      ? []
+      : [{ id: row.agent.id, name: row.agent.name, human: ctx.human, key: Option.some(ctx.world(row.n).key) }],
+  );
+
+/** The agents a project holds, as plain data: what a law compares with `agentsFor`. */
+export const agentsHeld = (project: Project): ReadonlyArray<Agent> =>
+  project.agents.map((agent) => ({ id: agent.id, name: agent.name, human: agent.human, key: agent.key }));
 
 /** The keys a project holds, as plain data: what a law compares with `keysFor`. */
 export const keysHeld = (project: Project): ReadonlyArray<Key> =>
@@ -367,17 +456,38 @@ const nth = <A>(list: ReadonlyArray<A>, next: (limit: number) => number): A | un
   list.length === 0 ? undefined : list[next(list.length)];
 
 /** The next move at a model: a move that is valid most of the time, and one of each way to be wrong the rest. */
-const nextMove = (model: Model, next: (limit: number) => number): Move => {
+const nextMove = (ctx: Ctx, model: Model, next: (limit: number) => number): Move => {
   const fresh = Math.max(...model.rows.map((row) => row.n)) + 1;
   const live = model.rows.filter((row) => row.out === undefined);
   const humans = live.filter((row) => row.kind === "human");
   const human = nth(humans, next)?.n ?? 0;
-  const roll = next(24);
+  const roll = next(26);
   const kind = GRANT_KINDS[next(GRANT_KINDS.length)] ?? "window";
   const stranger = 5000 + next(50);
+  // An agent grant picks its id and name from the scene's few, so ids and names meet often.
+  const drawn: Named = {
+    id: nth(ctx.agentIds, next) ?? agentFor(fresh).id,
+    name: nth(ctx.agentNames, next) ?? agentFor(fresh).name,
+  };
+  const agents = model.rows.flatMap((row) => (row.agent === undefined ? [] : [row.agent]));
 
   if (roll < 7) {
-    return { _: "grant", signer: human, target: fresh, kind };
+    return kind === "agent"
+      ? { _: "grant", signer: human, target: fresh, kind, agent: drawn }
+      : { _: "grant", signer: human, target: fresh, kind };
+  }
+
+  // (n1) to (n3): an agent grant that names an agent the project has had, by its id, its name or both, whether that agent's key is in or out.
+  if (roll >= 24) {
+    const old = nth(agents, next);
+    const agent: Named =
+      old === undefined
+        ? drawn
+        : roll === 24
+          ? { id: old.id, name: next(2) === 0 ? old.name : drawn.name }
+          : { id: drawn.id, name: old.name };
+
+    return { _: "grant", signer: human, target: fresh, kind: "agent", agent };
   }
 
   if (roll < 12) {
@@ -388,8 +498,14 @@ const nextMove = (model: Model, next: (limit: number) => number): Move => {
   }
 
   switch (roll) {
-    case 12:
-      return { _: "grant", signer: human, target: nth(model.rows, next)?.n ?? 0, kind };
+    case 12: {
+      // A key the project has had; an agent grant of one names an agent the project has had too, so KeyKnown is checked before the agent's rules.
+      const target = nth(model.rows, next)?.n ?? 0;
+
+      return kind === "agent"
+        ? { _: "grant", signer: human, target, kind, agent: nth(agents, next) ?? drawn }
+        : { _: "grant", signer: human, target, kind };
+    }
     case 13:
       return { _: "revoke", signer: human, target: stranger };
     case 14:
@@ -459,7 +575,7 @@ export const historyFor = (scene: Scene): { readonly ctx: Ctx; readonly steps: R
   let model = modelCreated;
 
   for (let index = 0; index < length; index++) {
-    const move = nextMove(model, next);
+    const move = nextMove(ctx, model, next);
     const verdict = judge(model, move);
     steps.push({ move, signed: signedMove(ctx, move), verdict });
     model = verdict._ === "ok" ? verdict.model : model;
@@ -582,8 +698,11 @@ export const succeeded = <A, E>(result: Result.Result<A, E>): A => {
 
 // ---- sign flows: what a leak law watches
 
-/** One move of each class the plan names, valid or not: every refusal reason is reached, and a grant and a revoke that are taken. */
+/** One move of each class the plan names, valid or not: every refusal reason is reached, and a grant and a revoke that are taken. The first two are an agent grant
+ * that names an id used before (`AgentKnown`) and one that names a name in use (`NameTaken`). */
 const PROBE_MOVES: ReadonlyArray<Move> = [
+  { _: "grant", signer: N.D, target: 310, kind: "agent", agent: agentFor(N.R2) },
+  { _: "grant", signer: N.D, target: 311, kind: "agent", agent: { id: agentFor(311).id, name: agentFor(N.A).name } },
   { _: "grant", signer: N.D, target: 300, kind: "window" },
   { _: "grant", signer: N.L, target: 301, kind: "human" },
   { _: "revoke", signer: N.L, target: N.W },

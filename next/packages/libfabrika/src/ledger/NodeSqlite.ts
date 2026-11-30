@@ -6,7 +6,6 @@
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite"; // edge: Effect SQL has no synchronous SQLite handle for the referee's transactions
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
-import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import type { Sql, SqlValue } from "../Sql.ts";
 
@@ -53,9 +52,17 @@ export const nodeSql = (db: DatabaseSync): Sql => {
 
   return {
     exec: (query, ...params) =>
-      Arr.map(prepared(query).all(...params), (row) =>
-        Rec.fromEntries(Arr.map(Rec.toEntries(row), ([k, v]) => [k, value(v)])),
-      ),
+      Arr.map(prepared(query).all(...params), (row) => {
+        // One pass: this is the hottest loop under every ledger read. node:sqlite gives each row a
+        // null prototype, so the copy is what makes it a plain object.
+        const plain: Record<string, SqlValue> = {};
+
+        for (const [key, column] of Object.entries(row)) {
+          plain[key] = value(column);
+        }
+
+        return plain;
+      }),
     transaction: (step) => {
       db.exec("BEGIN IMMEDIATE");
 
