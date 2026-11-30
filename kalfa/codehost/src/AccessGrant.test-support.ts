@@ -339,19 +339,14 @@ export const plainAnswer = (answer: Omit<AccessGrant.Answer, "secret" | "revoke"
   expires: DateTime.toEpochMillis(answer.expires),
 });
 
-/** A stand-in `give` that keeps what it was handed and answers with `answer`. */
+/** A stand-in `give` that keeps what it was handed and answers with `answer`, handing it the core's `restore`. */
 export const countingGive =
-  (
-    calls: GiveCalls,
-    answer: (
-      asked: AccessGrant.Asked,
-    ) => Effect.Effect<AccessGrant.Answer, Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>,
-  ): AccessGrant.Give =>
-  (asked) =>
+  (calls: GiveCalls, answer: AccessGrant.Give): AccessGrant.Give =>
+  (asked, restore) =>
     Effect.suspend(() => {
       calls.asked.push(asked);
 
-      return answer(asked);
+      return answer(asked, restore);
     });
 
 /** The three troubles a host gives a grant, each made new. */

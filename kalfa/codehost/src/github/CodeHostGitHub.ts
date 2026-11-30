@@ -371,42 +371,46 @@ const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<strin
 /**
  * One ask on GitHub, three requests in order: the App's installation on the repository, a token narrowed to that repository and the
  * asked actions' permissions, and the App's own user, read with the new token. The answer is what GitHub gave, never the ask, and
- * carries the revoke of its token. A step after the token that fails revokes the token, since nobody will hold it, and fails as it would.
+ * carries the revoke of its token. A step after the token that fails or is interrupted revokes the token, since nobody will hold it, and
+ * fails as it would. Only the token request holds interrupts.
  */
 const give =
   (github: GitHub.GitHub["Service"]): AccessGrant.Give =>
-  (asked) =>
+  (asked, restore) =>
     Effect.gen(function* () {
       const { owner, repo } = split(asked.repository);
-      const installation = yield* GitHub.call(RepoInstallation, { params: { owner, repo } }).pipe(
+      // No token yet: an interrupt may stop the lookup and its rate-limit waits.
+      const installation = yield* restore(GitHub.call(RepoInstallation, { params: { owner, repo } })).pipe(
         Effect.mapError(readError),
       );
+      // Held: GitHub may make the token before its reply arrives, so the reply is always read.
       const answer = yield* GitHub.call(AccessToken, {
         params: { installation_id: installation.id },
         payload: { repositories: [repo], permissions: needs(asked.actions) },
       }).pipe(Effect.mapError((error) => readError(withoutAnswer(error))));
       const end = revoke(github, answer.token);
-      // An interrupt here, after the token call and before the steps below start, skips the revoke
-      // (https://github.com/kamp-us/tea-fabrika/issues/2981).
 
-      return yield* Effect.gen(function* () {
-        const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
-          Effect.mapError(() => new HostUnreadable({})),
-        );
-        const repositories = yield* repositoriesOf(asked.repository, answer);
-        // A JWT reaches only the App's own routes, so the bot is read with the token just given.
-        const bot = yield* GitHub.call(
-          User,
-          { params: { username: `${installation.app_slug}[bot]` } },
-          { token: answer.token },
-        ).pipe(Effect.mapError(readError));
-        const account = yield* Schema.decodeUnknownEffect(HostAccount)({ id: bot.id, name: bot.login }).pipe(
-          Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
-        );
+      // `onError` is in place before `restore` lets an interrupt in, so an interrupt here revokes the token too.
+      return yield* restore(
+        Effect.gen(function* () {
+          const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
+            Effect.mapError(() => new HostUnreadable({})),
+          );
+          const repositories = yield* repositoriesOf(asked.repository, answer);
+          // A JWT reaches only the App's own routes, so the bot is read with the token just given.
+          const bot = yield* GitHub.call(
+            User,
+            { params: { username: `${installation.app_slug}[bot]` } },
+            { token: answer.token },
+          ).pipe(Effect.mapError(readError));
+          const account = yield* Schema.decodeUnknownEffect(HostAccount)({ id: bot.id, name: bot.login }).pipe(
+            Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
+          );
 
-        return { account, repositories, actions, expires: answer.expires_at, secret: answer.token, revoke: end };
+          return { account, repositories, actions, expires: answer.expires_at, secret: answer.token, revoke: end };
+        }),
         // The revoke's own outcome is on its `github.call` span; the step's error stays the one the caller gets.
-      }).pipe(Effect.onError(() => Effect.ignore(end)));
+      ).pipe(Effect.onError(() => Effect.ignore(end)));
     }).pipe(Effect.provideService(GitHub.GitHub, github));
 
 /**
@@ -417,9 +421,9 @@ const give =
  *
  * An ask sends `GET /repos/{owner}/{repo}/installation` and `POST /app/installations/{installation_id}/access_tokens` as the App,
  * then `GET /users/<app_slug>[bot]` with the new token, for the account the grant acts as. A token nobody will hold, because the core
- * refused the grant or a step after the token failed, is ended at once with a fourth request, `DELETE /installation/token`, sent with
- * that token; GitHub's 401 there counts as ended. What it gives for an ask is what the
- * ask's permissions cover (`open` brings `close`, `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
+ * refused the grant, a step after the token failed or an interrupt kept it from the caller, is ended at once with a fourth request,
+ * `DELETE /installation/token`, sent with that token; GitHub's 401 there counts as ended. An interrupt waits on the token request only.
+ * What it gives for an ask is what the ask's permissions cover (`open` brings `close`, `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
  * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
  * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the
  * repository, a permission the installation lacks) is `HostRefused`, and an unreadable answer is `HostUnreadable`.
