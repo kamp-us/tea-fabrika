@@ -101,7 +101,8 @@ export {
 
 export type {
   /**
-   * An agent of a project: its id, its name, the human it acts for and the key it signs in with, if it has one.
+   * An agent of a project, keyed or summoned: its id, its name, the human it acts for and the key it signs in with, if it has one. A summoned agent holds
+   * no key, and names the key that summoned it and the key that signed its `left`.
    *
    * @category models
    */
