@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,8 @@ import { report, resolve } from "./config.mjs";
 
 // Today's CI, serving both versions. Covers config.mjs, check.yaml's `config` job: how it resolves CI_CONFIG and the
 // three texts it writes from that, the job's outputs, the step summary and the log (ticket 2532, laws C1 to C7 of
-// .kalfa/quests/t2532-config-summary-PLAN.md). Plants are in the commit body.
+// .kalfa/quests/t2532-config-summary-PLAN.md), and how it refuses a key it does not know (ticket 2530, the changes to
+// C1, C3, C5, C6 and C7 and law C8 of .kalfa/quests/t2530-config-unknown-key-PLAN.md). Plants are in the commit bodies.
 
 const RUNS = runsFor({ fast: 100, full: 300 });
 const OPTIONS = { seed: 2532, numRuns: RUNS };
@@ -111,13 +112,59 @@ const strings: fc.Arbitrary<Partial<Record<StringKey, string>>> = fc.record(
   { requiredKeys: [] },
 );
 
-// (x) unknown keys, such as today's live ones, with any JSON value.
+// The keys an unknown-key refusal may print: the test's own copy of the module's rule.
+const PLAIN = /^[A-Za-z0-9_-]{1,64}$/;
+
+// The value of an unknown key: any JSON value, or a string holding the marker.
+const unknownValue = fc.oneof(
+  fc.jsonValue(),
+  fc.string({ maxLength: 8 }).map((text) => `${text}${MARKER}`),
+);
+
+/** An object of the drawn entries, built so an own `__proto__` key stays an own key. */
+const entriesObject = (entries: readonly (readonly [string, unknown])[]): Record<string, unknown> =>
+  Object.fromEntries(entries);
+
+// (x) plain unknown keys, such as today's live ones, 1 to 4 of them.
 const unknownKey = fc.oneof(
   fc.constantFrom("most_tooling", "select_timeout_minutes", "max_parallel", "limit_integration", "turbo_cache"),
   fc.stringMatching(/^[a-z][a-z_]{0,14}$/).filter((key) => !(KEYS as readonly string[]).includes(key)),
 );
 
-const unknowns = fc.dictionary(unknownKey, fc.jsonValue(), { maxKeys: 4 });
+const unknowns = fc
+  .uniqueArray(fc.tuple(unknownKey, unknownValue), { minLength: 1, maxLength: 4, selector: ([key]) => key })
+  .map(entriesObject);
+
+// (p) the names an object holds by its prototype, 1 or 2 of them: an `in` check takes them for known keys.
+const prototypeNames = fc
+  .uniqueArray(
+    fc.tuple(
+      fc.constantFrom("constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "isPrototypeOf"),
+      unknownValue,
+    ),
+    { minLength: 1, maxLength: 2, selector: ([key]) => key },
+  )
+  .map(entriesObject);
+
+// (q) keys that are no plain name, each holding the marker but the empty one: a URL with a password, a space, a newline
+// and a workflow command, double quotes, a table bar, one past the length cap, and the empty key.
+const oddKey = fc.constantFrom(
+  `https://user:${MARKER}@example.com`,
+  `${MARKER} key`,
+  `${MARKER}\n::warning::x`,
+  `"${MARKER}"`,
+  `${MARKER}|x`,
+  `${MARKER}${"a".repeat(59)}`,
+  "",
+);
+
+const oddKeys = fc
+  .tuple(
+    fc.uniqueArray(fc.tuple(oddKey, unknownValue), { minLength: 0, maxLength: 2, selector: ([key]) => key }),
+    fc.uniqueArray(fc.tuple(unknownKey, unknownValue), { minLength: 0, maxLength: 2, selector: ([key]) => key }),
+  )
+  .filter(([odd, plain]) => odd.length + plain.length > 0)
+  .map(([odd, plain]) => entriesObject([...odd, ...plain]));
 
 /** A drawn CI_CONFIG and what it set: `set` is the known keys it gives, in key order. */
 type Drawn = {
@@ -129,12 +176,10 @@ type Drawn = {
 const asText = (...parts: readonly Record<string, unknown>[]) =>
   shuffled(parts.flatMap((part) => Object.entries(part))).map((entries) => JSON.stringify(Object.fromEntries(entries)));
 
-/** (u) (n) (s) (x): every class that resolves. */
+/** (u) (n) (s): every class that resolves. Class (x) left it with ticket 2530: an unknown key is refused. */
 const resolving: fc.Arbitrary<Drawn> = fc.oneof(
   unset.map((text) => ({ text, numbers: {}, strings: {} })),
-  fc
-    .tuple(numbers, strings, fc.option(unknowns, { nil: {} }))
-    .chain(([n, s, x]) => asText(x, n, s).map((text) => ({ text, numbers: n, strings: s }))),
+  fc.tuple(numbers, strings).chain(([n, s]) => asText(n, s).map((text) => ({ text, numbers: n, strings: s }))),
 );
 
 /** (n) (s): the classes that set known keys. */
@@ -149,11 +194,23 @@ const expected = (drawn: Drawn) => ({
 });
 
 /**
- * A refused CI_CONFIG, with the cause its refusal must name (none, or the known keys it names) and the texts of the
- * values it drew that no text the job writes may hold. Each is distinctive, a number from 1000 or a word no error uses,
- * so it cannot match the error's own words by chance.
+ * A refused CI_CONFIG, with the cause its refusal must name (none, or the known keys it names), the unknown keys it
+ * holds, and the texts of the values it drew that no text the job writes may hold. Each is distinctive, a number from
+ * 1000 or a word no error uses, so it cannot match the error's own words by chance.
  */
-type Refused = { readonly text: string; readonly names: readonly Key[]; readonly shown: readonly string[] };
+type Refused = {
+  readonly text: string;
+  readonly names: readonly Key[];
+  readonly unknown: readonly string[];
+  readonly shown: readonly string[];
+};
+
+/** A refused config before it is text: its entries, with what its refusal must name and must not show. */
+type RefusedParts = {
+  readonly given: Record<string, unknown>;
+  readonly names: readonly Key[];
+  readonly shown: readonly string[];
+};
 
 /** The texts a drawn value would print as: itself, and the numbers inside it. */
 const shownOf = (value: unknown): readonly string[] =>
@@ -164,7 +221,7 @@ const shownOf = (value: unknown): readonly string[] =>
 // (j) no JSON object. Each carries the marker where it can.
 const noObject: fc.Arbitrary<Refused> = fc
   .constantFrom(`{"turbo_team":"${MARKER}"`, "null", `["${MARKER}"]`, "42", `"${MARKER}"`, `{${MARKER}}`, "[]")
-  .map((text) => ({ text, names: [], shown: [] }));
+  .map((text) => ({ text, names: [], unknown: [], shown: [] }));
 
 // (f) a bad optional value: a string in the wrong format, each with the marker in it, or no string at all.
 const badString: fc.Arbitrary<{ key: StringKey; value: unknown }> = fc.oneof(
@@ -192,7 +249,7 @@ const badString: fc.Arbitrary<{ key: StringKey; value: unknown }> = fc.oneof(
 
 // (b) a bad number on one key, the rest as (n), the strings valid with the marker or (f) bad: the number check comes
 // first, so the number key is the one named.
-const badNumber: fc.Arbitrary<Refused> = fc
+const badNumberParts: fc.Arbitrary<RefusedParts> = fc
   .tuple(
     fc.constantFrom(...NUMBER_KEYS),
     fc.oneof(
@@ -207,22 +264,30 @@ const badNumber: fc.Arbitrary<Refused> = fc
       badString.map(({ key, value }) => ({ [key]: value })),
     ),
   )
-  .chain(([key, value, n, s]) => {
+  .map(([key, value, n, s]) => {
     const { [key]: _, ...rest } = n;
 
-    return asText(rest, { [key]: value }, s).map((text) => ({ text, names: [key], shown: shownOf(value) }));
+    return { given: { ...rest, [key]: value, ...s }, names: [key], shown: shownOf(value) };
   });
 
 // (f) beside valid numbers and the other optional key valid or absent.
-const badOptional: fc.Arbitrary<Refused> = fc.tuple(badString, numbers, strings).chain(([bad, n, s]) => {
+const badOptionalParts: fc.Arbitrary<RefusedParts> = fc.tuple(badString, numbers, strings).map(([bad, n, s]) => {
   const { [bad.key]: _, ...other } = s;
 
-  return asText(n, other, { [bad.key]: bad.value }).map((text) => ({
-    text,
-    names: [bad.key],
-    shown: shownOf(bad.value),
-  }));
+  return { given: { ...n, ...other, [bad.key]: bad.value }, names: [bad.key], shown: shownOf(bad.value) };
 });
+
+/** A refused config's parts as text, in a drawn key order, beside the extra entries `more` and their unknown keys. */
+const refusedText = (parts: RefusedParts, more: Record<string, unknown> = {}): fc.Arbitrary<Refused> =>
+  asText(parts.given, more).map((text) => ({
+    text,
+    names: parts.names,
+    unknown: Object.keys(more),
+    shown: parts.shown,
+  }));
+
+const badNumber = badNumberParts.chain((parts) => refusedText(parts));
+const badOptional = badOptionalParts.chain((parts) => refusedText(parts));
 
 // (r) valid whole numbers from 1000 that break exactly one relation, with a valid marked team beside them.
 const broken: fc.Arbitrary<Refused> = fc
@@ -248,12 +313,33 @@ const broken: fc.Arbitrary<Refused> = fc
     asText(given, { turbo_team: MARKER }).map((text) => ({
       text,
       names: [...(RELATIONS[relation] ?? [])],
+      unknown: [],
       shown: Object.values(given).map(String),
     })),
   );
 
-/** (j) (b) (f) (r): every class that is refused. */
-const refusing = fc.oneof(noObject, badNumber, badOptional, broken);
+/** Unknown entries beside valid numbers and strings: the refusal names no known key. */
+const besideValid = (extra: fc.Arbitrary<Record<string, unknown>>): fc.Arbitrary<Refused> =>
+  fc
+    .tuple(numbers, strings, extra)
+    .chain(([n, s, x]) => refusedText({ given: { ...n, ...s }, names: [], shown: [] }, x));
+
+// (x) (p) (q) beside valid numbers and strings.
+const unknownPlain = besideValid(unknowns);
+const unknownPrototype = besideValid(prototypeNames);
+const unknownOdd = besideValid(oddKeys);
+
+// (xb) (x) beside one bad entry of (b) or (f): the unknown-key check comes first, so no known key is named, and the bad
+// value is still never shown.
+const unknownBeforeBad: fc.Arbitrary<Refused> = fc
+  .tuple(fc.oneof(badNumberParts, badOptionalParts), unknowns)
+  .chain(([parts, x]) => refusedText({ ...parts, names: [] }, x));
+
+/** (x) (p) (q) (xb): every class refused for an unknown key. */
+const unknownRefusing = fc.oneof(unknownPlain, unknownPrototype, unknownOdd, unknownBeforeBad);
+
+/** (j) (b) (f) (r) (x) (p) (q) (xb): every class that is refused. */
+const refusing = fc.oneof(noObject, badNumber, badOptional, broken, unknownRefusing);
 
 /** One summary row's cells, or undefined when the line is no row of exactly three cells. */
 const cells = (row: string) => {
@@ -263,10 +349,9 @@ const cells = (row: string) => {
 };
 
 law(
-  "C1: a resolved config holds every number at its set value or default, the optional strings set, and the known keys set in key order; unknown keys change nothing",
+  "C1: a resolved config holds every number at its set value or default, the optional strings set, and the known keys set in key order",
   resolving,
   (drawn) => {
-    // Ticket 2530 turns class (x), unknown keys, from ignored into a refusal: this law then draws it no more.
     expect(resolve(drawn.text), String(drawn.text)).toEqual({ _tag: "resolved", ...expected(drawn) });
   },
 );
@@ -356,7 +441,7 @@ law(
 );
 
 law(
-  "C6: each refusal names its cause: no known key for no JSON object, the number key, the optional key, or the relation's keys",
+  "C6: each refusal names its cause: no known key for no JSON object or an unknown key, the number key, the optional key, or the relation's keys",
   refusing,
   (refused) => {
     const resolved = resolve(refused.text);
@@ -368,12 +453,46 @@ law(
   },
 );
 
+law(
+  "C8: an unknown-key refusal gives the count of unknown keys first, quotes exactly the plain ones in sorted order, and quotes nothing else",
+  unknownRefusing,
+  (refused) => {
+    const resolved = resolve(refused.text);
+
+    expect(resolved._tag, refused.text).toBe("refused");
+
+    const error = resolved._tag === "refused" ? resolved.error : "";
+    const count = refused.unknown.length;
+    const plain = refused.unknown.filter((key) => PLAIN.test(key));
+    const hidden = count - plain.length;
+    const lead = `CI_CONFIG repository variable holds ${count} key`;
+
+    expect(error.startsWith(lead), error).toBe(true);
+    expect(
+      [...error.matchAll(/"([^"]*)"/g)].map((match) => match[1]),
+      error,
+    ).toEqual(plain.toSorted());
+
+    if (hidden > 0) {
+      // The keys that are no plain name are counted, after the quoted ones.
+      expect(new RegExp(`(?<!\\d)${hidden}(?!\\d)`).test(error.slice(lead.length)), error).toBe(true);
+    }
+  },
+);
+
 const SCRIPT = fileURLToPath(new URL("./config.mjs", import.meta.url));
+
+/** A fresh directory, deleted when the test ends. */
+const freshDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), "config-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
+  return dir;
+};
 
 /** Runs config.mjs as check.yaml does, with fresh output and summary files. */
 const runScript = (ciConfig: string | undefined) => {
-  const dir = mkdtempSync(join(tmpdir(), "config-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = freshDir();
 
   const output = join(dir, "output");
   const summary = join(dir, "summary");
@@ -401,17 +520,24 @@ const runScript = (ciConfig: string | undefined) => {
   };
 };
 
+// The live CI_CONFIG of main before ticket 2530: nine keys of the deleted `select` job, none current.
+const LIVE =
+  '{"most_integration":5,"most_tooling":6,"limit_integration":17,"limit_tooling":30,"max_parallel":11,"select_timeout_minutes":10,"select_set_timeout_minutes":5,"related_integration_timeout_minutes":20,"related_tooling_timeout_minutes":33}';
+
 it.each([
-  ["unset", undefined],
-  ["numbers and strings set", '{"turbo_test_concurrency":1,"turbo_team":"tea-fabrika","most_tooling":6}'],
-  ["a refused URL", `{"turbo_api":"https://user:${MARKER}@example.com"}`],
-])(
+  ["unset", undefined, 0],
+  ["numbers and strings set", '{"turbo_test_concurrency":1,"turbo_team":"tea-fabrika"}', 0],
+  ["a refused URL", `{"turbo_api":"https://user:${MARKER}@example.com"}`, 1],
+  ["the live nine stale keys", LIVE, 1],
+] as const)(
   "C7 scenario: run as a program with CI_CONFIG %s, it writes report's output and summary to their files, its lines to the log, and exits with its code",
-  (_name, ciConfig) => {
+  (_name, ciConfig, code) => {
     const want = report(resolve(ciConfig));
     const ran = runScript(ciConfig);
     const log = `${want.lines.join("\n")}\n`;
 
+    expect(want.code).toBe(code);
+    expect(want.lines).toHaveLength(code === 0 ? KEYS.length : 1);
     expect(ran.status).toBe(want.code);
     expect(ran.output).toBe(want.output);
     expect(ran.summary).toBe(want.summary);
@@ -419,3 +545,19 @@ it.each([
     expect(want.code === 0 ? ran.stdout : ran.stderr).toBe(log);
   },
 );
+
+it("C7 scenario: run on a laptop with CI_CONFIG {} and no GitHub files set, it prints the lines to stdout, exits 0, and writes no file", () => {
+  const dir = freshDir();
+  const want = report(resolve("{}"));
+  const done = spawnSync(process.execPath, [SCRIPT], {
+    cwd: dir,
+    env: { PATH: process.env["PATH"] ?? "", CI_CONFIG: "{}" },
+    encoding: "utf8",
+  });
+
+  expect(want.code).toBe(0);
+  expect(done.status).toBe(0);
+  expect(done.stdout).toBe(`${want.lines.join("\n")}\n`);
+  expect(done.stderr).toBe("");
+  expect(readdirSync(dir)).toEqual([]);
+});
