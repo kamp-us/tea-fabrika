@@ -417,21 +417,28 @@ export const grantOf = (
   expires: DateTime.Utc,
 ): Effect.Effect<AccessGrant.AccessGrant> => {
   const service = AccessGrant.make(
-    () =>
-      Effect.succeed({
-        account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(4242), name: "a-test-app[bot]" }),
-        repositories: [repository],
-        actions,
-        expires,
-        secret: Redacted.make(GRANT_SECRET),
-      }),
+    {
+      give: () =>
+        Effect.succeed({
+          account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(4242), name: "a-test-app[bot]" }),
+          repositories: [repository],
+          actions,
+          expires,
+          secret: Redacted.make(GRANT_SECRET),
+        }),
+      gives: AccessGrant.exactly,
+    },
     { lasts: "30 days", wider: true },
   );
   const [first = "read", ...rest] = actions;
+  const ask = AccessGrant.ask(repository, [first, ...rest], { proof: GrantProof });
 
   return service
-    .grant(AccessGrant.ask(repository, [first, ...rest], { proof: GrantProof }))
-    .pipe(Effect.provideService(GrantProof, { object: AccessGrant.object(repository) }), Effect.orDie);
+    .grant(ask)
+    .pipe(
+      Effect.provideService(GrantProof, { object: AccessGrant.object(repository), actions: ask.actions }),
+      Effect.orDie,
+    );
 };
 
 /** The proof key the stand-in grants are asked with. */

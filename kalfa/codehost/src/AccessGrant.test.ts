@@ -1,6 +1,7 @@
-// G5 to G7 and V9: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give`, `make` checks the proof's object
-// before the host is asked (G5), checks the answer in the rule's order (G6), hands `give` each ask once and counts the expiry from before the host
-// is asked (G7). V9 holds the words: the actions, the ask, the object and the Schemas. They run in memory on every pull request, on the test clock.
+// G5 to G9 and V9: the access grant's core, on a stand-in `give`, and its values. Whatever adapter fills `give` and `gives`, `make` checks the
+// proof's object and actions before the host is asked (G5), checks the answer in the rule's order (G6), hands `give` each ask once and counts the
+// expiry from before the host is asked (G7), dies on a `gives` that is no host's (G8), and judges wider against what the host gives (G9). V9 holds
+// the words: the actions, the ask, the object and the Schemas. They run in memory on every pull request, on the test clock.
 import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Equal, Exit, Predicate, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -17,9 +18,10 @@ import {
   type GrantWorld,
   grantWorld,
   opened,
+  pairedGives,
   proven,
   reachedGrants,
-  type StandInProof,
+  StandInProof,
   wrongObjects,
 } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
@@ -37,16 +39,24 @@ const grantOnStandIn = (
   ask: AccessGrant.Ask<StandInProof>,
   options: {
     readonly object?: string;
+    readonly actions?: ReadonlyArray<AccessGrant.Action>;
     readonly wider?: boolean;
+    readonly gives?: AccessGrant.Gives;
     readonly answer: AccessGrant.Give;
   },
 ) =>
   Effect.gen(function* () {
     const calls: GiveCalls = { asked: [] };
-    const service = AccessGrant.make(countingGive(calls, options.answer), grantSettings(world, options.wider ?? false));
+    const gives = options.gives ?? AccessGrant.exactly;
+    const service = AccessGrant.make(
+      { give: countingGive(calls, options.answer), gives },
+      grantSettings(world, options.wider ?? false),
+    );
 
     yield* TestClock.setTime(DateTime.toEpochMillis(world.start));
-    const exit = yield* Effect.exit(service.grant(ask).pipe(proven(options.object ?? ask.object)));
+    const exit = yield* Effect.exit(
+      service.grant(ask).pipe(proven(options.object ?? ask.object, options.actions ?? gives(ask.actions))),
+    );
 
     return { exit, calls };
   });
@@ -77,9 +87,10 @@ const answeredOf = (exit: Exit.Exit<AccessGrant.AccessGrant, Errors.GrantError>)
 
 const exactly = (world: GrantWorld, each: AskCase) => () => Effect.succeed(answerOf(world, each.actions, later(world)));
 
-// G5. Plant: compare with `startsWith` ((p5) red); compare lowercased ((p3) red); compare only after the colon ((p4) red); call `give` before the check.
+// G5. Plant: compare with `startsWith` ((p5) red); compare lowercased ((p3) red); compare only after the colon ((p4) red); call `give` before the check;
+// check the proof's actions against the ask, not against what the host gives ((p6) coarse red); skip the actions check ((p6) red).
 it.effect.prop(
-  "G5 the proof's object: a proof for the ask's object hands give the very repository and actions once, and a proof for any other object dies naming both objects, with no typed error, and give is never called",
+  "G5 the proof: a proof for the ask's object and every action the host gives hands give the very repository and actions once; a proof for any other object dies naming both objects, and one whose actions leave out any action the host gives dies naming it and the object, with no typed error, and give is never called",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -118,6 +129,42 @@ it.effect.prop(
           }
 
           expect(wrong.calls.asked, `${each.label} ${label}: give is never called`).toEqual([]);
+        }
+
+        // (p6): the right object, and actions that leave out one of what the host gives: on an exact host one asked action, on a coarse
+        // host the action it gives beside the ask.
+        const coarse = AccessGrant.ask(world.repository, ["open"], { proof: StandInProof });
+        const short: ReadonlyArray<
+          readonly [string, AccessGrant.Ask<StandInProof>, AccessGrant.Gives, AccessGrant.Action]
+        > = [
+          [
+            `${each.label} (p6) an asked action left out`,
+            ask,
+            AccessGrant.exactly,
+            each.actions[drawn.drop % each.actions.length] ?? "read",
+          ],
+          ["(p6) the action a coarse host gives beside the ask", coarse, pairedGives, "close"],
+        ];
+
+        for (const [label, asked, gives, missing] of short) {
+          const actions = gives(asked.actions).filter((action) => action !== missing);
+          const seen = yield* grantOnStandIn(world, asked, { gives, actions, answer: exactly(world, each) });
+
+          expect(Exit.isFailure(seen.exit), `${label}: no grant`).toBe(true);
+
+          if (Exit.isFailure(seen.exit)) {
+            expect(Cause.hasDies(seen.exit.cause), `${label}: a defect`).toBe(true);
+            expect(Cause.hasFails(seen.exit.cause), `${label}: no typed error`).toBe(false);
+
+            const message = String(Cause.squash(seen.exit.cause));
+
+            expect(
+              [message.includes(missing), message.includes(asked.object)],
+              `${label}: the defect names the action and the object`,
+            ).toEqual([true, true]);
+          }
+
+          expect(seen.calls.asked, `${label}: give is never called`).toEqual([]);
         }
       }
     }),
@@ -222,10 +269,136 @@ it.effect.prop(
   RUNS,
 );
 
+// G8. Plant: trust `gives` (a dropped action reaches the proof check, and the defect names no gives); check only that it holds the ask (a repeat red).
+it.effect.prop(
+  "G8 a host's gives: a gives that drops an asked action, repeats one or breaks ACTIONS order makes the grant die naming the asked actions before the proof is read, with no typed error, and give is never called",
+  { drawn: grantScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = grantWorld(drawn);
+      expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+      const each = world.asks.b;
+      const ask = askOf(world, each);
+      const [first, second] = each.actions;
+
+      if (first === undefined || second === undefined) {
+        return yield* Effect.die("an ask of (b) has two actions or more");
+      }
+
+      // Each is a host's wrong answer on purpose: the fault the law plants.
+      const wrong =
+        (actions: ReadonlyArray<AccessGrant.Action>): AccessGrant.Gives =>
+        () =>
+          actions;
+      const bad: ReadonlyArray<readonly [string, AccessGrant.Gives]> = [
+        ["drops an asked action", wrong(each.actions.slice(1))],
+        ["repeats one", wrong([first, ...each.actions])],
+        ["breaks ACTIONS order", wrong([second, first, ...each.actions.slice(2)])],
+      ];
+
+      for (const [label, gives] of bad) {
+        // A proof for another object: the gives check comes first, so the defect is about gives, not the proof.
+        const seen = yield* grantOnStandIn(world, ask, {
+          gives,
+          object: AccessGrant.object(world.sibling),
+          actions: AccessGrant.ACTIONS,
+          answer: exactly(world, each),
+        });
+
+        expect(Exit.isFailure(seen.exit), `${label}: no grant`).toBe(true);
+
+        if (Exit.isFailure(seen.exit)) {
+          expect(Cause.hasDies(seen.exit.cause), `${label}: a defect`).toBe(true);
+          expect(Cause.hasFails(seen.exit.cause), `${label}: no typed error`).toBe(false);
+
+          const message = String(Cause.squash(seen.exit.cause));
+
+          expect(message.includes("gives"), `${label}: the defect is about what the host gives`).toBe(true);
+          expect(message.includes(world.sibling), `${label}: before the proof is read`).toBe(false);
+        }
+
+        expect(seen.calls.asked, `${label}: give is never called`).toEqual([]);
+      }
+    }),
+  RUNS,
+);
+
+// G9. Plant: judge wider against the ask ((g) red: a coarse host's whole answer is refused); judge narrower against what the host gives ((l)
+// red); give `given.gives` as the ask.
+it.effect.prop(
+  "G9 what the host gives: on a coarse host, an answer of all it gives, (g), or of every asked action and less than it gives, (l), is a grant of what was opened whose gives is the host's, under both settings; one more action outside it, (w), fails GrantRefused wider with gives when wider is false; and one asked action less, (n), fails narrower",
+  { drawn: grantScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = grantWorld(drawn);
+      expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
+
+      const coarse = AccessGrant.ask(world.repository, ["open", world.scene.one], { proof: StandInProof });
+      const asks = [...[world.asks.a, world.asks.b, world.asks.c].map((each) => askOf(world, each)), coarse];
+      const reached = new Set<string>();
+
+      for (const ask of asks) {
+        const gives = pairedGives(ask.actions);
+        const outside = AccessGrant.ACTIONS.filter((action) => !gives.includes(action));
+        const extra = outside[drawn.add % Math.max(outside.length, 1)];
+        const dropped = ask.actions[drawn.drop % ask.actions.length];
+        const label = `[${ask.actions.join(", ")}]`;
+        const cases: ReadonlyArray<readonly [string, ReadonlyArray<AccessGrant.Action>, boolean, string]> = [
+          ...[false, true].map((wider) => ["(g)", gives, wider, `a grant of [${gives.join(", ")}]`] as const),
+          ...(gives.length === ask.actions.length
+            ? []
+            : [false, true].map(
+                (wider) => ["(l)", ask.actions, wider, `a grant of [${ask.actions.join(", ")}]`] as const,
+              )),
+          ...(extra === undefined
+            ? []
+            : [
+                [
+                  "(w)",
+                  AccessGrant.ACTIONS.filter((action) => gives.includes(action) || action === extra),
+                  false,
+                  "wider",
+                ] as const,
+              ]),
+          ["(n)", gives.filter((action) => action !== dropped), true, "narrower"],
+        ];
+
+        for (const [kind, actions, wider, expected] of cases) {
+          reached.add(kind);
+          const answer = answerOf(world, actions, later(world));
+          const seen = yield* grantOnStandIn(world, ask, {
+            gives: pairedGives,
+            wider,
+            answer: () => Effect.succeed(answer),
+          });
+          const got = Exit.isSuccess(seen.exit)
+            ? `a grant of [${seen.exit.value.given.actions.join(", ")}]`
+            : reasonOf(seen.exit);
+
+          expect(got, `${label} ${kind} wider ${wider}`).toBe(expected);
+
+          if (Exit.isSuccess(seen.exit)) {
+            expect(seen.exit.value.given.gives, `${label} ${kind}: given.gives is what the host gives`).toEqual(gives);
+          }
+
+          const failure = failureOf(seen.exit);
+
+          if (failure !== undefined && failure._tag === "GrantRefused") {
+            expect(failure.gives, `${label} ${kind}: the refusal holds what the host gives`).toEqual(gives);
+          }
+        }
+      }
+
+      expect([...reached].toSorted(), "every class is reached").toEqual(["(g)", "(l)", "(n)", "(w)"]);
+    }),
+  RUNS,
+);
+
 // V9. Plant: lowercase in `object`; sort `ordered` by name (red: postCheck before push); let `Actions` take a repeat; leave `answered` out of
 // `GrantRefused`.
 it.prop(
-  "V9 the words: ACTIONS is the glossary's eight in order, Actions refuses empty, repeats and another order, ask orders and drops repeats, object is repository: and the path byte for byte, and Asked, Given and GrantRefused round trip through JSON and are equal by fields",
+  "V9 the words: ACTIONS is the glossary's eight in order, Actions refuses empty, repeats and another order, ask orders and drops repeats, object is repository: and the path byte for byte, exactly gives the ask back, and Asked, Given and GrantRefused, each with what the host gives, round trip through JSON and are equal by fields",
   { drawn: grantScene },
   ({ drawn }) => {
     const world = grantWorld(drawn);
@@ -251,6 +424,7 @@ it.prop(
         AccessGrant.ACTIONS.filter((action) => each.drawn.includes(action)),
       );
       expect(decodes(ask.actions), `${each.label}: Actions takes the ordered list`).toBe(true);
+      expect(AccessGrant.exactly(ask.actions), `${each.label}: exactly gives the ask back`).toEqual(ask.actions);
       expect(ask.object, `${each.label}: the ask's object`).toBe(`repository:${world.repository}`);
       expect(ask.attributes, `${each.label}: the ask's attributes, with no proof`).toEqual({
         "kalfa.codehost.repository": world.repository,
@@ -298,6 +472,7 @@ it.prop(
         new Errors.GrantRefused({
           reason: "repositories",
           asked: actions,
+          gives: actions,
           opened: AccessGrant.ACTIONS,
           answered: new AccessGrant.Answered({
             account: world.account,
@@ -315,6 +490,7 @@ it.prop(
         new Errors.GrantRefused({
           reason: "repositories",
           asked: actions,
+          gives: AccessGrant.ACTIONS,
           opened: actions,
           answered: new AccessGrant.Answered({
             account: world.account,
@@ -344,10 +520,19 @@ it.prop(
       "Given",
       AccessGrant.Given,
       () =>
-        new AccessGrant.Given({ account: world.account, repository: world.repository, actions, expires: world.start }),
+        new AccessGrant.Given({
+          account: world.account,
+          repository: world.repository,
+          gives: AccessGrant.ACTIONS,
+          actions,
+          expires: world.start,
+        }),
     );
 
-    expect(given, "Given: expires as ISO text").toMatchObject({ expires: DateTime.formatIso(world.start) });
+    expect(given, "Given: expires as ISO text, and what the host gives").toMatchObject({
+      expires: DateTime.formatIso(world.start),
+      gives: AccessGrant.ACTIONS,
+    });
   },
   RUNS,
 );

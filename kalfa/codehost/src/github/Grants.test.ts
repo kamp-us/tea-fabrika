@@ -1,8 +1,8 @@
-// N5 to N8, P1 to P5, Q1 and Q2: access grants on GitHub, and Code hosting sent with one. N5 to N7 run the shared grant laws of `/test` on
+// N0 to N8, P1 to P5, Q1 and Q2: access grants on GitHub, and Code hosting sent with one. N0 to N7 run the shared grant laws of `/test` on
 // `grants` over the fake GitHub of Grants.test-support.ts; P1 holds the action table, P2 to P5 what a grant reads, sends and hides; Q1 and Q2
 // hold `granted`. They run in memory on every pull request, on the test clock, so the client's real decoding runs on GitHub's own JSON.
 import { inspect } from "node:util";
-import { beforeEach, describe, expect, it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Duration, Effect, Layer, Option, Predicate, Redacted, Result, Schema } from "effect";
@@ -67,63 +67,72 @@ import { needs, opened } from "./Permissions.ts";
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 // ---------------------------------------------------------------------------------------------------------
-// N5 to N8: the shared grant laws on GitHub
+// N0 to N8: the shared grant laws on GitHub
 // ---------------------------------------------------------------------------------------------------------
 
-/** The shared laws that run on GitHub. */
-const ON_GITHUB = ["N7"];
-
-describe("github grants", () => {
-  // N1 to N6 wait on the open question of how a coarser host reports its actions: they expect a host to open exactly the asked
-  // actions, and GitHub opens `close` with `open` (one permission holds both), so an honest answer is refused as wider.
-  beforeEach((context) => {
-    const id = /^(N\d)/u.exec(context.task.name)?.[1];
-
-    if (id !== undefined && !ON_GITHUB.includes(id)) {
-      context.skip();
-    }
-  });
-
-  CodeHostTest.accessGrants("github grants", grantSubject, { runs: 100, timeout: 60_000 });
-});
+// N0 to N7, the shared grant laws, on `grants` over the fake GitHub. Plant: leave out `gives` from `grants` (pass the identity: N1 red, an ask of
+// `open` is refused as wider); read `gives` off the ask in place of the permissions (N0 red).
+CodeHostTest.accessGrants("github grants", grantSubject, { runs: 100, timeout: 60_000 });
 
 // N7 runs as the suite says. Plant: annotate the account on the grant's span (N7 red).
 // N8. Plant: leave the `accessGrants` call out (no N law runs, red).
-it("N8 scenario: every shared grant law that runs on GitHub ran to its end", () => {
+it("N8 scenario: every shared grant law ran to its end on GitHub", () => {
   // scenario: the tally the suite above wrote; no generated input says which laws ran.
-  expect(CodeHostTest.lawsRun("github grants")).toEqual(ON_GITHUB);
+  expect(CodeHostTest.lawsRun("github grants")).toEqual(CodeHostTest.GRANT_LAWS);
 });
 
 // ---------------------------------------------------------------------------------------------------------
 // P1: the action table
 // ---------------------------------------------------------------------------------------------------------
 
-// Plant: drop `statuses` from `postCheck`; map `close` to `issues: write`; let `metadata: read` open `read`; take the lower level on a join.
-it("P1 test: for every one of the 256 action sets, the permissions sent are the test's own table joined with the higher level winning, and GitHub's least answer opens the set, the test's closure of it, and differs from the set in exactly the three rows the plan names", () => {
-  // test: the set of asks is small enough to walk whole, so every one is listed, not drawn.
-  expect(SUBSETS.length, "every set").toBe(256);
+// Plant: drop `statuses` from `postCheck`; map `close` to `issues: write`; let `metadata: read` open `read`; take the lower level on a join; give
+// `grants` the identity for `gives` (the service line red).
+it.effect(
+  "P1 test: for every one of the 256 action sets, the permissions sent are the test's own table joined with the higher level winning, GitHub's least answer opens the set, the test's closure of it, and differs from the set in exactly the three rows the plan names, and what the grants service gives for the set is that closure",
+  () =>
+    Effect.gen(function* () {
+      // test: the set of asks is small enough to walk whole, so every one is listed, not drawn.
+      expect(SUBSETS.length, "every set").toBe(256);
 
-  for (const actions of SUBSETS) {
-    const label = `[${actions.join(", ")}]`;
+      const gives = yield* AccessGrant.AccessGrants.use((grants) => Effect.succeed(grants.gives)).pipe(
+        Effect.provide(
+          grantsOn(
+            { installed: [], account: { id: 1, name: "a" }, opens: Option.none(), lasts: Duration.hours(1) },
+            { lasts: "1 hour", wider: false },
+          ),
+        ),
+      );
 
-    expect(needs(actions), `${label}: the permissions sent`).toEqual(tableNeeds(actions));
+      for (const actions of SUBSETS) {
+        const label = `[${actions.join(", ")}]`;
 
-    const least = opened({ ...needs(actions), metadata: "read" });
-    const given = Option.getOrElse(least, (): ReadonlyArray<AccessGrant.Action> => []);
+        expect(needs(actions), `${label}: the permissions sent`).toEqual(tableNeeds(actions));
 
-    expect(Option.getOrUndefined(least), `${label}: the least answer opens the closure`).toEqual(leastOpened(actions));
-    expect(
-      actions.filter((action) => !given.includes(action)),
-      `${label}: it holds the set`,
-    ).toEqual([]);
-    expect(
-      given.filter((action) => !actions.includes(action)),
-      `${label}: it adds exactly the rows`,
-    ).toEqual(addedByRows(actions));
-  }
+        const least = opened({ ...needs(actions), metadata: "read" });
+        const given = Option.getOrElse(least, (): ReadonlyArray<AccessGrant.Action> => []);
 
-  expect(Option.getOrUndefined(opened({ metadata: "read" })), "metadata alone opens nothing").toEqual([]);
-});
+        expect(Option.getOrUndefined(least), `${label}: the least answer opens the closure`).toEqual(
+          leastOpened(actions),
+        );
+        expect(
+          actions.filter((action) => !given.includes(action)),
+          `${label}: it holds the set`,
+        ).toEqual([]);
+        expect(
+          given.filter((action) => !actions.includes(action)),
+          `${label}: it adds exactly the rows`,
+        ).toEqual(addedByRows(actions));
+
+        if (actions.length > 0) {
+          expect(gives(Schema.decodeSync(AccessGrant.Actions)(actions)), `${label}: what the service gives`).toEqual(
+            leastOpened(actions),
+          );
+        }
+      }
+
+      expect(Option.getOrUndefined(opened({ metadata: "read" })), "metadata alone opens nothing").toEqual([]);
+    }),
+);
 
 // ---------------------------------------------------------------------------------------------------------
 // P2: each class of token answer
@@ -159,11 +168,11 @@ const grantWith = (
     ),
   );
 
-/** What the core's rule makes of an answer that opens `opened`, written here: narrower, then wider, else a grant of it. */
+/** What the core's rule makes of an answer that opens `given`, written here: narrower than the ask, then wider than the test's least for it, else a grant. */
 const ruled = (asked: ReadonlyArray<AccessGrant.Action>, given: ReadonlyArray<AccessGrant.Action>, wider: boolean) =>
   asked.some((action) => !given.includes(action))
     ? "GrantRefused narrower"
-    : given.some((action) => !asked.includes(action)) && !wider
+    : given.some((action) => !leastOpened(asked).includes(action)) && !wider
       ? "GrantRefused wider"
       : `a grant of [${given.join(", ")}]`;
 
