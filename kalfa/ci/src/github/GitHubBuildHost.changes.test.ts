@@ -755,11 +755,12 @@ it.effect.prop(
             const got = yield* Effect.gen(function* () {
               const host = yield* BuildHost;
               const standIn = yield* StandIn;
+              // When the build's run is made: a running build is dated by it (2542's rule).
+              const made = DateTime.toEpochMillis(yield* DateTime.now);
 
               if (which.started) {
                 yield* host.start(build, commit, JOBS);
               } else {
-                const made = DateTime.toEpochMillis(yield* DateTime.now);
                 yield* standIn.add({
                   event: "push",
                   workflow: WORKFLOW,
@@ -821,17 +822,16 @@ it.effect.prop(
               const all = yield* Ref.get(watcher.seen);
               yield* Fiber.interrupt(watcher.fiber);
 
-              return { all: all.filter((each) => each.build === build).map(words), at };
+              return { all: all.filter((each) => each.build === build).map(words), at, made };
             }).pipe(
               Effect.provide(world({ startAs: which.ends ? "in_progress" : "queued", held: [commit] })),
               Effect.withTracer(watch.tracer),
             );
 
-            // GitHub writes the change's time to its whole second.
-            const written = DateTime.makeUnsafe(Math.floor(got.at / 1000) * 1000);
+            // GitHub writes each time to its whole second: an ending is at its change, a running build at its run's creation.
             const told = which.ends
-              ? new HostEnded({ build, at: written, jobs: report })
-              : new HostRunning({ build, at: written });
+              ? new HostEnded({ build, at: DateTime.makeUnsafe(isoText(got.at)), jobs: report })
+              : new HostRunning({ build, at: DateTime.makeUnsafe(isoText(got.made)) });
             const inSecond = when === "before the join" || when === "after the join";
 
             // The first poll that answered: the first of the reader's polls with no reason it failed on its span.
