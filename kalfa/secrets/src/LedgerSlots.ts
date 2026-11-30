@@ -229,8 +229,8 @@ export class Keeping extends Context.Service<
   {
     /**
      * Makes both slots strict at once, then appends what was kept, in order, each under the id it was given when kept. A sent entry and a refused one
-     * are dropped; one that failed stays, and the next `connect` sends it again under the same id. It never fails: each failure and refusal is written
-     * on its span, `secrets.connect`, as `error.type`.
+     * are dropped; one that failed stays, and the next `connect` sends it again under the same id. It never fails: the first failure or refusal is
+     * written on its span, `secrets.connect`, as `error.type`, and each one is on its own `ledger.append` span.
      */
     readonly connect: Effect.Effect<void, never, RemoteLedger>;
   }
