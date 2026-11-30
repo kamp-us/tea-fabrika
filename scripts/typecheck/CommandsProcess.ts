@@ -4,10 +4,9 @@
 // (`effect/src/process/ChildProcess.ts`, `detached`), which would put the compiler in a group of its
 // own, so a kill of the typecheck's group or a Ctrl-C in its terminal would leave the compiler
 // running. Today's tooling (0113), following next/'s rules (0033).
-import { Effect, Layer, Option, type PlatformError } from "effect";
+import { Effect, Layer, type PlatformError } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { type Command, CommandError, Commands, Ended } from "./Commands.ts";
-import type { LockError } from "./Locks.ts";
 
 // The spawner fails `exitCode` with the signal's name in its cause's message when the command was
 // stopped by one (`@effect/platform-node-shared/src/NodeChildProcessSpawner.ts`, `exitCode`).
@@ -29,7 +28,7 @@ export const layer: Layer.Layer<Commands, never, ChildProcessSpawner.ChildProces
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
     const run = Effect.fn("CommandsProcess.run")(
-      function* (command: Command, started: (pid: Option.Option<number>) => Effect.Effect<void, LockError>) {
+      function* (command: Command) {
         const handle = yield* ChildProcess.make(command.cmd, [...command.args], {
           stdin: "ignore",
           stdout: "inherit",
@@ -42,12 +41,10 @@ export const layer: Layer.Layer<Commands, never, ChildProcessSpawner.ChildProces
               new CommandError({ command: commandLine(command), reason: `does not start: ${e.message}`, cause: e }),
           ),
         );
-        yield* started(Option.some(handle.pid));
         const ended = yield* handle.exitCode.pipe(
           Effect.map((code) => Ended.cases.exited.make({ code: Number(code) })),
           Effect.catch(endedBy(command)),
         );
-        yield* started(Option.none());
         return ended;
       },
       Effect.scoped,
