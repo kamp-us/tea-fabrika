@@ -1845,7 +1845,7 @@ it.effect.prop(
         }
       }
     }),
-  { arbitrary: { runs: 30, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 40, seed: SEED }, timeout: 120_000 },
 );
 
 // V1. Plant: answer the first answer of the watch, `Running`: (c) red; answer `Failed` for a canceled build: (ak) red.
@@ -2184,7 +2184,7 @@ it.effect.prop(
         expect(seen.still, `${label}: endings never end by themselves`).toBe(true);
       }
     }),
-  { arbitrary: { runs: 30, seed: SEED }, timeout: 120_000 },
+  { arbitrary: { runs: 50, seed: SEED }, timeout: 120_000 },
 );
 
 // N2 and C10, amended. Plant: key `Canceled` under its own id, so an end after a cancel lands too: (ak) red; keep a cancel of any build on record: (ak) red;
