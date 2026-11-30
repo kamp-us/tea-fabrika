@@ -58,6 +58,14 @@ export interface Transaction {
 }
 
 /**
+ * A transaction's step: a plain function of the handle. A step that answers a `Promise` is no step, so its answer type is `never`. A helper generic in its step's
+ * answer types its parameter with this, and hands it on to `transaction` as it is.
+ *
+ * @category models
+ */
+export type Step<A> = (tx: Transaction) => A extends PromiseLike<unknown> ? never : A;
+
+/**
  * The Ledger.
  *
  * @category services
@@ -79,9 +87,9 @@ export class Ledger extends Context.Service<
     /**
      * Runs a plain, synchronous step on the log and keeps every append it made when the step returns, and none when it throws. The answer is what the step
      * returned. A thrown refusal fails the transaction with it; anything else thrown dies. A step that answers a `Promise` or an `Effect` dies, and keeps nothing.
+     * A step may not call the ledger itself: a plain `append` or `transaction` of the same ledger made while a step runs dies, and so does the transaction around it,
+     * keeping nothing.
      */
-    readonly transaction: <A>(
-      step: (tx: Transaction) => A extends PromiseLike<unknown> ? never : A,
-    ) => Effect.Effect<A, Refusal | Failure>;
+    readonly transaction: <A>(step: Step<A>) => Effect.Effect<A, Refusal | Failure>;
   }
 >()("@kalfa/ledger/Ledger") {}

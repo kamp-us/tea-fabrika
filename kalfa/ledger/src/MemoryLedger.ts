@@ -5,7 +5,8 @@
  *
  * It is the whole protocol with nothing under it: every check of an append, the resend rule, the expected revision, a read by revision and the spans. It
  * holds its entries as JSON text, as a SQLite row will, and parses them again on the way out, so a caller that changes what it sent or what it read changes
- * nothing kept. Its state is one value, changed by one `Ref.modify` for each append and for each whole transaction, so the decision and the keep are one step. It
+ * nothing kept. Its state is one value, changed by one `Ref.modify` for each append and for each whole transaction, so the decision and the keep are one step. A step
+ * may not call the ledger it runs in, since that call would keep under the step's own modify and be lost: a gate says while a step runs, and such a call dies. It
  * logs nothing and raises no `Failure`: nothing in memory can fail to answer.
  */
 import { Clock, Data, Effect, HashMap, Layer, Option, Predicate, Ref, Result, Schema, Stream } from "effect";
@@ -16,7 +17,7 @@ import { EmptyTypes, Refusal } from "./Errors.ts";
 import type { IdReused, RevisionConflict } from "./Errors.ts";
 import * as Checks from "./internal/checks.ts";
 import * as Spans from "./internal/spans.ts";
-import { type AppendOptions, type Head, Ledger, type ReadOptions, type Transaction } from "./Ledger.ts";
+import { type AppendOptions, type Head, Ledger, type ReadOptions, type Step, type Transaction } from "./Ledger.ts";
 import { defaults, Settings } from "./Settings.ts";
 
 /** One entry as the memory ledger holds it: JSON as text, as a SQLite row will. */
@@ -132,6 +133,7 @@ const toEntry = (kept: Kept): Entry => ({
 
 /** The stream's entries, as the state holds them: a stream name no append would take holds none. */
 const heldBy = (state: State, stream: string): Held =>
+  // The name check stays: a value past the types whose every look throws reaches the map's hash without it, and only the check reads it with `typeof` alone.
   Checks.isName(stream) ? Option.getOrElse(HashMap.get(state.streams, stream), () => NONE) : NONE;
 
 /** What a read gives, for a plain read and for a step's: the entries after a revision, kept by type, each parsed again. */
@@ -159,12 +161,62 @@ interface Ran<A> {
 }
 
 /**
+ * Whether a step's answer is a plain value: no `Promise`, thenable or `Effect`. A Promise is let go here, so a rejection of it (a call the step made after its handle
+ * closed) is heard and does not end the process. It may throw, from a `then` that throws when it is read or called.
+ */
+const isPlainAnswer = (answer: unknown): boolean => {
+  if (Predicate.isPromiseLike(answer)) {
+    // oxlint-disable-next-line fabrika/no-promises -- edge: the step answered a Promise past its types, and this is the only way to hear its rejection.
+    answer.then(undefined, () => undefined);
+
+    return false;
+  }
+
+  return !Effect.isEffect(answer);
+};
+
+/** What a step calling its own ledger dies with, the call inside and the transaction around it. */
+const CALLED_INSIDE = "a transaction's step may not call the ledger it runs in: it uses the handle it is given";
+
+/**
+ * Whether a step of one ledger is running, and whether that ledger was called while it ran. A plain cell, not a `Ref`: a step is plain and synchronous, so a call it
+ * makes (through `Effect.runSync`) runs and comes back before the step goes on, and the cell must be read in that same moment.
+ */
+class Gate {
+  private running: { called: boolean } | undefined = undefined;
+
+  /** Runs `body` as a step's time, and answers what it gave and whether the ledger was called meanwhile. */
+  during<A>(body: () => A): { readonly answer: A; readonly called: boolean } {
+    const watch = { called: false };
+
+    this.running = watch;
+
+    try {
+      return { answer: body(), called: watch.called };
+    } finally {
+      this.running = undefined;
+    }
+  }
+
+  /** Whether a step is running now; it also marks that step as having called the ledger. */
+  entered(): boolean {
+    if (this.running === undefined) {
+      return false;
+    }
+
+    this.running.called = true;
+
+    return true;
+  }
+}
+
+/**
  * One step on a draft of the state. Every call of the handle reads and writes the draft, and the draft is the new state only if the step returns. The step is
  * plain and synchronous, so nothing else runs while it does, and the draft and its counters belong to this one call.
  */
 const run = <A>(
   current: State,
-  step: (tx: Transaction) => A,
+  step: Step<A>,
   now: number,
   settings: Settings,
 ): readonly [Result.Result<Ran<A>, Refused | Died>, State] => {
@@ -185,11 +237,11 @@ const run = <A>(
       const types = options?.types;
 
       if (!isRevision(after)) {
-        throw new Error(`after must be a revision, a whole number from 0: got ${String(after)}`);
+        throw new Error(`after must be a revision, a whole number from 0: got ${Checks.shown(after)}`);
       }
 
       if (types !== undefined && (!isNames(types) || types.length === 0)) {
-        throw new Error(`types must be a list of at least one name: got ${String(types)}`);
+        throw new Error(`types must be a list of at least one name: got ${Checks.shown(types)}`);
       }
 
       return slice(draft, stream, after, types);
@@ -223,7 +275,7 @@ const run = <A>(
       const [decided, next] = place(draft, checked.success, now);
 
       if (Result.isFailure(decided)) {
-        // No expected revision was given, so only a reused id can refuse here.
+        // The test stays for the type: `place` may answer a RevisionConflict, which needs an expected revision, and a step's append gives none.
         if (Predicate.isTagged(decided.failure, "IdReused")) {
           return Result.fail(decided.failure);
         }
@@ -249,16 +301,10 @@ const run = <A>(
     ];
   }
 
-  if (Predicate.isPromiseLike(ran.success) || Effect.isEffect(ran.success)) {
-    // The step is let go, so a rejection of its Promise (a call it made after its handle closed) has no one to hear it and would end the process. A thenable whose
-    // `then` throws is let go too: the transaction still dies saying a step is synchronous.
-    if (Predicate.isPromiseLike(ran.success)) {
-      const answered = ran.success;
+  // Looking at the answer may throw, from a `then` getter or a Proxy: that answer is no plain value either.
+  const plain = Result.try(() => isPlainAnswer(ran.success));
 
-      // oxlint-disable-next-line fabrika/no-promises -- edge: the step answered a Promise past its types, and this is the only way to hear its rejection.
-      Result.try(() => answered.then(undefined, () => undefined));
-    }
-
+  if (Result.isFailure(plain) || !plain.success) {
     return [
       Result.fail(
         new Died({
@@ -286,6 +332,11 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
       }
 
       const state = yield* Ref.make(EMPTY);
+      const gate = new Gate();
+
+      const calledInside = Effect.annotateCurrentSpan(Spans.Attribute.errorType, Spans.otherError).pipe(
+        Effect.andThen(Effect.die(new Error(CALLED_INSIDE))),
+      );
 
       const append = Effect.fn("ledger.append")(function* (
         stream: string,
@@ -294,6 +345,10 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
         options?: AppendOptions,
       ) {
         yield* Effect.annotateCurrentSpan(Spans.appendStart);
+
+        if (gate.entered()) {
+          return yield* calledInside;
+        }
 
         const checked = Checks.check(stream, id, entry, options, settings);
 
@@ -342,7 +397,9 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
         yield* Effect.annotateCurrentSpan({ ...Spans.readStart, [Spans.Attribute.after]: after });
 
         if (!isRevision(after)) {
-          return yield* Effect.die(new Error(`after must be a revision, a whole number from 0: got ${String(after)}`));
+          return yield* Effect.die(
+            new Error(`after must be a revision, a whole number from 0: got ${Checks.shown(after)}`),
+          );
         }
 
         // A stream no append would take holds nothing.
@@ -356,7 +413,7 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
 
         if (types !== undefined) {
           if (!isNames(types)) {
-            return yield* Effect.die(new Error(`types must be a list of names: got ${String(types)}`));
+            return yield* Effect.die(new Error(`types must be a list of names: got ${Checks.shown(types)}`));
           }
 
           yield* Effect.annotateCurrentSpan(Spans.Attribute.types, types);
@@ -375,11 +432,23 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger> =>
         return Stream.fromIterable(given);
       });
 
-      const transaction = Effect.fn("ledger.transaction")(function* <A>(step: (tx: Transaction) => A) {
+      const transaction = Effect.fn("ledger.transaction")(function* <A>(step: Step<A>) {
         yield* Effect.annotateCurrentSpan(Spans.transactionStart);
 
+        if (gate.entered()) {
+          return yield* calledInside;
+        }
+
         const now = yield* Clock.currentTimeMillis;
-        const ran = yield* Ref.modify(state, (current) => run(current, step, now, settings));
+
+        // A step that called this ledger keeps nothing, whatever it then did: the call died, and the draft may hold what it read before it.
+        const ran = yield* Ref.modify(state, (current) => {
+          const watched = gate.during(() => run(current, step, now, settings));
+
+          return watched.called
+            ? [Result.fail(new Died({ thrown: new Error(CALLED_INSIDE) })), current]
+            : watched.answer;
+        });
 
         if (Result.isFailure(ran)) {
           if (Predicate.isTagged(ran.failure, "Refused")) {

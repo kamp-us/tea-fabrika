@@ -420,9 +420,11 @@ Estimate: 4 steps, $36
 - Nothing here was built or type-checked. The OpenTelemetry error registry was not fetched this round (D3).
 - Whether T7 means much on a single-threaded memory ledger beyond its plant: it proves the step and the keep are one
   step in memory. The real proof is the same law on 2087's SQLite and 2088's object.
-- Whether a step that calls `Effect.runSync(ledger.append(...))` inside itself breaks the draft: that inner append
-  would store the state under the outer modify, and the outer modify would then overwrite it. No law plants it, and no
-  type stops it. It is the same mistake decision 0011 names, and a law on it would need a guard on every plain append.
+- Answered in the review's fix round: a step that calls `Effect.runSync(ledger.append(...))` inside itself did break
+  the draft (the inner append answered `Placed`, and the outer keep wrote over it). Now a plain `append` or `transaction`
+  made while a step runs dies saying a step may not call the ledger, the transaction around it dies keeping nothing, and
+  T10 in `transactions` holds it for 2087 and 2088 too. No type stops the call; the guard is on every plain append and
+  transaction, as this bullet said it would need.
 - Whether a defect a step throws holds a body: that text is the caller's, and the ledger keeps it as Effect does.
 - Whether 2085's admissions fit D1's throw path: its plan says.
 

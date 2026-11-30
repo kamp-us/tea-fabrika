@@ -78,7 +78,11 @@ const found = (person: string) =>
 - **A step gives up by throwing.** Its appends are kept only when it returns. A thrown `Refusal` fails the transaction with that refusal, so a step that reads
   a refused `tx.append` and throws it passes the refusal on. Anything else thrown is a defect and dies with what was thrown. Nothing is kept in either case.
 - **A step is synchronous.** The handle works only while the step runs: a call after the step returned throws an `Error` naming the call. A step that answers a
-  `Promise` or an `Effect` dies with a defect that says a step is synchronous, and keeps nothing; the types refuse a step that answers a `Promise`.
+  `Promise` or an `Effect` dies with a defect that says a step is synchronous, and keeps nothing; the types refuse a step that answers a `Promise`. A helper that
+  takes a step and hands it on types it `Step<A>`, the root's name for a step's type.
+- **A step may not call the ledger it runs in.** A plain `append` or `transaction` of the same ledger, run while a step runs (through `Effect.runSync`, say), dies
+  with a defect that says a step may not call the ledger, and the transaction around it dies too, keeping nothing. Without that, the inner append would answer
+  `Placed` and then be lost when the step's own keep wrote over it. The step uses its handle.
 - **A bad part inside a step throws.** A `read` with an `after` that is no revision, or a `types` that is no non-empty list of text, throws an `Error` naming `after`
   or `types`, so the transaction dies naming it. An empty `types` outside is a typed `EmptyTypes` instead. A stream name or id the checks refuse reads nothing:
   `get` answers none and `head` `{ revision: 0, position: 0 }`.

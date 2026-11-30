@@ -8,7 +8,7 @@
  * memory ledger, a SQLite one and a transaction call the same two and no provider writes the order again. The types of a call say what a caller may send;
  * `check` still reads each part as a caller from JavaScript may have written it, and refuses what the types forbid.
  */
-import { Data, Equal, Option, Predicate, Result, Schema } from "effect";
+import { Data, Equal, Inspectable, Option, Predicate, Result, Schema } from "effect";
 import { Metadata, type NewEntry, type Placed, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { BadEntry, IdReused, RevisionConflict, TooBig } from "../Errors.ts";
@@ -49,6 +49,17 @@ export const parsed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json
  * @category decoding
  */
 export const parsedMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(Metadata));
+
+/**
+ * A value as a guard's message shows it, whatever was sent: a record with no prototype, or one whose every read throws, still gives text. It never throws.
+ *
+ * @category checks
+ */
+export const shown = (value: unknown): string => {
+  const text = Result.try(() => Inspectable.toStringUnknown(value));
+
+  return Result.isSuccess(text) ? text.success : "a value that cannot be shown";
+};
 
 /** A lone surrogate: with the `u` flag a pair is one character, so only a half with no partner matches. */
 const LONE_SURROGATE = /\p{Surrogate}/u;
