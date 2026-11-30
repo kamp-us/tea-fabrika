@@ -8,6 +8,7 @@
  * keeps no token it gives and never renews one: what the token means to the caller is the caller's work. It is its own entry
  * point, apart from `Login`, so that it can be declared with `GitHub.route` with no import cycle: the root re-exports `Login`.
  * The call reads the token alone, and `read` reads the rest, so a caller holds the token even when the rest does not read.
+ * `RevokeToken` ends a token the caller will not use.
  */
 import { Effect, Schema } from "effect";
 import * as GitHub from "./GitHub.ts";
@@ -108,3 +109,11 @@ export const read = (issued: typeof Issued.Type): Effect.Effect<typeof Answer.Ty
     Effect.mapError(GitHub.refusedBy(AccessToken, "answer")),
   );
 };
+
+/**
+ * Ends the installation token it is sent with, before it expires: `DELETE /installation/token`, sent with that token as the call's
+ * own. GitHub answers 204 with no body, and 401 for a token it takes no more.
+ *
+ * @category routes
+ */
+export const RevokeToken = GitHub.route("DELETE /installation/token");
