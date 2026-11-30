@@ -83,7 +83,7 @@ A summoned agent going out of a project: its human dismisses it, its parent dism
 _Avoid_: remove, revoke (a key's), drop, dismiss (Agents')
 
 **Grant**:
-A signed entry, made by a key of kind `human`, that lets one new key in.
+A signed entry, made by a key of kind `human`, that lets one new key in. A grant of kind `agent` names the agent's id and name.
 _Avoid_: approval, admission, invite
 
 **Rotate**:
@@ -97,11 +97,26 @@ _Avoid_: drop, remove, delete, ban
 **Sender**:
 The client or summoned agent an input came from, stamped by the gateway or the brain and never claimed by the input itself.
 On a direct entry no gateway ran: the command names itself as the sender and signs the entry with its client key.
+It is one of four kinds, `window`, `hands`, `command` or `agent`, each with `actsFor`; the first three name their `key`, and an
+agent its `id`, its `name` and, when it signs in with one, its `key`.
 _Avoid_: writer, signer, author, who, a bare `by` (a field names what was done: `sentBy`, `createdBy`)
 
 **Sign-in**:
 A client proving its key to the gateway, which admits it or refuses it.
 _Avoid_: hello, initialize, knock, handshake, login
+
+**Proof**:
+A client key and its signature over the sign-in text for one challenge. It claims no sender: the check finds the sender.
+_Avoid_: credential, token, assertion, hello (Transport's frame)
+
+**Unknown key**:
+A key that proved itself at sign-in and that the project never had, in or out. The gateway keeps its connection waiting. A key
+that is out is no unknown key.
+_Avoid_: stranger, pending, new key, waiting (Transport's: the connection waits)
+
+**Acts for**:
+The human a sender acts for, whose permissions bound what it may do. The field is `actsFor`.
+_Avoid_: for, owner, on behalf of, principal
 
 **Recovery**:
 A human getting back in after losing every device: by the printed sheet, by email, or by an invite as the same human from someone above them. That invite starts the human over: their old keys, passkeys and sheets are out. Nobody can invite the owner as the same human.
