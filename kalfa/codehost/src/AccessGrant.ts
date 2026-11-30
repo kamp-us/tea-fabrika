@@ -5,7 +5,8 @@
  * **Details**
  *
  * An ask names one repository, its actions, and the key of the app's proof. Asking for a grant needs that proof: the key stays in the Effect's
- * needs until the app's permission check gives it, so a program with no check does not run. What the host gives for an ask (`gives`) is known
+ * needs until the app's permission check gives it, so a program with no check does not run. Only the app, which made the key, can fill it; an ask
+ * does not give it back. What the host gives for an ask (`gives`) is known
  * before it is asked: the asked actions and every one it cannot give apart from them. The grant reads the proof's `object`, which must be
  * `object(repository)` exactly, and its `actions`, which must hold every action the host gives; any other proof is a fault in the code and dies
  * before the host is asked (decision 0057).
@@ -78,13 +79,17 @@ export interface AskAttributes {
   readonly "kalfa.codehost.grant.asked": ReadonlyArray<Action>;
 }
 
+// The reader of an ask's proof key. `Ask`'s static block sets it when the class is defined, before any ask exists; the file never exports it, so
+// only `make` reads the key, and no holder of an ask can fill the proof with no check.
+let readProof: <I>(ask: Ask<I>) => Context.Key<I, Proof>;
+
 /**
  * An ask for an access grant: one repository, its actions, the object a proof must name, and the key of the app's proof. Only `ask` makes one.
  *
  * @category models
  */
 export class Ask<I> {
-  // A `#` member, so no object made by hand can match an `Ask`: only `make` gives one.
+  // A `#` member, so no object made by hand can match an `Ask` (only `make` gives one), and no code outside this file reads the key.
   readonly #proof: Context.Key<I, Proof>;
   readonly repository: RepositoryPath;
   readonly actions: Actions;
@@ -99,11 +104,6 @@ export class Ask<I> {
     this.#proof = proof;
   }
 
-  /** The key of the app's proof, which the grant asks for in its needs. */
-  get proof(): Context.Key<I, Proof> {
-    return this.#proof;
-  }
-
   /** An ask of one repository and at least one action. Repeats are dropped and the actions put in the order of `ACTIONS`. */
   static make<I>(
     repository: RepositoryPath,
@@ -111,6 +111,10 @@ export class Ask<I> {
     options: { readonly proof: Context.Key<I, Proof> },
   ): Ask<I> {
     return new Ask(repository, Schema.decodeSync(Actions)(ordered(actions)), options.proof);
+  }
+
+  static {
+    readProof = (ask) => ask.#proof;
   }
 }
 
@@ -345,7 +349,7 @@ export const make = (
 
       yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives });
 
-      const proof = yield* ask.proof;
+      const proof = yield* readProof(ask);
 
       if (proof.object !== ask.object) {
         return yield* Effect.die(`the proof is for ${proof.object}, not for ${ask.object}`);

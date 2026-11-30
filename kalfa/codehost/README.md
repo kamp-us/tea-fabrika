@@ -204,7 +204,8 @@ AccessGrant.AccessGrants.use((grants) => guard("asker:lead", ask.object, grants.
   (decision 0057); a grant of two repositories is two asks.
 - **What the host gives.** `grants.gives(ask.actions)` is what this host gives for the ask, known before it is asked: the asked actions and
   every one it cannot give apart from them (on GitHub, `open` brings `close`). The app's check must allow all of it.
-- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. It reads the proof's `object`, which must
+- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. An ask does not give its key back:
+  only the app, which made the key, can fill it. The grant reads the proof's `object`, which must
   be `AccessGrant.object(repository)`, `repository:` and the path, exact text, and its `actions`, which must hold every action the host gives.
   Any other proof is a fault in the code: the grant dies naming the objects or the missing actions, and the host is never asked. A path that holds `:` or `#` is a repository path here but no Permissions
   reference, so a real check of it dies; GitHub's names hold neither.
@@ -237,7 +238,7 @@ key's type is the app's to make so that only its guard can fill it (https://gith
 a sketch:
 
 ```ts
-const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
+const granted = (subject: `asker:${string}`, ask: AccessGrant.Ask<AskProof>) =>
   AccessGrant.AccessGrants.use((grants) => {
     const gives = grants.gives(ask.actions);
 
@@ -246,7 +247,8 @@ const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
       Effect.flatMap((proof) =>
         grants.grant(ask).pipe(
           Effect.onExit((exit) => recordGrant(subject, { ...ask.attributes, gives }, Exit.map(exit, (grant) => grant.given))),
-          Effect.provideService(ask.proof, proof),
+          // The app fills its own key, by name: an ask does not give the key back.
+          Effect.provideService(AskProof, proof),
         ),
       ),
     );
