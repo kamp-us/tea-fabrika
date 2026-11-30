@@ -1,4 +1,4 @@
-// What the laws of the pure core share: the histories `Slots` folds, the endings and the asks, the plan's classes (c) to (i), walked against the
+// What the laws of the pure core share: the histories `Slots` folds, the endings and the asks, the plan's classes (c) to (i) and (ab) to (ae), walked against the
 // test's own model of the glossary's rules (a higher class first, the oldest first within a class, a free slot to seat into), written as plain rows
 // and no Slots, so a history is valid whatever the code under test does.
 import { Arbitrary, Array as Arr, Effect, Match, Option, Result, Schema } from "effect";
@@ -14,7 +14,7 @@ import {
   text,
   verdicts,
 } from "./BuildHost.test-support.ts";
-import { type Fact, Seated, Ended, Requested } from "./Fact.ts";
+import { Canceled, type Fact, Seated, Ended, Requested } from "./Fact.ts";
 import type { RawJob, RawSettings } from "./Settings.test-support.ts";
 import { settingsFrom, settingsTexture, startedValues } from "./Settings.test-support.ts";
 import type * as Settings from "./Settings.ts";
@@ -52,7 +52,7 @@ export interface Row {
   readonly rank: number;
   readonly age: number;
   readonly jobs: ReadonlyArray<RawJob>;
-  readonly state: "waiting" | "running" | "ended";
+  readonly state: "waiting" | "running" | "ended" | "canceled";
   readonly report: Readonly<Record<string, "passed" | "failed">>;
 }
 
@@ -110,6 +110,9 @@ export const seatFact = (build: string): Fact => Seated.make({ build: asBuildId(
 /** An ending fact for the build with this id, with the host's report. */
 export const endFact = (build: string, report: Readonly<Record<string, "passed" | "failed">>): Fact =>
   Ended.make({ build: asBuildId(build), jobs: decodeReport(report) });
+
+/** A cancel fact for the build with this id: a person stopped it. */
+export const cancelFact = (build: string): Fact => Canceled.make({ build: asBuildId(build), canceler: "person" });
 
 type Mode = { readonly kind: "mixed" } | { readonly kind: "one"; readonly index: number } | { readonly kind: "cycle" };
 
@@ -219,6 +222,18 @@ const walker = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
 
       return true;
     },
+    cancel: (index: number): boolean => {
+      const live = rows.filter((row) => row.state === "running");
+      const row = live[index % Math.max(1, live.length)];
+
+      if (row === undefined) {
+        return false;
+      }
+
+      record(cancelFact(row.build), move(row, "canceled"));
+
+      return true;
+    },
     pick: (): number => roll(),
   };
 };
@@ -239,10 +254,10 @@ const requests = (w: Walker, count: number, mode: Mode): void => {
   }
 };
 
-/** Moves resolved against the model: a request (when the recipe allows), a seat, an end, or a repeat of a request on record. */
+/** Moves resolved against the model: a request (when the recipe allows), a seat, an end, a cancel, or a repeat of a request on record. */
 const moves = (w: Walker, most: number, withRequests: boolean, mode: Mode): void => {
   for (let tries = 0; tries < most * 3 && w.steps().length < most; tries += 1) {
-    const word = w.pick() % 12;
+    const word = w.pick() % 13;
 
     if (word < 3 && withRequests) {
       w.request(mode.kind === "one" ? mode.index : w.pick());
@@ -250,6 +265,8 @@ const moves = (w: Walker, most: number, withRequests: boolean, mode: Mode): void
       w.seat();
     } else if (word < 11) {
       w.end(w.pick());
+    } else if (word < 12) {
+      w.cancel(w.pick());
     } else if (withRequests) {
       w.repeat();
     }
@@ -333,13 +350,51 @@ export const histories = (texture: HistoryTexture): ReadonlyArray<History> => {
   freed.seat();
   out.push(finish("an ending frees the last slot", ranked, freed));
 
-  // (e): one build ended, one running, one waiting.
+  // (e): one build ended, one canceled, one running, one waiting.
   const held = walker(raw, rolls, pool, 90);
-  requests(held, 3, { kind: "mixed" });
+  requests(held, 4, { kind: "mixed" });
   held.seat();
   held.end(0);
   held.seat();
+  held.cancel(0);
+  held.seat();
   out.push(finish("a build in each state", raw, held));
+
+  // (ab): builds end in another order than they were asked in, endings and cancels mixed, with requests and seats between them. The newest running
+  // build ends first but for the second ending; the first ending is a cancel and the second an end.
+  const settings = { ...raw, slots: Math.max(2, raw.slots) };
+  const order = walker(settings, rolls, pool, 110);
+  requests(order, 4 + texture.count, { kind: "mixed" });
+
+  while (order.seat()) {
+    // Fill every slot.
+  }
+
+  for (let ended = 0; ended < 12; ended += 1) {
+    const newest = order.rows().filter((row) => row.state === "running").length - 1;
+    const word = order.pick();
+
+    if (newest < 0) {
+      break;
+    }
+
+    // The second ending is of the oldest running build, asked before the first ending's.
+    if (ended === 0 || (ended > 1 && word % 3 === 0)) {
+      order.cancel(newest);
+    } else {
+      order.end(ended === 1 ? 0 : newest);
+    }
+
+    if (ended === 1 || word % 4 === 0) {
+      order.request(order.pick());
+    }
+
+    while (order.seat()) {
+      // Seat into the freed slot.
+    }
+  }
+
+  out.push(finish("endings out of order", settings, order));
 
   return out;
 };
@@ -370,7 +425,8 @@ export const refusedFacts = (history: History, texture: HistoryTexture): Readonl
   }
 
   const stranger = buildText(`${texture.pool.slice(10, 30)}.stranger`);
-  const job = Arr.getUnsafe(history.raw.jobs, 0);
+  // A job that counts, so the unlisted class is the one thing wrong with the request.
+  const job = history.raw.jobs.find((each) => each.counts) ?? Arr.getUnsafe(history.raw.jobs, 0);
   const finished = { [job.name]: "passed" } as const;
 
   const missing = (label: string, fact: Fact, build: string): Refused => ({
@@ -396,6 +452,23 @@ export const refusedFacts = (history: History, texture: HistoryTexture): Readonl
     missing("an ending of a waiting build", endFact(waiting.build, finished), waiting.build),
     missing("an ending of an ended build", endFact(ended.build, finished), ended.build),
   ];
+};
+
+/** The cancels of the plan's (ac) a fold must refuse, after the history that holds a build in each state: of a waiting, an ended, a canceled and an unknown build. */
+export const refusedCancels = (history: History, texture: HistoryTexture): ReadonlyArray<Refused> => {
+  const of = (state: Row["state"]) => history.rows.find((row) => row.state === state)?.build;
+  const stranger = buildText(`${texture.pool.slice(10, 30)}.stranger`);
+
+  return [
+    ["a cancel of a waiting build", of("waiting")],
+    ["a cancel of an ended build", of("ended")],
+    ["a cancel of a canceled build", of("canceled")],
+    ["a cancel of a build that is not on record", stranger],
+  ].flatMap(([label, build]) =>
+    label === undefined || build === undefined
+      ? []
+      : [{ label, fact: cancelFact(build), error: "NoSuchBuild" as const, field: "build" as const, value: build }],
+  );
 };
 
 // ---- what a fold of a history says, read through the public calls only
@@ -546,6 +619,8 @@ const isSeated = Schema.is(Seated);
 
 const isEnded = Schema.is(Ended);
 
+const isCanceled = Schema.is(Canceled);
+
 /** Why a history is not of the class its name says, or none. A law asserts it is none, so a class that is never reached fails loudly. */
 export const missed = (history: History): string | undefined => {
   const lead = history.steps.findIndex((step) => !isRequested(step.fact));
@@ -590,11 +665,33 @@ export const missed = (history: History): string | undefined => {
     }
 
     case "a build in each state":
-      return (["waiting", "running", "ended"] as const).every((state) =>
+      return (["waiting", "running", "ended", "canceled"] as const).every((state) =>
         history.rows.some((row) => row.state === state),
       )
         ? undefined
         : "a state that no build is in";
+    case "endings out of order": {
+      const over = history.steps.flatMap((step) =>
+        isEnded(step.fact) || isCanceled(step.fact) ? [step.fact.build] : [],
+      );
+
+      const asked = history.steps.flatMap((step) => (isRequested(step.fact) ? [buildText(step.fact.request)] : []));
+      const places = over.map((build) => asked.indexOf(build));
+      const kinds = new Set(
+        history.steps.flatMap((step) => (isEnded(step.fact) || isCanceled(step.fact) ? [step.fact._tag] : [])),
+      );
+      const between = history.steps.some(
+        (step, index) =>
+          isRequested(step.fact) &&
+          history.steps.slice(0, index).some((each) => isEnded(each.fact) || isCanceled(each.fact)),
+      );
+
+      const outOfOrder = places.some((place, index) => index > 0 && place < (places[index - 1] ?? 0));
+
+      return outOfOrder && kinds.size === 2 && between && over.length <= 12
+        ? undefined
+        : `endings out of order ${outOfOrder}, kinds ${[...kinds].join(",")}, a request between ${between}, ${over.length} endings`;
+    }
     default:
       return undefined;
   }
@@ -667,6 +764,21 @@ export const asks = (texture: AskTexture): ReadonlyArray<Ask> => {
       ],
     };
   });
+};
+
+// ---- requests with no job that counts: the plan's class (ae)
+
+/** The requests of (ae), each of a valid shape but with no job that counts: one job, and several. */
+export const uncounted = (
+  texture: AskTexture,
+): ReadonlyArray<{ readonly label: string; readonly jobs: ReadonlyArray<RawJob> }> => {
+  const settings = settingsFrom({ ...texture.settings, jobCount: Math.max(2, texture.settings.jobCount) });
+  const none = settings.jobs.map((job) => ({ ...job, counts: false }));
+
+  return [
+    { label: "one job that does not count", jobs: none.slice(0, 1) },
+    { label: "several jobs, none that counts", jobs: none },
+  ];
 };
 
 /** A request id from its text. */

@@ -585,7 +585,7 @@ const VERSIONS_REFUSED: ReadonlyArray<Json> = [
   5,
 ];
 
-export const WINDOWS_VALID = ["100 millis", "2 weeks", "1.5 seconds", "-Infinity", "Infinity", "3 minute", "0 nanos"];
+export const WINDOWS_VALID = ["100 millis", "2 weeks", "1.5 seconds", "0.5 seconds", "3 minute"];
 
 export const WINDOWS_REFUSED: ReadonlyArray<Json> = [
   "2 fortnights",
@@ -595,6 +595,10 @@ export const WINDOWS_REFUSED: ReadonlyArray<Json> = [
   "1e3 millis",
   "1 2 millis",
   100,
+  "0 millis",
+  "-5 seconds",
+  "Infinity",
+  "-Infinity",
 ];
 
 /** One document for each class the group and the file can have. */
@@ -872,27 +876,6 @@ export type DurationClass =
   | "break"
   | "huge";
 
-export const DURATION_CLASSES: ReadonlyArray<DurationClass> = [
-  "units",
-  "decimal",
-  "negative",
-  "infinity",
-  "spaces",
-  "nospace",
-  "unit-unknown",
-  "unit-capital",
-  "trailing",
-  "leading",
-  "exponent",
-  "two-numbers",
-  "empty",
-  "bare",
-  "signed",
-  "dots",
-  "break",
-  "huge",
-];
-
 const UNITS = ["nano", "micro", "milli", "second", "minute", "hour", "day", "week"];
 
 /** The texts of each class, from the drawn numbers: every unit in the singular and the plural, decimals, a negative, `Infinity`, and near misses. */
@@ -934,10 +917,6 @@ export const durations = (draw: TextDraw): ReadonlyArray<{ readonly id: Duration
     { id: "huge", text: `${"9".repeat(25)} ${unit}${plural}` },
   ];
 };
-
-/** Whether Effect reads the text as a length of time. */
-export const reads = (text: string): boolean =>
-  Result.isSuccess(Schema.decodeUnknownResult(Schema.DurationFromString)(text));
 
 /** The schema text as `JsonSchema.format` prints its own document: what a repo commits. */
 export const committed = (text: string): string =>

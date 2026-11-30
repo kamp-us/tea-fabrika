@@ -24,11 +24,11 @@ const appLogin = <R, E>(
   appId: string,
 ): Effect.Effect<
   SigningKey.Signed<Signature.RsaPkcs1v15>,
-  Errors.SecretMissing | Errors.SecretsUnavailable | E,
+  Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused | E,
   R | Secrets.Secrets
 > => key.sign(new TextEncoder().encode(appId));
 
-// D2. Plant: type `sign`'s needs as `Secrets` only (the "shows MaySignWith" line fails); widen `Any`'s algorithm to `Signature.Algorithm` (the union line compiles);
+// D2. Plant: leave `SecretsRefused` out of `sign`'s error type; type `sign`'s needs as `Secrets` only (the "shows MaySignWith" line fails); widen `Any`'s algorithm to `Signature.Algorithm` (the union line compiles);
 // make `place` optional (the place lines compile); give a given key a `rotate` (its line compiles); type the success of `publicKey` as a `Signer.PrivateKey`
 // (the private-key line fails); let `publicKey` need `MaySignWith` (the needs line fails).
 const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, MaySignWith>) => {
@@ -51,7 +51,9 @@ const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, May
 
   // A sign gives a signature with its version and algorithm, fails as a fetch does, and needs the proof key and the service.
   expectTypeOf<Effect.Success<typeof signed>>().toEqualTypeOf<SigningKey.Signed<Signature.RsaPkcs1v15>>();
-  expectTypeOf<Effect.Error<typeof signed>>().toEqualTypeOf<Errors.SecretMissing | Errors.SecretsUnavailable>();
+  expectTypeOf<Effect.Error<typeof signed>>().toEqualTypeOf<
+    Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused
+  >();
   expectTypeOf<Effect.Services<typeof signed>>().toEqualTypeOf<MaySignWith | Secrets.Secrets>();
 
   // The name, the object and the algorithm are the literal types that were written.
@@ -66,7 +68,9 @@ const keyTypes = (everyAlgorithm: SigningKey.SigningKey<Signature.Algorithm, May
   const login = appLogin(AppKey, "1");
 
   expectTypeOf<Effect.Services<typeof login>>().toEqualTypeOf<MaySignWith | Secrets.Secrets>();
-  expectTypeOf<Effect.Error<typeof login>>().toEqualTypeOf<Errors.SecretMissing | Errors.SecretsUnavailable>();
+  expectTypeOf<Effect.Error<typeof login>>().toEqualTypeOf<
+    Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused
+  >();
 
   // A guard that provides the proof key leaves the service.
   const guarded = login.pipe(Effect.provideService(MaySignWith, { object: AppKey.object }));
