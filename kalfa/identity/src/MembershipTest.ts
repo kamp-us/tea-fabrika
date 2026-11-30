@@ -2,7 +2,8 @@
 // own kind. `suite` holds the log's own laws (G1 to G5), through the port alone, and the laws of `Membership` over that log (M1 to M9), each checked against
 // the model of `History.test-support.ts`, the same model `Project` is checked against, with a resend added: the same bytes get their first answer. A log keeps
 // each change with the time it was kept at and the sender stamped on it, if any (`Kept`), and G1 to G4 draw those times and stamps. M6 to M9 walk an invite through a service, on `TestClock`.
-// Each law draws a history of a `created` and 1 to 40 moves, valid and refused, and applies one value of every class the plan names to it, so every class is
+// G1 to G5 hand a log only the values the model keeps, since what is in a log was accepted. Each M law draws a history of a `created` and 1 to 40 moves,
+// valid and refused, and applies one value of every class the plan names to it, so every class is
 // reached in every run. Where a law needs two calls to meet, it wraps the subject's log in a gate of its own: the subject's answers are kept as they are.
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -178,6 +179,34 @@ const keptFor = (
     return new Kept(sentBy === undefined ? { signed: item.signed, keptAt } : { signed: item.signed, keptAt, sentBy });
   });
 
+/**
+ * A history's values the model keeps, in order, and valid grants after them when it keeps fewer than three: what a log is handed, since what is in a log was
+ * accepted. On the Ledger a refused value can share a kept one's entry id, so the port's laws never hand a log one.
+ */
+const keptItemsFor = (scene: Parameters<typeof submittedFor>[0]): ReadonlyArray<Submitted> => {
+  const { ctx, items } = submittedFor(scene);
+  const kept: Array<Submitted> = [];
+  let book = emptyBook;
+
+  for (const item of items) {
+    const [answer, next] = bookStep(book, item);
+
+    if (answer._ === "kept") {
+      kept.push(item);
+    }
+
+    book = next;
+  }
+
+  const model = book.model ?? fail();
+  const more = validGrants(model, Math.max(0, 3 - kept.length), scene.picks[0] ?? 0).map((move): Submitted => ({
+    signed: signedMove(ctx, move),
+    move,
+  }));
+
+  return [...kept, ...more];
+};
+
 /** The bytes a book says are kept, by revision. */
 const bookBytes = (book: Book): ReadonlyArray<string> =>
   [...book.kept.entries()].toSorted((a, b) => a[1] - b[1]).map(([bytes]) => bytes);
@@ -322,7 +351,7 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
       ({ scene }) =>
         Effect.gen(function* () {
           const log = yield* MembershipLog;
-          const { items } = submittedFor(scene);
+          const items = keptItemsFor(scene);
           const kept = keptFor(scene, items);
 
           for (const [index, each] of kept.entries()) {
@@ -347,7 +376,7 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
       ({ scene }) =>
         Effect.gen(function* () {
           const log = yield* MembershipLog;
-          const { items } = submittedFor(scene);
+          const items = keptItemsFor(scene);
           const kept = keptFor(scene, items);
           const reached = { below: 0, above: 0 };
 
@@ -388,14 +417,16 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
       ({ scene }) =>
         Effect.gen(function* () {
           const log = yield* MembershipLog;
-          const { items } = submittedFor(scene);
+          const items = keptItemsFor(scene);
           const kept = keptFor(scene, items);
 
-          for (const [index, each] of kept.entries()) {
+          const last = kept.at(-1) ?? fail();
+
+          for (const [index, each] of kept.slice(0, -1).entries()) {
             yield* log.append(each, rev(index));
           }
 
-          const head = items.length;
+          const head = kept.length - 1;
 
           for (let after = 0; after < head; after++) {
             const answer = yield* log.wait(rev(after));
@@ -411,13 +442,7 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
           expect(waiting.pollUnsafe(), "no answer while the log is still at after").toBeUndefined();
 
-          const first = kept[0];
-
-          if (first === undefined) {
-            return expect.fail("a history has a created change");
-          }
-
-          yield* log.append(first, rev(head));
+          yield* log.append(last, rev(head));
 
           expect(yield* Fiber.join(waiting), "the answer once an append lands").toBe(head + 1);
         }).pipe(Effect.provide(subject.log)),
@@ -431,7 +456,7 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
       ({ scene }) =>
         Effect.gen(function* () {
           const log = yield* MembershipLog;
-          const { items } = submittedFor(scene);
+          const items = keptItemsFor(scene);
           const want: Array<string> = [];
 
           for (const [index, item] of keptFor(scene, items).entries()) {
@@ -464,7 +489,7 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
       () =>
         // scenario: two builds of one subject; no drawn input says what a build starts with.
         Effect.gen(function* () {
-          const { items } = submittedFor(fixedSceneFor());
+          const items = keptItemsFor(fixedSceneFor());
           const first = Context.get(yield* Layer.build(subject.log), MembershipLog);
 
           for (const [index, item] of items.entries()) {

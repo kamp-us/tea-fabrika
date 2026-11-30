@@ -67,8 +67,8 @@ const manifest = () =>
 const OURS = [part("@kal", "fa/"), part("@kam", "pus/"), part("@tea-", "fabrika/"), part("@dem", "lik/")];
 
 // P1. Plant: add `@kalfa/diagnostics`; point `./test` at another file; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`; point `./memory` back
-// at `MemoryLog.ts`.
-it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory (src/Memory.ts), /test (src/Test.ts) and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
+// at `MemoryLog.ts`; drop `./ledger`; point `./ledger` at another file.
+it("P1 scenario: the manifest is a private package whose dependencies are @noble/curves, @noble/hashes and @scure/bip39, each at exactly 2.4.0, and the Ledger from this workspace, with effect a peer and @effect/vitest and vitest optional peers, the root, /memory (src/Memory.ts), /test (src/Test.ts), /ledger (src/MembershipLedger.ts) and manifest exports each to a file that exists, and no other package of this repository in any list but the shared test settings as a dev dependency", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -101,6 +101,7 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
     ".": "./src/index.ts",
     "./memory": "./src/Memory.ts",
     "./test": "./src/Test.ts",
+    "./ledger": "./src/MembershipLedger.ts",
     "./package.json": "./package.json",
   });
 
@@ -387,8 +388,20 @@ const GLOBALS = [part("cry", "pto"), part("con", "sole"), part("pro", "cess"), p
 /** The Ledger's names the core may take: its three failures, by name. */
 const LEDGER_NAMES = ["BadRow", "StorageFailed", "Unreachable"];
 
-// L1. Plant: import `Failure` in `Errors.ts`; write `import * as Ledger from "@kalfa/ledger"`; import `BadRow` in `Membership.ts`.
-it("L1 scenario: the product files import no package of this repository but the Ledger's root, only in Errors.ts and only Unreachable, StorageFailed and BadRow by name, no telemetry, no Node module and no effect/crypto, every dynamic import names a quoted module, and no product file reads the global crypto, console, process or Buffer", () => {
+/** The local files the /ledger entry point may import: Identity's core, never /memory, /test or test support. */
+const CORE = [
+  "./Change.ts",
+  "./Errors.ts",
+  "./Ids.ts",
+  "./internal/held.ts",
+  "./Kept.ts",
+  "./MembershipLog.ts",
+  "./Signed.ts",
+];
+
+// L1. Plant: import `Failure` in `Errors.ts`; write `import * as Ledger from "@kalfa/ledger"`; import `BadRow` in `Membership.ts`; import `@kalfa/ledger/memory`
+// or `MemoryLog.ts` in `MembershipLedger.ts`.
+it("L1 scenario: the product files import no package of this repository but the Ledger's root, by name, only in Errors.ts (only Unreachable, StorageFailed and BadRow) and in MembershipLedger.ts (which imports no /memory, /test or test support), no telemetry, no Node module and no effect/crypto, every dynamic import names a quoted module, and no product file reads the global crypto, console, process or Buffer", () => {
   // scenario: the package's product files at head; no generated input says what a file imports.
   const files = sources();
 
@@ -400,6 +413,7 @@ it("L1 scenario: the product files import no package of this repository but the 
       "Errors.ts",
       "Ids.ts",
       "Membership.ts",
+      "MembershipLedger.ts",
       "MembershipLog.ts",
       "MembershipTest.ts",
       "Memory.ts",
@@ -430,11 +444,27 @@ it("L1 scenario: the product files import no package of this repository but the 
         continue;
       }
 
-      expect(file, `${where}: Errors.ts is the one file that imports the Ledger`).toBe("Errors.ts");
-      expect(from, `${where}: the Ledger's root is the one package of this repository the core imports`).toBe(LEDGER);
       expect(
-        names.filter((name) => !LEDGER_NAMES.includes(name)),
-        `${where}: the Ledger's three failures by name, and nothing else`,
+        ["Errors.ts", "MembershipLedger.ts"],
+        `${where}: Errors.ts and the /ledger entry point are the files that import the Ledger`,
+      ).toContain(file);
+      expect(from, `${where}: the Ledger's root is the one package of this repository a product file imports`).toBe(
+        LEDGER,
+      );
+      expect(names.includes("*") || names.includes("default"), `${where}: the Ledger's root by name`).toBe(false);
+
+      if (file === "Errors.ts") {
+        expect(
+          names.filter((name) => !LEDGER_NAMES.includes(name)),
+          `${where}: the Ledger's three failures by name, and nothing else`,
+        ).toEqual([]);
+      }
+    }
+
+    if (file === "MembershipLedger.ts") {
+      expect(
+        imports.map(({ from }) => from).filter((from) => from.startsWith(".") && !CORE.some((core) => from === core)),
+        `${file} imports Identity's core files and none of /memory, /test or test support`,
       ).toEqual([]);
     }
 
