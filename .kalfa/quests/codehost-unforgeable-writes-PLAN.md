@@ -66,6 +66,30 @@ controls included, for "the host is as it was", and hold the "no key at all" che
 probe reads each class's own keys (statics) too, and calls each function with the value itself first; K3 holds the
 whole export list of every entry point in `package.json`.
 
+**Call 6, 80%, the chief of staff's call, not the owner's (amendment, fix round 2; the owner may overturn it): one writer
+service for each kind of write, each built by its layer over that layer's own adapter function.** It replaces call 5's
+context swap. The recheck found that call 5's `Context.makeUnsafe<R>` was a cast: over two hosts composed, a program
+that commits through GitHub's `Writer` with memory's `Commits` compiled and then died. Now:
+
+- `CodeHost.CommitWriter` and `CodeHost.CommentWriter` replace `CodeHost.Writer`. Each one's value is a `Write.Writer<K>`:
+  one `write` that takes only a write of its kind. A host that lacks a kind provides no writer for it, so a program
+  that writes that kind keeps the writer in its requirements and does not compile. Composed hosts are typed right:
+  each kind's writer writes to the host that gave it.
+- The adapter services `Commits` and `Comments` and their value classes go away: they were only the kind markers, and
+  the writer now marks the kind. A write needs nothing in `R`.
+- A write is `Write<K>`, typed by its kind alone (`Write<"commit">`, `Write<"comment">`): its answer and failures come
+  from one kind table in `src/internal/write.ts`. A write holds its ask as data in a `#` field, never a function, so
+  a write made by hand through its constructor at run time hands the forger no adapter function: it can only be
+  carried out by a writer, which is the door the recorder wraps. `Write.Write.commit` and `Write.Write.comment` stay.
+- `writerOf(adapter)` in `src/internal/write.ts` makes a kind's writer over one adapter function: the same
+  `codehost.<name>` span with the same attributes. No hand list of kinds is left (the recheck's finding 2): a kind is
+  one entry of the kind table, one constructor of `Write` and one writer service.
+- The README's recorder wraps each kind's writer.
+
+Doubt (the 20%): two services where there was one means a recorder wraps two; a third kind means a third. A write
+built through the run-time constructor with made-up attributes is still a real write through the recorder, which
+then records the made-up attributes; it reaches no adapter past the recorder.
+
 ## The forge paths, all four
 
 | # | Path | Today | After |
