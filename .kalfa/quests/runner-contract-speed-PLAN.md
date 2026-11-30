@@ -89,10 +89,10 @@ per case). The other 33 s is the law's own runner calls, which are what each law
 | Where | What repeats | Kept or cut | Saving |
 | --- | --- | --- | ---: |
 | C and D, `freshBadMsg` | reads the view with `runner.open("watcher-1")` before each bad input and again after. The "before" of input k+1 is the "after" of input k, read with nothing in between. | **Cut**: read once before the loop, then thread each "after" into the next call. | 0.8 to 1.4 s on C (scratch, before against after, same run) |
-| every law | `world()` per case | Kept: fresh state | — |
+| every law | `world()` per case | Kept: fresh state | none |
 | every law | `makeProgram` per case | Kept: measured, no saving | 0 |
 | M, N, O | `yield* w.boot` and then `w.runner()`, which boots again (a status read on the second) | Kept: about 0.3 ms × 300 = 0.1 s, and the law text would change | 0.1 s |
-| K | one `runner.msg` resend per body | Kept: the resend is K's claim | — |
+| K | one `runner.msg` resend per body | Kept: the resend is K's claim | none |
 
 The `freshBadMsg` change, as a sketch of the new shape (only these lines change):
 
