@@ -122,10 +122,12 @@ const program = Effect.gen(function* () {
 The app records each write; this package does not. Every write goes through its kind's writer, so the app provides each kind's writer
 built over the host's one, and sees each of them. A program reaches no write but through the writers its context holds: the root exports
 no way to make a writer, a write holds nothing but `name`, `attributes` and `answered`, a writer found by forging its key string is the
-app's own, recorded one, and a writer taken from another layer writes only to that layer's own host. Everything a record needs is plain
+app's own, recorded one (a write to the context's map can make the lookups after it give another writer, which reaches no host: see
+[The context is the program's own](#the-context-is-the-programs-own)), and a writer taken from another layer writes only to that layer's own host. Everything a record needs is plain
 and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. All three are made
 from the write's own copy of its ask, the one its writer hands the host, and the write, its class and its prototype are frozen, so a
-record says what the host got whatever a program does to the write after. An error is
+record says what the host got whatever a program does to the write after. `Write` and every writer a host gives are frozen too, so no
+program re-points a constructor or a writer for the code after it. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
 ```ts
@@ -142,6 +144,27 @@ const recordingCommits = Layer.effect(
 );
 const recordingComments = /* the same over CodeHost.CommentWriter */;
 ```
+
+### The context is the program's own
+
+Effect keeps a context's services in a live `Map` (`mapUnsafe`). A program that runs on a context can write that map, and from then on the
+key it wrote gives what it wrote, on that context and on every fiber forked from it. That holds for every key of this package, and this
+package cannot stop it: each `provide` copies the services into a new map of Effect's own, so no context a layer hands out is the one a
+program holds, and a frozen `Map` still takes `set`. So the context is a trusted boundary, a line that only trusted code may cross: run on
+it only code you trust, as with any code in the process.
+
+What a write to the map cannot do:
+
+- Reach a host. Every service a memory host builds (its reads, its writers, its grants) is bound to its host when the layer is built, so a
+  service used after the write still reads and writes the real host, and a forged `MemoryHost` value opens only the forger's own cell.
+- Reach past its context. The code outside the `provide`, and another build of the same layer, see none of it.
+- Change a service you already hold. Take what you need with `yield*` before you run code you do not trust.
+
+One case reaches further, and it is Effect's: a program run by `Effect.runPromise` with nothing provided holds Effect's one shared empty
+context, so a write there is seen by every later run in the process.
+
+The memory host's law F8 (`src/ContextMap.test.ts`) pins both halves. If an Effect release closes the map, F8 fails at its first check and this section needs a new
+look.
 
 ## Access grants
 
@@ -263,9 +286,11 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
 service, `MemoryHost`. `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step on it. A step that fails changes
 nothing. The controls are those two functions of `/memory`, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value
-holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member; only `/memory`'s functions
+holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member, and a write to the
+context's map changes only what the lookups after it give, never the host; only `/memory`'s functions
 open it, and they reach only this memory host, never a real one. A program that imports `/memory` holds them: that entry point is the test
-tool. It answers every change request exactly as held
+tool, and oxlint refuses that import, and any import of `MemoryHost.ts`, outside test, test support, `*Test.ts` and fixture files (the
+root `.oxlintrc.json`). It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
 `Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
 
@@ -284,8 +309,8 @@ For access grants, `Host.access` is plain data: the repositories it is installed
 grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
 `failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
 `HostRefused`, else the grant opens the asked repository until its own time is up. Each grant's secret is `memory-access-grant-` and 64 bits
-from Effect's `Random`, so no two grants share one, and `access.handed` keeps every secret handed out, a refused grant's included
-(`handOut`). `MemoryHost.grants(grantValues)` is a `Layer<AccessGrants, never, MemoryHost>` over the same host as `MemoryHost.layer`. No key
+from Effect's `Random`, so no two grants share one, and `access.handed` keeps every secret handed out, a grant the core refused after the host answered
+included (`handOut`). `MemoryHost.grants(grantValues)` is a `Layer<AccessGrants, never, MemoryHost>` over the same host as `MemoryHost.layer`. No key
 signs anything.
 
 ## The laws every adapter passes
@@ -333,17 +358,15 @@ runner needs no Permissions. It writes to the same tally.
 
 ## On GitHub
 
-`@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same comment,
-the same errors. It offers comments and no host commit yet: a program that commits over it still needs a `CommitWriter` and does not compile. The
-host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665. It gives access grants, and the same reads and comment sent
-with one grant's secret.
+`@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same host
+commit, the same comment, the same errors. It gives access grants, and the same reads, commits and comments sent with one grant's secret.
 
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";
 
-CodeHostGitHub.layer(values); // Layer<CodeHost | CommentWriter, never, GitHub.GitHub>
+CodeHostGitHub.layer(values); // Layer<CodeHost | CommitWriter | CommentWriter, never, GitHub.GitHub>
 CodeHostGitHub.grants(grantValues); // Layer<AccessGrants, never, GitHub.GitHub>, over a service logged in as the App
-CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommentWriter, never, GitHub.GitHub>, sent with the grant's secret
+CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | CommentWriter, never, GitHub.GitHub>, sent with the grant's secret
 ```
 
 - **The login is the service's.** The layer needs a `GitHub` service and sends every call with its own login, so a person's token, an App's
@@ -402,7 +425,56 @@ are the comment's id and link; the rest is dropped.
 | check or post | `LoginFailed`: nothing was sent, so as on a read | `HostUnavailable` or `HostRefused` |
 | post | `ServerError` (5xx); `Unavailable` that left; `Undecodable` answer; a 201 whose `id` or `html_url` is no comment's | `WriteMayHaveApplied` |
 
-**Every error holds its cause.** An error the layer makes from a failure of the client, on a read or a comment, holds that very
+**A host commit** follows the rule of `HostCommit` with GitHub's Git Data routes. For a branch it is on (`OnBranch`), in order:
+
+1. `GET /repos/{owner}/{repo}/git/commits/{parent}`: the parent is a commit of this repository, and its root folder. A 404 is
+   `NoSuchCommit`.
+2. `GET /repos/{owner}/{repo}/git/trees/{sha}`: the root, and each folder along each changed path, each read once and whole.
+3. Git's own edit check (`CommitEdit.check`) over what those folders hold: `NotAFile`, then `PathInTheWay`. Nothing is written yet. A
+   submodule (`160000`) is no file, as a link and a folder are not.
+4. `POST /repos/{owner}/{repo}/git/blobs`: each new content, as base64, so any bytes survive.
+5. `POST /repos/{owner}/{repo}/git/trees`: each changed folder, deepest first, with its whole entry list. It never sends `base_tree` or a
+   `null` sha: a removed file is left out, and a folder left with no entry is left out of the one above it. A folder whose entries are the
+   ones read keeps its id and is not posted, so an edit that changes no file gives the parent's root back: `NoChange`, and nothing more is
+   sent.
+6. `POST /repos/{owner}/{repo}/git/commits` with the message, the root folder and `parents: [parent]`. No author or committer: GitHub makes
+   the commit as the token's account, at its own clock.
+7. `GET /repos/{owner}/{repo}/git/ref/heads/{branch}`, the lease read, the last request before the write. A 404 or another commit is
+   `RefMoved`, and nothing moves.
+8. `PATCH /repos/{owner}/{repo}/git/refs/heads/{branch}` with `{ sha, force: false }`. `force` can only be false, by type.
+
+For a new branch (`NewBranch`), steps 7 and 8 are `GET /repos/{owner}/{repo}/git/matching-refs/heads/{first part}`, every page, then
+`POST /repos/{owner}/{repo}/git/refs`. Of the refs that answer, the branch itself is `RefMoved`, and the first by code points that is a
+folder of it or below it is `RefInTheWay`; a name that only starts with the same text (`bx` beside `b`) is no folder of it. `{ref}` is sent
+as `encodeURIComponent` writes it, slashes included, as Octokit does.
+
+**The race that stays.** GitHub's REST API has no compare-and-swap on a ref, so the lease is a read and then the write. In the one round
+trip between them, a person who moves the branch *back* to an ancestor of the parent loses that move, since the PATCH is then a
+fast-forward. A move anywhere else is refused: GitHub answers 422 "not a fast forward", the branch is read again, and the write fails
+`RefMoved`. GitHub's GraphQL `updateRefs` takes the commit a ref must be at, and would close this window. It waits on GraphQL in
+`@kalfa/github` (https://github.com/kamp-us/tea-fabrika/issues/1952), then on the ticket that moves the ref step to it
+(https://github.com/kamp-us/tea-fabrika/issues/2824).
+
+| Step | Client answer | Code hosting |
+|---|---|---|
+| any | a rate limit | `HostUnavailable` |
+| parent read | 404 | `NoSuchCommit` |
+| branch read | 404 | `RefMoved` |
+| a read or an object post | any other `ClientError`, `Undecodable` input | `HostRefused` |
+| a read or an object post | `ServerError` (5xx), `Unavailable`, `Undecodable` answer, or an answer this side refuses | `HostUnavailable` |
+| ref write | 422, read again | `RefMoved` or `RefInTheWay` when the read says so, else `HostRefused` (a rule or a protection) |
+| ref write | any other `ClientError`, `Undecodable` input | `HostRefused` |
+| ref write | `ServerError`; `Unavailable` that left; `Undecodable` answer; an answer at another commit | `WriteMayHaveApplied` |
+| any | `LoginFailed`: nothing was sent | `HostUnavailable` or `HostRefused`, as on a read |
+| commit post or ref write | a 4xx for a file under `.github/workflows/`, with no `workflows` permission | `HostRefused`, nothing moved |
+
+A failure before the ref write changes nothing anyone can reach, so it is never `WriteMayHaveApplied`: a blob, folder or commit no ref
+points at is invisible, and a retry makes the same blobs and folders again. An answer it cannot read before the ref write is
+`HostUnavailable`, since a commit's failures hold no `HostUnreadable`. An answer this side refuses is a folder GitHub cut (`truncated`), an
+entry of a mode git does not write or a name with a `/`, an id that is not 40 hex (a sha256 repository), or an answer about another
+commit or ref.
+
+**Every error holds its cause.** An error the layer makes from a failure of the client, on a read, a commit or a comment, holds that very
 `GitHubError` or `RateLimited` as its hidden cause (`Redacted.value(error.cause)`); one made from an answer the core's words refuse holds
 its `SchemaError`. JSON writes `"<redacted>"` for it, and no span or render shows it, so GitHub's text and the caller's input never leave
 the process. A guard of the core (another id, a filter it fails, a deleted fork, a target of the other kind) has no failure under it and
@@ -428,6 +500,9 @@ What each action needs of GitHub, by GitHub's own permission names (a `write` in
 | `postCheck` | `checks`, `statuses`: write |
 | `comment` | `issues`: write |
 | `putRefRule`, `putHostSettings` | `administration`: write |
+
+`contents: write` does not open `.github/workflows/`: GitHub asks an App's token for `workflows: write` there, which no action names. So
+on GitHub, `push` reaches every file but those, and a commit that changes one is refused (`HostRefused`, nothing moved).
 
 What `grants` gives for an ask (`grants.gives`) is every action the ask's permissions cover, and the grant opens what GitHub's answer really
 opens, never the ask. So three kinds of ask give more than they name, and the app's check must allow all of it:
@@ -456,10 +531,28 @@ unreadable token answer keeps only its message under it. A grant made but never 
 `HostUnavailable`, never `WriteMayHaveApplied`. A refused or failed grant leaves its token live at GitHub until its hour ends; nothing holds it.
 
 **`granted`** is `layer` sent with one grant's secret, on every request of a login route, pages included. A read needs `read` on its
-repository, and a comment needs `read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
+repository, a host commit needs `push` (GitHub's `contents: write`, which also reads the git data the commit reads), and a comment needs
+`read` and `comment`. Each is checked against the grant, exact text, at the instant it is asked: a grant that
 does not open it, or has expired, fails `HostRefused` and sends nothing. A list read checks once, before its first page.
 
 **The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7, on `grants` over a fake GitHub, and P1 pins
 `grants.gives` to the test's own copy of the table above.
 
-No law reads the real GitHub here: CI's test legs carry no token, and the first real read and comment come with a real grant.
+**The shared commit laws on GitHub.** `Commit.test.ts` runs H1 to H10 on `layer` over a fake Git Data API
+(`GitData.test-support.ts`), which holds blobs, folders, commits and refs per repository, gives a blob or folder one id per content as
+GitHub does, and refuses a PATCH that is not a fast-forward. GC1 to GC10 pin what a commit sends and how each step fails, a refused
+workflow file among them.
+
+No law reads the real GitHub here: CI's test legs carry no token. The owner's try, `CodeHostGitHub.try.integration.test.ts`, asks three
+grants and makes commits on a throwaway branch with the GitHub App's key, then deletes the branch. It skips with no key set, and nothing
+in CI runs it. From the repo root:
+
+```sh
+KALFA_TRY_APP_ID=<the App's id> \
+KALFA_TRY_APP_KEY="$(cat <path to the App's PKCS#8 key file>)" \
+KALFA_TRY_REPOSITORY=kamp-us/tea-fabrika \
+  pnpm exec vitest run kalfa/codehost/src/github/CodeHostGitHub.try.integration.test.ts
+```
+
+It writes one JSON summary with Vitest's `annotate`: actions, outcomes, commit ids, branch and file names, the account name and true or
+false, and never a token, a key or an expiry time.

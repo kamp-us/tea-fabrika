@@ -53,6 +53,10 @@ Run the narrowest check that covers the change; prose no program reads needs onl
 the code, never by switching its rule off. Never run a test on the laptop that sends a real signal, calls `launchctl` or
 starts Electron.
 
+On a pull request, CI's lint skips the three passes that read the whole repo (`lint:dead`, `lint:layers`,
+`lint:boundaries`); the merge queue and main run them. So a green pull request does not prove `pnpm lint`: run it
+yourself before you call the work done.
+
 ## This repo is public
 
 - No secrets, and never print or write a key. Open security holes go in a private GitHub security advisory, not here.

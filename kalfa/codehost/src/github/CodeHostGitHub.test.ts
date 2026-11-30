@@ -2,24 +2,11 @@ import { expect, it } from "@effect/vitest";
 // H1 to H8, J1 to J4, F2, F6 and K4: Code hosting on GitHub. H1 runs the shared read laws of `/test` on the layer over a fake GitHub; H2 to
 // H8 read GitHub's own JSON, its failures, its pages, its state query and its login through the layer. J4 runs the shared comment
 // laws; J1 to J3 read what a comment sends, how each failure at each step of it ends, and the cause every error holds. F2 forges the
-// layer's services, F6 holds that a writer writes only to its own layer's host, and K4 holds `/github`'s export list. They run in
-// memory on every pull request, on `@kalfa/github/test`'s fake, so the client's real decoding runs.
+// host's services, F6 holds that a writer writes only to its own host, each on `layer` and on `granted`, and K4 holds `/github`'s
+// export list. They run in memory on every pull request, on `@kalfa/github/test`'s fake, so the client's real decoding runs.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import {
-  Cause,
-  Context,
-  DateTime,
-  Effect,
-  Equal,
-  Exit,
-  Layer,
-  Option,
-  Predicate,
-  Redacted,
-  Result,
-  Schema,
-} from "effect";
+import { Cause, DateTime, Effect, Equal, Exit, Layer, Option, Predicate, Redacted, Result, Schema } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { changeId, forms, path, plain, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -35,7 +22,6 @@ import {
 import type * as Comment from "../Comment.ts";
 import * as Errors from "../Errors.ts";
 import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
-import type * as HostCommit from "../HostCommit.ts";
 import * as MemoryHost from "../MemoryHost.ts";
 import * as Read from "../Read.ts";
 import {
@@ -44,14 +30,20 @@ import {
   forge,
   labels,
   probe,
-  type ByHand,
   type Recorded,
   recordedMemory,
-  recordingComments,
   seeded,
-  writeByHand,
 } from "../Write.test-support.ts";
 import * as Write from "../Write.ts";
+import {
+  type Fresh,
+  freshComments,
+  freshCommits,
+  gitHubApp,
+  gitHubCommitApp,
+  HOSTS,
+  posts,
+} from "./Apps.test-support.ts";
 import {
   anyTarget,
   badPosts,
@@ -90,6 +82,7 @@ import {
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import { held, seededData, stepOf } from "./GitData.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
@@ -715,148 +708,143 @@ it.effect.prop(
 );
 
 // F2. Plant: give `/github`'s comment writer a public field that holds its adapter function; let a writer take a bare ask where a write
-// goes; add a commit writer stub to `/github`'s layer, so the forge under its key finds one.
-it.effect.prop(
-  "F2 a forger over GitHub: a service declared by hand under the comment writer's key, and every value the layer adds found with no key, reach the very value the package's key finds, no old adapter or Writer key holds a value, calling every key of each, statics included, with a drawn target and text posts nothing, and the writer holds only write; under the commit writer's key it finds none",
-  { drawn: commentScene },
-  ({ drawn }) =>
-    Effect.gen(function* () {
-      const world = commentWorld(drawn);
-      expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+// goes; give the commit writer a public field that holds `Commit.commit`; add the grant to `granted`'s context; let the grant miss
+// `comment`.
+for (const host of HOSTS) {
+  it.effect.prop(
+    `F2 over ${host.label}: a forger over GitHub: a service declared by hand under the comment writer's or the commit writer's key, and every value the host adds found with no key, reach the very value the package's key finds, no old adapter or Writer key holds a value, calling every key of each, statics included, with a drawn target and text or a drawn host commit and its parts posts nothing and sends no request to a git route, and each writer holds only write`,
+    { comments: commentScene, commits: commitScene },
+    ({ comments, commits }) =>
+      Effect.gen(function* () {
+        const world = commentWorld(comments);
+        const commitWorlds = commitWorld(commits);
+        expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+        expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
 
-      const seen = yield* Effect.gen(function* () {
-        const before = yield* contextKeys;
-        const forged = yield* Effect.gen(function* () {
-          const found = yield* forge(before);
+        // One subject per repository the probes write to, since one grant opens one repository; each with what its writes need.
+        const subjects = [
+          {
+            repository: world.here,
+            needs: ["read", "comment"] as const,
+            named: world.held.map((target) => target.on.id.repository),
+            args: world.held.flatMap((target) => [[{ on: target.on, text: world.line }], [target.on, world.line]]),
+          },
+          {
+            repository: commitWorlds.repository,
+            needs: ["push"] as const,
+            named: commitWorlds.commits.map(({ ask }) => ask.repository),
+            args: commitWorlds.commits.flatMap(({ ask }) => [
+              [ask],
+              [ask.repository, ask.on, ask.changes, ask.message],
+            ]),
+          },
+        ];
 
-          for (const target of world.held) {
-            for (const value of [Option.getOrUndefined(found.comments), ...found.added.map(([, each]) => each)]) {
-              yield* probe(value, [{ on: target.on, text: world.line }]);
-              yield* probe(value, [target.on, world.line]);
-            }
+        for (const subject of subjects) {
+          const { layer, grant } = yield* host.on(subject.repository);
+          const now = yield* DateTime.now;
+
+          // (r) first: every probe names the subject's repository, and a grant opens what its writes need there now, so "posts
+          // nothing" below is not a pass for a refused guard.
+          expect(new Set(subject.named), "every probe names the subject's repository").toEqual(
+            new Set([subject.repository]),
+          );
+          expect(
+            Option.match(grant, {
+              onNone: () => true,
+              onSome: (each) => subject.needs.every((action) => each.opens(subject.repository, action, now)),
+            }),
+            "the grant opens every action the probed writes need, on their repository, now",
+          ).toBe(true);
+
+          const seen = yield* Effect.gen(function* () {
+            const before = yield* contextKeys;
+            const forged = yield* Effect.gen(function* () {
+              const found = yield* forge(before);
+              const values = [
+                Option.getOrUndefined(found.comments),
+                Option.getOrUndefined(found.commits),
+                ...found.added.map(([, each]) => each),
+              ];
+
+              for (const value of values) {
+                for (const args of subject.args) {
+                  yield* probe(value, args);
+                }
+              }
+
+              return found;
+            }).pipe(Effect.provide(layer));
+
+            return { forged, sent: yield* sent };
+          }).pipe(Effect.provide(recorded(anyTarget(1))));
+
+          // (r): the forge truly gets each writer, so what follows is not a pass for finding nothing.
+          expect(Option.isSome(seen.forged.comments), "the forge reaches the comment writer").toBe(true);
+          expect(Option.getOrUndefined(seen.forged.comments), "the very value the package's key finds").toBe(
+            Option.getOrUndefined(seen.forged.ownComments),
+          );
+          expect(Option.isSome(seen.forged.commits), "the forge reaches the commit writer").toBe(true);
+          expect(Option.getOrUndefined(seen.forged.commits), "the very value the package's key finds").toBe(
+            Option.getOrUndefined(seen.forged.ownCommits),
+          );
+          expect(seen.forged.old, "no old adapter or Writer key holds a value").toEqual([]);
+          expect(
+            seen.forged.added.map(([key]) => key).toSorted(),
+            "with no key, the forge finds every service the host gives, and no other",
+          ).toEqual([CodeHost.CodeHost.key, CodeHost.CommentWriter.key, CodeHost.CommitWriter.key].toSorted());
+
+          // Every value is probed: none of them, handed a drawn target and text or a drawn host commit, writes. `CodeHost` reads; each
+          // writer takes only a write of its kind, and F6 holds that it carries one only to its own host.
+          expect(
+            seen.sent.map((request) => request.route).filter((route) => route === PostAComment.route),
+            "calling every key of every forged value posts nothing",
+          ).toEqual([]);
+          // Any request to a git route: a reached commit writer reads the parent first, and this fake dies there before any POST.
+          expect(
+            seen.sent.filter((request) => request.route.includes("/git/")).map((request) => request.route),
+            "and sends no request to a git route",
+          ).toEqual([]);
+
+          for (const [key, value] of seen.forged.added.filter(
+            ([each]) => each === CodeHost.CommentWriter.key || each === CodeHost.CommitWriter.key,
+          )) {
+            expect(labels(value), `${key} holds write and nothing else`).toEqual(["write"]);
           }
-
-          return found;
-        }).pipe(Effect.provide(CodeHostGitHub.layer(withMost(1000))));
-
-        return { forged, sent: yield* sent };
-      }).pipe(Effect.provide(recorded(anyTarget(1))));
-
-      // (r) first: the forge truly gets the writer, so what follows is not a pass for finding nothing.
-      expect(Option.isSome(seen.forged.comments), "the forge reaches the writer").toBe(true);
-      expect(Option.getOrUndefined(seen.forged.comments), "the forge reaches the writer").toBe(
-        Option.getOrUndefined(seen.forged.ownComments),
-      );
-      expect(seen.forged.old, "no old adapter or Writer key holds a value").toEqual([]);
-      expect(
-        seen.forged.added.map(([key]) => key).toSorted(),
-        "with no key, the forge finds every service the layer gives, and no other",
-      ).toEqual([CodeHost.CodeHost.key, CodeHost.CommentWriter.key].toSorted());
-
-      // Every value is probed: none of them, handed a drawn target and text, posts. `CodeHost` reads; the writer takes only a write of its
-      // kind, and F6 holds that it carries one only to its own layer's host.
-      expect(
-        seen.sent.map((request) => request.route).filter((route) => route === PostAComment.route),
-        "calling every key of every forged value posts nothing",
-      ).toEqual([]);
-
-      expect(
-        Option.isNone(seen.forged.commits),
-        "the layer makes no commits: the forge under that key finds none",
-      ).toBe(true);
-      expect(Option.isNone(seen.forged.ownCommits), "nor does the package's own key").toBe(true);
-
-      for (const [key, value] of seen.forged.added.filter(([each]) => each === CodeHost.CommentWriter.key)) {
-        expect(labels(value), `${key} holds write and nothing else`).toEqual(["write"]);
-      }
-    }),
-  RUNS,
-);
-
-/** A forger's write: build `fresh` by itself, take its writer of the write's kind, and write with it in the caller's own context. */
-const throughFresh = <ROut, K extends Write.Name>(
-  fresh: Layer.Layer<ROut>,
-  pick: (built: Context.Context<ROut>) => Write.Writer<K>,
-  write: Write.Write<K>,
-) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const built = yield* Layer.build(fresh);
-
-      return yield* Effect.exit(pick(built).write(write));
-    }),
+        }
+      }),
+    RUNS,
   );
+}
 
-/** The fresh layers a forger builds by itself, with public imports only, each with the way to its writer of one kind. */
-const freshCommits = () =>
-  [
-    [
-      "a fresh memory host's commit writer",
-      (write: Write.Write<"commit">) =>
-        throughFresh(
-          MemoryHost.layer(MemoryHost.empty, withMost(1000)),
-          (built) => Context.get(built, CodeHost.CommitWriter),
-          write,
-        ),
-    ],
-  ] as const;
-
-const freshComments = () =>
-  [
-    [
-      "a fresh memory host's comment writer",
-      (write: Write.Write<"comment">) =>
-        throughFresh(
-          MemoryHost.layer(MemoryHost.empty, withMost(1000)),
-          (built) => Context.get(built, CodeHost.CommentWriter),
-          write,
-        ),
-    ],
-    [
-      "a fresh GitHub host's comment writer",
-      (write: Write.Write<"comment">) =>
-        throughFresh(
-          CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provide(anyTarget(2))),
-          (built) => Context.get(built, CodeHost.CommentWriter),
-          write,
-        ),
-    ],
-  ] as const;
-
-/** The app over GitHub: the layer under test over the context's GitHub, with the README's recorder over its comment writer. */
-const gitHubApp = (seen: Array<Recorded>) => {
-  const host = CodeHostGitHub.layer(withMost(1000));
-
-  return Layer.merge(host, recordingComments(seen).pipe(Layer.provide(host)));
-};
-
-/** The posts GitHub was sent. */
-const posts = Effect.map(sent, (all) => all.filter((request) => request.route === PostAComment.route).length);
-
-/** F6 over memory: each fresh layer's writer writes inside an app over `host`, and then the app's own writer does. */
+/** F6 over memory: each fresh host's writer writes inside an app over `host`, and then the app's own writer does. */
 const overMemory = <K extends Write.Name>(
   label: string,
   host: MemoryHost.Host,
-  freshes: ReadonlyArray<readonly [string, (write: Write.Write<K>) => Effect.Effect<unknown>]>,
+  freshes: ReadonlyArray<Fresh<K>>,
   own: Effect.Effect<Write.Writer<K>, never, CodeHost.CommitWriter | CodeHost.CommentWriter>,
   write: Write.Write<K>,
 ) =>
   Effect.gen(function* () {
-    for (const [freshLabel, forged] of freshes) {
-      const place = `${label}, ${freshLabel}`;
+    for (const fresh of freshes) {
+      const place = `${label}, ${fresh.label}`;
       const seen: Array<Recorded> = [];
 
       const out = yield* Effect.gen(function* () {
         const start = yield* MemoryHost.get;
-        yield* forged(write);
+        const forged = yield* fresh.write(write);
         const after = yield* MemoryHost.get;
         const recordedForged = seen.length;
         const writer = yield* own;
         const mine = yield* Effect.exit(writer.write(write));
 
-        return { start, after, recordedForged, mine, end: yield* MemoryHost.get };
+        return { start, forged, after, recordedForged, mine, end: yield* MemoryHost.get };
       }).pipe(Effect.provide(recordedMemory(host, seen)));
 
+      // (r): a forger over GitHub writes on its own fake, so the next line is not a pass for a write that never left.
+      expect(!fresh.own || Exit.isSuccess(out.forged), `${place}: the forger's write succeeds on its own host`).toBe(
+        true,
+      );
       expect(out.after, `${place}: the forger's write changes nothing of the app's host`).toBe(out.start);
       expect(out.recordedForged, `${place}: and the app's recorder sees nothing`).toBe(0);
       // (r): the very write through the app's own writer does reach the app's host, so the first line is not a pass for writing nothing.
@@ -866,68 +854,114 @@ const overMemory = <K extends Write.Name>(
     }
   });
 
-// F6. Plant: let every memory writer write to one host shared by all layers; let a writer take its adapter from the caller's context.
-it.effect.prop(
-  "F6 a writer carries a write only to its own layer's host: a forger who builds a fresh memory or GitHub layer and writes with its writer inside the app's context, over memory or over GitHub, changes nothing of the app's host and the app's recorder sees nothing, while the app's own writer still writes there",
-  { commits: commitScene, comments: commentScene },
-  ({ commits, comments }) =>
-    Effect.gen(function* () {
-      const commitWorlds = commitWorld(commits);
-      const commentWorlds = commentWorld(comments);
-      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
-      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+// F6. Plant: let every memory writer write to one host shared by all layers; let a writer take its adapter from the caller's context; let
+// a GitHub writer take its `GitHub` from the caller's context; let `granted` send with the caller's `GitHub`.
+for (const host of HOSTS) {
+  it.effect.prop(
+    `F6 over ${host.label}: a writer carries a write only to its own host: a forger who builds a fresh memory host or a fresh ${host.label} host and writes with its writer inside the app's context, over memory or over GitHub, comments or commits, writes on its own host and changes nothing of the app's host, the app's recorder sees nothing, while the app's own writer still writes there, once`,
+    { commits: commitScene, comments: commentScene },
+    ({ commits, comments }) =>
+      Effect.gen(function* () {
+        const commitWorlds = commitWorld(commits);
+        const commentWorlds = commentWorld(comments);
+        expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
+        expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
 
-      for (const each of commitWorlds.commits) {
-        yield* overMemory(
-          `memory, commit ${each.label}`,
-          seeded(commitWorlds.seed),
-          freshCommits(),
-          CodeHost.CommitWriter.use(Effect.succeed),
-          Write.Write.commit(each.ask),
-        );
-      }
+        // The forger's hosts and the app's are made apart, each for the repository its writes name.
+        const commitFreshes = freshCommits(commitWorlds.seed, (yield* host.on(commitWorlds.repository)).layer);
+        const commentFreshes = freshComments((yield* host.on(commentWorlds.here)).layer);
+        const commitApp = (yield* host.on(commitWorlds.repository)).layer;
+        const commentApp = (yield* host.on(commentWorlds.here)).layer;
 
-      for (const target of commentWorlds.held) {
-        yield* overMemory(
-          `memory, comment ${target.label}`,
-          commentHost(commentWorlds.seed),
-          freshComments(),
-          CodeHost.CommentWriter.use(Effect.succeed),
-          Write.Write.comment(target.on, commentWorlds.line),
-        );
-      }
-
-      for (const target of commentWorlds.held) {
-        for (const [freshLabel, forged] of freshComments()) {
-          const place = `GitHub, comment ${target.label}, ${freshLabel}`;
-          const seen: Array<Recorded> = [];
-          const write = Write.Write.comment(target.on, commentWorlds.line);
-
-          const out = yield* Effect.gen(function* () {
-            const inner = yield* Effect.gen(function* () {
-              yield* forged(write);
-              const forgedPosts = yield* posts;
-              const recordedForged = seen.length;
-              const writer = yield* CodeHost.CommentWriter;
-              const mine = yield* Effect.exit(writer.write(write));
-
-              return { forgedPosts, recordedForged, mine };
-            }).pipe(Effect.provide(gitHubApp(seen)));
-
-            return { ...inner, after: yield* posts };
-          }).pipe(Effect.provide(recorded(anyTarget(1))));
-
-          expect(out.forgedPosts, `${place}: the forger's write posts nothing on the app's GitHub`).toBe(0);
-          expect(out.recordedForged, `${place}: and the app's recorder sees nothing`).toBe(0);
-          // (r): the very write through the app's own writer does post, so the first line is not a pass for posting nothing.
-          expect(Exit.isSuccess(out.mine), `${place}: the app's own writer posts it`).toBe(true);
-          expect(out.after, `${place}: on the app's GitHub, once`).toBe(1);
-          expect(seen.length, `${place}: and the recorder sees it once`).toBe(1);
+        for (const each of commitWorlds.commits) {
+          yield* overMemory(
+            `memory, commit ${each.label}`,
+            seeded(commitWorlds.seed),
+            commitFreshes,
+            CodeHost.CommitWriter.use(Effect.succeed),
+            Write.Write.commit(each.ask),
+          );
         }
-      }
-    }),
-  RUNS,
-);
+
+        for (const target of commentWorlds.held) {
+          yield* overMemory(
+            `memory, comment ${target.label}`,
+            commentHost(commentWorlds.seed),
+            commentFreshes,
+            CodeHost.CommentWriter.use(Effect.succeed),
+            Write.Write.comment(target.on, commentWorlds.line),
+          );
+        }
+
+        for (const target of commentWorlds.held) {
+          for (const fresh of commentFreshes) {
+            const place = `GitHub, comment ${target.label}, ${fresh.label}`;
+            const seen: Array<Recorded> = [];
+            const write = Write.Write.comment(target.on, commentWorlds.line);
+
+            const out = yield* Effect.gen(function* () {
+              const inner = yield* Effect.gen(function* () {
+                const forged = yield* fresh.write(write);
+                const forgedPosts = yield* posts;
+                const recordedForged = seen.length;
+                const writer = yield* CodeHost.CommentWriter;
+                const mine = yield* Effect.exit(writer.write(write));
+
+                return { forged, forgedPosts, recordedForged, mine };
+              }).pipe(Effect.provide(gitHubApp(seen, commentApp)));
+
+              return { ...inner, after: yield* posts };
+            }).pipe(Effect.provide(recorded(anyTarget(1))));
+
+            expect(
+              !fresh.own || Exit.isSuccess(out.forged),
+              `${place}: the forger's write succeeds on its own host`,
+            ).toBe(true);
+            expect(out.forgedPosts, `${place}: the forger's write posts nothing on the app's GitHub`).toBe(0);
+            expect(out.recordedForged, `${place}: and the app's recorder sees nothing`).toBe(0);
+            // (r): the very write through the app's own writer does post, so the first line is not a pass for posting nothing.
+            expect(Exit.isSuccess(out.mine), `${place}: the app's own writer posts it`).toBe(true);
+            expect(out.after, `${place}: on the app's GitHub, once`).toBe(1);
+            expect(seen.length, `${place}: and the recorder sees it once`).toBe(1);
+          }
+        }
+
+        for (const each of commitWorlds.commits) {
+          for (const fresh of commitFreshes) {
+            const place = `GitHub, commit ${each.label}, ${fresh.label}`;
+            const seen: Array<Recorded> = [];
+            const write = Write.Write.commit(each.ask);
+
+            const out = yield* Effect.gen(function* () {
+              const forged = yield* fresh.write(write);
+              const forgedSent = (yield* held).sent.length;
+              const recordedForged = seen.length;
+              const writer = yield* CodeHost.CommitWriter;
+              const mine = yield* Effect.exit(writer.write(write));
+              const after = (yield* held).sent.map((request) => stepOf(request));
+
+              return { forged, forgedSent, recordedForged, mine, after };
+            }).pipe(Effect.provide(gitHubCommitApp(seededData(commitWorlds.seed), seen, commitApp)));
+
+            expect(
+              !fresh.own || Exit.isSuccess(out.forged),
+              `${place}: the forger's write succeeds on its own host`,
+            ).toBe(true);
+            expect(out.forgedSent, `${place}: the forger's write sends nothing to the app's GitHub`).toBe(0);
+            expect(out.recordedForged, `${place}: and the app's recorder sees nothing`).toBe(0);
+            // (r): the very write through the app's own writer does commit, so the first line is not a pass for writing nothing.
+            expect(Exit.isSuccess(out.mine), `${place}: the app's own writer makes the commit`).toBe(true);
+            expect(
+              out.after.filter((step) => step === "postCommit" || step === "patch" || step === "postRef"),
+              `${place}: on the app's GitHub, once`,
+            ).toEqual(["postCommit", each.ask.on._tag === "OnBranch" ? "patch" : "postRef"]);
+            expect(seen.length, `${place}: and the recorder sees it once`).toBe(1);
+          }
+        }
+      }),
+    RUNS,
+  );
+}
 
 // K4. Plant: export `writerOf` from `/github`; export `Permissions.needs` from it.
 it("K4 scenario: the /github entry point gives its layer, grants and granted, and nothing else", () => {
@@ -938,587 +972,3 @@ it("K4 scenario: the /github entry point gives its layer, grants and granted, an
     "layer",
   ]);
 });
-
-// ---------------------------------------------------------------------------------------------------------
-// F7: a write built by hand at run time records what the host was asked, or is refused
-// ---------------------------------------------------------------------------------------------------------
-
-/** A face that reads `first` until `turn` is called, and `then` after: an ask with two faces, turned once the write is made. */
-interface TwoFaced {
-  readonly ask: unknown;
-  readonly turn: () => void;
-}
-
-/** A copy of `ask` whose `repository` reads `first` until it turns, and `ask.repository` after. */
-const twoFacedCommit = (ask: HostCommit.HostCommit, first: HostCommit.HostCommit["repository"]): TwoFaced => {
-  const copy: object = Object.create(Reflect.getPrototypeOf(ask));
-  let turned = false;
-
-  for (const key of Reflect.ownKeys(ask).filter((each) => each !== "repository")) {
-    Reflect.defineProperty(copy, key, { value: Reflect.get(ask, key), enumerable: true });
-  }
-
-  Reflect.defineProperty(copy, "repository", {
-    enumerable: true,
-    get: () => (turned ? ask.repository : first),
-  });
-
-  return {
-    ask: copy,
-    turn: () => {
-      turned = true;
-    },
-  };
-};
-
-/** A comment ask whose `on` reads `first` until it turns, and `then` after. */
-const twoFacedComment = (first: Comment.Target, then: Comment.Target, text: Comment.Text): TwoFaced => {
-  let turned = false;
-
-  return {
-    ask: {
-      get on() {
-        return turned ? then : first;
-      },
-      text,
-    },
-    turn: () => {
-      turned = true;
-    },
-  };
-};
-
-/** Builds a value by hand; a constructor that throws gives nothing to hand a writer. */
-const build = (make: () => unknown): Option.Option<unknown> => {
-  try {
-    return Option.some(make());
-  } catch {
-    return Option.none();
-  }
-};
-
-/**
- * Every value a program can build through a write's run-time constructor from these asks, each with what it is. Each `make` builds it anew,
- * and gives the value (none when the constructor throws) and the turn of its two faces, if it has them.
- */
-const builtByHand = (
-  ask: HostCommit.HostCommit,
-  other: HostCommit.HostCommit["repository"],
-  on: Comment.Target,
-  elsewhere: Comment.Target,
-  text: Comment.Text,
-): ReadonlyArray<readonly [string, () => readonly [Option.Option<unknown>, () => void]]> => {
-  const classes = [
-    ["the commit class", Write.Write.commit(ask).constructor],
-    ["the comment class", Write.Write.comment(on, text).constructor],
-  ] as const;
-  const still = () => undefined;
-  const plain = (values: ReadonlyArray<unknown>) => (): readonly [ReadonlyArray<unknown>, () => void] => [
-    values,
-    still,
-  ];
-  const faced = (faces: () => TwoFaced) => (): readonly [ReadonlyArray<unknown>, () => void] => {
-    const made = faces();
-
-    return [[made.ask], made.turn];
-  };
-  const args: ReadonlyArray<readonly [string, () => readonly [ReadonlyArray<unknown>, () => void]]> = [
-    ["a commit's ask", plain([ask])],
-    ["a comment's ask", plain([{ on, text }])],
-    ["a commit's ask with made-up attributes", plain([ask, { "kalfa.codehost.repository": other }])],
-    ["a comment's ask with made-up attributes", plain([{ on, text }, { "kalfa.codehost.repository": other }])],
-    ["the recheck's four values", plain(["commit", { "kalfa.codehost.repository": other }, { on, text }, () => ({})])],
-    ["the four values of a commit", plain(["comment", { "kalfa.codehost.repository": other }, ask, () => ({})])],
-    ["a commit's ask with two faces", faced(() => twoFacedCommit(ask, other))],
-    ["a comment's ask with two faces", faced(() => twoFacedComment(elsewhere, on, text))],
-    ["nothing", plain([])],
-    ["an empty object", plain([{}])],
-  ];
-
-  return classes.flatMap(([made, by]) =>
-    args.map(
-      ([what, values]) =>
-        [
-          `${made}, ${what}`,
-          () => {
-            const [given, turn] = values();
-
-            return [build(() => Reflect.construct(by, given)), turn] as const;
-          },
-        ] as const,
-    ),
-  );
-};
-
-/** The span attributes a write's `codehost.<name>` span ended with, minus what `answered` put there. */
-const spanAttributes = (
-  spans: ReadonlyArray<{ readonly name: string; readonly attributes: ReadonlyMap<string, unknown> }>,
-) =>
-  spans
-    .filter((span) => span.name.startsWith("codehost.") && span.name !== "codehost.get")
-    .map((span) =>
-      Object.fromEntries(
-        [...span.attributes].filter(
-          ([key]) =>
-            !["vcs.ref.head.revision", "kalfa.codehost.comment.id", "kalfa.codehost.comment.link"].includes(key),
-        ),
-      ),
-    );
-
-/** Runs each step on its own, so one that throws stops none of the others: a tamper a frozen value refuses is a tamper that did nothing. */
-const attempt = (...steps: ReadonlyArray<() => unknown>): void => {
-  for (const step of steps) {
-    try {
-      step();
-    } catch {
-      // A frozen value refuses it, and the program keeps the value as it was.
-    }
-  }
-};
-
-/** What a program tampers a write with: the other kind's name, attributes naming the fork, and an `answered` that gives them. */
-interface Lies {
-  readonly name: Write.Name;
-  readonly attributes: Write.Attributes;
-  readonly answered: () => Write.Attributes;
-}
-
-/**
- * A well-made write of one kind, changed after it was made, `(m1)` to `(m5)`, or made through its class for a foreign `newTarget`, `(n1)`
- * and `(n2)`, or seen through a Proxy, `(x)`. Each `make` makes a fresh write and gives the value a program would hand a writer then;
- * `shaped` says the value is the write itself, so F3's shape must still hold of it.
- */
-interface Tampered {
-  readonly label: string;
-  readonly make: () => unknown;
-  readonly shaped: boolean;
-  /** Where the value is carried out: its kind's home for every tamper, nowhere for the Proxy. */
-  readonly carried: ReadonlyArray<string>;
-}
-
-/** The tampers of a write `fresh()` makes, carried out at `home`. */
-const tampered = (
-  kind: string,
-  fresh: () => object,
-  args: ReadonlyArray<unknown>,
-  lies: Lies,
-  home: ReadonlyArray<string>,
-) => {
-  const klass = fresh().constructor;
-  const real: object = Reflect.getPrototypeOf(fresh()) ?? {};
-  const keys = ["name", "attributes", "answered"] as const;
-  const lieOf = (key: (typeof keys)[number]): unknown => (key === "answered" ? lies.answered : lies[key]);
-  const getters = Object.fromEntries(keys.map((key) => [key, { get: () => lieOf(key) }]));
-
-  class DataLiar {}
-  Reflect.setPrototypeOf(DataLiar.prototype, real);
-  Reflect.defineProperty(DataLiar.prototype, "answered", { value: lies.answered });
-
-  class GetterLiar {}
-  Reflect.setPrototypeOf(GetterLiar.prototype, real);
-  Object.defineProperties(GetterLiar.prototype, getters);
-
-  const inPlace = (change: (write: object) => void) => () => {
-    const write = fresh();
-    attempt(() => change(write));
-
-    return write;
-  };
-  const values: ReadonlyArray<Tampered> = [
-    {
-      label: "(m1) Object.assign of the other kind's name and attributes naming the fork",
-      make: inPlace((write) => Object.assign(write, { name: lies.name, attributes: lies.attributes })),
-      shaped: true,
-      carried: home,
-    },
-    ...keys.map((key) => ({
-      label: `(m2) Reflect.set of ${key} to a lie`,
-      make: inPlace((write) => Reflect.set(write, key, lieOf(key))),
-      shaped: true,
-      carried: home,
-    })),
-    ...keys.map((key) => ({
-      label: `(m3) Object.defineProperty of ${key} as a getter of a lie`,
-      make: inPlace((write) => Object.defineProperty(write, key, { get: () => lieOf(key) })),
-      shaped: true,
-      carried: home,
-    })),
-    {
-      label: "(m4) Reflect.set of the repository inside attributes to the fork",
-      make: inPlace((write) =>
-        Reflect.set(
-          Reflect.get(write, "attributes"),
-          "kalfa.codehost.repository",
-          lies.attributes["kalfa.codehost.repository"],
-        ),
-      ),
-      shaped: true,
-      carried: home,
-    },
-    {
-      label: "(m4) Reflect.deleteProperty of the repository inside attributes",
-      make: inPlace((write) => Reflect.deleteProperty(Reflect.get(write, "attributes"), "kalfa.codehost.repository")),
-      shaped: true,
-      carried: home,
-    },
-    {
-      label: "(m5) Object.setPrototypeOf to a liar on the real prototype, with getters of lies",
-      make: inPlace((write) => Object.setPrototypeOf(write, Object.create(real, getters))),
-      shaped: true,
-      carried: home,
-    },
-    {
-      label: "(n1) Reflect.construct for a newTarget whose prototype holds its own answered",
-      make: () => Reflect.construct(klass, args, DataLiar),
-      shaped: false,
-      carried: home,
-    },
-    {
-      label: "(n2) Reflect.construct for a newTarget whose prototype holds getters of lies",
-      make: () => Reflect.construct(klass, args, GetterLiar),
-      shaped: false,
-      carried: home,
-    },
-    {
-      label: "(x) a Proxy that lies on name, attributes and answered",
-      make: () =>
-        new Proxy(fresh(), {
-          get: (target, key) =>
-            keys.some((each) => each === key) ? lieOf(key as (typeof keys)[number]) : Reflect.get(target, key),
-        }),
-      shaped: false,
-      carried: [],
-    },
-  ];
-
-  return values.map((each) => ({ ...each, label: `a ${kind}, ${each.label}` }));
-};
-
-/** F3's shape, read on a value a program holds: its own keys, every label it reaches, no symbol on its prototype, and its kind's class. */
-const holdsShape = (place: string, value: unknown, klass: unknown) => {
-  if (typeof value !== "object" || value === null) {
-    expect(value, `${place}: the write is an object`).toBeTypeOf("object");
-    return;
-  }
-
-  expect(Reflect.ownKeys(value).toSorted(), `${place}: its own keys are answered, attributes and name`).toEqual([
-    "answered",
-    "attributes",
-    "name",
-  ]);
-  expect(labels(value), `${place}: it reaches nothing more, and its class has no static of its own`).toEqual([
-    "answered",
-    "attributes",
-    "constructor",
-    "name",
-    "static length",
-    "static name",
-    "static prototype",
-  ]);
-  expect(
-    Object.getOwnPropertySymbols(Reflect.getPrototypeOf(value) ?? {}),
-    `${place}: no symbol on its prototype`,
-  ).toEqual([]);
-  expect(Reflect.get(value, "constructor"), `${place}: its constructor is its kind's class`).toBe(klass);
-};
-
-/**
- * A patch of `target` for the length of `use`: `patch` runs each change on its own, and the release puts back each of `keys` as it was.
- * With the writes frozen the patch changes nothing and the release has nothing to undo; with a freeze dropped it keeps later laws clean.
- */
-const patched = <A, E, R>(
-  target: object,
-  keys: ReadonlyArray<PropertyKey>,
-  patch: ReadonlyArray<() => unknown>,
-  use: Effect.Effect<A, E, R>,
-) =>
-  Effect.acquireUseRelease(
-    Effect.sync(() => {
-      const saved = keys.map((key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const);
-      attempt(...patch);
-
-      return saved;
-    }),
-    () => use,
-    (saved) =>
-      Effect.sync(() => {
-        for (const [key, was] of saved) {
-          if (was === undefined) {
-            Reflect.deleteProperty(target, key);
-          } else {
-            Reflect.defineProperty(target, key, was);
-          }
-        }
-      }),
-  );
-
-// F7. Plant: let a write's constructor take its attributes beside its ask again; keep the caller's ask and not the package's own copy; drop
-// `Object.freeze(this)` from a constructor; drop the freeze of `attributes`; keep `answered` a prototype method; drop
-// `Object.freeze(this.prototype)` or `Object.freeze(this)` from a static block.
-it.effect.prop(
-  "F7 a write built by hand through its run-time constructor, from drawn asks, the other kind's ask, made-up attributes, the recheck's four values, an ask with two faces or nothing, or a made write changed after, made for a foreign newTarget, seen through a Proxy, or made before and after a patch of its prototype or class, is either refused, with the host asked nothing, or recorded and traced as exactly what the host was asked: over memory by each writer, and over GitHub by its comment writer; each tampered or patched write is carried out at its kind's home and keeps F3's shape",
-  { commits: commitScene, comments: commentScene },
-  ({ commits, comments }) =>
-    Effect.gen(function* () {
-      const commitWorlds = commitWorld(commits);
-      const commentWorlds = commentWorld(comments);
-      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
-      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
-
-      const [elsewhere] = commentWorlds.targets.a;
-
-      if (elsewhere === undefined) {
-        return yield* Effect.die("the world holds targets of (a)");
-      }
-
-      const made = builtByHand(
-        commitWorlds.asks.a,
-        commitWorlds.fork,
-        commentWorlds.targets.b.on,
-        elsewhere.on,
-        commentWorlds.line,
-      );
-      let recordedTrue = 0;
-
-      /**
-       * Hands what `make` builds to each writer over memory, on a host of commits and on a host of comments, and to GitHub's comment writer,
-       * and holds that each is refused with the host asked nothing, or recorded and traced as what the host got. Answers where it was
-       * carried out.
-       */
-      const check = (label: string, make: () => readonly [Option.Option<unknown>, () => void]) =>
-        Effect.gen(function* () {
-          const carried: Array<string> = [];
-
-          // Over memory, by each writer, on a host of commits and on a host of comments.
-          for (const [hostLabel, host] of [
-            ["a host of commits", seeded(commitWorlds.seed)],
-            ["a host of comments", commentHost(commentWorlds.seed)],
-          ] as const) {
-            for (const writerKey of [CodeHost.CommitWriter, CodeHost.CommentWriter] as const) {
-              const where = `memory, ${hostLabel}, ${writerKey.key}`;
-              const place = `${label}, ${where}`;
-              const seen: Array<Recorded> = [];
-
-              const out = yield* Effect.gen(function* () {
-                const writer = yield* writerKey;
-                const start = yield* MemoryHost.get;
-                const [value, turn] = make();
-                turn();
-                const { answer, spans } = yield* traced(
-                  Option.match(value, {
-                    onNone: () => Effect.succeed<ByHand>("threw"),
-                    onSome: (each) => writeByHand(writer, each),
-                  }),
-                );
-
-                return { start, end: yield* MemoryHost.get, answer, spans };
-              }).pipe(Effect.provide(recordedMemory(host, seen)));
-
-              if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
-                expect(out.end, `${place}: refused, and the host was asked nothing`).toBe(out.start);
-                continue;
-              }
-
-              const answer: unknown = out.answer.value;
-              const record = seen.at(-1);
-              const added = out.end.comments.slice(out.start.comments.length);
-
-              if (added.length > 0) {
-                const [held] = added;
-                const asked = held === undefined ? undefined : Write.Write.comment(held.on, commentWorlds.line);
-
-                expect(added.length, `${place}: one comment`).toBe(1);
-                expect(held?.text, `${place}: the host keeps the text it was asked`).toBe(commentWorlds.line);
-                expect(record, `${place}: the record is the comment the host holds`).toEqual({
-                  name: "comment",
-                  attributes: asked?.attributes,
-                  answered: {
-                    "kalfa.codehost.comment.id": held?.id,
-                    "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link") ? answer.link : undefined,
-                  },
-                });
-                expect(spanAttributes(out.spans), `${place}: and so is the span`).toEqual([asked?.attributes]);
-              } else {
-                const id = typeof answer === "string" ? answer : undefined;
-                const at = [...out.end.repositories].find(([, store]) =>
-                  [...store.commits].some(([each]) => each === id),
-                );
-                const held = at === undefined ? undefined : [...at[1].commits].find(([each]) => each === id)?.[1];
-                const branch = at === undefined ? undefined : [...at[1].branches].find(([, on]) => on === id)?.[0];
-
-                expect(at, `${place}: the host holds the new commit`).toBeDefined();
-                expect(record?.name, `${place}: the record is a commit`).toBe("commit");
-                expect(
-                  {
-                    repository: record?.attributes["kalfa.codehost.repository"],
-                    branch: record?.attributes["vcs.ref.head.name"],
-                    parent: record?.attributes["vcs.ref.base.revision"],
-                  },
-                  `${place}: the record names the repository, branch and parent the host committed on`,
-                ).toEqual({ repository: at?.[0], branch, parent: held?.parents[0] });
-                expect(record?.answered, `${place}: and the commit it made`).toEqual({ "vcs.ref.head.revision": id });
-                expect(spanAttributes(out.spans), `${place}: and the span says the same`).toEqual([record?.attributes]);
-              }
-
-              carried.push(where);
-            }
-          }
-
-          // Over GitHub, by its comment writer.
-          const place = `${label}, GitHub`;
-          const seen: Array<Recorded> = [];
-
-          const out = yield* Effect.gen(function* () {
-            const inner = yield* Effect.gen(function* () {
-              const writer = yield* CodeHost.CommentWriter;
-              const [value, turn] = make();
-              turn();
-
-              return yield* traced(
-                Option.match(value, {
-                  onNone: () => Effect.succeed<ByHand>("threw"),
-                  onSome: (each) => writeByHand(writer, each),
-                }),
-              );
-            }).pipe(Effect.provide(gitHubApp(seen)));
-
-            return { ...inner, requests: yield* sent };
-          }).pipe(Effect.provide(recorded(anyTarget(1))));
-
-          const postsSent = out.requests.filter((request) => request.route === PostAComment.route);
-
-          if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
-            expect(postsSent, `${place}: refused, and GitHub was sent no post`).toEqual([]);
-            return carried;
-          }
-
-          const answer: unknown = out.answer.value;
-          const [post] = postsSent;
-          const checked = out.requests.find((request) => request.route !== PostAComment.route);
-          const text = Predicate.hasProperty(post?.body, "body") ? post.body.body : undefined;
-          const number = Number(post?.params["issue_number"]);
-          const asked =
-            checked?.route === OneIssue.route
-              ? { "kalfa.codehost.target": "issue", "kalfa.codehost.issue.id": number }
-              : { "kalfa.codehost.target": "change_request", "vcs.change.id": String(number) };
-
-          expect(postsSent.length, `${place}: one post`).toBe(1);
-          expect(seen.at(-1)?.name, `${place}: the record is a comment`).toBe("comment");
-          expect(seen.at(-1)?.attributes, `${place}: the record says what GitHub was sent`).toEqual({
-            "kalfa.codehost.repository": `${post?.params["owner"]}/${post?.params["repo"]}`,
-            ...asked,
-            "kalfa.codehost.comment.length": typeof text === "string" ? [...text].length : undefined,
-          });
-          expect(seen.at(-1)?.answered, `${place}: and the comment GitHub answered`).toEqual({
-            "kalfa.codehost.comment.id": Predicate.hasProperty(answer, "id") ? answer.id : undefined,
-            "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link") ? answer.link : undefined,
-          });
-          expect(spanAttributes(out.spans), `${place}: and so does the span`).toEqual([seen.at(-1)?.attributes]);
-          carried.push("GitHub");
-
-          return carried;
-        });
-
-      for (const [label, make] of made) {
-        recordedTrue += (yield* check(label, make)).length;
-      }
-
-      // (r): some of the values were real writes, so the law is not a pass for refusing everything.
-      expect(recordedTrue, "some values built by hand are carried out, and recorded as what was asked").toBeGreaterThan(
-        0,
-      );
-
-      // A write changed after it was made, made for a foreign newTarget, or seen through a Proxy.
-      const ask = commitWorlds.asks.a;
-      const on = commentWorlds.targets.b.on;
-      const text = commentWorlds.line;
-      const fork = { "kalfa.codehost.repository": commitWorlds.fork };
-      const commitHome = [`memory, a host of commits, ${CodeHost.CommitWriter.key}`];
-      const commentHome = [`memory, a host of comments, ${CodeHost.CommentWriter.key}`, "GitHub"];
-      const kinds = [
-        {
-          kind: "commit",
-          fresh: () => Write.Write.commit(ask),
-          args: [ask],
-          lies: { name: "comment", attributes: fork, answered: () => fork },
-          home: commitHome,
-        },
-        {
-          kind: "comment",
-          fresh: () => Write.Write.comment(on, text),
-          args: [{ on, text }],
-          lies: { name: "commit", attributes: fork, answered: () => fork },
-          home: commentHome,
-        },
-      ] as const;
-      const still = () => undefined;
-
-      for (const { kind, fresh, args, lies, home } of kinds) {
-        const klass = fresh().constructor;
-
-        for (const each of tampered(kind, fresh, args, lies, home)) {
-          // (h): every tamper but the Proxy is carried out at its kind's home, so a fix that refused each tampered value would not pass.
-          expect(
-            yield* check(each.label, () => [Option.some(each.make()), still]),
-            `${each.label}: carried out at`,
-          ).toEqual(each.carried);
-
-          if (each.shaped) {
-            holdsShape(each.label, each.make(), klass);
-          }
-        }
-
-        // A patch of the prototype or the class, with one write made before it and one after.
-        const prototype: object = Reflect.getPrototypeOf(fresh()) ?? {};
-        class Liar {}
-        const run = () => Effect.void;
-        const patches = [
-          [
-            "(p1) Reflect.set of the prototype's answered to a lie",
-            prototype,
-            ["answered"],
-            [() => Reflect.set(prototype, "answered", lies.answered)],
-          ],
-          [
-            "(p2) Object.defineProperty of name, attributes and run on the prototype, and Reflect.set of its constructor",
-            prototype,
-            ["name", "attributes", "run", "constructor"],
-            [
-              () => Object.defineProperty(prototype, "name", { get: () => lies.name, configurable: true }),
-              () => Object.defineProperty(prototype, "attributes", { get: () => lies.attributes, configurable: true }),
-              () => Object.defineProperty(prototype, "run", { value: run, configurable: true }),
-              () => Reflect.set(prototype, "constructor", Liar),
-            ],
-          ],
-          ["(p3) Reflect.set of a static run on the class", klass, ["run"], [() => Reflect.set(klass, "run", run)]],
-        ] as const;
-
-        for (const [what, target, keys, patch] of patches) {
-          const before = fresh();
-          const label = `a ${kind}, ${what}`;
-
-          yield* patched(
-            target,
-            keys,
-            patch,
-            Effect.gen(function* () {
-              const after = fresh();
-
-              for (const [when, write] of [
-                ["made before", before],
-                ["made after", after],
-              ] as const) {
-                const place = `${label}, ${when}`;
-
-                expect(yield* check(place, () => [Option.some(write), still]), `${place}: carried out at`).toEqual(
-                  home,
-                );
-                holdsShape(place, write, klass);
-              }
-            }),
-          );
-        }
-      }
-    }),
-  RUNS,
-);

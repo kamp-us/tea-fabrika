@@ -1,4 +1,5 @@
-// X1 and X2, the laws that nothing carries a private key, a signature or a signed text but `Signed`. A project is built, signed values of every class are applied and refused, and every change is signed by a
+// X1, X2 and X3, the laws that nothing carries a private key, a signature or a signed text but `Signed`, and that sign-in carries no private key, proof signature,
+// sign-in text or challenge. A project is built, signed values of every class are applied and refused, and every change is signed by a
 // stand-in signer that keeps its private key in plain sight, and then the key, each signature and each body are looked for, in every form another system writes them in (as they are, JSON-escaped, base64,
 // base64url, hex, and a byte string's numbers), in every place a value can land: a span's name, attributes, events and end, a log line, a refusal as text, as JSON, as a cause and as `inspect` shows it,
 // and each property of a project and of a key. A scenario may supplement this, never replace it.
@@ -6,12 +7,23 @@ import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate, Result, type Tracer } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
-import { flipped, GRANT_KINDS, sceneTexture, signFlows } from "./History.test-support.ts";
+import { flipped, GRANT_KINDS, N, sceneTexture, signFlows } from "./History.test-support.ts";
 import { failingSigner, Refused, SEED, utf8, watched } from "./Keys.test-support.ts";
 import { brokenLog, counts, failingLog, failures, serviceOver } from "./Log.test-support.ts";
 import { Membership } from "./Membership.ts";
 import { MembershipLog } from "./MembershipLog.ts";
 import * as Signed from "./Signed.ts";
+import {
+  BAD_SIGNATURES,
+  badProof,
+  CLASSES,
+  challenges,
+  signInText,
+  validProof,
+  WRONG_LENGTHS,
+  wrongLength,
+} from "./SignIn.test-support.ts";
+import * as SignIn from "./SignIn.ts";
 
 /** Everything `inspect` can show, on one line, so a byte string prints its numbers with `, ` between. */
 const WHOLE = { depth: null, showHidden: true, breakLength: Infinity, maxArrayLength: null } as const;
@@ -246,4 +258,92 @@ it.effect.prop(
       expect(showsAny(printed, bodyNeedles), "no signed text").toEqual([]);
     }),
   { arbitrary: { runs: 100, seed: SEED } },
+);
+
+// X3. [secrets] Plant: annotate the prove span with the signature; put the challenge in the span; keep the proof on `UnknownKey`.
+it.effect.prop(
+  "X3 leaks: [secrets] no span, log line, SignInRefused, UnknownKey or Sender of a prove that succeeds, a prove whose signer fails, or a check of a proof of any class holds a private key, a proof's signature, the sign-in text or its challenge, in any form",
+  { scene: sceneTexture, challenge: challenges, otherChallenge: challenges },
+  ({ scene, challenge, otherChallenge }) =>
+    Effect.gen(function* () {
+      const { fixture, pairs } = signFlows(scene);
+      const { ctx, project } = fixture;
+      const signer = ctx.world(N.W);
+      const printed: Array<string> = [];
+
+      // The prove flows: one that signs, one whose signer fails with its own error.
+      const proving = yield* watched(SignIn.prove(ctx.project, challenge, signer));
+      const failing = yield* watched(
+        SignIn.prove(ctx.project, challenge, failingSigner(signer.key, new Refused({ reason: "offline" }))),
+      );
+
+      expect(Exit.isSuccess(proving.exit), "the prove flow proves").toBe(true);
+      expect(Exit.isFailure(failing.exit), "the failing flow fails").toBe(true);
+
+      printed.push(...proving.spans.map(spanText), ...proving.logs, ...failing.spans.map(spanText), ...failing.logs);
+
+      if (Exit.isFailure(failing.exit)) {
+        printed.push(Cause.pretty(failing.exit.cause), inspect(failing.exit.cause, WHOLE));
+      }
+
+      // The check flow: one proof of each class.
+      const proved = Exit.isSuccess(proving.exit) ? proving.exit.value : expect.fail("a proof");
+      const proofs = [
+        proved,
+        ...Object.values(CLASSES)
+          .flat()
+          .map((n) => validProof(ctx.world(n), ctx.project, challenge)),
+        ...BAD_SIGNATURES.map((how) => badProof(ctx, how, ctx.world(N.Z), signer, challenge, otherChallenge)),
+        ...BAD_SIGNATURES.map((how) => badProof(ctx, how, ctx.world(N.H), signer, challenge, otherChallenge)),
+        ...WRONG_LENGTHS.map((length) => wrongLength(ctx.world(N.C), ctx.project, challenge, length)),
+      ];
+      const seen = new Set<string>();
+
+      for (const proof of proofs) {
+        const { exit, spans, logs } = yield* watched(Effect.sync(() => SignIn.check(project, proof, challenge)));
+
+        printed.push(...spans.map(spanText), ...logs);
+
+        if (Exit.isSuccess(exit)) {
+          const result = exit.value;
+
+          if (Result.isSuccess(result)) {
+            seen.add("sender");
+            printed.push(...displays(result.success), ...Object.values(result.success).map(String));
+          } else {
+            seen.add(result.failure._tag);
+            printed.push(...displays(result.failure), result.failure.message, Cause.pretty(Cause.fail(result.failure)));
+          }
+        }
+      }
+
+      expect([...seen].toSorted(), "the flows reach a sender, an unknown key and a refusal").toEqual([
+        "SignInRefused",
+        "UnknownKey",
+        "sender",
+      ]);
+
+      const texts = [challenge, otherChallenge].flatMap((each) => [
+        signInText(ctx.project, each),
+        signInText(ctx.other, each),
+        each,
+      ]);
+
+      expect(
+        showsAny(
+          printed,
+          pairs.flatMap((pair) => byteForms(pair.secret)),
+        ),
+        "no private key",
+      ).toEqual([]);
+      expect(
+        showsAny(
+          printed,
+          proofs.flatMap((proof) => byteForms(proof.signature)),
+        ),
+        "no signature",
+      ).toEqual([]);
+      expect(showsAny(printed, texts.flatMap(textForms)), "no sign-in text and no challenge").toEqual([]);
+    }),
+  { arbitrary: { runs: 50, seed: SEED } },
 );
