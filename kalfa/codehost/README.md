@@ -162,7 +162,7 @@ What a write to the map cannot do:
 One case reaches further, and it is Effect's: a program run by `Effect.runPromise` with nothing provided holds Effect's one shared empty
 context, so a write there is seen by every later run in the process.
 
-The memory host's law F8 pins both halves. If an Effect release closes the map, F8 fails at its first check and this section needs a new
+The memory host's law F8 (`src/ContextMap.test.ts`) pins both halves. If an Effect release closes the map, F8 fails at its first check and this section needs a new
 look.
 
 ## Access grants
