@@ -1,4 +1,4 @@
-// G1 to G10: `GitHub.pages`, a long list read as pages (ticket 1946). Everything runs in memory over the recording stand-in for
+// G1 to G11: `GitHub.pages`, a long list read as pages (ticket 1946). Everything runs in memory over the recording stand-in for
 // `send` or over the fake `GitHubTest.pages`, as the laws of `call` do. The fake's own law is in TestGitHub.test.ts, the live Layer's
 // in GitHubLive.test.ts, and the types in GitHub.types.test.ts. The generators and the headers each law reads are in
 // Pages.test-support.ts.
@@ -23,6 +23,7 @@ import type { Runs } from "./Pages.test-support.ts";
 import {
   badHeaders,
   drained,
+  emptyCases,
   failings,
   failsAt,
   failureDraws,
@@ -182,7 +183,8 @@ describe("G2, reading the link header", () => {
   );
 });
 
-// G3. Plant: treat an unreadable header as no next link; take the first of two next links; write the header into the message.
+// G3. Plant: treat an unreadable header as no next link; take the first of two next links; write the header into the message;
+// read a header with no link at all as zero links ((q)'s `,` ends the stream with success).
 describe("G3, a header that cannot be read fails the stream", () => {
   it.effect.prop(
     "every page before the bad header's own page is given, that page too, then the stream fails with Undecodable on the answer side holding no part of the header, and nothing more is sent",
@@ -605,6 +607,37 @@ describe("G10, the page size is the caller's", () => {
 
         for (const request of unsized.requests) {
           expect(Object.hasOwn(request.query, "per_page"), "no page size is made up").toBe(false);
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 100 } },
+  );
+});
+
+// G11. Plant: skip one comma only, with no loop ((p)'s `P, , N` fails); skip leading empties only ((p)'s between and trailing cases
+// fail); accept a trailing comma only ((p)'s leading and between cases fail); stop reading at the first empty element as if the
+// header ended ((p)'s `P, , N` has no next link); drop empties by splitting the header on commas ((p)'s comma query reads wrong);
+// bound the run of empties to 8 ((p)'s drawn run past it fails).
+describe("G11, empty list elements in the link header", () => {
+  it.effect.prop(
+    "a header with stray commas, leading, between links or trailing, any number in a row, reads as the same header without them: the request after the page carries exactly the next link's query, and a header with no next link ends the stream after its page",
+    { drawn: linkDraws },
+    ({ drawn }) =>
+      Effect.gen(function* () {
+        for (const each of emptyCases(drawn.base, drawn.page, drawn.at, drawn.run)) {
+          const { exit, requests, elements } = yield* runPages((index) =>
+            index === 0 ? pageReply([], each.header) : pageReply([]),
+          );
+
+          expect(Exit.isSuccess(exit), `${each.name}: the stream ends with success`).toBe(true);
+
+          if (each.next === undefined) {
+            expect(requests, `${each.name}: no next link, so one request`).toHaveLength(1);
+            expect(elements, `${each.name}: one page`).toHaveLength(1);
+          } else {
+            expect(requests, `${each.name}: a next link, so a second request`).toHaveLength(2);
+            expect(elements, `${each.name}: two pages`).toHaveLength(2);
+            assert.deepStrictEqual(requests[1]?.query, queryRead(each.next), each.name);
+          }
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
