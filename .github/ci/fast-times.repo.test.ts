@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { it } from "@effect/vitest";
+import { DEPTH_VARIABLE } from "@kalfa/quality/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Schema } from "effect";
 import { afterAll, expect } from "vitest";
@@ -792,28 +793,50 @@ it("FT7: pinned: a summary whose typecheck and root check tasks have null output
   });
 });
 
+/** Runs `body` in a fresh folder, with a `write` that puts a value as JSON at a path under it; the folder goes after. */
+const inFolder = (body: (temp: string, write: (path: string, value: unknown) => void) => void) => {
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), "fast-times-")));
+
+  try {
+    body(temp, (path, value) => {
+      mkdirSync(dirname(join(temp, path)), { recursive: true });
+      writeFileSync(join(temp, path), JSON.stringify(value));
+    });
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+/** The program run in `temp` over every package's test report, with `env` and no step summary: the tables it wrote. */
+const tablesIn = (temp: string, env: NodeJS.ProcessEnv): string => {
+  const { GITHUB_STEP_SUMMARY: _summary, ...rest } = env;
+
+  const done = spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "fast-times.ts"), "--out", join(temp, "out"), "--files", "**/.turbo/test-report.json"],
+    { cwd: temp, env: rest, encoding: "utf8" },
+  );
+
+  expect(done.status, done.stderr).toBe(0);
+  return readFileSync(join(temp, "out", "fast-times.md"), "utf8");
+};
+
+/** One passed test file's report, as Vitest's JSON reporter writes it. */
+const reportOf = (temp: string, path: string) => ({
+  testResults: [
+    { name: join(temp, path), status: "passed", startTime: BASE, endTime: BASE + 1500, assertionResults: [] },
+  ],
+});
+
 // The entry end to end, in a folder of two packages' reports and one run summary: a's test task was replayed, b's ran.
 // The property FT5 covers the classes; this checks only that the entry tables what `pick` keeps.
 it("FT6: scenario: the program, run in a folder of reports and a run summary, tables only the files this run measured and names the replayed task", () => {
   // Plant: the entry keeps flattening every report itself.
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "fast-times-")));
-
-  try {
-    const write = (path: string, value: unknown) => {
-      mkdirSync(dirname(join(temp, path)), { recursive: true });
-      writeFileSync(join(temp, path), JSON.stringify(value));
-    };
-
-    const reportOf = (path: string) => ({
-      testResults: [
-        { name: join(temp, path), status: "passed", startTime: BASE, endTime: BASE + 1500, assertionResults: [] },
-      ],
-    });
-
+  inFolder((temp, write) => {
     write("a/package.json", { name: "@a/a" });
     write("b/package.json", { name: "@b/b" });
-    write("a/.turbo/test-report.json", reportOf("a/src/A.test.ts"));
-    write("b/.turbo/test-report.json", reportOf("b/src/B.test.ts"));
+    write("a/.turbo/test-report.json", reportOf(temp, "a/src/A.test.ts"));
+    write("b/.turbo/test-report.json", reportOf(temp, "b/src/B.test.ts"));
     write(
       ".turbo/runs/one.json",
       summaryOf("turbo run test --affected", [
@@ -822,20 +845,43 @@ it("FT6: scenario: the program, run in a folder of reports and a run summary, ta
       ]),
     );
 
-    const { GITHUB_STEP_SUMMARY: _summary, ...env } = process.env;
-
-    const done = spawnSync(
-      process.execPath,
-      [join(import.meta.dirname, "fast-times.ts"), "--out", join(temp, "out"), "--files", "**/.turbo/test-report.json"],
-      { cwd: temp, env, encoding: "utf8" },
-    );
-
-    expect(done.status, done.stderr).toBe(0);
-    const text = readFileSync(join(temp, "out", "fast-times.md"), "utf8");
+    const text = tablesIn(temp, process.env);
     expect(rowsUnder(text, "| File |").map((row) => row[0])).toEqual(["b/src/B.test.ts"]);
     expect(text).toContain("@a/a#test (1)");
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
+  });
+});
+
+// The entry's depth label, in both tables: each depth variable is named with its own value. The program runs twice,
+// the two variables set to the two depths and then swapped, so a dropped name, a swap of the values, or a value written
+// as a fixed word each shows in one of the runs.
+it("FT9: scenario: the program's tables name both depth variables, each with its own value", () => {
+  // Plant: drop the new name from the label; read `FABRIKA_TEST_DEPTH`'s value under the new name; misspell the
+  // new name's literal so it differs from `DEPTH_VARIABLE`; write either name's value as a fixed `unset` or `full`.
+  for (const [old, kalfa] of [
+    ["fast", "full"],
+    ["full", "fast"],
+  ] as const) {
+    inFolder((temp, write) => {
+      write("a/package.json", { name: "@a/a" });
+      write("a/.turbo/test-report.json", reportOf(temp, "a/src/A.test.ts"));
+      write(
+        ".turbo/runs/one.json",
+        summaryOf("turbo run test --affected", [
+          { scope: "@a/a", name: "test", kind: "miss", start: BASE, ms: 1500, exit: 0, directory: "a" },
+        ]),
+      );
+
+      const text = tablesIn(temp, { ...process.env, FABRIKA_TEST_DEPTH: old, [DEPTH_VARIABLE]: kalfa });
+      const labels = text
+        .split("\n")
+        .filter((line) => line.includes("FABRIKA_TEST_DEPTH") || line.includes(DEPTH_VARIABLE));
+      expect(labels).toHaveLength(2);
+
+      for (const line of labels) {
+        expect(line).toContain(`FABRIKA_TEST_DEPTH ${old}`);
+        expect(line).toContain(`${DEPTH_VARIABLE} ${kalfa}`);
+      }
+    });
   }
 });
 

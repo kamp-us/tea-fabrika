@@ -143,6 +143,7 @@ jobs:
       - name: E88 R6
         env:
           FABRIKA_TEST_DEPTH: full
+          KALFA_QUALITY_VITEST_DEPTH: full
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/e88-r6-head.txt"
           pnpm --dir next/apps/fabrika exec vitest run --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/e88-r6.json" \
@@ -172,6 +173,7 @@ jobs:
       - name: R3 law
         env:
           FABRIKA_TEST_DEPTH: full
+          KALFA_QUALITY_VITEST_DEPTH: full
         run: |
           git rev-parse HEAD > "$RUNNER_TEMP/config-watch-head.txt"
           pnpm --dir kalfa/config exec vitest run --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/config-watch.json" \

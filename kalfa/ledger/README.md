@@ -1,10 +1,12 @@
 # @kalfa/ledger
 
 The Ledger: an append-only log of entries kept in named streams. The package holds the shapes every user of the Ledger types against, the errors it
-answers with, the memory ledger (`@kalfa/ledger/memory`) and the laws every provider passes (`@kalfa/ledger/test`)
-(https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+answers with, the memory ledger (`@kalfa/ledger/memory`), the SQLite ledger (`@kalfa/ledger/sqlite`), the Ledger in a Durable Object of its own
+(`@kalfa/ledger/cloudflare`) and the laws every provider passes (`@kalfa/ledger/test`) (https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports one other package of this repository, `@kalfa/diagnostics`, for the hidden cause its failures hold (`Hidden.Cause`), and no Node module and no telemetry. Its other dependency is a hash, `fast-sha256`, used in one file.
+The SQLite ledger's one driver that is no part of Node, `better-sqlite3`, is an optional peer: only an app that makes one loads it. So are Alchemy's two
+packages, `@alchemy.run/cloudflare` and `alchemy`: only an app that imports `@kalfa/ledger/cloudflare` loads them.
 
 ## The calls
 
@@ -36,7 +38,11 @@ const program = Effect.gen(function* () {
   read, `0` for an empty stream. Left out, there is no check.
 - **`read(stream, after, options?)`** is a stream of the entries with a revision above `after`, oldest first, once. `options.types` keeps the entries whose
   `type` is one of them. It is a non-empty list, or it is left out: a read that asks for types and names none fails as `EmptyTypes`, which keeps no entry, so it is no refusal. Options sent past the types
-  whose read throws die naming `options`, in a plain read and in a step's.
+  whose read throws die naming `options`, in a plain read and in a step's. A read takes its entries from storage one page at a time, each page only when its
+  caller pulls, so a read of a big stream holds one page, not the stream. A page holds as many entries as fit 4 MB at the entry size limit, from 1 to 256:
+  2 at the default limit. The read gives the stream as it stood at its first page and stops at that head; an entry appended while it runs is in the next read.
+  A failure of the storage on a later page ends the read with that failure, after the entries it already gave. Its one `ledger.read` span lasts the read's
+  whole life and counts the entries it gave.
 
 - **`wait(stream, after)`** answers a revision past `after` once the stream has grown past it, at once when it already has. See [Waits and lists](#waits-and-lists).
 - **`streams(prefix)`** is a stream of the names of the streams that hold an entry and start with `prefix`, each once, in no promised order.
@@ -253,8 +259,9 @@ const ledger = MemoryLedger.layer(defaults, [Quota]).pipe(Layer.provide(quota));
   `kalfa.ledger.admission` to the key, ends failed, and has no answer, revision or position; a refused transaction's `ledger.transaction` span sets the same
   two. A broken one sets `error.type` `_OTHER`. The reason goes into no span and no log line: it is a package's text, and the refusal carries it to the caller.
   A transaction's `messaging.batch.message_count` counts its charges, since they are entries.
-- **For a provider:** `internal/admissions.ts` holds step 11 for every provider. Its layer calls `hold(admissions)` once when it is built, and each append calls
-  `run(held, checked, open)` between `decide` and its keep, with an `open` that makes a handle over its own draft. The draft and its undo are the provider's.
+- **For a provider:** `internal/admissions.ts` holds step 11 and `internal/provider.ts` calls it for every provider: `ready(settings, admissions)` reads the
+  list once when the layer is built, and each append runs the admissions between `decide` and its keep, on the provider's own draft. A provider gives only a
+  synchronous view of its storage (see [For a provider](#for-a-provider)).
 
 ## Entry ids
 
@@ -302,6 +309,126 @@ inside the modify, on a draft, so their charges are kept with the entry or not a
 `read` takes its entries when it runs, so an append made while a caller consumes the stream is not in it. A stream name that no append would take reads
 nothing. A bad `after` or a bad `types` sent past the types dies with a defect naming `after` or `types`.
 
+## The SQLite ledger
+
+```ts
+import { DatabaseSync } from "node:sqlite";
+import Database from "better-sqlite3";
+import { Effect, Layer } from "effect";
+import { defaults, EntryId, Ledger } from "@kalfa/ledger";
+import * as SqliteLedger from "@kalfa/ledger/sqlite";
+
+// The app owns the database and its file; the ledger gets the database. `Quota` and `quota` are the admission above.
+const app = SqliteLedger.layer(SqliteLedger.fromNodeSqlite(new DatabaseSync("app.db")), defaults, [Quota]).pipe(Layer.provide(quota));
+const spans = SqliteLedger.layer(SqliteLedger.fromBetterSqlite3(new Database("spans.db")));
+
+// Two ledgers in one app: each part is handed its own.
+const program = Effect.gen(function* () {
+  const ledger = yield* Ledger;
+
+  return yield* ledger.append("ci/requests", EntryId.make("req-1"), { type: "Requested", body: { commit: "abc" } });
+}).pipe(Effect.provide(app));
+// Placed { revision: 1, position: 1 }, and the row is in app.db, never in spans.db
+```
+
+- **`layer(database, settings?, admissions?)`** is a Ledger on a database, given as the Ledger and the `RemoteLedger`, with the app's admissions in their
+  order. Building it makes its one table, `ledger_entries`, when there is none, and keeps what the database holds, so a file closed and opened again reads as
+  it did. A bad setting or a tag given twice dies as the memory ledger's does. A database that throws while the table is made fails the build with
+  `StorageFailed`.
+- **A `Database`** is what the ledger reaches: `run(query, params)` runs one statement and answers its rows at once, and `transaction(body)` runs `body` as one SQLite
+  transaction, committing when it returns and rolling back when it throws. One that answers a Promise or no list, or runs a body more than once, is no
+  `Database`: the types refuse it, and one sent past the types dies when the layer is built, saying the database is synchronous. An async SQLite such as D1
+  does not fit. A database whose text is not UTF-8 dies when the layer is built, naming UTF-8, since a list compares UTF-8 bytes.
+- **Two adapters** make one: `fromNodeSqlite(db)` takes a `node:sqlite` `DatabaseSync`, and `fromBetterSqlite3(db)` a `better-sqlite3` `Database`. Each is typed
+  by the few calls it makes, so `/sqlite` imports no driver, and each prepares a statement once per database. Any other synchronous SQLite fits the database in
+  a few lines of the caller's.
+- **One SQLite transaction per write.** An append, its admissions and their charges are one `transaction` of the database, and so is a whole transaction's step, every
+  append and admission inside it. A refusal of steps 1 to 8 reaches no database at all, and a read, a wait and a list run with no transaction.
+- **The ledger never opens or closes the database.** The app owns it, its file and its life.
+- **Two failures the memory ledger never has.** A throw from the database is `StorageFailed`, and a row that does not read back (a body that is no JSON,
+  metadata that is no record, an id that is no `EntryId`, an empty type, a revision of 0) is `BadRow`, each holding the thrown value as its hidden cause. A
+  failure keeps nothing: the transaction rolls back, also when the step or an admission caught what the handle threw, and a wait is not woken. A bad row fails
+  only the call that decodes it: a read of its stream, a resend of its id, a step that reads it, also when it catches. A call's span sets `error.type` to the
+  failure's tag and ends failed, and no span or rendering of the failure shows its cause.
+- **Odd text is plain text.** `streams(prefix)` compares UTF-8 bytes, so `%`, `_`, `*`, `?`, `[` and a NUL in a name are plain characters, as they are in
+  the memory ledger.
+- **A wait hears its own build.** Each build has its own gate, statement cache and count of kept changes, so two layers on two databases share nothing, and a
+  step of one may append to the other. Two builds over the *same* database are not supported: each would hear only its own appends in `wait`, and nothing
+  catches it.
+- **Reads are not paged.** A read takes every matching entry of its stream in one `SELECT`, as the memory ledger takes its whole slice.
+- **The encoding is checked without a pragma.** The build reads the byte length of the text `a` (1 in UTF-8, 2 in UTF-16), the very compare a list makes,
+  since a Durable Object's SQLite refuses `PRAGMA encoding`.
+
+### For a provider
+
+`internal/provider.ts` builds the Ledger for every provider: the five calls and their spans, the gate, the step runner, the handle and the admissions' place
+in an append, so each provider's spans have the same names and attributes. A provider gives a `Book`: `atomically(body)` runs `body` on a `Draft` as one
+atomic change, kept when it answers a success and dropped when it answers a failure; `look(body)` runs `body` on the storage as kept; and `grown` says when an
+atomic change kept an entry. A `Draft` is the storage seen synchronously (`get`, `head`, `entries`, `last`, `keep`, `names`), and a call of it may throw only a
+`Failed` holding the failure: the core records the first one, lets no later Draft call reach the storage, and the atomic change fails with it, keeping nothing. The core checks a stream name and an id
+before any Draft call, so a value past the types never reaches a provider. The memory ledger is a Draft over its one state, and the SQLite ledger a Draft over
+its statements.
+
+## The Ledger on Cloudflare
+
+```ts
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import { Effect, Layer, Scope } from "effect";
+import { defaults, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
+import * as LedgerCloudflare from "@kalfa/ledger/cloudflare";
+
+// The app's class. It runs the Ledger and nothing of any program (decisions 0076 and 0090).
+export class AppLedger extends Cloudflare.DurableObject<AppLedger, LedgerCloudflare.Calls>()("AppLedger") {}
+
+export const AppLedgerLive = AppLedger.make(
+  Effect.succeed(
+    Effect.gen(function* () {
+      const ledger = yield* Layer.buildWithScope(LedgerCloudflare.layer(defaults, [Quota]).pipe(Layer.provide(quota)), yield* Scope.make());
+
+      return yield* LedgerCloudflare.serve.pipe(Effect.provide(ledger)); // append, read, wait, streams
+    }).pipe(Effect.orDie), // a build that fails is an object that refuses to start
+  ),
+);
+
+// A program's object, elsewhere in the Worker: it reads, decides, and appends once (decision 0090).
+const takeover = Effect.gen(function* () {
+  const ledger = yield* RemoteLedger;
+  const head = yield* ledger.wait("program/p1/journal", Revision.make(0));
+
+  return yield* ledger.append("program/p1/journal", EntryId.make("takeover-7"), { type: "TookOver", body: {} }, { expectedRevision: head });
+}).pipe(Effect.provide(LedgerCloudflare.stub(yield* AppLedger.from(Host), "app")));
+// Placed, or RevisionConflict decoded across the object call: never Unreachable, never BadRow
+```
+
+The Ledger object is the Durable Object the Ledger runs in, apart from every program. The app owns its class, as Transport's gateway leaves its class to the
+app; the package gives three pieces.
+
+- **`layer(settings?, admissions?)`** is the full Ledger on the object's own SQLite, through `/sqlite`, under both keys, with the app's admissions. The
+  settings' schema is checked first, as every provider's is; then a `limits.bytes` above `ROW_LIMIT` (2,000,000, the platform's row limit) dies when the layer
+  is built, naming the value and the row limit, so the object refuses to start and no table is made. An entry of exactly `ROW_LIMIT` counted bytes fits one
+  row. The database is the platform's `sql.exec` and its `transactionSync`, which this repository patches into Alchemy until a release has it.
+- **`serve`** gives the four `Calls` the class hands the platform: `append`, `read`, `wait` and `streams`. Each takes a plain record and answers data: an
+  `Exit` written by an Effect schema, a refusal, a failure and a defect included, so no call ever fails across the platform. A call that is not that shape dies
+  naming the call. A failure's cause crosses as `<redacted>`, so no storage error's text leaves the object. `serve` asks for the `RemoteLedger`, so the class
+  has no `transaction` to reach: a transaction and every admission run in the object only, never from another object's code. A wait is held for at most one
+  turn of 20 seconds and answers none when the turn ends.
+- **`stub(namespace, name)`** is the `RemoteLedger` every other object gets: `namespace.getByName(name)` on each call, where `namespace` is Alchemy's
+  namespace of the app's class as it is. It checks each append by steps 1 to 7 before it sends it (so an entry the Ledger refuses never crosses, and `TooBig`
+  stays the object's, since only it knows its limit) and runs the read, wait and list guards with the Ledger's own texts. It decodes each answer: one that does
+  not decode, or a line that is no JSON, fails `BadRow`; a call that never reached the object, and a read or a list that broke, fail `Unreachable`, each with
+  what went wrong as a hidden cause. A wait asks again after each empty turn.
+- **Spans.** Each stub call ends one span, `ledger.<call>`, of kind `client`, with `rpc.system.name` `workers_rpc`, `rpc.method` `Ledger/<call>`,
+  `server.address` the object's name, and `error.type` when it failed (`_OTHER` for a defect). A read's and a list's span lasts their stream, and a wait's
+  covers every turn. It holds no stream, id, type, body or metadata: the Ledger object's own spans, its children when the class is in the same Worker, hold the
+  names.
+- **What only a real deploy shows.** Local workerd runs every object of a Worker on one thread: an append to the Ledger object waits while another object of
+  the Worker spins, and answers once the spin ends (probe R4, law C7). Whether production keeps a spinning object off the Ledger's thread is not measured
+  here. A wait keeps the caller's object awake for its turn, and a read takes a whole stream into the object's memory (128 MB), as above.
+
+The laws run twice: on a stand-in of the platform's storage and object call in Node, on every pull request (`Object.test.ts`, `Stub.test.ts`), and on real
+workerd under Alchemy's local dev (`Probe.integration.test.ts`, `Laws.integration.test.ts`, `pnpm --filter @kalfa/ledger test:integration`), never on a
+laptop.
+
 ## One append, step by step
 
 Every provider keeps this order, and `internal/checks.ts` holds it as two pure functions, `check` (steps 1 to 8) and `decide` (steps 9 and 10), and
@@ -326,12 +453,12 @@ Every provider keeps this order, and `internal/checks.ts` holds it as two pure f
 
 ## The laws every provider passes
 
-`@kalfa/ledger/test` gives `suite`, `transactions`, `spans` and `stamps`, which take a `Subject` (how to make an empty ledger of the provider's kind with some
-settings, given as the Ledger and the `RemoteLedger`) and the number of runs and the time limit of each law, and `waits` and `streams`, which take a
-`RemoteSubject` (the same, given as the `RemoteLedger` alone, as a client over a connection has it; every `Subject` is one). `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
-expected revision and the two callers at one head, that no refusal holds a body or metadata, and that both keys of one build are one ledger). `waits`
+`@kalfa/ledger/test` gives `transactions`, `spans` and `stamps`, which take a `Subject` (how to make an empty ledger of the provider's kind with some
+settings, given as the Ledger and the `RemoteLedger`) and the number of runs and the time limit of each law, and `suite`, `waits` and `streams`, which take a
+`RemoteSubject` (the same, given as the `RemoteLedger` alone, as a client over a connection or a stub has it; every `Subject` is one). `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
+expected revision and the two callers at one head, and that no refusal holds a body or metadata). Each group lives in a file of its own under `src/laws/`. `waits`
 holds the laws of a wait (at once when past, only once grown, many at once, no reader's code inside an append, its guards), and `streams` those of a list
-(each matching name once, only kept streams, its guards). `transactions` holds the laws of a transaction (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
+(each matching name once, only kept streams, its guards). `transactions` holds the laws of a transaction, and that both keys of one build are one ledger (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
 makes its spans on the Ledger's own side runs apart. `stamps` holds the laws of stamps (two slots filled, read once in the caller's context, nothing in the ledger reads a slot, resends, the trace slot, spans, and a wrong build), and wraps the subject's ledger itself, so every provider runs it unchanged. `admissions` holds the laws of admissions (every admission in order, a refusal
 undoes everything, an admission's append runs none, the id and the checks first, every entry, inside a step, the handle, broken admissions, and what an
 admission cannot change) and `admissionSpans` their span and secret laws; they take an `AdmissionSubject`, how to make the provider's ledger with some

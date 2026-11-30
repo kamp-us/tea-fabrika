@@ -43,7 +43,7 @@ The first entry of a project, naming its first human, that human's first device 
 _Avoid_: founding, founded, init, setup, bootstrap
 
 **Change**:
-One signed fact about a project's members and keys: created, granted or revoked, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
+One signed fact about a project's members and keys: created, granted, revoked, invited, accepted, added or rotated, and later the rest. Its text is one exact line of JSON, and that text is what the signature covers.
 _Avoid_: event, entry (the Ledger's), operation, fold
 
 **Membership**:
@@ -67,12 +67,28 @@ What a client hands over to sign a change: a key id and a function that signs by
 _Avoid_: sender (Identity's, who an input came from), key, credential
 
 **Invite**:
-A one-time link, also shown as a QR code, that a human makes so another human can join. It is good for one day.
+A one-time link, also shown as a QR code, that a human makes so another human can join, they can start over, or a key of their own can come in. The invite is a one-time key pair, and the link holds its private half. It brings a new human, the same human or a key of one's own, and it may be accepted for one day after it was kept.
 _Avoid_: invitation, referral, join link
 
+**Invite key**:
+The one-time key pair an invite is. The project knows its public key as the invite's id; the link holds its private half, and it signs one thing, the accept text.
+_Avoid_: token, code, secret, password
+
 **Accept**:
-The invited human's new device answering an invite with its own new key. It lets nothing in alone: a human already in still grants that key.
+The new key answering an invite: signed by the new key, carrying the invite key's signature, the key's kind, and for a human the new sheet's public key. It lets nothing in alone: a human already in still grants that key.
 _Avoid_: knock, claim, redeem
+
+**Own invite**:
+An invite a human makes for a key of their own, of kind human, window, hands or command; once granted it adds the key to the same human with no start-over.
+_Avoid_: self-invite, device code, pairing
+
+**Start over**:
+What an invite as the same human does when its key is granted: every key of that human that was in goes out (`startedOver`), and the new key and sheet come in. The human keeps their id and gains a join.
+_Avoid_: reset (the word for recovery is avoided), wipe, re-enroll
+
+**Kept**:
+A signed change with the time the membership log kept it at, and the sender the gateway stamped on it, when one was handed over. Every change the log holds is one, and a project is built from them.
+_Avoid_: stored, saved, entry (the Ledger's), record
 
 **Join**:
 A human or agent coming into a project. A human joins when the key from their accepted invite is granted; an agent joins when a human summons it, in one step. When an agent summons one, the join carries the brain's stamp and no signature, since a summoned agent holds no key. Joining a talk is Conversation's, not this.
@@ -83,7 +99,7 @@ A summoned agent going out of a project: its human dismisses it, its parent dism
 _Avoid_: remove, revoke (a key's), drop, dismiss (Agents')
 
 **Grant**:
-A signed entry, made by a key of kind `human`, that lets one new key in.
+A signed entry, made by a key of kind `human`, that lets one new key in. A grant of kind `agent` names the agent's id and name. A grant may name an invite: it then lets in the key that accepted it.
 _Avoid_: approval, admission, invite
 
 **Rotate**:
@@ -97,14 +113,30 @@ _Avoid_: drop, remove, delete, ban
 **Sender**:
 The client or summoned agent an input came from, stamped by the gateway or the brain and never claimed by the input itself.
 On a direct entry no gateway ran: the command names itself as the sender and signs the entry with its client key.
+It is one of four kinds, `window`, `hands`, `command` or `agent`, each with `actsFor`; the first three name their `key`, and an
+agent its `id`, its `name` and, when it signs in with one, its `key`.
 _Avoid_: writer, signer, author, who, a bare `by` (a field names what was done: `sentBy`, `createdBy`)
 
 **Sign-in**:
 A client proving its key to the gateway, which admits it or refuses it.
 _Avoid_: hello, initialize, knock, handshake, login
 
+**Sign-in proof**:
+A client key and its signature over the sign-in text for one challenge. It claims no sender: the check finds the sender. In
+code, `SignIn.Proof`.
+_Avoid_: proof alone (Permissions' word for a passed check), credential, token, assertion, hello (Transport's frame)
+
+**Unknown key**:
+A key that proved itself at sign-in and that the project never had, in or out. The gateway keeps its connection waiting. A key
+that is out is no unknown key.
+_Avoid_: stranger, pending, new key, waiting (Transport's: the connection waits)
+
+**Acts for**:
+The human a sender acts for, whose permissions bound what it may do. The field is `actsFor`.
+_Avoid_: for, owner, on behalf of, principal
+
 **Recovery**:
-A human getting back in after losing every device: by the printed sheet, by email, or by an invite as the same human from someone above them. That invite starts the human over: their old keys, passkeys and sheets are out. Nobody can invite the owner as the same human.
+A human getting back in after losing every device: by the printed sheet, by email, or by an invite as the same human from someone above them. By the sheet, every key of that human that was in goes out (`recovered`), and one new device and the next sheet come in. The invite starts the human over: their old keys, passkeys and sheets are out. Nobody can invite the owner as the same human.
 _Avoid_: reset, restore, a new project
 
 **Passkey**:
@@ -112,8 +144,36 @@ A browser's own key of kind `passkey`, unlocked by the human each time it is use
 _Avoid_: WebAuthn key, security key
 
 **Recovery sheet**:
-The printed words that are a key of kind `recovery`, used once. Each human always has one live sheet of their own: using it makes the next. It is the last way back, and the owner's only one.
+The printed words that are a key of kind `recovery`, used once. Its 12 words become the key by HKDF-SHA256 under the app's label. Each human always has one live sheet of their own: using it lets one device in and makes the next. A key of kind `human` can make a new one, which replaces it. It is the last way back, and the owner's only one.
 _Avoid_: seed phrase, backup codes, mnemonic
+
+**Added**:
+A change signed by a human's live sheet that lets one new device in and brings the next sheet, or by a key of kind `human` that brings a new sheet in place of the live one. It carries the revision the device read. The field is `added`; the key it lets in has origin `added { addedBy }`.
+_Avoid_: recovered (a key state), reset, restore, enrolled
+
+**Seen**:
+The project's revision a device read before it signed an `added`. A change to that human's keys after it refuses the `added`; the device reads again and signs again.
+_Avoid_: read, expected, base, version, revision alone
+
+**Spent**:
+A sheet that let a device in. It lets nothing else in.
+_Avoid_: used, burned, consumed
+
+**Replaced**:
+A sheet a new one took the place of, with the key that signed and the new sheet.
+_Avoid_: superseded, rotated (Rotate's), renewed
+
+**Recovered**:
+A key out because its human got back in with their sheet, naming that sheet.
+_Avoid_: revoked (Revoke's), reset, dropped
+
+**Rotated**:
+A client key out because a new key took its place, naming that key.
+_Avoid_: replaced (a sheet's), revoked (Revoke's), superseded, renewed, expired
+
+**Label**:
+The text a sheet's words are made into a key under, passed by the app (`Sheet.Label`). One label per app, never changed, or every sheet's key changes.
+_Avoid_: salt, namespace, domain, context
 
 **Outside account**:
 An account on another site, such as GitHub, known by its numeric id and never by its login name. A host account (Code hosting) and a chat app's account (Conversation) are each one.

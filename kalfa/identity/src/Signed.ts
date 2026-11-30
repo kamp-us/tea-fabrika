@@ -9,7 +9,9 @@
  */
 import { Effect, Schema } from "effect";
 import * as Change from "./Change.ts";
-import { KeyId } from "./Ids.ts";
+import { KeyId, type ProjectId } from "./Ids.ts";
+import { text as acceptText } from "./internal/accept.ts";
+import type { OwnKind } from "./Key.ts";
 
 const encoder = new TextEncoder();
 
@@ -60,4 +62,37 @@ export const make = Effect.fn("identity.sign")(function* <E, R>(change: Change.C
   const signature = yield* signer.sign(encoder.encode(body));
 
   return new Signed({ key: signer.key, body, signature });
+});
+
+/**
+ * What the accepting client answers an invite with: the project, the kind of its new key, and for a new human or one who starts over, the new sheet's public key.
+ *
+ * @category models
+ */
+export interface Answer {
+  readonly project: ProjectId;
+  readonly kind: OwnKind;
+  readonly sheet?: KeyId;
+}
+
+/**
+ * Accepts an invite: calls the invite signer once with the accept text, which names the project, the invite and the accepting key, then signs the `accepted`
+ * change carrying that signature with the accepting key, as `make` does. Identity holds neither private key.
+ *
+ * @category constructors
+ */
+export const accept = Effect.fn("identity.accept")(function* <E1, R1, E2, R2>(
+  answer: Answer,
+  device: Signer<E1, R1>,
+  invite: Signer<E2, R2>,
+) {
+  yield* Effect.annotateCurrentSpan({
+    "kalfa.identity.project": answer.project,
+    "kalfa.identity.key": device.key,
+    "kalfa.identity.invite": invite.key,
+  });
+
+  const inviteSignature = yield* invite.sign(encoder.encode(acceptText(answer.project, invite.key, device.key)));
+
+  return yield* make(Change.Accepted.make({ ...answer, invite: invite.key, key: device.key, inviteSignature }), device);
 });

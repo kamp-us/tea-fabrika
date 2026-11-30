@@ -1,5 +1,6 @@
-// I1, the ids: what a key id, a project id and a human id are. They run in memory on every pull request.
+// I1, the ids: what a key id, a project id, a human id, an agent id and an agent name are. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
+import { EntryId } from "@kalfa/ledger";
 import { Arbitrary, Effect, Option, Schema } from "effect";
 import * as Ids from "./Ids.ts";
 import { between, bytes, idText, NON_CANONICAL, notAPoint, pairs, SEED, SMALL_ORDER } from "./Keys.test-support.ts";
@@ -22,7 +23,13 @@ const texture = Arbitrary.all({
   long: idText(65, 70),
   place: between(0, 63),
   length: between(1, 64),
+  entry: Arbitrary.schema(EntryId),
+  text: Arbitrary.schema(Schema.String),
+  over: between(256, 4096),
 });
+
+/** Every character an agent id may hold beyond a name's: the Ledger's entry id takes `.` and `:` too. */
+const ENTRY_EXTRA = [".", ":"];
 
 // Characters no id holds: each way a character can be wrong, from a space to a lone high surrogate.
 const BAD_CHARS = [" ", ".", "/", ":", "+", "=", "é", "设", "😀", "\n", "%", "\ud800"];
@@ -84,9 +91,10 @@ const refusedNames = (name: string, long: string, place: number, length: number)
 ];
 
 // I1. Plant: drop the write-back compare from `KeyId`'s check ((u) passes); drop the point check ((x) passes); decode with `zip215: true` and skip
-// `isSmallOrder` ((y) passes); decode with `zip215: true` and keep `isSmallOrder` ((n) passes); let 44 characters through (the pattern's `{43}` made `{43,44}`); let `.` into `HumanId` (the pattern's class made to hold it).
+// `isSmallOrder` ((y) passes); decode with `zip215: true` and keep `isSmallOrder` ((n) passes); let 44 characters through (the pattern's `{43}` made `{43,44}`); let `.` into `HumanId` (the pattern's class made to hold it);
+// loosen `AgentId` to 4096 characters; loosen `AgentName` to any text.
 it.effect.prop(
-  "I1 ids: a key id is `ed25519:` and the 43 base64url characters of a real Ed25519 public key and no other text, never bytes that are no point, a point of small order or a second text for a point, and a project id and a human id are 1 to 64 letters, digits, `-` and `_`, whatever text is drawn",
+  "I1 ids: a key id is `ed25519:` and the 43 base64url characters of a real Ed25519 public key and no other text, never bytes that are no point, a point of small order or a second text for a point, a project id, a human id and an agent name are 1 to 64 letters, digits, `-` and `_`, and an agent id is exactly a Ledger entry id, whatever text is drawn",
   { texture },
   ({ texture }) =>
     Effect.sync(() => {
@@ -115,7 +123,28 @@ it.effect.prop(
         expect(() => Ids.fromPublicKey(point), "32 bytes that are no key are a defect for fromPublicKey").toThrow();
       }
 
-      for (const schema of [Ids.ProjectId, Ids.HumanId]) {
+      // An agent id is a Ledger entry id, and no other text: every entry id is one, and a drawn text is one exactly when the Ledger takes it.
+      const entryLike = [
+        texture.entry,
+        texture.text,
+        `${texture.name}.${texture.name}:x`,
+        "a".repeat(255),
+        "a".repeat(256),
+        "a".repeat(texture.over),
+        "",
+        ...BAD_CHARS.map((bad) => `${texture.name.slice(0, texture.length)}${bad}`),
+      ];
+
+      expect(takes(Ids.AgentId, texture.entry), "every drawn entry id is an agent id").toBe(true);
+
+      for (const text of entryLike) {
+        expect(
+          takes(Ids.AgentId, text),
+          `${JSON.stringify(text.slice(0, 40))} (${text.length}): as the Ledger says`,
+        ).toBe(takes(EntryId, text));
+      }
+
+      for (const schema of [Ids.ProjectId, Ids.HumanId, Ids.AgentName]) {
         const accepted = [
           texture.name.slice(0, 1),
           texture.name,
@@ -129,7 +158,14 @@ it.effect.prop(
           expect(Schema.decodeUnknownSync(schema)(text), "and the id is its text").toBe(text);
         }
 
-        for (const each of refusedNames(texture.name, texture.long, texture.place, texture.length)) {
+        for (const each of [
+          ...refusedNames(texture.name, texture.long, texture.place, texture.length),
+          ...ENTRY_EXTRA.map((extra) => ({
+            id: `an entry id's ${extra}`,
+            text: `${texture.name.slice(0, 30)}${extra}`,
+          })),
+          { id: "a drawn text that is no id", text: /^[A-Za-z0-9_-]{1,64}$/u.test(texture.text) ? " " : texture.text },
+        ]) {
           expect(takes(schema, each.text), `${each.id}: ${JSON.stringify(each.text.slice(0, 40))} is no id`).toBe(
             false,
           );

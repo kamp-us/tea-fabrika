@@ -7,6 +7,7 @@ import {
   bytesOf,
   emptyBook,
   flipped,
+  kept,
   refusedThenValid,
   sceneTexture,
   signedMove,
@@ -40,7 +41,7 @@ it.effect.prop(
 
         const revisionBefore = held.revision;
         const projectBefore = held.project;
-        const taken = held.take(item.signed);
+        const taken = held.take(kept(item.signed));
 
         expect(held.revision, "take leaves the revision").toBe(revisionBefore);
         expect(held.project, "and the project").toBe(projectBefore);
@@ -83,17 +84,19 @@ it.effect.prop(
       const { early, enabler } = refusedThenValid(model, scene.picks[0] ?? 0);
       const earlySigned = signedMove(ctx, early);
 
-      expect(Result.isFailure(held.take(earlySigned)), "(r6) refused first").toBe(true);
+      expect(Result.isFailure(held.take(kept(earlySigned))), "(r6) refused first").toBe(true);
       expect(Option.isNone(held.find(earlySigned)), "(r6) not found once refused").toBe(true);
 
-      const enabled = Result.getOrUndefined(held.take(signedMove(ctx, enabler))) ?? expect.fail("the enabler is taken");
+      const enabled =
+        Result.getOrUndefined(held.take(kept(signedMove(ctx, enabler)))) ?? expect.fail("the enabler is taken");
 
       expect(
         Option.isNone(enabled.find(earlySigned)),
         "(r6) not found once the change that makes it valid is taken",
       ).toBe(true);
 
-      const late = Result.getOrUndefined(enabled.take(earlySigned)) ?? expect.fail("(r6) the same bytes are taken now");
+      const late =
+        Result.getOrUndefined(enabled.take(kept(earlySigned))) ?? expect.fail("(r6) the same bytes are taken now");
 
       expect(late.find(earlySigned), "(r6) found at the next revision once taken").toEqual(
         Option.some(accepted.length + 2),

@@ -73,7 +73,7 @@ const group = (
   reached: (text: string) => boolean,
 ): TextGroup => ({
   id,
-  pool: (drawn, wide = true) => [
+  pool: (drawn, wide = false) => [
     ...(wide ? fixed : fixed.filter((piece) => piece.length <= SHORT)),
     ...drawn.map(make),
   ],
@@ -488,8 +488,11 @@ export const TEXT_REQUIRED: ReadonlyArray<string> = REQUIRED.filter(
   (id) => !["n", "o", "p", "q", "r", "s"].includes(id),
 );
 
-/** The variants that change the data: the random mix, each text group, each key group, and plain keys. */
-export const dataVariants = (drawn: ReadonlyArray<Seed>, wide = true): ReadonlyArray<Variant> => {
+/**
+ * The variants that change the data: the random mix, each text group, each key group, and plain keys. Not `wide`, the pools leave out the fixed
+ * pieces over 200 characters; see `TextGroup.pool`.
+ */
+export const dataVariants = (drawn: ReadonlyArray<Seed>, wide = false): ReadonlyArray<Variant> => {
   const texts = mixedTexts(drawn);
   const mixed = { texts, keys: mixedKeys(drawn) };
   const list: Array<Variant> = [{ group: "drawn", pools: mixed, body: texts.join("") }];
@@ -722,7 +725,7 @@ export const bareFiles = (
     { group: "x", text: `---\n${fenceFree(texts)}${fenceFree([at(texts, 1)]).slice(0, -1)}` },
     ...["", "---", "---\n", "---\r\n"].map((t) => ({ group: "y", text: t })),
     ...mixedTexts(drawn).map((t) => ({ group: "z", text: unfenced(t) })),
-    ...TEXT_GROUPS.flatMap((g) => g.pool(drawn).map((t) => ({ group: "z", text: unfenced(t) }))),
+    ...TEXT_GROUPS.flatMap((g) => g.pool(drawn, true).map((t) => ({ group: "z", text: unfenced(t) }))),
   ];
 };
 

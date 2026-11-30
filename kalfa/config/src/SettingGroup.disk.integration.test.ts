@@ -1,5 +1,5 @@
 // Ticket 1843, slice 3, kalfa/config (new work): R2 of the approved plan (.kalfa/quests/kalfa-config-edit-PLAN.md). The laws
-// of SettingGroup.disk.test.ts run on the writable in-memory file system in MemoryFiles.test-support.ts, so this one checks
+// of SettingGroup.disk.*.test.ts run on the writable in-memory file system in MemoryFiles.test-support.ts, so this one checks
 // that stand-in against a real temp folder through NodeServices: the same five disk calls must leave the same files, links
 // and folders and give the same answer on both, and each must leave what the call is meant to leave. It writes to a temp
 // folder, so it is an integration law and runs in main's full run, never narrowly on the laptop. No stand-in will do: its one

@@ -75,7 +75,7 @@ const racingSlots = (track: Track): Layer.Layer<Recorder.Recorder | PublicKeys.P
           ),
       }).pipe(
         Context.add(PublicKeys.PublicKeys, {
-          keep: (name, key) =>
+          keep: (name, _store, key) =>
             pause(track).pipe(
               Effect.andThen(
                 Effect.sync(() => {

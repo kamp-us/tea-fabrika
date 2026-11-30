@@ -363,7 +363,8 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
                         )
                       : String(old.checkpoint);
 
-                const isRecovery = recovering(sql);
+                // Only an account reads the flag: without one, the journal row is not read at all.
+                const isRecovery = options.accounting !== undefined && recovering(sql);
                 options.accounting?.change(
                   "checkpoint",
                   oldText === text ? 0 : 1,

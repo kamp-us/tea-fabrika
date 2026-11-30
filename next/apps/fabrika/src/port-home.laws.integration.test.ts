@@ -65,9 +65,9 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
+import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { keptEnv } from "./env.test-support.ts";
-import { localInstance } from "./local-instance.ts";
 import { machinePaths } from "./port-home.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import { startupFixture } from "./record-wire.test-support.ts";
@@ -289,7 +289,10 @@ const open = Effect.fnUntraced(function* <A, E, R>(
   const built = yield* build({ out: dist, ...(programs === undefined ? {} : { programs: modules }) });
   const dists = [dist, yield* fs.realPath(dist)];
   yield* keptEnv(["ALCHEMY_HOME"]);
-  const instance = yield* localInstance(built, yield* startupFixture({ home, name: NAME, ...founding, port: at.port }));
+  const { instance } = yield* SuiteRoot.instance(
+    built,
+    yield* startupFixture({ home, name: NAME, ...founding, port: at.port }),
+  );
 
   return yield* use(instance, dists, built);
 }, Effect.scoped);

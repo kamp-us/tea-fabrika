@@ -38,9 +38,15 @@ other member to one fallback.
 _Avoid_: mock, fake, double
 
 **Test base**:
-The test settings a package's Vitest config merges: one time limit for every test and hook, and a setup file that
-gives each test file a fresh home and one seed for both property engines. A package takes it; it never copies it.
+The test settings a package's Vitest config merges: one time limit for every test and hook, a global setup that makes
+the run folder, and a setup file that gives each test file a fresh home inside the run folder and one seed for both
+property engines. A package takes it; it never copies it.
 _Avoid_: shared config, preset, defaults
+
+**Run folder**:
+The one temp folder a main Vitest process makes for each project when it starts. Every fresh home of that run is
+inside it, and main removes it when it ends, whether the run ends plainly or is stopped.
+_Avoid_: suite root (fabrika's own end-to-end folder), run root, temp root, scratch dir
 
 **Test database**:
 A database file a test opens, either one the test owns and throws away, or one something else owns, which the test

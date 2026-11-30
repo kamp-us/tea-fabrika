@@ -21,10 +21,10 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { localInstance } from "../src/local-instance.ts";
 import { heldPort } from "../src/port.test-support.ts";
 import * as RecordWireTest from "../src/record-wire.test-support.ts";
 import { programs } from "../src/table.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 import { Outcome } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
@@ -363,7 +363,7 @@ const served = Effect.gen(function* () {
 
   const { port } = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
 
-  const instance = yield* localInstance(
+  const { instance } = yield* SuiteRoot.instance(
     built,
     yield* RecordWireTest.settingsFixture({
       home,

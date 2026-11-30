@@ -3,16 +3,17 @@
  *
  * **Details**
  *
- * A store holds values behind its own items, signs with the keys behind them, or both. It answers a read with `Found`, whose value is
- * hidden, or with `Missing`, which says why: nothing is there, the other kind is, or another algorithm. `Store.make` gives a store its
- * types from what it is given, so a store's needs are the needs of its ports. A store that only holds a key's text signs through
- * `signingFromHeld`.
+ * A store has up to three ports: it holds values behind its own items, signs with the keys behind them, and makes signing keys. It
+ * answers a read with `Found`, whose value is hidden, or with `Missing`, which says why: nothing is there, the other kind is, or another
+ * algorithm. A store that makes a key gives back only its public key, and saves a `Mark` with it, so a key a person put in by hand is
+ * never rotated. `Store.make` gives a store its types from what it is given, so a store's needs are the needs of its ports. A store
+ * that only holds a key's text signs through `signingFromHeld`.
  */
-import { Data, Effect, type Redacted, type Schema } from "effect";
+import { Data, Effect, type Redacted, Schema } from "effect";
 import type * as Errors from "./Errors.ts";
 import type * as Name from "./Name.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
-import type * as Signature from "./Signature.ts";
+import * as Signature from "./Signature.ts";
 import * as Signer from "./Signer.ts";
 
 /**
@@ -89,6 +90,49 @@ export interface Signs<Item, R> {
 }
 
 /**
+ * What a store answers a generate when the item already holds something: a value, a key put by hand, or a key it made.
+ *
+ * @category models
+ */
+export class Taken extends Data.TaggedClass("Taken")<{}> {}
+
+/**
+ * What a store answers when it will not make a key and a retry will not help: its own login does not allow it (`login`), or it cannot make
+ * a key of the algorithm (`algorithm`).
+ *
+ * @category models
+ */
+export class Cannot extends Data.TaggedClass("Cannot")<{ readonly reason: "login" | "algorithm" }> {}
+
+/**
+ * What a store saves with each signing key it makes: made by kalfa, with this algorithm. A key a person put in by hand has none.
+ *
+ * @category models
+ */
+export const Mark = Schema.Struct({ maker: Schema.Literal("kalfa"), algorithm: Signature.AlgorithmName });
+
+/**
+ * The port of a store that makes signing keys. It makes the key inside itself, or in our process and writes it at once, and gives back only
+ * the public key. A generate on an item that holds anything is `Taken`. A rotate makes a new version only of a key this store made with a
+ * mark of the algorithm asked: nothing at the item is `Missing absent`, a value or a key without a mark `Missing kind`, and a mark of
+ * another algorithm `Missing algorithm`.
+ *
+ * @category models
+ */
+export interface Generates<Item, R> {
+  readonly generate: (
+    item: Item,
+    name: typeof Name.SecretName.Type,
+    algorithm: Signature.Algorithm,
+  ) => Effect.Effect<Found<typeof PublicKeys.PublicKey.Type> | Taken | Cannot, Errors.StoreFailed, R>;
+  readonly rotate: (
+    item: Item,
+    name: typeof Name.SecretName.Type,
+    algorithm: Signature.Algorithm,
+  ) => Effect.Effect<Found<typeof PublicKeys.PublicKey.Type> | Missing | Cannot, Errors.StoreFailed, R>;
+}
+
+/**
  * A secret store: its id, how its items are written in a route, the place its keys sit, and the ports it has.
  *
  * @category models
@@ -99,6 +143,7 @@ export interface Store<Id extends string, Item, R> {
   readonly place: Place;
   readonly holds?: Holds<Item, R>;
   readonly signs?: Signs<Item, R>;
+  readonly generates?: Generates<Item, R>;
 }
 
 /**
@@ -120,13 +165,14 @@ export type Needs<S extends Any> = S extends Store<string, any, infer R> ? R : n
  *
  * @category constructors
  */
-export const make = <const Id extends string, Item, RHolds = never, RSigns = never>(store: {
+export const make = <const Id extends string, Item, RHolds = never, RSigns = never, RGenerates = never>(store: {
   readonly id: Id;
   readonly item: Schema.Codec<Item, string>;
   readonly place: Place;
   readonly holds?: Holds<Item, RHolds>;
   readonly signs?: Signs<Item, RSigns>;
-}): Store<Id, Item, RHolds | RSigns> => store;
+  readonly generates?: Generates<Item, RGenerates>;
+}): Store<Id, Item, RHolds | RSigns | RGenerates> => store;
 
 /**
  * A store that only holds, made to sign: each signing reads the held text into a key in memory, signs, and drops the key. Its place is

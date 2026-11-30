@@ -1,10 +1,12 @@
 /**
- * The root entry point of `@kalfa/identity`: a project's keys, each change signed over exact bytes, the pure value that applies them, and the
- * Membership service that keeps them in a membership log.
+ * The root entry point of `@kalfa/identity`: a project's keys, humans, invites and agents, each change signed over exact bytes, the pure value that applies
+ * them, sign-in and the sender it finds, and the Membership service that keeps the changes, each with the time it was kept, in a membership log.
  *
  * **Details**
  *
- * `Project.created` and `project.apply` are plain calls that answer a `Result`; `Signed.make` is an Effect whose error and needs are the signer's.
+ * `Project.created`, `project.apply`, `SignIn.check` and `Sheet.signer` are plain calls that answer a `Result`; `apply` takes a `Kept` change, so the time
+ * an invite is accepted at comes with it. `Signed.make`, `Signed.accept` and `SignIn.prove` are Effects whose error and needs are the signers'. `Sheet.make`
+ * is the one call that draws random bytes: a human's recovery sheet, its words and its key.
  * `Membership` reads and submits through a `MembershipLog`; `@kalfa/identity/memory` gives one kept in the process, and `@kalfa/identity/test` the laws
  * every log passes.
  */
@@ -29,9 +31,39 @@ export {
    * @category failures
    */
   IdentityUnavailable,
+  /**
+   * A sign-in refused: one answer for every reason, so it never tells who is in.
+   *
+   * @category refusals
+   */
+  SignInRefused,
+  /**
+   * A key that proved itself at sign-in and that the project never had. The gateway keeps its connection waiting.
+   *
+   * @category refusals
+   */
+  UnknownKey,
+  /**
+   * Typed words that are no sheet: not 12 words, a word off the list, or a checksum that fails. No word is in it.
+   *
+   * @category refusals
+   */
+  WordsRefused,
 } from "./Errors.ts";
 
 export {
+  /**
+   * An agent's id: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id. It is never used again.
+   *
+   * @category models
+   */
+  AgentId,
+  /**
+   * An agent's name: 1 to 64 letters, digits, `-` and `_`, unique among its human's agents that are still here.
+   *
+   * @category models
+   */
+  AgentName,
   /**
    * A human's id: 1 to 64 letters, digits, `-` and `_`.
    *
@@ -69,11 +101,23 @@ export {
 
 export type {
   /**
-   * A human of a project.
+   * An agent of a project: its id, its name, the human it acts for and the key it signs in with, if it has one.
+   *
+   * @category models
+   */
+  Agent,
+  /**
+   * A human of a project and every time they joined: with the project, or by an invite.
    *
    * @category models
    */
   Human,
+  /**
+   * An invite of a project: the invite key's public key, the human, what it brings, who made it, when, and where it stands.
+   *
+   * @category models
+   */
+  Invite,
   /**
    * A key of a project: what it acts as, whose it is, how it came in and whether it is still in.
    *
@@ -81,6 +125,13 @@ export type {
    */
   Key,
 } from "./Key.ts";
+
+/**
+ * A signed change with the time the membership log kept it at, and the one text a log keeps it as.
+ *
+ * @category models
+ */
+export * as Kept from "./Kept.ts";
 
 export {
   /**
@@ -115,8 +166,31 @@ export {
   Project,
 } from "./Project.ts";
 
+export {
+  /**
+   * Who an input came from: a window, hands, command or agent sender, each with the human it acts for.
+   *
+   * @category models
+   */
+  Sender,
+} from "./Sender.ts";
+
 /**
- * A change with the key that signed it, the exact text and the signature, and the one call that makes it.
+ * The recovery sheet: its label, `make` for a new sheet's words and key, and `signer` for the signer typed words give.
+ *
+ * @category models
+ */
+export * as Sheet from "./Sheet.ts";
+
+/**
+ * Sign-in: the challenge, the proof a client makes with `prove`, and the pure `check` that finds its sender.
+ *
+ * @category models
+ */
+export * as SignIn from "./SignIn.ts";
+
+/**
+ * A change with the key that signed it, the exact text and the signature, and the two calls that make one: `make`, and `accept` for an invite.
  *
  * @category models
  */
