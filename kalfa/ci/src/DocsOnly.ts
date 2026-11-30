@@ -1,6 +1,6 @@
 /**
- * The docs-only classifier: what kind of change a repo-relative path is. CI's changes job and the
- * lead's tools share it (an instruction file takes a quick edit with no test first), so both answer alike for the same paths.
+ * The docs-only classifier: what kind of change a repo-relative path is. A tool that needs the answer imports it, so
+ * every tool answers alike for the same paths (an instruction file takes a quick edit with no test first).
  *
  * - `code`: a program or a test reads the file. A path no rule below names is code too.
  * - `instructions`: an agent reads the file as its instructions, and no program runs it: skill prose,
@@ -9,7 +9,8 @@
  * - `docs`: Markdown that no program or skill reads. Markdown is docs unless a reader
  *   below names it.
  *
- * This file imports nothing, so CI can run it before any install.
+ * This file imports nothing, not even a Node module or a type: it is a pure function of path strings, so any runtime,
+ * a browser tab included, runs it as it is. A block in the root `.oxlintrc.json` holds that.
  */
 
 /**

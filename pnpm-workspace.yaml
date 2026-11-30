@@ -197,6 +197,8 @@ patchedDependencies:
   # judged upward and sideways but not by the `imports` lists. demlik#968: an export of a
   # test-support file that nothing uses is dead, not withheld. Drop each at the release that has it.
   # tea-fabrika#2758: a dead tsgo server is one line with its signal, not an EPIPE stack.
+  # tea-fabrika#2780: once Node has reaped it, no request is sent, since its fd numbers may
+  # belong to another file.
   '@demlik/code-graph@0.15.0': patches/@demlik__code-graph@0.15.0.patch
   # Alchemy's prebuilt-bundle watcher serves again on every watch event, changed or not. macOS
   # reports a late event for a folder made just before the watch began, so a Mac replaced the

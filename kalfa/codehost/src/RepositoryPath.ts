@@ -3,38 +3,34 @@
  *
  * **Details**
  *
- * A path has two parts or more, split by `/`. No part is empty, `.` or `..`, and no part holds a White_Space character (a space, a no-break space, a line break), a control character (Unicode category Cc, U+0080 to U+009F included) or a lone surrogate. The text is never trimmed and keeps its letter case: this package does not know that a host may read two cases as one repository, so it compares a path as exact text.
+ * A path has two parts or more, split by `/`. No part is empty, `.` or `..`, and no part holds a character a Permissions reference id refuses (any
+ * character a regular expression's `\s` matches under the `u` flag, U+FEFF among them, `#` or `:`), a control character (Unicode category Cc, U+0080
+ * to U+009F included) or a lone surrogate. So `repository:` and a path is always a Permissions reference. The text is never trimmed and keeps its
+ * letter case: this package does not know that a host may read two cases as one repository, so it compares a path as exact text.
  */
 import { Schema } from "effect";
 
-// A lone surrogate has no UTF-8 bytes. A pair is one code point and never matches.
+// One part: no `/`, nothing `\s` matches, no `#` or `:` (what a Permissions reference id refuses), and no Cc control character. `\s` holds every
+// White_Space character but U+0085, which is Cc.
+const PART = String.raw`[^\s/:#\x00-\x1F\x7F-\x9F]+`;
+
+// The whole path: two parts or more. The one rule, and the pattern a generated path is drawn from.
+const SHAPE = new RegExp(`^${PART}(?:/${PART})+$`, "u");
+
+// A lone surrogate has no UTF-8 bytes, and a negated class under `u` matches one. A pair is one code point and never matches.
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
-// The Unicode White_Space property: the space, U+00A0, U+0085, U+2028, U+2029, U+3000 and the rest.
-const WHITE_SPACE = /^\p{White_Space}$/u;
-
-// A character no part may hold: every control character (Unicode category Cc: U+0000 to U+001F and U+007F to U+009F) and every White_Space character.
-const isForbidden = (character: string): boolean => {
-  const code = character.codePointAt(0) ?? 0;
-
-  return code < 0x20 || (code >= 0x7f && code <= 0x9f) || WHITE_SPACE.test(character);
-};
-
-const isPart = (part: string): boolean => part !== "" && part !== "." && part !== ".." && ![...part].some(isForbidden);
-
-const isPath = (text: string): boolean => {
-  const parts = text.split("/");
-
-  return parts.length >= 2 && parts.every(isPart) && !LONE_SURROGATE.test(text);
-};
+const isPath = (text: string): boolean =>
+  SHAPE.test(text) && !LONE_SURROGATE.test(text) && text.split("/").every((part) => part !== "." && part !== "..");
 
 /**
  * Schema for a repository path, as the host writes it.
  *
  * @category models
  */
-export const RepositoryPath = Schema.String.check(Schema.makeFilter(isPath, { title: "a repository path" })).pipe(
-  Schema.brand("@kalfa/codehost/RepositoryPath"),
-);
+export const RepositoryPath = Schema.String.check(
+  // The pattern is only a hint for generated values; the filter still decides.
+  Schema.makeFilter(isPath, { title: "a repository path", arbitraryConstraint: { patterns: [SHAPE] } }),
+).pipe(Schema.brand("@kalfa/codehost/RepositoryPath"));
 
 export type RepositoryPath = typeof RepositoryPath.Type;
