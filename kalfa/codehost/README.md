@@ -1,12 +1,13 @@
 # @kalfa/codehost
 
-Read a change request from a code host, make a commit on a branch through it, and comment on a change request or an issue. The package so
-far holds two services, one that reads and one that writes, the words a change request, a host commit and a comment are made of, a host
-held in memory, a host over GitHub, and the laws every host adapter passes. More writes, reviews and checks come in later tickets (https://github.com/kamp-us/tea-fabrika/issues/1950,
+Read a change request from a code host, make a commit on a branch through it, comment on a change request or an issue, and ask it for an
+access grant. The package so far holds three services, one that reads, one that writes and one that gives access grants, the words a change
+request, a host commit, a comment and a grant are made of, a host held in memory, a host over GitHub, and the laws every host adapter passes.
+More writes, reviews and checks come in later tickets (https://github.com/kamp-us/tea-fabrika/issues/1950,
 https://github.com/kamp-us/tea-fabrika/issues/2659). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports `@kalfa/git` (a commit id, a branch name, a path, git's `Edit`, its errors and `CommitEdit.check`), `@kalfa/config` (for its
-one setting) and `@kalfa/diagnostics` (for `Hidden.Cause`, the hidden cause of an error), and its `/github` entry point imports
+settings) and `@kalfa/diagnostics` (for `Hidden.Cause`, the hidden cause of an error), and its `/github` entry point imports
 `@kalfa/github`, an optional peer that only that entry point needs. It imports no other package of this repository, no Node module and no
 telemetry. It records nothing: a read or a write is asked and answered, and nothing is
 stored. It never casts a type.
@@ -133,6 +134,74 @@ const recording = Layer.effect(
 );
 ```
 
+## Access grants
+
+```ts
+import { AccessGrant } from "@kalfa/codehost";
+
+// MayAsk: the app's Permission class for asking a grant. Codehost reads only its proof's `object`.
+const ask = AccessGrant.ask(repository, ["comment", "read"], { proof: MayAsk });
+// ask.actions: ["read", "comment"], in the glossary's order; ask.object: "repository:kamp-us/tea-fabrika"
+
+const program = AccessGrant.AccessGrants.use((grants) => grants.grant(ask));
+// Effect<AccessGrant, GrantRefused | HostUnavailable | HostRefused | HostUnreadable, AccessGrants | MayAsk>
+
+program.pipe(MayAsk.guard("asker:lead", ask.object)); // MayAsk leaves the needs once the app's check gives a proof
+```
+
+- **An ask** is one repository, at least one action, and the key of the app's proof. Only `AccessGrant.ask` makes one; it drops repeats and
+  puts the actions in the glossary's order (`AccessGrant.ACTIONS`). One ask is one repository, since one permission check is for one object
+  (decision 0057); a grant of two repositories is two asks.
+- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. It reads only the proof's `object`,
+  which must be `AccessGrant.object(repository)`, `repository:` and the path, exact text. A proof for any other object is a fault in the code:
+  the grant dies naming both objects, and the host is never asked. A path that holds `:` or `#` is a repository path here but no Permissions
+  reference, so a real check of it dies; GitHub's names hold neither.
+- **The rule**, in order, the same on every host: the host answers, or fails `HostUnavailable`, `HostRefused` or `HostUnreadable`, passed on
+  as they are; its answer opens exactly the asked repository, never `"all"` or another as well (`GrantRefused` `repositories`); it opens every
+  asked action (`narrower`); it opens no action that was not asked, unless `codehost.grant.wider` is true (`wider`); and it is not already out
+  of time (`expired`). `GrantRefused` holds the asked and the opened actions. `codehost.grant.wider` never allows another repository.
+- **What is given.** `grant.given` is a `Given`: the account it acts as, the repository, the actions it really opens, and `expires`, the
+  sooner of the host's own expiry and `codehost.grant.lasts` counted from before the host was asked. `grant.secret` is a `Redacted`. An
+  `AccessGrant` is not a Schema, so no codec can write the secret; `Given` is. `grant.opens(repository, action, at)` is true only on that
+  repository, for an opened action, before `expires` and never at it.
+- **One span for each grant, `codehost.grant`,** with `kalfa.codehost.repository` and `kalfa.codehost.grant.asked`; on success
+  `kalfa.codehost.grant.opened`, `kalfa.codehost.grant.expires` (ISO text) and `kalfa.codehost.grant.wider` (true when it opens more than
+  asked); on a refusal `kalfa.codehost.grant.refused` and its reason. No span holds the secret or the account. `AccessGrants` never retries.
+- **Two settings.** `codehost.grant.lasts` is duration text above zero, `"1 hour"` at first. `codehost.grant.wider` is true or false, false
+  at first. `make` takes them as `Settings.GrantValues`; the read settings stay `Settings.Values`.
+
+### Recording an access grant and its permission decision
+
+The app records each permission decision and each grant; this package does not, and imports neither Permissions nor the Ledger. Everything
+a record needs is plain and safe to keep: `ask.attributes`, `grant.given`, and a `GrantRefused` with its reason and actions. The secret is
+never a fact. The app's code, as a sketch:
+
+```ts
+const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
+  MayAsk.check(subject, ask.object).pipe(
+    Effect.tap(({ subject, permission, object }) => record({ subject, permission, object, result: "allowed" })),
+    Effect.tapErrorTag("Denied", ({ subject, permission, object }) => record({ subject, permission, object, result: "refused" })),
+    Effect.flatMap((proof) =>
+      AccessGrant.AccessGrants.use((grants) => grants.grant(ask)).pipe(
+        Effect.onExit((exit) => recordGrant(subject, ask.attributes, Exit.map(exit, (grant) => grant.given))),
+        MayAsk.provide(proof),
+      ),
+    ),
+  );
+```
+
+### An adapter's grants
+
+```ts
+// One function: ask the host for the repository and actions, and answer what it really gave.
+const give: AccessGrant.Give = (asked) => /* Effect<AccessGrant.Answer, HostUnavailable | HostRefused | HostUnreadable> */;
+
+AccessGrant.make(give, grantValues); // AccessGrants["Service"], with the proof check, the rule and the span
+```
+
+An `Answer` is the account, the repositories the host opened (or `"all"`), the actions it opened, its own expiry and the secret. The core
+checks it, so an adapter never trusts the ask: it answers what the host said. An adapter that gives no grants offers no `AccessGrants`.
+
 ## An adapter's side
 
 An adapter is an entry point of this package (`/memory`, `/github`), since the adapter services of the kinds of write live in a file no
@@ -182,6 +251,13 @@ repository, else `HostRefused`. Issues and change requests are two number lists 
 posted, each with an id one past how many the host holds, and a link under `https://memory.invalid/`. `trouble` and `clear` take `"comment"`
 as they take `"commit"`, with the same meaning.
 
+For access grants, `Host.access` is plain data: the repositories it is installed on (exact text), the account every grant acts as, what each
+grant opens (none for exactly what was asked), its own time for a grant, and the trouble grants fail with now. `install`, `grantAs`,
+`failGrants` and `answerGrants` change it, and `give` is its rule, pure: a trouble set fails first, a path it is not installed on is
+`HostRefused`, else the grant opens the asked repository until its own time is up. Its secret is the text `memory-access-grant-<n>`, counted
+from 1 in each build of `MemoryHost.grants(grantValues)`, a `Layer<AccessGrants, never, MemoryHost>` over the same host as
+`MemoryHost.layer`. No key signs anything.
+
 ## The laws every adapter passes
 
 ```ts
@@ -214,11 +290,22 @@ state, an issue, and the same number held as the other kind in a look-alike repo
 held as the other kind, only in another repository, or nowhere; and checks host failures, an unclear comment, and the span. The suites write
 to one tally: `lawsRun(name)` names every law of each that ran under that name.
 
+```ts
+CodeHostTest.accessGrants("my host", { host, fail }, { runs: 100, timeout: 60_000 });
+```
+
+A `GrantSubject` says how to make a host from a `GrantSeed` (the repositories it gives grants for, the account, what it opens and its own
+time) with the grant settings, and how the next grants fail (a `GrantTrouble`). The suite (N1 to N7) grants asks of one action, several and
+all eight, refuses wider and narrower answers, holds the expiry and `opens` at its edge, checks host failures, keeps the secret out of every
+span, log line, error and text, and checks the span. Each ask carries a proof of the suite's own stand-in key, so a runner needs no
+Permissions. It writes to the same tally.
+
 ## On GitHub
 
 `@kalfa/codehost/github` is Code hosting over `@kalfa/github`'s client. A caller's code does not change: the same reads, the same comment,
 the same errors. It offers comments and no host commit yet: a program that commits over it still needs `Commits` and does not compile. The
-host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665.
+host commit on GitHub is https://github.com/kamp-us/tea-fabrika/issues/2665. It gives no `AccessGrants` yet: the grant on GitHub, an
+installation token narrowed to the asked repository and actions, is https://github.com/kamp-us/tea-fabrika/issues/2662.
 
 ```ts
 import * as CodeHostGitHub from "@kalfa/codehost/github";

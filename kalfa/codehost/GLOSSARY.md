@@ -194,3 +194,12 @@ _Avoid_: permission, scope
 **Expires**:
 What an access grant does when its time is up. After that it opens nothing.
 _Avoid_: times out, revoked, invalid
+
+**Wider**:
+An access grant that opens an action that was not asked. It is refused unless `codehost.grant.wider` allows it, and
+it never opens another repository.
+_Avoid_: broader, extra, over-scoped, escalated
+
+**Narrower**:
+An access grant that does not open every action that was asked. It is always refused.
+_Avoid_: partial, reduced, degraded
