@@ -43,10 +43,10 @@ import * as GitHubTest from "./TestGitHub.ts";
 // ---- the routes
 
 /** (s) A branch: its name is a path value that may hold any good text. */
-export const GetBranch = GitHub.route(GET_BRANCH, { success: Schema.Struct({ name: Schema.String }) });
+const GetBranch = GitHub.route(GET_BRANCH, { success: Schema.Struct({ name: Schema.String }) });
 
 /** (q) A read whose query keys take any value, so each kind of query value reaches the wire as it is. */
-export const LooseQuery = GitHub.route(ADVISORIES, {
+const LooseQuery = GitHub.route(ADVISORIES, {
   query: untyped({
     text: Schema.optionalKey(Schema.Unknown),
     count: Schema.optionalKey(Schema.Unknown),
@@ -58,13 +58,13 @@ export const LooseQuery = GitHub.route(ADVISORIES, {
 });
 
 /** (b) A token ask whose payload is all optional, so `{}` is a whole body. */
-export const AskToken = GitHub.route(INSTALLATION_TOKEN, {
+const AskToken = GitHub.route(INSTALLATION_TOKEN, {
   payload: Schema.Struct({ repositories: Schema.optionalKey(Schema.Array(Schema.String)) }),
   success: Schema.Struct({ token: Schema.String }),
 });
 
 /** (r3) A 204 with no body at all. */
-export const DeleteComment = GitHub.route(DELETE_COMMENT);
+const DeleteComment = GitHub.route(DELETE_COMMENT);
 
 /** (r5) A plain read, refused. */
 export const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", { success: Schema.Struct({ id: Schema.Int }) });
@@ -99,7 +99,7 @@ export const tokenText = (prefix: string, drawn: string): string =>
   `${prefix}${drawn.replace(/[^A-Za-z0-9]/gu, "")}x${drawn.length}`;
 
 /** An answer that counts its runs and keeps what it was handed: params, query and body, as the Request carried them. */
-export interface Recorder {
+interface Recorder {
   readonly answer: GitHubTest.Answer;
   readonly asked: Array<Pick<GitHub.Request, "params" | "query" | "body">>;
 }
@@ -162,7 +162,7 @@ export const diedWith = <A, E>(exit: Exit.Exit<A, E>): string | undefined =>
 // ---- (N1) the cases: one program per class, and the answer it runs on
 
 /** One case of N1: the answer, and the program that reaches it through `call` or `pages`. */
-export interface Case {
+interface Case {
   readonly name: string;
   readonly answer: GitHubTest.Answer;
   readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
@@ -433,7 +433,7 @@ export const appDraws = Arbitrary.all({
 // ---- what a run shows
 
 /** What a run showed: how it ended, every span's text and every log line. */
-export interface Shown<A, E> {
+interface Shown<A, E> {
   readonly exit: Exit.Exit<A, E>;
   readonly spans: ReadonlyArray<string>;
   readonly logs: ReadonlyArray<string>;
