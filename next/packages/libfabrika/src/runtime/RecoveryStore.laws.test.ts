@@ -73,8 +73,8 @@ const answer = (on: ReturnType<typeof store>, call: Call) => {
 
 const isCreate = (query: string) => /^\s*CREATE\b/i.test(query);
 
-/** The store's Sql, counting every `CREATE` it is sent, and throwing the first one once when armed. */
-const counting = (sql: Sql, options: { readonly throwFirstCreate: boolean }) => {
+/** The store's Sql, counting every `CREATE` it is sent, and throwing the `throwAt`-th one (from 0) once. */
+const counting = (sql: Sql, options: { readonly throwAt: number | null }) => {
   const count = { creates: 0, thrown: false };
 
   const wrapped: Sql = {
@@ -82,9 +82,9 @@ const counting = (sql: Sql, options: { readonly throwFirstCreate: boolean }) => 
       if (isCreate(query)) {
         count.creates++;
 
-        if (options.throwFirstCreate && !count.thrown) {
+        if (options.throwAt !== null && count.creates === options.throwAt + 1 && !count.thrown) {
           count.thrown = true;
-          throw new Error("SQLITE_IOERR planted at the store's first CREATE");
+          throw new Error("SQLITE_IOERR planted at one of the store's CREATE statements");
         }
       }
 
@@ -120,7 +120,7 @@ it.effect.prop(
   ({ tape }) =>
     Effect.gen(function* () {
       const raw = nodeSql(yield* memory);
-      const { sql, count } = counting(raw, { throwFirstCreate: false });
+      const { sql, count } = counting(raw, { throwAt: null });
       const kept = store(sql);
 
       for (const [i, call] of tape.entries()) {
@@ -133,11 +133,12 @@ it.effect.prop(
 
 it.effect.prop(
   "L2: a call whose CREATE throws fails with Storage; the next call sends the CREATE statements again and answers as a fresh store",
-  { tape: Tape },
-  ({ tape }) =>
+  // Generator (b): the tape, and which of the 3 CREATE statements throws, so the tables before it exist.
+  { tape: Tape, throwAt: Arbitrary.schema(small(2)) },
+  ({ tape, throwAt }) =>
     Effect.gen(function* () {
       const raw = nodeSql(yield* memory);
-      const { sql, count } = counting(raw, { throwFirstCreate: true });
+      const { sql, count } = counting(raw, { throwAt });
       const kept = store(sql);
       const [first, ...rest] = tape;
 
@@ -147,12 +148,12 @@ it.effect.prop(
 
       const failed = yield* Effect.flip(answer(kept, first));
       expect(failed.reason).toBeInstanceOf(Storage);
-      expect(count.creates, "the failed call sent one CREATE, which threw").toBe(1);
+      expect(count.creates, "the failed call sent the CREATE statements up to the one that threw").toBe(throwAt + 1);
 
       // The next call goes first, before any fresh store makes the tables for it.
       for (const [i, call] of [first, ...rest].entries()) {
         yield* sameAsFresh(kept, raw, call);
-        expect(count.creates, `CREATE statements sent after retry call ${i + 1} (${call.move})`).toBe(1 + 3);
+        expect(count.creates, `CREATE statements sent after retry call ${i + 1} (${call.move})`).toBe(throwAt + 1 + 3);
       }
     }),
   options,

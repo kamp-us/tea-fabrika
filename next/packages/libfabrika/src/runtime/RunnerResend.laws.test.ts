@@ -34,6 +34,9 @@ const Tag = Schema.TaggedUnion({
 
 const PID = Effect.runSync(processId);
 
+/** An earlier life of the same name, with its own process id. */
+const EARLIER = Effect.runSync(processId);
+
 const NAME = "counter:1";
 
 const INBOX = `${NAME}/inbox`;
@@ -248,7 +251,13 @@ const world = Effect.fnUntraced(function* () {
       return { answer, reads: after, steps: count.steps - steps };
     });
 
-  return { seed, open, reads };
+  /** Saves a placing as an earlier life of this name accepted it, in its own process's rows. */
+  const earlier = Effect.fnUntraced(function* (placing: { id: string; rev: number; pos: number }) {
+    const life = yield* store.select(EARLIER);
+    yield* life.save({ saved: { v: 1, build: BUILD, model: { count: 0 }, after: 0 }, turn: null, cmds: [] }, [placing]);
+  });
+
+  return { seed, open, reads, earlier };
 });
 
 const Body = Schema.String.check(Schema.isMaxLength(64));
@@ -416,6 +425,31 @@ it.effect.prop(
 
       expect(answer).toEqual({ _tag: "accepted", rev: atB.rev, pos: atB.pos });
       expect(reads).toEqual([atB.rev - 1, last]);
+      expect(steps).toBe(0);
+    }),
+  options,
+);
+
+it.effect.prop(
+  "L11: a letter an earlier life placed at another rev is read again at this life's own placing, and answers that placing",
+  // Generator (j): seeded letters; an earlier life's placing for a new letter at one of their revs;
+  // the letter then arrives after the open, so this life places it at a later rev.
+  { ...Seeded, body: Arbitrary.schema(Body) },
+  ({ bodies, pick, body }) =>
+    Effect.gen(function* () {
+      expect(EARLIER).not.toBe(PID);
+      const { w, placed, runner, last } = yield* seeded(bodies);
+      const atX = choose(placed, pick);
+      const letter = delivery("letter_late", 99, body, OWNER);
+      yield* w.earlier({ id: letter.id, rev: atX.rev, pos: atX.pos });
+      const atY = yield* w.seed(letter);
+
+      const { answer, reads, steps } = yield* w.reads(runner.msg(letter));
+
+      // msg checks the earlier life's placing at X; the catch-up folds the letter and this life places
+      // it at Y, so accept's placing differs and its letter is read again there.
+      expect(answer).toEqual({ _tag: "accepted", rev: atY.rev, pos: atY.pos });
+      expect(reads).toEqual([atX.rev - 1, last, atY.rev - 1]);
       expect(steps).toBe(0);
     }),
   options,
