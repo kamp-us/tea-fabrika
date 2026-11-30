@@ -160,6 +160,8 @@ type ProcessStorage = {
   readonly activity: (value: typeof Activity.Type) => Effect.Effect<void, LedgerError | QuotasError>;
   /** The saved checkpoint, or null before the first save. */
   readonly load: Effect.Effect<Checkpoint | null, LedgerError>;
+  /** Whether the process has a saved checkpoint, read by key: no checkpoint text leaves SQLite. */
+  readonly exists: Effect.Effect<boolean, LedgerError>;
   /** Replaces the checkpoint and adds `placed` to the letter index, in one transaction. */
   readonly save: (
     value: {
@@ -368,6 +370,10 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
 
             return decodeCheckpoint(text);
           }),
+          // A split checkpoint keeps an empty head row, so the head alone answers, whole or split.
+          exists: read(
+            () => sql.exec("SELECT 1 AS found FROM process_state WHERE process=?", options.process).length === 1,
+          ),
           save: (value, placed = []) =>
             stored((at) => {
               const text = encodeCheckpoint(value);

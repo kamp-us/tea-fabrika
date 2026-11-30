@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Formatter from "effect/Formatter";
 import * as Layer from "effect/Layer";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -1077,30 +1078,47 @@ export class ProgramRunner extends Context.Service<
               case "checkpointing": {
                 const previous = yield* rootStore.select(j.after);
                 const next = yield* rootStore.select(j.process);
-                const checkpoint = yield* previous.load;
 
-                if (j.origin._tag === "manual" && checkpoint !== null) {
-                  // Keep the accepted turn in the index without carrying its rejected model.
-                  const prepared = Schema.decodeUnknownOption(Turn)(checkpoint.turn);
+                yield* Match.valueTags(j.origin, {
+                  manual: () =>
+                    Effect.gen(function* () {
+                      const checkpoint = yield* previous.load;
 
-                  if (Option.isSome(prepared) && (yield* previous.placedByAny(prepared.value.id)) === null) {
-                    const accepted = yield* Stream.runHead(
-                      mailbox
-                        .read(s.name, checkpoint.saved.after)
-                        .pipe(Stream.filter((letter) => letter.id === prepared.value.id)),
-                    );
+                      if (checkpoint === null) {
+                        return;
+                      }
 
-                    if (Option.isSome(accepted)) {
-                      const { id, rev, pos } = accepted.value;
-                      yield* previous.save(checkpoint, [{ id, rev, pos }]);
-                    }
-                  }
-                } else if (j.origin._tag === "crash" && (yield* next.load) === null) {
-                  // The turn is the acceptance marker until its letter is indexed.
-                  if (checkpoint !== null) {
-                    yield* next.save({ ...checkpoint, cmds: [] });
-                  }
-                }
+                      // Keep the accepted turn in the index without carrying its rejected model.
+                      const prepared = Schema.decodeUnknownOption(Turn)(checkpoint.turn);
+
+                      if (Option.isSome(prepared) && (yield* previous.placedByAny(prepared.value.id)) === null) {
+                        const accepted = yield* Stream.runHead(
+                          mailbox
+                            .read(s.name, checkpoint.saved.after)
+                            .pipe(Stream.filter((letter) => letter.id === prepared.value.id)),
+                        );
+
+                        if (Option.isSome(accepted)) {
+                          const { id, rev, pos } = accepted.value;
+                          yield* previous.save(checkpoint, [{ id, rev, pos }]);
+                        }
+                      }
+                    }),
+                  crash: () =>
+                    Effect.gen(function* () {
+                      // A successor that already holds a checkpoint keeps it, and neither is read.
+                      if (yield* next.exists) {
+                        return;
+                      }
+
+                      const checkpoint = yield* previous.load;
+
+                      // The turn is the acceptance marker until its letter is indexed.
+                      if (checkpoint !== null) {
+                        yield* next.save({ ...checkpoint, cmds: [] });
+                      }
+                    }),
+                });
 
                 yield* fault("after_checkpoint");
                 const status = yield* p.status(s.name);
@@ -1621,13 +1639,15 @@ export class ProgramRunner extends Context.Service<
           }
 
           const letters = yield* Stream.runCollect(mailbox.read(process.name, state.after));
-          const saved = yield* store.load;
 
           if (letters.length === 0 && options.dirty !== true) {
             // SAFETY: with no letter read and nothing dirty there is nothing to fold, and this empty
             // literal holds no element, so naming its element type Dispatched cannot be wrong.
             return { state, fresh: [] as ReadonlyArray<Dispatched>, mine: Option.none<History>() };
           }
+
+          // Read only for a fold: an empty call leaves the checkpoint unread.
+          const saved = yield* store.load;
 
           if (saved === null) {
             yield* store.save(checkpoint(state, null));
