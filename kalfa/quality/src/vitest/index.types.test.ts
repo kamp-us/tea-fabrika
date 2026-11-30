@@ -14,14 +14,15 @@ import type * as Recorder from "./Recorder.ts";
 import type * as Stub from "./Stub.ts";
 import type * as OwnTestDatabase from "./TestDatabase.ts";
 
-it("V2 type: the root gives runsFor, runsAt, decodeDepth, depth, LEAST, Runs, Recorder, Stub and base as their modules have them, and no test database; the subpath gives make, open, Options and TestDatabaseError", () => {
+it("V2 type: the root gives runsFor, runsAt, decodeDepth, depth, DEPTH_VARIABLE, LEAST, Runs, Recorder, Stub and base as their modules have them, and no test database; the subpath gives make, open, Options and TestDatabaseError", () => {
   expectTypeOf<keyof typeof Vitest>().toEqualTypeOf<
-    "runsFor" | "runsAt" | "decodeDepth" | "depth" | "LEAST" | "Recorder" | "Stub" | "base"
+    "runsFor" | "runsAt" | "decodeDepth" | "depth" | "DEPTH_VARIABLE" | "LEAST" | "Recorder" | "Stub" | "base"
   >();
   expectTypeOf<typeof Vitest.runsFor>().toEqualTypeOf<typeof Depth.runsFor>();
   expectTypeOf<typeof Vitest.runsAt>().toEqualTypeOf<typeof Depth.runsAt>();
   expectTypeOf<typeof Vitest.decodeDepth>().toEqualTypeOf<typeof Depth.decodeDepth>();
   expectTypeOf<typeof Vitest.depth>().toEqualTypeOf<typeof Depth.depth>();
+  expectTypeOf<typeof Vitest.DEPTH_VARIABLE>().toEqualTypeOf<typeof Depth.DEPTH_VARIABLE>();
   expectTypeOf<typeof Vitest.LEAST>().toEqualTypeOf<typeof Depth.LEAST>();
   expectTypeOf<Vitest.Runs>().toEqualTypeOf<Depth.Runs>();
   expectTypeOf<typeof Vitest.Recorder>().toEqualTypeOf<typeof Recorder>();
