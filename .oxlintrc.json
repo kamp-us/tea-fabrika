@@ -92,7 +92,7 @@
     { "files": ["kalfa/codehost/src/CodeHostTest.ts"], "rules": { "max-lines": ["error", 1416] } },
     {
       "files": ["kalfa/codehost/src/github/CodeHostGitHub.test-support.ts"],
-      "rules": { "max-lines": ["error", 1158] }
+      "rules": { "max-lines": ["error", 1039] }
     },
     { "files": ["kalfa/codehost/src/github/CodeHostGitHub.test.ts"], "rules": { "max-lines": ["error", 1526] } },
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
