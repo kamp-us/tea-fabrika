@@ -4,13 +4,14 @@
  * **Details**
  *
  * A package declares a tag with `Service`, naming its slot and what its Layer needs, and gives that Layer with `layer`. An app wraps its Ledger with `wrap`
- * and the tags it wants, in its order. Every append, plain or inside a transaction, then carries each tag's slot, read once per call in the caller's context.
+ * and the tags it wants, in its order, which gives the stamped Ledger and the stamped `RemoteLedger` as one service; a client that has only a `RemoteLedger`
+ * wraps it with `wrapRemote`. A wait, a read and a list pass through unchanged. Every append, plain or inside a transaction, then carries each tag's slot, read once per call in the caller's context.
  * A slot belongs to its stamp: what a writer sent under it is replaced, or removed when the stamp has nothing to say. The Ledger itself reads no slot.
  */
 import { Context, Effect, Layer, Option, type Schema, Tracer } from "effect";
 import type { Metadata, NewEntry } from "./Entry.ts";
 import * as Checks from "./internal/checks.ts";
-import { Ledger, type Step, type Transaction } from "./Ledger.ts";
+import { Ledger, RemoteLedger, type Step, type Transaction } from "./Ledger.ts";
 
 /**
  * What a stamp does to an entry on its way in: fills one slot, or each slot of a wrap, and changes nothing else. Made by `stamp` and `wrap`, never by hand.
@@ -173,40 +174,76 @@ const stamped = (tx: Transaction, stampOf: Stamp): Transaction => ({
 });
 
 /**
- * The Ledger with these stamps, in this order, on every append and on every append inside a transaction. Each fill runs once per call, before the call, and
- * makes no span. Two tags with one slot, or one tag twice, die when the layer is built, naming the slot.
+ * Reads the fills of these tags from the layer's context, once, after the check that no slot is filled twice. The answer is one call's read: each fill run
+ * once, in order, made into one stamp.
+ */
+const stamping = <const Tags extends ReadonlyArray<AnyService>>(tags: Tags) =>
+  Effect.gen(function* () {
+    const twice = tags.map((tag) => tag.slot).find((slot, at, all) => all.indexOf(slot) !== at);
+
+    if (twice !== undefined) {
+      return yield* Effect.die(new Error(`two stamps fill the slot ${JSON.stringify(twice)}`));
+    }
+
+    const context = yield* Effect.context<Tags[number]["Identifier"]>();
+    const held = tags.map((tag) => ({ slot: tag.slot, fill: Context.getUnsafe(context, tag).fill }));
+
+    return Effect.map(
+      Effect.forEach(held, (each) => Effect.map(each.fill, (value) => ({ slot: each.slot, value }))),
+      stampAll,
+    );
+  });
+
+/** The RemoteLedger whose appends are stamped first, each call's stamp read once; a wait, a read and a list are the inner ones. */
+const stampedRemote = (inner: RemoteLedger["Service"], read: Effect.Effect<Stamp>): RemoteLedger["Service"] =>
+  RemoteLedger.of({
+    append: (stream, id, entry, options) =>
+      Effect.flatMap(read, (each) => inner.append(stream, id, each(entry), options)),
+    read: inner.read,
+    wait: inner.wait,
+    streams: inner.streams,
+  });
+
+/**
+ * The Ledger with these stamps, in this order, on every append and on every append inside a transaction, given as the Ledger and as the `RemoteLedger`, one
+ * service under both keys. Each fill runs once per call, before the call, and makes no span. Two tags with one slot, or one tag twice, die when the layer is
+ * built, naming the slot.
  *
  * @category layers
  */
 export const wrap = <const Tags extends ReadonlyArray<AnyService>>(
   ...tags: Tags
-): Layer.Layer<Ledger, never, Ledger | Tags[number]["Identifier"]> =>
-  Layer.effect(
-    Ledger,
+): Layer.Layer<Ledger | RemoteLedger, never, Ledger | Tags[number]["Identifier"]> =>
+  Layer.effectContext(
     Effect.gen(function* () {
       const inner = yield* Ledger;
-      const twice = tags.map((tag) => tag.slot).find((slot, at, all) => all.indexOf(slot) !== at);
+      const read = yield* stamping(tags);
 
-      if (twice !== undefined) {
-        return yield* Effect.die(new Error(`two stamps fill the slot ${JSON.stringify(twice)}`));
-      }
-
-      const context = yield* Effect.context<Tags[number]["Identifier"]>();
-      const held = tags.map((tag) => ({ slot: tag.slot, fill: Context.getUnsafe(context, tag).fill }));
-
-      const read = Effect.map(
-        Effect.forEach(held, (each) => Effect.map(each.fill, (value) => ({ slot: each.slot, value }))),
-        stampAll,
-      );
-
-      return Ledger.of({
-        append: (stream, id, entry, options) =>
-          Effect.flatMap(read, (each) => inner.append(stream, id, each(entry), options)),
-        read: inner.read,
-        wait: inner.wait,
-        streams: inner.streams,
+      const ledger = Ledger.of({
+        ...stampedRemote(inner, read),
         transaction: <A>(step: Step<A>) =>
           Effect.flatMap(read, (each) => inner.transaction<A>((tx) => step(stamped(tx, each)))),
       });
+
+      return Context.make(Ledger, ledger).pipe(Context.add(RemoteLedger, ledger));
+    }),
+  );
+
+/**
+ * A `RemoteLedger` with these stamps, in this order, on every append: for a client that reaches the Ledger only over a connection, as a stub gives it. It needs
+ * no Ledger. The fills and the check of the slots are `wrap`'s.
+ *
+ * @category layers
+ */
+export const wrapRemote = <const Tags extends ReadonlyArray<AnyService>>(
+  ...tags: Tags
+): Layer.Layer<RemoteLedger, never, RemoteLedger | Tags[number]["Identifier"]> =>
+  Layer.effect(
+    RemoteLedger,
+    Effect.gen(function* () {
+      const inner = yield* RemoteLedger;
+      const read = yield* stamping(tags);
+
+      return stampedRemote(inner, read);
     }),
   );

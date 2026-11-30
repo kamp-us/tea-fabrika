@@ -498,3 +498,10 @@ settles them.
 - 2090 needs "every law for `append` and `read`" to run through a `RemoteLedger` alone, but `suite` asks for `Ledger`.
   This plan adds `RemoteSubject` and uses it only for the new laws; moving `suite`'s append and read laws onto it is a
   mechanical change that belongs in 2090.
+
+## After approval (2026-11-30)
+
+2084 (stamps, https://github.com/kamp-us/tea-fabrika/pull/2691) landed on main first, so this pull request does the part its plan's "Sequencing with 2086"
+gives the second lane to land: `LedgerMiddleware.wrapRemote(...tags)`, a `Layer<RemoteLedger, never, RemoteLedger | tags>` on the same `stampAll` and the same
+check of the slots; `wrap` now gives a stamped `RemoteLedger` too, one service under both keys; H3 and H4 run through the `RemoteLedger`'s `append` as well, H9
+builds `wrapRemote` wrong, H10 is the type law, and M3 runs `waits` and `streams` under `wrapRemote()`. A wait, a read and a list pass through unchanged.

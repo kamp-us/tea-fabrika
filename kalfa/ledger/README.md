@@ -163,10 +163,12 @@ const post = Effect.gen(function* () {
 - **`layer(tag, fill)`** gives the tag's layer. `fill` may need only what the tag declares, and the layer needs exactly that, so an app that leaves out a
   stamp's layer, or what that layer needs, does not compile. Each call runs `fill` in the caller's context merged over the layer's, so a service the caller
   provides around a call wins. The span the layer was built in is left out, so `Effect.currentSpan` is the caller's span, and none for a call with none.
-- **`wrap(...tags)`** is a `Layer<Ledger>` over a `Ledger`: every `append`, and every `tx.append` inside a `transaction`, carries each tag's slot. The fills
-  run once per call, in the order given, before the call: once for a plain append and once for a whole transaction, however many appends its step makes.
-  Each tag's function is handed the entry as stamped so far. `read` is not touched. Two tags with one slot, or one tag twice, die when the layer is built,
-  naming the slot.
+- **`wrap(...tags)`** is a `Layer<Ledger | RemoteLedger>` over a `Ledger`, one stamped service under both keys: every `append`, and every `tx.append` inside
+  a `transaction`, carries each tag's slot, so read code that asks for the `RemoteLedger` behind it is stamped too. The fills run once per call, in the order
+  given, before the call: once for a plain append and once for a whole transaction, however many appends its step makes. Each tag's function is handed the
+  entry as stamped so far. `read`, `wait` and `streams` are not touched. Two tags with one slot, or one tag twice, die when the layer is built, naming the slot.
+- **`wrapRemote(...tags)`** is a `Layer<RemoteLedger>` over a `RemoteLedger` alone, for a client that reaches the Ledger only over a connection: every
+  `append` carries each tag's slot, by the same fills and the same check of the slots, and it needs no Ledger.
 - **A slot belongs to its stamp.** What a writer sent under a stamp's slot is replaced, and removed when the stamp answers none, so a forged value never
   rides through. Every other slot the writer sent stays as it was, and the type and body are not touched.
 - **The caller's entry is read once**, as step 3 of an append reads it. An entry that is no plain object of `type`, `body` and maybe `metadata` is handed
