@@ -1,0 +1,42 @@
+{
+  "name": "@kalfa/turbo-cache",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Turborepo's remote cache as a Cloudflare Worker: the v8 routes turbo calls, behind one bearer token, with each artifact kept in R2. A Layer brings the bucket, its binding and the token's secret into the app's own Worker.",
+  "scripts": {
+    "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "exports": {
+    ".": "./src/Server.ts",
+    "./cloudflare": "./src/TurboCache.ts",
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@alchemy.run/cloudflare": {
+      "optional": true
+    },
+    "alchemy": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

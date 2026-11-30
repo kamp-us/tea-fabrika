@@ -67,7 +67,7 @@ jobs:
         run: |
           set -o pipefail
           pnpm exec stryker run --incremental --inPlace --mutate "$MUTATE" | tee "$RUNNER_TEMP/stryker.txt"
-          { echo '```'; sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/stryker.txt" | grep '|'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; sed -e 's/\x1b\[[0-9;]*m//g' -n -e '/|/p' "$RUNNER_TEMP/stryker.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - if: steps.files.outputs.mutate != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
