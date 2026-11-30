@@ -21,6 +21,8 @@ packages:
   - next/packages/*
   - next/programs/*
   - next/apps/*
+  # fabrikalfa: the app that runs this repo's own work on Cloudflare, neither next/ nor today's version (decision 0101).
+  - fabrikalfa
 
 catalog:
   '@agentclientprotocol/sdk': 2.2.0
