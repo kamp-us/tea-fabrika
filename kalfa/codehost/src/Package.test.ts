@@ -48,7 +48,8 @@ const manifest = () =>
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
 // K1. Plant: drop `@kalfa/diagnostics` from the dependencies; add `@kalfa/github` to the dependencies; make the `@kalfa/github` peer required; drop `./github` from the exports; drop `./test` from the
-// exports; make `vitest` a required peer; point `./memory` at another file; move `@kalfa/git` to the dev dependencies; make the package public.
+// exports; make `vitest` a required peer; point `./memory` at another file; move `@kalfa/git` to the dev dependencies; make the package public;
+// add `@kalfa/permissions` as a dev dependency.
 it("K1 scenario: the manifest is a private package whose only kalfa dependencies are source control, the settings engine and diagnostics, with GitHub's client only as an optional peer and a dev dependency, effect as a peer and the test tools as optional peers, and the root, memory, test, github and manifest exports, each to a file that exists", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();

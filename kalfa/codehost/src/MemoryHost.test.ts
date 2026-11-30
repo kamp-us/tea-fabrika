@@ -676,6 +676,11 @@ CodeHostTest.comments(
 it("M2 scenario: the four suites ran every law they hold to their end on the memory host", () => {
   // scenario: the suites' own tally; no generated input says which laws a suite names.
   expect(CodeHostTest.lawsRun("memory"), "every law of the four shared suites ran to its end on /memory").toEqual(
-    [...CodeHostTest.LAWS, ...CodeHostTest.COMMIT_LAWS, ...CodeHostTest.COMMENT_LAWS, ...CodeHostTest.GRANT_LAWS].toSorted(),
+    [
+      ...CodeHostTest.LAWS,
+      ...CodeHostTest.COMMIT_LAWS,
+      ...CodeHostTest.COMMENT_LAWS,
+      ...CodeHostTest.GRANT_LAWS,
+    ].toSorted(),
   );
 });
