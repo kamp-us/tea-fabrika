@@ -1,8 +1,9 @@
-// The laws of the in-memory adapter: its ids are git's (M1, M3), its store refuses what git refuses (M2, M4), it
-// holds the files it was given (M5), merges a file against a folder as a conflict (M6), and it passes the shared laws of
-// Repository (S1 to S14), at 100 runs.
+// The laws of the in-memory adapter: its ids are git's under both digest layers (M1, M3), its store refuses what git
+// refuses (M2, M4), it holds the files it was given (M5), merges a file against a folder as a conflict (M6), and two seeds
+// of one history are two stores (M7), and it passes the shared laws of Repository, at 100 runs.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { Context, Effect, Layer, Result, Schema } from "effect";
+import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as Commit from "./Commit.ts";
 import fastImport from "./fixtures/fast-import-2.40.1.json" with { type: "json" };
@@ -13,6 +14,7 @@ import {
   folderCarrier,
   FOLDER_MERGE_CLASSES,
   missingId,
+  SHAPE_CLASSES,
   shapes,
   textureArb,
   TREE_CLASSES,
@@ -36,6 +38,7 @@ import {
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import * as RepositoryTest from "./RepositoryTest.ts";
+import * as Tree from "./Tree.ts";
 
 const Recorded = Schema.Struct({
   git: Schema.String,
@@ -60,27 +63,39 @@ const Recorded = Schema.Struct({
   ),
 });
 
-// vector: git 2.40.1's fast-import gave each commit below its id, with git's empty tree, and memory computes the same one.
+/**
+ * Each digest layer a memory store is built under: the browser's WebCrypto, which the shared laws' seed does not use,
+ * and `node:crypto`, which it does. M1 and M3 hold git's recorded ids to both.
+ */
+const DIGESTS = [
+  ["WebCrypto", Digest.layerWebCrypto],
+  ["node:crypto", NodeCrypto.layerDigest],
+] as const;
+
+// vector: git 2.40.1's fast-import gave each commit below its id, with git's empty tree, and memory computes the same one
+// under each digest layer.
 // Plant: drop the blank line before the message; write the offset as `+0000` for `-0000`; put the
-// parents in sorted order.
+// parents in sorted order; add a test-side layer that hashes `sha256`, or answers hex in capitals.
 it.effect("M1 vector: MemoryRepository.commit computes the id git gave each recorded commit", () =>
   Effect.gen(function* () {
     const recorded = Schema.decodeUnknownSync(Recorded)(fastImport);
     expect(recorded.git).toContain("git version");
     expect(recorded.rows.length, "the list is not empty").toBeGreaterThan(20);
 
-    for (const row of recorded.rows) {
-      const commit = yield* MemoryRepository.commit({
-        tree: treeIdFrom(TREE_ID),
-        parents: row.parents.map(commitIdFrom),
-        author: new Commit.Signature(row.author),
-        committer: new Commit.Signature(row.committer),
-        message: row.message,
-      });
+    for (const [layer, digest] of DIGESTS) {
+      for (const row of recorded.rows) {
+        const commit = yield* MemoryRepository.commit({
+          tree: treeIdFrom(TREE_ID),
+          parents: row.parents.map(commitIdFrom),
+          author: new Commit.Signature(row.author),
+          committer: new Commit.Signature(row.committer),
+          message: row.message,
+        }).pipe(Effect.provide(digest));
 
-      expect(commit.id, row.note).toBe(row.id);
+        expect(commit.id, `${layer}: ${row.note}`).toBe(row.id);
+      }
     }
-  }).pipe(Effect.provide(Digest.layerWebCrypto)),
+  }),
 );
 
 const refusal = (result: Result.Result<unknown, unknown>, reason: string, place: string): void => {
@@ -171,7 +186,7 @@ const RecordedTrees = Schema.Struct({
 // record keyed by path), and memory computes the same two. The bytes are kept as base64, so none is read as text.
 // Plant: sort a tree's entries as plain strings; write every path into one flat tree; write a link as `100644`; hash
 // a file's content after decoding it as text; keep a tree's files in a plain object; write the empty tree in a commit's
-// bytes whatever `tree` says.
+// bytes whatever `tree` says. Each under both digest layers: a layer that hashes `sha256`, or answers hex in capitals.
 it.effect("M3 vector: tree and commit give the tree id and the commit id git gave each recorded set of files", () =>
   Effect.gen(function* () {
     const recorded = Schema.decodeUnknownSync(RecordedTrees)(treeIds);
@@ -182,29 +197,33 @@ it.effect("M3 vector: tree and commit give the tree id and the commit id git gav
       "the row with no files is git's empty tree",
     ).toEqual([TREE_ID]);
 
-    for (const row of recorded.rows) {
-      const files = new Map(
-        row.files.map((file) => [
-          pathFrom(file.path),
-          toFile(file.mode, Uint8Array.from(Buffer.from(file.content, "base64"))),
-        ]),
-      );
+    for (const [layer, digest] of DIGESTS) {
+      for (const row of recorded.rows) {
+        const files = new Map(
+          row.files.map((file) => [
+            pathFrom(file.path),
+            toFile(file.mode, Uint8Array.from(Buffer.from(file.content, "base64"))),
+          ]),
+        );
 
-      const { id } = yield* Effect.orDie(MemoryRepository.tree(MemoryRepository.empty, files));
-      expect(id, `${row.note}: the tree`).toBe(row.tree);
+        const { id } = yield* Effect.orDie(MemoryRepository.tree(MemoryRepository.empty, files)).pipe(
+          Effect.provide(digest),
+        );
+        expect(id, `${layer}: ${row.note}: the tree`).toBe(row.tree);
 
-      const commit = yield* MemoryRepository.commit({
-        tree: id,
-        parents: [],
-        author: new Commit.Signature(recorded.author),
-        committer: new Commit.Signature(recorded.committer),
-        message: recorded.message,
-      });
+        const commit = yield* MemoryRepository.commit({
+          tree: id,
+          parents: [],
+          author: new Commit.Signature(recorded.author),
+          committer: new Commit.Signature(recorded.committer),
+          message: recorded.message,
+        }).pipe(Effect.provide(digest));
 
-      expect(commit.id, `${row.note}: the commit`).toBe(row.commit);
-      expect(commit.tree, `${row.note}: the commit's tree`).toBe(row.tree);
+        expect(commit.id, `${layer}: ${row.note}: the commit`).toBe(row.commit);
+        expect(commit.tree, `${layer}: ${row.note}: the commit's tree`).toBe(row.tree);
+      }
     }
-  }).pipe(Effect.provide(Digest.layerWebCrypto)),
+  }),
 );
 
 /** What a store holds, as plain data, so a refused call can be seen to have left it as it was. */
@@ -388,6 +407,77 @@ it.effect.prop(
         expect(held(yield* current.get), `${merge.label}: the store is as it was`).toEqual(before);
       }
     }).pipe(Effect.scoped, Effect.provide(Digest.layerWebCrypto)),
+  { arbitrary: { runs: 100, seed: 119120 } },
+);
+
+// The ref and the file M7 writes. Drawn names are lower case, so no history holds either or a folder of either.
+const WRITTEN_REF = refNameFrom("refs/M7/Written");
+
+const WRITTEN_PATH = Schema.decodeUnknownSync(Tree.Path)("M7-Written");
+
+// Plant: cache the whole seeded context (the cell) for each history, (b) red; make `withCommit` set into the held
+// `commits` Map in place, (b) red; key the cache by the shape's label, so two histories share one store, (a) red.
+it.effect.prop(
+  "M7 two seeds of one history are two stores: a write through the first is seen by the first and not by the second, and a later seed reads as the history built fresh",
+  { texture: textureArb },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      const all = shapes(texture);
+      expect(
+        all.map((shape) => shape.label),
+        "(a) the generator reaches every shape class",
+      ).toEqual([...SHAPE_CLASSES]);
+
+      for (const shape of all) {
+        // Built fresh, under the other digest layer, each time: never the object a seed holds, so the comparison
+        // below looks inside (Finding 1 of the plan: `toEqual` passes two references to one object unread).
+        const fresh = yield* build(shape.history).pipe(Effect.provide(Digest.layerWebCrypto));
+        const first = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
+        const second = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
+        expect(yield* first.fingerprint, `(a) ${shape.label}: the first seed is the history`).toEqual(fresh.store);
+        expect(yield* second.fingerprint, `(a) ${shape.label}: the second seed is the history`).toEqual(fresh.store);
+
+        const base = first.ids[0];
+        const tree = first.trees[0];
+        const flat = texture.signatures[0];
+
+        if (base === undefined || tree === undefined || flat === undefined) {
+          continue;
+        }
+
+        // (b) One write of each kind through the first seed.
+        const written = yield* Effect.orDie(
+          first.repository.writeCommit({ tree, parents: [base], author: signature(flat), message: shape.label }),
+        );
+        yield* Effect.orDie(first.repository.moveRef({ ref: WRITTEN_REF, from: Option.none(), to: base }));
+        const edited = yield* Effect.orDie(
+          first.repository.editTree(base, new Map([[WRITTEN_PATH, new TextEncoder().encode(shape.label)]])),
+        );
+
+        expect(
+          (yield* Effect.orDie(first.repository.readCommit(written.id))).id,
+          `(b) ${shape.label}: the first seed holds the commit it wrote`,
+        ).toBe(written.id);
+        expect(
+          (yield* Effect.orDie(first.repository.readRefs(WRITTEN_REF))).map((ref) => ref.commit),
+          `(b) ${shape.label}: the first seed holds the ref it moved`,
+        ).toEqual([base]);
+        expect(
+          Result.isSuccess(
+            yield* Effect.result(
+              first.repository.writeCommit({ tree: edited, parents: [], author: signature(flat), message: "" }),
+            ),
+          ),
+          `(b) ${shape.label}: the first seed holds the tree it edited`,
+        ).toBe(true);
+
+        expect(yield* second.fingerprint, `(b) ${shape.label}: the second seed saw no write`).toEqual(fresh.store);
+        const third = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
+        expect(yield* third.fingerprint, `(b) ${shape.label}: a later seed is the history as built`).toEqual(
+          fresh.store,
+        );
+      }
+    }).pipe(Effect.scoped),
   { arbitrary: { runs: 100, seed: 119120 } },
 );
 
