@@ -1,8 +1,11 @@
-// M1 to M4: the memory host. M1 is its own value and controls for change requests, M3 for commits, M4 for issues and comments; M2 runs the three
-// suites of `/test` on it. They run in memory on every pull request.
-import { expect, it } from "@effect/vitest";
+// M1 to M5: the memory host. M1 is its own value and controls for change requests, M3 for commits, M4 for issues and comments, M5 for access
+// grants; M2 runs the four suites of `/test` on it. They run in memory on every pull request.
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Effect, HashMap, Option, Result, Schema } from "effect";
+import { Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { askOf, granted, grantScene, grantSettings, grantWorld, opened } from "./AccessGrant.test-support.ts";
+import * as AccessGrant from "./AccessGrant.ts";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import { byId, listing, plain, scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
@@ -18,6 +21,7 @@ import {
 } from "./Comment.test-support.ts";
 import * as Comment from "./Comment.ts";
 import { HostRefused } from "./Errors.ts";
+import * as HostAccount from "./HostAccount.ts";
 import {
   COMMIT_REACHED,
   commitScene,
@@ -332,6 +336,142 @@ it.effect.prop(
   RUNS,
 );
 
+/** A host made from a grant seed, built through `install` and `grantAs`. */
+const granting = (seed: CodeHostTest.GrantSeed): MemoryHost.Host =>
+  MemoryHost.grantAs(
+    seed.installed.reduce((host, repository) => MemoryHost.install(host, repository), MemoryHost.empty),
+    {
+      account: new HostAccount.HostAccount({
+        id: HostAccount.AccountId.make(seed.account.id),
+        name: seed.account.name,
+      }),
+      opens: seed.opens,
+      lasts: seed.lasts,
+    },
+  );
+
+/** What a host holds of access, as plain data. */
+const shownAccess = (host: MemoryHost.Host) => ({
+  installed: [...host.access.installed].toSorted(),
+  account: [host.access.account.id, host.access.account.name],
+  opens: Option.getOrUndefined(host.access.opens),
+  lasts: Duration.toMillis(host.access.lasts),
+  failing: Option.getOrUndefined(Option.map(host.access.failing, (each) => each._tag)),
+});
+
+// M5. Plant: change `access` in place, so a value read before a control shows the step; give every grant one secret; look `installed` up
+// case-insensitively.
+it.effect.prop(
+  "M5 the memory host's access: install, grantAs, failGrants, answerGrants and give leave the host they were given as it was, give refuses a path not installed by exact text, each grant of one layer build has its own secret, and the layer needs no key",
+  { drawn: grantScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = grantWorld(drawn);
+      const each = world.asks.b;
+      const more = opened(world, each).w;
+
+      if (more === undefined) {
+        return yield* Effect.die("the world has a wider answer");
+      }
+
+      const host = MemoryHost.install(MemoryHost.empty, world.repository);
+      const before = shownAccess(host);
+      const asked = (repository: RepositoryPath) =>
+        new AccessGrant.Asked({ repository, actions: Schema.decodeSync(AccessGrant.Actions)(each.actions) });
+
+      const installed = MemoryHost.install(host, world.sibling);
+      const wider = MemoryHost.grantAs(host, {
+        opens: Option.some(more),
+        lasts: Duration.zero,
+        account: world.account,
+      });
+      const failing = MemoryHost.failGrants(host, new HostRefused({}));
+      const answering = MemoryHost.answerGrants(failing);
+      const answered = MemoryHost.give(host, asked(world.repository), world.start, 1);
+      const widened = MemoryHost.give(wider, asked(world.repository), world.start, 2);
+      const other = MemoryHost.give(host, asked(world.sibling), world.start, 3);
+      const folded = MemoryHost.give(host, asked(world.folded), world.start, 4);
+      const failed = MemoryHost.give(failing, asked(world.repository), world.start, 5);
+
+      expect(shownAccess(host), "every control and give leave the host they were given as it was").toEqual(before);
+      expect(shownAccess(failing).failing, "failGrants sets the failure").toBe("HostRefused");
+      expect(shownAccess(answering), "answerGrants takes it off").toEqual(before);
+      expect(shownAccess(installed).installed, "install adds the path").toEqual(
+        [world.repository, world.sibling].toSorted(),
+      );
+      expect(shownAccess(wider), "grantAs sets what it is given").toEqual({
+        ...before,
+        account: [world.account.id, world.account.name],
+        opens: more,
+        lasts: 0,
+      });
+      expect(
+        Result.isSuccess(answered) ? answered.success.actions : undefined,
+        "an installed path: the asked actions",
+      ).toEqual(each.actions);
+      expect(
+        Result.isSuccess(answered) ? answered.success.repositories : undefined,
+        "and the asked repository",
+      ).toEqual([world.repository]);
+      expect(Result.isSuccess(widened) ? widened.success.actions : undefined, "opens set: those actions").toEqual(more);
+      expect(Result.isFailure(other) ? other.failure._tag : undefined, "a path not installed: HostRefused").toBe(
+        "HostRefused",
+      );
+      expect(
+        Result.isFailure(folded) ? folded.failure._tag : undefined,
+        "the installed path in another case: HostRefused",
+      ).toBe("HostRefused");
+      expect(Result.isFailure(failed) ? failed.failure._tag : undefined, "a trouble set: that trouble").toBe(
+        "HostRefused",
+      );
+
+      const layer = Layer.provideMerge(
+        MemoryHost.grants(grantSettings(world, false)),
+        MemoryHost.layer(host, withMost(1000)),
+      );
+
+      expectTypeOf(MemoryHost.grants(grantSettings(world, false))).toEqualTypeOf<
+        Layer.Layer<AccessGrant.AccessGrants, never, MemoryHost.MemoryHost>
+      >();
+
+      const secrets = yield* Effect.gen(function* () {
+        yield* TestClock.setTime(drawn.start);
+        const seen: Array<string> = [];
+
+        for (const _ of [1, 2, 3]) {
+          const answer = yield* granted(askOf(world, each));
+          seen.push(Result.isSuccess(answer) ? Redacted.value(answer.success.secret) : answer.failure._tag);
+        }
+
+        return seen;
+      }).pipe(Effect.provide(layer));
+
+      expect(new Set(secrets).size, "three grants of one build, three secrets").toBe(3);
+    }),
+  RUNS,
+);
+
+// The access grant laws, N1 to N7. Plant: leave this call out, so no N law runs and the tally below fails.
+CodeHostTest.accessGrants(
+  "memory",
+  {
+    host: (seed, settings) =>
+      Layer.provideMerge(MemoryHost.grants(settings), MemoryHost.layer(granting(seed), withMost(1000))),
+    fail: (trouble) =>
+      MemoryHost.MemoryHost.use((controls) =>
+        controls.update((host) =>
+          Result.succeed(
+            Option.match(trouble, {
+              onNone: () => MemoryHost.answerGrants(host),
+              onSome: (each) => MemoryHost.failGrants(host, each),
+            }),
+          ),
+        ),
+      ).pipe(Effect.orDie),
+  },
+  { runs: 100, timeout: 60_000 },
+);
+
 // M2, the host commit laws. Plant: leave this call out, so no H law runs and the tally below fails.
 CodeHostTest.hostCommits(
   "memory",
@@ -506,9 +646,9 @@ CodeHostTest.comments(
 );
 
 // Vitest runs the tests of a file in order, so this one runs after every law the suite calls above made.
-it("M2 scenario: the three suites ran every law they hold to their end on the memory host", () => {
+it("M2 scenario: the four suites ran every law they hold to their end on the memory host", () => {
   // scenario: the suites' own tally; no generated input says which laws a suite names.
-  expect(CodeHostTest.lawsRun("memory"), "every law of the three shared suites ran to its end on /memory").toEqual(
-    [...CodeHostTest.LAWS, ...CodeHostTest.COMMIT_LAWS, ...CodeHostTest.COMMENT_LAWS].toSorted(),
+  expect(CodeHostTest.lawsRun("memory"), "every law of the four shared suites ran to its end on /memory").toEqual(
+    [...CodeHostTest.LAWS, ...CodeHostTest.COMMIT_LAWS, ...CodeHostTest.COMMENT_LAWS, ...CodeHostTest.GRANT_LAWS].toSorted(),
   );
 });
