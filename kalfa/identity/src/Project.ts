@@ -9,7 +9,7 @@
  * called on. `apply` takes a kept change: the time it was kept at decides whether an invite is still good, so `apply` never reads a clock and a replay decides
  * the same. The signatures are checked with noble's strict verify, which is synchronous.
  */
-import { Array as Arr, Option, Result } from "effect";
+import { Array as Arr, HashMap, Option, Result } from "effect";
 import * as Change from "./Change.ts";
 import { ChangeRefused, type Reason } from "./Errors.ts";
 import { type HumanId, type KeyId, type ProjectId, publicKey, Revision } from "./Ids.ts";
@@ -70,6 +70,8 @@ type Granted = typeof Change.Granted.Type;
 
 type Invited = typeof Change.Invited.Type;
 
+type Added = typeof Change.Added.Type;
+
 /** The state of an invite whose key was accepted or granted: the key, its kind and the sheet it carried. */
 type Taken = typeof InviteState.cases.accepted.Type | typeof InviteState.cases.granted.Type;
 
@@ -90,11 +92,14 @@ export class Project {
   readonly agents: ReadonlyArray<Agent>;
   /** How many changes built it: the revision of its newest change in the membership log. `created` gives 1. */
   readonly revision: Revision;
+  /** The revision at which each human's keys last changed: a key came in, or one went out. */
+  readonly #keysAt: HashMap.HashMap<HumanId, Revision>;
 
   private constructor(
     token: typeof TOKEN,
     id: ProjectId,
     revision: Revision,
+    keysAt: HashMap.HashMap<HumanId, Revision>,
     lists: {
       readonly humans: ReadonlyArray<Human>;
       readonly keys: ReadonlyArray<Key>;
@@ -108,6 +113,7 @@ export class Project {
 
     this.id = id;
     this.revision = revision;
+    this.#keysAt = keysAt;
     this.humans = Object.freeze(lists.humans.map(frozenHuman));
     this.keys = Object.freeze(lists.keys.map((key) => (Object.isFrozen(key) ? key : frozen(key))));
     this.invites = Object.freeze(lists.invites.map(frozenInvite));
@@ -139,9 +145,10 @@ export class Project {
 
     const origin = Origin.cases.created.make({});
     const state = State.cases.in.make({});
+    const first = Revision.make(1);
 
     return Result.succeed(
-      new Project(TOKEN, change.project, Revision.make(1), {
+      new Project(TOKEN, change.project, first, HashMap.make([change.human, first]), {
         humans: [{ id: change.human, joins: [Join.cases.created.make({})] }],
         keys: [
           { id: change.device, kind: "human", human: change.human, origin, state },
@@ -194,6 +201,18 @@ export class Project {
     // The accepting key is new: a key of the project never accepts.
     if (Change.Change.guards.accepted(change)) {
       return refuse("KeyKnown");
+    }
+
+    // The signer's kind picks the path: a sheet recovers, a key of kind human brings a new sheet.
+    if (Change.Change.guards.added(change)) {
+      switch (signer.kind) {
+        case "recovery":
+          return this.#recover(signer, change);
+        case "human":
+          return this.#newSheet(signer, change);
+        default:
+          return refuse("NotHuman");
+      }
     }
 
     if (signer.kind !== "human") {
@@ -280,15 +299,24 @@ export class Project {
     return Revision.make(this.revision + 1);
   }
 
-  /** This project at the next revision, with the lists given in place of its own. */
+  /**
+   * This project at the next revision, with the lists given in place of its own. Each human whose keys moved is stamped with that revision: a key that is new,
+   * or that is not the same frozen object it was, moved. Every path that changes a key counts here, with no code of its own.
+   */
   #with(lists: {
     readonly humans?: ReadonlyArray<Human>;
     readonly keys?: ReadonlyArray<Key>;
     readonly invites?: ReadonlyArray<Invite>;
     readonly agents?: ReadonlyArray<Agent>;
   }): Result.Result<Project, never> {
+    const next = this.#next();
+    const keysAt = (lists.keys ?? []).reduce(
+      (stamped, key, index) => (this.keys[index] === key ? stamped : HashMap.set(stamped, key.human, next)),
+      this.#keysAt,
+    );
+
     return Result.succeed(
-      new Project(TOKEN, this.id, this.#next(), {
+      new Project(TOKEN, this.id, next, keysAt, {
         humans: lists.humans ?? this.humans,
         keys: lists.keys ?? this.keys,
         invites: lists.invites ?? this.invites,
@@ -528,6 +556,86 @@ export class Project {
     );
 
     return this.#with({ humans, keys: [...keys, key, ...sheets], invites });
+  }
+
+  /**
+   * Why an `added` is refused by its `seen`, if it is: a revision past the head, which no device read, or a change to the signer's human's keys after it. A
+   * change at exactly `seen` was read.
+   */
+  #stale(signer: Key, seen: Revision): Reason | undefined {
+    if (seen > this.revision) {
+      return "SeenAhead";
+    }
+
+    const changed = Option.getOrElse(HashMap.get(this.#keysAt, signer.human), () => Revision.make(0));
+
+    return changed > seen ? "KeysChanged" : undefined;
+  }
+
+  /**
+   * A recovery: the human's live sheet lets one new device in and brings the next sheet. Every other key of that human that is in goes out, recovered by the
+   * sheet; the sheet is spent on the device. The human's joins do not change.
+   */
+  #recover(signer: Key, change: Added): Result.Result<Project, ChangeRefused> {
+    const device = change.device;
+
+    if (device === undefined) {
+      return refuse("NoDevice");
+    }
+
+    const stale = this.#stale(signer, change.seen);
+
+    if (stale !== undefined) {
+      return refuse(stale);
+    }
+
+    if (device === change.sheet || this.#used(device) || this.#used(change.sheet)) {
+      return refuse("KeyKnown");
+    }
+
+    const recovered = State.cases.recovered.make({ sheet: signer.id });
+    const spent = State.cases.spent.make({ device });
+    const keys = this.keys.map((key) => {
+      if (key.id === signer.id) {
+        return { ...key, state: spent };
+      }
+
+      return key.human === signer.human && isIn(key) ? { ...key, state: recovered } : key;
+    });
+
+    return this.#with({ keys: [...keys, ...this.#brought(signer, [device, "human"], [change.sheet, "recovery"])] });
+  }
+
+  /** A key of kind `human` brings a new sheet: the human's live sheet is replaced by it. A device comes in by a grant or an invite, never here. */
+  #newSheet(signer: Key, change: Added): Result.Result<Project, ChangeRefused> {
+    if (change.device !== undefined) {
+      return refuse("DeviceCarried");
+    }
+
+    const stale = this.#stale(signer, change.seen);
+
+    if (stale !== undefined) {
+      return refuse(stale);
+    }
+
+    if (this.#used(change.sheet)) {
+      return refuse("KeyKnown");
+    }
+
+    const replaced = State.cases.replaced.make({ replacedBy: signer.id, sheet: change.sheet });
+    const keys = this.keys.map((key) =>
+      key.human === signer.human && key.kind === "recovery" && isIn(key) ? { ...key, state: replaced } : key,
+    );
+
+    return this.#with({ keys: [...keys, ...this.#brought(signer, [change.sheet, "recovery"])] });
+  }
+
+  /** The keys an `added` lets in, each of the signer's human, in, added by the signer. */
+  #brought(signer: Key, ...keys: ReadonlyArray<readonly [KeyId, Kind]>): ReadonlyArray<Key> {
+    const origin = Origin.cases.added.make({ addedBy: signer.id });
+    const state = State.cases.in.make({});
+
+    return keys.map(([id, kind]) => ({ id, kind, human: signer.human, origin, state }));
   }
 
   #revoke(signer: Key, named: KeyId): Result.Result<Project, ChangeRefused> {

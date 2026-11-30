@@ -6,7 +6,8 @@
   "description": "Identity: a project's keys, each change signed over exact bytes, the pure value that applies them in order, and the Membership service that keeps them in a membership log.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "test:integration": "vitest run integration.test"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -16,7 +17,9 @@
   },
   "dependencies": {
     "@kalfa/ledger": "workspace:*",
-    "@noble/curves": "2.4.0"
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/bip39": "2.4.0"
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
