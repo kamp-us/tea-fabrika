@@ -19,6 +19,8 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
   const span = yield* Effect.currentSpan;
   // A caller's own listener for Alchemy's workerd starts and exits. Its default does nothing.
   const listener = yield* RuntimeLifecycle;
+  // The caller's services, so a failure of its listener is logged by its own logger, at its own level.
+  const services = yield* Effect.context<never>();
 
   const config = Settings.make({
     settings: options.settings,
@@ -53,13 +55,17 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
       grace: checked.values.brainGrace,
     },
     (local, scope) => {
-      // libfabrika's own listener runs first. It only queues, so a caller's listener that throws
-      // cannot cost the brain its start.
       const own = Context.get(local, RuntimeLifecycle);
 
+      // Alchemy calls this inside workerd's start and its restart loop, where a throw fails the start or
+      // ends the loop. So the caller's listener never throws into it: a failure is logged and dropped.
       const both = Context.add(local, RuntimeLifecycle, (event) => {
         own(event);
-        listener(event);
+        Effect.runSyncWith(services)(
+          Effect.sync(() => listener(event)).pipe(
+            Effect.catchCause((cause) => Effect.logWarning("a caller's runtime listener failed", cause)),
+          ),
+        );
       });
 
       const engine = Layer.mergeAll(
