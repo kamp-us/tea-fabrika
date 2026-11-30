@@ -108,13 +108,15 @@ export interface RunningScene {
   readonly commit: CommitId;
   readonly jobs: Arr.NonEmptyReadonlyArray<JobName>;
   readonly moves: ReadonlyArray<RunningMove>;
-  /** How long the clock moves before each move, in milliseconds: 0 to 2,500, so some fall in one second and some cross it. */
+  /** How long the clock moves before each move, in milliseconds: 0 to 50, so some fall in one second and some cross it. */
   readonly gaps: ReadonlyArray<number>;
+  /** The move before which the clock first moves to the next whole second, then by its gap: a progress move. */
+  readonly crossing: number;
   readonly probe: (index: number) => BuildId;
 }
 
-export const runningTexture: Arbitrary.Arbitrary<...>; // pool, ids, rolls, gaps, verdicts, as hostTexture draws them
-export const runningScene: (texture: RunningTexture) => RunningScene;
+export const runningHostTexture: Arbitrary.Arbitrary<...>; // pool, ids, rolls, gaps, verdicts, as hostTexture draws them
+export const runningHostScene: (texture: RunningHostTexture) => RunningScene;
 ```
 
 H5, as the test runs it:
@@ -150,15 +152,19 @@ at 2,700 is `touch`: `updated_at` becomes `00:00:02Z`, then one poll. `runKey` s
 
 ## Generators
 
-All in `kalfa/ci/src/BuildHost.test-support.ts`, drawn by `runningTexture` and walked by `runningScene` against a model
-of which builds run. The letters go on from the last one used in `@kalfa/ci` (`(ak)`).
+All in `kalfa/ci/src/BuildHost.test-support.ts`, drawn by `runningHostTexture` and walked by `runningHostScene` against a
+model of which builds run. The names carry `Host` because the GitHub test support already exports a `runningTexture`.
+The letters go on from the last one used in `@kalfa/ci` (`(ak)`).
 
 - **(al) progress on a running build.** 1 to 3 `progress` moves of a running build, each after a clock move, between
   reads. Every scene has at least one, of a build that runs across a later read. Passes `start`'s find (the build is
   known) and reaches the time `list` gives after a change that is not an ending.
-- **(am) reads across time.** Gaps of 0 to 2,500 ms before each move, so a read falls in the start's own millisecond
-  (gap 0), in its second, and in a later second. Every scene has a running build read in a later whole second than its
-  start. Reaches a `list` that dates by the clock at the read, or by the second it was read in.
+- **(am) reads across time.** Gaps of 0 to 50 ms before each move, so a read falls in the start's own millisecond
+  (gap 0), in its second, and sometimes in a later one. One progress move per scene (`RunningScene.crossing`) first
+  moves the clock to the next whole second, so every scene has a running build read in a later whole second than its
+  start. The gaps are short because the GitHub host polls once each millisecond of the test's clock: gaps of up to
+  2,500 ms made H5 on GitHub run past its 60 s timeout. Reaches a `list` that dates by the clock at the read, or by the
+  second it was read in.
 - **(an) a repeated start of a running build after time passed.** A `start` of a build already running, after a gap
   of at least 1 ms, in every scene. Passes `start`'s commit check (same commit, as `hostScene` keeps it) and reaches
   a host that writes the build's time again when it finds it.
@@ -170,7 +176,7 @@ between reads; that is shared texture, not a class.
 
 | Law | Kind | Inputs | Says | Plant: the wrong rule in product code that turns it red |
 |---|---|---|---|---|
-| H5 one time for a running build | test, `kalfa/ci/src/BuildHostTest.ts`, run on both hosts | generated, `runningTexture`, 100 runs each | At every read, each build the reader last saw as `HostRunning` was reported running once, `list(epoch)` and `list(at)` hold it at that same `at`, the `at` never moves, and it lies in the second its first start was called in, no later than that start returned | (al) GitHub: `Translate.hostBuild` dates a running run by `updated_at`: red on G7. (am) memory: `list` answers a running build as `HostRunning` at `DateTime.now`: red. (an) memory: `start` of a running build writes `HostRunning` at `DateTime.now` into state without publishing it: red (H1 stays green, it compares tags only) |
+| H5 one time for a running build | test, `kalfa/ci/src/BuildHostTest.ts`, run on both hosts | generated, `runningHostTexture`, 100 runs each | At every read, each build the reader last saw as `HostRunning` was reported running once, `list(epoch)` and `list(at)` hold it at that same `at`, the `at` never moves, and it lies in the second its first start was called in, no later than that start returned | (al) GitHub: `Translate.hostBuild` dates a running run by `updated_at`: red on G7. (am) memory: `list` answers a running build as `HostRunning` at `DateTime.now`: red. (an) memory: `start` of a running build writes `HostRunning` at `DateTime.now` into state without publishing it: red (H1 stays green, it compares tags only) |
 | H4 tally | test, existing, `MemoryBuildHost.test.ts` | scenario, as today | Every law of `LAWS` ran on the memory host | Leave the `suite` call out: red (unchanged) |
 | G7 tally | test, existing, `GitHubBuildHost.ci.test.ts` | scenario, as today | Every law of `LAWS` ran on the GitHub host | Unchanged |
 
@@ -188,7 +194,7 @@ is tried once by the builder, by hand, and reverted.
 |---|---|---|
 | `kalfa/ci/src/BuildHost.ts` | `HostRunning`'s doc: the words in "The shape" | 0 (doc, about 8 lines) |
 | `kalfa/ci/src/BuildHostTest.ts` | header comment names H5 and (al) to (an); `Subject.progress`; `LAWS`; H5 | 0 (test, about 120 lines) |
-| `kalfa/ci/src/BuildHost.test-support.ts` | `runningTexture`, `RunningScene`, `runningScene` | 0 (test, about 80 lines) |
+| `kalfa/ci/src/BuildHost.test-support.ts` | `runningHostTexture`, `RunningScene`, `runningHostScene` | 0 (test, about 80 lines) |
 | `kalfa/ci/src/MemoryBuildHost.test.ts` | `progress: () => Effect.void`, with why | 0 (test, 2 lines) |
 | `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` | `progress`: `standIn.touch(ciBranch(build))`, then one `SUITE_POLL`; G7's plant comment names H5 (al) | 0 (test, about 6 lines) |
 | `kalfa/ci/README.md` | line 107: a running build's `at` is its start and does not move; line 115: a `Subject` also says how the host notes progress | 0 (prose, 3 lines) |
@@ -223,6 +229,8 @@ which does not move while it runs." Its `_Avoid_` line gains "last seen, updated
   `HostRunning` for it on `changes`; for such a build only `list` speaks, and H5 checks nothing of it beyond what
   `list` says twice. 2159's restart is that reader; its own plan should name a law for it.
 - The exception for a re-run is held only by G14's (ab), GitHub-only. The memory host cannot re-run.
+- The shared suite no longer reads a running build 2 or more seconds after its start. A fault that dates a run again
+  only after 2 s leaves H5 green; on the GitHub host the GitHub-only laws G3, G13 and G14 still catch it.
 
 ## Open questions
 
