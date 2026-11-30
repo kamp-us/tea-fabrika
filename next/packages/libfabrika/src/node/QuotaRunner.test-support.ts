@@ -1,4 +1,6 @@
 // P34c, next/. Only the Node runner imports the driver; all policy and recovery are real code.
+// The laws run in four group files, `QuotaRunner.<group>.test.ts`, each through `run` below.
+import * as Path from "node:path";
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
 import * as Arr from "effect/Array";
@@ -405,4 +407,12 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
   } satisfies QuotaRunnerTest.World;
 });
 
-QuotaRunnerTest.suite(open);
+/** A group file's name, `QuotaRunner.<group>.test.ts`: decoding it gives the group, and refuses any other name. */
+export const File = Schema.TemplateLiteralParser(["QuotaRunner.", Schema.Literals(QuotaRunnerTest.groups), ".test.ts"]);
+
+/** Runs the group the calling file is named for. A file named for no group throws when it loads, so its run is red. */
+export const run = (file: string) => {
+  const [, group] = Schema.decodeUnknownSync(File)(Path.basename(file));
+
+  QuotaRunnerTest.suite(open, group);
+};
