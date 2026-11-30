@@ -1,5 +1,5 @@
-// What the host laws of `@kalfa/ci/github` read (R3, G1 to G14, S1): a stand-in GitHub held in memory (refs, commits, runs, jobs and notes), and the
-// generators of the plans' classes (h) to (r), (x), (y) to (z3) and (aa) to (ac). The stand-in is a list of `@kalfa/github/test` answers over one model,
+// What the host laws of `@kalfa/ci/github` read (R3, G1 to G15, S1): a stand-in GitHub held in memory (refs, commits, runs, jobs and notes, on a clock
+// that may be off the test's), and the generators of the plans' classes (h) to (r), (x), (y) to (z3) and (aa) to (ac). The stand-in is a list of `@kalfa/github/test` answers over one model,
 // served by `GitHubTest.layer`, so the host's real calls, decoding and the client's own rate-limit waiting run. A thin wrapper over that layer's `send`
 // records each request, adds what no reply can say (a dropped connection, a failed login) and one turn of the scheduler per request, so calls made at once
 // meet at GitHub.
@@ -138,6 +138,10 @@ interface StandInOptions {
   readonly branchFilter?: "exact" | "ignored";
   /** `false`: every run is sent with no `run_started_at`, as GitHub's schema allows, until `startTimes` says otherwise. */
   readonly sendsStart?: boolean;
+  /** GitHub's clock minus the test's, in ms, for each time the stand-in stamps and each `date` it sends; a law's `add` gives GitHub's times. 0 by default. */
+  readonly skew?: number;
+  /** `sent` (the default): each reply's `date` is GitHub's clock as it answers, to the second. `none`: no `date`. `unreadable`: one that is no time. */
+  readonly dates?: "sent" | "none" | "unreadable";
 }
 
 /** The stand-in's controls, beside the `GitHub` service it answers through. */
@@ -252,7 +256,8 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     let sendsStart = options.sendsStart ?? true;
     let candidates = 0;
     let nextRun = 900;
-    // The time of the request being answered, written by the wrapper before the fake asks the model.
+    const skew = options.skew ?? 0;
+    // The time of the request being answered on GitHub's clock, written by the wrapper before the fake asks the model.
     let now = 0;
 
     const holdNow = (commit: string, ref?: string) => {
@@ -489,18 +494,29 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
       ),
     );
 
+    /** The test's clock read as GitHub's. */
+    const stamp = Effect.map(DateTime.now, (at) => DateTime.toEpochMillis(at) + skew);
+
+    /** GitHub's `date` for a reply it answered at this time, as the options say: IMF-fixdate, to the whole second. */
+    const dateText = (at: number): string =>
+      options.dates === "unreadable" ? "not a time" : new Date(Math.floor(at / 1000) * 1000).toUTCString();
+
+    const dated = (answer: GitHub.Reply, at: number): GitHub.Reply =>
+      options.dates === "none" ? answer : { ...answer, headers: { ...answer.headers, date: dateText(at) } };
+
     const github = GitHub.GitHub.of({
       send: (request) =>
         Effect.gen(function* () {
           // One turn of the scheduler per request, as a network gives, so calls made at once meet each other at GitHub.
           yield* Effect.yieldNow;
-          now = DateTime.toEpochMillis(yield* DateTime.now);
+          const at = DateTime.toEpochMillis(yield* DateTime.now);
+          now = at + skew;
           sent.push({
             route: request.route,
             params: request.params,
             query: request.query,
             body: request.body,
-            at: now,
+            at,
           });
 
           // What no reply can say: a connection that dropped, or a login that failed. Any other trouble is the fake's reply.
@@ -518,12 +534,12 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
             });
           }
 
-          return yield* fake.send(request);
+          const answer = yield* fake.send(request);
+
+          return yield* Effect.map(stamp, (answered) => dated(answer, answered));
         }),
       poll: fake.poll,
     });
-
-    const stamp = Effect.map(DateTime.now, DateTime.toEpochMillis);
 
     return StandIn.of({
       github,
@@ -660,6 +676,14 @@ export const reader = Effect.gen(function* () {
 });
 
 /** A host build as plain words: its tag, its build, its time and, for an ending, each job's verdict. */
+export const words = (change: HostBuild): string =>
+  [
+    change._tag,
+    change.build,
+    DateTime.formatIso(change.at),
+    ...(Predicate.isTagged(change, "HostEnded") ? [JSON.stringify(Object.entries(change.jobs).toSorted())] : []),
+  ].join(" ");
+
 /** The tag of the error a fiber ended with, `still running` while it runs, and `ended` when it ended well. */
 export const ending = (exit: Option.Option<Exit.Exit<unknown, unknown>>): string =>
   Option.match(exit, {
