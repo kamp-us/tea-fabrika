@@ -1,6 +1,6 @@
 // How the git adapter runs one command: the arguments every command starts with, a child in the caller's scope, and its output read whole,
 // or read only as far as a list's limit. A command's stderr is kept to a number of bytes, cut at a whole character.
-import { Duration, Effect, Fiber, Option, Stream } from "effect";
+import { Duration, Effect, Fiber, Sink, Stream } from "effect";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import * as Repository from "../Repository.ts";
 import type * as Settings from "../Settings.ts";
@@ -189,9 +189,13 @@ export const runner = (
   kill: Duration.Duration,
 ): Run => exec(spawner, path, env, kill)(firstText(settings.limits.bytes));
 
-// What `diff-tree -z` has read so far: its chunks, and how many NUL bytes they hold. An entry ends with its second NUL.
-interface Read {
-  readonly chunks: ReadonlyArray<Uint8Array>;
+/**
+ * What `diff-tree -z` has read so far: its chunks, kept as given and never copied until the one join, and how many NUL bytes they hold.
+ *
+ * @internal
+ */
+export interface Read {
+  readonly chunks: Array<Uint8Array>;
   readonly nuls: number;
 }
 
@@ -204,6 +208,39 @@ const nulsIn = (chunk: Uint8Array): number => {
 
   return count;
 };
+
+/**
+ * The read's step: the chunk joins the list the read was started with, and its NULs are counted.
+ *
+ * **Details**
+ *
+ * The read's start is made fresh for each read, so the step adds to its list in place, and a step costs the same however much is read.
+ *
+ * @internal
+ */
+export const gather = (so: Read, chunk: Uint8Array): Read => {
+  so.chunks.push(chunk);
+
+  return { chunks: so.chunks, nuls: so.nuls + nulsIn(chunk) };
+};
+
+/**
+ * Whether a read holds one entry more than `entries`: an entry of `diff-tree -z` ends with its second NUL.
+ *
+ * @internal
+ */
+export const full =
+  (entries: number) =>
+  (so: Read): boolean =>
+    so.nuls >= 2 * (entries + 1);
+
+// stdout read until it is full, then let go: a fresh list for each read, so `gather` may add to it.
+const firstEntries = (entries: number) =>
+  Sink.reduceWhile(
+    (): Read => ({ chunks: [], nuls: 0 }),
+    (so: Read) => !full(entries)(so),
+    gather,
+  );
 
 /**
  * Like `runner`, for a list whose length the caller limits: stdout is read until it holds one entry more than `entries`, then
@@ -225,21 +262,9 @@ export const lister = (
 
         const errors = yield* Effect.forkScoped(firstText(settings.limits.bytes)(handle.stderr));
 
-        const nothing: Read = { chunks: [], nuls: 0 };
+        const seen = yield* handle.stdout.pipe(Stream.run(firstEntries(entries)), Effect.mapError(unreadable));
 
-        const read = yield* handle.stdout.pipe(
-          Stream.scan(
-            () => nothing,
-            (so, chunk: Uint8Array) => ({ chunks: [...so.chunks, chunk], nuls: so.nuls + nulsIn(chunk) }),
-          ),
-          Stream.takeUntil((so) => so.nuls >= 2 * (entries + 1)),
-          Stream.runLast,
-          Effect.mapError(unreadable),
-        );
-
-        const seen = Option.getOrElse(read, () => nothing);
-
-        if (seen.nuls >= 2 * (entries + 1)) {
+        if (full(entries)(seen)) {
           return yield* new Repository.TooMany({ limit: "files", most: entries });
         }
 
