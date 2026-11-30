@@ -35,7 +35,7 @@ and the root gets one new script that names the pull request's passes:
   `lists only shrink` (`ratchet.ts`, lines 141 to 144).
 - `pnpm lint` (root `package.json`, line 11) runs every `lint:*` script but `lint:dead` at once with `--no-bail`, then
   `lint:dead` alone (alone since https://github.com/kamp-us/tea-fabrika/pull/2757, for memory), and fails if either
-  half failed. 13 passes: `records`, `runbooks`, `oxlint`, `format`, `layers`, `boundaries`, `browser`, `dead`,
+  half failed. 12 passes: `records`, `runbooks`, `oxlint`, `format`, `layers`, `boundaries`, `browser`, `dead`,
   `compiler`, `twin`, `tokens`, `stylelint`.
 - `lint:dead`, `lint:layers` and `lint:boundaries` are the three `code-graph .` passes: each builds the whole repo's
   import graph (`scanned 2432 files` in the logs). `lint:dead` also prunes `unreachable-ledger.json` in place, which is
@@ -60,9 +60,9 @@ figure.
 | `lint:dead` | 89 s | 112 s | 123 s |
 | `lint:layers` | 10.0 s | 12.8 s | 16.2 s |
 | `lint:boundaries` | 10.1 s | 12.6 s | 17.8 s |
-| the other 10 passes, each | 0.6 to 1.9 s | 0.8 to 2.7 s | 2.8 to 5.2 s |
+| the other 9 passes, each | 0.6 to 1.9 s | 0.8 to 2.7 s | 2.8 to 5.2 s |
 | the parallel half (step start to `lint:dead` start) | 11.8 s | 14.7 s | 15.6 s |
-| **the other 10 passes, wall (step start to their last `Done`)** | **4.7 s** | **6.3 s** | **7.0 s** |
+| **the other 9 passes, wall (step start to their last `Done`)** | **4.7 s** | **6.3 s** | **7.0 s** |
 | turbo job pickup (created to started) | 2 s | 28 s | 37 s |
 | turbo job setup before its `turbo` step (checkout, pnpm, install) | 28 s | 32 s | 34 s |
 
@@ -89,7 +89,7 @@ because the owner's decision covers every whole-repo pass.
 - **pnpm's own script selection.** `pnpm run "/<regex>/"` runs every script whose name matches, at once; the current
   `lint` script already uses it, and the logs show it starting four passes together. No new script file is needed.
 - **Turbo, considered and not used.** Turbo could run each pass as a root task (`//#lint:dead`) and cache it. The three
-  code-graph passes read every file, so their cache key changes on every commit and never hits; the other ten take 5 s
+  code-graph passes read every file, so their cache key changes on every commit and never hits; the other nine take 5 s
   in total. A turbo task per pass adds config and buys nothing. Turbo stays as it is.
 
 ## Calls, each decided here
@@ -129,7 +129,7 @@ because the owner's decision covers every whole-repo pass.
    step does not fail the job.
 5. `lists only shrink` runs as today against the pull request's base.
 6. `ci-required` passes on `config`, `turbo`, `workflows` success. The pull request is queued.
-7. The `merge_group` run: step `lint` is skipped; `whole-repo lint` runs `pnpm lint`, all 13 passes, `lint:dead`
+7. The `merge_group` run: step `lint` is skipped; `whole-repo lint` runs `pnpm lint`, all 12 passes, `lint:dead`
    last, about 100 s; the ledger step diffs the pruned file; the ratchet runs against the group's base.
 8. Say the change left an export unused. Step 7's `lint:dead` fails, `turbo` fails, `ci-required` fails, and GitHub
    takes the pull request out of the queue. Its lane fixes it (drop the export, or run `pnpm lint` and commit the
@@ -161,11 +161,11 @@ A step's `if` is compared after trimming a surrounding `${{ ... }}` and spaces, 
 | LS4 | repo test, property | For every script name drawn from (a) to (d), with each pattern taken from between `"/` and `/"` in the script's text and read as `new RegExp(...)`, as pnpm reads `run "/<regex>/"`: `lint-pr` selects it exactly when it is a `lint:` name other than the three; `lint` selects it, or runs it by name (`pnpm run lint:dead`), exactly when it is a `lint:` name. Also, over the real `package.json`, the two selections are those sets. | `lint-pr`'s pattern back to `^lint:(?!dead$)` (layers and boundaries on pull requests: (b) is red); drop the group's `$`, `^lint:(?!dead\|layers\|boundaries)` (`lint:deadline` skipped: (c) is red); `lint`'s pattern narrowed to `^lint:(?!dead$\|layers$)` (the queue loses `lint:layers`: (b) is red); drop the `^` from `lint-pr` (`xlint:foo` selected: (d) is red). |
 
 LS1 to LS3 use no generated inputs: each input is one real file, and each plant is an edit to it. LS4 does, because
-the regexes must hold for passes added later, not just today's 13 names.
+the regexes must hold for passes added later, not just today's 12 names.
 
 **The one thing LS4 assumes**, that pnpm 12.16.1 matches a script name with `new RegExp(<text between the
 slashes>)`: pnpm 12 ships as a native binary, so its source could not be read here. The proof on a stand-in is cheap
-and runs on the laptop: once built, run `pnpm run lint-pr` and see exactly the ten passes start and none of the three
+and runs on the laptop: once built, run `pnpm run lint-pr` and see exactly the nine passes start and none of the three
 (the step log on the pull request's own run shows the same). Write the result in the laws commit body.
 
 ## Generators
@@ -234,7 +234,7 @@ Done-when is a time, so it is read on CI, not tested:
 
 1. On this pull request's last green run, read the `lint` step's seconds (`gh api .../actions/runs/<id>/jobs`). Done
    when it is at most 20 s. Expect about 5 s.
-2. On the first `merge_group` run, check that `whole-repo lint` ran all 13 passes and the ledger step ran (the step
+2. On the first `merge_group` run, check that `whole-repo lint` ran all 12 passes and the ledger step ran (the step
    log), and that `lint` was skipped.
 3. Put both run URLs and the seconds in the pull request body.
 
