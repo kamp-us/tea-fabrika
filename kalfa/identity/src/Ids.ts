@@ -16,6 +16,8 @@ const NAME = /^[A-Za-z0-9_-]{1,64}$/u;
 
 const PREFIX = "ed25519:";
 
+const AGENT_ID = /^[A-Za-z0-9_.:-]{1,255}$/u;
+
 const KEY = /^ed25519:[A-Za-z0-9_-]{43}$/u;
 
 /**
@@ -91,3 +93,21 @@ export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
 );
 
 export type Revision = typeof Revision.Type;
+
+/**
+ * An agent's id: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the shape of a Ledger entry's id, so the id of the entry that joined an agent is its id.
+ *
+ * @category models
+ */
+export const AgentId = Schema.String.check(Schema.isPattern(AGENT_ID)).pipe(Schema.brand("@kalfa/identity/AgentId"));
+
+export type AgentId = typeof AgentId.Type;
+
+/**
+ * An agent's name: 1 to 64 letters, digits, `-` and `_`, unique among its human's agents while it is in.
+ *
+ * @category models
+ */
+export const AgentName = Schema.String.check(Schema.isPattern(NAME)).pipe(Schema.brand("@kalfa/identity/AgentName"));
+
+export type AgentName = typeof AgentName.Type;

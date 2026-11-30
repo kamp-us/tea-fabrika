@@ -1,4 +1,4 @@
-// T2 and S5, the spans. T2: `make` makes one span, `identity.sign`, with the change's tag, the project and the key, and the signer's own span is its child; `Project.created` and `apply` make none. It runs in
+// T2, S5 and T4, the spans. T4: `prove` makes one span, `identity.prove`, and `check` and `sender` make none. T2: `make` makes one span, `identity.sign`, with the change's tag, the project and the key, and the signer's own span is its child; `Project.created` and `apply` make none. It runs in
 // memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Option, Predicate, Result, Stream, type Tracer } from "effect";
@@ -23,6 +23,8 @@ import { MembershipLog } from "./MembershipLog.ts";
 import * as MemoryLog from "./MemoryLog.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
+import { challenges, validProof } from "./SignIn.test-support.ts";
+import * as SignIn from "./SignIn.ts";
 
 // T2. Plant: name the span `identity.make`; leave out the project attribute; leave out the key attribute; make the span in `Project.apply` too; end the span outside the signer's span.
 it.effect.prop(
@@ -204,4 +206,51 @@ it.effect.prop(
       expect(streams.map(endedWith), "each catch-up's span ends").toEqual(["success", "success"]);
     }),
   { arbitrary: { runs: 50, seed: SEED } },
+);
+
+// T4. Plant: name the span `identity.sign-in`; open a span in `check`; leave out the key attribute.
+it.effect.prop(
+  "T4 span: prove makes one span, identity.prove, with the project and the signer's key as its only attributes, the signer's span is its child, and check and sender make none",
+  { scene: sceneTexture, challenge: challenges },
+  ({ scene, challenge }) =>
+    Effect.gen(function* () {
+      const fixture = finalFixture(scene);
+      const { ctx } = fixture;
+      const pair = ctx.world(N.W);
+      const signer: Signed.Signer<never, never> = {
+        key: pair.key,
+        sign: (bytes) => pair.sign(bytes).pipe(Effect.withSpan("signer.sign")),
+      };
+
+      const { exit, spans } = yield* watched(SignIn.prove(ctx.project, challenge, signer));
+      const span = spans.find((each) => each.name === "identity.prove");
+
+      expect(Exit.isSuccess(exit), "it proves").toBe(true);
+      expect(spans.map((each) => each.name).toSorted(), "its span and the signer's, and no other").toEqual([
+        "identity.prove",
+        "signer.sign",
+      ]);
+      expect(attributesOf(span), "the project and the key, and no other").toEqual({
+        "kalfa.identity.project": ctx.project,
+        "kalfa.identity.key": pair.key,
+      });
+      expect(
+        spans.find((each) => each.name === "signer.sign")?.parent.pipe(Option.map((parent) => parent.spanId)),
+        "the signer's span is the child of ours",
+      ).toEqual(Option.map(Option.fromNullishOr(span), (found) => found.spanId));
+
+      // Checking and reading a sender are plain calls: no span.
+      const proof = Exit.isSuccess(exit) ? exit.value : expect.fail("a proof");
+      const { spans: none } = yield* watched(
+        Effect.sync(() => [
+          SignIn.check(fixture.project, proof, challenge),
+          SignIn.check(fixture.project, validProof(ctx.world(N.Z), ctx.project, challenge), challenge),
+          SignIn.check(fixture.project, validProof(ctx.world(N.D), ctx.project, challenge), challenge),
+          fixture.project.sender(pair.key),
+        ]),
+      );
+
+      expect(none.length, "check and sender make no span").toBe(0);
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
 );
