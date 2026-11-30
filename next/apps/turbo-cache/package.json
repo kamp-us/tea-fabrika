@@ -1,0 +1,26 @@
+{
+  "name": "@kampus/turbo-cache",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "This repo's Turborepo remote cache: one Cloudflare Worker and one R2 bucket, declared and deployed through Alchemy. It answers the v8 routes turbo calls, behind one bearer token.",
+  "scripts": {
+    "deploy": "alchemy deploy alchemy.run.ts --stage prod --adopt --yes",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}
