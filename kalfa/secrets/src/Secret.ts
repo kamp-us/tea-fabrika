@@ -19,7 +19,7 @@ import * as Secrets from "./Secrets.ts";
  */
 export interface Secret<N extends string, A, I> extends Effect.Effect<
   Redacted.Redacted<A>,
-  Errors.SecretMissing | Errors.SecretsUnavailable,
+  Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused,
   I | Secrets.Secrets
 > {
   readonly name: N;

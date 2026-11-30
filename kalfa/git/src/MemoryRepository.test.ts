@@ -1,7 +1,8 @@
 // The laws of the in-memory adapter: its ids are git's under both digest layers (M1, M3), its store refuses what git
-// refuses (M2, M4), it holds the files it was given (M5), merges a file against a folder as a conflict (M6), and two seeds
-// of one history are two stores (M7). Its run of the shared laws of Repository is one file a group,
-// MemoryRepository.<group>.test.ts (K6).
+// refuses (M2, M4), it holds the files it was given (M5), merges a file against a folder as a conflict (M6), two seeds
+// of one history are two stores (M7), and a change made in place to a seeded store moves its fingerprint (M8). Its run
+// of the shared laws of Repository is one file a group, MemoryRepository.<group>.test.ts (K6).
+import { isDeepStrictEqual } from "node:util";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
@@ -26,11 +27,15 @@ import {
 import * as MemoryRepository from "./MemoryRepository.ts";
 import {
   build,
+  type Built,
   commitIdFrom,
+  held,
   idAt,
   memorySubject,
   pathFrom,
   refNameFrom,
+  seedBuilt,
+  seedFetchBuilt,
   signature,
   toFile,
   toFileMap,
@@ -39,6 +44,7 @@ import {
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
 import * as RepositoryTest from "./RepositoryTest.ts";
+import type * as Settings from "./Settings.ts";
 import * as Tree from "./Tree.ts";
 
 const Recorded = Schema.Struct({
@@ -227,23 +233,6 @@ it.effect("M3 vector: tree and commit give the tree id and the commit id git gav
   }),
 );
 
-/** What a store holds, as plain data, so a refused call can be seen to have left it as it was. */
-interface Held {
-  readonly commits: ReadonlyArray<string>;
-  readonly trees: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, unknown]>]>;
-  readonly blobs: ReadonlyArray<readonly [string, ReadonlyArray<number>]>;
-  readonly refs: ReadonlyArray<readonly [string, string]>;
-  readonly shallow: ReadonlyArray<string>;
-}
-
-const held = (store: MemoryRepository.Store): Held => ({
-  commits: [...store.commits.keys()],
-  trees: [...store.trees].map(([id, files]) => [id, [...files]] as const),
-  blobs: [...store.blobs].map(([id, content]) => [id, [...content]] as const),
-  refs: [...store.refs],
-  shallow: [...store.shallow],
-});
-
 // Plant: delete the path-conflict check; check only a file beside its direct child, so a file beside one two folders
 // below it passes; delete the missing-tree check in `add`.
 it.effect.prop(
@@ -430,13 +419,15 @@ it.effect.prop(
       ).toEqual([...SHAPE_CLASSES]);
 
       for (const shape of all) {
-        // Built fresh each time: never the object a seed holds, so the comparison below looks inside (Finding 1 of the
-        // plan: `toEqual` passes two references to one object unread).
         const fresh = yield* build(shape.history).pipe(Effect.provide(NodeCrypto.layerDigest));
         const first = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
         const second = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
-        expect(yield* first.fingerprint, `(a) ${shape.label}: the first seed is the history`).toEqual(fresh.store);
-        expect(yield* second.fingerprint, `(a) ${shape.label}: the second seed is the history`).toEqual(fresh.store);
+        expect(yield* first.fingerprint, `(a) ${shape.label}: the first seed is the history`).toEqual(
+          held(fresh.store),
+        );
+        expect(yield* second.fingerprint, `(a) ${shape.label}: the second seed is the history`).toEqual(
+          held(fresh.store),
+        );
 
         const base = first.ids[0];
         const tree = first.trees[0];
@@ -472,12 +463,285 @@ it.effect.prop(
           `(b) ${shape.label}: the first seed holds the tree it edited`,
         ).toBe(true);
 
-        expect(yield* second.fingerprint, `(b) ${shape.label}: the second seed saw no write`).toEqual(fresh.store);
+        expect(yield* second.fingerprint, `(b) ${shape.label}: the second seed saw no write`).toEqual(
+          held(fresh.store),
+        );
         const third = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
         expect(yield* third.fingerprint, `(b) ${shape.label}: a later seed is the history as built`).toEqual(
-          fresh.store,
+          held(fresh.store),
         );
       }
     }).pipe(Effect.scoped),
+  { arbitrary: { runs: 100, seed: 119120 } },
+);
+
+/** A store copied into fresh Maps all the way down, with a handle on each, so a law can change it in place with no cast. */
+const open = (store: MemoryRepository.Store) => {
+  const commits = new Map(store.commits);
+  const trees = new Map([...store.trees].map(([id, entries]) => [id, new Map(entries)] as const));
+  const blobs = new Map([...store.blobs].map(([id, bytes]) => [id, bytes.slice()] as const));
+  const refs = new Map(store.refs);
+  const shallow = new Set(store.shallow);
+
+  return { store: { commits, trees, blobs, refs, shallow }, commits, trees, blobs, refs, shallow };
+};
+
+type Opened = ReturnType<typeof open>;
+
+/** The same store with every Map and Set holding its entries in the other order. */
+const reversed = (store: MemoryRepository.Store): MemoryRepository.Store => ({
+  commits: new Map([...store.commits].reverse()),
+  trees: new Map([...store.trees].reverse().map(([id, entries]) => [id, new Map([...entries].reverse())] as const)),
+  blobs: new Map([...store.blobs].reverse()),
+  refs: new Map([...store.refs].reverse()),
+  shallow: new Set([...store.shallow].reverse()),
+});
+
+const blobIdFrom = (text: string): Tree.BlobId => Schema.decodeUnknownSync(Tree.BlobId)(text);
+
+// The names and ids M8 writes. Drawn refs and paths are lower case and drawn ids are hashes, so no history holds these.
+const M8_REF = refNameFrom("refs/M8/Moved");
+const M8_ADDED_REF = refNameFrom("refs/M8/Added");
+const M8_DELETED_REF = refNameFrom("refs/M8/Deleted");
+const M8_PATH = pathFrom("M8-Path");
+/** A 40-hex id from a short hex text repeated: one digit, or two for the classes that need more ids. */
+const m8Id = (hex: string): string => hex.repeat(40 / hex.length);
+const M8_SIGNATURE = new Commit.Signature({
+  name: "M8",
+  email: "m8@example.test",
+  at: { seconds: 0, offset: "+0000" },
+});
+
+const M8_OTHER_SIGNATURE = new Commit.Signature({
+  name: "M8 other",
+  email: "m8@example.test",
+  at: { seconds: 0, offset: "+0000" },
+});
+
+/** The fields of a commit M8 writes, past its id: each a commit class replaces in turn. */
+type M8Fields = Omit<ConstructorParameters<typeof Commit.Commit>[0], "id">;
+
+const M8_FIELDS: M8Fields = {
+  tree: treeIdFrom(TREE_ID),
+  parents: [],
+  author: M8_SIGNATURE,
+  committer: M8_SIGNATURE,
+  message: "first",
+};
+
+const m8Commit = (id: string, fields: Partial<M8Fields> = {}): Commit.Commit =>
+  new Commit.Commit({ ...M8_FIELDS, ...fields, id: commitIdFrom(id) });
+
+const m8Entry = (blob: string, mode: Tree.Mode = "100644"): Tree.Entry =>
+  new Tree.Entry({ mode, blob: blobIdFrom(blob) });
+
+/** A commit replaced under its own id with one field changed: a class for each field. */
+const replacedCommit = (id: string, fields: Partial<M8Fields>) =>
+  ({
+    quiet: false,
+    setup: ({ commits }: Opened) => commits.set(commitIdFrom(id), m8Commit(id)),
+    change: inPlace(({ commits }) => commits.set(commitIdFrom(id), m8Commit(id, fields))),
+  }) satisfies Omit<ChangeClass, "label">;
+
+/** A tree entry replaced at its own path with one field changed: a class for each field. */
+const replacedEntry = (tree: string, entry: Tree.Entry) =>
+  ({
+    quiet: false,
+    setup: ({ trees }: Opened) => trees.set(treeIdFrom(tree), new Map([[M8_PATH, m8Entry(m8Id("a"))]])),
+    change: inPlace(({ trees }) => trees.get(treeIdFrom(tree))?.set(M8_PATH, entry)),
+  }) satisfies Omit<ChangeClass, "label">;
+
+/**
+ * One way a store can change, or stay as it was. `setup` runs before the read the change is measured against, and
+ * `change` runs between that read and the next. A quiet class must read equal, and a change class unequal.
+ */
+interface ChangeClass {
+  readonly label: (typeof M8_CLASSES)[number];
+  readonly quiet: boolean;
+  readonly setup?: (opened: Opened) => void;
+  readonly change: (opened: Opened, current: MemoryRepository.MemoryStore["Service"]) => Effect.Effect<void>;
+}
+
+const M8_CLASSES = [
+  "(q) no change",
+  "(r) a ref added",
+  "(v) a ref moved",
+  "(d) a ref deleted",
+  "(s) a shallow mark added",
+  "(u) a shallow mark removed",
+  "(c) a commit added under a new id",
+  "(k) a commit replaced under its own id, its tree changed",
+  "(k) a commit replaced under its own id, its parents changed",
+  "(k) a commit replaced under its own id, its author changed",
+  "(k) a commit replaced under its own id, its committer changed",
+  "(k) a commit replaced under its own id, its message changed",
+  "(k) a commit replaced under its own id, its id changed",
+  "(x) a tree added",
+  "(e) an entry added to a held tree",
+  "(w) an entry replaced, its blob changed",
+  "(w) an entry replaced, its mode changed",
+  "(n) a blob added",
+  "(b) a byte of a held blob changed",
+  "(o) the same content in a new order",
+] as const;
+
+const inPlace = (change: (opened: Opened) => void) => (opened: Opened) => Effect.sync(() => change(opened));
+
+const changeClasses: ReadonlyArray<ChangeClass> = [
+  { label: "(q) no change", quiet: true, change: () => Effect.void },
+  {
+    label: "(r) a ref added",
+    quiet: false,
+    change: inPlace(({ refs }) => refs.set(M8_ADDED_REF, commitIdFrom(m8Id("1")))),
+  },
+  {
+    label: "(v) a ref moved",
+    quiet: false,
+    setup: ({ refs }) => refs.set(M8_REF, commitIdFrom(m8Id("1"))),
+    change: inPlace(({ refs }) => refs.set(M8_REF, commitIdFrom(m8Id("2")))),
+  },
+  {
+    label: "(d) a ref deleted",
+    quiet: false,
+    setup: ({ refs }) => refs.set(M8_DELETED_REF, commitIdFrom(m8Id("1"))),
+    change: inPlace(({ refs }) => refs.delete(M8_DELETED_REF)),
+  },
+  {
+    label: "(s) a shallow mark added",
+    quiet: false,
+    change: inPlace(({ shallow }) => shallow.add(commitIdFrom(m8Id("3")))),
+  },
+  {
+    label: "(u) a shallow mark removed",
+    quiet: false,
+    setup: ({ shallow }) => shallow.add(commitIdFrom(m8Id("4"))),
+    change: inPlace(({ shallow }) => shallow.delete(commitIdFrom(m8Id("4")))),
+  },
+  {
+    label: "(c) a commit added under a new id",
+    quiet: false,
+    change: inPlace(({ commits }) => commits.set(commitIdFrom(m8Id("5")), m8Commit(m8Id("5")))),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its tree changed",
+    ...replacedCommit(m8Id("61"), { tree: treeIdFrom(m8Id("7")) }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its parents changed",
+    ...replacedCommit(m8Id("62"), { parents: [commitIdFrom(m8Id("5"))] }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its author changed",
+    ...replacedCommit(m8Id("63"), { author: M8_OTHER_SIGNATURE }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its committer changed",
+    ...replacedCommit(m8Id("64"), { committer: M8_OTHER_SIGNATURE }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its message changed",
+    ...replacedCommit(m8Id("65"), { message: "second" }),
+  },
+  {
+    label: "(k) a commit replaced under its own id, its id changed",
+    quiet: false,
+    setup: ({ commits }) => commits.set(commitIdFrom(m8Id("66")), m8Commit(m8Id("66"))),
+    change: inPlace(({ commits }) => commits.set(commitIdFrom(m8Id("66")), m8Commit(m8Id("67")))),
+  },
+  {
+    label: "(x) a tree added",
+    quiet: false,
+    change: inPlace(({ trees }) => trees.set(treeIdFrom(m8Id("7")), new Map())),
+  },
+  {
+    label: "(e) an entry added to a held tree",
+    quiet: false,
+    setup: ({ trees }) => trees.set(treeIdFrom(m8Id("8")), new Map()),
+    change: inPlace(({ trees }) => trees.get(treeIdFrom(m8Id("8")))?.set(M8_PATH, m8Entry(m8Id("a")))),
+  },
+  { label: "(w) an entry replaced, its blob changed", ...replacedEntry(m8Id("91"), m8Entry(m8Id("b"))) },
+  { label: "(w) an entry replaced, its mode changed", ...replacedEntry(m8Id("92"), m8Entry(m8Id("a"), "100755")) },
+  {
+    label: "(n) a blob added",
+    quiet: false,
+    change: inPlace(({ blobs }) => blobs.set(blobIdFrom(m8Id("c")), Uint8Array.of(1, 2, 3))),
+  },
+  {
+    label: "(b) a byte of a held blob changed",
+    quiet: false,
+    setup: ({ blobs }) => blobs.set(blobIdFrom(m8Id("d")), Uint8Array.of(1, 2, 3)),
+    change: inPlace(({ blobs }) => {
+      const bytes = blobs.get(blobIdFrom(m8Id("d")));
+
+      if (bytes !== undefined) {
+        bytes[0] = (bytes[0] ?? 0) ^ 1;
+      }
+    }),
+  },
+  // Last, so it reorders a store that holds several entries of each kind; its setup makes sure of two shallow marks.
+  {
+    label: "(o) the same content in a new order",
+    quiet: true,
+    setup: ({ shallow }) => {
+      shallow.add(commitIdFrom(m8Id("e")));
+      shallow.add(commitIdFrom(m8Id("f")));
+    },
+    change: (opened, current) => current.set(reversed(opened.store)),
+  },
+];
+
+/** How a read after a change stands to the read before it. */
+const reading = (before: unknown, after: unknown): "one object" | "equal" | "moved" =>
+  before === after ? "one object" : isDeepStrictEqual(before, after) ? "equal" : "moved";
+
+/** The two memory seeds, each over a store the law holds open. */
+const M8_SUBJECTS = [
+  [
+    "memory",
+    (built: Built, config: Settings.Settings) =>
+      Effect.map(seedBuilt(built, config), ({ seeded, current }) => ({ fingerprint: seeded.fingerprint, current })),
+  ],
+  [
+    "memory fetch",
+    (built: Built, config: Settings.Settings) =>
+      Effect.map(seedFetchBuilt(built, built, config), ({ seeded, current }) => ({
+        fingerprint: seeded.fingerprint,
+        current,
+      })),
+  ],
+] as const;
+
+// Plant: `fingerprint: current.get` in `seedBuilt`, every change class red; the same in `seedFetchBuilt` only, the
+// fetch half red; `held` lists commit ids alone, (k) red; `held` drops a commit's tree, parents, author or committer,
+// that (k) red; it drops a commit's id, (k) id red; it drops an entry's mode, (w) mode red; it drops the sort of the shallow marks, (o) red; tree ids alone, (e) red; tree paths alone, (w) red; bytes not
+// copied, (b) red; ref names alone, (v) red; drop the sort, (o) red; a read counter in `held`, (q) red.
+it.effect.prop(
+  "M8 a change made in place moves the fingerprint, on both memory subjects: each change class reads unequal to the read before it, and the quiet classes read equal",
+  { texture: textureArb },
+  ({ texture }) =>
+    Effect.gen(function* () {
+      expect(
+        changeClasses.map(({ label }) => label),
+        "the law runs every change class",
+      ).toEqual([...M8_CLASSES]);
+
+      for (const shape of shapes(texture)) {
+        const built = yield* build(shape.history);
+
+        for (const [name, seed] of M8_SUBJECTS) {
+          const opened = open(built.store);
+          const { fingerprint, current } = yield* seed({ ...built, store: opened.store }, RepositoryTest.settings());
+
+          for (const { label, quiet, setup, change } of changeClasses) {
+            setup?.(opened);
+            const before = yield* fingerprint;
+            yield* change(opened, current);
+            const after = yield* fingerprint;
+            yield* current.set(opened.store);
+            expect(reading(before, after), `${name}, ${shape.label}, ${label}`).toBe(quiet ? "equal" : "moved");
+          }
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layerDigest)),
   { arbitrary: { runs: 100, seed: 119120 } },
 );
