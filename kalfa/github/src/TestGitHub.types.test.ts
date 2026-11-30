@@ -3,6 +3,7 @@
 // holds one law's lines, and its `it` only names the helper.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Layer } from "effect";
+import type { HttpClient } from "effect/http";
 import { CancelRun, Dispatch, ListCheckRuns, Zen } from "./GitHub.test-support.ts";
 import type * as GitHub from "./GitHub.ts";
 import { ListBranches } from "./Pages.test-support.ts";
@@ -238,4 +239,31 @@ const pagesFake = (widened: GitHub.AnyRoute, wideList: readonly [GitHubTest.Answ
 it("T21 type: pages takes a non-empty list of pages, each part of the description's answer at any depth, and only for one GET route with a declared answer", () => {
   // These compile-time laws need tsc, which the lead runs after the build.
   expectTypeOf(pagesFake).toBeFunction();
+});
+
+// N9, the HTTP client stand-in. Plant: leave `Signature` as a requirement of the Layer, and its `toEqualTypeOf` fails; type
+// `appId` as `number | string`, and the text id line compiles.
+const httpClientTypes = () => {
+  const client = GitHubTest.httpClient([GitHubTest.answer(ListCheckRuns, () => ({}))], {
+    apiUrl: "https://github.example/api/v3",
+    app: { appId: 4242, publicKey: "-----BEGIN PUBLIC KEY-----" },
+  });
+
+  expectTypeOf(client).toEqualTypeOf<GitHubTest.Client>();
+  expectTypeOf(client.layer).toEqualTypeOf<Layer.Layer<HttpClient.HttpClient, never, never>>();
+  expectTypeOf(client.sent).returns.toEqualTypeOf<ReadonlyArray<GitHub.Request>>();
+
+  // @ts-expect-error the App id is a number, as GitHub writes it, never its text
+  const textId = GitHubTest.httpClient([], { app: { appId: "4242", publicKey: "" } });
+  // @ts-expect-error an answer is made by answer, refuse or pages, never a bare route
+  const bare = GitHubTest.httpClient([ListCheckRuns]);
+  // @ts-expect-error an answer's reply gives a Reply, never a bare body
+  const loose = GitHubTest.httpClient([{ route: ListCheckRuns.route, reply: () => "{}" }]);
+
+  expectTypeOf([textId, bare, loose]).toBeArray();
+};
+
+it("N9 type: httpClient gives a Client whose layer needs nothing and fails with nothing, takes a number as the App id, and takes only answers", () => {
+  // These compile-time laws need tsc, which the lead runs after the build.
+  expectTypeOf(httpClientTypes).toBeFunction();
 });
