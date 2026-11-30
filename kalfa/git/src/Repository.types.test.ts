@@ -7,9 +7,10 @@ import type * as Digest from "effect/crypto/Digest";
 import type * as FileSystem from "effect/FileSystem";
 import type { ChildProcessSpawner } from "effect/process";
 import type { Commit, Signature } from "./Commit.ts";
-import type * as CommitEdit from "./CommitEdit.ts";
+import * as CommitEdit from "./CommitEdit.ts";
 import type { CommitId } from "./CommitId.ts";
 import type { Diff, PatchId } from "./Diff.ts";
+import * as Lookup from "./internal/lookup.ts";
 import type * as MemoryRepository from "./MemoryRepository.ts";
 import type * as MergeCommit from "./MergeCommit.ts";
 import type * as ProcessRepository from "./ProcessRepository.ts";
@@ -510,4 +511,19 @@ it("T4 scenario: RefNotCommit names the ref as a RefName, so text that is no ref
   expect(Result.isSuccess(decode("refs/heads/main")), "a ref name decodes").toBe(true);
   expect(Result.isFailure(decode("refs/heads/a b")), "a space is no ref name").toBe(true);
   expect(Result.isFailure(decode("main")), "a branch name is no ref name").toBe(true);
+});
+
+// T6. Plant: export a copy of the check that skips links, and the identity line fails; type `at` as plain text to a boolean, and the type line fails.
+const editCheck = () => {
+  expectTypeOf(CommitEdit.check).toEqualTypeOf<
+    (changes: Repository.Edit, at: CommitEdit.At) => Result.Result<void, Repository.NotAFile | Repository.PathInTheWay>
+  >();
+  expectTypeOf<CommitEdit.At>().toEqualTypeOf<(path: string) => CommitEdit.Kind | undefined>();
+  expectTypeOf<CommitEdit.Kind>().toEqualTypeOf<"file" | "folder" | "link" | "submodule">();
+};
+
+it("T6 scenario: CommitEdit.check is the very check both git adapters use, with the edit, the lookup and the two failures as its types", () => {
+  // scenario: the identity of an export at head; no generated input says which function a module gives.
+  expectTypeOf(editCheck).toBeFunction();
+  expect(CommitEdit.check, "the same function, not a copy").toBe(Lookup.check);
 });

@@ -10,10 +10,12 @@ import * as ChangeRequest from "./ChangeRequest.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as Errors from "./Errors.ts";
 import * as HostAccount from "./HostAccount.ts";
+import * as HostCommit from "./HostCommit.ts";
 import * as Codehost from "./index.ts";
 import * as Read from "./Read.ts";
 import * as RepositoryPath from "./RepositoryPath.ts";
 import * as Settings from "./Settings.ts";
+import * as Write from "./Write.ts";
 
 // The one package of this repository a kalfa package may name as a dev dependency, and only there: the shared test
 // settings its vitest.config.ts merges (the owner's yes of 2026-11-28; decisions 0098 and 0047).
@@ -107,7 +109,7 @@ it("K1 scenario: the manifest is a private package whose only kalfa dependencies
   }
 });
 
-// K2. Plant: leave `Errors` out of the root; export a copy of `Read` and not the module itself.
+// K2. Plant: leave `Errors` out of the root; export a copy of `Read` and not the module itself; leave `Write` out of the root.
 it("K2 scenario: the root entry point gives the modules of the core, the very ones their files make", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
   expect(Codehost.CodeHost, "the service").toBe(CodeHost);
@@ -117,4 +119,6 @@ it("K2 scenario: the root entry point gives the modules of the core, the very on
   expect(Codehost.RepositoryPath, "the repository path").toBe(RepositoryPath);
   expect(Codehost.Errors, "the errors").toBe(Errors);
   expect(Codehost.Settings, "the settings").toBe(Settings);
+  expect(Codehost.Write, "the writes").toBe(Write);
+  expect(Codehost.HostCommit, "the host commit").toBe(HostCommit);
 });

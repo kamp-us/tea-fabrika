@@ -1,11 +1,24 @@
-// M1 and M2: the memory host. M1 is its own value and controls; M2 runs the shared laws of `/test` on it. They run in memory on every pull request.
+// M1 to M3: the memory host. M1 is its own value and controls for change requests, M3 for commits; M2 runs both suites of `/test` on it. They run in
+// memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Effect, Option, Result } from "effect";
+import type { CommitId } from "@kalfa/git/CommitId";
+import { Effect, HashMap, Option, Result } from "effect";
 import type * as ChangeRequest from "./ChangeRequest.ts";
-import { byId, listing, plain, scene, SEED, worldFrom } from "./CodeHost.test-support.ts";
+import { byId, listing, plain, scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
+import * as CodeHost from "./CodeHost.ts";
 import * as CodeHostTest from "./CodeHostTest.ts";
 import { HostRefused } from "./Errors.ts";
+import {
+  COMMIT_REACHED,
+  commitScene,
+  commitWorld,
+  reachedCommits,
+  type Seed,
+  type Trouble,
+} from "./HostCommit.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
+import type { RepositoryPath } from "./RepositoryPath.ts";
+import * as Write from "./Write.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
@@ -114,10 +127,189 @@ CodeHostTest.suite(
   { runs: 100, timeout: 60_000 },
 );
 
-// Vitest runs the tests of a file in order, so this one runs after every law the suite call above made.
-it("M2 scenario: the suite ran every law it holds to its end on the memory host", () => {
-  // scenario: the suite's own tally; no generated input says which laws a suite names.
-  expect(CodeHostTest.lawsRun("memory"), "every law of the shared suite ran to its end on /memory").toEqual(
-    CodeHostTest.LAWS,
+/** A host holding a seed, built through `hold` and `point`. */
+const seeded = (seed: Seed): MemoryHost.Host =>
+  seed.repositories.reduce((host, { repository, commits, branches }) => {
+    const held = commits.reduce(
+      (each, { id, ...commit }) => Result.getOrThrow(MemoryHost.hold(each, repository, id, commit)),
+      host,
+    );
+
+    return branches.reduce(
+      (each, [branch, at]) => Result.getOrThrow(MemoryHost.point(each, repository, branch, Option.some(at))),
+      held,
+    );
+  }, MemoryHost.empty);
+
+const store = (host: MemoryHost.Host, repository: RepositoryPath) => HashMap.get(host.repositories, repository);
+
+/** What a host holds of commits, as plain data: each repository's commit ids and branches, the troubles, and how many it made. */
+const shownCommits = (host: MemoryHost.Host) => ({
+  repositories: [...HashMap.toEntries(host.repositories)]
+    .map(([repository, each]) => ({
+      repository,
+      commits: [...HashMap.toEntries(each.commits)]
+        .map(([id, commit]) => `${id} ${commit.parents.join(",")} ${commit.files.size}`)
+        .toSorted(),
+      branches: [...HashMap.toEntries(each.branches)].map(([branch, at]) => `${branch} ${at}`).toSorted(),
+    }))
+    .toSorted((a, b) => (a.repository < b.repository ? -1 : 1)),
+  troubles: [...host.troubles].map(([name, trouble]) => `${name} ${trouble._tag}`),
+  made: host.made,
+});
+
+const heldCount = (host: MemoryHost.Host): number =>
+  [...HashMap.values(host.repositories)].reduce((sum, each) => sum + HashMap.size(each.commits), 0);
+
+const toMemory = (trouble: Trouble): MemoryHost.Trouble =>
+  trouble._tag === "Unclear" ? new MemoryHost.Unclear({ applies: trouble.applies }) : trouble;
+
+// M3. Plant: change the troubles map in place, so a value read before `trouble` shows the step; give the first new id `000…01` while a seed holds it.
+it.effect.prop(
+  "M3 the memory host's commits: commit, hold, point, trouble and clear leave the host they were given as it was, hold and point fail BadHost with their reason, a failed write leaves the held commits as they were, and a new id is never a seeded one",
+  { drawn: commitScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = commitWorld(drawn);
+      expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
+
+      const host = seeded(world.seed);
+      const view = shownCommits(host);
+      const seededIds: ReadonlyArray<CommitId> = [world.c0, world.c1, world.cf];
+
+      const made = MemoryHost.commit(host, world.asks.a);
+      expect(Result.isSuccess(made), "the commit is made").toBe(true);
+
+      const id = Result.isSuccess(made) ? made.success[1] : undefined;
+      expect(
+        seededIds,
+        "a new id is never a seeded one, though a seed holds the first a host could make",
+      ).not.toContain(id);
+      expect(world.cf, "the seed holds the first id a host could make").toBe(`${"0".repeat(39)}1`);
+      expect(shownCommits(host), "commit leaves the host it was given as it was").toEqual(view);
+
+      const next = Result.isSuccess(made) ? made.success[0] : host;
+      expect(heldCount(next), "and the host it gives holds one more").toBe(heldCount(host) + 1);
+      expect(next.made, "and has made one").toBe(host.made + 1);
+
+      const other = Result.isSuccess(made) ? MemoryHost.commit(next, world.asks.newFresh) : made;
+      expect(Result.isSuccess(other) ? [...seededIds, id] : [], "the next new id is new too").not.toContain(
+        Result.isSuccess(other) ? other.success[1] : id,
+      );
+
+      const steps: ReadonlyArray<readonly [string, () => unknown]> = [
+        [
+          "hold",
+          () =>
+            MemoryHost.hold(host, world.repository, world.cf, {
+              parents: [world.c1],
+              message: world.message,
+              files: world.files1,
+            }),
+        ],
+        ["point", () => MemoryHost.point(host, world.repository, world.branches.x, Option.none())],
+        [
+          "point to a new branch",
+          () => MemoryHost.point(host, world.repository, world.branches.fresh, Option.some(world.c0)),
+        ],
+        ["trouble", () => MemoryHost.trouble(host, "commit", new HostRefused({}))],
+        ["clear", () => MemoryHost.clear(MemoryHost.trouble(host, "commit", new HostRefused({})), "commit")],
+      ];
+
+      for (const [label, step] of steps) {
+        step();
+        expect(shownCommits(host), `${label} leaves the host it was given as it was`).toEqual(view);
+      }
+
+      const troubled = MemoryHost.trouble(host, "commit", new MemoryHost.Unclear({ applies: true }));
+      expect(shownCommits(troubled).troubles, "trouble sets one").toEqual(["commit Unclear"]);
+      expect(shownCommits(MemoryHost.clear(troubled, "commit")).troubles, "clear takes it off").toEqual([]);
+      expect(shownCommits(troubled).troubles, "and leaves the value it was given").toEqual(["commit Unclear"]);
+
+      const reason = (result: Result.Result<MemoryHost.Host, MemoryHost.BadHost>) =>
+        Result.isFailure(result) ? result.failure.reason : "a host";
+
+      expect(
+        reason(MemoryHost.hold(host, world.repository, world.c0, { parents: [], message: "x", files: new Map() })),
+        "hold of an id held in that repository: held",
+      ).toBe("held");
+      expect(
+        reason(
+          MemoryHost.hold(host, world.repository, world.cf, { parents: [world.cf], message: "x", files: new Map() }),
+        ),
+        "hold of a commit whose parent is not held there: not held",
+      ).toBe("not held");
+      expect(
+        reason(MemoryHost.point(host, world.repository, world.branches.x, Option.some(world.cf))),
+        "point to a commit not held there: not held",
+      ).toBe("not held");
+      expect(
+        reason(
+          MemoryHost.hold(host, world.repository, world.cf, { parents: [world.c1], message: "x", files: new Map() }),
+        ),
+        "the fork's id is free in this repository",
+      ).toBe("a host");
+
+      const seen = yield* Effect.gen(function* () {
+        const controls = yield* MemoryHost.MemoryHost;
+        const writer = yield* CodeHost.Writer;
+        const before = heldCount(yield* controls.get);
+        const failed = yield* Effect.result(writer.write(Write.Write.commit(world.asks.staleBack)));
+        const afterFailed = yield* controls.get;
+        yield* controls.update((each) => Result.succeed(MemoryHost.trouble(each, "commit", new HostRefused({}))));
+        const refused = yield* Effect.result(writer.write(Write.Write.commit(world.asks.a)));
+        const afterRefused = yield* controls.get;
+
+        return { before, failed, afterFailed, refused, afterRefused };
+      }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
+
+      expect(Result.isFailure(seen.failed), "a stale write fails").toBe(true);
+      expect(heldCount(seen.afterFailed), "and leaves the held commits as they were").toBe(seen.before);
+      expect(shownCommits(seen.afterFailed), "and the whole host").toEqual(view);
+      expect(Result.isFailure(seen.refused), "a refused write fails").toBe(true);
+      expect(heldCount(seen.afterRefused), "and leaves the held commits as they were").toBe(seen.before);
+    }),
+  RUNS,
+);
+
+// M2, the host commit laws. Plant: leave this call out, so no H law runs and the tally below fails.
+CodeHostTest.hostCommits(
+  "memory",
+  {
+    host: (seed) => MemoryHost.layer(seeded(seed), withMost(1000)),
+    branch: (repository, name) =>
+      Effect.map(
+        MemoryHost.MemoryHost.use((controls) => controls.get),
+        (host) => Option.flatMap(store(host, repository), (each) => HashMap.get(each.branches, name)),
+      ),
+    commit: (repository, id) =>
+      Effect.map(
+        MemoryHost.MemoryHost.use((controls) => controls.get),
+        (host) => Option.flatMap(store(host, repository), (each) => HashMap.get(each.commits, id)),
+      ),
+    point: (repository, name, to) =>
+      MemoryHost.MemoryHost.use((controls) =>
+        controls.update((host) => MemoryHost.point(host, repository, name, to)),
+      ).pipe(Effect.orDie),
+    trouble: (trouble) =>
+      MemoryHost.MemoryHost.use((controls) =>
+        controls.update((host) =>
+          Result.succeed(
+            Option.match(trouble, {
+              onNone: () => MemoryHost.clear(host, "commit"),
+              onSome: (each) => MemoryHost.trouble(host, "commit", toMemory(each)),
+            }),
+          ),
+        ),
+      ).pipe(Effect.orDie),
+  },
+  { runs: 100, timeout: 60_000 },
+);
+
+// Vitest runs the tests of a file in order, so this one runs after every law the suite calls above made.
+it("M2 scenario: both suites ran every law they hold to their end on the memory host", () => {
+  // scenario: the suites' own tally; no generated input says which laws a suite names.
+  expect(CodeHostTest.lawsRun("memory"), "every law of both shared suites ran to its end on /memory").toEqual(
+    [...CodeHostTest.LAWS, ...CodeHostTest.COMMIT_LAWS].toSorted(),
   );
 });
