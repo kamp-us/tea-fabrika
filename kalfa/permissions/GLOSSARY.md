@@ -48,6 +48,14 @@ _Avoid_: except, but not, difference
 A rule that follows a relation from the object to the subjects holding it, and holds when the checked subject holds a relation or permission on one of those.
 _Avoid_: through, via, from, traverse, tuple to userset
 
+**Reference**:
+One subject or one object: a declared type and an id, written `type:id`. SpiceDB calls it an object reference.
+_Avoid_: ref, key, handle, address, URN
+
+**Relationship store**:
+Where the kept relationships are read from. A check reads it, and `@kalfa/permissions/memory` is one.
+_Avoid_: tuple store, datastore, repository, relationships database
+
 **Proof**:
 What a passed check gives back, sealed, so a step cannot run without it.
 _Avoid_: grant, token, ticket
