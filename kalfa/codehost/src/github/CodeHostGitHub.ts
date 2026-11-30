@@ -66,11 +66,24 @@ const classOf = (pull: Pull): Option.Option<Tag> =>
     Match.exhaustive,
   );
 
+// GitHub's reserved login of the stand-in account it gives a deleted account's work. GitHub reserves the name, so no person holds it.
+const GHOST = "ghost";
+
+/**
+ * A pull request's author, in the core's encoded form: GitHub says a deleted account two ways, `user: null` and its `ghost` stand-in, and both
+ * are the ghost. Any other login is an account, one that only starts or ends with `ghost` too.
+ */
+const authorOf = (user: Pull["user"]) =>
+  user === null || user.login === GHOST
+    ? { _tag: "Ghost" as const }
+    : { _tag: "Account" as const, account: { id: user.id, name: user.login } };
+
 /**
  * A pull request of the repository asked, as a change request. It is written in the core's encoded form and decoded by the
  * core's Schema, so every check of the core's words runs. The id is the asked path, never GitHub's spelling, and so is the
- * source of a pull from the repository itself, told by GitHub's repository id. GitHub's `null` for a deleted fork or account is
- * the core's `null`, a part that is gone. A gone fork is never the asked repository: GitHub answered from that one.
+ * source of a pull from the repository itself, told by GitHub's repository id. GitHub's `null` for a deleted fork is the core's
+ * `null`, a source repository that is gone. A gone fork is never the asked repository: GitHub answered from that one. A deleted
+ * author is the ghost, however GitHub says it.
  */
 const changeRequest = (asked: RepositoryPath, pull: Pull): Effect.Effect<ChangeRequest.ChangeRequest, HostUnreadable> =>
   Option.match(classOf(pull), {
@@ -88,8 +101,7 @@ const changeRequest = (asked: RepositoryPath, pull: Pull): Effect.Effect<ChangeR
         newest: pull.head.sha,
         title: pull.title,
         description: pull.body ?? "",
-        // GitHub's `ghost` stand-in is an account it has, and is read as one.
-        author: pull.user === null ? null : { id: pull.user.id, name: pull.user.login },
+        author: authorOf(pull.user),
         ...(tag === "Merged" ? { mergedAs: pull.merge_commit_sha } : {}),
       }).pipe(Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) }))),
   });

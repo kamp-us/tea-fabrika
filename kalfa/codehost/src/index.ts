@@ -13,6 +13,13 @@
 export * as AccessGrant from "./AccessGrant.ts";
 
 /**
+ * Who opened a change request: a host account, or the ghost.
+ *
+ * @category models
+ */
+export * as Author from "./Author.ts";
+
+/**
  * The change request classes, its id, source branch and filter.
  *
  * @category models
