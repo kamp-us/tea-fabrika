@@ -81,7 +81,6 @@
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
     { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },
     { "files": ["kalfa/config/src/Cli.test.ts"], "rules": { "max-lines": ["error", 1150] } },
-    { "files": ["kalfa/config/src/SettingGroup.disk.test.ts"], "rules": { "max-lines": ["error", 1075] } },
     { "files": ["kalfa/config/src/SettingGroup.edit.test-support.ts"], "rules": { "max-lines": ["error", 1475] } },
     { "files": ["kalfa/config/src/SettingGroup.flags.test.ts"], "rules": { "max-lines": ["error", 1328] } },
     { "files": ["kalfa/config/src/SettingGroup.live.test.ts"], "rules": { "max-lines": ["error", 1970] } },
