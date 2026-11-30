@@ -1,11 +1,12 @@
 # @kalfa/ledger
 
 The Ledger: an append-only log of entries kept in named streams. The package holds the shapes every user of the Ledger types against, the errors it
-answers with, the memory ledger (`@kalfa/ledger/memory`), the SQLite ledger (`@kalfa/ledger/sqlite`) and the laws every provider passes
-(`@kalfa/ledger/test`) (https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+answers with, the memory ledger (`@kalfa/ledger/memory`), the SQLite ledger (`@kalfa/ledger/sqlite`), the Ledger in a Durable Object of its own
+(`@kalfa/ledger/cloudflare`) and the laws every provider passes (`@kalfa/ledger/test`) (https://github.com/kamp-us/tea-fabrika/issues/2082). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
 It imports one other package of this repository, `@kalfa/diagnostics`, for the hidden cause its failures hold (`Hidden.Cause`), and no Node module and no telemetry. Its other dependency is a hash, `fast-sha256`, used in one file.
-The SQLite ledger's one driver that is no part of Node, `better-sqlite3`, is an optional peer: only an app that makes one loads it.
+The SQLite ledger's one driver that is no part of Node, `better-sqlite3`, is an optional peer: only an app that makes one loads it. So are Alchemy's two
+packages, `@alchemy.run/cloudflare` and `alchemy`: only an app that imports `@kalfa/ledger/cloudflare` loads them.
 
 ## The calls
 
@@ -351,6 +352,8 @@ const program = Effect.gen(function* () {
   step of one may append to the other. Two builds over the *same* database are not supported: each would hear only its own appends in `wait`, and nothing
   catches it.
 - **Reads are not paged.** A read takes every matching entry of its stream in one `SELECT`, as the memory ledger takes its whole slice.
+- **The encoding is checked without a pragma.** The build reads the byte length of the text `a` (1 in UTF-8, 2 in UTF-16), the very compare a list makes,
+  since a Durable Object's SQLite refuses `PRAGMA encoding`.
 
 ### For a provider
 
@@ -361,6 +364,66 @@ atomic change kept an entry. A `Draft` is the storage seen synchronously (`get`,
 `Failed` holding the failure: the core records the first one, lets no later Draft call reach the storage, and the atomic change fails with it, keeping nothing. The core checks a stream name and an id
 before any Draft call, so a value past the types never reaches a provider. The memory ledger is a Draft over its one state, and the SQLite ledger a Draft over
 its statements.
+
+## The Ledger on Cloudflare
+
+```ts
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import { Effect, Layer, Scope } from "effect";
+import { defaults, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
+import * as LedgerCloudflare from "@kalfa/ledger/cloudflare";
+
+// The app's class. It runs the Ledger and nothing of any program (decisions 0076 and 0090).
+export class AppLedger extends Cloudflare.DurableObject<AppLedger, LedgerCloudflare.Calls>()("AppLedger") {}
+
+export const AppLedgerLive = AppLedger.make(
+  Effect.succeed(
+    Effect.gen(function* () {
+      const ledger = yield* Layer.buildWithScope(LedgerCloudflare.layer(defaults, [Quota]).pipe(Layer.provide(quota)), yield* Scope.make());
+
+      return yield* LedgerCloudflare.serve.pipe(Effect.provide(ledger)); // append, read, wait, streams
+    }).pipe(Effect.orDie), // a build that fails is an object that refuses to start
+  ),
+);
+
+// A program's object, elsewhere in the Worker: it reads, decides, and appends once (decision 0090).
+const takeover = Effect.gen(function* () {
+  const ledger = yield* RemoteLedger;
+  const head = yield* ledger.wait("program/p1/journal", Revision.make(0));
+
+  return yield* ledger.append("program/p1/journal", EntryId.make("takeover-7"), { type: "TookOver", body: {} }, { expectedRevision: head });
+}).pipe(Effect.provide(LedgerCloudflare.stub(yield* AppLedger.from(Host), "app")));
+// Placed, or RevisionConflict decoded across the object call: never Unreachable, never BadRow
+```
+
+The Ledger object is the Durable Object the Ledger runs in, apart from every program. The app owns its class, as Transport's gateway leaves its class to the
+app; the package gives three pieces.
+
+- **`layer(settings?, admissions?)`** is the full Ledger on the object's own SQLite, through `/sqlite`, under both keys, with the app's admissions. The
+  settings' schema is checked first, as every provider's is; then a `limits.bytes` above `ROW_LIMIT` (2,000,000, the platform's row limit) dies when the layer
+  is built, naming the value and the row limit, so the object refuses to start and no table is made. An entry of exactly `ROW_LIMIT` counted bytes fits one
+  row. The database is the platform's `sql.exec` and its `transactionSync`, which this repository patches into Alchemy until a release has it.
+- **`serve`** gives the four `Calls` the class hands the platform: `append`, `read`, `wait` and `streams`. Each takes a plain record and answers data: an
+  `Exit` written by an Effect schema, a refusal, a failure and a defect included, so no call ever fails across the platform. A call that is not that shape dies
+  naming the call. A failure's cause crosses as `<redacted>`, so no storage error's text leaves the object. `serve` asks for the `RemoteLedger`, so the class
+  has no `transaction` to reach: a transaction and every admission run in the object only, never from another object's code. A wait is held for at most one
+  turn of 20 seconds and answers none when the turn ends.
+- **`stub(namespace, name)`** is the `RemoteLedger` every other object gets: `namespace.getByName(name)` on each call, where `namespace` is Alchemy's
+  namespace of the app's class as it is. It checks each append by steps 1 to 7 before it sends it (so an entry the Ledger refuses never crosses, and `TooBig`
+  stays the object's, since only it knows its limit) and runs the read, wait and list guards with the Ledger's own texts. It decodes each answer: one that does
+  not decode, or a line that is no JSON, fails `BadRow`; a call that never reached the object, and a read or a list that broke, fail `Unreachable`, each with
+  what went wrong as a hidden cause. A wait asks again after each empty turn.
+- **Spans.** Each stub call ends one span, `ledger.<call>`, of kind `client`, with `rpc.system.name` `workers_rpc`, `rpc.method` `Ledger/<call>`,
+  `server.address` the object's name, and `error.type` when it failed (`_OTHER` for a defect). A read's and a list's span lasts their stream, and a wait's
+  covers every turn. It holds no stream, id, type, body or metadata: the Ledger object's own spans, its children when the class is in the same Worker, hold the
+  names.
+- **What only a real deploy shows.** Local workerd runs every object of a Worker on one thread: an append to the Ledger object waits while another object of
+  the Worker spins, and answers once the spin ends (probe R4, law C7). Whether production keeps a spinning object off the Ledger's thread is not measured
+  here. A wait keeps the caller's object awake for its turn, and a read takes a whole stream into the object's memory (128 MB), as above.
+
+The laws run twice: on a stand-in of the platform's storage and object call in Node, on every pull request (`Object.test.ts`, `Stub.test.ts`), and on real
+workerd under Alchemy's local dev (`Probe.integration.test.ts`, `Laws.integration.test.ts`, `pnpm --filter @kalfa/ledger test:integration`), never on a
+laptop.
 
 ## One append, step by step
 
@@ -386,12 +449,12 @@ Every provider keeps this order, and `internal/checks.ts` holds it as two pure f
 
 ## The laws every provider passes
 
-`@kalfa/ledger/test` gives `suite`, `transactions`, `spans` and `stamps`, which take a `Subject` (how to make an empty ledger of the provider's kind with some
-settings, given as the Ledger and the `RemoteLedger`) and the number of runs and the time limit of each law, and `waits` and `streams`, which take a
-`RemoteSubject` (the same, given as the `RemoteLedger` alone, as a client over a connection has it; every `Subject` is one). `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
-expected revision and the two callers at one head, that no refusal holds a body or metadata, and that both keys of one build are one ledger). `waits`
+`@kalfa/ledger/test` gives `transactions`, `spans` and `stamps`, which take a `Subject` (how to make an empty ledger of the provider's kind with some
+settings, given as the Ledger and the `RemoteLedger`) and the number of runs and the time limit of each law, and `suite`, `waits` and `streams`, which take a
+`RemoteSubject` (the same, given as the `RemoteLedger` alone, as a client over a connection or a stub has it; every `Subject` is one). `suite` holds the behavior laws (revisions and positions, reads, the clock, the size limit, resends, reused ids, the
+expected revision and the two callers at one head, and that no refusal holds a body or metadata). Each group lives in a file of its own under `src/laws/`. `waits`
 holds the laws of a wait (at once when past, only once grown, many at once, no reader's code inside an append, its guards), and `streams` those of a list
-(each matching name once, only kept streams, its guards). `transactions` holds the laws of a transaction (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
+(each matching name once, only kept streams, its guards). `transactions` holds the laws of a transaction, and that both keys of one build are one ledger (a step sees its own appends, all or nothing, inside answers as outside, a step is synchronous, the guards of a read, two callers founding one stream), which a provider with a `transaction` passes. `spans` holds the span and log laws, which a provider that
 makes its spans on the Ledger's own side runs apart. `stamps` holds the laws of stamps (two slots filled, read once in the caller's context, nothing in the ledger reads a slot, resends, the trace slot, spans, and a wrong build), and wraps the subject's ledger itself, so every provider runs it unchanged. `admissions` holds the laws of admissions (every admission in order, a refusal
 undoes everything, an admission's append runs none, the id and the checks first, every entry, inside a step, the handle, broken admissions, and what an
 admission cannot change) and `admissionSpans` their span and secret laws; they take an `AdmissionSubject`, how to make the provider's ledger with some
