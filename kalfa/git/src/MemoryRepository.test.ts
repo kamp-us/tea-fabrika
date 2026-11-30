@@ -29,6 +29,7 @@ import {
   build,
   type Built,
   commitIdFrom,
+  held,
   idAt,
   memorySubject,
   pathFrom,
@@ -232,23 +233,6 @@ it.effect("M3 vector: tree and commit give the tree id and the commit id git gav
   }),
 );
 
-/** What a store holds, as plain data, so a refused call can be seen to have left it as it was. */
-interface Held {
-  readonly commits: ReadonlyArray<string>;
-  readonly trees: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, unknown]>]>;
-  readonly blobs: ReadonlyArray<readonly [string, ReadonlyArray<number>]>;
-  readonly refs: ReadonlyArray<readonly [string, string]>;
-  readonly shallow: ReadonlyArray<string>;
-}
-
-const held = (store: MemoryRepository.Store): Held => ({
-  commits: [...store.commits.keys()],
-  trees: [...store.trees].map(([id, files]) => [id, [...files]] as const),
-  blobs: [...store.blobs].map(([id, content]) => [id, [...content]] as const),
-  refs: [...store.refs],
-  shallow: [...store.shallow],
-});
-
 // Plant: delete the path-conflict check; check only a file beside its direct child, so a file beside one two folders
 // below it passes; delete the missing-tree check in `add`.
 it.effect.prop(
@@ -435,13 +419,15 @@ it.effect.prop(
       ).toEqual([...SHAPE_CLASSES]);
 
       for (const shape of all) {
-        // Built fresh each time: never the object a seed holds, so the comparison below looks inside (Finding 1 of the
-        // plan: `toEqual` passes two references to one object unread).
         const fresh = yield* build(shape.history).pipe(Effect.provide(NodeCrypto.layerDigest));
         const first = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
         const second = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
-        expect(yield* first.fingerprint, `(a) ${shape.label}: the first seed is the history`).toEqual(fresh.store);
-        expect(yield* second.fingerprint, `(a) ${shape.label}: the second seed is the history`).toEqual(fresh.store);
+        expect(yield* first.fingerprint, `(a) ${shape.label}: the first seed is the history`).toEqual(
+          held(fresh.store),
+        );
+        expect(yield* second.fingerprint, `(a) ${shape.label}: the second seed is the history`).toEqual(
+          held(fresh.store),
+        );
 
         const base = first.ids[0];
         const tree = first.trees[0];
@@ -477,10 +463,12 @@ it.effect.prop(
           `(b) ${shape.label}: the first seed holds the tree it edited`,
         ).toBe(true);
 
-        expect(yield* second.fingerprint, `(b) ${shape.label}: the second seed saw no write`).toEqual(fresh.store);
+        expect(yield* second.fingerprint, `(b) ${shape.label}: the second seed saw no write`).toEqual(
+          held(fresh.store),
+        );
         const third = yield* memorySubject.seed(shape.history, RepositoryTest.settings());
         expect(yield* third.fingerprint, `(b) ${shape.label}: a later seed is the history as built`).toEqual(
-          fresh.store,
+          held(fresh.store),
         );
       }
     }).pipe(Effect.scoped),

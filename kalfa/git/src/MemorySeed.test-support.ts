@@ -99,12 +99,71 @@ const builtOnce = new WeakMap<History, Built>();
 
 const builtFor = (history: History): Effect.Effect<Built, never, Digest.Digest> =>
   Effect.suspend(() => {
-    const held = builtOnce.get(history);
+    const cached = builtOnce.get(history);
 
-    return held === undefined
+    return cached === undefined
       ? Effect.tap(build(history), (built) => Effect.sync(() => builtOnce.set(history, built)))
-      : Effect.succeed(held);
+      : Effect.succeed(cached);
   });
+
+// Type aliases, never interfaces: only an object literal type is a `Plain`.
+type HeldSignature = {
+  readonly name: string;
+  readonly email: string;
+  readonly seconds: number;
+  readonly offset: string;
+};
+
+type HeldCommit = {
+  readonly tree: string;
+  readonly parents: ReadonlyArray<string>;
+  readonly author: HeldSignature;
+  readonly committer: HeldSignature;
+  readonly message: string;
+};
+
+/** What a memory store holds, as plain data: each list sorted by key, each byte copied, no part shared with the store. */
+export type Held = {
+  readonly commits: ReadonlyArray<readonly [string, HeldCommit]>;
+  readonly trees: ReadonlyArray<readonly [string, ReadonlyArray<readonly [path: string, mode: string, blob: string]>]>;
+  readonly blobs: ReadonlyArray<readonly [string, Uint8Array]>;
+  readonly refs: ReadonlyArray<readonly [string, string]>;
+  readonly shallow: ReadonlyArray<string>;
+};
+
+/** The entries of a Map sorted by key, so the same content in another order reads the same. */
+const byKey = <A>(entries: Iterable<readonly [string, A]>): Array<readonly [string, A]> =>
+  [...entries].sort(([one], [two]) => (one < two ? -1 : one > two ? 1 : 0));
+
+const heldSignature = (signature: Commit.Signature): HeldSignature => ({
+  name: signature.name,
+  email: signature.email,
+  seconds: signature.at.seconds,
+  offset: signature.at.offset,
+});
+
+/** The store read out as plain data, every field copied, so a change made in place to the store shows against it. */
+export const held = (store: MemoryRepository.Store): Held => ({
+  commits: byKey(store.commits).map(
+    ([id, commit]) =>
+      [
+        id,
+        {
+          tree: commit.tree,
+          parents: [...commit.parents],
+          author: heldSignature(commit.author),
+          committer: heldSignature(commit.committer),
+          message: commit.message,
+        },
+      ] as const,
+  ),
+  trees: byKey(store.trees).map(
+    ([id, entries]) => [id, byKey(entries).map(([path, entry]) => [path, entry.mode, entry.blob] as const)] as const,
+  ),
+  blobs: byKey(store.blobs).map(([id, content]) => [id, content.slice()] as const),
+  refs: byKey(store.refs),
+  shallow: [...store.shallow].sort(),
+});
 
 /** A seeded memory store, and the store service it reads, so a law can change the store under it. */
 interface Opened<S> {
@@ -125,7 +184,7 @@ export const seedBuilt = (
       repository: Context.get(context, Repository.Repository),
       ids: built.ids,
       trees: built.trees,
-      fingerprint: current.get,
+      fingerprint: Effect.map(current.get, held),
       hidden: [],
     };
 
@@ -166,12 +225,12 @@ export const seedFetchBuilt = (
     const armed = yield* Cell.make<Option.Option<Effect.Effect<void>>>(Option.none());
 
     const read = Effect.gen(function* () {
-      const held = yield* remoteStore.get;
+      const now = yield* remoteStore.get;
       const waiting = yield* Cell.getAndSet(armed, Option.none());
 
       yield* Option.getOrElse(waiting, () => Effect.void);
 
-      return held;
+      return now;
     });
 
     const remotes: MemoryRepository.Remotes = {
@@ -191,8 +250,8 @@ export const seedFetchBuilt = (
       configured: REMOTE_URL,
       urls: [Remote.url(REMOTE_URL)],
       nowhere: NOWHERE_URL,
-      shallow: Effect.map(store.get, (held) => held.shallow.size > 0),
-      fingerprint: store.get,
+      shallow: Effect.map(store.get, (now) => now.shallow.size > 0),
+      fingerprint: Effect.map(store.get, held),
       hidden: [],
       holds: ["read"],
       hold: () =>
@@ -206,10 +265,10 @@ export const seedFetchBuilt = (
       garbage: Effect.succeed(0),
       moveRemoteRef: (ref, commit) =>
         Effect.gen(function* () {
-          const held = yield* remoteStore.get;
+          const now = yield* remoteStore.get;
 
           const moved = yield* Effect.orDie(
-            Effect.fromResult(MemoryRepository.point(held, refNameFrom(ref), idAt(there.ids, commit))),
+            Effect.fromResult(MemoryRepository.point(now, refNameFrom(ref), idAt(there.ids, commit))),
           );
 
           yield* remoteStore.set(moved);
