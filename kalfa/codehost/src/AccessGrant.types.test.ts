@@ -74,37 +74,70 @@ interface Probe {
 /** A program that needs the probe's key. */
 type Needs = Effect.Effect<Probe, never, Filled>;
 
-/** A program run with its need filled: its value, as a program that needs nothing, or as run. */
-type Ran = Effect.Effect<Probe, unknown, never> | Probe | Promise<Probe>;
+/**
+ * Any need but the probe's. A real need is a service's type, an object, or at worst a primitive; the probe's is a `unique symbol`, so a program
+ * whose needs fit this one has dropped it, whatever else it needs. Known gap: a filler whose own added need is a symbol type is not seen.
+ */
+type NotFilled = object | string | number | bigint | boolean | null | undefined;
+
+/**
+ * A program with the probe's need gone, or the run of one, its value `A`: as a program (an `Exit` is one), a `Fiber`, a `Promise`, or a `Promise` of
+ * an `Exit`. The bare value is in `Gives`, since it cannot be read as "any value".
+ */
+type Ran<A> =
+  | Effect.Effect<A, unknown, NotFilled>
+  | Fiber.Fiber<A, unknown>
+  | Promise<A>
+  | Promise<Exit.Exit<A, unknown>>;
 
 /** What holds the probe's key: a layer or a context that provides it. A `Layer<never>` or `Context<never>` does not fit, since both are contravariant in what they provide. */
 type Holds = Layer.Layer<Filled, unknown, unknown> | Context.Context<Filled>;
 
-/** What fills a need: something that holds it, or a function that takes a program that needs it and drops the need or runs it. */
-type Fills = Holds | ((self: Needs) => Ran);
+/** A function of the program that drops its need, whatever it gives back: what it does with the program is its own business. */
+type Drops = (self: Needs) => Ran<unknown>;
 
-/** All a call is handed, in every place at once: an ask for the probe's key, a program that needs it, and a proof. So parameter order does not matter. */
-type Handed = AccessGrant.Ask<Filled> & Needs & AccessGrant.Proof;
+/**
+ * A function that can be called with no program, so it never ran one, such as a runtime's `dispose`. A return of `any` or `never` fits it too, and so
+ * does a program's own `pipe`, so this also keeps those out.
+ */
+type Ignores = () => Ran<unknown>;
+type IgnoresWithin = Ignores | ((...args: ReadonlyArray<Handed>) => Ignores);
 
-/** The same, with no ask. */
+/**
+ * All a call is handed, in every place at once: an ask for the probe's key and a program that needs it. So parameter order does not matter. An ask
+ * also fits `Proof` (it has `object` and `actions`), so a parameter typed `Proof` takes it too; if `Ask` lost those keys, the fixtures that take a
+ * proof would go red.
+ */
+type Handed = AccessGrant.Ask<Filled> & Needs;
+
+/** The same, with no ask, and a proof in its place. */
 type HandedNoAsk = Needs & AccessGrant.Proof;
 
-/** What one call may give back to count: a fill, a program that ran filled, a program that yields what holds the key, or one more call to any of them. */
-type Gives = Fills | Ran | Effect.Effect<Holds, unknown, unknown>;
-type GivesWithin = Gives | ((...args: ReadonlyArray<Handed>) => Gives);
+/**
+ * What one call may give back to count, `A` being the run's value: what holds the key, a program that yields it, a function of the program that drops
+ * its need, the program run, or the run's bare value, which must be the probe's. Or one more call to any of them.
+ */
+type Gives<A> = Holds | Effect.Effect<Holds, unknown, unknown> | Drops | Ran<A> | Probe;
+type GivesWithin<A> = Gives<A> | ((...args: ReadonlyArray<Handed>) => Gives<A>);
 
 /** True when `V`, handed `H` in every place, gives back a `T`. By assignability, so a generic `I` is set from the ask, not read as `unknown`. */
 type Calls<V, H, T> = V extends (...args: ReadonlyArray<H>) => T ? true : false;
 
 /**
- * `Path(ask) fills` when `V`, called with an ask, fills its key within two calls. Not when it returns `any` or `never` (they fit `nothing` too),
- * and not when it does as much with no ask: then the ask is not what it fills, as with Effect's own `provideService`.
+ * The run value a call of `V` must give back to count. Any, when it takes the program (it cannot be called with an ask alone): whatever it gives,
+ * it ran that program. Else the probe's own, so a call that makes up a program of its own (`Effect.succeed(1)`, the proof it was handed) is no fill.
+ */
+type Value<V> = Calls<V, AccessGrant.Ask<Filled>, unknown> extends true ? Probe : unknown;
+
+/**
+ * `Path(ask) fills` when `V`, called with an ask, fills its key within two calls. Not when what it gives back fits `Ignores` (a function that takes
+ * no program, `any` or `never`), and not when it does as much with no ask: then the ask is not what it fills, as with Effect's own `provideService`.
  */
 type FillHere<V, Path extends string> =
-  Calls<V, Handed, GivesWithin> extends true
-    ? Calls<V, Handed, typeof nothing> extends true
+  Calls<V, Handed, GivesWithin<Value<V>>> extends true
+    ? Calls<V, Handed, IgnoresWithin> extends true
       ? never
-      : Calls<V, HandedNoAsk, GivesWithin> extends true
+      : Calls<V, HandedNoAsk, GivesWithin<Value<V>>> extends true
         ? never
         : `${Path}(ask) fills`
     : never;
@@ -120,17 +153,15 @@ type TakesAsk<V> = V extends (...args: infer P) => any
 
 /**
  * `Path fills` for a place below a call that took an ask. There `infer` has read `I` as `unknown`, so a fill of the ask's key reads as a fill of
- * every need, `Filled` too. A function must also not fit `nothing`, which keeps out `pipe` and other generic returns.
+ * every need, `Filled` too. A function must also take the program: not fit `Ignores`, which keeps out `pipe`.
  */
-type HeldHere<V, Path extends string> = [V] extends [never]
-  ? never
-  : V extends Holds
-    ? `${Path} fills`
-    : V extends (self: Needs) => Ran
-      ? V extends (self: Needs) => typeof nothing
-        ? never
-        : `${Path} fills`
-      : never;
+type HeldHere<V, Path extends string> = V extends Holds
+  ? `${Path} fills`
+  : V extends Drops
+    ? V extends Ignores
+      ? never
+      : `${Path} fills`
+    : never;
 
 /** The path of one key of a value: its name, or `[symbol]`. */
 type Step<Path extends string, K> = K extends string | number ? `${Path}.${K}` : `${Path}.[symbol]`;
@@ -269,6 +300,14 @@ interface FillFixtures {
   readonly re: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Exit.Exit<A, E>;
   readonly rx: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Promise<Exit.Exit<A, E>>;
   readonly rf: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Fiber.Fiber<A, E>;
+  // Data-first, and the value dropped: it takes the program, so any value counts.
+  readonly dv: <I, A, E, R>(
+    ask: Ask<I>,
+    proof: Proof,
+    self: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<void, E, Exclude<R, I>>;
+  // Curried, the run's value in a promise of an exit: the outer call takes no program, so the value must be the probe's.
+  readonly cr: <I>(ask: Ask<I>) => <A, E>(proof: Proof, self: Effect.Effect<A, E, I>) => Promise<Exit.Exit<A, E>>;
   // A function of the program that drops the value, wraps it, or adds a need of its own.
   readonly av: <I>(
     ask: Ask<I>,
@@ -297,7 +336,7 @@ interface FillLookAlikes {
   readonly su: (ask: Ask<unknown>) => Effect.Effect<number>;
   // Gives back only the proof it was handed.
   readonly po: <I>(ask: Ask<I>, proof: Proof) => Effect.Effect<Proof>;
-  // The `nothing` guard.
+  // A return of `never` or `any`: stopped by `Ignores`.
   readonly dn: <I>(ask: Ask<I>) => never;
   readonly an: <I>(ask: Ask<I>) => any;
   // Provides nothing, or another key than the ask's.
@@ -310,6 +349,8 @@ interface FillLookAlikes {
   // No ask: an `any` parameter is no ask either.
   readonly na: (proof: Proof) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, never>;
   readonly ay: (x: any) => Context.Context<unknown>;
+  // A function that takes no program, though what it gives needs nothing: it ran none.
+  readonly ig: <I>(ask: Ask<I>, proof: Proof) => () => Promise<void>;
   // Effect's own fillers take a key, not an ask.
   readonly ps: typeof Effect.provideService;
   readonly ls: typeof Layer.succeed;
@@ -326,10 +367,13 @@ interface FillLookAlikes {
 // reader and a signature that returns `any`, `never` or a `never`-service key, and `ProofReaders` goes red. Each fill of `readProof(ask)` turns the
 // module's walk red with its path too: `Effect.provideService(readProof(ask), proof)` as a static on `Given`, curried on `AccessGrants`, data-first
 // with the program first or last, or in an object static; `Layer.succeed` or `Context.make` of the key as a static, one taking `Ask<unknown>`, or a
-// method's `{ layer }`; a static that runs the filled program, one that gives `Effect.succeed` of the context, or a `ManagedRuntime` of the layer. Break
-// the walk (no function branch, no reader read by assignability, no symbol or number keys, no `any` or `never` guard; no `FillHere` or `HeldHere`,
-// `Took` always false or always true, the ask's key read by `infer`, no no-ask guard, `Ran` holding `unknown`, no `any` check in `TakesAsk`) and
-// the fixtures' or look-alikes' line goes red.
+// method's `{ layer }`; a static that gives `Effect.succeed` of the context, or a `ManagedRuntime` of the layer; a static that runs the filled program
+// with `runPromise`, `runSync`, `runSyncExit`, `runPromiseExit` or `runFork`, curried or not; one that gives it back through `Effect.asVoid` or
+// `Effect.exit`, data-first or as a function of the program; one that fills it and adds a need with `Effect.tap(..., () => Effect.service(...))`.
+// Break the walk (no function branch, no reader read by assignability, no symbol or number keys, no `any` or `never` guard; no `FillHere` or
+// `HeldHere`, `Took` always false or always true, the ask's key read by `infer`, no no-ask guard, no `Ignores` guard in either, `Value` always the
+// probe's or always any, `Drops` wanting the probe's value, no bare value, no `Fiber`, `Promise` or `Promise` of an `Exit`, `NotFilled` as `unknown`
+// or `never`, no `any` check in `TakesAsk`) and the fixtures' or look-alikes' line goes red.
 const grantTypes = (
   repository: RepositoryPath,
   grants: AccessGrant.AccessGrants["Service"],
@@ -432,6 +476,8 @@ const grantTypes = (
     | ".re(ask) fills"
     | ".rx(ask) fills"
     | ".rf(ask) fills"
+    | ".dv(ask) fills"
+    | ".cr(ask) fills"
     | ".av(ask) fills"
     | ".av() fills"
     | ".ex(ask) fills"

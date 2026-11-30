@@ -221,6 +221,14 @@ Calls, each the code's own pick:
 - **`Ran` holds the run value `Probe`, not `unknown` (90%).** So a member that gives back some other program that
   needs nothing (`Effect.succeed(1)`, or the proof it was handed) is no fill: what comes out must be the probe's own
   value.
+- **Amended in fix round 1 (the review on https://github.com/kamp-us/tea-fabrika/pull/3003).** The bullet above
+  missed fills that wrap or drop the value or add a need (`runPromiseExit`, `runFork`, `Effect.asVoid`, `Effect.exit`,
+  `Effect.tap` with another service). Now a fill is an output with `Filled` gone from its needs, whatever else it
+  needs (its needs fit `NotFilled`, every type but a symbol), its value bare or in an `Exit`, `Fiber`, `Promise` or
+  `Promise<Exit>`. The value must be `Probe` only for a call that takes no program; a call or function that takes the
+  program may give any value. A function that can be called with no program (`Ignores`) is never a fill: that guard
+  also keeps out `any`, `never` and `pipe`, so the two `nothing` guards went. `Handed` drops `& Proof`, since an ask
+  already fits `Proof`.
 - **A tuple of fills is caught but not a fixture (75%).** With `I` erased, a returned `[Layer<I>]` is caught, but its
   array methods (`at`, `find`, `with`, ...) come out as extra paths, the junk 2936's `Members` comment warns of.
   The fixture list keeps the object form only.
@@ -413,6 +421,11 @@ No new domain word. "Fill" is already `kalfa/codehost/GLOSSARY.md`'s word for wh
   value with no ask fits the guards and is skipped; `TakesAsk` reads only the last signature, as `infer` does.
 - **Provide forms Effect adds later.** A future provider type that is not a `Layer`, `Context`, function or runtime
   would need a line in `Fills`. The walk would not go red on its own; this is the cost of naming Effect's four types.
+- **Since fix round 1.** A filler that adds a need typed as a symbol (`NotFilled` is every type but a symbol). A
+  function of the program whose program parameter is optional, which fits `Ignores`. A curried filler whose outer
+  call takes no program and whose inner call takes the program beside other parameters, and drops the value (the
+  inner value must then be `Probe`). A run in a shape other than a program, `Fiber`, `Promise` or `Promise<Exit>`,
+  such as `Effect.runCallback`'s cancel function.
 - **Leaks no types law can see**, as in 2936: a filler typed `any` or `unknown`, cast, set by `Object.defineProperty`,
   or deeper than four steps.
 
