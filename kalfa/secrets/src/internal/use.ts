@@ -2,7 +2,7 @@
  * What `Secrets` does with a declaration: the checks that come before any store is asked, the fetch, the sign and the two reads of a
  * public key.
  */
-import { type Context, Effect, Redacted } from "effect";
+import { Context, Effect, Redacted } from "effect";
 import * as Errors from "../Errors.ts";
 import * as Name from "../Name.ts";
 import type * as PublicKeys from "../PublicKeys.ts";
@@ -24,16 +24,18 @@ interface World {
 }
 
 /**
- * Asks a store's port with what the port needs, which the layer took from its own context. A port that throws when called, or inside its
- * Effect, is a defect of the call, and it is re-raised as a `StoreFailed` that holds the thrown error as a hidden cause.
+ * Asks a store's port in the caller's fiber. The caller's context wins: its span, its tracer and its references reach the store, so a
+ * store's spans are children of the use's span and a store's span note lands on it. The context the start took gives only what the caller
+ * does not hold, such as what the store's ports need. This is how Effect's own `HttpClient.layerMergedContext` and `Cache.makeWith` run a
+ * later effect. A port that throws when called, or inside its Effect, is a defect of the call, and it is re-raised as a `StoreFailed` that
+ * holds the thrown error as a hidden cause.
  */
 const ask = <A, R>(
   port: () => Effect.Effect<A, Errors.StoreFailed, R>,
   context: Context.Context<R>,
   unavailable: (reason: Errors.StoreFailed) => Errors.SecretsUnavailable,
 ): Effect.Effect<A, Errors.SecretsUnavailable> =>
-  Effect.suspend(port).pipe(
-    Effect.provideContext(context),
+  Effect.updateContext(Effect.suspend(port), (caller: Context.Context<never>) => Context.merge(context, caller)).pipe(
     Effect.mapError(unavailable),
     Effect.catchDefect((defect) => Effect.die(new Errors.StoreFailed({ cause: Redacted.make(defect) }))),
   );
