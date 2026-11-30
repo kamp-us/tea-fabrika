@@ -68,7 +68,7 @@ item = "turn-key"
   between fetches. A store that throws instead of failing is a defect of the fetch, and it is re-raised as a `StoreFailed` that holds the thrown error as a hidden cause, so the text it quotes shows nowhere. A fetch is one span, `secrets.fetch`, with `kalfa.secrets.name`, `kalfa.secrets.store` and, on success,
   `kalfa.secrets.version`.
 - **`secrets.routes`** is the one setting: a table from each secret name to its store and item, so a name has at most one
-  route. The app reads it as a list of routes, a name that is a whole number first. Its JSON Schema is exact, so the editor
+  route. The app reads it as a list of routes, a name that is an array index (such as `7`, not `07`) first. Its JSON Schema is exact, so the editor
   takes what the start takes.
 
 ### With Permissions

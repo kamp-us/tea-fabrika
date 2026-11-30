@@ -42,7 +42,7 @@ same Ledger answers as the old one did.
 `request(ask, id)`, in order:
 
 1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, in the order the setting reads its table
-   (a name that is a whole number first, then the rest as written) with no repeats, each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
+   (a name that is an array index, such as `7` but not `07`, first, then the rest as written) with no repeats, each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
    `NothingCounts`, before anything is read: such a build could never pass or fail. This is the plan's lean, chosen
    for now; the owner may overturn it for "let it run and answer failed".
 2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list

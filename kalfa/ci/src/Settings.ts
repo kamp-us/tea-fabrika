@@ -57,8 +57,8 @@ const JobTable = Schema.Record(JobName, JobEntry).check(atLeastOneCounts);
  * **Details**
  *
  * A table cannot hold a name twice, so "each name once" is the file's shape, and the editor's JSON Schema takes exactly what the start takes.
- * The app reads the table as a list of jobs, in the order the table keeps: a name that is a whole number first, by its number, then the rest
- * as written, since that is how JavaScript keeps an object's keys.
+ * The app reads the table as a list of jobs, in the order JavaScript keeps an object's keys: a name that is an array index (digits with no
+ * leading zero, below 4294967295, such as `7`) first, by its number, then the rest as written (`07` among them).
  *
  * @category models
  */
@@ -77,7 +77,8 @@ export const Jobs = JobTable.pipe(
   ),
 ).annotate({
   title: "a table of jobs, at least one that counts",
-  description: "Write each job as its name = { counts = true } or { counts = false }, under [ci.jobs].",
+  description:
+    'Write each job as its name = { counts = true } or { counts = false }, under [ci.jobs]. Quote a name with a dot: "lint.fast" = { counts = true }.',
 });
 
 /**

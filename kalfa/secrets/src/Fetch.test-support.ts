@@ -52,6 +52,8 @@ export interface Route {
 export const settings = (routes: ReadonlyArray<Route>): SecretsSettings.Values => ({
   routes: Schema.decodeUnknownSync(SecretsSettings.routes.schema)(
     Object.fromEntries(routes.map(({ name, store, item }) => [name, { store, item }])),
+    // As the group reads a file: a key the schema refuses is an error, never dropped.
+    { onExcessProperty: "error" },
   ),
 });
 

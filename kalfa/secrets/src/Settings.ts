@@ -39,8 +39,8 @@ const RouteTable = Schema.Record(Name.SecretName, RouteEntry);
  *
  * **Details**
  *
- * The app reads the table as a list of routes, in the order the table keeps: a name that is a whole number first, by its number, then the
- * rest as written, since that is how JavaScript keeps an object's keys.
+ * The app reads the table as a list of routes, in the order JavaScript keeps an object's keys: a name that is an array index (digits with
+ * no leading zero, below 4294967295, such as `7`) first, by its number, then the rest as written (`07` among them).
  *
  * @category models
  */
