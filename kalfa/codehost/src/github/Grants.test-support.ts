@@ -347,7 +347,7 @@ export const grantsOn = (
   CodeHostGitHub.grants(settings).pipe(Layer.provide(fake), Layer.provideMerge(cellOf(seed, how)));
 
 /** What the fake holds now. */
-export const held: Effect.Effect<Faked, never, Granting> = Granting.use(Ref.get);
+const held: Effect.Effect<Faked, never, Granting> = Granting.use(Ref.get);
 
 /** The shared grant suite's subject: `grants` over the fake GitHub of a seed. */
 export const grantSubject: CodeHostTest.GrantSubject<Granting> = {
