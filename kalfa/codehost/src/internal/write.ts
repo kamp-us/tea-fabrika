@@ -4,17 +4,19 @@
  *
  * **Details**
  *
- * A kind of write is one entry of `Kinds`: what it asks, what it answers and how it fails. A write holds its ask as data in a `#` field,
- * never a function, so no reflection reaches it and no object literal is one; only the static block below reads it, into a `let` of this
- * file that it never exports. A layer gives one writer service for each kind it offers (`CodeHost.CommitWriter`, `CodeHost.CommentWriter`),
- * made by `writerOf` over its own adapter function, which no one else holds. A host that lacks a kind gives no writer for it, so a program
- * that writes that kind keeps the writer as a requirement and does not compile where it runs.
+ * A kind of write is one entry of `Kinds` and one class (`CommitWrite`, `CommentWrite`). A write's constructor takes only its ask, keeps a
+ * copy read once through the kind's Schema in a `#` field, and derives its name, attributes and `answered` from that copy, so a record of a
+ * write always says what its writer asks the host. No reflection reaches the ask, and only each class's static block reads it, into a `let`
+ * of this file that it never exports. A layer gives one writer service for each kind it offers (`CodeHost.CommitWriter`,
+ * `CodeHost.CommentWriter`), made by `writerOf` over its own adapter function, which no one else holds. A writer reads the ask through its
+ * kind's `#` field, so a write of another class fails JavaScript's own brand check and the host is asked nothing. A host that lacks a kind
+ * gives no writer for it, so a program that writes that kind keeps the writer as a requirement and does not compile where it runs.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Effect } from "effect";
-import type * as Comment from "../Comment.ts";
+import { Effect, Schema } from "effect";
+import * as Comment from "../Comment.ts";
 import type { HostUnreadable, WriteError } from "../Errors.ts";
-import type * as HostCommit from "../HostCommit.ts";
+import * as HostCommit from "../HostCommit.ts";
 
 /**
  * What a comment asks: its target and its text.
@@ -91,78 +93,135 @@ export interface Writer<K extends Name> {
   readonly write: (write: Write<K>) => Effect.Effect<Answer<K>, Failure<K> | WriteError>;
 }
 
-// The reader of a write's ask. The static block of `Write` sets it when the class is defined, before any write exists; it is not exported.
-let askOf: <K extends Name>(write: Write<K>) => Ask<K>;
+/** A copy of `ask` this package owns: every field read once, through the kind's own Schema. An ask the Schema refuses throws. */
+const ownedCommit = (ask: HostCommit.HostCommit): HostCommit.HostCommit =>
+  Schema.decodeUnknownSync(HostCommit.HostCommit)(Schema.encodeUnknownSync(HostCommit.HostCommit)(ask));
+
+/** The same for a comment's target and text. */
+const ownedComment = (ask: CommentAsk): CommentAsk => ({
+  on: Schema.decodeUnknownSync(Comment.Target)(Schema.encodeUnknownSync(Comment.Target)(ask.on)),
+  text: Schema.decodeUnknownSync(Comment.Text)(ask.text),
+});
+
+// The readers of a write's ask. Each class's static block sets its own when the class is defined, before any write exists; none is exported.
+let commitAskOf: (write: CommitWrite) => HostCommit.HostCommit;
+let commentAskOf: (write: CommentWrite) => CommentAsk;
 
 /**
- * A change to the host, as a value, of one kind. Only its own constructors make one.
+ * A host commit, as a value. Its name, attributes and `answered` all come from the one ask it holds, so a record of it says what the host is
+ * asked, whoever made it.
  *
  * **Details**
  *
- * `name` is the kind of write and `attributes` what was asked, known before the answer. `answered(answer)` is what came back, as plain values, so a recorder that sees the answer only by its kind still records it. A writer writes `attributes` on its span and `answered` only on success. Nothing else on a write is reachable: its ask is carried out only by a writer of its kind.
+ * The constructor takes only the ask, and keeps a copy of it read once through `HostCommit`'s Schema: an ask that is not one throws, and
+ * one changed after the write was made changes nothing. On success the span gets the new commit as `vcs.ref.head.revision`.
  *
  * @category models
  */
-export class Write<K extends Name> {
-  // `#` members, so no object made by hand can match a `Write` and no reflection finds its ask.
-  readonly #ask: Ask<K>;
-  readonly #answered: (answer: Answer<K>) => Attributes;
-  readonly name: K;
+export class CommitWrite {
+  // A `#` member, so no object made by hand is a `CommitWrite`, no reflection finds the ask, and a write of another kind fails its read.
+  readonly #ask: HostCommit.HostCommit;
+  readonly name = "commit" as const;
   readonly attributes: Attributes;
 
-  private constructor(name: K, attributes: Attributes, ask: Ask<K>, answered: (answer: Answer<K>) => Attributes) {
-    this.name = name;
-    this.attributes = attributes;
-    this.#ask = ask;
-    this.#answered = answered;
+  constructor(ask: HostCommit.HostCommit) {
+    const owned = ownedCommit(ask);
+
+    this.#ask = owned;
+    this.attributes = {
+      "kalfa.codehost.repository": owned.repository,
+      "vcs.ref.head.name": owned.on.branch,
+      "vcs.ref.base.revision": owned.on.parent,
+      "kalfa.codehost.branch.new": owned.on._tag === "NewBranch",
+      "kalfa.codehost.changes": owned.changes.size,
+    };
   }
 
-  /** What a record and the span keep of an answer: no path, message, text or content. */
-  answered(answer: Answer<K>): Attributes {
-    return this.#answered(answer);
+  /** What a record and the span keep of an answer: the new commit's id. */
+  answered(id: CommitId): Attributes {
+    return { "vcs.ref.head.revision": id };
   }
 
   static {
-    askOf = (write) => write.#ask;
-  }
-
-  /** Makes a host commit and answers its id. On success the span gets the new commit as `vcs.ref.head.revision`. */
-  static commit(ask: HostCommit.HostCommit): Write<"commit"> {
-    return new Write(
-      "commit",
-      {
-        "kalfa.codehost.repository": ask.repository,
-        "vcs.ref.head.name": ask.on.branch,
-        "vcs.ref.base.revision": ask.on.parent,
-        "kalfa.codehost.branch.new": ask.on._tag === "NewBranch",
-        "kalfa.codehost.changes": ask.changes.size,
-      },
-      ask,
-      (id) => ({ "vcs.ref.head.revision": id }),
-    );
-  }
-
-  /**
-   * Posts a comment on a change request or an issue and answers the comment's id and link. `HostUnreadable` means the host's answer about the target could not be read, and nothing was posted. On success the span gets `kalfa.codehost.comment.id` and `kalfa.codehost.comment.link`; the text is never on it, only its length in code points.
-   */
-  static comment(on: Comment.Target, text: Comment.Text): Write<"comment"> {
-    const kind: Attributes =
-      on._tag === "OnIssue"
-        ? { "kalfa.codehost.target": "issue", "kalfa.codehost.issue.id": on.id.number }
-        : { "kalfa.codehost.target": "change_request", "vcs.change.id": String(on.id.number) };
-
-    return new Write(
-      "comment",
-      {
-        "kalfa.codehost.repository": on.id.repository,
-        ...kind,
-        "kalfa.codehost.comment.length": [...text].length,
-      },
-      { on, text },
-      (comment) => ({ "kalfa.codehost.comment.id": comment.id, "kalfa.codehost.comment.link": comment.link }),
-    );
+    commitAskOf = (write) => write.#ask;
   }
 }
+
+/**
+ * A comment, as a value, held the same way: its name and attributes come from its own target and text.
+ *
+ * **Details**
+ *
+ * `HostUnreadable` means the host's answer about the target could not be read, and nothing was posted. On success the span gets `kalfa.codehost.comment.id` and `kalfa.codehost.comment.link`; the text is never on it, only its length in code points.
+ *
+ * @category models
+ */
+export class CommentWrite {
+  // A `#` member, as on `CommitWrite`.
+  readonly #ask: CommentAsk;
+  readonly name = "comment" as const;
+  readonly attributes: Attributes;
+
+  constructor(ask: CommentAsk) {
+    const owned = ownedComment(ask);
+    const kind: Attributes =
+      owned.on._tag === "OnIssue"
+        ? { "kalfa.codehost.target": "issue", "kalfa.codehost.issue.id": owned.on.id.number }
+        : { "kalfa.codehost.target": "change_request", "vcs.change.id": String(owned.on.id.number) };
+
+    this.#ask = owned;
+    this.attributes = {
+      "kalfa.codehost.repository": owned.on.id.repository,
+      ...kind,
+      "kalfa.codehost.comment.length": [...owned.text].length,
+    };
+  }
+
+  /** What a record and the span keep of an answer: the comment's id and link. */
+  answered(comment: Comment.Comment): Attributes {
+    return { "kalfa.codehost.comment.id": comment.id, "kalfa.codehost.comment.link": comment.link };
+  }
+
+  static {
+    commentAskOf = (write) => write.#ask;
+  }
+}
+
+/** Each kind's write class and the reader of its ask: the one place that ties a kind to its class. */
+interface Classes {
+  readonly commit: CommitWrite;
+  readonly comment: CommentWrite;
+}
+
+/**
+ * A change to the host, as a value, of one kind. `name` is the kind and `attributes` what was asked, known before the answer; `answered(answer)` is what came back, as plain values. Nothing else on a write is reachable: its ask is carried out only by a writer of its kind.
+ *
+ * @category models
+ */
+export type Write<K extends Name> = Classes[K];
+
+/** The reader of each kind's ask, and of what a record keeps of its answer. */
+const askOf: { readonly [K in Name]: (write: Write<K>) => Ask<K> } = {
+  commit: (write) => commitAskOf(write),
+  comment: (write) => commentAskOf(write),
+};
+
+const answeredOf: { readonly [K in Name]: (write: Write<K>, answer: Answer<K>) => Attributes } = {
+  commit: (write, answer) => write.answered(answer),
+  comment: (write, answer) => write.answered(answer),
+};
+
+/**
+ * The constructors of a write: a host commit, and a comment on a change request or an issue.
+ *
+ * @category constructors
+ */
+export const Write = {
+  /** Makes a host commit and answers its id. */
+  commit: (ask: HostCommit.HostCommit): Write<"commit"> => new CommitWrite(ask),
+  /** Posts a comment on a change request or an issue and answers the comment's id and link. */
+  comment: (on: Comment.Target, text: Comment.Text): Write<"comment"> => new CommentWrite({ on, text }),
+};
 
 /**
  * A layer's writer of one kind, over the layer's own adapter function: one span `codehost.<name>` for each write, with the write's attributes, and what `answered` gives of the answer only on success. It hands the adapter each write once and never retries, since only the caller knows if a retry is safe.
@@ -175,10 +234,11 @@ export class Write<K extends Name> {
  *
  * @category constructors
  */
-export const writerOf = <K extends Name>(adapter: Adapter<K>): Writer<K> => ({
+export const writerOf = <K extends Name>(kind: K, adapter: Adapter<K>): Writer<K> => ({
   write: (write) =>
-    Effect.suspend(() => adapter(askOf(write))).pipe(
-      Effect.tap((answer) => Effect.annotateCurrentSpan(write.answered(answer))),
+    // A write of another class fails `askOf`'s `#` read, so it dies here and the host is asked nothing.
+    Effect.suspend(() => adapter(askOf[kind](write))).pipe(
+      Effect.tap((answer) => Effect.annotateCurrentSpan(answeredOf[kind](write, answer))),
       Effect.withSpan(`codehost.${write.name}`, { attributes: write.attributes }),
     ),
 });

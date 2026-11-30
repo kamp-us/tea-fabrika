@@ -579,14 +579,14 @@ export const layer = (
           ),
       };
 
-      const commits = writerOf<"commit">((ask) =>
+      const commits = writerOf("commit", (ask) =>
         Ref.modify(
           cell,
           step("commit", (now) => commit(now, ask)),
         ).pipe(Effect.flatMap(Effect.fromResult)),
       );
 
-      const comments = writerOf<"comment">(({ on, text }) =>
+      const comments = writerOf("comment", ({ on, text }) =>
         Ref.modify(
           cell,
           step("comment", (now) => comment(now, on, text)),

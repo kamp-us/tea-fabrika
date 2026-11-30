@@ -256,7 +256,7 @@ export const layer = (
         Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask), settings)).pipe(
           Context.add(
             CodeHost.CommentWriter,
-            writerOf<"comment">(({ on, text }) => ask(comment(on, text))),
+            writerOf("comment", ({ on, text }) => ask(comment(on, text))),
           ),
         ),
       );
