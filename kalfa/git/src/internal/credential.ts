@@ -111,7 +111,7 @@ export type Scrubbing =
  * A step costs its chunk plus the tail, and holds under `most` bytes of scrubbed text and under `L` code units of tail, so the read is linear in what git
  * says and holds near `most`, however long a secret is.
  */
-export interface Scrubber {
+interface Scrubber {
   readonly empty: Scrubbing;
   readonly step: (so: Scrubbing, text: string) => Scrubbing;
   readonly end: (so: Scrubbing) => string;
@@ -197,16 +197,6 @@ export const scrubber = (secrets: ReadonlyArray<string>, most: number): Scrubber
     step,
     end,
   };
-};
-
-/**
- * Git's stderr with every byte any occurrence of any non-empty secret covers taken out, then cut to `most` bytes at a character: the fold over the whole
- * text as one chunk.
- */
-export const scrub = (stderr: string, secrets: ReadonlyArray<string>, most: number): string => {
-  const { empty, step, end } = scrubber(secrets, most);
-
-  return end(step(empty, stderr));
 };
 
 /**

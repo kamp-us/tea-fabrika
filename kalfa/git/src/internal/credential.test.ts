@@ -14,12 +14,13 @@ import {
   wideArb,
   cutBytes,
   redactedModel,
+  scrub,
   SECRET_CLASSES,
   SECRET_PAIRS,
 } from "../Credential.test-support.ts";
 import * as Credentials from "../Credentials.ts";
 import * as Remote from "../Remote.ts";
-import { piped, scrub, scrubber, type Scrubbing } from "./credential.ts";
+import { piped, scrubber, type Scrubbing } from "./credential.ts";
 
 const RUNS = { arbitrary: { runs: 200, seed: 119120 } };
 // F31 folds each draw about ten thousand times, over every class, saying, chunking and cut, so it takes fewer draws.
