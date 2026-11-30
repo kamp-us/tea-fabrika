@@ -17,7 +17,8 @@ const Repository = Schema.Struct({ id: Schema.Int, full_name: Schema.String });
  * **Details**
  *
  * `null` is taken where GitHub really sends it, past its description: a fork that was deleted has `head.repo: null`, and an
- * account that was deleted is `user: null`. The translator reads each as gone: the source repository or the author is none.
+ * account that was deleted is `user: null`, or GitHub's `ghost` stand-in. The translator reads a gone fork as a source repository that is
+ * none, and both forms of a deleted account as the ghost.
  *
  * @category models
  */

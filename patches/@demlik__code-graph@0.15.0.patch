@@ -1,5 +1,5 @@
 diff --git a/dist/chunk-3EVT6XKY.js b/dist/chunk-3EVT6XKY.js
-index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..d5c24b91b46180ac702e9f60156b28502a7da075 100644
+index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..f83a3b088ec48a71ace2faf912ab06d20eece871 100644
 --- a/dist/chunk-3EVT6XKY.js
 +++ b/dist/chunk-3EVT6XKY.js
 @@ -27,6 +27,8 @@ import {
@@ -11,7 +11,7 @@ index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..d5c24b91b46180ac702e9f60156b2850
  var DEFAULT_LIB_FOR_TARGET = /^lib\.(d|es6|[a-z0-9]+\.full\.d)\.ts$/;
  function rootLibraries(program) {
    const named = program.getCompilerOptions().lib;
-@@ -61,30 +63,58 @@ function openTypeSession(tsConfigPath, textOverlay) {
+@@ -61,30 +63,68 @@ function openTypeSession(tsConfigPath, textOverlay) {
    });
    let opened = 0;
    const live = /* @__PURE__ */ new Set();
@@ -19,8 +19,14 @@ index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..d5c24b91b46180ac702e9f60156b2850
 +  // handle killServer reads, and the one rule for a request's error: a dead server's is TsgoServerExited.
 +  const child = api.client?.channel?.child;
 +  const gone = (error) => isGone(error) ? new TsgoServerExited(child, { cause: error }) : error;
++  // Patched (tea-fabrika#2780): once Node has seen the server exit, it has closed the pipe fds, and their numbers can
++  // already belong to another file. So no request is sent: the session fails before it writes.
++  const ensureAlive = () => {
++    if (exitOf(child) !== null) throw new TsgoServerExited(child);
++  };
    return {
      program: (input) => {
++      ensureAlive();
        const configPath = virtualConfigPath(tsConfigPath, opened++);
 -      const { project, snapshot } = openProject(
 -        api,
@@ -45,6 +51,7 @@ index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..d5c24b91b46180ac702e9f60156b2850
          live.delete(snapshot);
 -        snapshot.dispose();
 -        api.updateSnapshot({ closeProjects: [configPath] }).dispose();
++        ensureAlive();
 +        try {
 +          snapshot.dispose();
 +          api.updateSnapshot({ closeProjects: [configPath] }).dispose();
@@ -64,9 +71,10 @@ index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..d5c24b91b46180ac702e9f60156b2850
 -      live.clear();
 -      killServer(api);
 -      api.close();
++      const exited = exitOf(child) !== null;
 +      let failure = null;
 +      try {
-+        if (live.size > 0 && exitOf(child) !== null) failure = new TsgoServerExited(child);
++        if (live.size > 0 && exited) failure = new TsgoServerExited(child);
 +        else for (const snapshot of live) snapshot.dispose();
 +      } catch (error) {
 +        failure = gone(error);
@@ -74,8 +82,10 @@ index ca219b3da8c2745f7f5fa5e66b7e60c2b90a688c..d5c24b91b46180ac702e9f60156b2850
 +        live.clear();
 +        killServer(api);
 +        // API.close releases every snapshot it still counts as active, each a request. After a failure some are
-+        // left and the server is gone, so then only the client's own handles are dropped.
-+        if (failure === null) api.close();
++        // left and the server is gone, so then only the client's own handles are dropped. Patched
++        // (tea-fabrika#2780): the same after Node has seen the server exit, since a program whose own close met the
++        // dead server left its snapshot active, and its release would go to an fd number that is no longer the pipe.
++        if (failure === null && !exited) api.close();
 +        else api.client.close();
 +      }
 +      if (failure !== null) throw failure;

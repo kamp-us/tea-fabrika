@@ -35,14 +35,17 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
   hand `get` a made-up answer type. A sixth kind of read is one more constructor of the same shape.
 - **A change request** is a `Draft`, `Open`, `Merged` or `Closed`, told apart by `_tag`. Only a `Merged` holds the commit it was merged as. Its
   `id` is a `ChangeRequestId` (a `RepositoryPath` and a number), its source branch says which repository it is in, or that the repository is
-  gone, its target branch sits in the id's repository, and its author is a `HostAccount`, equal to another by the host's numeric id and never
-  by its name, or none when the host no longer has that account. A `description` the host has none of is the empty text.
-- **Gone is an empty `Option`.** `source.repository` and `author` are each an `Option`: none means gone, and it encodes as `null`. A gone
-  part is a fact of the answer, never a failure. A filter may name a gone source: it passes the change requests whose source repository is
-  gone too and whose branch has the same name.
+  gone, its target branch sits in the id's repository, and its author is an `Author`. A `description` the host has none of is the empty text.
+- **A gone fork is an empty `Option`.** `source.repository` is none when the host deleted the repository; it encodes as `null`. A filter may
+  name a gone source: it passes the change requests whose source repository is gone too and whose branch has the same name.
+- **A deleted author is the ghost.** `author` is `Author.Account`, holding a `HostAccount` (equal to another by the host's numeric id and
+  never by its name), or `Author.ghost`, which holds nothing, so nothing can be granted, mentioned or sent to it. A filter may name either.
+  Neither is a failure.
 - **A repository path** such as `kamp-us/tea-fabrika` is two parts or more, kept exactly as written, letter case included: this package does
   not know that a host may read two cases as one repository, so an adapter builds each id from the path it was asked, never from the host's
-  own spelling.
+  own spelling. No part is empty, `.` or `..`, and no part holds a control character, a lone surrogate, or a character a Permissions reference id
+  refuses: anything a regular expression's `\s` matches under the `u` flag (U+FEFF among them), `#` or `:`. One regular expression is both the
+  rule and the pattern a generated path is drawn from.
 - **Failures.** `HostUnavailable` (the host could not answer now), `HostRefused` (it said no), `HostUnreadable` (an answer this package cannot
   read, or one that is not about what was asked) and `TooMany` (a list longer than the limit, never cut). None ever means "empty".
 - **A refusal always says why.** `HostRefused` holds a `reason`, one plain word, safe to record, in the order a call meets them. A record of
@@ -204,10 +207,11 @@ AccessGrant.AccessGrants.use((grants) => guard("asker:lead", ask.object, grants.
   (decision 0057); a grant of two repositories is two asks.
 - **What the host gives.** `grants.gives(ask.actions)` is what this host gives for the ask, known before it is asked: the asked actions and
   every one it cannot give apart from them (on GitHub, `open` brings `close`). The app's check must allow all of it.
-- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. It reads the proof's `object`, which must
+- **The proof.** The grant asks for the key in its needs, so a program with no check does not run. An ask does not give its key back:
+  only the app, which made the key, can fill it. The grant reads the proof's `object`, which must
   be `AccessGrant.object(repository)`, `repository:` and the path, exact text, and its `actions`, which must hold every action the host gives.
-  Any other proof is a fault in the code: the grant dies naming the objects or the missing actions, and the host is never asked. A path that holds `:` or `#` is a repository path here but no Permissions
-  reference, so a real check of it dies; GitHub's names hold neither.
+  Any other proof is a fault in the code: the grant dies naming the objects or the missing actions, and the host is never asked. Every repository
+  path's object is a Permissions reference, since a path holds no character a reference id refuses.
 - **The rule**, in order, the same on every host: what the host gives holds every asked action, each once, in order (else the grant dies: the
   adapter is wrong); the proof, as above; the host answers, or fails `HostUnavailable`, `HostRefused` or `HostUnreadable`, passed on
   as they are; its answer opens exactly the asked repository, never `"all"` or another as well (`GrantRefused` `repositories`); it opens every
@@ -237,7 +241,7 @@ key's type is the app's to make so that only its guard can fill it (https://gith
 a sketch:
 
 ```ts
-const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
+const granted = (subject: `asker:${string}`, ask: AccessGrant.Ask<AskProof>) =>
   AccessGrant.AccessGrants.use((grants) => {
     const gives = grants.gives(ask.actions);
 
@@ -246,7 +250,8 @@ const granted = <I>(subject: `asker:${string}`, ask: AccessGrant.Ask<I>) =>
       Effect.flatMap((proof) =>
         grants.grant(ask).pipe(
           Effect.onExit((exit) => recordGrant(subject, { ...ask.attributes, gives }, Exit.map(exit, (grant) => grant.given))),
-          Effect.provideService(ask.proof, proof),
+          // The app fills its own key, by name: an ask does not give the key back.
+          Effect.provideService(AskProof, proof),
         ),
       ),
     );
@@ -398,7 +403,7 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 - **What it reads of a pull request:** its number, state, `draft`, `merged_at`, `merge_commit_sha`, title, body, author, and the branch, newest
   commit and repository of its head and base. The id is the path asked, never GitHub's spelling. A pull from the repository itself, told by
   GitHub's numeric repository id, has the asked path as its source; a fork's has GitHub's `full_name`. A `null` body is the empty description,
-  a `null` `head.repo` (a deleted fork) is a source whose repository is none, and a `null` `user` an author that is none.
+  a `null` `head.repo` (a deleted fork) is a source whose repository is none, and a `null` `user`, or GitHub's `ghost` stand-in, the ghost.
   The result is decoded by the core's own Schemas, so every check of a branch name, commit id and path runs.
 
 | GitHub | Change request |
@@ -422,8 +427,9 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 | `LoginFailed` over any other cause (a key that cannot sign, a refused key or App id) | `HostRefused` `login` |
 
 **What is gone.** A pull request whose fork was deleted (`head.repo: null`) is read with a source whose repository is none, and the branch
-name GitHub still sends. One whose author was deleted (`user: null`) is read with an author that is none. A list that holds either is given
-whole. GitHub's `ghost` stand-in account is read as the account it is. The `github.call` child span of `codehost.get` holds
+name GitHub still sends. One whose author was deleted is read by the ghost, whether GitHub says `user: null` or names its `ghost` stand-in
+account: both give the same change request. Only the exact login `ghost` is the stand-in; `ghost-7` is an account. A list that holds
+either is given whole. The `github.call` child span of `codehost.get` holds
 `http.response.status_code` and `kalfa.github.operation`.
 
 **A comment** is GitHub's one comment route, `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` with `{ body: text }`, since every

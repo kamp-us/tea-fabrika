@@ -229,7 +229,8 @@
       "paths": [
         "next/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts",
         "next/packages/libfabrika/src/runtime/RunnerResend.laws.test.ts",
-        "next/packages/libfabrika/src/runtime/RunnerFreshLetter.laws.test.ts"
+        "next/packages/libfabrika/src/runtime/RunnerFreshLetter.laws.test.ts",
+        "next/packages/libfabrika/src/runtime/RunnerPhase.laws.test.ts"
       ],
       "imports": [
         "next-runtime",
@@ -438,6 +439,12 @@
       "layer": 3,
       "paths": ["kalfa/codehost/src/github"],
       "imports": ["kalfa-codehost", "kalfa-github", "kalfa-git"]
+    },
+    {
+      "name": "kalfa-ci-github",
+      "layer": 3,
+      "paths": ["kalfa/ci/src/github"],
+      "imports": ["kalfa-ci", "kalfa-github", "kalfa-config", "kalfa-git"]
     },
     {
       "name": "kalfa-github",

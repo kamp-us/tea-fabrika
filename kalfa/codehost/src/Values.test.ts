@@ -1,8 +1,9 @@
-// The laws of the values (V1 to V8, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
-// no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, and a refusal's reason. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
+// The laws of the values (V1 to V8, V12, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
+// no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, a refusal's reason, and that every drawn repository path is a Permissions reference (V12). They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
+import { Arbitrary, Effect, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
+import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   accountId,
@@ -20,6 +21,8 @@ import {
   placement,
   plain,
   REACHED,
+  REFERENCE_ID,
+  REFERENCE_REFUSED,
   reached,
   scene,
   SEED,
@@ -61,7 +64,9 @@ const decodesPath = Schema.decodeUnknownResult(RepositoryPath.RepositoryPath);
 
 // V1. Plant: allow an empty part, so `a//b` is accepted; trim the text before checking, so a space at an end is accepted; lower-case the text, so the
 // mixed-case class is not read back as written; forbid only U+0000 to U+001F and U+007F (the C1 controls pass); forbid every Cc but U+0085; forbid
-// only the ASCII space (U+00A0 and the other White_Space characters pass); leave U+2028 and U+2029 out of the spaces.
+// only the ASCII space (U+00A0 and the other White_Space characters pass); leave U+2028 and U+2029 out of the spaces; let `:` through (a colon red);
+// let `#` through (a hash red); keep White_Space in place of `\s` (U+FEFF red, and its member of the reference class); refuse only ASCII `\s`
+// (U+00A0 to U+3000 of the reference class red).
 it.prop(
   "V1 repository paths: RepositoryPath accepts each accepted class and refuses each refused class, and never trims or folds case",
   { part: wordPart, place: placement },
@@ -92,6 +97,9 @@ it.prop(
     expect(CONTROLS, "and the C1 range is in it").toContain("\u0085");
     expect(WHITE_SPACE, "the whole of White_Space reaches past ASCII").toEqual(
       expect.arrayContaining([" ", "\u00A0", "\u0085", "\u2028", "\u2029", "\u3000"]),
+    );
+    expect(REFERENCE_REFUSED, "what a Permissions reference id refuses reaches past White_Space").toEqual(
+      expect.arrayContaining([" ", "\u00A0", "\u3000", "\uFEFF", "#", ":"]),
     );
 
     const whole = pathRefusedWhole(part, place);
@@ -204,9 +212,10 @@ it.prop(
 );
 
 // V4. Plant: tag `Closed` as `Merged` (d); give `ref` the bare name (s); fill the source's repository from the id's (e, e2); drop `mergedAs` from the encoding (c);
-// `Schema.Option` for `OptionFromNullOr`, so a gone part encodes as an `Option` and not `null` (e2, l2).
+// `Schema.Option` for `OptionFromNullOr`, so a gone source repository encodes as an `Option` and not `null` (e2); give `Ghost` a defaulted `login: "ghost"`
+// field (l2); decode `{ _tag: "Ghost" }` to an `Account` of a fixed id (l2).
 it.prop(
-  "V4 change requests: every class decodes what it encodes and keeps its tag, source.ref is refs/heads/ then the name, a fork's source keeps its own repository, and a gone source repository or author encodes as null and decodes back to none",
+  "V4 change requests: every class decodes what it encodes and keeps its tag, source.ref is refs/heads/ then the name, a fork's source keeps its own repository, a gone source repository encodes as null and decodes back to none, and an author encodes as exactly its account or exactly the ghost and decodes back to it",
   { drawn: scene },
   ({ drawn }) => {
     const world = worldFrom(drawn);
@@ -227,13 +236,17 @@ it.prop(
       expect(encoded.source.repository, "a gone source repository encodes as null").toBe(
         Option.getOrNull(held.source.repository),
       );
-      expect(encoded.author === null, "a gone author encodes as null, and only a gone one").toBe(
-        Option.isNone(held.author),
+      expect(encoded.author, "an author encodes as exactly its account, and the ghost as exactly its tag").toEqual(
+        Author.Author.match(held.author, {
+          Account: ({ account }) => ({ _tag: "Account", account: { id: account.id, name: account.name } }),
+          Ghost: () => ({ _tag: "Ghost" }),
+        }),
       );
       expect(Option.isNone(decoded.source.repository), "a gone source repository decodes to none").toBe(
         Option.isNone(held.source.repository),
       );
-      expect(Option.isNone(decoded.author), "a gone author decodes to none").toBe(Option.isNone(held.author));
+      expect(decoded.author._tag, "an author decodes to its own case").toBe(held.author._tag);
+      expect(Equal.equals(decoded.author, held.author), "and is equal to it").toBe(true);
 
       if (Predicate.isTagged(held, "Merged") && Predicate.isTagged(decoded, "Merged")) {
         expect(Object.keys(encoded), "the commit it was merged as is in the encoding").toContain("mergedAs");
@@ -262,9 +275,10 @@ it.prop(
 const masks = { mask: between(1, 15) };
 
 // V5. Plant: ignore `states` in `matches`, so a state filter passes every class (p); compare the source branch's name only, so another repository's branch of
-// the same name passes (q); compare names when either repository is gone, or take a gone repository as any, so a gone source and a named one of one name pass (q2).
+// the same name passes (q); compare names when either repository is gone, or take a gone repository as any, so a gone source and a named one of one name pass (q2);
+// ignore `author` (u2, u3); compare accounts by name (u); take the ghost filter as any author (u2); join the checks with `||` (u3).
 it.prop(
-  "V5 filters: Filter.matches passes a change request exactly when its tag is listed or no list is given and its source equals the filter's or none is given",
+  "V5 filters: Filter.matches passes a change request exactly when its tag is listed or no list is given, its source equals the filter's or none is given, and its author is the filter's (one account by id, or both the ghost) or none is given",
   { drawn: scene, ...masks },
   ({ drawn, mask }) => {
     const world = worldFrom(drawn);
@@ -275,6 +289,7 @@ it.prop(
 
     const drawnStates = first === undefined ? [] : [new ChangeRequest.Filter({ states: [first, ...rest] })];
     const sources = [...new Set(world.held.map((each) => each.source))];
+    const authors = [...new Set(world.held.map((each) => each.author))];
 
     const filters = [
       ...filtersFor(world).map(([, filter]) => filter),
@@ -283,6 +298,12 @@ it.prop(
         new ChangeRequest.Filter({ source }),
         ...drawnStates.map((each) =>
           each.states === undefined ? each : new ChangeRequest.Filter({ states: each.states, source }),
+        ),
+      ]),
+      ...authors.flatMap((author) => [
+        new ChangeRequest.Filter({ author }),
+        ...drawnStates.map((each) =>
+          each.states === undefined ? each : new ChangeRequest.Filter({ states: each.states, author }),
         ),
       ]),
     ];
@@ -335,7 +356,7 @@ const propertyNames = (json: Schema.Json): ReadonlyArray<string> => {
   ]);
 };
 
-// V6. Plant: rename `author` to `by` in the fields every class has.
+// V6. Plant: rename `author` to `by` in the fields every class has; type `author` as a bare union of the two tags, so the account is dropped.
 it("V6 scenario: no field of any exported schema of the core, at any depth, is named by", () => {
   // scenario: the core's exported schemas at head, walked field by field; no generated input says what a module exports.
   const schemas = Object.entries(Codehost).flatMap(([module, exported]) =>
@@ -355,6 +376,12 @@ it("V6 scenario: no field of any exported schema of the core, at any depth, is n
   for (const field of ["author", "repository", "number", "mergedAs", "most"]) {
     expect(names.has(field), `the walk reaches ${field}`).toBe(true);
   }
+
+  const ofChangeRequests = new Set(
+    fields.filter((each) => each.place === "ChangeRequest.ChangeRequest").map((each) => each.field),
+  );
+
+  expect(ofChangeRequests.has("account"), "a change request's author holds an account").toBe(true);
 
   expect(
     fields.filter((each) => each.field === "by"),
@@ -620,4 +647,43 @@ it.prop(
     ).toBe(true);
   },
   RUNS,
+);
+
+// V12. Plant: drop the pattern from `RepositoryPath` (the sample is a SampleError); let `:` into both the rule and the pattern (an id red); a pattern
+// of only `[a-z/]` (a character past ASCII red).
+it.effect(
+  "V12 drawn repository paths: RepositoryPath draws its own values, each decodes as written and its object is a Permissions reference (repository: and an id with no \\s, # or :), and the sample reaches a character past ASCII, three parts, an ASCII letter and a . - or _ inside a part",
+  () =>
+    Effect.gen(function* () {
+      const paths = yield* Arbitrary.sampleEffect(Arbitrary.schema(RepositoryPath.RepositoryPath), {
+        count: 500,
+        seed: SEED,
+      });
+      const reached = { pastAscii: false, threeParts: false, asciiLetter: false, mark: false };
+
+      for (const path of paths) {
+        const label = JSON.stringify(path);
+        const object = Codehost.AccessGrant.object(path);
+
+        expect(Result.getOrUndefined(decodesPath(path)), `${label}: decodes as written`).toBe(path);
+        expect(object.startsWith("repository:"), `${label}: the object's type`).toBe(true);
+        expect(REFERENCE_ID.test(object.slice("repository:".length)), `${label}: a Permissions reference id`).toBe(
+          true,
+        );
+
+        const parts = path.split("/");
+
+        reached.pastAscii ||= /\P{ASCII}/u.test(path);
+        reached.threeParts ||= parts.length >= 3;
+        reached.asciiLetter ||= /[A-Za-z]/u.test(path);
+        reached.mark ||= parts.some((part) => /.[-._]./u.test(part));
+      }
+
+      expect(reached, "the sample reaches every class").toEqual({
+        pastAscii: true,
+        threeParts: true,
+        asciiLetter: true,
+        mark: true,
+      });
+    }),
 );

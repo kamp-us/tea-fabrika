@@ -3,10 +3,22 @@
 // `exit` event exist only with a real process. They read /proc, so they run on Linux only (CI's scheduled run).
 //
 // - L3 opens code-graph's type session itself and kills its server at each of the five moments `close` tells apart.
+// - L5 (ticket 2780) lets Node reap the killed server, which closes our pipe fds, and leaves the freed numbers closed or
+//   takes them with files of its own: a session then sends nothing, so no write fails and no file gets a byte.
 // - L4 runs the CLI as `pnpm lint:dead` does, on a planted tree, with code-graph-tsgo-kill.test-support.ts loaded to
 //   kill the server at a drawn request. Plants are in the commit body.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -15,7 +27,15 @@ import { isGone, TsgoServerExited } from "@demlik/code-graph/dist/tsgo-exit.js";
 import { runsFor } from "@kampus/vitest";
 import fc from "fast-check";
 import { expect, it, onTestFinished } from "vitest";
-import { pidsWith, stateOf, waitForZombie } from "./code-graph-tsgo-proc.test-support.ts";
+import {
+  fdsClosed,
+  type HeldFd,
+  pidsWith,
+  pipesOpenedBy,
+  stateOf,
+  takeFds,
+  waitForZombie,
+} from "./code-graph-tsgo-proc.test-support.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -50,10 +70,13 @@ const plant = (): string => {
   return root;
 };
 
-/** A session on a planted tree, the pid of its own tsgo server (found by the `--cwd` it was given), and the tree. */
+/**
+ * A session on a planted tree, the pid of its own tsgo server (found by the `--cwd` it was given), the tree, and our
+ * two pipe fds to that server.
+ */
 const openSession = () => {
   const root = plant();
-  const session = tsgo_exports.openTypeSession(join(root, "tsconfig.json"));
+  const { value: session, fds } = pipesOpenedBy(() => tsgo_exports.openTypeSession(join(root, "tsconfig.json")));
   onTestFinished(() => {
     try {
       session.close();
@@ -70,7 +93,7 @@ const openSession = () => {
 
   const program = () => session.program({ rootFiles: [join(root, "src", "a.ts")], includeConfigFiles: true });
 
-  return { session, pid, program };
+  return { session, pid, program, root, fds };
 };
 
 /** Kills the server and blocks until it is a zombie: dead, and not yet seen by Node, since the loop has not turned. */
@@ -184,6 +207,74 @@ it("L3 scenario: e5 a held program and a dead server: that program's own close t
   expect(thrownBy(session.close)).toBeUndefined();
   expect(await reaped(pid)).toBe(true);
 });
+
+/** What happens to the pipe fd numbers Node frees when it reaps the server: left closed, or taken by our own files. */
+type Freed = "free" | "taken";
+
+/**
+ * Kills the server, waits until Node has reaped it and closed our pipe fds to it, and for `taken` opens empty files of
+ * our own on both numbers. Returns the sizes of those files when called, so a law sees nothing was written; for `free`
+ * there are none.
+ */
+const killAndFree = async (
+  { pid, root, fds }: { readonly pid: number; readonly root: string; readonly fds: ReadonlyArray<HeldFd> },
+  freed: Freed,
+): Promise<() => ReadonlyArray<number>> => {
+  expect(fds).toHaveLength(2);
+  await killSeen(pid);
+  await fdsClosed(fds);
+
+  if (freed === "free") {
+    return () => [];
+  }
+
+  takeFds(fds, root);
+  onTestFinished(() => fds.forEach(({ fd }) => closeSync(fd)));
+
+  return () => fds.map(({ fd }) => fstatSync(fd).size);
+};
+
+const sizesFor = (freed: Freed): ReadonlyArray<number> => (freed === "free" ? [] : [0, 0]);
+
+// Plant L5 (g1): drop ensureAlive() from program(), so the raw EBADF comes out (free); or map any error once the server
+// has exited in `gone` instead, so the cause is an EOF and the write-side file holds a request (taken).
+it.each<Freed>(["free", "taken"])(
+  "L5 scenario: g1 program() after Node has reaped the server, its fd numbers %s: throws TsgoServerExited with no cause and sends nothing",
+  async (freed) => {
+    const opened = openSession();
+    const { session, program } = opened;
+    const sizes = await killAndFree(opened, freed);
+
+    const error = exitedFrom(program);
+
+    expect(error.cause).toBeUndefined();
+    expect(await error.reason()).toEqual({ _tag: "signal", signal: "SIGKILL" });
+    expect(sizes()).toEqual(sizesFor(freed));
+    expect(thrownBy(session.close)).toBeUndefined();
+    expect(sizes()).toEqual(sizesFor(freed));
+  },
+);
+
+// Plant L5 (g2): drop ensureAlive() from a program's own close, so the raw EBADF comes out (free) or the dispose's
+// release lands in the write-side file (taken); or drop `&& !exited` from close's finally, so api.close() sends the
+// left snapshot's release: EBADF from the session's close (free) or bytes in the file (taken).
+it.each<Freed>(["free", "taken"])(
+  "L5 scenario: g2 a held program after Node has reaped the server, its fd numbers %s: its close throws TsgoServerExited with no cause, the session's close returns, and nothing is sent",
+  async (freed) => {
+    const opened = openSession();
+    const { session, program } = opened;
+    const held = program();
+    const sizes = await killAndFree(opened, freed);
+
+    const error = exitedFrom(held.close);
+
+    expect(error.cause).toBeUndefined();
+    expect(await error.reason()).toEqual({ _tag: "signal", signal: "SIGKILL" });
+    expect(sizes()).toEqual(sizesFor(freed));
+    expect(thrownBy(session.close)).toBeUndefined();
+    expect(sizes()).toEqual(sizesFor(freed));
+  },
+);
 
 /** One CLI run on `root`, as `pnpm lint:dead` runs it, with the kill hook and `env` set. */
 const cli = (root: string, env: Readonly<Record<string, string>>) =>

@@ -133,8 +133,8 @@ every transaction and admission, and answers other objects only with data.
 _Avoid_: Referee (today's name), project object, store object, ledger class (the class is the app's)
 
 **Page**:
-The most entries a read takes from storage at once. A read takes one page each time its caller pulls, and stops at the
-head it saw with its first page; its size follows from the entry size limit.
+The most entries a read, or names a list, takes from storage at once. A read or a list takes one page each time its
+caller pulls, and gives the log as it stood at its first page; its size follows from the entry size limit.
 _Avoid_: Batch (OpenTelemetry's `messaging.batch.message_count` counts the whole read), chunk (Effect's word for what a
 stream pulls), window, slice
 

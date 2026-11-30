@@ -131,10 +131,10 @@ it("J4 scenario: the comment suite ran every law it holds to its end on GitHub, 
   expect(CodeHostTest.lawsRun("github"), "and every read law").toEqual(CodeHostTest.LAWS);
 });
 
-// H2. Plant: read `merge_commit_sha` as merged; read a closed draft as `Draft`; fail on an absent `draft`; keep `null` for a null body; compare
-// `full_name` texts for "same repository"; read a null `head.repo` as the asked repository (B3); fail a null `head.repo` or `user` (B3, K1).
+// H2. Plant: read `merge_commit_sha` as merged; read a closed draft as `Draft`; fail on an absent `draft`; keep `null` for a null body; compare `full_name`
+// texts for "same repository"; read a null `head.repo` as the asked repository (B3); fail a null `head.repo` or `user` (B3, K1); keep `user: null` as none (K1).
 it.effect.prop(
-  "H2 each class from GitHub's JSON: a one read and a list of every class of state, source, body and author, a gone fork and a gone account among them, give exactly the change request written by hand for it",
+  "H2 each class from GitHub's JSON: a one read and a list of every class of state, source, body and author, a gone fork and a user null among them, give exactly the change request written by hand for it, a user null by the ghost",
   { world: worlds },
   ({ world }) =>
     Effect.gen(function* () {

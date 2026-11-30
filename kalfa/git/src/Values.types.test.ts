@@ -116,7 +116,7 @@ it("type: a plain string, a CommitId, a TreeId and a BlobId are no PatchId, and 
   expectTypeOf(patchBrands).toBeFunction();
 });
 
-// Plant: declare `kill` as `Schema.optionalKey(TimeText)`, so the first `@ts-expect-error` below goes unused; give it
+// Plant: declare `kill` as `Schema.optionalKey(DurationText)`, so the first `@ts-expect-error` below goes unused; give it
 // `Schema.withDecodingDefaultKey`, so the encoded form takes limits without it and the second goes unused; declare it as
 // `Schema.DurationFromString`, so the decoded type is no `string`.
 const killTypes = (decoded: Settings.Settings, encoded: (typeof Settings.Settings)["Encoded"]) => {
@@ -140,7 +140,7 @@ it("T5 type: limits.kill is required text in the decoded and the encoded setting
   expectTypeOf(killTypes).toBeFunction();
 });
 
-// Plant: declare `remote` as `Schema.optionalKey(TimeText)`, so the first `@ts-expect-error` below goes unused; give it
+// Plant: declare `remote` as `Schema.optionalKey(DurationText)`, so the first `@ts-expect-error` below goes unused; give it
 // `Schema.withDecodingDefaultKey`, so the encoded form takes limits without it and the second goes unused; declare it as
 // `Schema.DurationFromString`, so the decoded type is no `string`.
 const remoteTypes = (decoded: Settings.Settings, encoded: (typeof Settings.Settings)["Encoded"]) => {
@@ -164,7 +164,7 @@ it("T6 type: limits.remote is required text in the decoded and the encoded setti
   expectTypeOf(remoteTypes).toBeFunction();
 });
 
-// Plant: declare `stale` as `Schema.optionalKey(TimeText)`, so the first `@ts-expect-error` below goes unused; as `Schema.UndefinedOr(TimeText)`, so the third goes unused;
+// Plant: declare `stale` as `Schema.optionalKey(DurationText)`, so the first `@ts-expect-error` below goes unused; as `Schema.UndefinedOr(DurationText)`, so the third goes unused;
 // give it `Schema.withDecodingDefaultKey`, so the encoded form takes limits without it and the second goes unused; declare it as `Schema.DurationFromString`, so the decoded type is no `string`.
 const staleTypes = (decoded: Settings.Settings, encoded: (typeof Settings.Settings)["Encoded"]) => {
   const { stale: _decodedStale, ...decodedWithout } = decoded.limits;
