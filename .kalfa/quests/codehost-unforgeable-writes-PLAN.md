@@ -93,7 +93,11 @@ and repository. Now each kind is its own class (`CommitWrite`, `CommentWrite`) w
 keeps a copy of it read once through the kind's Schema, and derives the name, attributes and `answered` from that copy.
 A writer reads the ask through its kind's `#` field, so a write of the other class fails JavaScript's own brand check
 and the host is asked nothing; an ask the Schema refuses throws when the write is made; and an ask with two faces, or
-one changed after, is the copy the record describes. F7 holds it, over `/memory` and `/github`. 85%.
+one changed after, is the copy the record describes. F7 holds it, over `/memory` and `/github`, for values built
+through the constructor. 85%. The limit, left after three fix rounds: a made write's `name` and `attributes` can be
+rewritten with `Object.assign`, and `answered` overridden through a foreign `newTarget` or the prototype, so a record
+can still differ from what the host got while the real write goes through
+(https://github.com/kamp-us/tea-fabrika/issues/2741).
 
 Doubt (the 20%): two services where there was one means a recorder wraps two; a third kind means a third.
 
