@@ -276,10 +276,10 @@ export const check = (
       });
 };
 
-/** What the stream already holds under an id, as a provider looked it up: its type and body as kept, and the place it was given. */
+/** What the stream already holds under an id, as a provider looked it up: its type, its body as parsed JSON, and the place it was given. */
 export interface Found {
   readonly type: string;
-  readonly body: string;
+  readonly body: Schema.Json;
   readonly placed: Placed;
 }
 
@@ -300,7 +300,7 @@ export const decide = (
   checked: Checked,
 ): Result.Result<Fresh | Resent, IdReused | RevisionConflict> => {
   if (found !== undefined) {
-    return found.type === checked.type && Equal.equals(parsed(found.body), parsed(checked.body))
+    return found.type === checked.type && Equal.equals(found.body, parsed(checked.body))
       ? Result.succeed(new Resent({ placed: found.placed }))
       : Result.fail(new IdReused({}));
   }

@@ -167,6 +167,69 @@ const reads = (ask: Ask): Read.Reads => ({
     ),
 });
 
+/** The check before a read or a write: the grant opens every action on the repository now, or `HostRefused` and nothing is sent. */
+type Guard = (repository: RepositoryPath, actions: ReadonlyArray<Action>) => Effect.Effect<void, HostRefused>;
+
+const guarded =
+  (grant: AccessGrant.AccessGrant): Guard =>
+  (repository, actions) =>
+    Effect.flatMap(DateTime.now, (at) =>
+      actions.every((action) => grant.opens(repository, action, at)) ? Effect.void : Effect.fail(new HostRefused({})),
+    );
+
+/** The reads, each checked for `read` on its repository first. A list checks once, before its first page. */
+const guardedReads = (inner: Read.Reads, guard: Guard): Read.Reads => ({
+  changeRequest: (id) => Effect.andThen(guard(id.repository, ["read"]), inner.changeRequest(id)),
+  changeRequests: (repository, filter, most) =>
+    Effect.andThen(guard(repository, ["read"]), inner.changeRequests(repository, filter, most)),
+});
+
+/** The service, with every request of a login route sent with the grant's secret. `pages` takes no token, so it is put on here. */
+const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service"]): GitHub.GitHub["Service"] => ({
+  poll: github.poll,
+  send: (request) =>
+    github.send(
+      request.auth._tag === "Login" ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) } : request,
+    ),
+});
+
+/** No check: the service's own login, whose own permissions GitHub checks. */
+const open: Guard = () => Effect.void;
+
+/**
+ * The reads, the commit writer and the comment writer, built once. With no grant, every request goes with the service's own login
+ * and nothing is checked here. With a grant, every request of a login route goes with its secret, and each read and write is
+ * checked against it first.
+ */
+const hosting = (
+  settings: Settings.Values,
+  grant: Option.Option<AccessGrant.AccessGrant>,
+): Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub> =>
+  Layer.effectContext(
+    GitHub.GitHub.use((service) => {
+      const { github, guard } = Option.match(grant, {
+        onNone: () => ({ github: service, guard: open }),
+        onSome: (each) => ({ github: sendWith(each, service), guard: guarded(each) }),
+      });
+      const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
+
+      return Effect.succeed(
+        Context.make(CodeHost.CodeHost, CodeHost.make(guardedReads(reads(ask), guard), settings)).pipe(
+          Context.add(
+            CodeHost.CommitWriter,
+            writerOf("commit", (asked) => Effect.andThen(guard(asked.repository, ["push"]), ask(Commit.commit(asked)))),
+          ),
+          Context.add(
+            CodeHost.CommentWriter,
+            writerOf("comment", ({ on, text }) =>
+              Effect.andThen(guard(on.id.repository, ["read", "comment"]), ask(comment(on, text))),
+            ),
+          ),
+        ),
+      );
+    }),
+  );
+
 /**
  * Code hosting over `@kalfa/github`'s client, with the settings the core reads: the reads, the commit writer and the comment writer.
  * It sends with whatever login the `GitHub` service has.
@@ -195,24 +258,7 @@ const reads = (ask: Ask): Read.Reads => ({
 export const layer = (
   settings: Settings.Values,
 ): Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub> =>
-  Layer.effectContext(
-    GitHub.GitHub.use((github) => {
-      const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
-
-      return Effect.succeed(
-        Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask), settings)).pipe(
-          Context.add(
-            CodeHost.CommitWriter,
-            writerOf("commit", (asked) => ask(Commit.commit(asked))),
-          ),
-          Context.add(
-            CodeHost.CommentWriter,
-            writerOf("comment", ({ on, text }) => ask(comment(on, text))),
-          ),
-        ),
-      );
-    }),
-  );
+  hosting(settings, Option.none());
 
 // ---------------------------------------------------------------------------------------------------------
 // Access grants: an installation token narrowed to one repository and the asked actions, and the layers that use one
@@ -310,32 +356,6 @@ export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.
     GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make({ give: give(github), gives }, settings))),
   );
 
-/** The check before a read or a write: the grant opens every action on the repository now, or `HostRefused` and nothing is sent. */
-type Guard = (repository: RepositoryPath, actions: ReadonlyArray<Action>) => Effect.Effect<void, HostRefused>;
-
-const guarded =
-  (grant: AccessGrant.AccessGrant): Guard =>
-  (repository, actions) =>
-    Effect.flatMap(DateTime.now, (at) =>
-      actions.every((action) => grant.opens(repository, action, at)) ? Effect.void : Effect.fail(new HostRefused({})),
-    );
-
-/** The reads, each checked for `read` on its repository first. A list checks once, before its first page. */
-const guardedReads = (inner: Read.Reads, guard: Guard): Read.Reads => ({
-  changeRequest: (id) => Effect.andThen(guard(id.repository, ["read"]), inner.changeRequest(id)),
-  changeRequests: (repository, filter, most) =>
-    Effect.andThen(guard(repository, ["read"]), inner.changeRequests(repository, filter, most)),
-});
-
-/** The service, with every request of a login route sent with the grant's secret. `pages` takes no token, so it is put on here. */
-const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service"]): GitHub.GitHub["Service"] => ({
-  poll: github.poll,
-  send: (request) =>
-    github.send(
-      request.auth._tag === "Login" ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) } : request,
-    ),
-});
-
 /**
  * Code hosting over `@kalfa/github`'s client, sent with one access grant's secret: the same reads, commits and comments as `layer`,
  * refused before any request when the grant does not open them.
@@ -354,25 +374,4 @@ export const granted = (
   grant: AccessGrant.AccessGrant,
   settings: Settings.Values,
 ): Layer.Layer<CodeHost.CodeHost | CodeHost.CommitWriter | CodeHost.CommentWriter, never, GitHub.GitHub> =>
-  Layer.effectContext(
-    GitHub.GitHub.use((service) => {
-      const github = sendWith(grant, service);
-      const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
-      const guard = guarded(grant);
-
-      return Effect.succeed(
-        Context.make(CodeHost.CodeHost, CodeHost.make(guardedReads(reads(ask), guard), settings)).pipe(
-          Context.add(
-            CodeHost.CommitWriter,
-            writerOf("commit", (asked) => Effect.andThen(guard(asked.repository, ["push"]), ask(Commit.commit(asked)))),
-          ),
-          Context.add(
-            CodeHost.CommentWriter,
-            writerOf("comment", ({ on, text }) =>
-              Effect.andThen(guard(on.id.repository, ["read", "comment"]), ask(comment(on, text))),
-            ),
-          ),
-        ),
-      );
-    }),
-  );
+  hosting(settings, Option.some(grant));
