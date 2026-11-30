@@ -176,7 +176,7 @@ export const sign = (world: World) =>
             yield* world.recorder.record(new Recorder.Rotated({ name, store, version }));
           }
 
-          yield* world.publicKeys.keep(name, publicKey);
+          yield* world.publicKeys.keep(name, store, publicKey);
         }
       }).pipe(Effect.mapError(fromSlot)),
     );
@@ -286,7 +286,11 @@ export const generate = (world: World) =>
     yield* world.recorder
       .record(new Recorder.Generated({ name, store, version: made.version }))
       .pipe(Effect.mapError(fromSlot));
-    yield* world.kept.once(name, made.version, world.publicKeys.keep(name, made).pipe(Effect.mapError(fromSlot)));
+    yield* world.kept.once(
+      name,
+      made.version,
+      world.publicKeys.keep(name, store, made).pipe(Effect.mapError(fromSlot)),
+    );
 
     return made;
   });
@@ -332,7 +336,7 @@ export const rotate = (world: World) =>
       made.version,
       Effect.gen(function* () {
         yield* world.recorder.record(new Recorder.Rotated({ name, store, version: made.version }));
-        yield* world.publicKeys.keep(name, made);
+        yield* world.publicKeys.keep(name, store, made);
       }).pipe(Effect.mapError(fromSlot)),
     );
 

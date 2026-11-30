@@ -130,7 +130,8 @@ yield* AppKey.publicKeys; // every public key kept for the name, newest first
   nowhere: not in a fact, a kept key, a span, a log or an error.
 - **A kept public key** holds a version, an algorithm and its SPKI bytes. The `PublicKeys` service is the slot an app fills with its
   ledger, `@kalfa/secrets/ledger`; `SecretsMemory.publicKeys` keeps them in a list for tests. Every version stays readable, so a signature made before a
-  replacement still checks, with `Signer.verify`.
+  replacement still checks, with `Signer.verify`. A key is kept with the store it came from; only the keeping slots use that store, to name it in
+  the `Rotated` they send before the key.
 - **A version is the fingerprint of the public key**, `sha256:` and the SHA-256 of its SPKI in base64url. It is never a hash of the
   key's text, so a ledger holds nothing to test a guess against.
 - **Spans** are `secrets.sign`, `secrets.public-key` and `secrets.public-keys`, with `kalfa.secrets.name`, `kalfa.secrets.store` and,
@@ -273,7 +274,7 @@ Secrets.layer({ stores, declared, settings }).pipe(Layer.provide(SecretsLedger.l
   reads from memory; any other fact fails `Unreachable`, so a generate or a rotate before `connect` fails `SecretsUnavailable` with
   `Unreachable` after the store made the key: a command generates only once connected. `connect` makes both slots strict at once, then sends what was kept, in
   order. A kept key goes as a first sign would keep it: when the ledger holds older keys of its name, `Rotated` goes first, naming the
-  store of the key's `Signed`. A failure stays kept, and the next `connect` sends it again under the same id; a refusal is dropped. `connect` never fails:
+  store the key was kept from. A failure stays kept, and the next `connect` sends it again under the same id; a refusal is dropped. `connect` never fails:
   what went wrong is on its span, `secrets.connect`, as `error.type`. A command that never connects loses what it kept.
 
 ## The memory store
