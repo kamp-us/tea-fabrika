@@ -137,9 +137,47 @@ interface Parsed {
 /** The nodes whose name, when not computed, is a property's name and no reference: `a.process`, `{ crypto: 1 }`, a class member. */
 const NAMED = new Set(["MemberExpression", "Property", "PropertyDefinition", "MethodDefinition"]);
 
+/** The names of the global object itself: a property read on one of these is a read of the global of that name. */
+const GLOBAL_OBJECTS = ["globalThis", "self", "window", "global"];
+
+/** The global a member expression reads through the global object, as `globalThis.crypto` or `self["crypto"]`, or `undefined`. */
+const globalRead = (node: object): string | undefined => {
+  if (
+    !Predicate.hasProperty(node, "type") ||
+    node.type !== "MemberExpression" ||
+    !Predicate.hasProperty(node, "object")
+  ) {
+    return undefined;
+  }
+
+  const target = node.object;
+  const onGlobal =
+    Predicate.isObject(target) &&
+    Predicate.hasProperty(target, "type") &&
+    target.type === "Identifier" &&
+    Predicate.hasProperty(target, "name") &&
+    GLOBAL_OBJECTS.includes(String(target.name));
+  const property = Predicate.hasProperty(node, "property") ? node.property : undefined;
+
+  if (!onGlobal || !Predicate.isObject(property)) {
+    return undefined;
+  }
+
+  if (
+    Predicate.hasProperty(property, "type") &&
+    property.type === "Identifier" &&
+    Predicate.hasProperty(property, "name")
+  ) {
+    return Predicate.hasProperty(node, "computed") && node.computed === true ? undefined : String(property.name);
+  }
+
+  return Predicate.hasProperty(property, "value") && Predicate.isString(property.value) ? property.value : undefined;
+};
+
 /**
  * Every name a syntax tree reads as a variable, found by walking every node. A property's name is skipped: `g.process` reads `g`, not the
- * global `process` (Stryker's instrumentation writes `g.process.env`, CI run 46367227089).
+ * global `process` (Stryker's instrumentation writes `g.process.env`, CI run 46367227089). A property read on the global object itself,
+ * as `globalThis.crypto`, is a read of that global.
  */
 const referencesIn = (node: unknown, found: Array<string>): Array<string> => {
   if (Array.isArray(node)) {
@@ -149,6 +187,12 @@ const referencesIn = (node: unknown, found: Array<string>): Array<string> => {
   } else if (Predicate.isObject(node)) {
     if (Predicate.hasProperty(node, "type") && node.type === "Identifier" && Predicate.hasProperty(node, "name")) {
       found.push(String(node.name));
+    }
+
+    const throughGlobal = globalRead(node);
+
+    if (throughGlobal !== undefined) {
+      found.push(throughGlobal);
     }
 
     const named =
@@ -232,8 +276,8 @@ it("L1 scenario: the product files import no package of this repository, no tele
 });
 
 // L1 pinned. Plant: walk a non-computed property's name as a reference (Stryker's `g.process` reads as the global); skip every member
-// expression whole (`process.env` reads as nothing).
-it("L1 pinned: a property's name is no global read, as Stryker's instrumentation writes `g.process.env`, and a free `process`, `crypto`, `console` or `Buffer` is one", () => {
+// expression whole (`process.env` reads as nothing); skip a property read on the global object (`globalThis.crypto` reads as nothing).
+it("L1 pinned: a property's name is no global read, as Stryker's instrumentation writes `g.process.env`, and a free `process`, `crypto`, `console` or `Buffer` is one, as is one read on globalThis, self, window or global", () => {
   // pinned: CI run 46367227089, Stryker's dry run failed L1 on the `g.process.env` its preamble writes into every product file.
   const read = (text: string) =>
     referencesIn(parseSync("pinned.ts", text).program, []).filter((name) => GLOBALS.includes(name));
@@ -248,6 +292,13 @@ it("L1 pinned: a property's name is no global read, as Stryker's instrumentation
     read("const a = process.env; crypto.subtle; console.log(1); const b = { k: Buffer }; const c = x[process];"),
     "free reads",
   ).toEqual(["process", "crypto", "console", "Buffer", "process"]);
+  // The review's case: `globalThis.crypto.subtle` in internal/ed25519.ts read as nothing once property names were skipped.
+  expect(
+    read(
+      'globalThis.crypto.subtle; self.console.log(1); window.Buffer; global.process.env; globalThis["crypto"]; const k = { globalThis: 1 }.crypto;',
+    ),
+    "reads on the global object",
+  ).toEqual(["crypto", "console", "Buffer", "process", "crypto"]);
 });
 
 // L2. Plant: import `@noble/curves/ed25519.js` in `Project.ts`.

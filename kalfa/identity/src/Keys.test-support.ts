@@ -3,7 +3,7 @@
 //
 // Keys and signatures come from `node:crypto`, which is native and fast, so a generator never pays for a pure-JS sign, and every law checks the product's
 // verify (noble) against a second implementation's signatures. The one noble call here is `Point.fromBytes`, to keep only drawn bytes that are no point.
-import { createPrivateKey, createPublicKey, type KeyObject, sign } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, type KeyObject, sign } from "node:crypto";
 import { ED25519_TORSION_SUBGROUP, ed25519 } from "@noble/curves/ed25519.js";
 import { Arbitrary, Effect, Logger, References, Schema, type Exit, Tracer } from "effect";
 import * as Ids from "./Ids.ts";
@@ -112,6 +112,65 @@ const fromHex = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(hex, "h
 
 /** (y): the 8 points of small order, each a strict point that a loose check would take as a key. */
 export const SMALL_ORDER: ReadonlyArray<Uint8Array> = ED25519_TORSION_SUBGROUP.map(fromHex);
+
+/** The prime of Ed25519's field, and the order of its base point. */
+const FIELD = 2n ** 255n - 19n;
+
+const ORDER = 2n ** 252n + 27742317777372353535851937790883648493n;
+
+/** A number's 32 bytes, little-endian, as Ed25519 writes them. */
+const littleEndian = (value: bigint): Uint8Array => {
+  const out = new Uint8Array(32);
+  let rest = value;
+
+  for (let index = 0; index < 32; index++) {
+    out[index] = Number(rest & 255n);
+    rest >>= 8n;
+  }
+
+  return out;
+};
+
+const fromLittleEndian = (bytes: Uint8Array): bigint =>
+  bytes.reduce((sum, byte, index) => sum + (BigInt(byte) << (8n * BigInt(index))), 0n);
+
+/**
+ * (n): every non-canonical encoding of a point: a y of p + k (k from 0 to 18, the only ones below 2^255) with either sign bit, kept when a loose
+ * (ZIP 215) decode takes it and the point is not of small order. Each is a second text for a point that already has its canonical one: 20 of them.
+ */
+export const NON_CANONICAL: ReadonlyArray<Uint8Array> = Array.from({ length: 19 }, (_, k) =>
+  [0, 1].map((sign) => {
+    const candidate = littleEndian(FIELD + BigInt(k));
+    candidate[31] = (candidate[31] ?? 0) | (sign << 7);
+
+    return candidate;
+  }),
+)
+  .flat()
+  .filter((candidate) => {
+    try {
+      return !ed25519.Point.fromBytes(candidate, true).isSmallOrder();
+    } catch {
+      return false;
+    }
+  });
+
+/**
+ * vector: a signature that only a loose (ZIP 215) check takes. R is the identity point written as y = p + 1 (`ee ff … ff 7f`), and S = k·a mod L, where a is
+ * the key's secret scalar (RFC 8032, 5.1.5) and k = SHA-512(R || A || message) mod L, so [S]B = R + [k]A holds. A strict check refuses R's encoding.
+ */
+export const looseOnlySignature = (pair: Pair, message: Uint8Array): Uint8Array => {
+  const hashed = createHash("sha512").update(pair.secret).digest();
+  const scalar = new Uint8Array(hashed.subarray(0, 32));
+  scalar[0] = (scalar[0] ?? 0) & 248;
+  scalar[31] = ((scalar[31] ?? 0) & 127) | 64;
+
+  const r = littleEndian(FIELD + 1n);
+  const k =
+    fromLittleEndian(createHash("sha512").update(r).update(Ids.publicKey(pair.key)).update(message).digest()) % ORDER;
+
+  return Uint8Array.from([...r, ...littleEndian((k * fromLittleEndian(scalar)) % ORDER)]);
+};
 
 /** A key id of 32 bytes that pass the pattern and the write-back, made past the schema, so only the point check refuses it. */
 export const pastPointCheck = (bytes32: Uint8Array): Ids.KeyId =>

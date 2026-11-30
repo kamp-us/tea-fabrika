@@ -1,6 +1,7 @@
 // A1 to A6 and G1, the project: what a created change starts, what the signer's checks refuse and why, what a grant makes, what the model of the plan answers for every history, and that a
 // project is a pure value. They run in memory on every pull request. Each law that names a class of the plan makes one value of that class in every run, so every class is reached in every run.
 import { expect, it } from "@effect/vitest";
+import { ed25519 } from "@noble/curves/ed25519.js";
 import { Effect, Result } from "effect";
 import { Base64Url } from "effect/encoding";
 import * as Change from "./Change.ts";
@@ -9,6 +10,7 @@ import {
   contextFor,
   created,
   createdSigned,
+  fixedScene,
   finalFixture,
   fold,
   FORMS,
@@ -36,7 +38,7 @@ import {
 } from "./History.test-support.ts";
 import * as Ids from "./Ids.ts";
 import { Origin, State } from "./Key.ts";
-import { between, bytes, notAPoint, SEED, utf8 } from "./Keys.test-support.ts";
+import { between, bytes, looseOnlySignature, NON_CANONICAL, notAPoint, SEED, utf8 } from "./Keys.test-support.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
 
@@ -74,7 +76,7 @@ const grant = (signer: number, target: number, kind: GrantKind = "window"): Move
 const revoke = (signer: number, target: number): Move => ({ _: "revoke", signer, target });
 
 // A1. Plant: drop the check that the envelope names the device ((s) is taken); drop the check that the device and the sheet differ ((t) is taken); take any change as the first ((v) is taken);
-// give the sheet the kind `human`.
+// give the sheet the kind `human`; decode key ids with `zip215: true` ((n) is taken).
 it.effect.prop(
   "A1 created: an accepted created change gives a project of one human, the device key of kind human and the sheet key of kind recovery, both in and from created, and a created signed by the sheet or a stranger, with another body, with its device as its sheet, a granted or revoked change, or not in its exact form is refused with its own reason",
   { scene: sceneTexture },
@@ -127,6 +129,15 @@ it.effect.prop(
           ),
           "NotAChange",
         ),
+        // (n): a sheet written as a second text for a real point (y = p + k). A loose decode takes it; the strict one refuses it.
+        ...NON_CANONICAL.map((point, index) =>
+          probe(
+            "(n)",
+            `a sheet that is non-canonical point ${index}`,
+            signText(body.replace(sheet.key, `ed25519:${Buffer.from(point).toString("base64url")}`), device),
+            "NotAChange",
+          ),
+        ),
         // The body is read before the signature is checked, since the key is inside it: garbage with no signature at all is no change.
         probe(
           "garbage",
@@ -143,6 +154,7 @@ it.effect.prop(
         "(v)",
         "(i)",
         "(x)",
+        "(n)",
         "garbage",
       ]);
 
@@ -313,6 +325,32 @@ it.effect.prop(
     }),
   { arbitrary: { runs: 60, seed: SEED } },
 );
+
+// A2.1. Plant: verify with `zip215: true` (the grant whose R is written as y = p + 1 is taken).
+it("A2.1 vector: a grant signed by a human key that is in, whose R is the identity point written as y = p + 1 and whose S makes the loose (ZIP 215) equation hold, is BadSignature", () => {
+  // vector: the one signature shape a loose check takes and RFC 8032's strict check refuses, for a real key; it is built from the key's own scalar.
+  for (const byte of [3, 7, 11]) {
+    const ctx = contextFor(fixedScene(byte));
+    const device = ctx.world(N.D);
+    const project = startProject(ctx);
+    const body = Change.text(granted(ctx, 300, "window"));
+    const signature = looseOnlySignature(device, utf8(body));
+
+    expect(Buffer.from(signature.subarray(0, 32)).toString("hex"), "R is the identity written as y = p + 1").toBe(
+      `ee${"ff".repeat(30)}7f`,
+    );
+    expect(
+      ed25519.verify(signature, utf8(body), Ids.publicKey(device.key), { zip215: true }),
+      "a loose check takes it",
+    ).toBe(true);
+    expect(answer(project.apply(new Signed.Signed({ key: device.key, body, signature }))), "the project does not").toBe(
+      "BadSignature",
+    );
+    expect(answer(project.apply(signText(body, device))), "and takes the same grant signed as RFC 8032 signs").toBe(
+      "ok",
+    );
+  }
+});
 
 // G1. Plant: check only keys that are in ((n) is taken); delete the known check ((m) is taken); record the granted key as granted by the first device (the origin of a grant by L); give a granted key the
 // kind of its granter; add the new key at the front of the list; let a grant of a kind change the humans.

@@ -2,7 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Schema } from "effect";
 import * as Ids from "./Ids.ts";
-import { between, bytes, idText, notAPoint, pairs, SEED, SMALL_ORDER } from "./Keys.test-support.ts";
+import { between, bytes, idText, NON_CANONICAL, notAPoint, pairs, SEED, SMALL_ORDER } from "./Keys.test-support.ts";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -61,13 +61,15 @@ const refusedKeys = (suffix: string): ReadonlyArray<Case> => {
 /** The text of a key id over 32 bytes, written here so the product's own `fromPublicKey` never makes it. */
 const idOf = (bytes32: Uint8Array): string => `ed25519:${Buffer.from(bytes32).toString("base64url")}`;
 
-/** Key ids that pass the pattern and the write-back, and are no key: (x) 32 bytes that are no point, and (y) each of the 8 points of small order. */
+/** Key ids that pass the pattern and the write-back, and are no key: (x) 32 bytes that are no point, (y) each of the 8 points of small order, and (n) each of the 20 non-canonical encodings of a point. */
 const refusedPoints = (noise: Uint8Array): ReadonlyArray<Case> => [
   { id: "(x) 32 bytes that are no point", text: idOf(notAPoint(noise)) },
   ...SMALL_ORDER.map((point, index) => ({ id: `(y) small-order point ${index}`, text: idOf(point) })),
+  // (n): a second text for a real point, its y written as p + k. A loose decode takes it, so only the strict one refuses it.
+  ...NON_CANONICAL.map((point, index) => ({ id: `(n) non-canonical point ${index}`, text: idOf(point) })),
 ];
 
-const KEY_CLASSES = 10 + BAD_CHARS.length * 2 + 3 + 1 + 8;
+const KEY_CLASSES = 10 + BAD_CHARS.length * 2 + 3 + 1 + 8 + 20;
 
 /** Names the schema must refuse. */
 const refusedNames = (name: string, long: string, place: number, length: number): ReadonlyArray<Case> => [
@@ -82,9 +84,9 @@ const refusedNames = (name: string, long: string, place: number, length: number)
 ];
 
 // I1. Plant: drop the write-back compare from `KeyId`'s check ((u) passes); drop the point check ((x) passes); decode with `zip215: true` and skip
-// `isSmallOrder` ((y) passes); let 44 characters through (the pattern's `{43}` made `{43,44}`); let `.` into `HumanId` (the pattern's class made to hold it).
+// `isSmallOrder` ((y) passes); decode with `zip215: true` and keep `isSmallOrder` ((n) passes); let 44 characters through (the pattern's `{43}` made `{43,44}`); let `.` into `HumanId` (the pattern's class made to hold it).
 it.effect.prop(
-  "I1 ids: a key id is `ed25519:` and the 43 base64url characters of a real Ed25519 public key and no other text, never bytes that are no point or a point of small order, and a project id and a human id are 1 to 64 letters, digits, `-` and `_`, whatever text is drawn",
+  "I1 ids: a key id is `ed25519:` and the 43 base64url characters of a real Ed25519 public key and no other text, never bytes that are no point, a point of small order or a second text for a point, and a project id and a human id are 1 to 64 letters, digits, `-` and `_`, whatever text is drawn",
   { texture },
   ({ texture }) =>
     Effect.sync(() => {
@@ -109,7 +111,7 @@ it.effect.prop(
         );
       }
 
-      for (const point of [notAPoint(texture.noise), ...SMALL_ORDER]) {
+      for (const point of [notAPoint(texture.noise), ...SMALL_ORDER, ...NON_CANONICAL]) {
         expect(() => Ids.fromPublicKey(point), "32 bytes that are no key are a defect for fromPublicKey").toThrow();
       }
 

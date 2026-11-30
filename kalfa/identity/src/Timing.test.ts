@@ -1,5 +1,5 @@
 // T1, the time: a project of 100 signed entries is rebuilt in under a second, cold. It sits alone in its file so noble's one-time setup is part of the number, and its keys and signatures
-// come from Node's own crypto, so nothing here warms noble first. It runs in memory on every pull request. The number it measured is written into the test report.
+// come from Node's own crypto, so nothing here warms noble first. It runs in memory on every pull request. The number it measured is recorded with annotate, which the verbose reporter prints.
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
@@ -77,7 +77,7 @@ const history = (): ReadonlyArray<Signed.Signed> => {
 };
 
 // T1. Plant: check every signature ten times (red on the runner; here it is red when the line is lowered to the measured number times five).
-it("T1 scenario: Project.created and 99 applies of signed grants and revokes take under a second, cold, and the number is written into the report", async ({
+it("T1 scenario: Project.created and 99 applies of signed grants and revokes take under a second, cold, and the number is recorded with annotate", async ({
   annotate,
 }) => {
   // scenario: one history of 100 signed entries, keys from fixed seeds; no drawn input says what a cold start costs.
