@@ -176,14 +176,19 @@ const freshBadMsg = Effect.fnUntraced(function* (
   runner: Runner,
   send: (i: Incoming) => Effect.Effect<unknown, unknown>,
   i: Incoming,
+  // The view just before this input, read by the caller.
+  before: unknown,
 ) {
-  const before = (yield* runner.open("watcher-1")).view;
   refusal(yield* send(i), { reason: "bad_msg" });
   expect(yield* w.rows()).toEqual([]);
   expect(patches(w)).toEqual([]);
   expect(w.calls).toEqual([]);
   expect(w.receipts()).toEqual([]);
-  unchanged(before, (yield* runner.open("watcher-1")).view);
+  const after = (yield* runner.open("watcher-1")).view;
+  unchanged(before, after);
+
+  // The next input's "before": nothing runs between this read and that input.
+  return after;
 });
 
 it.effect.prop(
@@ -193,11 +198,11 @@ it.effect.prop(
     Effect.gen(function* () {
       const w = yield* world(makeProgram(() => null));
       const runner = yield* w.runner();
-      yield* runner.open("watcher-1");
+      let view: unknown = (yield* runner.open("watcher-1")).view;
       w.updates.length = 0;
 
       for (const [n, kind] of BAD.entries()) {
-        yield* freshBadMsg(w, runner, (i) => runner.msg(i), fresh(n + 1, badInput(c, kind)));
+        view = yield* freshBadMsg(w, runner, (i) => runner.msg(i), fresh(n + 1, badInput(c, kind)), view);
       }
 
       // Clean control: the person-only port is real; a person's own guard input is accepted, appended and run.
@@ -218,7 +223,7 @@ it.effect.prop(
     Effect.gen(function* () {
       const w = yield* world(makeProgram(() => null));
       const runner = yield* w.runner();
-      yield* runner.open("watcher-1");
+      const view = (yield* runner.open("watcher-1")).view;
       w.updates.length = 0;
 
       const planted = (i: Incoming) =>
@@ -232,7 +237,7 @@ it.effect.prop(
               }
             }).pipe(Effect.andThen(runner.msg(i)));
 
-      const exit = yield* Effect.exit(freshBadMsg(w, runner, planted, fresh(1, badInput(c, c.on))));
+      const exit = yield* Effect.exit(freshBadMsg(w, runner, planted, fresh(1, badInput(c, c.on)), view));
       expect(Exit.isFailure(exit)).toBe(true);
 
       if (Exit.isFailure(exit)) {
