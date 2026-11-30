@@ -1,6 +1,5 @@
 // What a path holds in a tree, and the one rule both adapters use to say what `readFile` answers for it. Each adapter says what
 // the tree holds at a path; this file says what that makes of a path, so the two refuse the same paths in the same way.
-// `CommitEdit.check`, `CommitEdit.At` and `CommitEdit.Kind` are the public face of `check`, `At` and `Kind`, for other packages' adapters.
 import { Result, Schema } from "effect";
 import * as Repository from "../Repository.ts";
 import { Path } from "../Tree.ts";
