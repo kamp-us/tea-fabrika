@@ -163,6 +163,11 @@ export class StandIn extends Context.Service<
     readonly cancel: (branch: string) => Effect.Effect<void>;
     /** Changes only the newest push run's `updated_at` on a branch. */
     readonly touch: (branch: string) => Effect.Effect<void>;
+    /**
+     * Changes only the newest push run's start on a branch, to now: no new attempt and no new `updated_at`. GitHub never does this alone (a re-run moves
+     * all three); it lets a law tell a key that reads the start's value from one that reads only whether it is there.
+     */
+    readonly moveStart: (branch: string) => Effect.Effect<void>;
     /** A person's re-run of the newest push run on a branch: the next attempt, started now (GitHub's "resets on re-run") and ended as told. */
     readonly rerun: (
       branch: string,
@@ -569,6 +574,10 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
         Effect.map(stamp, (at) => {
           newest(branch).updated = at;
         }),
+      moveStart: (branch) =>
+        Effect.map(stamp, (at) => {
+          newest(branch).started = at;
+        }),
       rerun: (branch, ending) =>
         Effect.map(stamp, (at) => {
           const run = newest(branch);
@@ -942,8 +951,9 @@ export const RUNNING_POLLS = 8;
 /**
  * The plan's classes (aa) to (ac). (aa): 1 to 3 builds started through the host at a drawn poll, each moved to `in_progress` 1 to 3 polls later, so its
  * creation, its move and its `updated_at` are three times. (ab): a re-run (attempt 2) on CI's branch that this host never started, made a drawn 60 to
- * 7,200 seconds before its start, whose `run_started_at` GitHub stops or starts sending at a drawn poll. (ac): 0 to 3 touches of each running build
- * before each poll, one second apart.
+ * 7,200 seconds before its start, whose `run_started_at` GitHub stops or starts sending at a drawn poll, and whose start alone moves to a new time at
+ * another drawn poll, never the switch's and never the first. (ac): 0 to 3 touches of each running build before each poll, one second apart, but none of
+ * (ab)'s in the poll its start moves, so nothing else of it changes then.
  */
 export const runningTexture = Arbitrary.all({
   pool: text(HEX, 40, 40),
@@ -954,6 +964,8 @@ export const runningTexture = Arbitrary.all({
   }),
   earlier: between(60, 7200),
   switchAt: between(1, RUNNING_POLLS - 2),
+  // The poll (ab)'s start moves alone at, counted with the switch's poll left out: G14 maps it to 1 .. RUNNING_POLLS - 1, never `switchAt`.
+  startMovesAt: between(1, RUNNING_POLLS - 2),
   // How many rounds of touches come before each poll: in round k, each running build whose count is k or more is touched, one second after round k - 1.
   touches: Arbitrary.array(between(0, 3), { minLength: RUNNING_POLLS * 4, maxLength: RUNNING_POLLS * 4 }),
 });
