@@ -87,6 +87,7 @@ import { HandsTasks } from "./HandsTasks.ts";
 import { fromFailure } from "./internal/exitReason.ts";
 import { handsDelivery, Replied } from "./internal/handsDelivery.ts";
 import { Failure, Policy, type Receipt, Work } from "./internal/recovery.ts";
+import { firstPast, found, type Found, otherWriter } from "./internal/resend.ts";
 import { defaultPolicy, supervisor, Supervision, SupervisorMsg } from "./internal/supervisor.ts";
 import { MailDelivery } from "./MailDelivery.ts";
 import { DemonitorInput, MonitorInput } from "./Monitor.ts";
@@ -2859,10 +2860,7 @@ export class ProgramRunner extends Context.Service<
                     return { answer: Sent.cases.refused.make({ reason: "id_reused" }), jobs: [] };
                   }
 
-                  // A letter found here is handed on, so accept does not read the same entry again.
-                  const known = Option.map(letter, (found) => ({ rev: placed.rev, letter: found }));
-
-                  return yield* accept(yield* ready(), input, Option.getOrUndefined(known));
+                  return yield* accept(yield* ready(), input, found(placed.rev, letter));
                 }
 
                 // A life that ended itself steps no later letter.
@@ -3038,14 +3036,11 @@ export class ProgramRunner extends Context.Service<
             ),
         };
 
-        /**
-         * A fresh input's turn. The permit is held. `known` is the letter a caller already found
-         * first past `rev - 1` in the inbox, so a resend reads it once.
-         */
+        /** A fresh input's turn. The permit is held. `known` is the letter a resend's check found. */
         function accept(
           state: Live,
           input: Delivery,
-          known?: { readonly rev: number; readonly letter: History },
+          known: Option.Option<Found> = Option.none(),
         ): Effect.Effect<{ readonly answer: Sent; readonly jobs: ReadonlyArray<Dispatched> }, RunnerFailure> {
           return Effect.gen(function* () {
             if (
@@ -3058,20 +3053,9 @@ export class ProgramRunner extends Context.Service<
             const prior = (yield* store.placed(input.id)) ?? (yield* store.placedByAny(input.id));
 
             if (prior !== null) {
-              // An entry never changes and revs only grow, so a letter found past this placing's
-              // rev - 1 is still the first one there. A read that found nothing is read again: a
-              // later letter may be there now.
-              const letter =
-                known !== undefined && known.rev === prior.rev
-                  ? Option.some(known.letter)
-                  : yield* Stream.runHead(mailbox.read(process.name, prior.rev - 1));
+              const letter = yield* firstPast(prior.rev, known, (after) => mailbox.read(process.name, after));
 
-              if (
-                Option.exists(
-                  letter,
-                  (l) => l.id === input.id && (l.by !== input.envelope.by.key || l.for !== input.envelope.by.for),
-                )
-              ) {
+              if (Option.exists(letter, otherWriter(input.id, input.envelope.by))) {
                 return { answer: Sent.cases.refused.make({ reason: "id_reused" }), jobs: [] };
               }
 
