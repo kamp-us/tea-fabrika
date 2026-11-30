@@ -5105,7 +5105,6 @@
         "scripts/typecheck-lock.test.ts"
       ],
       "excludeFiles": [
-        ".agents/**",
         ".github/ci/**",
         "kalfa/config/src/**",
         "kalfa/quality/src/**",
