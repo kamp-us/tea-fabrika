@@ -59,7 +59,7 @@ A change's place in the membership log, counting up from 1 with no gaps, as the 
 _Avoid_: version, seq, count, height
 
 **Resend**:
-The same signed change, byte for byte, sent again. It gets its first answer and is kept once.
+The same signed change, byte for byte, sent again. It gets the revision it was first kept at, and is kept once.
 _Avoid_: retry, duplicate, replay
 
 **Signer**:

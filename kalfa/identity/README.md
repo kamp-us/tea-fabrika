@@ -6,8 +6,9 @@ https://github.com/kamp-us/tea-fabrika/issues/2111. The words are in [`GLOSSARY.
 
 It imports no Node module and no telemetry. Of this repository's packages it imports only the Ledger's three failure classes,
 `Unreachable`, `StorageFailed` and `BadRow`, by name, in `src/Errors.ts` alone (decision 0091). Its `/memory` and `/test` entry
-points import no package of this repository. Its other dependency is `@noble/curves`, held at exactly 2.4.0, which checks an
-Ed25519 signature with a plain synchronous call. Only `src/internal/ed25519.ts` imports it.
+points import no package of this repository directly; `/test` reaches the Ledger's three classes through the core. Its other
+dependency is `@noble/curves`, held at exactly 2.4.0, which checks an Ed25519 signature with a plain synchronous call. Only
+`src/internal/ed25519.ts` imports it.
 
 ## The calls
 
