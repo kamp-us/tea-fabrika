@@ -4,7 +4,6 @@
 // and the cut to a byte count never splits a character.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Redacted, Schema } from "effect";
-import * as Credentials from "../Credentials.ts";
 import {
   ANY_CREDENTIAL_CLASSES,
   anyCredentialArb,
@@ -17,7 +16,8 @@ import {
   redactedModel,
   SECRET_CLASSES,
   SECRET_PAIRS,
-} from "../Fetch.test-support.ts";
+} from "../Credential.test-support.ts";
+import * as Credentials from "../Credentials.ts";
 import * as Remote from "../Remote.ts";
 import { piped, scrub } from "./credential.ts";
 

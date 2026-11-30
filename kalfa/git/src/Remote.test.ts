@@ -3,8 +3,8 @@
 // dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Redacted, Result, Schema } from "effect";
+import { ANY_CREDENTIAL_CLASSES, anyCredentialArb } from "./Credential.test-support.ts";
 import * as Credentials from "./Credentials.ts";
-import { ANY_CREDENTIAL_CLASSES, anyCredentialArb } from "./Fetch.test-support.ts";
 import { branchAccepted, branchRefused, partArb } from "./History.test-support.ts";
 import * as Ref from "./Ref.ts";
 import * as Remote from "./Remote.ts";
