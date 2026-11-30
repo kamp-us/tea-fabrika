@@ -138,8 +138,8 @@ const stopped = (
   }
 
   return Option.match(Cause.findErrorOption(cause), {
-    // No failure and no defect: only an interrupt, which passes through as one.
-    onNone: () => Effect.interrupt,
+    // No failure and no defect: only an interrupt, which passes through as one, keeping which fiber stopped it.
+    onNone: () => Effect.failCause(Cause.fromReasons(cause.reasons.filter(Cause.isInterruptReason))),
     onSome: (error) => refused(site, stage, error),
   });
 };
