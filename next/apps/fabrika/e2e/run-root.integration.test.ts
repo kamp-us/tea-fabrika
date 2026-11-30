@@ -1,0 +1,157 @@
+// The run root's sweep (`run-root.global-setup.ts`), on real processes. Main Vitest calls `sweep` on
+// its `exit` and as its teardown: it ends every child process a fixture noted, then removes the root.
+// Here the law makes a root of its own, notes real children in it and calls `sweep` itself; the path
+// through main Vitest's signal handler is held by L16's pinned laws (`resources.laws.visual.test.ts`).
+//
+// Each child runs under a small `sh` that waits for it, so the shell, not this process, reaps it while
+// `sweep` blocks this one, and the shell's exit status says how the child ended.
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { constants } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "@effect/vitest";
+import { runsFor } from "@kampus/vitest";
+import { Array as Arr, Effect, Option, Schema } from "effect";
+import { sweep } from "./run-root.global-setup.ts";
+import { RunRoot } from "./run-root.test-support.ts";
+
+const SEED = 119120;
+
+/** How long the law's sweep waits after SIGTERM: short, so a child that ignores it costs a second. */
+const GRACE = 1_000;
+
+/** What a child does on SIGTERM: end (Node's default), ignore it, or write into the root and then end. */
+const Kind = Schema.Literals(["ends", "ignores", "writes"]);
+
+type Kind = typeof Kind.Type;
+
+const Case = Schema.Struct({
+  folders: Schema.Array(Schema.Literals(["fw.", "fh.", "e."])).check(Schema.isMaxLength(3)),
+  children: Schema.Array(Schema.Struct({ kind: Kind, forgotten: Schema.Boolean })).check(Schema.isMaxLength(2)),
+});
+
+type Case = typeof Case.Type;
+
+const PINNED: ReadonlyArray<Case> = [
+  // pinned (g): a child that writes into the root on SIGTERM. If the root went first, it comes back.
+  { folders: ["fw."], children: [{ kind: "writes", forgotten: false }] },
+  // pinned: a child that ignores SIGTERM, beside a forgotten one the sweep must leave alone.
+  {
+    folders: [],
+    children: [
+      { kind: "ignores", forgotten: false },
+      { kind: "ends", forgotten: true },
+    ],
+  },
+];
+
+const CHILD = `const { mkdirSync, writeFileSync } = require("node:fs");
+const [kind, late] = process.argv.slice(1);
+if (kind === "ignores") process.on("SIGTERM", () => {});
+if (kind === "writes") process.on("SIGTERM", () => {
+  mkdirSync(late, { recursive: true });
+  writeFileSync(late + "/note", "late");
+  process.exit(0);
+});
+setInterval(() => {}, 1000);
+process.stdout.write("ready\\n");`;
+
+const SIGNALS = new Map(Arr.map(Object.entries(constants.signals), ([name, n]) => [n, name] as const));
+
+/** How a child ended, read from its shell's status: a signal's name, or its exit code. */
+const ending = (code: number | null) => (code !== null && code > 128 ? (SIGNALS.get(code - 128) ?? code) : code);
+
+const EXPECTED: Record<Kind, string | number> = { ends: "SIGTERM", ignores: "SIGKILL", writes: 0 };
+
+/** One child under its shell, ready once it has set its SIGTERM handler; killed by the scope if it
+ *  is still running when the case ends. */
+const child = (kind: Kind, late: string) =>
+  Effect.acquireRelease(
+    Effect.callback<{ readonly pid: number; readonly shell: ReturnType<typeof spawn> }>((resume) => {
+      const shell = spawn(
+        "sh",
+        ["-c", '"$0" -e "$1" "$2" "$3" & echo "$!"; wait "$!"', process.execPath, CHILD, kind, late],
+        { stdio: ["ignore", "pipe", "ignore"] },
+      );
+      let out = "";
+      shell.stdout.on("data", (b: Buffer) => {
+        out += b.toString();
+        const lines = out.split("\n");
+        const pid = Arr.findFirst(lines, (line) => /^\d+$/.test(line));
+
+        if (pid._tag === "Some" && lines.includes("ready")) {
+          resume(Effect.succeed({ pid: Number(pid.value), shell }));
+        }
+      });
+    }),
+    ({ pid, shell }) =>
+      Effect.sync(() => {
+        if (shell.exitCode === null && shell.signalCode === null) {
+          process.kill(pid, "SIGKILL");
+        }
+      }),
+  );
+
+/** The shell's exit, once it comes: how its child ended. */
+const exited = (shell: ReturnType<typeof spawn>) =>
+  Effect.callback<string | number | null>((resume) => {
+    if (shell.exitCode !== null) {
+      return resume(Effect.succeed(ending(shell.exitCode)));
+    }
+
+    shell.once("exit", (code) => resume(Effect.succeed(ending(code))));
+  });
+
+/** A root of the law's own, removed by the scope if the sweep left it. */
+const scratch = Effect.acquireRelease(
+  Effect.sync(() => mkdtempSync("/tmp/rr.")),
+  (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
+);
+
+const one = (c: Case) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* scratch;
+      const root = yield* RunRoot.from(path);
+      const folders = yield* Effect.forEach(c.folders, (prefix) => root.folder(prefix));
+      expect(Arr.every(folders, (folder) => folder.startsWith(`${path}/`) && existsSync(folder))).toBe(true);
+
+      const children = yield* Effect.forEach(c.children, ({ kind, forgotten }) =>
+        Effect.gen(function* () {
+          const started = yield* child(kind, join(path, "late", "deep"));
+          yield* root.note(started.pid);
+
+          if (forgotten) {
+            yield* root.forget(started.pid);
+          }
+
+          return { kind, forgotten, ...started };
+        }),
+      );
+
+      sweep(path, GRACE);
+      expect(existsSync(path), "the sweep removed the root, and nothing a child wrote on its way out").toBe(false);
+      expect(() => sweep(path, GRACE), "a second sweep does not throw").not.toThrow();
+      expect(existsSync(path), "a second sweep changes nothing").toBe(false);
+
+      for (const { kind, shell } of Arr.filter(children, (c) => !c.forgotten)) {
+        expect(yield* exited(shell).pipe(Effect.timeout("5 seconds")), `a noted child that ${kind} on SIGTERM`).toBe(
+          EXPECTED[kind],
+        );
+      }
+
+      for (const { shell } of Arr.filter(children, (c) => c.forgotten)) {
+        expect(
+          yield* exited(shell).pipe(Effect.timeoutOption("500 millis")),
+          "a forgotten child was not signaled: it still runs",
+        ).toEqual(Option.none());
+      }
+    }),
+  );
+
+it.live.prop(
+  "R1, R2: a sweep ends every noted child (SIGTERM, then SIGKILL for one that ignores it) before it removes the root, leaves a forgotten one alone, and a second sweep changes nothing",
+  { generated: Case },
+  ({ generated }) => Effect.forEach([...PINNED, generated], one, { discard: true }),
+  { arbitrary: { seed: SEED, runs: runsFor({ fast: 3, full: 10 }) } },
+);
