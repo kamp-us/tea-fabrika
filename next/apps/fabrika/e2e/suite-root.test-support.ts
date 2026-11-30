@@ -5,7 +5,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { inject } from "vitest";
+import { GRACE } from "./suite-root.sweep.ts";
 
 /** Main Vitest provided no suite root: the package config lost its globalSetup. */
 export class SuiteRootMissing extends Schema.TaggedError<SuiteRootMissing, { readonly brand: unique symbol }>()(
@@ -39,5 +41,22 @@ export class SuiteRoot extends Schema.Class<SuiteRoot, { readonly brand: unique 
    *  pid the system may have handed to another process. */
   forget(pid: number) {
     return Effect.sync(() => rmSync(join(this.path, "pids", String(pid)), { force: true }));
+  }
+
+  /** Starts `command` as a child noted in this root, so main Vitest's sweep ends it if this worker is
+   *  killed. When the scope closes it stops the child (SIGTERM to its group, SIGKILL after the sweep's
+   *  GRACE) and only then drops the note: a child that outlives its release stays noted. */
+  spawn(command: string, args: ReadonlyArray<string>, options?: ChildProcess.CommandOptions) {
+    return Effect.gen({ self: this }, function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const child = yield* spawner.spawn(ChildProcess.make(command, args, options));
+      // Registered after the spawner's own release, so it runs first. A kill fails only once the child
+      // has exited, so forgetting then never drops a live pid.
+      yield* Effect.acquireRelease(this.note(child.pid), () =>
+        child.kill({ forceKillAfter: GRACE }).pipe(Effect.ignore, Effect.andThen(this.forget(child.pid))),
+      );
+
+      return child;
+    });
   }
 }
