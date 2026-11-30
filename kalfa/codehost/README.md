@@ -576,8 +576,9 @@ opens, never the ask. So three kinds of ask give more than they name, and the ap
 | the bot user's `id` and `login` | the account |
 
 A failure at any step reads as a read's does (the table above): a 404 (no installation) is `HostRefused` `missing`, a 422 (a permission
-the installation lacks) and a 403 are `HostRefused` `denied`, and a 401 is `HostRefused` `login`; a rate limit, a 5xx and no answer are `HostUnavailable`; an unreadable answer is `HostUnreadable`, and an
-unreadable token answer keeps only its message under it. A grant made but never received opens nothing, so a 5xx on the token route is
+the installation lacks) and a 403 are `HostRefused` `denied`, and a 401 is `HostRefused` `login`; a rate limit, a 5xx and no answer are `HostUnavailable`; an unreadable answer is `HostUnreadable`. A token
+answer whose token does not read keeps only its message under it, since the failure under it holds the answer; one whose token reads but
+whose other fields do not keeps the whole Schema failure, which never holds the token. A grant made but never received opens nothing, so a 5xx on the token route is
 `HostUnavailable`, never `WriteMayHaveApplied`. A token this side never read stays live at GitHub until its hour ends, since it cannot be
 revoked: a token answer whose token is not text, and a token made while the call was interrupted mid-request. A token answer whose token
 reads but whose other fields do not is `HostUnreadable` as before, and its token is revoked like a failure after the token step. A token that was read is also

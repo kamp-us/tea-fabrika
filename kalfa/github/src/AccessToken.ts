@@ -105,12 +105,6 @@ export const read = (issued: typeof Issued.Type): Effect.Effect<typeof Answer.Ty
 
   return Schema.decodeUnknownEffect(Details)(rest).pipe(
     Effect.map((each) => ({ token: held, ...each })),
-    Effect.mapError(
-      (error) =>
-        new GitHub.GitHubError({
-          operation: AccessToken.route,
-          reason: new GitHub.Undecodable({ side: "answer", message: error.message, cause: error }),
-        }),
-    ),
+    Effect.mapError(GitHub.refusedBy(AccessToken, "answer")),
   );
 };
