@@ -123,7 +123,6 @@
     { "files": [".github/ci/gate.repo.test.ts"], "rules": { "max-lines": ["error", 1120] } },
     { "files": [".github/ci/scheduled.test.ts"], "rules": { "max-lines": ["error", 1250] } },
     { "files": ["kalfa/ci/src/CI.test.ts"], "rules": { "max-lines": ["error", 2531] } },
-    { "files": ["kalfa/codehost/src/CodeHostTest.ts"], "rules": { "max-lines": ["error", 1416] } },
     { "files": ["kalfa/config/src/Cli.refusals.test-support.ts"], "rules": { "max-lines": ["error", 1005] } },
     { "files": ["kalfa/config/src/Cli.test-support.ts"], "rules": { "max-lines": ["error", 1127] } },
     { "files": ["kalfa/config/src/Cli.test.ts"], "rules": { "max-lines": ["error", 1150] } },
@@ -263,6 +262,40 @@
       "files": ["**/*.test.*", "**/*.test-support.ts", "**/*Test.ts", "**/*.fixture.ts"],
       "rules": { "no-restricted-imports": "off" }
     },
+    // Not a max-lines entry. A fabrika test starts a local instance with SuiteRoot.instance
+    // (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it
+    // when a worker is killed. The same test files the override above names, and only those: this block's options replace the repo-wide bans for the files it
+    // matches, and the test override above has already turned those off for tests. Must stay after that override
+    // and before the three-file block below, which repeats this pattern because its options replace this block's.
+    // Exceptions: the suite root itself; local-instance.integration.test.ts (deploy mocked, and W2 hands
+    // localInstance its own listener); P19Brain.test-support.ts (a launchd job under Electron, so no Vitest worker
+    // and no suite root).
+    {
+      "files": [
+        "next/apps/fabrika/**/*.test.*",
+        "next/apps/fabrika/**/*.test-support.ts",
+        "next/apps/fabrika/**/*Test.ts",
+        "next/apps/fabrika/**/*.fixture.ts"
+      ],
+      "excludeFiles": [
+        "next/apps/fabrika/e2e/suite-root.test-support.ts",
+        "next/apps/fabrika/src/local-instance.integration.test.ts",
+        "next/apps/fabrika/e2e/node/P19Brain.test-support.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)local-instance(\\.[jt]s)?$",
+                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
+              }
+            ]
+          }
+        ]
+      }
+    },
     // Not a max-lines entry. These fixtures start processes and make temp homes; both go through the suite root
     // (next/apps/fabrika/e2e/suite-root.test-support.ts), so main Vitest's sweep ends and removes them when a
     // worker is killed. A local instance goes through the suite root too, which notes its workerd. Must stay
@@ -290,14 +323,6 @@
               {
                 "name": "effect/process",
                 "message": "Start a child with SuiteRoot.spawn (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes it so main Vitest's sweep ends it if this worker is killed."
-              },
-              {
-                "name": "./local-instance.ts",
-                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
-              },
-              {
-                "name": "../src/local-instance.ts",
-                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
               },
               {
                 "name": "node:fs",
@@ -328,6 +353,12 @@
                 "name": "os",
                 "importNames": ["tmpdir"],
                 "message": "Make a home with SuiteRoot.folder (next/apps/fabrika/e2e/suite-root.test-support.ts), inside the suite root that main Vitest's sweep removes."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "(^|/)local-instance(\\.[jt]s)?$",
+                "message": "Start a local instance with SuiteRoot.instance (next/apps/fabrika/e2e/suite-root.test-support.ts), which notes its workerd so main Vitest's sweep ends it if this worker is killed."
               }
             ]
           }

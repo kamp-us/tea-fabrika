@@ -1283,7 +1283,7 @@ const walk = (
           ).toBeGreaterThan(ROW_LIMIT);
           const before = (yield* answers(name)).length;
           yield* door(name, { ...Tag.cases.start.make({}), ask });
-          const rows = yield* all([target]);
+          const rows = yield* store.entries([target]);
           const starts = Arr.filter(rows, (row) => row._tag === "started" && body(row)["name"] === target);
           const letters = Arr.filter(rows, (row) => row.stream === `${target}/inbox`);
           expect(starts, "L6: a valid first letter survives an oversized full Cmd").toHaveLength(1);

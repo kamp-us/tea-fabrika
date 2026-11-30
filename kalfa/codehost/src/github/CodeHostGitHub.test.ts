@@ -40,6 +40,7 @@ import {
   freshCommits,
   gitHubApp,
   gitHubCommitApp,
+  holdsLogin,
   HOSTS,
   posts,
 } from "./Apps.test-support.ts";
@@ -869,10 +870,11 @@ const overMemory = <K extends Write.Name>(
   });
 
 // F6. Plant: let every memory writer write to one host shared by all layers; let a writer take its adapter from the caller's context; let
-// a GitHub writer take its `GitHub` from the caller's context; let `granted` send with the caller's `GitHub`.
+// a GitHub writer take its `GitHub` from the caller's context; let `granted` send with the caller's `GitHub`. And over `granted`: (P3) let
+// `gitDataHost` build `layer` whatever host it is given; (P4) the same in `gitHubApp`; (P5) let `sendWith` leave a `Login` request as it is.
 for (const host of HOSTS) {
   it.effect.prop(
-    `F6 over ${host.label}: a writer carries a write only to its own host: a forger who builds a fresh memory host or a fresh ${host.label} host and writes with its writer inside the app's context, over memory or over GitHub, comments or commits, writes on its own host and changes nothing of the app's host, the app's recorder sees nothing, while the app's own writer still writes there, once`,
+    `F6 over ${host.label}: a writer carries a write only to its own host: a forger who builds a fresh memory host or a fresh ${host.label} host and writes with its writer inside the app's context, over memory or over GitHub, comments or commits, writes on its own host and changes nothing of the app's host, the app's recorder sees nothing, while the app's own writer still writes there, once, each request going with the host's login`,
     { commits: commitScene, comments: commentScene },
     ({ commits, comments }) =>
       Effect.gen(function* () {
@@ -884,8 +886,8 @@ for (const host of HOSTS) {
         // The forger's hosts and the app's are made apart, each for the repository its writes name.
         const commitFreshes = freshCommits(commitWorlds.seed, (yield* host.on(commitWorlds.repository)).layer);
         const commentFreshes = freshComments((yield* host.on(commentWorlds.here)).layer);
-        const commitApp = (yield* host.on(commitWorlds.repository)).layer;
-        const commentApp = (yield* host.on(commentWorlds.here)).layer;
+        const commitApp = yield* host.on(commitWorlds.repository);
+        const commentApp = yield* host.on(commentWorlds.here);
 
         for (const each of commitWorlds.commits) {
           yield* overMemory(
@@ -922,9 +924,9 @@ for (const host of HOSTS) {
                 const mine = yield* Effect.exit(writer.write(write));
 
                 return { forged, forgedPosts, recordedForged, mine };
-              }).pipe(Effect.provide(gitHubApp(seen, commentApp)));
+              }).pipe(Effect.provide(gitHubApp(seen, commentApp.layer)));
 
-              return { ...inner, after: yield* posts };
+              return { ...inner, after: yield* posts, requests: yield* sent };
             }).pipe(Effect.provide(recorded(anyTarget(1))));
 
             expect(
@@ -937,6 +939,7 @@ for (const host of HOSTS) {
             expect(Exit.isSuccess(out.mine), `${place}: the app's own writer posts it`).toBe(true);
             expect(out.after, `${place}: on the app's GitHub, once`).toBe(1);
             expect(seen.length, `${place}: and the recorder sees it once`).toBe(1);
+            holdsLogin(place, commentApp.grant, out.requests);
           }
         }
 
@@ -952,10 +955,10 @@ for (const host of HOSTS) {
               const recordedForged = seen.length;
               const writer = yield* CodeHost.CommitWriter;
               const mine = yield* Effect.exit(writer.write(write));
-              const after = (yield* held).sent.map((request) => stepOf(request));
+              const requests = (yield* held).sent;
 
-              return { forged, forgedSent, recordedForged, mine, after };
-            }).pipe(Effect.provide(gitHubCommitApp(seededData(commitWorlds.seed), seen, commitApp)));
+              return { forged, forgedSent, recordedForged, mine, requests };
+            }).pipe(Effect.provide(gitHubCommitApp(seededData(commitWorlds.seed), seen, commitApp.layer)));
 
             expect(
               !fresh.own || Exit.isSuccess(out.forged),
@@ -966,10 +969,13 @@ for (const host of HOSTS) {
             // (r): the very write through the app's own writer does commit, so the first line is not a pass for writing nothing.
             expect(Exit.isSuccess(out.mine), `${place}: the app's own writer makes the commit`).toBe(true);
             expect(
-              out.after.filter((step) => step === "postCommit" || step === "patch" || step === "postRef"),
+              out.requests
+                .map((request) => stepOf(request))
+                .filter((step) => step === "postCommit" || step === "patch" || step === "postRef"),
               `${place}: on the app's GitHub, once`,
             ).toEqual(["postCommit", each.ask.on._tag === "OnBranch" ? "patch" : "postRef"]);
             expect(seen.length, `${place}: and the recorder sees it once`).toBe(1);
+            holdsLogin(place, commitApp.grant, out.requests);
           }
         }
       }),

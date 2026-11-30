@@ -2,7 +2,7 @@ import { CommitId } from "@kalfa/git/CommitId";
 import type * as Tree from "@kalfa/git/Tree";
 // A fake of GitHub's Git Data API for the host commit laws of `@kalfa/codehost/github`: blobs, folders, commits and refs held per
 // repository in a cell, answered in GitHub's own JSON through `@kalfa/github/test`, so the client's real decoding runs. It is the
-// subject the shared H1 to H10 laws run on (`commitSubject`), it keeps every request the layer sends, and it can be made to fail a
+// subject the shared H1 to H11 laws run on (`commitSubject`), it keeps every request the layer sends, and it can be made to fail a
 // ref write, to let a person move a branch right before one, to refuse one route, or to change one route's answer. Beside it:
 // the README's recorder over the commit writer, and the helpers that read a run back. The world the laws draw is
 // GitDataWorld.test-support.ts.
@@ -650,8 +650,9 @@ export const held: Effect.Effect<GitData, never, GitDataCell> = GitDataCell.use(
 const change = (f: (data: GitData) => GitData): Effect.Effect<void, never, GitDataCell> =>
   GitDataCell.use((cell) => Cell.update(cell, f));
 
-/** The layer under test over a fake that holds `data`, with the cell beside it. */
-const gitDataHost = (data: GitData) => CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(gitData(data)));
+/** A host of `/github` over a fake that holds `data`, with the cell beside it: the layer under test unless another host is given. */
+export const gitDataHost = (data: GitData, host = CodeHostGitHub.layer(withMost(1000))) =>
+  host.pipe(Layer.provideMerge(gitData(data)));
 
 /** The shared commit suite's subject: the layer under test over a fake Git Data API that holds the seed. */
 export const commitSubject: CodeHostTest.CommitSubject<GitDataCell> = {

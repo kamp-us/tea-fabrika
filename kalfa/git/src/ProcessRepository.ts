@@ -25,15 +25,17 @@ import type { CommitId } from "./CommitId.ts";
 import { joined } from "./internal/bytes.ts";
 import {
   exec,
+  firstText,
   lister,
   runner,
   unavailable,
   unreadable,
+  type Keep,
   type Listed,
   type Output,
   type Run,
 } from "./internal/command.ts";
-import { HELPER, piped, reach, scrub, secrets } from "./internal/credential.ts";
+import { HELPER, piped, scrubbed, secrets } from "./internal/credential.ts";
 import * as Folder from "./internal/folder.ts";
 import * as Lookup from "./internal/lookup.ts";
 import { byBytes, bytes, OBJECT_ID } from "./internal/object.ts";
@@ -221,8 +223,8 @@ const FETCH_FOLDER = "kalfa-fetch-";
 interface Disk {
   readonly fs: FileSystem.FileSystem;
   readonly runIn: (path: string, extra?: Record<string, string>) => Run;
-  // The transfer's runner for the fresh directory: `GIT_ASKPASS` set to nothing, `fd3` on descriptor 3 when it has bytes, and `most` bytes of stderr kept.
-  readonly transfer: (path: string, fd3: Uint8Array | undefined, most: number) => Run;
+  // The transfer's runner for the fresh directory: `GIT_ASKPASS` set to nothing, `fd3` on descriptor 3 when it has bytes, and its stderr kept as `keep` says.
+  readonly transfer: (path: string, fd3: Uint8Array | undefined, keep: Keep) => Run;
   readonly kill: Duration.Duration;
 }
 
@@ -943,10 +945,10 @@ const calls = (
         );
         yield* Effect.mapError(disk.fs.writeFileString(`${fresh}/objects/info/alternates`, `${objects}\n`), unreadable);
 
-        // What a credential needs: the bytes for descriptor 3, the values to scrub from git's stderr, and the helper that reads the descriptor.
+        // What a credential needs: the bytes for descriptor 3, git's stderr scrubbed of its values as it arrives, and the helper that reads the descriptor.
         const secret = Option.map(credential, (each) => ({
           bytes: piped(url, each),
-          values: secrets(each),
+          keep: scrubbed(secrets(each), limits.bytes),
         }));
 
         // `GIT_ASKPASS` set to nothing, so git never prompts. The refspec is a glob, so it matches `<under>-2` too, which the read back leaves out.
@@ -954,7 +956,7 @@ const calls = (
           .transfer(
             fresh,
             Option.getOrUndefined(Option.map(secret, (each) => each.bytes)),
-            Option.match(secret, { onNone: () => limits.bytes, onSome: (each) => reach(limits.bytes, each.values) }),
+            Option.match(secret, { onNone: () => firstText(limits.bytes), onSome: (each) => each.keep }),
           )([
             ...TRANSFER_PINS,
             ...(Option.isSome(secret) ? HELPER_PINS : []),
@@ -966,13 +968,9 @@ const calls = (
           // The bytes are zeroed when the child is gone, after every ending.
           .pipe(Effect.ensuring(Effect.sync(() => Option.map(secret, (each) => each.bytes.fill(0)))));
 
+        // With a credential, `moved.stderr` was scrubbed as git printed it, so it never held a value.
         if (moved.code !== 0) {
-          const stderr = Option.match(secret, {
-            onNone: () => moved.stderr,
-            onSome: (each) => scrub(moved.stderr, each.values, limits.bytes),
-          });
-
-          return yield* new Remote.FetchFailed({ url, code: moved.code, stderr });
+          return yield* new Remote.FetchFailed({ url, code: moved.code, stderr: moved.stderr });
         }
 
         yield* whole(there);
@@ -1188,8 +1186,8 @@ export const layer = (options: {
       const runIn = (path: string, extra: Record<string, string> = {}): Run =>
         runner(spawner, path, { ...env, ...extra }, options.settings, kill);
 
-      const transfer = (path: string, fd3: Uint8Array | undefined, most: number): Run =>
-        exec(spawner, path, { ...env, GIT_ASKPASS: "" }, kill)(most, fd3);
+      const transfer = (path: string, fd3: Uint8Array | undefined, keep: Keep): Run =>
+        exec(spawner, path, { ...env, GIT_ASKPASS: "" }, kill)(keep, fd3);
 
       return Repository.make(
         calls(run, list, options.settings, version, { fs, runIn, transfer, kill }, (extra) =>

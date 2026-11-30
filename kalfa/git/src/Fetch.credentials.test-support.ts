@@ -14,13 +14,14 @@ import {
   remoteFor,
   found,
 } from "./Fetch.carrier.test-support.ts";
-import { recorder, remoteText, NOWHERE, type FetchLaws } from "./Fetch.subject.test-support.ts";
+import { recorder, remoteText, NOWHERE, type FetchSubject } from "./Fetch.subject.test-support.ts";
 import { textureArb } from "./History.test-support.ts";
 import { failed, traced, expectNamedSpan } from "./Laws.test-support.ts";
 import * as Remote from "./Remote.ts";
 import { expectFailure } from "./Repository.test-support.ts";
+import type { Laws } from "./SharedChecks.test-support.ts";
 
-export const credentials: FetchLaws = (subject, run) => {
+export const credentials: Laws<FetchSubject> = (subject, run) => {
   // Plant: ask the slot once per layer (`Effect.cached`), so two fetches give one ask, F6 red; ask with the name text, red; fetch first and then ask,
   // so a failing slot leaves the store changed, red.
   it.effect.prop(

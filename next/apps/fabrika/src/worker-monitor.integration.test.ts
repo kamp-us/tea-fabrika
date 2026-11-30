@@ -234,7 +234,7 @@ const world = async (test: (instance: Instance, fixture: Fixture) => Promise<voi
   noTracking();
   const { localState } = await import("alchemy/State/LocalState");
   const { build } = await import("./build.ts");
-  const { localInstance } = await import("./local-instance.ts");
+  const { SuiteRoot } = await import("../e2e/suite-root.test-support.ts");
 
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -263,7 +263,7 @@ const world = async (test: (instance: Instance, fixture: Fixture) => Promise<voi
         // Held until the scope closes, after the instance that binds it (finalizers run in reverse).
         const at = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
 
-        const instance = yield* localInstance(
+        const { instance } = yield* SuiteRoot.instance(
           built,
           yield* RecordWireTest.startupFixture({
             home,

@@ -66,25 +66,57 @@ export type Listed = (
   entries: number,
 ) => Effect.Effect<Output, Repository.GitUnavailable | Repository.TooMany>;
 
-// The first `most` bytes of what a stream says, the rest read and left out so a full pipe never stalls git.
-const firstBytes = (most: number) => (kept: Uint8Array, chunk: Uint8Array) => {
-  if (kept.length >= most) {
-    return kept;
-  }
+/**
+ * How a command keeps its stderr: as text of at most a number of bytes, plain or scrubbed, with the rest read and dropped so a full pipe never stalls git.
+ *
+ * @internal
+ */
+export type Keep = <E>(stderr: Stream.Stream<Uint8Array, E>) => Effect.Effect<string, E>;
 
-  const added = chunk.subarray(0, most - kept.length);
-  const together = new Uint8Array(kept.length + added.length);
-  together.set(kept);
-  together.set(added, kept.length);
+/**
+ * What a stream said so far, kept as the chunks it gave and never copied until the one join, and how many bytes they hold.
+ *
+ * @internal
+ */
+export interface Firsts {
+  readonly chunks: Array<Uint8Array>;
+  readonly size: number;
+}
 
-  return together;
-};
+/**
+ * The first `most` bytes of what a stream says, as a fold: each chunk is kept as given, the last as a `subarray` of it, and past `most` a chunk is read and dropped.
+ *
+ * **Details**
+ *
+ * The fold's start is made fresh for each read, so the step adds to its list in place, and a step costs the same however much is kept.
+ *
+ * @internal
+ */
+export const firstBytes =
+  (most: number) =>
+  (kept: Firsts, chunk: Uint8Array): Firsts => {
+    if (kept.size >= most) {
+      return kept;
+    }
 
-// What a stream says, as text of at most `most` bytes: the first bytes are kept, a few past the cut so that a character the cut would split is left out whole and never decoded in part.
-const firstText = <E>(stream: Stream.Stream<Uint8Array, E>, most: number) =>
-  Stream.runFold(stream, () => new Uint8Array(), firstBytes(most + PAST_THE_CUT)).pipe(
-    Effect.map((bytes) => fit(readText(bytes), most)),
-  );
+    const part = chunk.subarray(0, most - kept.size);
+    kept.chunks.push(part);
+
+    return { chunks: kept.chunks, size: kept.size + part.length };
+  };
+
+/**
+ * What a stream says, as text of at most `most` bytes: the first bytes are kept, a few past the cut so that a character the cut would split is left out whole and
+ * never decoded in part.
+ *
+ * @internal
+ */
+export const firstText =
+  (most: number): Keep =>
+  (stream) =>
+    Stream.runFold(stream, (): Firsts => ({ chunks: [], size: 0 }), firstBytes(most + PAST_THE_CUT)).pipe(
+      Effect.map((firsts) => fit(readText(joined(firsts.chunks)), most)),
+    );
 
 // A child in the caller's scope: it never outlives the call, and a time limit that interrupts the call ends it.
 const child = (
@@ -117,7 +149,7 @@ export const unreadable = (cause: unknown): Repository.GitUnavailable =>
   unavailable(new Repository.Unreadable({ cause }));
 
 /**
- * One command, in a scope that ends with it. It keeps the first `most` bytes of stderr, and hands `fd3` to the child on descriptor 3 when it has bytes.
+ * One command, in a scope that ends with it. It keeps its stderr as `keep` says, and hands `fd3` to the child on descriptor 3 when it has bytes.
  *
  * @internal
  */
@@ -128,14 +160,14 @@ export const exec =
     env: Record<string, string>,
     kill: Duration.Duration,
   ) =>
-  (most: number, fd3: Uint8Array | undefined = undefined): Run =>
+  (keep: Keep, fd3: Uint8Array | undefined = undefined): Run =>
     Effect.fnUntraced(function* (args, input) {
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* child(spawner, path, env, kill, args, input, fd3);
 
           const [stdout, stderr, code] = yield* Effect.all(
-            [Stream.mkUint8Array(handle.stdout), firstText(handle.stderr, most), handle.exitCode],
+            [Stream.mkUint8Array(handle.stdout), keep(handle.stderr), handle.exitCode],
             { concurrency: 3 },
           ).pipe(Effect.mapError(unreadable));
 
@@ -155,7 +187,7 @@ export const runner = (
   env: Record<string, string>,
   settings: Settings.Settings,
   kill: Duration.Duration,
-): Run => exec(spawner, path, env, kill)(settings.limits.bytes);
+): Run => exec(spawner, path, env, kill)(firstText(settings.limits.bytes));
 
 // What `diff-tree -z` has read so far: its chunks, and how many NUL bytes they hold. An entry ends with its second NUL.
 interface Read {
@@ -191,7 +223,7 @@ export const lister = (
       Effect.gen(function* () {
         const handle = yield* child(spawner, path, env, kill, args, undefined);
 
-        const errors = yield* Effect.forkScoped(firstText(handle.stderr, settings.limits.bytes));
+        const errors = yield* Effect.forkScoped(firstText(settings.limits.bytes)(handle.stderr));
 
         const nothing: Read = { chunks: [], nuls: 0 };
 
