@@ -298,10 +298,10 @@ export const writeByHand = (writer: object, value: unknown): Effect.Effect<ByHan
 // ---------------------------------------------------------------------------------------------------------
 
 /** What one move gave, for each key it touched: what `Reflect` answered, or how `Object.assign` ended. */
-export type Answered = boolean | "TypeError" | "other error" | "assigned";
+type Answered = boolean | "TypeError" | "other error" | "assigned";
 
 /** A move on a target: it is handed the target's own keys and a forged value for each, and answers what each step gave. */
-export interface Move {
+interface Move {
   readonly label: string;
   /** What a refused step answers: `false` from `Reflect`, or a thrown `TypeError` from `Object.assign`. */
   readonly refused: Answered;
@@ -360,18 +360,18 @@ export const MOVES: ReadonlyArray<Move> = [
 ];
 
 /** What a target held before a move: each own key's descriptor, in order, and its prototype. */
-export interface Held {
+interface Held {
   readonly descriptors: ReadonlyArray<readonly [key: PropertyKey, descriptor: PropertyDescriptor | undefined]>;
   readonly prototype: object | null;
 }
 
-export const heldOf = (target: object): Held => ({
+const heldOf = (target: object): Held => ({
   descriptors: Reflect.ownKeys(target).map((key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const),
   prototype: Reflect.getPrototypeOf(target),
 });
 
 /** Puts back what `target` held, so a red run leaves the target as it found it for the laws after. A frozen target needs nothing. */
-export const restore = (target: object, held: Held) =>
+const restore = (target: object, held: Held) =>
   Effect.sync(() => {
     const keys = new Set(held.descriptors.map(([key]) => key));
 
