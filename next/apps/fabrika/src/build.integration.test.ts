@@ -69,12 +69,16 @@ const generated = fc.record({ name: fc.stringMatching(/^[a-z][a-z0-9]{0,12}$/), 
 
 const chosen = { name: "view", label: "view-built" };
 
-const law = (name: string, check: (input: ReturnType<typeof generated.generate>["value"]) => Promise<void>) =>
+type Input = ReturnType<typeof generated.generate>["value"];
+
+/** A law whose setup does not depend on the generated input: it runs once, then each run checks against its answer. */
+const lawAfter = <S>(name: string, setup: () => Promise<S>, check: (shared: S, input: Input) => Promise<void>) =>
   it(name, async () => {
+    const shared = await setup();
     await fc.assert(
       fc.asyncProperty(generated, async (input) => {
         try {
-          await check(input);
+          await check(shared, input);
         } finally {
           await removeAll(homes.splice(0));
         }
@@ -82,6 +86,13 @@ const law = (name: string, check: (input: ReturnType<typeof generated.generate>[
       { seed: 119120, numRuns: runsFor({ fast: 3, full: 3 }), examples: [[chosen]] },
     );
   });
+
+const law = (name: string, check: (input: Input) => Promise<void>) =>
+  lawAfter(
+    name,
+    async () => undefined,
+    (_, input) => check(input),
+  );
 
 /** Every file under `dir`, by its path inside `dir`, with its bytes in base64, in path order. */
 const snapshot = Effect.fnUntraced(function* (dir: string) {
@@ -266,23 +277,36 @@ describe("P12 Rolldown build", () => {
       expect(await disk(snapshot(out))).toEqual(before);
     }
   });
-  law(
+  lawAfter(
     "sealed program plant: generated source must execute without host imports or ambient bindings",
-    async ({ name }) => {
-      const { build } = await import("./build.ts");
-      const built = await runNode(build({ out: join(await home(), "dist") }));
-      expect(built.brain).toEqual(expect.any(String));
-      // P40: the app's own selections build under qualified names, the core counter as `fabrika/counter`.
-      expect(Rec.keys(built.programs).length).toBeGreaterThan(0);
+    // The build takes nothing from the generated input, so it runs once; each run bundles its own copy.
+    () =>
+      runNode(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { build } = yield* Effect.promise(() => import("./build.ts"));
+            const built = yield* build({
+              out: join(yield* fs.makeTempDirectoryScoped({ prefix: "p12-sealed-" }), "dist"),
+            });
+            expect(built.brain).toEqual(expect.any(String));
+            // P40: the app's own selections build under qualified names, the core counter as `fabrika/counter`.
+            expect(Rec.keys(built.programs).length).toBeGreaterThan(0);
 
-      for (const key of Rec.keys(built.programs)) {
-        expect(key, "one pack and one program segment").toMatch(/^[A-Za-z_][\w-]*\/[A-Za-z_][\w-]*$/);
-      }
+            for (const key of Rec.keys(built.programs)) {
+              expect(key, "one pack and one program segment").toMatch(/^[A-Za-z_][\w-]*\/[A-Za-z_][\w-]*$/);
+            }
 
-      expect(built.programs["fabrika/counter"]).toMatchObject({
-        hash: expect.any(String),
-        source: expect.any(String),
-      });
+            expect(built.programs["fabrika/counter"]).toMatchObject({
+              hash: expect.any(String),
+              source: expect.any(String),
+            });
+            expect(built.build.length).toBeGreaterThan(0);
+
+            return built;
+          }),
+        ),
+      ),
+    async (built, { name }) => {
       // The native Worker entry may import cloudflare:workers. Its execution is checked on workerd.
       const file = join(await home(), `${name}.mjs`);
       await disk(fs.writeFileString(file, built.programs["fabrika/counter"]!.source));
@@ -299,8 +323,6 @@ describe("P12 Rolldown build", () => {
       } finally {
         await bundle.close();
       }
-
-      expect(built.build.length).toBeGreaterThan(0);
     },
   );
   law("discovery keeps program TSX and leaves out test files and installed dependencies", async ({ name }) => {
