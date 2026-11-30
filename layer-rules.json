@@ -486,6 +486,12 @@
       "imports": ["kalfa-ledger"]
     },
     {
+      "name": "kalfa-identity",
+      "layer": 2,
+      "paths": ["kalfa/identity/src"],
+      "imports": ["kalfa-ledger"]
+    },
+    {
       "name": "kalfa-config",
       "layer": 1,
       "paths": ["kalfa/config/src"],
@@ -612,6 +618,7 @@
     "kalfa/diagnostics/src",
     "kalfa/git/src",
     "kalfa/github/src",
+    "kalfa/identity/src",
     "kalfa/ledger/src",
     "kalfa/markdown/src",
     "kalfa/permissions/src",

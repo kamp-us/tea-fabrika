@@ -118,10 +118,12 @@ const names = pages.pipe(Stream.flatMap(Stream.fromIterable), Stream.map((b) => 
 - **What fails the stream.** A page that fails, with the error `call` gives for that reply (`RateLimited` as the service gave it);
   a `link` header that cannot be read, or one with two next links; and a next link to a query this stream already sent, which
   would never end. Each header failure is an `Undecodable` answer that names no part of the header, and the page that came with the
-  header is given first. A stream never ends as if the list were done when it was not.
+  header is given first. A stream never ends as if the list were done when it was not. A stray comma (an empty list element, RFC
+  9110 section 5.6.1.2) is skipped, any number of them; a header with no link in it at all fails the stream.
 - **Which routes.** Only a GET with a declared `success` and no 2xx without a body compiles, since a write sent once per page would
-  repeat it. The types cannot tell which GETs are lists, so any such GET is taken, and a single read is a stream of one page. A
-  route forced past the types dies when the stream runs, naming the route, and nothing is sent.
+  repeat it. A route typed over several route names, such as `GitHub.AnyRoute`, does not compile either. The types cannot tell
+  which GETs are lists, so any such GET is taken, and a single read is a stream of one page. A route forced past the types dies
+  when the stream runs, naming the route, and nothing is sent.
 - **The page size is yours.** Declare `per_page` on the route as the other query keys are, and give it. `pages` sets none, so a
   route with no `per_page` sends none. GitHub lowers a size past its limit (100 for most routes) by itself.
 - **No cap.** There is no page or item limit and no setting for one: a caller bounds a read with `Stream.take`, and a cap in the

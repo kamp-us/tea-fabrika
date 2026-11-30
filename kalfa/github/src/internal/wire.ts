@@ -270,7 +270,19 @@ const links = (header: string): Result.Result<ReadonlyArray<Link>, string> => {
   };
 
   for (;;) {
+    // RFC 9110 section 5.6.1.2: a recipient skips empty list elements (a stray comma), any number of them. Each costs one step, so
+    // the header size the HTTP client allows is the bound.
     skip();
+
+    while (header[at] === ",") {
+      at += 1;
+      skip();
+    }
+
+    if (at >= header.length) {
+      // A header with no link at all is refused: GitHub leaves the header out when there is no other page.
+      return found.length === 0 ? broken : Result.succeed(found);
+    }
 
     if (header[at] !== "<") {
       return broken;
@@ -330,15 +342,10 @@ const links = (header: string): Result.Result<ReadonlyArray<Link>, string> => {
     });
     skip();
 
-    if (at >= header.length) {
-      return Result.succeed(found);
-    }
-
-    if (header[at] !== ",") {
+    // The comma, and any empty elements after it, are taken at the top of the loop.
+    if (at < header.length && header[at] !== ",") {
       return broken;
     }
-
-    at += 1;
   }
 };
 

@@ -1,10 +1,14 @@
 # @kalfa/identity
 
-A project's keys, each change signed over exact bytes, and one pure value that applies them in order. This is the first slice
-(https://github.com/kamp-us/tea-fabrika/issues/2110). The words are in [`GLOSSARY.md`](./GLOSSARY.md).
+A project's keys, each change signed over exact bytes, one pure value that applies them in order, and the `Membership` service that
+keeps them in a membership log. The first slice is https://github.com/kamp-us/tea-fabrika/issues/2110, the service
+https://github.com/kamp-us/tea-fabrika/issues/2111. The words are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports no other package of this repository, no Node module and no telemetry. Its one dependency is `@noble/curves`, held at
-exactly 2.4.0, which checks an Ed25519 signature with a plain synchronous call. Only `src/internal/ed25519.ts` imports it.
+It imports no Node module and no telemetry. Of this repository's packages it imports only the Ledger's three failure classes,
+`Unreachable`, `StorageFailed` and `BadRow`, by name, in `src/Errors.ts` alone (decision 0091). Its `/memory` and `/test` entry
+points import no package of this repository directly; `/test` reaches the Ledger's three classes through the core. Its other
+dependency is `@noble/curves`, held at exactly 2.4.0, which checks an Ed25519 signature with a plain synchronous call. Only
+`src/internal/ed25519.ts` imports it.
 
 ## The calls
 
@@ -33,6 +37,78 @@ const next = Result.flatMap(started, (project) => project.apply(granted)); // Re
   come back in, by a new grant or by an old one sent again.
 - **A project is frozen.** The project, its lists, every key, its origin and its state are frozen, and the constructor takes a token
   only `Project.ts` holds. So even code past the types cannot add a key that no change let in.
+
+## Membership
+
+```ts
+import { Membership } from "@kalfa/identity";
+import * as MemoryLog from "@kalfa/identity/memory";
+
+const program = Effect.gen(function* () {
+  const membership = yield* Membership;
+
+  yield* membership.view; // Option.none(): the log is empty
+  yield* membership.submit(created); // 1, the revision it was kept at
+  yield* membership.submit(created); // 1 again: a resend is kept once
+  yield* membership.submit(forged); // fails ChangeRefused { reason: "BadSignature" }, keeps nothing
+  yield* membership.view; // Option.some(project), project.revision === 1
+});
+
+program.pipe(Effect.provide(Membership.layer), Effect.provide(MemoryLog.layer));
+```
+
+- **`view`** answers the project now, or none before a `created` lands. An empty log is no failure.
+- **`submit(signed)`** answers the revision the change was kept at, or `ChangeRefused` with the project's reason, or
+  `IdentityUnavailable` when the log could not answer. A refused change writes nothing.
+- **`changes`** gives the project now, if there is one, then one project per change that lands, from this service or another on the
+  same log, none skipped and none for a refusal. A failure ends it, after every good project before it.
+- **`project.revision`** is how many changes built the project: the revision of its newest change. `created` gives 1.
+
+### The membership log
+
+`MembershipLog` is the port, in the Ledger's words: `read(after)` gives every change kept after a revision, oldest first;
+`append(signed, expected)` keeps a change at `expected + 1` while the head is still `expected`, else fails `RevisionConflict`; and
+`wait(after)` answers once the log has grown past a revision. A log checks nothing but the revision: what is in it was accepted.
+`RevisionConflict` is Identity's own class with the Ledger's name and fields; no caller of `Membership` ever meets it.
+
+`@kalfa/identity/memory` is a log kept in the process. It keeps each change as its one text (`Signed.Json`), so changing a signed
+value after `append` changes nothing kept. `@kalfa/identity/test` holds the laws every log passes (G1 to G5 on the port, M1 to M5
+through `Membership` over it): `MembershipTest.suite(name, { log: layer }, { runs, timeout })`. It needs `@effect/vitest` and
+`vitest`, both optional peers.
+
+### Catch-up, and the race
+
+The service holds the newest project and reads only the changes kept after its revision, so a warm service checks one signature
+per new change, never the whole log. Every call runs one at a time under one permit and starts by catching up. `submit` reads,
+decides and appends once with the revision it read (decision 0090). When another writer landed first, it reads again and decides
+again. After 8 lost races in a row the log is broken, and the call dies: no rule refused the change and no log failed.
+
+A kept change that the project refuses is a broken row: `IdentityUnavailable` with reason `BadRow`, and the good part before it stays
+held. A log whose `append` answers another revision than the one expected breaks its contract, and the call dies naming both.
+
+### Resend
+
+A resend is the same signed change, byte for byte: the same key, body and signature. It gets the revision it was first kept at and
+is kept once. Ed25519 signing is deterministic, so a client that lost its answer and signs again sends the same bytes. A change
+with the same key and body but other signature bytes is no resend: the project checks it and refuses it. A new service builds its
+index from the log, so a resend after a restart is found too.
+
+### Unavailable
+
+`IdentityUnavailable` holds one of the Ledger's own three failures as its `reason`, which is also its `cause`. A caller tells the
+one a retry cannot help from the two it can with `Effect.catchReason("IdentityUnavailable", "BadRow", ...)`. On a wire the reason's
+cause is written as `<redacted>`.
+
+### Spans
+
+| Span | Attributes |
+|---|---|
+| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.reason` when refused |
+| `identity.view` | `kalfa.identity.project` and `kalfa.identity.revision` when a project is held |
+| `identity.changes` | one per catch-up a subscriber's stream runs, with the project and revision after it |
+
+A stream held open for days writes a span per wake, since a span is written only when it ends. No signature, body or private key
+goes in a span or an error.
 
 ## The exact bytes
 
@@ -102,4 +178,8 @@ check on every key id, a cloud box measured 310 to 351 ms alone, cold, and about
 so it catches a wrong library or a check per key per change, and never flakes.
 
 One signature check costs about 1.4 ms on that box, and it is most of the time of an apply. A log of a few thousand entries takes
-seconds to rebuild cold, so a caller that keeps a log should keep the project too, and check only new entries.
+seconds to rebuild cold, so a caller that keeps a log should keep the project too, and check only new entries. `Membership` does.
+
+T3 (`src/MembershipTiming.test.ts`) times a cold `view` over a memory log of 100 kept changes, then 100 submits, and records both
+with `annotate` (`pnpm exec vitest run src/MembershipTiming.test.ts --reporter=verbose`). Its line is 3,000 ms for both on the CI
+runner. A cloud box measured 329 ms for the cold view and 438 ms for the 100 submits, run alone.
