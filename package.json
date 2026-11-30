@@ -41,7 +41,6 @@
     "@types/node": "catalog:",
     "esbuild": "catalog:",
     "fast-check": "catalog:",
-    "jscpd": "catalog:",
     "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
