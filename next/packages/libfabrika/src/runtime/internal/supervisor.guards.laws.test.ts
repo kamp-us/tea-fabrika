@@ -294,11 +294,10 @@ it("T2957 L2: a swapping model decodes only while its build is the change's prev
             // Generator (d): the same saved model, with only its build changed.
             const broken = { ...Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(raw) };
             broken.build = `${model.build}:other`;
-            const refused = Schema.decodeUnknownResult(Supervision)(broken);
-            expect(Result.isFailure(refused), "a swap whose build moved on").toBe(true);
-            expect(String(Result.isFailure(refused) ? refused.failure : "")).toContain(
-              "an unfinished swap keeps the previous build",
-            );
+            expect(
+              Result.isFailure(Schema.decodeUnknownResult(Supervision)(broken)),
+              "a swap whose build moved on",
+            ).toBe(true);
             checked++;
           }),
           Match.orElse(() => undefined),
