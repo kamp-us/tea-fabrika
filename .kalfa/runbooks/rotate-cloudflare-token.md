@@ -45,4 +45,8 @@ Only the owner does steps 1 to 3. A session cannot make, see or save the token.
   `/user/tokens/verify` path would answer that the token is invalid. A 403 from the proxy itself means the secret is not
   saved for this host. A Cloudflare error about authentication means the value is wrong or the old token was saved.
 
-Do not print the account ID in a public place, such as an issue or a pull request: replace it with `<account-id>`.
+The token only reaches the API. To `curl` a deployed Worker from a cloud session, its exact host
+(`<name>.<account-subdomain>.workers.dev`) must also be allowed in the environment's network settings. The allowlist
+takes no wildcards, so each Worker needs its own entry. Rotating the token does not change these entries.
+
+Do not print the account ID or the account subdomain in a public place, such as an issue or a pull request: replace it with `<account-id>`.
