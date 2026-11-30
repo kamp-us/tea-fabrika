@@ -12,7 +12,7 @@ const SOCKET_LIMIT = 103;
 /**
  * The fabrika home would put its socket, `<home>/host/sock`, at or past the limit: the temp folder is too long.
  */
-export class FabrikaHomeTooLong extends Schema.TaggedError<FabrikaHomeTooLong>()("FabrikaHomeTooLong", {
+class FabrikaHomeTooLong extends Schema.TaggedError<FabrikaHomeTooLong>()("FabrikaHomeTooLong", {
   folder: Schema.String,
   bytes: Schema.Number,
 }) {
