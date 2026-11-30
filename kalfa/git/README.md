@@ -80,13 +80,19 @@ a failure. A push that deletes a ref can trust it.
 
 - **The slot.** A fetch asks the `Credentials` slot once, with the URL git will use, so the call's requirement is the slot,
   and the program picks a filler at its top, by name. `Credentials.none` gives no credential. A repository that fetches only
-  from remotes that need none picks it. In this version the git adapter does not hand a credential to git, so a remote that
-  needs one fails `FetchFailed`.
+  from remotes that need none picks it. The `/process` adapter hands a credential to git through git's credential helper, for
+  that one transfer only. The helper is a fixed text that holds no secret. It reads the credential from an extra input
+  descriptor, number 3, of the one `git fetch` child, and prints it only when git asks with the protocol and the host the fetch
+  was given, once, and only for `get`, so a redirect to another host or port gets none. The credential is on no command line, in
+  no environment, file, socket, span, log or failure: git's stderr is scrubbed of both values before it is kept in `FetchFailed`,
+  and the bytes handed to the descriptor are zeroed after the child is gone, whatever the ending. A remote that needs a login
+  and gets none, or a wrong one, fails `FetchFailed`.
 - **The remote.** `Remote.named(name)` or `Remote.url(url)`. A URL is `https://host[:port]/path`, `file:///abs/path` or an
   absolute path. It holds no user, password, query or fragment, no space, backslash or control character, and its host is what the
   URL parser reads from the text, compared with the text's capital letters A to Z lowered (a capital letter is accepted; no default
   port written out, an international name as `xn--`), so no character the parser drops, maps or decodes can hide a host. A file URL's
-  path does not start with two slashes. `http://`, `ssh://`,
+  path does not start with two slashes. `http://` is taken only to `127.0.0.1` and `[::1]`, written so, with or without a
+  port, for a local mirror and a test server; to any other host, `localhost` included, it is refused. `ssh://`,
   `git@host:path`, `ext::`, `fd::` and relative paths are refused. A named remote's URL is the configured text exactly: no
   `insteadOf` applies.
 - **Failures.** `NoSuchRemote` for a name this repository has no remote for, `BadRemoteUrl` for a named remote whose config
@@ -103,7 +109,7 @@ a failure. A push that deletes a ref can trust it.
   object folder borrows the repository's through `objects/info/alternates`, so git asks the remote only for what is missing.
   It runs `git fetch --no-tags --no-write-fetch-head --update-shallow` with `transfer.unpackLimit=1`,
   `pack.writeReverseIndex=true` (so every git from 2.38 on writes a `.rev` beside each pack, as git 2.41 and later do by default) and
-  `protocol.allow=never`, so only a local path, a `file://` URL and `https` are reached, and a refspec that writes the
+  `protocol.allow=never`, so only a local path, a `file://` URL, `https` and (to a loopback address) `http` are reached, and a refspec that writes the
   remote's refs under `refs/fetched/` in that directory only. The remote limit covers the call up to the stow, which then
   moves each pack into the repository only after a good answer: `.pack`, `.rev` if git wrote one, and `.idx` last. The stow
   is one step that neither the limit nor an interrupt cuts, so a fetch that fails adds nothing and one that answers adds every

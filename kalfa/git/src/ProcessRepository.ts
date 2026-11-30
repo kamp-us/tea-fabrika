@@ -3,7 +3,7 @@
  *
  * **Details**
  *
- * No file of this package imports a Node module, this one included. The app provides the Node spawner and the file system at the top. Every command runs with an environment of `PATH` and a pinned set, so no repository config, hook or inherited `GIT_` variable steers a call. No call reads the text git says on stderr for its meaning: a missing commit is asked first with `cat-file --batch-check`, and a ref that could not be moved is read again with `for-each-ref`. It writes with `hash-object` and `update-ref`. On git 2.44 or newer `rebase` first asks `git replay` for every new commit at once, in a scratch ref of its own, and answers them only when each is exactly what the merge path would write; any other outcome runs the merge path. Only `fetch` reaches a remote, and it runs in a git directory made for the call, so no key of the repository's config acts on it.
+ * No file of this package imports a Node module, this one included. The app provides the Node spawner and the file system at the top. Every command runs with an environment of `PATH` and a pinned set, so no repository config, hook or inherited `GIT_` variable steers a call. No call reads the text git says on stderr for its meaning: a missing commit is asked first with `cat-file --batch-check`, and a ref that could not be moved is read again with `for-each-ref`. It writes with `hash-object` and `update-ref`. On git 2.44 or newer `rebase` first asks `git replay` for every new commit at once, in a scratch ref of its own, and answers them only when each is exactly what the merge path would write; any other outcome runs the merge path. Only `fetch` reaches a remote, and it runs in a git directory made for the call, so no key of the repository's config acts on it. A credential reaches git there and nowhere else: through git's credential helper, from an extra input descriptor of the one transfer child.
  */
 import {
   Array as Arr,
@@ -24,7 +24,8 @@ import * as FileSystem from "effect/FileSystem";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
-import { joined } from "./internal/bytes.ts";
+import { fit, joined, PAST_THE_CUT, readText } from "./internal/bytes.ts";
+import { HELPER, piped, reach, scrub, secrets } from "./internal/credential.ts";
 import * as Folder from "./internal/folder.ts";
 import * as Lookup from "./internal/lookup.ts";
 import { byBytes, bytes, OBJECT_ID } from "./internal/object.ts";
@@ -112,6 +113,12 @@ const firstBytes = (most: number) => (kept: Uint8Array, chunk: Uint8Array) => {
   return together;
 };
 
+// What a stream says, as text of at most `most` bytes: the first bytes are kept, a few past the cut so that a character the cut would split is left out whole and never decoded in part.
+const firstText = <E>(stream: Stream.Stream<Uint8Array, E>, most: number) =>
+  Stream.runFold(stream, () => new Uint8Array(), firstBytes(most + PAST_THE_CUT)).pipe(
+    Effect.map((bytes) => fit(readText(bytes), most)),
+  );
+
 // A child in the caller's scope: it never outlives the call, and a time limit that interrupts the call ends it.
 const child = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
@@ -120,6 +127,7 @@ const child = (
   kill: Duration.Duration,
   args: ReadonlyArray<string>,
   input: Uint8Array | undefined,
+  fd3: Uint8Array | undefined = undefined,
 ) =>
   spawner
     .spawn(
@@ -128,38 +136,45 @@ const child = (
         env,
         forceKillAfter: kill,
         stdin: input === undefined ? "ignore" : Stream.make(input),
+        additionalFds: fd3 === undefined ? undefined : { fd3: { type: "input", stream: Stream.make(fd3) } },
       }),
     )
     .pipe(Effect.mapError((cause) => unavailable(new Repository.NotStarted({ cause }))));
 
 const unreadable = (cause: unknown): Repository.GitUnavailable => unavailable(new Repository.Unreadable({ cause }));
 
-// One command, in a scope that ends with it.
+// One command, in a scope that ends with it. It keeps the first `most` bytes of stderr, and hands `fd3` to the child on descriptor 3 when it has bytes.
+const exec =
+  (
+    spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+    path: string,
+    env: Record<string, string>,
+    kill: Duration.Duration,
+  ) =>
+  (most: number, fd3: Uint8Array | undefined = undefined): Run =>
+    Effect.fnUntraced(function* (args, input) {
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* child(spawner, path, env, kill, args, input, fd3);
+
+          const [stdout, stderr, code] = yield* Effect.all(
+            [Stream.mkUint8Array(handle.stdout), firstText(handle.stderr, most), handle.exitCode],
+            { concurrency: 3 },
+          ).pipe(Effect.mapError(unreadable));
+
+          return { code, stdout, stderr };
+        }),
+      );
+    });
+
+// One command, as `exec` runs it, with the most stderr the settings keep.
 const runner = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
   path: string,
   env: Record<string, string>,
   settings: Settings.Settings,
   kill: Duration.Duration,
-): Run =>
-  Effect.fnUntraced(function* (args, input) {
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* child(spawner, path, env, kill, args, input);
-
-        const [stdout, stderr, code] = yield* Effect.all(
-          [
-            Stream.mkUint8Array(handle.stdout),
-            Stream.runFold(handle.stderr, () => new Uint8Array(), firstBytes(settings.limits.bytes)),
-            handle.exitCode,
-          ],
-          { concurrency: 3 },
-        ).pipe(Effect.mapError(unreadable));
-
-        return { code, stdout, stderr: new TextDecoder().decode(stderr) };
-      }),
-    );
-  });
+): Run => exec(spawner, path, env, kill)(settings.limits.bytes);
 
 // What `diff-tree -z` has read so far: its chunks, and how many NUL bytes they hold. An entry ends with its second NUL.
 interface Read {
@@ -191,9 +206,7 @@ const lister = (
       Effect.gen(function* () {
         const handle = yield* child(spawner, path, env, kill, args, undefined);
 
-        const errors = yield* Effect.forkScoped(
-          Stream.runFold(handle.stderr, () => new Uint8Array(), firstBytes(settings.limits.bytes)),
-        );
+        const errors = yield* Effect.forkScoped(firstText(handle.stderr, settings.limits.bytes));
 
         const nothing: Read = { chunks: [], nuls: 0 };
 
@@ -217,7 +230,7 @@ const lister = (
           Effect.mapError(unreadable),
         );
 
-        return { code, stdout: joined(seen.chunks), stderr: new TextDecoder().decode(stderr) };
+        return { code, stdout: joined(seen.chunks), stderr };
       }),
     );
   });
@@ -377,6 +390,8 @@ const FETCH_FOLDER = "kalfa-fetch-";
 interface Disk {
   readonly fs: FileSystem.FileSystem;
   readonly runIn: (path: string, extra?: Record<string, string>) => Run;
+  // The transfer's runner for the fresh directory: `GIT_ASKPASS` set to nothing, `fd3` on descriptor 3 when it has bytes, and `most` bytes of stderr kept.
+  readonly transfer: (path: string, fd3: Uint8Array | undefined, most: number) => Run;
   readonly kill: Duration.Duration;
 }
 
@@ -391,7 +406,12 @@ const TRANSFER_PINS = [
   "transfer.unpackLimit=1",
   // A `.rev` beside each pack, as git 2.41 and later write by default, so every machine moves the same three files.
   "pack.writeReverseIndex=true",
+  // Plain `http` is let through here, and `Remote.Url` takes it only for `127.0.0.1` and `[::1]`.
+  "protocol.http.allow=always",
 ].flatMap((pin) => ["-c", pin]);
+
+// The credential helper for one transfer: the reset clears any helper above it, then ours.
+const HELPER_PINS = ["-c", "credential.helper=", "-c", `credential.helper=${HELPER}`];
 
 const TRANSFER_FLAGS = [
   "fetch",
@@ -1079,7 +1099,7 @@ const calls = (
     }),
     // The transfer runs in a fresh git directory made for the call, with its own object folder that borrows the repository's, so no key of the
     // repository's config acts on it and nothing but a whole pack, renamed in by `make` after a good answer, ever lands in the repository.
-    fetch: ({ url, under }) =>
+    fetch: ({ url, under, credential }) =>
       Effect.gen(function* () {
         const { format, gitDir, objects } = yield* probed(run);
         const dir = yield* folder(gitDir);
@@ -1092,17 +1112,36 @@ const calls = (
         );
         yield* Effect.mapError(disk.fs.writeFileString(`${fresh}/objects/info/alternates`, `${objects}\n`), unreadable);
 
+        // What a login needs: the bytes for descriptor 3, the values to scrub from git's stderr, and the helper that reads the descriptor.
+        const secret = Option.map(credential, (each) => ({
+          bytes: piped(url, each),
+          values: secrets(each),
+        }));
+
         // `GIT_ASKPASS` set to nothing, so git never prompts. The refspec is a glob, so it matches `<under>-2` too, which the read back leaves out.
-        const moved = yield* disk.runIn(fresh, { GIT_ASKPASS: "" })([
-          ...TRANSFER_PINS,
-          ...TRANSFER_FLAGS,
-          "--",
-          url,
-          `+${under}*:${SCRATCH}${under}*`,
-        ]);
+        const moved = yield* disk
+          .transfer(
+            fresh,
+            Option.getOrUndefined(Option.map(secret, (each) => each.bytes)),
+            Option.match(secret, { onNone: () => limits.bytes, onSome: (each) => reach(limits.bytes, each.values) }),
+          )([
+            ...TRANSFER_PINS,
+            ...(Option.isSome(secret) ? HELPER_PINS : []),
+            ...TRANSFER_FLAGS,
+            "--",
+            url,
+            `+${under}*:${SCRATCH}${under}*`,
+          ])
+          // The bytes are zeroed when the child is gone, after every ending.
+          .pipe(Effect.ensuring(Effect.sync(() => Option.map(secret, (each) => each.bytes.fill(0)))));
 
         if (moved.code !== 0) {
-          return yield* new Remote.FetchFailed({ url, code: moved.code, stderr: moved.stderr });
+          const stderr = Option.match(secret, {
+            onNone: () => moved.stderr,
+            onSome: (each) => scrub(moved.stderr, each.values, limits.bytes),
+          });
+
+          return yield* new Remote.FetchFailed({ url, code: moved.code, stderr });
         }
 
         yield* whole(there);
@@ -1318,8 +1357,13 @@ export const layer = (options: {
       const runIn = (path: string, extra: Record<string, string> = {}): Run =>
         runner(spawner, path, { ...env, ...extra }, options.settings, kill);
 
+      const transfer = (path: string, fd3: Uint8Array | undefined, most: number): Run =>
+        exec(spawner, path, { ...env, GIT_ASKPASS: "" }, kill)(most, fd3);
+
       return Repository.make(
-        calls(run, list, options.settings, version, { fs, runIn, kill }, (extra) => runIn(options.path, extra)),
+        calls(run, list, options.settings, version, { fs, runIn, transfer, kill }, (extra) =>
+          runIn(options.path, extra),
+        ),
         options.settings,
       );
     }),
