@@ -4,7 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, HashMap, Layer, Option, Ref, Result } from "effect";
 import { askOf, granted, grantScene, grantSettings, grantWorld } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
-import type * as ChangeRequest from "./ChangeRequest.ts";
+import * as ChangeRequest from "./ChangeRequest.ts";
 import { scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import { commentScene, commentWorld } from "./Comment.test-support.ts";
@@ -143,11 +143,25 @@ it.effect.prop(
         {
           label: "(h2) a host of change requests",
           host: holding(changes.held),
-          action: CodeHost.CodeHost.use((codeHost) => codeHost.get(Read.Read.changeRequest(first.id))).pipe(
-            Effect.map(Option.getOrUndefined),
+          // Both reads, the one and the list, so a read that finds the host at call time is seen whichever it is.
+          action: CodeHost.CodeHost.use((codeHost) =>
+            Effect.all({
+              one: Effect.map(codeHost.get(Read.Read.changeRequest(first.id)), Option.getOrUndefined),
+              listed: codeHost.get(Read.Read.changeRequests(first.id.repository, new ChangeRequest.Filter({}))),
+            }),
           ),
           landed: (label, start, end, got) => {
-            expect(valueOf(got), `${label}: CodeHost reads the change request the real host holds`).toBe(first);
+            const read = valueOf(got);
+            expect(
+              typeof read === "object" && read !== null && "one" in read ? read.one : read,
+              `${label}: CodeHost reads the change request the real host holds`,
+            ).toBe(first);
+            expect(
+              typeof read === "object" && read !== null && "listed" in read && Array.isArray(read.listed)
+                ? read.listed.includes(first)
+                : read,
+              `${label}: and lists it in its repository`,
+            ).toBe(true);
             expect(end, `${label}: and leaves the host as it was`).toBe(start);
           },
         },
