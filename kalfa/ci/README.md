@@ -41,8 +41,8 @@ same Ledger answers as the old one did.
 
 `request(ask, id)`, in order:
 
-1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, kept in the setting's order with no repeats,
-   each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
+1. The jobs: the ones asked, or every job of `ci.jobs` when none are named, in the order the setting reads its table
+   (a name that is an array index, such as `7` but not `07`, first, then the rest as written) with no repeats, each with whether it counts. A job the setting does not list is `UnknownJob`. Named jobs none of which counts are
    `NothingCounts`, before anything is read: such a build could never pass or fail. This is the plan's lean, chosen
    for now; the owner may overturn it for "let it run and answer failed".
 2. A request id already on record: an equal ask answers its build and calls no host; another commit, class or job list
@@ -258,10 +258,19 @@ the reason first: a retry never helps after `BadRow`.
 |---|---|---|
 | `ci.classes` | the priority classes, at least one, each once, highest first | `["fix", "main", "normal"]` |
 | `ci.slots` | how many builds run at once, a whole number from 1 | 5 |
-| `ci.jobs` | each job as `{ name, counts }`, at least one, each name once, at least one that counts | none: required |
+| `ci.jobs` | a table from each job's name to `{ counts }`, at least one that counts | none: required |
 | `ci.conflicts` | the most conflicts in a row one call takes, a whole number from 1 | 10 |
 
-An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take.
+```toml
+# The jobs, in the app's settings file: each name once, as a table can only hold it.
+[ci.jobs]
+lint = { counts = true }
+e2e = { counts = false }
+```
+
+An app joins `Settings.all` into its own group; `Settings.Values` is what `Slots.empty` and `CI.layer` take, with the jobs
+as a list of `{ name, counts }`. Each of these settings has an exact JSON Schema form, so the editor takes what the start
+takes.
 
 ## Spans
 

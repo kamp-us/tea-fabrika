@@ -27,7 +27,7 @@ import { expectTypeOf } from "vitest";
 import { type Access, access, admitted, type Folded, type MemberEvent, members, type Reason } from "./Access.ts";
 import { allows, EMPTY, foldAccess } from "./AccessFold.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   fold: {},
