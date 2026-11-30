@@ -1,4 +1,4 @@
-
+Approved by the lead agent
 Plancheck-Version: 3
 
 # Plan: @kalfa/permissions, check a permission and guard a step, in memory (ticket 2092, the rest)
@@ -354,7 +354,7 @@ Every law runs in memory on every pull request. None is host-only. Main's M1 to 
 | T1 spans: each `check` makes one span `permissions.check`, each `guard` one `permissions.guard` with no `permissions.check` under it, with the four `kalfa.permissions.*` attributes; the step's span is the guard's sibling; a denial and an unavailable store end the span failed. Read with a recording `Tracer.make`, as Secrets' test support does. 100 runs | test | models and seeds | have the guard call the traced check: the one-span line red; run the step inside the guard's span: the sibling line red; drop the object attribute: red | src/Spans.test.ts |
 | P1 (changed) the manifest: private; `effect` its one peer; `@kalfa/ledger` its one dependency, `workspace:*`, and no other package of this repository in any list but the dev `@kalfa/quality`; exports `.`, `./memory`, `./package.json`, each to a file that exists | test, scenario: the manifest at head | none | add `@kalfa/config` to the dependencies: red; point `./memory` at another file: red | src/Package.test.ts |
 | P2 (changed) no app's words and no `RelationshipsUnreachable` in the source; no class it exports has the tag `Unreachable`; the root's run-time exports are exactly `Model`, `Relation`, `Permission`, `Denied`, `PermissionsUnavailable`, `RelationshipStore` | test, scenario: the source at head | none | export an `Unreachable` of our own: red; add a `project` type to a doc example: red | src/Package.test.ts |
-| L1 the core imports only `BadRow`, `StorageFailed`, `Unreachable` and `Failure` from `@kalfa/ledger` (a namespace import is refused), no other `@kalfa/*` path (`@kalfa/ledger/memory`, Identity, Telemetry included), no `@opentelemetry/*`, no Node module; `/memory` imports no `@kalfa/*` path. oxlint's `no-restricted-imports` with `allowImportNames`, in an override for `kalfa/permissions/src/**` less tests and test support, and one for `src/MemoryStore.ts` | lint | none | import `Ledger` from `@kalfa/ledger` in `Errors.ts`: `pnpm lint` red; `import * as Ledger from "@kalfa/ledger"`: red; import `Failure` in `MemoryStore.ts`: red | .oxlintrc.json |
+| L1 the core imports only `BadRow`, `StorageFailed`, `Unreachable` and `Failure` from `@kalfa/ledger` (no namespace import), no other `@kalfa/*` path (`@kalfa/ledger/memory`, Identity, Telemetry included), no `@opentelemetry/*`, no Node module; `/memory` imports no `@kalfa/*` path. Read from the source at head, beside P2: each non-test file's import declarations, parsed with TypeScript's own `ts.createSourceFile` | test, scenario: the source at head | none | import `Ledger` from `@kalfa/ledger` in `Errors.ts`: red; `import * as Ledger from "@kalfa/ledger"`: red; import `Failure` in `MemoryStore.ts`: red | src/Package.test.ts |
 | L2 the package edge: `kalfa-permissions` ranks above `kalfa-ledger` and imports only it | lint | none | remove `kalfa-ledger` from its imports: `pnpm lint` (`lint:layers`, `lint:boundaries`) red | layer-rules.json, boundary-rules.json |
 
 The `.types.test.ts` files run under vitest too, as main's `Model.types.test.ts` does: the lines that must compile
@@ -396,7 +396,6 @@ run in a helper, and each refused line sits in a thunk under `@ts-expect-error`.
 | kalfa/permissions/src/index.ts | 25 | the new exports; the header says the slice is whole |
 | kalfa/permissions/package.json | config | `./memory`; `@kalfa/ledger: workspace:*` |
 | pnpm-lock.yaml | lockfile | one `pnpm install` |
-| .oxlintrc.json | config | L1's two overrides |
 | layer-rules.json, boundary-rules.json | config | `kalfa-permissions` at layer 2 importing `kalfa-ledger` |
 | kalfa/AGENTS.md | docs | the rank sentence: Permissions imports the Ledger's error classes only (0091) and ranks above it; the Program sentence stops naming Permissions as lowest |
 | kalfa/permissions/README.md | docs | the class, check, guard, provide, recording a decision, the memory store, the errors and which reason a retry helps, the spans |
@@ -455,7 +454,7 @@ most likely to grow. One laws-and-build agent, about 4 to 6 agent hours; one rev
 
 ## Open questions
 
-None for the owner. One call for the lead, at the top: L1's `.oxlintrc.json` override (70%).
+None. Lead's call at approval (2026-11-30): L1 is a source-scan law in `src/Package.test.ts`, not an `.oxlintrc.json` override. The owner's rule is no new guards, and 2610 just cut that file; the law holds the same line with the test runner already in use.
 
 ## Findings
 
