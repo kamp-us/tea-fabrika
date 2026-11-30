@@ -10,10 +10,7 @@ name: host
 #
 #   gh workflow run host.yaml --ref <branch>
 #
-# By hand, `-f suite=<name>` runs one fixed suite: l13 (the default), e88-r6, p8 or config-watch. `p8` is the
-# SIGKILL law of progress-reporter.integration.test.ts (P8), on `ubuntu-latest`: a branch
-# proof run never starts an `.integration.` law (integration laws run only in main's full run), so this suite is where that law
-# runs on a disposable machine before main's full run does. `config-watch` is R3 of kalfa/config
+# By hand, `-f suite=<name>` runs one fixed suite: l13 (the default), e88-r6 or config-watch. `config-watch` is R3 of kalfa/config
 # (src/SettingGroup.live.integration.test.ts) on `macos-15`: what FSEvents and kqueue report for a folder
 # watch, which the in-memory stand-in of kalfa/config copies. It has no `pull_request` path of its own: it starts by hand only.
 on:
@@ -33,7 +30,7 @@ on:
         type: choice
         required: true
         default: l13
-        options: [l13, e88-r6, p8, config-watch]
+        options: [l13, e88-r6, config-watch]
 
 permissions:
   contents: read
@@ -158,32 +155,6 @@ jobs:
         with:
           name: e88-r6
           path: ${{ runner.temp }}/e88-r6*
-          if-no-files-found: error
-
-  p8:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'p8'
-    # The runner kind where P8 failed in main's full run; macOS is not needed for a real SIGKILL.
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: P8 law
-        env:
-          FABRIKA_TEST_DEPTH: full
-        run: |
-          git rev-parse HEAD > "$RUNNER_TEMP/p8-head.txt"
-          pnpm --dir .github/ci exec vitest run --maxWorkers=1 --fileParallelism=false --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/p8.json" \
-            progress-reporter.integration.test.ts
-      - name: P8 proof
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: p8
-          path: ${{ runner.temp }}/p8*
           if-no-files-found: error
 
   config-watch:
