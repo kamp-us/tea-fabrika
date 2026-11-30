@@ -2,7 +2,7 @@
 // grants; M2 runs the four suites of `/test` on it. They run in memory on every pull request.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Context, Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { askOf, granted, grantScene, grantSettings, grantWorld, opened } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
@@ -727,6 +727,81 @@ it.effect.prop(
         )) {
           expect(labels(value), `${label}: ${key} holds write and nothing else`).toEqual(["write"]);
         }
+      }
+    }),
+  RUNS,
+);
+
+/** A service a forger declared by hand under the memory host's key, with none of the package's classes. */
+class ForgedControls extends Context.Service<ForgedControls, unknown>()("@kalfa/codehost/MemoryHost") {}
+
+/** The forger's step, handed to every function it reaches: a new host with a new `made` for every host, so a step that lands is seen. */
+const forgersStep = (host: MemoryHost.Host): Result.Result<MemoryHost.Host, MemoryHost.BadHost> =>
+  Result.succeed({ ...host, made: host.made + 1 });
+
+// M6. Plant: put `get` and `update` back as members of the value; keep the cell in a public `readonly cell`; give `Controls` a public `static
+// open`; make `get` a getter on `Controls`'s prototype; let `layer` add the `Ref` itself under the key.
+it.effect.prop(
+  "M6 a forger over the memory host's controls: a service declared by hand under MemoryHost's key, and the value under that key found by walking the context, reach the very value the package's key finds, a value with no key but its class's constructor and no static but length, name and prototype, and calling every key of it with a drawn step leaves the host as it was, on an empty host, a host of change requests, of commits, of comments and of handed-out grants",
+  { drawn: scene, commits: commitScene, comments: commentScene, grants: grantScene },
+  ({ drawn, commits, comments, grants }) =>
+    Effect.gen(function* () {
+      const changes = worldFrom(drawn);
+      const commitWorlds = commitWorld(commits);
+      const commentWorlds = commentWorld(comments);
+      const grantWorlds = grantWorld(grants);
+      const handOne = Effect.asVoid(granted(askOf(grantWorlds, grantWorlds.asks.b)));
+      const cases: ReadonlyArray<
+        readonly [string, MemoryHost.Host, Effect.Effect<void, never, AccessGrant.AccessGrants>]
+      > = [
+        ["(h1) an empty host", MemoryHost.empty, Effect.void],
+        ["(h2) a host of change requests", holding(changes.held), Effect.void],
+        ["(h3) a host of commits", seeded(commitWorlds.seed), Effect.void],
+        ["(h4) a host of comments", commentHost(commentWorlds.seed), Effect.void],
+        ["(h5) a host that handed out a grant", MemoryHost.install(MemoryHost.empty, grantWorlds.repository), handOne],
+      ];
+
+      for (const [label, host, before] of cases) {
+        const layer = Layer.provideMerge(
+          MemoryHost.grants(grantSettings(grantWorlds, false)),
+          MemoryHost.layer(host, withMost(1000)),
+        );
+
+        yield* Effect.gen(function* () {
+          yield* before;
+
+          const own = yield* MemoryHost.MemoryHost;
+          const byKey = yield* Effect.serviceOption(ForgedControls);
+          const context = yield* Effect.context<never>();
+          const walked = [...context.mapUnsafe].filter(([key]) => key === MemoryHost.MemoryHost.key);
+
+          // (r) first: the forge truly gets the value, so what follows is not a pass for finding nothing.
+          expect(Option.getOrUndefined(byKey), `${label}: the forge reaches the memory host's value by its key`).toBe(
+            own,
+          );
+          expect(walked.length, `${label}: the forge finds one value under the key with no key`).toBe(1);
+          expect(walked[0]?.[1], `${label}: the very value the package's key finds`).toBe(own);
+
+          expect(labels(own), `${label}: the value holds nothing a program can call`).toEqual([
+            "constructor",
+            "static length",
+            "static name",
+            "static prototype",
+          ]);
+
+          const start = yield* MemoryHost.get;
+          expect(start.made, `${label}: MemoryHost.get reads the host the layer holds`).toBe(host.made);
+
+          const ran = [yield* probe(own, [forgersStep]), yield* probe(own, [])];
+          const end = yield* MemoryHost.get;
+
+          expect(ran, `${label}: no key of the value gives an Effect, with the forger's step or with nothing`).toEqual([
+            [],
+            [],
+          ]);
+          expect(end, `${label}: calling every key of the value leaves the host as it was`).toBe(start);
+          expect(end.made, `${label}: and the forger's step never landed`).toBe(start.made);
+        }).pipe(Effect.provide(layer));
       }
     }),
   RUNS,
