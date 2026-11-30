@@ -387,8 +387,9 @@ export const supervisor = Machine.make({
             [],
           ]
         : unchanged(s),
+    /** A load's program limit. It changes only while the journal is idle: open work keeps the limit it was charged by. */
     limited: (s, m) => {
-      if ((s.maxDeliveries ?? null) === m.maxDeliveries) {
+      if (!Journal.isAnyOf(["idle"])(s.journal) || (s.maxDeliveries ?? null) === m.maxDeliveries) {
         return unchanged(s);
       }
 
