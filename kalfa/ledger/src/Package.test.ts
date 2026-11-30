@@ -30,6 +30,7 @@ const root = join(import.meta.dirname, "..");
 const Manifest = Schema.Struct({
   name: Schema.String,
   private: Schema.Boolean,
+  scripts: Schema.Record(Schema.String, Schema.String),
   dependencies: Schema.Record(Schema.String, Schema.String),
   devDependencies: Schema.Record(Schema.String, Schema.String),
   peerDependencies: Schema.Record(Schema.String, Schema.String),
@@ -61,8 +62,9 @@ const ROOT_PACKAGE = part("tea-", "fabrika");
 // drop it; name it in the peers; make the package public; add a fourth peer; mark `effect` an optional peer; make `vitest` a required peer; drop `./test`; point `.` at another file;
 // point `./memory` at a file that does not exist; name a `@demlik/` package in the dev dependencies; name the root package in the
 // dependencies, dev dependencies or peers; drop the @kalfa/quality dev edge; make that edge a version. P1 (amended for 2087). Plant: make `better-sqlite3` a
-// required peer; put it in the dependencies; drop `./sqlite`; point it at a missing file; make its dev dependency a range.
-it("P1 scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest, vitest and better-sqlite3 (optional), better-sqlite3 and its types as dev dependencies at exact versions, and the exports for the root, /memory, /sqlite, /test and the manifest, each to a file that exists, and no other package of this repository", () => {
+// required peer; put it in the dependencies; drop `./sqlite`; point it at a missing file; make its dev dependency a range. P1 (amended for 2088). Plant: make
+// `alchemy` a required peer; put `@cloudflare/workers-types` in the dependencies; drop `./cloudflare`; make the platform's types a range.
+it("P1 (amended for 2088) scenario: the manifest is a private package with two dependencies, the hash held at an exact version and the diagnostics package as a workspace dependency, the peers effect (required), @effect/vitest, vitest and better-sqlite3 (optional), better-sqlite3 and its types as dev dependencies at exact versions, Alchemy's two packages as optional peers and dev dependencies and the platform's types as a dev dependency only, the test:integration script, and the exports for the root, /memory, /sqlite, /cloudflare, /test and the manifest, each to a file that exists, and no other package of this repository", () => {
   // scenario: the package's own manifest at head; no generated input says what a manifest holds.
   const found = manifest();
 
@@ -107,8 +109,30 @@ it("P1 scenario: the manifest is a private package with two dependencies, the ha
   expect(Object.keys(found.dependencies), "the shared test settings are no dependency").not.toContain(QUALITY);
   expect(
     Object.keys(found.peerDependencies).toSorted(),
-    "four peers: effect, the two test tools and the SQLite driver",
-  ).toEqual(["@effect/vitest", "better-sqlite3", "effect", "vitest"].toSorted());
+    "six peers: effect, the two test tools, the SQLite driver, and Alchemy's two packages for /cloudflare",
+  ).toEqual(["@alchemy.run/cloudflare", "@effect/vitest", "alchemy", "better-sqlite3", "effect", "vitest"].toSorted());
+  for (const alchemy of ["@alchemy.run/cloudflare", "alchemy"]) {
+    expect(found.peerDependencies[alchemy], `${alchemy} is a peer at the catalog's version`).toBe("catalog:");
+    expect(found.peerDependenciesMeta?.[alchemy]?.optional, `${alchemy} is optional: only /cloudflare loads it`).toBe(
+      true,
+    );
+    expect(found.devDependencies[alchemy], `${alchemy} is a dev dependency at the catalog's version`).toBe("catalog:");
+  }
+
+  const PLATFORM_TYPES = "@cloudflare/workers-types";
+
+  expect(
+    found.devDependencies[PLATFORM_TYPES],
+    "the platform's types are a dev dependency at an exact version",
+  ).toMatch(EXACT);
+  expect(
+    [...Object.keys(found.dependencies), ...Object.keys(found.peerDependencies)],
+    "the platform's types are no dependency and no peer",
+  ).not.toContain(PLATFORM_TYPES);
+  expect(found.devDependencies["@effect/platform-node"], "the integration runs' Node services").toBe("catalog:");
+  expect(found.scripts["test:integration"], "the integration runs, apart from test").toBe(
+    "vitest run integration.test",
+  );
   expect(found.peerDependenciesMeta?.["effect"]?.optional, "effect is not optional").not.toBe(true);
   expect(found.peerDependenciesMeta?.["vitest"]?.optional, "vitest is optional: only /test loads it").toBe(true);
   expect(
@@ -129,6 +153,7 @@ it("P1 scenario: the manifest is a private package with two dependencies, the ha
     ".": "./src/index.ts",
     "./memory": "./src/MemoryLedger.ts",
     "./sqlite": "./src/SqliteLedger.ts",
+    "./cloudflare": "./src/cloudflare/index.ts",
     "./test": "./src/LedgerTest.ts",
     "./package.json": "./package.json",
   });
