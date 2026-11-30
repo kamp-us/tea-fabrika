@@ -145,6 +145,15 @@ An ask that changes something on the host, as a value: a host commit or a commen
 only "may have applied" means something may have changed.
 _Avoid_: mutation, command, action (an access grant's word), request
 
+**Commit writer**:
+The service that makes host commits on one host. A host that makes none gives no commit writer, so a program that commits over it does
+not compile. An app records host commits by wrapping it.
+_Avoid_: committer, writer (one for every kind), commits service
+
+**Comment writer**:
+The service that posts comments on one host, as the commit writer makes host commits.
+_Avoid_: commenter, poster, writer (one for every kind), comments service
+
 **May have applied**:
 A write the host did not answer clearly: it may or may not have carried it out. Read back before trying again.
 _Avoid_: unknown, timeout, maybe failed, partial
@@ -188,16 +197,22 @@ _Avoid_: token, access token, credential, key, grant (Identity's word)
 
 **Action**:
 One thing an access grant lets its holder do: read, push, open a change request, close one, post a check, comment, put a ref
-rule, put host settings. A grant says which actions it really opens.
+rule, put host settings. A grant says which actions it really opens. A host may not be able to give some actions apart; what it
+gives for an ask is known before it is asked, and the asker must be allowed all of it.
 _Avoid_: permission, scope
+
+**Gives**:
+What a host opens for an ask: the asked actions and every one it cannot give apart from them, known before it is asked. The
+permission check and the record cover all of it.
+_Avoid_: closure, implied actions, scope, extra
 
 **Expires**:
 What an access grant does when its time is up. After that it opens nothing.
 _Avoid_: times out, revoked, invalid
 
 **Wider**:
-An access grant that opens an action that was not asked. It is refused unless `codehost.grant.wider` allows it, and
-it never opens another repository.
+An access grant that opens an action outside what the host gives for the ask. It is refused unless `codehost.grant.wider`
+allows it, and it never opens another repository.
 _Avoid_: broader, extra, over-scoped, escalated
 
 **Narrower**:

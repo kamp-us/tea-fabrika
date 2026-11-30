@@ -1,0 +1,55 @@
+/**
+ * A key of a project: what it acts as, whose it is, how it came in and whether it is still in.
+ */
+import { Schema } from "effect";
+import { type HumanId, KeyId } from "./Ids.ts";
+
+/**
+ * What a key acts as.
+ *
+ * @category models
+ */
+export const Kind = Schema.Literals(["human", "window", "agent", "hands", "command", "passkey", "recovery"]);
+
+export type Kind = typeof Kind.Type;
+
+/**
+ * How a key came into the project: with the project's created change, or granted by a key.
+ *
+ * @category models
+ */
+export const Origin = Schema.TaggedUnion({ created: {}, granted: { grantedBy: KeyId } });
+
+export type Origin = typeof Origin.Type;
+
+/**
+ * Whether a key is in, or out: who signed the revoke, and the key it named, which is the key itself or the key that let this one in.
+ *
+ * @category models
+ */
+export const State = Schema.TaggedUnion({ in: {}, out: { revokedBy: KeyId, revokedKey: KeyId } });
+
+export type State = typeof State.Type;
+
+/**
+ * A key of a project. A key that is out stays in the project forever.
+ *
+ * @category models
+ */
+export interface Key {
+  readonly id: KeyId;
+  readonly kind: Kind;
+  readonly human: HumanId;
+  readonly origin: Origin;
+  readonly state: State;
+}
+
+/**
+ * A human of a project.
+ *
+ * @category models
+ */
+export interface Human {
+  readonly id: HumanId;
+  readonly origin: typeof Origin.cases.created.Type;
+}

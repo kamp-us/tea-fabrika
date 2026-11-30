@@ -4,13 +4,14 @@
 // The words P1 looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
 import * as Root from "./index.ts";
 import * as Ledger from "./Ledger.ts";
+import * as LedgerAdmission from "./LedgerAdmission.ts";
 import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import * as Settings from "./Settings.ts";
 
@@ -175,4 +176,15 @@ it("E1 scenario: the root entry point gives the Ledger, the RemoteLedger, the id
   );
 
   expect(unavailable(Object.keys(Root)), "only a package above says Unavailable").toEqual([]);
+});
+
+// E2. Plant: export a copy of the module's types under another name and leave the module out of the root (the very-module line fails, and the types lines do not compile).
+it("E2 scenario: the root entry point gives the admissions' module, the very one its file makes, with its four types", () => {
+  // scenario: the root entry point at head; no generated input says what a module re-exports.
+  expect(Root.LedgerAdmission, "the admissions' module").toBe(LedgerAdmission);
+
+  expectTypeOf<Root.LedgerAdmission.Incoming>().toEqualTypeOf<LedgerAdmission.Incoming>();
+  expectTypeOf<Root.LedgerAdmission.Admit>().toEqualTypeOf<LedgerAdmission.Admit>();
+  expectTypeOf<Root.LedgerAdmission.LedgerAdmission>().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
+  expectTypeOf<Root.LedgerAdmission.AnyAdmission>().toEqualTypeOf<LedgerAdmission.AnyAdmission>();
 });
