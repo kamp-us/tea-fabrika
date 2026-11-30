@@ -432,6 +432,12 @@
       "imports": ["kalfa-diagnostics"]
     },
     {
+      "name": "kalfa-secrets-permissions",
+      "layer": 3,
+      "paths": ["kalfa/secrets/src/Guard*.ts"],
+      "imports": ["kalfa-secrets", "kalfa-permissions"]
+    },
+    {
       "name": "kalfa-secrets-cloudflare",
       "layer": 3,
       "paths": ["kalfa/secrets/src/CloudflareStore*.ts"],
