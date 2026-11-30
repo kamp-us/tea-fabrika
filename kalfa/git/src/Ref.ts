@@ -6,7 +6,9 @@
  * A name is checked by git's own rules for `git check-ref-format`, written out here. A checked name holds well-formed text, so it always has UTF-8 bytes.
  */
 import { Option, Result, Schema } from "effect";
+import * as Ordering from "effect/Order";
 import { CommitId } from "./CommitId.ts";
+import { byBytes } from "./internal/object.ts";
 
 const HEADS = "refs/heads/";
 
@@ -138,3 +140,33 @@ export const fromRef = (name: RefName): Option.Option<BranchName> =>
   name.startsWith(HEADS)
     ? Option.getSuccess(Schema.decodeUnknownResult(BranchName)(name.slice(HEADS.length)))
     : Option.none();
+
+/**
+ * git's order for ref names: by their UTF-8 bytes, as `git for-each-ref` sorts.
+ *
+ * **Details**
+ *
+ * JavaScript's `<` sorts by UTF-16 units, which puts a character outside the Basic Multilingual Plane before one from U+E000 to U+FFFF; git puts it after. A checked name has no lone surrogate, so its code point order is this order too.
+ *
+ * @category instances
+ */
+export const Order: Ordering.Order<RefName> = Ordering.make((a, b) => {
+  const delta = byBytes(a, b);
+
+  return delta < 0 ? -1 : delta > 0 ? 1 : 0;
+});
+
+// git cannot hold both: one is a folder of the other. A name is never in its own way.
+const isBeside = (a: RefName, b: RefName): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
+
+/**
+ * The first ref of `among` that git cannot hold beside `ref`, by `Order`, or none.
+ *
+ * **Details**
+ *
+ * A ref is in the way when it is a folder of `ref` (`refs/heads/a` for `refs/heads/a/b`) or sits in `ref`'s folder (`refs/heads/a/b` for `refs/heads/a`). A name that only starts with the same text (`refs/heads/ax`) is not, and `ref` itself is not. It is the ref git names in `'<other>' exists; cannot create '<ref>'`.
+ *
+ * @category combinators
+ */
+export const inTheWay = (ref: RefName, among: Iterable<RefName>): Option.Option<RefName> =>
+  Option.fromUndefinedOr([...among].filter((other) => isBeside(other, ref)).toSorted(Order)[0]);
