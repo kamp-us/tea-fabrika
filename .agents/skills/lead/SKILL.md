@@ -59,6 +59,9 @@ what breaks, each option with its cost, and your lean with how sure you are.
 
 A cloud session's git proxy pushes branches but refuses tag pushes and branch deletes. Cloud sessions cannot start
 workflow runs or set repo variables or secrets. A ticket that needs one of those names it as an owner step up front.
+Nobody watches a lane's own session, so a lane's question goes to the session that started it, by message, in plain
+words. A call the lane or that session makes is written on the ticket as its own call, with how sure it is; it is
+never written as the owner's answer. A real design call waits for the owner.
 
 ## Tickets and tracker posts
 
