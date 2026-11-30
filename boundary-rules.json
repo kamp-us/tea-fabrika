@@ -29,7 +29,15 @@
       "pure": false
     },
     "next-app": {
-      "imports": ["next-library", "next-tuval", "next-program", "design", "next-vitest", "kalfa-config"],
+      "imports": [
+        "next-library",
+        "next-tuval",
+        "next-program",
+        "design",
+        "next-vitest",
+        "kalfa-config",
+        "kalfa-turbo-cache"
+      ],
       "pure": false
     },
     "kalfa-config": {
@@ -91,6 +99,10 @@
     "kalfa-transport": {
       "imports": ["kalfa-diagnostics"],
       "pure": false
+    },
+    "kalfa-turbo-cache": {
+      "imports": [],
+      "pure": false
     }
   },
   "libraries": {
@@ -122,7 +134,8 @@
     "kalfa/ledger": "kalfa-ledger",
     "kalfa/permissions": "kalfa-permissions",
     "kalfa/program": "kalfa-program",
-    "kalfa/transport": "kalfa-transport"
+    "kalfa/transport": "kalfa-transport",
+    "kalfa/turbo-cache": "kalfa-turbo-cache"
   },
   "libraryRoots": ["next", "kalfa"],
   "acrossDeployables": ["relative-import-crosses-workspace"],
