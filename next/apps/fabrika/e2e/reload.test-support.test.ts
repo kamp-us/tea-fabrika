@@ -3,7 +3,8 @@
 // folder's node_modules, then from each parent's. When the root lost its packages (PR 2546), the
 // copy died at load on `@kalfa/config`, and the wait sat out its whole deadline saying nothing.
 // R1 holds that the copy never needs the root's packages. R2 to R4 hold that the wait ends when
-// dev's stdout ends, and names dev's exit code and stderr. None of these laws starts a process.
+// dev's stdout ends, and names how dev ended and its stderr. None of these laws starts a process;
+// R1 builds the real fixture, which writes only a scoped folder that is given back when it ends.
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -16,7 +17,6 @@ import {
   Fiber,
   FileSystem,
   Option,
-  Order,
   Path,
   Queue,
   Schema,
@@ -26,7 +26,7 @@ import {
 import { TestClock } from "effect/testing";
 import { parseSync } from "oxc-parser";
 
-import { APP, DevExited, DevSilent, fixtureLinks, heard } from "./reload.test-support.ts";
+import { APP, DevExited, DevSilent, fixture, heard } from "./reload.test-support.ts";
 
 const SEED = 119120;
 
@@ -39,44 +39,43 @@ const packageOf = (specifier: string) =>
 const isBare = (specifier: string) =>
   !Str.startsWith(".")(specifier) && !Str.startsWith("/")(specifier) && !Str.startsWith("node:")(specifier);
 
-/** Where `<fixture>/<relative>` lands through the fixture's links: the deepest link that holds it. */
-const throughLinks = (relative: string) =>
-  pipe(
-    fixtureLinks,
-    Arr.filter(({ link }) => relative === link || Str.startsWith(`${link}/`)(relative)),
-    Arr.sort(Order.mapInput(Order.Number, ({ link }: { readonly link: string }) => -link.length)),
-    Arr.head,
-    Option.map(({ link, target }) => `${target}${pipe(relative, Str.slice(link.length))}`),
-  );
-
 describe("the fixture's copy of dev.ts", () => {
-  it.effect("R1: every bare import of dev.ts is held by the fixture's own node_modules, as the app resolves it", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const source = yield* fs.readFileString(path.join(APP, "dev.ts"));
-      const { module } = parseSync("dev.ts", source);
-      const specifiers = [
-        ...Arr.map(module.staticImports, (entry) => entry.moduleRequest.value),
-        ...Arr.flatMap(module.staticExports, (entry) =>
-          Arr.flatMap(entry.entries, (one) => (one.moduleRequest === null ? [] : [one.moduleRequest.value])),
-        ),
-      ];
-      const packages = pipe(specifiers, Arr.filter(isBare), Arr.map(packageOf), Arr.dedupe);
-      expect(packages, "dev.ts imports @kalfa/config, the package the root walk once hid").toContain("@kalfa/config");
+  it.effect(
+    "pinned: R1 (PR 2546): every bare import of dev.ts is held by the fixture's own node_modules, as the app resolves it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const source = yield* fs.readFileString(path.join(APP, "dev.ts"));
+        const { module } = parseSync("dev.ts", source);
+        const specifiers = [
+          ...Arr.map(module.staticImports, (entry) => entry.moduleRequest.value),
+          ...Arr.flatMap(module.staticExports, (entry) =>
+            Arr.flatMap(entry.entries, (one) => (one.moduleRequest === null ? [] : [one.moduleRequest.value])),
+          ),
+        ];
+        const packages = pipe(specifiers, Arr.filter(isBare), Arr.map(packageOf), Arr.dedupe);
+        expect(packages, "dev.ts imports @kalfa/config, the package the root walk once hid").toContain("@kalfa/config");
 
-      const found = yield* Effect.forEach(packages, (name) =>
-        Effect.gen(function* () {
-          const held = throughLinks(`node_modules/${name}`);
-          const real = yield* fs.realPath(path.join(APP, "node_modules", name));
-          const linked = Option.isSome(held) && (yield* fs.exists(held.value)) ? yield* fs.realPath(held.value) : null;
+        // The real fixture, made in its scoped folder and given back when the law ends.
+        const found = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { home } = yield* fixture;
 
-          return { name, same: linked === real };
-        }),
-      );
+            return yield* Effect.forEach(packages, (name) =>
+              Effect.gen(function* () {
+                const held = path.join(home, "node_modules", name);
+                const real = yield* fs.realPath(path.join(APP, "node_modules", name));
+                const linked = (yield* fs.exists(held)) ? yield* fs.realPath(held) : null;
 
-      expect(Arr.filter(found, ({ same }) => !same)).toEqual([]);
-    }).pipe(Effect.provide(NodeServices.layer)),
+                return { name, same: linked === real };
+              }),
+            );
+          }),
+        );
+
+        expect(Arr.filter(found, ({ same }) => !same)).toEqual([]);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
 
@@ -104,7 +103,14 @@ const errors = either(
   Arbitrary.array(other, { minLength: 21, maxLength: 60 }),
 );
 
-const code = between(0, 255);
+/** How dev's run ended: an exit code from 0 to 255, or no code and why, as when a signal killed it. */
+const ending = either<DevExited["end"]>(
+  between(0, 255).pipe(Arbitrary.map((code) => ({ _tag: "Code", code }))),
+  Arbitrary.schema(Schema.String).pipe(Arbitrary.map((cause) => ({ _tag: "NoCode", cause }))),
+);
+
+/** dev's exit, as the child process gives it: its code, or the failure that names why it has none. */
+const exitOf = (end: DevExited["end"]) => (end._tag === "Code" ? Effect.succeed(end.code) : Effect.fail(end.cause));
 
 const deadline = between(1, 120_000);
 
@@ -139,23 +145,23 @@ const settledAfter = Effect.fnUntraced(function* <A, E>(fiber: Fiber.Fiber<A, E>
 
 describe("the wait for one of dev's lines", () => {
   it.effect.prop(
-    "R2: stdout ends before a wanted line: DevExited with the exit code and stderr's tail, before the deadline",
+    "R2: stdout ends before a wanted line: DevExited at once, with how dev ended and stderr's tail",
     {
       lines: Arbitrary.array(other, { maxLength: 5 }),
-      code,
+      end: ending,
       errors,
       ms: deadline,
     },
-    ({ lines, code, errors, ms }) =>
+    ({ lines, end, errors, ms }) =>
       Effect.gen(function* () {
         const queue = yield* stdout(lines, true);
         const fiber = yield* Effect.forkChild(
-          heard(queue, Effect.succeed(code), Effect.succeed(stderrText(errors)), ms)(accept),
+          heard(queue, exitOf(end), Effect.succeed(stderrText(errors)), ms)(accept),
         );
-        const settled = yield* settledAfter(fiber, ms - 1);
+        const settled = yield* settledAfter(fiber, 0);
         yield* Fiber.interrupt(fiber);
 
-        expect(settled).toEqual(Option.some(Exit.fail(DevExited.make({ code, stderr: tailOf(errors) }))));
+        expect(settled).toEqual(Option.some(Exit.fail(DevExited.make({ end, stderr: tailOf(errors) }))));
       }),
     options,
   );
@@ -166,15 +172,15 @@ describe("the wait for one of dev's lines", () => {
       before: Arbitrary.array(other, { maxLength: 5 }),
       line: wanted,
       after: Arbitrary.array(either(other, wanted), { maxLength: 3 }),
-      code,
+      end: ending,
       errors,
       ms: deadline,
     },
-    ({ before, line, after, code, errors, ms }) =>
+    ({ before, line, after, end, errors, ms }) =>
       Effect.gen(function* () {
         const queue = yield* stdout([...before, line, ...after], true);
         const fiber = yield* Effect.forkChild(
-          heard(queue, Effect.succeed(code), Effect.succeed(stderrText(errors)), ms)(accept),
+          heard(queue, exitOf(end), Effect.succeed(stderrText(errors)), ms)(accept),
         );
         const settled = yield* settledAfter(fiber, ms - 1);
         yield* Fiber.interrupt(fiber);
