@@ -14,7 +14,7 @@ import type * as Write from "../Write.ts";
 import { PostAComment, sent } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
 import { anyTarget } from "./CommentSteps.test-support.ts";
-import { gitData, recordingCommits, seededData, type GitData } from "./GitData.test-support.ts";
+import { gitData, gitDataHost, recordingCommits, seededData, type GitData } from "./GitData.test-support.ts";
 import { grantOf } from "./Grants.test-support.ts";
 
 /** A host of `/github`, not yet over a `GitHub` service. */
@@ -56,12 +56,8 @@ export const gitHubApp = (seen: Array<Recorded>, host: HostLayer = CodeHostGitHu
   Layer.merge(host, recordingComments(seen).pipe(Layer.provide(host)));
 
 /** The app over a fake Git Data API: the host over a fake that holds `data`, with the README's recorder over its commit writer. */
-export const gitHubCommitApp = (
-  data: GitData,
-  seen: Array<Recorded>,
-  host: HostLayer = CodeHostGitHub.layer(withMost(1000)),
-) => {
-  const app = host.pipe(Layer.provideMerge(gitData(data)));
+export const gitHubCommitApp = (data: GitData, seen: Array<Recorded>, host?: HostLayer) => {
+  const app = gitDataHost(data, host);
 
   return Layer.merge(app, recordingCommits(seen).pipe(Layer.provide(app)));
 };
