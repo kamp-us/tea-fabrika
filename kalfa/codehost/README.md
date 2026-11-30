@@ -118,7 +118,8 @@ const program = Effect.gen(function* () {
 
 The app records each write; this package does not. Every write goes through `Writer.write`, so the app provides a `Writer` built over the
 adapter's one, and sees each of them. A program reaches no write but through the `Writer` its context holds: the root exports no writer, a
-write holds nothing but `name`, `attributes` and `answered`, and a service found by forging its key string holds nothing to call. Everything a record needs is plain and safe to keep: `write.name` and `write.attributes` say what was
+write holds nothing but `name`, `attributes` and `answered`, an adapter service found by forging its key string holds nothing to call,
+and a `Writer` taken from another layer writes only to that layer's own host. Everything a record needs is plain and safe to keep: `write.name` and `write.attributes` say what was
 asked, and `write.answered(answer)` what came back, so a recorder that sees the answer only as a type variable still records it. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
@@ -209,11 +210,11 @@ checks it, so an adapter never trusts the ask: it answers what the host said. An
 ## An adapter's side
 
 An adapter is an entry point of this package (`/memory`, `/github`), since the adapter services of the kinds of write, their values
-(`CommitsAdapter`, `CommentsAdapter`) and `writer` live in a file no entry point exports.
+(`CommitsAdapter`, `CommentsAdapter`) and `writerOver` live in a file no entry point exports.
 
 ```ts
 import * as CodeHost from "../CodeHost.ts";
-import { Comments, CommentsAdapter, Commits, CommitsAdapter, writer } from "../internal/write.ts";
+import { Comments, CommentsAdapter, Commits, CommitsAdapter, writerOver } from "../internal/write.ts";
 
 // One typed function for each kind of read. No switch on a kind, and no cast.
 const reads: Read.Reads = {
@@ -221,12 +222,15 @@ const reads: Read.Reads = {
   changeRequests: (repository, filter, most) => /* Effect<ReadonlyArray<ChangeRequest>, ReadError> */,
 };
 
-Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
-  Context.add(CodeHost.Writer, writer), // the one writer: one span for each write
-  // One service for each kind of write the host offers, its function held where no program reaches it. Check an edit with git's own
-  // rule, so every host refuses the same paths.
-  Context.add(Commits, new CommitsAdapter((ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */)),
+// One service for each kind of write the host offers, its function held where no program reaches it. Check an edit with git's own rule,
+// so every host refuses the same paths.
+const adapters = Context.make(Commits, new CommitsAdapter((ask) => /* Effect<CommitId, HostCommit.Failure | WriteError> */)).pipe(
   Context.add(Comments, new CommentsAdapter((on, text) => /* Effect<Comment, HostUnreadable | WriteError> */)),
+);
+
+Context.make(CodeHost.CodeHost, CodeHost.make(reads, values)).pipe( // with the span, the limit and the guards
+  Context.add(CodeHost.Writer, writerOver(adapters)), // one span for each write, carried with these adapters and never the caller's
+  Context.merge(adapters), // so a program's requirements name the kinds this host offers
 );
 ```
 
@@ -241,7 +245,8 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
 for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
 service, `MemoryHost`, whose `get` reads the host and whose `update` takes one step on it. A step that fails changes nothing. The controls
-sit on `MemoryHost` and never on `CodeHost` or `Writer`, so product code cannot call them. It answers every change request exactly as held
+sit on `MemoryHost` and never on `CodeHost` or `Writer`. A program that forges `MemoryHost`'s key string reaches them, and they reach only
+this memory host, never a real one. It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
 `Layer<CodeHost | Writer | Commits | Comments | MemoryHost>`.
 
