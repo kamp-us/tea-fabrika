@@ -80,7 +80,7 @@ export const Order: Ordering.Order<RefName> = Ordering.make((a, b) => {
 });
 
 // git cannot hold both: one is a folder of the other. A name is never in its own way.
-const isBeside = (a: RefName, b: RefName): boolean => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
+const isInTheWay = (other: RefName, ref: RefName): boolean => other.startsWith(`${ref}/`) || ref.startsWith(`${other}/`);
 
 /**
  * The first ref of `among` that git cannot hold beside `ref`, by `Order`, or none.
@@ -94,7 +94,7 @@ const isBeside = (a: RefName, b: RefName): boolean => a !== b && (a.startsWith(`
  * @category combinators
  */
 export const inTheWay = (ref: RefName, among: Iterable<RefName>): Option.Option<RefName> =>
-  Option.fromUndefinedOr([...among].filter((other) => isBeside(other, ref)).toSorted(Order)[0]);
+  Option.fromUndefinedOr([...among].filter((other) => isInTheWay(other, ref)).toSorted(Order)[0]);
 ```
 
 `Option.fromUndefinedOr` exists in 4.1.3 (`node_modules/effect/src/Option.ts:1140`).
@@ -142,11 +142,13 @@ decodes them once in `postRef`; the first is cleaner if it stays inside that fil
    answer that fails to decode is `HostUnreadable` with the client's failure as its hidden cause
    (`kalfa/codehost/src/github/Client.ts:79`). That matches H3 in `CodeHostGitHub.test.ts:191`: "one the core's words
    refuse ... fails ... with HostUnreadable". GitHub holds only git refs, so a real answer never has one. 80%.
-2. **A ref in the way named `refs/heads/-x` is `RefInTheWay`, not `HostUnreadable`.** Today Commit.ts decodes the
-   ref in the way as a `BranchName`, which refuses a leading `-`. git holds such a ref
-   (`git update-ref refs/heads/-x` works; only `git branch` refuses the name), and `RefInTheWay.other` is a `RefName`
-   (`kalfa/git/src/Repository.ts:225`). MemoryHost cannot hold one (its keys are `BranchName`), so the two adapters
-   cannot disagree on it. No law pins today's answer. 85%.
+2. **A ref `refs/heads/HEAD` in the way of a new branch `HEAD/x` is `RefInTheWay`, not `HostUnreadable`.** Today
+   Commit.ts decodes the ref in the way as a `BranchName`, which refuses `HEAD`. git holds such a ref
+   (`git update-ref refs/heads/HEAD` works; only `git branch` refuses the name), and `RefInTheWay.other` is a `RefName`
+   (`kalfa/git/src/Repository.ts:225`). A leading `-` cannot reach this line: Commit.ts keeps only names under
+   `refs/heads/<top>`, and `top` is the first part of a `BranchName`, which never starts with `-`. MemoryHost cannot
+   hold `refs/heads/HEAD` (its keys are `BranchName`), so the two adapters cannot disagree on it. GC8 gains this case
+   (amended in fix round 1). 85%.
 
 ## One value traced through
 
@@ -165,10 +167,10 @@ MemoryHost, `NewBranch` with branch `a`. The store holds branches `a/\u{1F600}`,
 | id | Kind | Law | Inputs | Plant (the wrong rule that turns it red) |
 | --- | --- | --- | --- | --- |
 | G10 | test, `kalfa/git/src/Ref.test.ts` | `Ref.Order` answers the sign of `Buffer.compare` on the two names' UTF-8 bytes, for every pair drawn; it is 0 only for the same name | generated, classes (a) to (d) | `(a, b) => (a < b ? -1 : 1)`: red by (a) and (d). `a.localeCompare(b)`: red by (b). Compare part by part, split on `/`: red by (b). Compare lengths first: red by (c) |
-| G11 | test, `kalfa/git/src/Ref.test.ts` | `Ref.inTheWay(ref, among)` answers the smallest by `Buffer.compare` of the names in `among` whose `/`-split parts are a strict leading run of `ref`'s, or have `ref`'s parts as one; none when there is none; whatever order `among` is drawn in | generated, classes (e) to (j) | `a.startsWith(b) \|\| b.startsWith(a)` (no `/`): red by (h). Drop `a !== b`: red by (e). Only refs below `ref`: red by (f). Only one folder down: red by (g). First in `among`'s order, unsorted: red by (g). Sort with `<`: red by (g) with (a)'s characters |
+| G11 | test, `kalfa/git/src/Ref.test.ts` | `Ref.inTheWay(ref, among)` answers the smallest by `Buffer.compare` of the names in `among` whose `/`-split parts are a strict leading run of `ref`'s, or have `ref`'s parts as one; none when there is none; whatever order `among` is drawn in | generated, classes (e) to (j) | `a.startsWith(b) \|\| b.startsWith(a)` (no `/`): red by (h). Count `ref` itself (`a === b \|\| ...`): red by (e). (Dropping `a !== b` changes nothing: `` startsWith(`${b}/`) `` already leaves the same name out.) Only refs below `ref`: red by (f). Only one folder down: red by (g). First in `among`'s order, unsorted: red by (g). Sort with `<`: red by (g) with (a)'s characters |
 | G12 | type, `kalfa/git/src/Ref.types.test.ts` | `Ref.Order` is `Order<RefName>` and `Ref.inTheWay` takes `RefName`: a plain `string` does not compile (`// @ts-expect-error`) | none needed, a type | Widen either to `string` |
 | GC6 | test, existing in `kalfa/codehost/src/github/Commit.test.ts:394` | gains class (k): a matching-refs page that holds a name git refuses that is **not** in the new branch's way gives `HostUnreadable` and sends no ref write | the existing `gitDataScene` generator | Keep `MatchingRefs`'s `ref` as `Schema.String` and decode only the ref in the way: (k) makes a commit |
-| H3, GC8, GC4, shared moveRef law, P9, `MemoryRepository.test.ts:162` | test, existing | unchanged, stay green | as today | Each copy's deletion runs through them: a wrong `Order` or `inTheWay` turns H3 (MemoryHost and GitHub), GC8 and the shared moveRef law ("names the first by bytes", `SharedLaws.writes.test-support.ts:412`, also run on real git) red |
+| H3, GC8, GC4, shared moveRef law, P9, `MemoryRepository.test.ts:162` | test, existing | unchanged, stay green; GC8 gains the `HEAD/x` case of behavior change 2 | as today | They check that each caller is wired to `Ref`, not the rule itself: G10 and G11 are what turn red on a wrong `Order` or `inTheWay`. Not every wrong rule reaches them: the shared moveRef law (S13) stays green with `<` order, and H3 on MemoryHost stays green with the `/` dropped (both seen by the review). GC8's `HEAD/x` case turns red on the old `BranchName` decode |
 
 Why no lint law for "one definition": a copy can come back under any name, so a rule that bans the names
 `isBeside` or `byCodePoints` only catches a retype of these words, and no other oxlint rule finds a copied
@@ -210,7 +212,7 @@ astral character in one, plain letters in the other), so a "compare `.length` fi
 
 | File | Change | Product lines expected |
 | --- | --- | --- |
-| `kalfa/git/src/Ref.ts` | add `Order`, private `isBeside`, `inTheWay`, two imports | +30 |
+| `kalfa/git/src/Ref.ts` | add `Order`, private `isInTheWay`, `inTheWay`, two imports | +30 |
 | `kalfa/git/src/MemoryRepository.ts` | drop `isBeside` (:201-202); `point`, `moveRef`, `refsAt` call `Ref` | -3 net |
 | `kalfa/git/src/Ref.test.ts` | new: G10, G11 and their generators | 0 (test, about 120) |
 | `kalfa/git/src/Ref.types.test.ts` | new: G12 | 0 (test, about 15) |
@@ -271,9 +273,9 @@ For `kalfa/git/GLOSSARY.md`, after **Branch**:
 
 - The ticket lists three places; there are four `isBeside` copies. The fourth is the GitHub stand-in,
   `kalfa/codehost/src/github/GitData.test-support.ts:354`. This plan covers it.
-- Today Commit.ts answers `HostUnreadable` for a real ref in the way whose rest starts with `-`
-  (`Commit.ts:355`, `Schema.decodeUnknownEffect(Ref.BranchName)(other)`). git holds such refs. This plan fixes it as
-  behavior change 2 above, since the line goes anyway.
+- Today Commit.ts answers `HostUnreadable` for a real ref in the way that is no branch name, `refs/heads/HEAD` below
+  a new branch `HEAD/x` (`Commit.ts:355`, `Schema.decodeUnknownEffect(Ref.BranchName)(other)`). git holds such refs.
+  This plan fixes it as behavior change 2 above, since the line goes anyway.
 
 ## What this plan cannot tell us
 
