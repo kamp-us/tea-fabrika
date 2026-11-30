@@ -449,7 +449,7 @@ export const layer = (
 
       // The catch-up: list what changed since the oldest running build was seated, start each running build the host does not have, keep each
       // ending missed, then seat. With nothing running it asks the host nothing.
-      const catchUp = Effect.fn("ci.catchUp")(function* () {
+      const catchUp = Effect.fn("ci.catchUp")(function* (ready: Deferred.Deferred<void>) {
         return yield* tagged(
           Effect.gen(function* () {
             const folded = yield* fold;
@@ -458,6 +458,8 @@ export const layer = (
 
             if (Option.isSome(from)) {
               yield* Effect.annotateCurrentSpan("kalfa.ci.since", DateTime.formatIso(from.value));
+              // The host may be slow or never answer: the layer is ready before CI asks it anything.
+              yield* Deferred.succeed(ready, undefined);
             }
 
             const listed = Option.isSome(from)
@@ -508,7 +510,7 @@ export const layer = (
           [
             host.changes.pipe(Stream.runForEach(onChange)),
             Effect.yieldNow.pipe(
-              Effect.andThen(catchUp()),
+              Effect.andThen(catchUp(ready)),
               Effect.andThen(Deferred.succeed(ready, undefined)),
               Effect.andThen(Effect.never),
             ),
@@ -517,7 +519,8 @@ export const layer = (
         );
 
       // The fiber runs a pass, and after any failure runs one again on the retry's wait, so a change the host gave while CI did not read is kept at
-      // the next pass, not at a restart. The layer is ready once the first catch-up ended, or failed: a request then never races it.
+      // the next pass, not at a restart. The layer is ready once the first catch-up ended or failed, or is about to ask the host to list: so a request never
+      // races a catch-up over an empty stream, and a host that never answers never blocks the layer.
       const ready = yield* Deferred.make<void>();
       yield* pass(ready).pipe(
         Effect.tapError((error) =>
