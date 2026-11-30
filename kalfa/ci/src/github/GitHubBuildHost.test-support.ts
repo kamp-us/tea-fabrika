@@ -188,7 +188,7 @@ const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as co
 const decodeRefBody = Schema.decodeUnknownSync(Schema.Struct({ ref: Schema.String, sha: Schema.String }));
 
 /** A time as GitHub writes it: to the whole second, as every vector holds it (`2026-11-29T02:27:50Z`). The clock the app reads keeps its milliseconds. */
-const isoText = (millis: number): string =>
+export const isoText = (millis: number): string =>
   new Date(Math.floor(millis / 1000) * 1000).toISOString().replace(".000Z", "Z");
 
 const reply = (

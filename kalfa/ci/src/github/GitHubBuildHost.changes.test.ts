@@ -15,6 +15,7 @@ import {
   deleteTexture,
   ending,
   failTexture,
+  isoText,
   isPoll,
   JOBS,
   jobsFrom,
@@ -527,12 +528,12 @@ it.effect.prop(
 /** A host build's tag and time, as G14 compares a running build. */
 const tagAt = (change: HostBuild): string => `${change._tag} ${DateTime.formatIso(change.at)}`;
 
-/** A time of the stand-in, in milliseconds, as GitHub writes it: to the whole second. */
-const wholeSecondAt = (millis: number): string =>
-  DateTime.formatIso(DateTime.makeUnsafe(Math.floor(millis / 1000) * 1000));
+/** A time of the stand-in, in milliseconds, as a host build's time reads once GitHub wrote it. */
+const wholeSecondAt = (millis: number): string => DateTime.formatIso(DateTime.makeUnsafe(isoText(millis)));
 
 // G14. Plant: date a running run by updated_at when there is no run_started_at: (ac) the touch before list red; leave a running build's time out of
-// inWords: (ab) red; answer none for a running run with no run_started_at: (aa) with no start red.
+// inWords: (ab) red; answer none for a running run with no run_started_at: (aa) with no start red; leave run_started_at out of runKey, so a start
+// time that moves alone is never read again: (ab) red.
 it.effect.prop(
   "G14 one time for one running build: after every poll, and after one more touch of each running build, list(join) holds each build whose newest report on changes is HostRunning as HostRunning at the same time; a first attempt's time is its run's creation, whether GitHub sends run_started_at or not; a running build whose time moves is reported again at its new time",
   { drawn: runningTexture },
@@ -618,9 +619,8 @@ it.effect.prop(
             }
 
             if (poll === drawn.switchAt) {
-              // GitHub stops (or starts) sending the run's start, and the run changes with it.
+              // GitHub stops (or starts) sending the run's start, and nothing else of the run changes.
               yield* standIn.startTimes(!sendsStart);
-              yield* standIn.touch(ciBranch(restarted));
             }
 
             // (ac) rounds of touches, one second apart, then the poll.
