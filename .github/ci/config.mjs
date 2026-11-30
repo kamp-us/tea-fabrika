@@ -76,7 +76,7 @@ export const relations = [
  * @typedef {{
  *   _tag: "resolved",
  *   values: Record<NumberKey, number>,
- *   optional: Partial<Record<StringKey, string>>,
+ *   strings: Partial<Record<StringKey, string>>,
  *   set: readonly (NumberKey | StringKey)[],
  * } | { _tag: "refused", error: string }} Resolved
  */
@@ -155,7 +155,7 @@ export const resolve = (text) => {
     (key) => given[key] !== undefined,
   );
 
-  return { _tag: "resolved", values, optional: strings, set };
+  return { _tag: "resolved", values, strings, set };
 };
 
 /**
@@ -177,7 +177,7 @@ export const report = (resolved) => {
     };
   }
 
-  const { values, optional: strings, set } = resolved;
+  const { values, strings, set } = resolved;
 
   const rows = [
     ...Object.entries(values).map(([key, value]) => ({ key, value: String(value) })),

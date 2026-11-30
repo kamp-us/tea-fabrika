@@ -144,20 +144,30 @@ const setting: fc.Arbitrary<Drawn> = fc
 
 const expected = (drawn: Drawn) => ({
   values: { ...DEFAULTS, ...drawn.numbers },
-  optional: drawn.strings,
+  strings: drawn.strings,
   set: KEYS.filter((key) => key in drawn.numbers || key in drawn.strings),
 });
 
-/** A refused CI_CONFIG, with the cause its refusal must name: none, or the known keys it names. */
-type Refused = { readonly text: string; readonly names: readonly Key[] };
+/**
+ * A refused CI_CONFIG, with the cause its refusal must name (none, or the known keys it names) and the texts of the
+ * values it drew that no text the job writes may hold. Each is distinctive, a number from 1000 or a word no error uses,
+ * so it cannot match the error's own words by chance.
+ */
+type Refused = { readonly text: string; readonly names: readonly Key[]; readonly shown: readonly string[] };
+
+/** The texts a drawn value would print as: itself, and the numbers inside it. */
+const shownOf = (value: unknown): readonly string[] =>
+  value === 0
+    ? []
+    : [typeof value === "string" ? value : JSON.stringify(value), ...(JSON.stringify(value).match(/\d{4,}/g) ?? [])];
 
 // (j) no JSON object. Each carries the marker where it can.
 const noObject: fc.Arbitrary<Refused> = fc
   .constantFrom(`{"turbo_team":"${MARKER}"`, "null", `["${MARKER}"]`, "42", `"${MARKER}"`, `{${MARKER}}`, "[]")
-  .map((text) => ({ text, names: [] }));
+  .map((text) => ({ text, names: [], shown: [] }));
 
-// (f) a bad optional string, each with the marker in it.
-const badString = fc.oneof(
+// (f) a bad optional value: a string in the wrong format, each with the marker in it, or no string at all.
+const badString: fc.Arbitrary<{ key: StringKey; value: unknown }> = fc.oneof(
   fc
     .constantFrom(
       `https://user:${MARKER}@example.com`,
@@ -172,6 +182,12 @@ const badString = fc.oneof(
     key: "turbo_team" as const,
     value,
   })),
+  fc
+    .tuple(fc.constantFrom(...STRING_KEYS), fc.constantFrom(7333, true, null, { a: 7337 }, [7339]))
+    .map(([key, value]) => ({
+      key,
+      value,
+    })),
 );
 
 // (b) a bad number on one key, the rest as (n), the strings valid with the marker or (f) bad: the number check comes
@@ -181,9 +197,9 @@ const badNumber: fc.Arbitrary<Refused> = fc
     fc.constantFrom(...NUMBER_KEYS),
     fc.oneof(
       fc.constant(0),
-      fc.integer({ min: -500, max: -1 }),
-      fc.double({ min: 0.01, max: 50, noNaN: true }).filter((value) => !Number.isInteger(value)),
-      fc.constantFrom("5", null, true, [3], { n: 3 }),
+      fc.integer({ min: -99999, max: -1000 }),
+      fc.double({ min: 1000.01, max: 99999, noNaN: true }).filter((value) => !Number.isInteger(value)),
+      fc.constantFrom("5317", null, true, [7319], { n: 7321 }),
     ),
     numbers,
     fc.oneof(
@@ -194,41 +210,46 @@ const badNumber: fc.Arbitrary<Refused> = fc
   .chain(([key, value, n, s]) => {
     const { [key]: _, ...rest } = n;
 
-    return asText(rest, { [key]: value }, s).map((text) => ({ text, names: [key] }));
+    return asText(rest, { [key]: value }, s).map((text) => ({ text, names: [key], shown: shownOf(value) }));
   });
 
 // (f) beside valid numbers and the other optional key valid or absent.
 const badOptional: fc.Arbitrary<Refused> = fc.tuple(badString, numbers, strings).chain(([bad, n, s]) => {
   const { [bad.key]: _, ...other } = s;
 
-  return asText(n, other, { [bad.key]: bad.value }).map((text) => ({ text, names: [bad.key] }));
+  return asText(n, other, { [bad.key]: bad.value }).map((text) => ({
+    text,
+    names: [bad.key],
+    shown: shownOf(bad.value),
+  }));
 });
 
-// (r) valid whole numbers that break exactly one relation, with a valid marked team beside them.
+// (r) valid whole numbers from 1000 that break exactly one relation, with a valid marked team beside them.
 const broken: fc.Arbitrary<Refused> = fc
   .oneof(
-    fc.integer({ min: 61, max: 300 }).chain((outer) =>
-      fc.integer({ min: outer, max: outer + 50 }).map((inner) => ({
+    fc.integer({ min: 1000, max: 50000 }).chain((outer) =>
+      fc.integer({ min: outer, max: outer + 500 }).map((inner) => ({
         relation: 0,
         given: { turbo_timeout_minutes: outer, turbo_run_timeout_minutes: inner },
       })),
     ),
-    fc.integer({ min: 31, max: 300 }).chain((outer) =>
-      fc.integer({ min: outer, max: outer + 50 }).map((inner) => ({
+    fc.integer({ min: 1000, max: 50000 }).chain((outer) =>
+      fc.integer({ min: outer, max: outer + 500 }).map((inner) => ({
         relation: 1,
         given: { turbo_timeout_minutes: outer, turbo_times_timeout_minutes: inner },
       })),
     ),
-    fc
-      .tuple(fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 8 }))
-      .filter(([tasks, workers]) => tasks * workers > 4)
-      .map(([tasks, workers]) => ({
-        relation: 2,
-        given: { turbo_test_concurrency: tasks, turbo_test_max_workers: workers },
-      })),
+    fc.tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 })).map(([tasks, workers]) => ({
+      relation: 2,
+      given: { turbo_test_concurrency: tasks, turbo_test_max_workers: workers },
+    })),
   )
   .chain(({ relation, given }) =>
-    asText(given, { turbo_team: MARKER }).map((text) => ({ text, names: [...(RELATIONS[relation] ?? [])] })),
+    asText(given, { turbo_team: MARKER }).map((text) => ({
+      text,
+      names: [...(RELATIONS[relation] ?? [])],
+      shown: Object.values(given).map(String),
+    })),
   );
 
 /** (j) (b) (f) (r): every class that is refused. */
@@ -267,7 +288,7 @@ law(
   "C3: the summary is a heading and a table of one row per known key in key order, its value or unset, from CI_CONFIG exactly for the keys set",
   resolving,
   (drawn) => {
-    const { values, optional, set } = expected(drawn);
+    const { values, strings, set } = expected(drawn);
     const { summary } = report(resolve(drawn.text));
     const lines = summary.split("\n");
 
@@ -282,7 +303,7 @@ law(
       ["---", "---", "---"],
       ...KEYS.map((key) => [
         key,
-        key in values ? String(values[key as NumberKey]) : (optional[key as StringKey] ?? "unset"),
+        key in values ? String(values[key as NumberKey]) : (strings[key as StringKey] ?? "unset"),
         set.includes(key) ? "CI_CONFIG" : "default",
       ]),
     ]);
@@ -293,11 +314,11 @@ law(
   "C4: the log holds one config: line per known key, in key order, with its value and where it came from, or unset",
   setting,
   (drawn) => {
-    const { values, optional, set } = expected(drawn);
+    const { values, strings, set } = expected(drawn);
 
     expect(report(resolve(drawn.text)).lines).toEqual(
       KEYS.map((key) => {
-        const value = key in values ? String(values[key as NumberKey]) : optional[key as StringKey];
+        const value = key in values ? String(values[key as NumberKey]) : strings[key as StringKey];
 
         return value === undefined
           ? `config: ${key} unset`
@@ -326,6 +347,10 @@ law(
     for (const text of [summary, ...lines]) {
       expect(text.toLowerCase()).not.toContain(MARKER);
       expect(text).not.toContain(refused.text);
+
+      for (const value of refused.shown) {
+        expect(text, value).not.toContain(value);
+      }
     }
   },
 );
