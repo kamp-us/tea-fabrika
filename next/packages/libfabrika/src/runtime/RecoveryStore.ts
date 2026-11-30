@@ -63,7 +63,7 @@ type Store<S extends Kept> = {
   /** The saved journal with every receipt merged back in, or null before the first save. */
   readonly load: Effect.Effect<S | null, RecoveryStoreError>;
   /** Checks the whole journal, then writes it and its changed receipts in one transaction. */
-  readonly save: (value: unknown) => Effect.Effect<void, RecoveryStoreError>;
+  readonly save: <J extends Kept>(value: J) => Effect.Effect<void, RecoveryStoreError>;
   /** The input one letter's receipt kept, or null. */
   readonly input: (letter: string) => Effect.Effect<Schema.Json | null, RecoveryStoreError>;
   /** One letter's receipt, or null. */
@@ -283,7 +283,7 @@ export const recoveryStore = <S extends Kept>(
     });
   });
 
-  const save = (value: unknown) =>
+  const save = <J extends Kept>(value: J) =>
     Effect.clockWith((clock) =>
       stored(() => {
         const saved = check(value);
@@ -294,8 +294,7 @@ export const recoveryStore = <S extends Kept>(
 
         const text = encode({ ...saved, receipts: [] });
         // `check` gives copies; the caller's own receipts, in the same order, key their texts.
-        const given = Predicate.hasProperty(value, "receipts") && Array.isArray(value.receipts) ? value.receipts : [];
-        const givenAs = new Map(Arr.map(saved.receipts, (r, i): [Receipt, unknown] => [r, given[i]]));
+        const givenAs = new Map(Arr.zip(saved.receipts, value.receipts));
 
         const committed = sql.transaction(() => {
           const old = readJournal();

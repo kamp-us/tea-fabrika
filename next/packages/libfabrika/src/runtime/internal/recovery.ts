@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import * as Predicate from "effect/Predicate";
 import { ProcessId } from "../../ProcessId.ts";
 
 /** @internal */
@@ -126,16 +125,12 @@ export const JournalState = Schema.Struct({
 /**
  * @internal Makes a memo of receipt texts, kept by the object a caller gave. A receipt is an
  * immutable value, so the same object always has the same text, and it is encoded once. `receipt`
- * is the checked copy of `given`; a `given` that is not an object is encoded every time.
+ * is the checked copy of `given`.
  */
 export const receiptTexts = () => {
-  const texts = new WeakMap<object, string>();
+  const texts = new WeakMap<Receipt, string>();
 
-  return (given: unknown, receipt: Receipt): string => {
-    if (!Predicate.isObject(given)) {
-      return encodeReceipt(receipt);
-    }
-
+  return (given: Receipt, receipt: Receipt): string => {
     const known = texts.get(given);
 
     if (known !== undefined) {
