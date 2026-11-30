@@ -6,9 +6,11 @@ import {
   Arbitrary,
   Array as Arr,
   Cause,
+  Context,
   Effect,
   Exit,
   Inspectable,
+  Layer,
   Logger,
   Option,
   Predicate,
@@ -24,6 +26,7 @@ import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
 import type * as Ledger from "./Ledger.ts";
+import * as LedgerMiddleware from "./LedgerMiddleware.ts";
 import type * as Settings from "./Settings.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
@@ -2762,3 +2765,301 @@ export const reentryStep =
 
     return texture.leaf;
   };
+
+// ---- stamps (ticket 2084): the four test middlewares, and the plan's classes (a) to (i) and (y)
+
+/** Who asked, as a route provides it around its handler: what `Who` reads. */
+export class Caller extends Context.Service<Caller, { readonly name: string }>()("@kalfa/ledger/test/Caller") {}
+
+/** A stamp of the slot `left`. */
+export class Left extends LedgerMiddleware.Service<Left>()("@kalfa/ledger/test/Left", { slot: "left" }) {}
+
+/** A stamp of the slot `right`. */
+export class Right extends LedgerMiddleware.Service<Right>()("@kalfa/ledger/test/Right", { slot: "right" }) {}
+
+/** A second stamp of the slot `left`: the wrong build of (h). */
+export class LeftAgain extends LedgerMiddleware.Service<LeftAgain>()("@kalfa/ledger/test/LeftAgain", {
+  slot: "left",
+}) {}
+
+/** A trace-shaped stamp: the caller's trace id, span id and sampled flag, or none with no span. */
+export class Trace extends LedgerMiddleware.Service<Trace>()("@kalfa/ledger/test/Trace", { slot: "trace" }) {}
+
+/** A stamp that needs a service: who asked, from `Caller`. */
+export class Who extends LedgerMiddleware.Service<Who, { requires: Caller }>()("@kalfa/ledger/test/Who", {
+  slot: "who",
+}) {}
+
+/** What a span says of itself in the trace slot: a type, not an interface, so it is JSON as a slot's value must be. */
+export type Traced = { readonly traceId: string; readonly spanId: string; readonly sampled: boolean };
+
+/** A span as the trace slot holds it. */
+export const traced = (span: Tracer.AnySpan): Traced => ({
+  traceId: span.traceId,
+  spanId: span.spanId,
+  sampled: span.sampled,
+});
+
+/** Trace's layer: it reads the caller's span once per call. */
+export const traceLayer: Layer.Layer<Trace> = LedgerMiddleware.layer(
+  Trace,
+  Effect.map(Effect.option(Effect.currentSpan), (span) => () => Option.map(span, traced)),
+);
+
+/** Who's layer: it reads the caller's `Caller` once per call, and needs one. */
+export const whoLayer: Layer.Layer<Who, never, Caller> = LedgerMiddleware.layer(
+  Who,
+  Effect.map(Effect.service(Caller), (caller) => () => Option.some(caller.name)),
+);
+
+/** A `Caller` of this name, as an app gives a default at the top. */
+export const callerLayer = (name: string): Layer.Layer<Caller> => Layer.succeed(Caller, Caller.of({ name }));
+
+/**
+ * What a scripted stamp answers: the same JSON on every call, none, the call's number from 1 (a new value each call), what the entry stamped so far holds under
+ * another slot, a fill that dies, or a per-entry function that throws on its `at`-th entry.
+ */
+export type Script =
+  | { readonly kind: "json"; readonly value: Json }
+  | { readonly kind: "none" }
+  | { readonly kind: "counter" }
+  | { readonly kind: "echo"; readonly of: string }
+  | { readonly kind: "dies" }
+  | { readonly kind: "throws"; readonly at: number };
+
+/** What a scripted stamp did: how many times its fill ran, and how many entries its per-entry function was handed. */
+interface Played {
+  fills: number;
+  entries: number;
+}
+
+export const played = (): Played => ({ fills: 0, entries: 0 });
+
+/** The value a script answers on its `call`-th fill for an entry whose metadata, stamped so far, is `metadata`: the oracle a read is held to. */
+const scriptValue = (script: Script, call: number, metadata: Metadata): Option.Option<Json> => {
+  if (script.kind === "json") {
+    return Option.some(script.value);
+  }
+
+  if (script.kind === "counter") {
+    return Option.some(call);
+  }
+
+  if (script.kind === "echo") {
+    return Object.hasOwn(metadata, script.of) ? Option.fromUndefinedOr(metadata[script.of]) : Option.none();
+  }
+
+  return Option.none();
+};
+
+/** A tag's layer that answers as `script` says, and counts in `seen` what it did. */
+export const scripted = <Self, Name extends string, Slot extends string>(
+  tag: LedgerMiddleware.ServiceClass<Self, Name, Slot, never>,
+  script: Script,
+  seen: Played,
+): Layer.Layer<Self> =>
+  LedgerMiddleware.layer(
+    tag,
+    Effect.suspend(() => {
+      seen.fills += 1;
+      const call = seen.fills;
+
+      if (script.kind === "dies") {
+        return Effect.die(new Error(`the fill of ${tag.slot} died`));
+      }
+
+      return Effect.succeed((entry: Entry.NewEntry) => {
+        seen.entries += 1;
+
+        if (script.kind === "throws" && seen.entries === script.at) {
+          throw new Error(`the stamp of ${tag.slot} threw`);
+        }
+
+        return scriptValue(script, call, entry.metadata ?? {});
+      });
+    }),
+  );
+
+/** What the stamp laws draw once: bodies, streams, a run of appends, the writer's metadata of each, and the JSON the stamps and a forger answer. */
+export const stampedTexture = Arbitrary.all({
+  body: bodyTexture,
+  streams: between(1, 4),
+  moves: Arbitrary.array(
+    Arbitrary.all({ stream: between(0, 3), body: between(0, BODY_CLASSES.length - 1), writer: between(0, 99) }),
+    { minLength: 1, maxLength: 20 },
+  ),
+  left: Arbitrary.schema(Schema.Json),
+  right: Arbitrary.schema(Schema.Json),
+  forged: Arbitrary.schema(Schema.Json),
+});
+
+type StampedTexture = Drawn<typeof stampedTexture>;
+
+/** The writer's metadata of (a): left out, `{}`, slice 2's slots, and a writer that sends a value under a stamp's slot (a forgery). */
+export const writerMetadata = (texture: StampedTexture): ReadonlyArray<Sample<Metadata | undefined>> => [
+  { id: "left out", value: undefined },
+  { id: "the empty record", value: {} },
+  ...slots(texture.body).map((each) => ({ id: `slots: ${each.id}`, value: each.value })),
+  { id: "a forged left", value: { left: texture.forged } },
+  { id: "a forged right", value: { right: texture.forged } },
+  { id: "both forged, beside another slot", value: { left: texture.forged, chat: texture.body.json, right: null } },
+];
+
+/** One append of (a): where, under what id, the entry, and the class of its writer's metadata. */
+interface StampedMove {
+  readonly stream: string;
+  readonly id: string;
+  readonly entry: SentEntry;
+  readonly writer: string;
+}
+
+/** The appends of (a): one for each class of writer's metadata first, so every class is reached in every run, then the drawn ones. */
+export const stampedMoves = (texture: StampedTexture): ReadonlyArray<StampedMove> => {
+  const kinds = writerMetadata(texture);
+  const drawn = bodies(texture.body);
+  const pool = STREAMS.slice(0, texture.streams);
+
+  const opening = kinds.map((_, at) => ({ stream: at, body: at, writer: at }));
+
+  return [...opening, ...texture.moves].map((move, at): StampedMove => {
+    const kind = Arr.getUnsafe(kinds, move.writer % kinds.length);
+    const type = Arr.getUnsafe(TYPES, at % TYPES.length);
+    const body = Arr.getUnsafe(drawn, move.body % drawn.length).value;
+
+    return {
+      stream: Arr.getUnsafe(pool, move.stream % pool.length),
+      id: `m${at}`,
+      entry: kind.value === undefined ? { type, body } : { type, body, metadata: kind.value },
+      writer: kind.id,
+    };
+  });
+};
+
+/** The values of (b): what `Left` and `Right` answer, each class for each tag, and `Right` reading `Left`'s slot as stamped so far. */
+export const scriptPairs = (
+  texture: StampedTexture,
+): ReadonlyArray<{ readonly id: string; readonly left: Script; readonly right: Script }> => [
+  {
+    id: "left any JSON, right none",
+    left: { kind: "json", value: texture.left },
+    right: { kind: "none" },
+  },
+  { id: "left none, right a new value each call", left: { kind: "none" }, right: { kind: "counter" } },
+  {
+    id: "left a new value each call, right any JSON",
+    left: { kind: "counter" },
+    right: { kind: "json", value: texture.right },
+  },
+  {
+    id: "right reads left's slot as stamped so far",
+    left: { kind: "json", value: texture.left },
+    right: { kind: "echo", of: "left" },
+  },
+  { id: "left none, and right reads it", left: { kind: "none" }, right: { kind: "echo", of: "left" } },
+];
+
+/** Metadata with `slot` set to the value, or without `slot` when it is none, as a stamp leaves it. */
+const slotted = (metadata: Metadata, slot: string, value: Option.Option<Json>): Metadata =>
+  Object.fromEntries([
+    ...Object.entries(metadata).filter(([key]) => key !== slot),
+    ...Option.match(value, { onNone: () => [], onSome: (each): ReadonlyArray<[string, Json]> => [[slot, each]] }),
+  ]);
+
+/**
+ * The metadata an entry must be read back with after `wrap(Left, Right)` on the `call`-th call: the writer's slots as JSON writes them, less `left` and `right`,
+ * then `left` as `Left` answered and `right` as `Right` answered for the entry stamped so far. The test's own oracle, written with no code of the ledger.
+ */
+export const stampedMetadata = (writer: Metadata | undefined, left: Script, right: Script, call: number): Metadata => {
+  const kept = viaRecord(writer ?? {});
+  const withLeft = slotted(kept, "left", scriptValue(left, call, kept));
+
+  return viaRecord(slotted(withLeft, "right", scriptValue(right, call, withLeft)));
+};
+
+/** What the context law draws once: the name the app gives at the top, and the one a route provides around a call. */
+export const contextTexture = Arbitrary.all({
+  top: textBetween(NAME_CHARS, 1, 20),
+  route: textBetween(NAME_CHARS, 1, 20),
+  appended: between(1, 4),
+});
+
+/** What the trace law draws once: how many calls, how deep each one's spans go, and whether each level is sampled. */
+export const traceTexture = Arbitrary.all({
+  calls: Arbitrary.array(
+    Arbitrary.all({
+      depth: between(1, 3),
+      sampled: Arbitrary.array(between(0, 1), { minLength: 3, maxLength: 3 }),
+    }),
+    { minLength: 1, maxLength: 5 },
+  ),
+  appended: between(1, 4),
+});
+
+/** One flow of (y): the setting of the ledger it runs on, the answer it gives, and the run, with the secret as `Left`'s value. */
+interface StampFlow {
+  readonly id: string;
+  readonly limit: number;
+  readonly answer: string;
+  readonly run: (ledger: Service) => Effect.Effect<Exit.Exit<unknown, unknown>>;
+}
+
+const STAMP_STREAM = "log/stamped";
+
+/** The secret a flow stamps into `left`. */
+export const stampSecret = secretText;
+
+/** Flows of (y): a secret in `Left`'s slot of an append that is kept, resent, refused as `IdReused`, as `TooBig` and as `BadEntry` for its body, and inside a transaction that keeps and one that throws. */
+export const stampFlows = (texture: SecretTexture): ReadonlyArray<StampFlow> => {
+  const secret = secretText(texture);
+  const entry = { type: "Stamped", body: { note: "plain" } };
+  const bytes = countBytes(STAMP_STREAM, "f1", entry.type, entry.body, { left: secret });
+
+  const first = (ledger: Service) => send(ledger, STAMP_STREAM, "f1", entry);
+
+  return [
+    { id: "kept", limit: 2_000_000, answer: "placed", run: (ledger) => Effect.exit(first(ledger)) },
+    {
+      id: "resent",
+      limit: 2_000_000,
+      answer: "placed",
+      run: (ledger) => Effect.exit(Effect.andThen(first(ledger), first(ledger))),
+    },
+    {
+      id: "refused as IdReused",
+      limit: 2_000_000,
+      answer: "IdReused",
+      run: (ledger) =>
+        Effect.exit(Effect.andThen(first(ledger), send(ledger, STAMP_STREAM, "f1", { ...entry, body: { other: 1 } }))),
+    },
+    { id: "refused as TooBig", limit: bytes - 1, answer: "TooBig", run: (ledger) => Effect.exit(first(ledger)) },
+    {
+      id: "refused as BadEntry for its body",
+      limit: 2_000_000,
+      answer: "BadEntry",
+      run: (ledger) => Effect.exit(sendRaw(ledger, { stream: STAMP_STREAM, id: "f1", entry: { ...entry, body: 1n } })),
+    },
+    {
+      id: "inside a transaction that keeps",
+      limit: 2_000_000,
+      answer: "ok",
+      run: (ledger) =>
+        Effect.exit(ledger.transaction((tx) => Result.isSuccess(tx.append(STAMP_STREAM, asId("f1"), entry)))),
+    },
+    {
+      id: "inside a transaction that throws",
+      limit: 2_000_000,
+      answer: "defect",
+      run: (ledger) =>
+        Effect.exit(
+          ledger.transaction((tx) => {
+            tx.append(STAMP_STREAM, asId("f1"), entry);
+
+            throw new Error("the step gave up");
+          }),
+        ),
+    },
+  ];
+};
+
+/** What the wrong-build law draws once: a secret one stamp holds while the other breaks, and how many appends a step makes before the second. */
+export const misbuiltTexture = Arbitrary.all({ secret: secretTexture, leaf: between(0, 1000) });
