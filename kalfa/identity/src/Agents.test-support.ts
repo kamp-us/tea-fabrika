@@ -676,14 +676,16 @@ const nextWMove = (ctx: Ctx, state: AState, freshKey: number, next: (limit: numb
 };
 
 /**
- * Every tenth step, from what is possible at the state, a move of each class the walk must reach: a `joined` of a fresh id and name by a key of kind human,
- * a `left` of a summoned agent that is here by a key of its own human, and right after it, a revoke of the key that summoned the newest agent here. None when nothing fits.
+ * Every tenth step, from what is possible at the state, a move of each class the walk must reach: at 1 and 6 a `joined` of a fresh id and name; at 3 a
+ * `left` of a summoned agent that is here, by a key of kind human of its own human; at 7 a revoke of the key that summoned the newest agent here; at 9 a
+ * `joined` of a fresh id with the name of an agent here, by a key of kind human of that agent's own human. None when nothing fits.
  */
 const keyMove = (ctx: Ctx, state: AState, index: number, next: (limit: number) => number): WMove | undefined => {
   const humans = state.model.rows.filter((row) => row.out === undefined && row.kind === "human");
   const here = state.agents.filter((agent) => agent._ === "summoned" && hereIn(state, agent));
 
   switch (index % 10) {
+    case 1:
     case 6: {
       const signer = nth(humans, next)?.n;
       const named = fresh(ctx, `w${index}-`, index);
@@ -711,6 +713,24 @@ const keyMove = (ctx: Ctx, state: AState, index: number, next: (limit: number) =
       )?.n;
 
       return target === undefined || signer === undefined ? undefined : { _: "revoke", signer, target };
+    }
+    case 9: {
+      // A fresh id with the name of an agent here, keyed or summoned, signed by a key of kind human of that agent's own human: the names meet.
+      const agent = nth(
+        state.agents.filter((each) => hereIn(state, each)),
+        next,
+      );
+      const signer =
+        agent === undefined
+          ? undefined
+          : nth(
+              humans.filter((row) => row.human === agent.human),
+              next,
+            )?.n;
+
+      return agent === undefined || signer === undefined
+        ? undefined
+        : join(signer, fresh(ctx, `t${index}-`, index).id, agent.name);
     }
     default:
       return undefined;

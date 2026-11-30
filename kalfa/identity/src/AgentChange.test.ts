@@ -2,7 +2,7 @@
 // it, refused by `read` and by `apply`. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
-import { agentScene, badBodies, fresh, joinedText, leftText } from "./Agents.test-support.ts";
+import { agentScene, badBodies, joinedText, leftText } from "./Agents.test-support.ts";
 import * as Change from "./Change.ts";
 import { answer, contextFor, kept, N, sceneTexture, signText } from "./History.test-support.ts";
 import * as Ids from "./Ids.ts";
@@ -30,11 +30,11 @@ it("C3 format: a joined of project p1 and agent a1 named lead, and a left of a1,
   expect(Result.getOrUndefined(Change.read(LEFT)), "the left reads back").toEqual({ _tag: "left", project, agent: id });
 });
 
-// C3. Plant: read with `onExcessProperty: "ignore"` (the extra-key lines land); make `parent` an optional key now (its line lands).
+// C3. Plant: read with `onExcessProperty: "ignore"` and no write-back compare (the extra-key lines land); make `parent` an optional key now (its line lands).
 it.effect.prop(
-  "C3 the bytes: a joined and a left of drawn ids and names read back and write the very same text, and each body that is no one text, a joined with no name, an extra key, a parent, spaces, its fields out of order or no line feed, or a left whose agent is a struct, out of order or with an extra key, is NotAChange from read and, signed validly by D, from apply",
-  { scene: sceneTexture, time: inviteTexture },
-  ({ scene, time }) =>
+  "C3 the bytes: a joined and a left of drawn ids and names read back and write the very same text, and each body that is no one text, a joined with no name, an extra key, a parent, spaces, its fields out of order or no line feed, or a left whose agent is a struct, out of order or with an extra key, is NotAChange from read",
+  { scene: sceneTexture },
+  ({ scene }) =>
     Effect.sync(() => {
       const ctx = contextFor(scene);
 
@@ -47,17 +47,32 @@ it.effect.prop(
           expect(Result.isSuccess(read), `${text}: reads`).toBe(true);
           expect(Result.map(read, Change.text), `${text}: writes back`).toEqual(Result.succeed(text));
         }
-      }
 
-      const a = agentScene(scene, time.t0);
-      const named = fresh(a.ctx, "bb", 0);
-
-      for (const { note, body } of badBodies(a.ctx, named.id, named.name)) {
-        expect(Result.isFailure(Change.read(body)), `${note}: read`).toBe(true);
-        expect(answer(a.project.apply(kept(signText(body, a.ctx.world(N.D)), a.at))), `${note}: apply`).toBe(
-          "NotAChange",
-        );
+        for (const { note, body } of badBodies(ctx, id, name)) {
+          expect(Result.isFailure(Change.read(body)), `${note}: read`).toBe(true);
+        }
       }
     }),
   { arbitrary: { runs: 50, seed: SEED } },
+);
+
+// C3's apply half: the same bodies, each signed validly by D on the agent scene, are NotAChange from apply. Plant: as C3's.
+it.effect.prop(
+  "C3 the bytes through apply: each body that is no one text of a joined or a left, signed validly by D, is NotAChange from apply on the agent scene",
+  { scene: sceneTexture, time: inviteTexture },
+  ({ scene, time }) =>
+    Effect.sync(() => {
+      const a = agentScene(scene, time.t0);
+
+      for (const [index, id] of a.ctx.agentIds.entries()) {
+        const name = a.ctx.agentNames[index] ?? Ids.AgentName.make("x");
+
+        for (const { note, body } of badBodies(a.ctx, id, name)) {
+          expect(answer(a.project.apply(kept(signText(body, a.ctx.world(N.D)), a.at))), `${note}: apply`).toBe(
+            "NotAChange",
+          );
+        }
+      }
+    }),
+  { arbitrary: { runs: 5, seed: SEED } },
 );

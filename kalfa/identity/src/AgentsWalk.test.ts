@@ -20,10 +20,10 @@ import { SEED } from "./Keys.test-support.ts";
 
 const LENGTH = 30;
 
-// AG7. Plant: read presence from `leftBy` alone (a revoke step is red); let `agentsFor` list gone agents (red); give a keyed agent's `agent` answer no `key`
+// AG7. Plant: drop the name check from `#join` (the NameTaken step lands); read presence from `leftBy` alone (a revoke step is red); let `agentsFor` list gone agents (red); give a keyed agent's `agent` answer no `key`
 // (red).
 it.effect.prop(
-  "AG7 the walk: after each of 30 drawn moves, joined, left, a grant of kind agent or human and a revoke, the project's answer, its agents, and for every human and every drawn name agentsFor and agent equal the model's, and the walk lands a joined, a left and a revoke that takes a summoned agent out",
+  "AG7 the walk: after each of 30 drawn moves, joined, left, a grant of kind agent or human and a revoke, the project's answer, its agents, and for every human and every drawn name agentsFor and agent equal the model's, and the walk lands a joined, a left, a revoke that takes a summoned agent out and a joined that is NameTaken",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -70,6 +70,10 @@ it.effect.prop(
       expect(
         steps.some((step) => step.takesOut),
         "a revoke takes a summoned agent out with its key",
+      ).toBe(true);
+      expect(
+        steps.some((step) => step.move._ === "join" && verdictOf(step.verdict) === "NameTaken"),
+        "a joined meets the name of an agent here",
       ).toBe(true);
     }),
   { arbitrary: { runs: 10, seed: SEED } },
