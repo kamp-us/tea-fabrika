@@ -1,0 +1,78 @@
+name: lead-quiet
+
+# The alarm for a cloud lead that went quiet (ticket 2642). The lead posts on the cloud lead log
+# (issue LOG_ISSUE below) each turn. When the newest comment there is older than the limit, this
+# opens one issue labeled `lead-quiet` that mentions the log's author (the owner), so it reaches
+# a phone. While one such issue is open it opens no second one. While the log carries the `paused`
+# label it opens nothing: work is paused on purpose.
+#
+# The limit is the repo variable LEAD_QUIET_HOURS (default 2 hours when it is not set).
+#
+# A stand-in until fabrikalfa's carry messages job ships; that job's pull request deletes this file.
+on:
+  schedule:
+    # Not at the top of the hour, when GitHub's load is highest.
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One check at a time, so two never open two issues.
+concurrency:
+  group: lead-quiet
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LOG_ISSUE: "2411"
+      LIMIT_HOURS: ${{ vars.LEAD_QUIET_HOURS || '2' }}
+    steps:
+      - name: check the cloud lead log
+        env:
+          QUERY: |
+            query($owner: String!, $name: String!, $number: Int!) {
+              repository(owner: $owner, name: $name) {
+                issue(number: $number) {
+                  createdAt
+                  author { login }
+                  labels(first: 100) { nodes { name } }
+                  comments(last: 1) { nodes { createdAt } }
+                }
+              }
+            }
+        run: |
+          log=$(gh api graphql -F owner="${GH_REPO%/*}" -F name="${GH_REPO#*/}" -F number="$LOG_ISSUE" -f query="$QUERY" \
+            --jq '.data.repository.issue')
+
+          if jq -e '.labels.nodes | any(.name == "paused")' <<< "$log" > /dev/null; then
+            echo "The log carries the paused label: nothing to check."
+            exit 0
+          fi
+
+          last=$(jq -r '.comments.nodes[0].createdAt // .createdAt' <<< "$log")
+          quiet=$(( $(date -u +%s) - $(date -u -d "$last" +%s) ))
+          limit=$(( LIMIT_HOURS * 3600 ))
+          echo "Newest log post: $last, quiet for $(( quiet / 60 )) minutes, limit $LIMIT_HOURS hours."
+          if (( quiet <= limit )); then
+            exit 0
+          fi
+
+          open=$(gh issue list --label lead-quiet --state open --json number --jq 'length')
+          if (( open > 0 )); then
+            echo "An open lead-quiet issue already says so."
+            exit 0
+          fi
+
+          owner=$(jq -r '.author.login' <<< "$log")
+          gh label create lead-quiet --force --color D93F0B --description "The cloud lead log went quiet (lead-quiet.yaml)"
+          gh issue create --label lead-quiet \
+            --title "The cloud lead is quiet" \
+            --body "@$owner the cloud lead log (#$LOG_ISSUE) has no new post since $last, more than $LIMIT_HOURS hours. The cloud lead may be down. Close this once it is back, or put the \`paused\` label on #$LOG_ISSUE while work is paused on purpose."
