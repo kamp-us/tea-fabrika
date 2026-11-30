@@ -1,5 +1,17 @@
 # Plan: @kalfa/config, one schema for duration text above zero (ticket 2712)
 
+## Amendment: the git slice is a follow-up ticket
+
+The lead decided against the git edge for this pull request. `@kalfa/git` keeps no kalfa imports and ranks lowest, as
+`kalfa/AGENTS.md` and law K1 say. This pull request is slices 1 and 2 only: `kalfa/config` and
+`kalfa/codehost/src/Settings.ts`. Slice 3 (git's `Settings.ts`, G9, K1, `kalfa/git/package.json`, `pnpm-lock.yaml`,
+`layer-rules.json`, `boundary-rules.json`, the git README, `kalfa/AGENTS.md`) moves to a follow-up ticket, so the
+ticket's "two copies" stay until then: git keeps its own `TimeText`.
+
+The body's fallback, "git keeps its copy, now held equal to config's by a law in codehost", is not built. Git's copy
+reads a different rule today (it takes `1.5 nanos`, `0.0001 seconds` and 16-digit amounts, which config refuses), so a
+law holding them equal is red until git itself changes, and that change is the follow-up's.
+
 This is the kalfa packages (`kalfa/`), today's tooling: not `next/` and not the frozen `packages/`. The ticket is
 https://github.com/kamp-us/tea-fabrika/issues/2712, found in the review of
 https://github.com/kamp-us/tea-fabrika/pull/2701 (merged). One pull request, `Closes #2712`, three slices. It touches
