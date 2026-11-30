@@ -1,15 +1,16 @@
 /**
- * The facts CI keeps, each one Ledger entry: a build request came, a build was seated, the host said a build ended.
+ * The facts CI keeps, each one Ledger entry: a build request came, a build was seated, the host said a build ended, a build was canceled.
  *
  * **Details**
  *
  * An entry's `type` is the fact's `_tag` and its body is the rest of the fact as JSON. Each id comes from one the Ledger allows: a request is kept under its
- * request id, a seat under `child("seated", build)` and an ending under `child("ended", build)`, so a resend of one fact is the same entry.
+ * request id, a seat under `child("seated", build)`, and an ending or a cancel under `child("ended", build)`, so a resend of one fact is the same entry and the
+ * Ledger keeps at most one ending of either kind for each build.
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import { child, type Entry, EntryName, type EntryId, type NewEntry } from "@kalfa/ledger";
 import { Match, Result, Schema } from "effect";
-import { BuildId, JobName, PriorityClass, Report, RequestId } from "./Build.ts";
+import { BuildId, Canceler, JobName, PriorityClass, Report, RequestId } from "./Build.ts";
 
 /**
  * Schema for one job a build runs, and whether it counts toward the verdict, as the settings said when the build was asked for.
@@ -24,15 +25,19 @@ const requested = {
   request: RequestId,
   commit: CommitId,
   class: PriorityClass,
-  jobs: Schema.NonEmptyArray(Job),
+  jobs: Schema.NonEmptyArray(Job).check(
+    Schema.makeFilter((jobs: ReadonlyArray<Job>) => jobs.some((job) => job.counts) || "at least one job that counts"),
+  ),
 };
 
 const seated = { build: BuildId };
 
 const ended = { build: BuildId, jobs: Report };
 
+const canceled = { build: BuildId, canceler: Canceler };
+
 /**
- * A build request came: its request id, commit, class, and each job it runs with whether it counts.
+ * A build request came: its request id, commit, class, and each job it runs with whether it counts, one at least that counts.
  *
  * @category models
  */
@@ -53,11 +58,18 @@ export const Seated = Schema.TaggedStruct("Seated", seated);
 export const Ended = Schema.TaggedStruct("Ended", ended);
 
 /**
+ * A running build was canceled, with what stopped it.
+ *
+ * @category models
+ */
+export const Canceled = Schema.TaggedStruct("Canceled", canceled);
+
+/**
  * Schema for any fact CI keeps.
  *
  * @category models
  */
-export const Fact = Schema.Union([Requested, Seated, Ended]);
+export const Fact = Schema.Union([Requested, Seated, Ended, Canceled]);
 
 export type Fact = typeof Fact.Type;
 
@@ -70,6 +82,7 @@ const Kept = Schema.Union([
   Schema.Struct({ type: Schema.Literal("Requested"), body: Schema.toCodecJson(Schema.Struct(requested)) }),
   Schema.Struct({ type: Schema.Literal("Seated"), body: Schema.toCodecJson(Schema.Struct(seated)) }),
   Schema.Struct({ type: Schema.Literal("Ended"), body: Schema.toCodecJson(Schema.Struct(ended)) }),
+  Schema.Struct({ type: Schema.Literal("Canceled"), body: Schema.toCodecJson(Schema.Struct(canceled)) }),
 ]);
 
 const encodeKept = Schema.encodeSync(Kept);
@@ -86,6 +99,10 @@ export const toEntry: (fact: Fact) => { readonly id: EntryId; readonly entry: Ne
     entry: encodeKept({ type: fact._tag, body: fact }),
   })),
   Match.tag("Ended", (fact) => ({ id: child(ENDED, fact.build), entry: encodeKept({ type: fact._tag, body: fact }) })),
+  Match.tag("Canceled", (fact) => ({
+    id: child(ENDED, fact.build),
+    entry: encodeKept({ type: fact._tag, body: fact }),
+  })),
   Match.exhaustive,
 );
 
@@ -93,6 +110,7 @@ const toFact = Match.type<typeof Kept.Type>().pipe(
   Match.discriminator("type")("Requested", ({ body }): Fact => Requested.make(body)),
   Match.discriminator("type")("Seated", ({ body }): Fact => Seated.make(body)),
   Match.discriminator("type")("Ended", ({ body }): Fact => Ended.make(body)),
+  Match.discriminator("type")("Canceled", ({ body }): Fact => Canceled.make(body)),
   Match.exhaustive,
 );
 
@@ -108,7 +126,7 @@ const decodeRead = Schema.decodeUnknownResult(Read);
 
 /**
  * The fact an entry keeps. An entry of a type CI does not know, with a body that is not the fact's, or kept under an id that is not the fact's own
- * (the request id, or the build's seat or ending), is a `SchemaError`.
+ * (the request id, or the build's seat or ending, which a cancel shares), is a `SchemaError`.
  *
  * @category conversions
  */

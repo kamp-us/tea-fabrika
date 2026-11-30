@@ -1,16 +1,18 @@
-// A1 to A5, the laws of the pure core on `Slots` alone, with no host and no Ledger worth the name: the memory ledger is only A4's road for the facts. Each draws its whole
+// A1 to A5 and A8 to A10, the laws of the pure core on `Slots` alone, with no host and no Ledger worth the name: the memory ledger is only A4's road for the facts. Each draws its whole
 // class: every run makes a history of each kind of the plan's (c), (d) and (e), walks a model beside it, and reads what `Slots` answers through its public calls. They
 // run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Ledger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Array as Arr, Effect, Equal, Hash, Match, Option, Result, Schema, Stream } from "effect";
+import { EndingNumber } from "./Build.ts";
 import { asBuildId, buildText, SEED } from "./BuildHost.test-support.ts";
 import type { NoSuchBuild, UnknownClass } from "./Errors.ts";
-import { Seated, type Fact, fromEntry, Requested, toEntry } from "./Fact.ts";
+import { Canceled, Ended, Seated, type Fact, fromEntry, Requested, toEntry } from "./Fact.ts";
 import { Read } from "./Read.ts";
 import { startedValues } from "./Settings.test-support.ts";
 import {
+  cancelFact,
   seatFact,
   endings,
   endingSettings,
@@ -21,6 +23,7 @@ import {
   historyTexture,
   missed,
   observe,
+  refusedCancels,
   refusedFacts,
   requestFact,
   type Row,
@@ -33,6 +36,7 @@ const TAGS: Readonly<Record<Row["state"], ReadonlyArray<string>>> = {
   waiting: ["Waiting"],
   running: ["Running"],
   ended: ["Passed", "Failed"],
+  canceled: ["Canceled"],
 };
 
 /** What a refusal names: the class it did not list, or the build it does not have. */
@@ -45,6 +49,23 @@ const refusedValue = Match.type<UnknownClass | NoSuchBuild>().pipe(
 const isRequested = Schema.is(Requested);
 
 const isSeated = Schema.is(Seated);
+
+const isCanceled = Schema.is(Canceled);
+
+const isEndingFact = Schema.is(Schema.Union([Ended, Canceled]));
+
+/** The model's seat: with a free slot, the waiting build of the highest class and the oldest of it, or none. */
+const modelSeat = (rows: ReadonlyArray<Row>, slots: number): string =>
+  rows.filter((row) => row.state === "running").length >= slots
+    ? "none"
+    : (rows.filter((row) => row.state === "waiting").toSorted((a, b) => a.rank - b.rank || a.age - b.age)[0]?.build ??
+      "none");
+
+const seatText = (slots: Slots): string =>
+  Option.match(slots.seat(), { onNone: () => "none", onSome: (seated) => seated.build });
+
+/** The number `after` names: none for 0. */
+const afterOf = (n: number) => (n === 0 ? Option.none() : Option.some(EndingNumber.make(n)));
 
 // A1. Plant: seat the lowest class first (rank the classes in the other order): (c) and (d) red; take the newest request of a class first: (c) red; ignore the slot count
 // (seat while a slot is taken): (c) red; count ended builds as running: (c) and (d) red; seat nothing while a build waits behind an ended one.
@@ -256,6 +277,10 @@ it.effect.prop(
 
         expect(read.every(Result.isSuccess), `${history.name}: every fact is read back`).toBe(true);
         expect(
+          history.name !== "endings out of order" || facts.some(isCanceled),
+          `${history.name}: the replayed facts hold a cancel`,
+        ).toBe(true);
+        expect(
           Result.isSuccess(once) && Result.isSuccess(twice) && Result.isSuccess(back),
           `${history.name}: the folds take the facts`,
         ).toBe(true);
@@ -359,4 +384,213 @@ it.effect.prop(
       }
     }),
   { arbitrary: { runs: 200, seed: SEED } },
+);
+
+// A8. Plant: number the endings in request order, from `builds`: (ab) red; leave canceled builds out of the endings: (ab) red; give the n-th again for
+// `after` n: (ad) red.
+it.effect.prop(
+  "A8 numbered endings: after any history and after every fact, endings(after) gives the endings kept after the one numbered after, numbered on from it with no gap, in the order their facts were applied, for after none, each number reached, the last and one past it; an item of one number is Equal after every later fact; and the count is the number of ended and canceled builds",
+  { drawn: historyTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const all = histories(drawn);
+      const valuesAt = yield* valuesFor(all);
+      let most = 0;
+
+      for (const history of all) {
+        expect(missed(history), `the generator reaches ${history.name}`).toBeUndefined();
+
+        const problems: Array<string> = [];
+        const kept: Array<string> = [];
+        const first = new Map<number, unknown>();
+        let slots = Slots.empty(valuesAt(history));
+
+        const check = (rows: ReadonlyArray<Row>, place: string) => {
+          const count = rows.filter((row) => row.state === "ended" || row.state === "canceled").length;
+
+          if (kept.length !== count) {
+            problems.push(`${place}: ${kept.length} endings kept for ${count} ended or canceled builds`);
+          }
+
+          // (ad): none, each number reached, the last, and one past the last.
+          for (let after = 0; after <= kept.length + 1; after += 1) {
+            const items = slots.endings(afterOf(after));
+            const numbers = items.map((item) => item.number);
+            const builds = items.map((item) => item.ending.build);
+            const wanted = kept.slice(after);
+
+            if (JSON.stringify(numbers) !== JSON.stringify(wanted.map((_, index) => after + index + 1))) {
+              problems.push(`${place}: after ${after} numbers ${numbers.join(",")}`);
+            }
+
+            if (JSON.stringify(builds) !== JSON.stringify(wanted)) {
+              problems.push(`${place}: after ${after} the builds are not those kept, in order`);
+            }
+
+            for (const item of items) {
+              const now = Option.getOrUndefined(slots.build(item.ending.build));
+
+              if (now === undefined || !Equal.equals(now, item.ending)) {
+                problems.push(`${place}: ending ${item.number} is not where its build stands`);
+              }
+            }
+          }
+
+          for (const item of slots.endings(Option.none())) {
+            const seen = first.get(item.number);
+
+            if (seen === undefined) {
+              first.set(item.number, item);
+            } else if (!Equal.equals(seen, item)) {
+              problems.push(`${place}: ending ${item.number} changed`);
+            }
+          }
+        };
+
+        check([], "at the start");
+
+        for (const [index, step] of history.steps.entries()) {
+          const applied = slots.apply(step.fact);
+
+          expect(Result.isSuccess(applied), `${history.name}: fact ${index} is taken`).toBe(true);
+          slots = Result.isSuccess(applied) ? applied.success.slots : slots;
+
+          if (isEndingFact(step.fact)) {
+            kept.push(step.fact.build);
+          }
+
+          check(step.after, `after fact ${index}`);
+        }
+
+        most = Math.max(most, kept.length);
+        expect(problems, `${history.name}: numbered endings`).toEqual([]);
+      }
+
+      expect(most, "a history reaches four endings or more").toBeGreaterThanOrEqual(4);
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
+);
+
+// A9. Plant: answer a canceled build as Failed: (ac) red; keep its slot taken: (ac) red; let a cancel of a waiting build pass: (ac) red.
+it.effect.prop(
+  "A9 canceled: apply of a cancel of a running build answers Canceled with its canceler, frees its slot so seat gives the next waiting build, and asks no work; a cancel of a waiting, ended, canceled or unknown build is NoSuchBuild and leaves the value as it was; Read.build of a canceled build is Canceled, never Passed or Failed",
+  { drawn: historyTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const all = histories(drawn);
+      const valuesAt = yield* valuesFor(all);
+      let canceled = 0;
+      let refusals = 0;
+
+      for (const history of all) {
+        const problems: Array<string> = [];
+        let slots = Slots.empty(valuesAt(history));
+
+        // Each cancel of a running build: one of the history's own, and one of each build running at its end.
+        const cancelOf = (before: Slots, build: string, after: ReadonlyArray<Row>, place: string) => {
+          const applied = before.apply(cancelFact(build));
+          canceled += 1;
+
+          if (Result.isFailure(applied)) {
+            problems.push(`${place}: a cancel of a running build is refused`);
+
+            return before;
+          }
+
+          const answer = Read.build(asBuildId(build)).answer(applied.success.slots);
+          const now = Result.isSuccess(answer) ? answer.success : undefined;
+
+          if (now?._tag !== "Canceled" || now.canceler !== "person") {
+            problems.push(`${place}: a canceled build answers ${now?._tag ?? "nothing"}`);
+          }
+
+          if (applied.success.work.length > 0) {
+            problems.push(`${place}: a cancel asks for work`);
+          }
+
+          if (seatText(applied.success.slots) !== modelSeat(after, history.raw.slots)) {
+            problems.push(`${place}: seat after a cancel is not the next waiting build`);
+          }
+
+          return applied.success.slots;
+        };
+
+        for (const [index, step] of history.steps.entries()) {
+          const fact = step.fact;
+
+          if (isCanceled(fact)) {
+            slots = cancelOf(slots, fact.build, step.after, `${history.name} fact ${index}`);
+          } else {
+            const applied = slots.apply(fact);
+            slots = Result.isSuccess(applied) ? applied.success.slots : slots;
+          }
+        }
+
+        for (const row of history.rows.filter((each) => each.state === "running")) {
+          cancelOf(
+            slots,
+            row.build,
+            history.rows.map((each) => (each === row ? { ...each, state: "canceled" as const } : each)),
+            `${history.name} at the end`,
+          );
+        }
+
+        for (const refused of history.name === "a build in each state" ? refusedCancels(history, drawn) : []) {
+          refusals += 1;
+
+          const before = observe(slots, history.rows, [refused.value]);
+          const answer = slots.apply(refused.fact);
+
+          if (
+            Result.isSuccess(answer) ||
+            answer.failure._tag !== "NoSuchBuild" ||
+            answer.failure.build !== refused.value
+          ) {
+            problems.push(`${refused.label}: not NoSuchBuild of its build`);
+          }
+
+          if (JSON.stringify(observe(slots, history.rows, [refused.value])) !== JSON.stringify(before)) {
+            problems.push(`${refused.label}: the value changed`);
+          }
+        }
+
+        expect(problems, `${history.name}: cancels`).toEqual([]);
+      }
+
+      expect(refusals, "the generator reaches the four refused cancels in every run").toBe(4);
+      expect(canceled, "and cancels of running builds").toBeGreaterThan(0);
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
+);
+
+// A10. Plant: answer Slots.empty of the fold's settings: (c) red.
+it.effect.prop(
+  "A10 Read.slots: its answer is the fold it is given, Equal to it, and it never fails",
+  { drawn: historyTexture },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const all = histories(drawn);
+      const valuesAt = yield* valuesFor(all);
+
+      for (const history of all) {
+        let slots = Slots.empty(valuesAt(history));
+        const problems: Array<string> = [];
+
+        for (const [index, step] of [{ fact: undefined }, ...history.steps].entries()) {
+          if (step.fact !== undefined) {
+            const applied = slots.apply(step.fact);
+            slots = Result.isSuccess(applied) ? applied.success.slots : slots;
+          }
+
+          const answer = Read.slots.answer(slots);
+
+          if (Result.isFailure(answer) || !Equal.equals(answer.success, slots)) {
+            problems.push(`${history.name} at ${index}: Read.slots is not the fold`);
+          }
+        }
+
+        expect(problems, history.name).toEqual([]);
+      }
+    }),
+  { arbitrary: { runs: 100, seed: SEED } },
 );

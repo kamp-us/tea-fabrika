@@ -79,8 +79,8 @@ const program = Effect.gen(function* () {
   means the write may have applied: read back before a retry. A read never fails with it.
 - **A write is a value** of one kind (`Write<"commit">`, `Write<"comment">`), as a read is, made by `Write.Write.commit` or
   `Write.Write.comment`. Its kind gives its answer and its failures. It holds its own copy of its ask, as data, and nothing a program can
-  call; its name and attributes are made from that copy when the write is made. A program can still rewrite them on the write after
-  that, so a record can differ from what the host got (https://github.com/kamp-us/tea-fabrika/issues/2741).
+  call; its name, attributes and `answered` are made from that copy when the write is made, and the write is frozen then, so no program
+  can change them after.
 - **One writer for each kind of write.** A host commit goes through `CodeHost.CommitWriter`, and a comment through `CodeHost.CommentWriter`;
   each takes a write of its own kind and of no other. They are services beside `CodeHost`, so a program that only reads cannot write, and
   one that only comments cannot commit, by type. A host's layer gives a writer for each kind it offers, so a program that commits over a
@@ -124,8 +124,8 @@ built over the host's one, and sees each of them. A program reaches no write but
 no way to make a writer, a write holds nothing but `name`, `attributes` and `answered`, a writer found by forging its key string is the
 app's own, recorded one, and a writer taken from another layer writes only to that layer's own host. Everything a record needs is plain
 and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. All three are made
-from the write's own copy of its ask, the one its writer hands the host. A program that rewrites them on a made write, or overrides
-`answered`, can still make a record differ from what the host got (https://github.com/kamp-us/tea-fabrika/issues/2741). An error is
+from the write's own copy of its ask, the one its writer hands the host, and the write, its class and its prototype are frozen, so a
+record says what the host got whatever a program does to the write after. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
 ```ts
@@ -261,9 +261,11 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
 for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
-service, `MemoryHost`, whose `get` reads the host and whose `update` takes one step on it. A step that fails changes nothing. The controls
-sit on `MemoryHost` and never on `CodeHost` or a writer. A program that forges `MemoryHost`'s key string reaches them, and they reach only
-this memory host, never a real one. It answers every change request exactly as held
+service, `MemoryHost`. `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step on it. A step that fails changes
+nothing. The controls are those two functions of `/memory`, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value
+holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member; only `/memory`'s functions
+open it, and they reach only this memory host, never a real one. A program that imports `/memory` holds them: that entry point is the test
+tool. It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
 `Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
 

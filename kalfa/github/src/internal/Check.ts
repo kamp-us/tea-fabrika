@@ -4,7 +4,7 @@
 // one of those and is `unknown` when the caller's declaration holds, or a `Refused` text when it does not, so an argument
 // typed `Schema & FitsX<...>` stops compiling at the caller's own field.
 import type { paths } from "@octokit/openapi-types";
-import type { Option, Schema } from "effect";
+import type { Option, Schema, Types } from "effect";
 
 type Method = "get" | "put" | "post" | "patch" | "delete";
 
@@ -324,16 +324,20 @@ type PayloadIn<R extends RouteName, P extends Schema.Constraint> = [P] extends [
     : { readonly payload?: P["Type"] };
 
 /**
- * `unknown` when `pages` may read the route: a GET with a declared success and no 2xx without a body. Otherwise a readable
- * refusal, so an argument typed `Op & Pageable<Op>` stops compiling.
+ * `unknown` when `pages` may read the route: one route name, a GET, with a declared success and no 2xx without a body.
+ * Otherwise a readable refusal, so an argument typed `Op & Pageable<Op>` stops compiling. A route typed over several route
+ * names (a widened `AnyRoute`) is refused as a whole: read name by name, the GETs it holds would let it through.
  */
-export type Pageable<R extends RouteName, S extends Schema.Constraint> = R extends `GET ${string}`
-  ? [S] extends [never]
-    ? Refused<"pages reads an answer, so the route must declare a success">
-    : [Bodiless<R>] extends [never]
-      ? unknown
-      : Refused<"pages reads a body on every page, and this route has a 2xx with none">
-  : Refused<"pages sends the same request once per page, so only a GET can be read as pages">;
+export type Pageable<R extends RouteName, S extends Schema.Constraint> =
+  Types.IsUnion<R> extends true
+    ? Refused<"pages reads one route, and a route typed over several route names says nothing of its method or its answer">
+    : R extends `GET ${string}`
+      ? [S] extends [never]
+        ? Refused<"pages reads an answer, so the route must declare a success">
+        : [Bodiless<R>] extends [never]
+          ? unknown
+          : Refused<"pages reads a body on every page, and this route has a 2xx with none">
+      : Refused<"pages sends the same request once per page, so only a GET can be read as pages">;
 
 /** What a caller hands `call`: each part is there exactly when the route declared it, and a payload is the decoded type. */
 export type Input<R extends RouteName, Q extends Schema.Constraint, P extends Schema.Constraint> = ParamsIn<R> &

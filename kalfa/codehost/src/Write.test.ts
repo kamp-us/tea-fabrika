@@ -17,9 +17,9 @@ import * as Write from "./Write.ts";
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 // F3. Plant: add a public `get ask()` that gives the write's ask; keep the ask in a public field; give `Write` a public `static run(write)` that
-// gives a write's ask.
+// gives a write's ask; keep `answered` a prototype method.
 it.effect.prop(
-  "F3 a write gives a program nothing to carry it out with: its own keys are name and attributes, its prototype's constructor and answered with no symbol, its class has no static of its own, answered gives no Effect, no key gives one, its statics included, and its constructor is its kind's class",
+  "F3 a write gives a program nothing to carry it out with: its own keys are answered, attributes and name, its prototype's only constructor with no symbol, its class has no static of its own, answered gives no Effect, no key gives one, its statics included, and its constructor is its kind's class",
   { commits: commitScene, comments: commentScene },
   ({ commits, comments }) =>
     Effect.gen(function* () {
@@ -50,13 +50,18 @@ it.effect.prop(
 
       for (const [label, write, answered] of writes) {
         expect(yield* probe(write, []), `${label}: no key of a write gives an Effect`).toEqual([]);
-        expect(Reflect.ownKeys(write).toSorted(), `${label}: its own keys are name and attributes`).toEqual([
+        expect(Reflect.ownKeys(write).toSorted(), `${label}: its own keys are answered, attributes and name`).toEqual([
+          "answered",
           "attributes",
           "name",
         ]);
         expect(
+          Reflect.ownKeys(Reflect.getPrototypeOf(write) ?? {}),
+          `${label}: its prototype's only key is constructor`,
+        ).toEqual(["constructor"]);
+        expect(
           labels(write),
-          `${label}: and its prototype's are constructor and answered, with no symbol, and its class's statics only what every class has`,
+          `${label}: and it reaches nothing more, and its class's statics only what every class has`,
         ).toEqual([
           "answered",
           "attributes",
@@ -98,7 +103,7 @@ it.effect.prop(
           const writer = yield* CodeHost.CommitWriter;
           const made = yield* writer.write(write);
 
-          return { made, after: yield* MemoryHost.MemoryHost.use((controls) => controls.get) };
+          return { made, after: yield* MemoryHost.get };
         }).pipe(Effect.provide(recordedMemory(seeded(commitWorlds.seed), seen)));
 
         expect(seen, `${each.label}: the recorder sees the write once, with its name and attributes`).toEqual([
@@ -122,7 +127,7 @@ it.effect.prop(
           const writer = yield* CodeHost.CommentWriter;
           const posted = yield* writer.write(write);
 
-          return { posted, after: yield* MemoryHost.MemoryHost.use((controls) => controls.get) };
+          return { posted, after: yield* MemoryHost.get };
         }).pipe(Effect.provide(recordedMemory(commentHost(commentWorlds.seed), seen)));
 
         expect(seen, `${target.label}: the recorder sees the write once, with its name and attributes`).toEqual([

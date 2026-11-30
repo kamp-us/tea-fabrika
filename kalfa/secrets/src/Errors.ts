@@ -1,6 +1,7 @@
 /**
  * The failures of a secret's use and of an app's start. A store that cannot answer and a recorder that cannot write come first, as the
- * store's side has them. A caller then meets a secret that is missing, a secret that is unavailable, and a route that stops the start.
+ * store's side has them. A caller then meets a secret that is missing, a secret that is unavailable, a use the ledger refused, and a route
+ * that stops the start.
  *
  * **Details**
  *
@@ -10,6 +11,8 @@
  * cause that is not hidden does not compile.
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
+// The Ledger's error classes, and nothing else of it: a slot on a ledger fails with them as they are (decision 0105).
+import { AdmissionRefused, BadRow, IdReused, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
 import { Schema } from "effect";
 import * as Name from "./Name.ts";
 
@@ -50,8 +53,24 @@ export class SecretMissing extends Schema.TaggedError<SecretMissing, { readonly 
 ) {}
 
 /**
- * A secret could not be used now: its store could not answer, or the use could not be recorded. The reason is that failure, whose
- * cause is hidden, and no value is given.
+ * What a slot fails with when it cannot write or read: its own failure, or the Ledger's.
+ *
+ * @category errors
+ */
+export type SlotFailure = RecordFailed | Unreachable | StorageFailed | BadRow;
+
+/**
+ * What a slot fails with when the Ledger will not keep what it wrote.
+ *
+ * @category errors
+ */
+export type SlotRefusal = AdmissionRefused | TooBig | IdReused;
+
+/**
+ * A secret could not be used now: its store could not answer, or the use could not be recorded, by a slot of its own or by the Ledger,
+ * which could not be reached, could not store it, or holds a row it cannot read back. The reason is that failure, whose cause is hidden,
+ * and no value is given. A caller tells the broken row, which a retry cannot help, from the rest with
+ * `Effect.catchReason("SecretsUnavailable", "BadRow", ...)`.
  *
  * **Details**
  *
@@ -65,7 +84,29 @@ export class SecretsUnavailable extends Schema.TaggedError<SecretsUnavailable, {
   {
     secret: Name.SecretName,
     store: Name.StoreId,
-    reason: Schema.Union([StoreFailed, RecordFailed]),
+    reason: Schema.Union([StoreFailed, RecordFailed, Unreachable, StorageFailed, BadRow]),
+  },
+) {
+  override readonly cause = this.reason;
+}
+
+/**
+ * The Ledger will not keep a use's entry: an admission said no, the entry is over the size limit, or its id is kept already with another
+ * body. The use gives no value and no signature. The reason is the Ledger's refusal, and also the error's JavaScript `cause`.
+ *
+ * **Details**
+ *
+ * `IdReused` on a key's life means the name met one version from two stores, or a forged entry sits under that version's id. A retry
+ * does not help: the refusal stands until the stream or the route changes.
+ *
+ * @category errors
+ */
+export class SecretsRefused extends Schema.TaggedError<SecretsRefused, { readonly brand: unique symbol }>()(
+  "SecretsRefused",
+  {
+    secret: Name.SecretName,
+    store: Name.StoreId,
+    reason: Schema.Union([AdmissionRefused, TooBig, IdReused]),
   },
 ) {
   override readonly cause = this.reason;
