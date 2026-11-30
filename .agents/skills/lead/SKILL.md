@@ -21,7 +21,8 @@ and restarts a lane for any failed pull request that nobody is on. If the log go
 1. **Plan.** A fresh agent with the plan skill writes `.kalfa/quests/<quest>-PLAN.md`, unsigned.
 2. **Approve,** in the lead session only. Read the whole plan and answer any open question a decision already
    answers. Then fill line one with `Approved by the lead agent`. A new design call goes to the owner as one yes or no.
-3. **Laws and build:** one agent writes the laws and commits them, each seen red, then builds until they pass.
+3. **Laws and build:** one agent with the laws-and-build skill writes the laws and commits them, each seen red,
+   then builds until they pass.
 4. **Review:** a fresh agent that wrote none of the code reviews the whole diff.
 5. **Land** on green CI: mark the pull request ready and turn on auto-merge; the merge queue merges it. Read the test
    diff (`git diff <base> HEAD -- '*.test.*'`) first: a removed or loosened law waits for the owner's read.
@@ -29,7 +30,7 @@ and restarts a lane for any failed pull request that nobody is on. If the log go
 Each step is a fresh agent with a short brief. A brief gives facts and paths, never a summary of the plan or the skill:
 
 ```text
-Use the <plan | tests, then build | review> skill for ticket <full URL>, <today's tooling or next/>.
+Use the <plan | laws-and-build | review> skill for ticket <full URL>, <today's tooling or next/>.
 Branch: fabrikalfa/<name>  PR: <full URL>  Plan: .kalfa/quests/<quest>-PLAN.md
 This quest:
 - <one fact a bullet: a call taken after approval, a folder to stay out of, a clash with another open PR>

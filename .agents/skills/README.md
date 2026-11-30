@@ -8,8 +8,7 @@ both tools.
 | Skill | For |
 |---|---|
 | [plan](./plan/SKILL.md) | write one pull request's plan, read-only, with an owner step per file |
-| [tests](./tests/SKILL.md) | write the plan's laws and plants, and the exam work, before the build |
-| [build](./build/SKILL.md) | make the red laws green in product code, never touching the exam |
+| [laws-and-build](./laws-and-build/SKILL.md) | one agent writes the plan's laws, commits them, then builds until they pass |
 | [mutation](./mutation/SKILL.md) | the hourly StrykerJS run on what merged to main, a ticket per real gap; no step of a pull request |
 | [review](./review/SKILL.md) | the one read-only review of the whole diff |
 | [lead](./lead/SKILL.md) | start each step's agent, approve plans, land on green CI |

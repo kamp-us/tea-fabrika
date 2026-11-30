@@ -102,7 +102,7 @@ which main's full run (`scheduled.yaml`) runs. Never run one on the laptop that 
 or starts Electron. The environment's `TURBO_CONCURRENCY` caps how many packages run at once (monorepo plan, D4).
 
 A lint finding is fixed in the code, never by switching its rule off:
-[the build skill's Lint findings](./.agents/skills/build/SKILL.md#lint-findings) says what to do with each.
+[the laws-and-build skill's Lint findings](./.agents/skills/laws-and-build/SKILL.md#lint-findings) says what to do with each.
 
 ### Go easy on the machine
 
