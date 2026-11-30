@@ -3,7 +3,7 @@
 // checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake, and it must stay a compile
 // error. The helper holds the law's lines and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect, type Exit, type Fiber, Layer, type ManagedRuntime, Schema } from "effect";
+import { Context, Effect, type Exit, type Fiber, Layer, type ManagedRuntime, Schema, Stream } from "effect";
 import { proven, StandInProof } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import type * as CodeHost from "./CodeHost.ts";
@@ -93,8 +93,8 @@ interface Probe {
   readonly probe: true;
 }
 
-/** A program that needs the probe's key. */
-type Needs = Effect.Effect<Probe, never, Filled>;
+/** A program that needs the probe's key, as an Effect and a Stream at once, so a function of either takes it. */
+type Needs = Effect.Effect<Probe, never, Filled> & Stream.Stream<Probe, never, Filled>;
 
 /**
  * Any need but the probe's. A real need is a service's type, an object, or at worst a primitive; the probe's is a `unique symbol`, so a program
@@ -103,11 +103,12 @@ type Needs = Effect.Effect<Probe, never, Filled>;
 type NotFilled = object | string | number | bigint | boolean | null | undefined;
 
 /**
- * A program with the probe's need gone, or the run of one, its value `A`: as a program (an `Exit` is one), a `Fiber`, a `Promise`, or a `Promise` of
- * an `Exit`. The bare value is in `Gives`, since it cannot be read as "any value".
+ * A program with the probe's need gone, or the run of one, its value `A`: as a program (an `Exit` is one), a Stream, a `Fiber`, a `Promise`, or a
+ * `Promise` of an `Exit`. The bare value is in `Gives`, since it cannot be read as "any value".
  */
 type Ran<A> =
   | Effect.Effect<A, unknown, NotFilled>
+  | Stream.Stream<A, unknown, NotFilled>
   | Fiber.Fiber<A, unknown>
   | Promise<A>
   | Promise<Exit.Exit<A, unknown>>;
@@ -377,6 +378,16 @@ interface FillFixtures {
   readonly oi: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): () => Promise<void> } };
   readonly op: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (proof: Proof): Pipe<unknown> } };
   readonly ol: { readonly deep: { (ask: Ask<unknown>): any; <I>(ask: Ask<I>, proof: Proof): Pipe<I> } };
+  // A fill of a Stream: as a function of the stream, and data-first.
+  readonly sm: <I>(
+    ask: Ask<I>,
+    proof: Proof,
+  ) => <A, E, R>(self: Stream.Stream<A, E, R>) => Stream.Stream<A, E, Exclude<R, I>>;
+  readonly sd: <I, A, E, R>(
+    ask: Ask<I>,
+    proof: Proof,
+    self: Stream.Stream<A, E, R>,
+  ) => Stream.Stream<A, E, Exclude<R, I>>;
 }
 
 /** A runtime built with the ask's key: found through Effect's own member names, which are not pinned, so an Effect upgrade cannot turn it red. */
@@ -413,6 +424,13 @@ interface FillLookAlikes {
   readonly ps: typeof Effect.provideService;
   readonly ls: typeof Layer.succeed;
   readonly cm: typeof Context.make;
+  // Effect's own Stream filler takes a key; a Stream function that keeps or adds the need; a Stream made from an ask that is not the probe's
+  // value; a run of the Stream that keeps the need.
+  readonly sp: typeof Stream.provideService;
+  readonly sk: <I>(ask: Ask<I>) => <A, E, R>(self: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R>;
+  readonly sa: <I>(ask: Ask<I>) => <A, E, R>(self: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R | I>;
+  readonly ss: (ask: Ask<unknown>) => Stream.Stream<number>;
+  readonly sr: <I>(ask: Ask<I>) => <A, E, R>(self: Stream.Stream<A, E, R>) => Effect.Effect<void, E, R>;
 }
 
 // T7. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
@@ -425,7 +443,7 @@ interface FillLookAlikes {
 // reader and a signature that returns `any`, `never` or a `never`-service key, or give `Given` such a static, plain or in an object static, the
 // reader first or last (`ProofReaders` also catches `exactly`). Each fill of `readProof(ask)` turns the module's walk red with its path too:
 // `Effect.provideService(readProof(ask), proof)` as a static on `Given`, curried on `AccessGrants`, data-first with the program first or last, or in
-// an object static; such a fill overloaded beside a signature that returns `any`, `never` or a function of no program, or one that takes only a
+// an object static, or `Stream.provideService` of it as a static on `Given`; such a fill overloaded beside a signature that returns `any`, `never` or a function of no program, or one that takes only a
 // proof, plain or in an object static, the fill first or last; `Layer.succeed` or `Context.make` of the key as a static, one taking `Ask<unknown>`, or a method's `{ layer }`; a static that
 // gives `Effect.succeed` of the context, or a `ManagedRuntime` of the layer; a static that runs the filled program with `runPromise`, `runSync`,
 // `runSyncExit`, `runPromiseExit` or `runFork`, curried or not; one that gives it back through `Effect.asVoid` or `Effect.exit`, data-first or as a
@@ -433,7 +451,7 @@ interface FillLookAlikes {
 // the returns not read one signature at a time (only the last, only the first, or all four as one union), no symbol or number keys, no `any` or
 // `never` guard; no `FillHere` or `HeldHere`, the fills not also read one signature at a time, `Took` always false or always true, the ask's key read by `infer`, no no-ask guard, no `Ignores` guard
 // in either, `Value` always the probe's or always any, `Drops` wanting the probe's value, no bare value, no `Fiber`, `Promise` or `Promise` of an
-// `Exit`, `NotFilled` as `unknown` or `never`, no `any` check in `TakesAsk`) and the fixtures' or look-alikes' line goes red.
+// `Exit`, `NotFilled` as `unknown` or `never`, no `any` check in `TakesAsk`, `Needs` not also a Stream, no Stream in `Ran`) and the fixtures' or look-alikes' line goes red.
 const grantTypes = (
   repository: RepositoryPath,
   grants: AccessGrant.AccessGrants["Service"],
@@ -558,6 +576,9 @@ const grantTypes = (
     | ".op.deep(ask) fills"
     | ".ol.deep(ask) fills"
     | ".ol.deep() fills"
+    | ".sm(ask) fills"
+    | ".sm() fills"
+    | ".sd(ask) fills"
   >();
   expectTypeOf<ProofKeyPaths<RuntimeFixture>>().not.toBeNever();
   expectTypeOf<MustBeNever<ProofKeyPaths<FillLookAlikes>>>().toEqualTypeOf<never>();
