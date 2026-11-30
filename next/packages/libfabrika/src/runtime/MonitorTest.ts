@@ -65,6 +65,7 @@ import { NoProc, Owner, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import { ProgramMail } from "../processes/ProgramMail.ts";
 import * as ProgramMailLedger from "../processes/ProgramMailLedger.ts";
+import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import type { Sql } from "../Sql.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
@@ -828,8 +829,8 @@ const walk = (
                 name,
                 code: { program: "writer", hash: BUILD },
                 after: target.pid,
-                reason: "crashed",
-              }),
+                reason: "restart",
+              } satisfies RestartRequest),
               brainFrom(),
             )
             .pipe(Effect.orDie);
