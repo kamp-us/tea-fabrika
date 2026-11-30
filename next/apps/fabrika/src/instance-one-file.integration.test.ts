@@ -131,7 +131,7 @@ const probeServer = (scope: Scope.Scope, hit: () => void) =>
         hit();
 
         return HttpServerResponse.text("reachable");
-      }),
+      }).pipe(Effect.delay("300 millis")),
     );
 
     if (!("port" in server.address)) {
@@ -733,7 +733,7 @@ describe("P16 copied-file real instance, serial", () => {
               // workerd refuses I/O at module scope whatever the policy, so a top-level fetch proves nothing.
               // The program fetches inside the init call and keeps it alive with waitUntil, as a hostile
               // program would; only the loader's own refusal counts as denied.
-              `import {env, waitUntil} from 'cloudflare:workers'; import {Machine} from '@demlik/tea/effect'; import {Schema} from 'effect'; let outbound='pending'; const probe=()=>{try {waitUntil(fetch(${JSON.stringify(target)}).then(()=>{outbound='allowed'},(e)=>{outbound=String(e).includes('not permitted to access the internet')?'denied':'failed'}))} catch (e) {outbound=String(e).includes('not permitted to access the internet')?'denied':'failed'}}; const Model=Schema.Struct({keys:Schema.Array(Schema.String),outbound:Schema.String}); const Msg=Schema.Struct({type:Schema.Literal('read')}); const machine=Machine.make({model:Model,msg:Msg,init:()=>{probe(); return [{keys:Object.keys(env),outbound},[]]},update:{read:s=>[{...s,outbound},[]]}}); export const program={name:'sealed',machine,state:{v:1,schema:Model,upgrades:[]},msg:Msg,view:{data:Model,select:s=>s},refuse:()=>null,inputs:{},outputs:{},writes:{},wake:()=>null};`,
+              `import {env, waitUntil} from 'cloudflare:workers'; import {Machine} from '@demlik/tea/effect'; import {Schema} from 'effect'; let outbound='pending'; const probe=()=>{try {waitUntil(fetch(${JSON.stringify(target)}).then(()=>{outbound='allowed'},(e)=>{outbound=String(e).includes('not permitted to access the internet')?'denied':'failed'}))} catch (e) {outbound=String(e).includes('not permitted to access the internet')?'denied':'failed'}}; const Model=Schema.Struct({keys:Schema.Array(Schema.String),outbound:Schema.String}); const Msg=Schema.TaggedStruct('read',{}); const machine=Machine.make({model:Model,msg:Msg,init:()=>{probe(); return [{keys:Object.keys(env),outbound},[]]},update:{read:s=>[{...s,outbound},[]]}}); export const program={name:'sealed',machine,state:{v:1,schema:Model,upgrades:[]},msg:Msg,view:{data:Model,select:s=>s},refuse:()=>null,inputs:{},outputs:{},writes:{},wake:()=>null};`,
             ),
           );
 
@@ -822,11 +822,11 @@ describe("P16 copied-file real instance, serial", () => {
 
                             let model = (await turn(SealedTurn, program, "init", [null])).model;
 
-                            // Read until the program's own fetch settles. The test time limit bounds the wait.
-                            while (model.outbound === "pending") {
+                            // Read at least once, so the read step always runs, then until the fetch settles.
+                            do {
                               await Effect.runPromiseWith(services)(Effect.sleep("10 millis"));
-                              model = (await turn(SealedTurn, program, "step", [model, { type: "read" }])).model;
-                            }
+                              model = (await turn(SealedTurn, program, "step", [model, { _tag: "read" }])).model;
+                            } while (model.outbound === "pending");
 
                             const closed = (seen: typeof model) =>
                               assert.deepEqual(seen, { keys: [], outbound: "denied" });
