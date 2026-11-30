@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Read a change request from a code host: one service, a host held in memory, and the laws every host adapter passes.",
+  "description": "Read a change request from a code host and make a commit on a branch through it: two services, one that reads and one that writes, a host held in memory, and the laws every host adapter passes.",
   "scripts": {
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "typecheck": "tsc --noEmit -p ."

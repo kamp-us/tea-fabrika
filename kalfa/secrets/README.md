@@ -171,6 +171,8 @@ what its ports need. `Store.Needs` of a store, or of a union of stores, is what 
   the signature, the version that made it and its public key, or `Missing` with `absent`, `kind` or `algorithm`. `current` answers the
   public key now. A store that signs may hold nothing readable.
 - **`place`** is where a signing key's private key sits while it signs: `store`, `runtime` or `memory`, tight to loose.
+- **A port runs in the caller's fiber.** Its spans are children of the use's span, and it sees the caller's tracer and references. The
+  services it needs come from the start, unless the caller provides its own copy, which wins, as in Effect's `HttpClient.layerMergedContext`.
 
 ## The Recorder
 

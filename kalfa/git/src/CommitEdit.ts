@@ -5,10 +5,43 @@
  *
  * It is written once over the `Repository` service, as `MergeCommit.mergeCommit` is, so every adapter makes the same commit and the committer rule stays in `writeCommit`. It moves no ref: the caller points one at the commit, with `moveRef`, only if it is still where the caller read it.
  */
-import { Effect, Schema } from "effect";
+import { Effect, type Result, Schema } from "effect";
 import type * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
+import * as Lookup from "./internal/lookup.ts";
 import * as Repository from "./Repository.ts";
+
+/**
+ * What a tree holds at one path: a file (mode 100644 or 100755), a folder, a link or a submodule.
+ *
+ * @category models
+ */
+export type Kind = Lookup.Kind;
+
+/**
+ * What a base tree holds at a path, or nothing: the lookup an adapter gives `check`.
+ *
+ * @category models
+ */
+export type At = Lookup.At;
+
+/**
+ * Checks an edit against what a base tree holds, the way `editTree` does: `NotAFile` for the first changed path by UTF-8 bytes that holds no file or passes through a link, removal included, then `PathInTheWay`.
+ *
+ * **When to use**
+ *
+ * Use in an adapter of another package that edits a tree it does not hold as git, such as a code host's, so it refuses the same paths git does.
+ *
+ * **Details**
+ *
+ * It is the very check both git adapters run. A file removed and a file added below it is allowed, and `"absent"` on a path that holds nothing passes.
+ *
+ * @category constructors
+ */
+export const check: (
+  changes: Repository.Edit,
+  at: At,
+) => Result.Result<void, Repository.NotAFile | Repository.PathInTheWay> = Lookup.check;
 
 /**
  * The edit changes no file, so there is nothing to commit.

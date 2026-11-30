@@ -1,7 +1,6 @@
 # fabrikalfa
 
-The app that runs this repo's own work, and the name it goes by on GitHub. It lives here until the app has a folder
-of its own; then this file moves beside its code.
+The app that runs this repo's own work, and the name it goes by on GitHub.
 
 ## Language
 
@@ -13,3 +12,8 @@ _Avoid_: the bot, kalfa, Fabrika
 **fabrikalfa GitHub App**:
 The identity fabrikalfa acts as on GitHub. Its pushes and comments show as `fabrikalfa[bot]`.
 _Avoid_: fabrikalfa (bare, when the identity is meant), the bot account
+
+**Health check**:
+`GET /health` on the fabrikalfa Worker: it answers that the Worker is up and the commit it runs. It is read-only and
+needs no token.
+_Avoid_: ping, status route, version route
