@@ -1,5 +1,6 @@
 // The law of fabrikalfa's records: every kind goes onto the ledger and comes back the same, and none can hold a secret's field.
 import { expect, it } from "@effect/vitest";
+import { AccessGrant, RepositoryPath } from "@kalfa/codehost";
 import { RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { runsFor } from "@kalfa/quality/vitest";
@@ -20,11 +21,8 @@ const keysOf = (value: unknown): ReadonlyArray<string> =>
 
 const decode = Schema.decodeUnknownSync(RecordJson);
 
-/** Actions as an ask and a grant keep them: one or more of `ACTIONS`, each once, in order. Codehost's own Schema discards every random list. */
-const actions = Arbitrary.array(Arbitrary.schema(Schema.Boolean), { minLength: 8, maxLength: 8 }).pipe(
-  Arbitrary.map((mask) => Law.ACTIONS.filter((_, at) => mask[at] === true)),
-  Arbitrary.filter((list) => list.length > 0),
-);
+/** Actions as an ask and a grant keep them, from codehost's own Schema: one or more, each once, in order. */
+const actions = Arbitrary.schema(AccessGrant.Actions);
 
 /** The fields every record has, and what a grant was asked for. */
 const common = Arbitrary.all({
@@ -33,7 +31,7 @@ const common = Arbitrary.all({
     Arbitrary.map((digits) => digits.join("")),
   ),
   at: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4_102_444_800_000 }))),
-  repository: Law.pick(Law.REPOSITORIES),
+  repository: Arbitrary.schema(RepositoryPath.RepositoryPath),
   asked: actions,
   given: actions,
   account: Arbitrary.all({
