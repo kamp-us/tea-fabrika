@@ -89,11 +89,11 @@ export interface Store {
 export class Unclear extends Data.TaggedClass("Unclear")<{ readonly applies: boolean }> {}
 
 /**
- * How one kind of write is made to fail: the host is down, it says no, or it does not answer clearly.
+ * How one kind of write is made to fail: the host is down, it says no, it answers what cannot be read, or it does not answer clearly.
  *
  * @category models
  */
-export type Trouble = HostUnavailable | HostRefused | Unclear;
+export type Trouble = HostUnavailable | HostRefused | HostUnreadable | Unclear;
 
 /**
  * How a grant is made to fail: the host is down, it says no, or it answers what cannot be read.
@@ -507,15 +507,16 @@ export const comment = (
 // A write as the rule makes it on the host as it is now: its answer and the host after it, or its own failure.
 type Rule<A, E> = (now: Host) => Result.Result<readonly [Host, A], E>;
 
-// One step of a write: its answer, and the host after it.
-type Step<A, E> = readonly [Result.Result<A, E | WriteError>, Host];
+// One step of a write: its answer, and the host after it. Every kind's failures hold `HostUnreadable`, which only a trouble gives.
+type Step<A, E> = readonly [Result.Result<A, E | HostUnreadable | WriteError>, Host];
 
-// A write runs the rule on the host as it is now. A trouble that is down or says no fails first and changes nothing. An unclear one gives the rule's
-// own failure when it has one, since the host answered that clearly, and else fails `WriteMayHaveApplied`, keeping what it made only if it applies.
+// A write runs the rule on the host as it is now. A trouble that is down, says no, or answers what cannot be read fails first and changes
+// nothing. An unclear one gives the rule's own failure when it has one, since the host answered that clearly, and else fails
+// `WriteMayHaveApplied`, keeping what it made only if it applies.
 const step =
   <A, E>(name: Write.Name, rule: Rule<A, E>) =>
   (now: Host): Step<A, E> => {
-    const kept = (failure: E | WriteError): Step<A, E> => [Result.fail(failure), now];
+    const kept = (failure: E | HostUnreadable | WriteError): Step<A, E> => [Result.fail(failure), now];
 
     return Option.match(Option.fromNullishOr(now.troubles.get(name)), {
       onNone: () =>
@@ -527,6 +528,7 @@ const step =
         Match.valueTags(trouble, {
           HostUnavailable: kept,
           HostRefused: kept,
+          HostUnreadable: kept,
           Unclear: ({ applies }) =>
             Result.match(rule(now), {
               onSuccess: ([next]): Step<A, E> => [Result.fail(new WriteMayHaveApplied({})), applies ? next : now],

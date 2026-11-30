@@ -40,10 +40,8 @@ export const split = (path: RepositoryPath): { readonly owner: string; readonly 
 /**
  * A login that failed when its token was asked again, before any request went out: a GitHub outage under it is the host
  * unavailable, and any other cause (a key that cannot sign, a refused key or App id, an unreadable answer) is access that is missing.
- *
- * @category conversions
  */
-export const loginError = (
+const loginError = (
   failed: GitHub.LoginFailed,
   cause: { readonly cause: Redacted.Redacted<ClientFailure> },
 ): HostUnavailable | HostRefused =>
@@ -52,7 +50,8 @@ export const loginError = (
     : new HostRefused(cause);
 
 /**
- * Every failure of the client on a read, as one of the core's errors, holding the very failure as its hidden cause.
+ * Every failure of the client on a read, or on a post nothing can reach yet (a blob, a folder or a commit no ref points at), as one of
+ * the core's errors, holding the very failure as its hidden cause.
  *
  * @category conversions
  */

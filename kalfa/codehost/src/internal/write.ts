@@ -35,7 +35,7 @@ interface Kinds {
   readonly commit: {
     readonly ask: HostCommit.HostCommit;
     readonly answer: CommitId;
-    readonly failure: HostCommit.Failure;
+    readonly failure: HostCommit.Failure | HostUnreadable;
   };
   readonly comment: {
     readonly ask: CommentAsk;
@@ -117,7 +117,8 @@ let commentAskOf: (write: CommentWrite) => CommentAsk;
  *
  * The constructor takes only the ask, and keeps a copy of it read once through `HostCommit`'s Schema: an ask that is not one throws, and
  * one changed after the write was made changes nothing. `answered` is the write's own field, not its prototype's, so no prototype a
- * program gives it can stand in for it. On success the span gets the new commit as `vcs.ref.head.revision`.
+ * program gives it can stand in for it. `HostUnreadable` means an answer of the host before the branch moved could not be read, or was
+ * about something else, and nothing changed. On success the span gets the new commit as `vcs.ref.head.revision`.
  *
  * @category models
  */
