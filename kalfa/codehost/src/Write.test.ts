@@ -103,7 +103,7 @@ it.effect.prop(
           const writer = yield* CodeHost.CommitWriter;
           const made = yield* writer.write(write);
 
-          return { made, after: yield* MemoryHost.MemoryHost.use((controls) => controls.get) };
+          return { made, after: yield* MemoryHost.get };
         }).pipe(Effect.provide(recordedMemory(seeded(commitWorlds.seed), seen)));
 
         expect(seen, `${each.label}: the recorder sees the write once, with its name and attributes`).toEqual([
@@ -127,7 +127,7 @@ it.effect.prop(
           const writer = yield* CodeHost.CommentWriter;
           const posted = yield* writer.write(write);
 
-          return { posted, after: yield* MemoryHost.MemoryHost.use((controls) => controls.get) };
+          return { posted, after: yield* MemoryHost.get };
         }).pipe(Effect.provide(recordedMemory(commentHost(commentWorlds.seed), seen)));
 
         expect(seen, `${target.label}: the recorder sees the write once, with its name and attributes`).toEqual([

@@ -23,7 +23,7 @@ export const PublicKey = Schema.Struct({
 });
 
 /**
- * The slot that keeps each version's public key for a name. An app fills it with its own storage; the memory store fills it with a map,
+ * The slot that keeps each version's public key for a name. An app fills it with its ledger, `@kalfa/secrets/ledger`; the memory store fills it with a map,
  * for tests.
  *
  * @category services
@@ -35,10 +35,10 @@ export class PublicKeys extends Context.Service<
     readonly keep: (
       name: typeof Name.SecretName.Type,
       key: typeof PublicKey.Type,
-    ) => Effect.Effect<void, Errors.RecordFailed>;
+    ) => Effect.Effect<void, Errors.SlotFailure | Errors.SlotRefusal>;
     /** Every kept public key of the name, in the order they were kept. */
     readonly read: (
       name: typeof Name.SecretName.Type,
-    ) => Effect.Effect<ReadonlyArray<typeof PublicKey.Type>, Errors.RecordFailed>;
+    ) => Effect.Effect<ReadonlyArray<typeof PublicKey.Type>, Errors.SlotFailure>;
   }
 >()("@kalfa/secrets/PublicKeys") {}
