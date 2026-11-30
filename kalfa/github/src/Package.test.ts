@@ -1,8 +1,9 @@
 // P1, P2 and R1's README half: what the package's own files say. It stands alone (decision on small libraries usable alone):
 // it names one other package of this repository, the settings engine, and no other, it reads GitHub's types from one pinned
-// package, and no file in it names the repository. They read the package's own files and the workspace file at head, so they run in memory
-// on every pull request. The words P2 looks for are written in pieces, so this file does not hold them whole.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+// package, and no file in it names the repository. They read the package's own files and the workspace file at head, and ask git which
+// files are the package's, so they run on every pull request. The words P2 looks for are written in pieces, so this file does not hold them whole.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { expect, it } from "@effect/vitest";
 import { Option, Schema } from "effect";
@@ -108,23 +109,33 @@ it("P1 scenario: the manifest has one dependency, the settings engine, and one p
   expect(read(join(root, "README.md")), "the README names the version the types come from").toContain(version ?? "");
 });
 
-/** The package's files, as the tree shows them, less what a build or an install makes. */
+/**
+ * The package's files as git lists them, tracked or new and never ignored. `-z` keeps a name with a space or a quote
+ * whole. A file deleted but not yet committed is still listed, so a name that is gone is skipped.
+ */
 const files = (): ReadonlyArray<string> =>
-  readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((path) => !/(^|\/)(node_modules|dist)(\/|$)/u.test(path))
-    .filter((path) => statSync(join(root, path)).isFile())
+  execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
+    .split("\0")
+    .filter((path) => path !== "" && existsSync(join(root, path)) && statSync(join(root, path)).isFile())
     .toSorted();
 
 // What the package must not name, so it holds nothing specific to the repo it sits in.
 const WORDS = [part("fab", "rika"), part("kam", "pus"), part("kamp", "-us"), part(".kal", "fa/")];
 
-// P2. Plant: write the repo's own name into the README, and that file is named in the failure.
+// P2. Plant: write the repo's own name into the README, and that file is named in the failure; drop
+// `--exclude-standard`, and node_modules is in the list.
+// P2 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
+// checkout the law reads anyway, and an integration file would take P2 off pull requests.
 it("P2 scenario: no file of the package names this repo or its records, in any letter case", () => {
   // scenario: the package's own files at head; no generated input says what a file holds.
   const found = files();
 
   expect(found, "the package has its manifest").toContain("package.json");
-  expect(found, "and its entry point").toContain(join("src", "GitHub.ts"));
+  // git writes `/` on every system.
+  expect(found, "and its entry point").toContain("src/GitHub.ts");
+  // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
+  // folder every run has, so a list that skipped git's ignores would hold it.
+  expect(found.filter((file) => file.startsWith("node_modules/"))).toEqual([]);
 
   const hits = found.flatMap((file) =>
     WORDS.filter((word) => read(join(root, file)).toLowerCase().includes(word)).map(

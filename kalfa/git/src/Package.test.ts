@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { relative } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 // K1 to K5: what the package's own files say. It stands alone (decision on small libraries usable alone):
 // it names no other package of this repository, it has no dependencies, and no file in it names the repository. K5 holds its
@@ -87,16 +88,28 @@ it("K1 scenario: the manifest names no workspace package, has no dependencies, e
 
 const WORDS = [`fab${"rika"}`, `kam${"pus"}`, `kamp-${"us"}`, `.kal${"fa/"}`];
 
-const filesUnder = (root: URL): ReadonlyArray<string> =>
-  readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((path) => !path.split("/").includes("node_modules"))
-    .map((path) => fileURLToPath(new URL(path, root)))
-    .filter((path) => statSync(path).isFile());
+// The files git lists in a package folder, tracked or new and never ignored, as names from that folder. `-z` keeps a
+// name with a space or a quote whole. A file deleted but not yet committed is still listed, so a name that is gone is
+// skipped. A git that fails throws, and the law that asked is red.
+const listedBy = (root: string): ReadonlyArray<string> =>
+  execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
+    .split("\0")
+    .filter((file) => file !== "" && existsSync(join(root, file)) && statSync(join(root, file)).isFile());
 
-// Plant: write the repository's own name in the README.
+/** The package's files, as git lists them, each as a full path. */
+const filesUnder = (root: URL): ReadonlyArray<string> =>
+  listedBy(fileURLToPath(root)).map((file) => fileURLToPath(new URL(file, root)));
+
+// Plant: write the repository's own name in the README; drop `--exclude-standard`, and node_modules is in the list.
+// K2 stays in this plain file, not an integration one, though it starts git: the call is a quick read of the
+// checkout the law reads anyway, and an integration file would take K2 off pull requests.
 it("K2 scenario: no file of the package names this repository or its records, in any letter case", () => {
-  const files = filesUnder(new URL("../", import.meta.url));
+  const root = new URL("../", import.meta.url);
+  const files = filesUnder(root);
   expect(files.length, "the package has files").toBeGreaterThan(5);
+  // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
+  // folder every run has, so a list that skipped git's ignores would hold it.
+  expect(files.filter((file) => relative(fileURLToPath(root), file).startsWith("node_modules/"))).toEqual([]);
 
   for (const file of files) {
     const text = readFileSync(file, "utf8").toLowerCase();
