@@ -13,6 +13,24 @@ import * as GitHub from "./GitHub.ts";
 import * as Login from "./Login.ts";
 
 /**
+ * GitHub's answer to a token ask: the token, Redacted from the moment it is read, `expires_at` as an instant, and GitHub's own
+ * permissions, repository selection, repositories and single file when it sends them. Its encoded form is GitHub's JSON again.
+ *
+ * @category models
+ */
+export const Answer = Schema.Struct({
+  token: Schema.RedactedFromValue(Schema.String),
+  expires_at: Schema.DateTimeUtcFromString,
+  // Read whole: a Struct of the known permissions would drop a key GitHub adds later.
+  permissions: Schema.optionalKey(Schema.Unknown),
+  repository_selection: Schema.optionalKey(Schema.Literals(["all", "selected"])),
+  repositories: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: Schema.Int, name: Schema.String, full_name: Schema.String })),
+  ),
+  single_file: Schema.optionalKey(Schema.String),
+});
+
+/**
  * Asks GitHub for an installation token: `POST /app/installations/{installation_id}/access_tokens`, sent as the App.
  *
  * **Details**
@@ -43,14 +61,5 @@ export const AccessToken = GitHub.route("POST /app/installations/{installation_i
     repositories: Schema.optionalKey(Schema.Array(Schema.String)),
     permissions: Schema.optionalKey(Login.Permissions),
   }),
-  success: Schema.Struct({
-    token: Schema.RedactedFromValue(Schema.String),
-    expires_at: Schema.DateTimeUtcFromString,
-    // Read whole: a Struct of the known permissions would drop a key GitHub adds later.
-    permissions: Schema.optionalKey(Schema.Unknown),
-    repository_selection: Schema.optionalKey(Schema.Literals(["all", "selected"])),
-    repositories: Schema.optionalKey(
-      Schema.Array(Schema.Struct({ id: Schema.Int, name: Schema.String, full_name: Schema.String })),
-    ),
-  }),
+  success: Answer,
 });
