@@ -147,6 +147,8 @@ None new. "Cap" in prose means an entry's `max`; no glossary entry, since no cod
   no tool holds "the list only shrinks". A moved file loses its entry and fails, which is the wanted push to split it.
 - `max-lines` counts lines, not shape. A 900-line central file still passes; the review half of this ticket is what
   catches shape.
+- A `/* oxlint-disable max-lines */` comment at the top of a file switches the rule off for it, and oxlint 1.90 has
+  no setting that forbids that. Only `AGENTS.md` ("never by switching its rule off") and review hold that line.
 - Files oxlint does not lint (JSON, CSS, Markdown) are not counted. The 7,109-line case was a `.ts` file, so it would
   have been caught.
 

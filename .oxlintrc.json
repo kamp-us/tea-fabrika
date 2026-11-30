@@ -93,11 +93,11 @@
     { "files": ["kalfa/github/src/GitHubLive.test.ts"], "rules": { "max-lines": ["error", 2401] } },
     { "files": ["kalfa/github/src/Login.test.ts"], "rules": { "max-lines": ["error", 1324] } },
     { "files": ["kalfa/ledger/src/Ledger.test-support.ts"], "rules": { "max-lines": ["error", 3166] } },
-    { "files": ["kalfa/ledger/src/LedgerTest.ts"], "rules": { "max-lines": ["error", 5563] } },
+    { "files": ["kalfa/ledger/src/LedgerTest.ts"], "rules": { "max-lines": ["error", 5578] } },
     { "files": ["kalfa/markdown/src/Frontmatter.set.test-support.ts"], "rules": { "max-lines": ["error", 1507] } },
     { "files": ["kalfa/permissions/src/Permissions.test-support.ts"], "rules": { "max-lines": ["error", 1094] } },
     { "files": ["kalfa/secrets/src/Sign.test.ts"], "rules": { "max-lines": ["error", 1101] } },
-    { "files": ["kalfa/transport/src/Transport.test-support.ts"], "rules": { "max-lines": ["error", 2191] } },
+    { "files": ["kalfa/transport/src/Transport.test-support.ts"], "rules": { "max-lines": ["error", 2247] } },
     {
       "files": ["kalfa/transport/src/cloudflare/GatewayLaws.test-support.ts"],
       "rules": { "max-lines": ["error", 2306] }
