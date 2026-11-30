@@ -13,11 +13,12 @@ import {
   readBack,
   refsOfFolders,
 } from "./Fetch.carrier.test-support.ts";
-import { recorder, type FetchLaws } from "./Fetch.subject.test-support.ts";
+import { recorder, type FetchSubject } from "./Fetch.subject.test-support.ts";
 import { textureArb } from "./History.test-support.ts";
 import * as Repository from "./Repository.ts";
+import type { Laws } from "./SharedChecks.test-support.ts";
 
-export const answers: FetchLaws = (subject, run) => {
+export const answers: Laws<FetchSubject> = (subject, run) => {
   // Plant: read the answer by text prefix (`startsWith(under)`), so `<under>-2` is answered, F1 red; fetch only `<under>/*`, so the exact ref is
   // missing, red; fetch only under `refs/heads/`, so the candidate ref is missing, red; fetch only the exact ref, so a folder is missing, red;
   // answer only the refs whose commit was new to this repository, red; copy the commits and not their trees or blobs in memory, so a file does not

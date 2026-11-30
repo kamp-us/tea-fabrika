@@ -1,7 +1,7 @@
 // What two or more groups of the shared laws of Repository share: reading a history back, the failure or the answer a
-// call must give, the outcome of a diff, a read and an edit, and the `Laws` type every group has. Each group file,
-// SharedLaws.<group>.test-support.ts, imports what it uses from here. RepositoryTest.ts is `/test`, so these are not
-// exported from there.
+// call must give, the outcome of a diff, a read and an edit, and the `Laws` type every group has; the laws of fetch
+// take `Laws` too, as `Laws<FetchSubject>`. Each group file, SharedLaws.<group>.test-support.ts, imports what it uses
+// from here. RepositoryTest.ts is `/test`, so these are not exported from there.
 import { expect } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
 import * as Commit from "./Commit.ts";
@@ -357,5 +357,5 @@ export const writeCall = (repo: Repository.Repository["Service"], fields: Fields
     message: fields.message,
   });
 
-/** One group of laws, registered for one subject at one run setting. */
-export type Laws = (subject: Subject, run: Run) => void;
+/** One group of laws, registered for one subject at one run setting. The shared laws of Repository take `Subject`. */
+export type Laws<S = Subject> = (subject: S, run: Run) => void;
