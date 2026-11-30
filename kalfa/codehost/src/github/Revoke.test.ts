@@ -18,6 +18,7 @@ import {
   seen,
   stepFailures,
   STEPS,
+  type TokenJson,
   USER_ROUTE,
   without,
 } from "./Grants.test-support.ts";
@@ -238,9 +239,7 @@ it.effect.prop(
       }
 
       // (ut): a token that is not text. The call fails before any token is read, so there is none to send.
-      const textless: ReadonlyArray<
-        readonly [label: string, token: NonNullable<Parameters<typeof grantWith>[3]>["token"]]
-      > = [
+      const textless: ReadonlyArray<readonly [label: string, token: (written: TokenJson) => unknown]> = [
         ["(ut1) token absent", (written) => without(written, ["token"])],
         ["(ut2) token a number", (written) => ({ ...written, token: 7 })],
         ["(ut3) token null", (written) => ({ ...written, token: null })],

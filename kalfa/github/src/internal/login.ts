@@ -5,7 +5,7 @@
 // not use the hook. Not exported from the package: the live Layer and the laws use it.
 import { createAppAuth } from "@octokit/auth-app";
 import { type Cause, DateTime, Duration, Effect, Exit, Option, Predicate, Redacted, Schedule, Schema } from "effect";
-import { AccessToken, Answer } from "../AccessToken.ts";
+import { AccessToken, Answer, read } from "../AccessToken.ts";
 import * as GitHub from "../GitHub.ts";
 import * as Login from "../Login.ts";
 import { errorBody } from "./wire.ts";
@@ -161,6 +161,7 @@ const withApp = Effect.fnUntraced(function* (login: Login.App | Login.Installati
         Effect.flatMap(({ installation_id, ...narrowed }) =>
           GitHub.call(AccessToken, { params: { installation_id }, payload: narrowed }),
         ),
+        Effect.flatMap(read),
         // auth-app reads GitHub's JSON, so the answer is written back into it.
         Effect.flatMap((answer) => Schema.encodeEffect(Answer)(answer).pipe(Effect.orDie)),
         Effect.provideService(GitHub.GitHub, service),

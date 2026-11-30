@@ -12,7 +12,7 @@
  * `grants` gives access grants over a service logged in as the App, and `granted` is `layer` sent with one grant's secret.
  */
 import * as GitHub from "@kalfa/github";
-import { AccessToken } from "@kalfa/github/AccessToken";
+import { AccessToken, type Answer, read } from "@kalfa/github/AccessToken";
 import { Context, DateTime, Effect, Layer, Match, Option, Predicate, Redacted, Result, Schema, Stream } from "effect";
 import * as AccessGrant from "../AccessGrant.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
@@ -329,7 +329,7 @@ const withoutAnswer = (error: ClientFailure): ClientFailure =>
       })
     : error;
 
-type TokenAnswer = GitHub.Success<typeof AccessToken>;
+type TokenAnswer = typeof Answer.Type;
 
 /**
  * The repositories a token opens, as GitHub wrote them. No list is `"all"` only when GitHub says so. One name that is the asked path
@@ -371,7 +371,8 @@ const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<strin
 /**
  * One ask on GitHub, three requests in order: the App's installation on the repository, a token narrowed to that repository and the
  * asked actions' permissions, and the App's own user, read with the new token. The answer is what GitHub gave, never the ask, and
- * carries the revoke of its token. A step after the token that fails revokes the token, since nobody will hold it, and fails as it would.
+ * carries the revoke of its token. A step after the token that fails revokes the token, since nobody will hold it, and fails as it would;
+ * so does a token answer whose other fields do not read.
  */
 const give =
   (github: GitHub.GitHub["Service"]): AccessGrant.Give =>
@@ -381,15 +382,17 @@ const give =
       const installation = yield* GitHub.call(RepoInstallation, { params: { owner, repo } }).pipe(
         Effect.mapError(readError),
       );
-      const answer = yield* GitHub.call(AccessToken, {
+      const issued = yield* GitHub.call(AccessToken, {
         params: { installation_id: installation.id },
         payload: { repositories: [repo], permissions: needs(asked.actions) },
       }).pipe(Effect.mapError((error) => readError(withoutAnswer(error))));
-      const end = revoke(github, answer.token);
+      const end = revoke(github, issued.token);
       // An interrupt here, after the token call and before the steps below start, skips the revoke
       // (https://github.com/kamp-us/tea-fabrika/issues/2981).
 
       return yield* Effect.gen(function* () {
+        // The rest of GitHub's answer, read here so that a detail that does not read still ends the token.
+        const answer = yield* read(issued).pipe(Effect.mapError(readError));
         const actions = yield* Effect.fromOption(opened(answer.permissions)).pipe(
           Effect.mapError(() => new HostUnreadable({})),
         );
@@ -417,8 +420,8 @@ const give =
  *
  * An ask sends `GET /repos/{owner}/{repo}/installation` and `POST /app/installations/{installation_id}/access_tokens` as the App,
  * then `GET /users/<app_slug>[bot]` with the new token, for the account the grant acts as. A token nobody will hold, because the core
- * refused the grant or a step after the token failed, is ended at once with a fourth request, `DELETE /installation/token`, sent with
- * that token; GitHub's 401 there counts as ended. What it gives for an ask is what the
+ * refused the grant, a step after the token failed or the rest of the token answer did not read, is ended at once with a fourth
+ * request, `DELETE /installation/token`, sent with that token; GitHub's 401 there counts as ended. What it gives for an ask is what the
  * ask's permissions cover (`open` brings `close`, `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
  * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
  * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the
