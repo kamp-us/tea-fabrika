@@ -16,6 +16,7 @@ import {
   type Seed,
   type Trouble,
 } from "./HostCommit.test-support.ts";
+import * as HostCommit from "./HostCommit.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import * as Write from "./Write.ts";
@@ -164,9 +165,10 @@ const heldCount = (host: MemoryHost.Host): number =>
 const toMemory = (trouble: Trouble): MemoryHost.Trouble =>
   trouble._tag === "Unclear" ? new MemoryHost.Unclear({ applies: trouble.applies }) : trouble;
 
-// M3. Plant: change the troubles map in place, so a value read before `trouble` shows the step; give the first new id `000…01` while a seed holds it.
+// M3. Plant: change the troubles map in place, so a value read before `trouble` shows the step; give the first new id `000…01` while a seed holds it;
+// keep the ask's own byte array in the new commit; keep the seed's own byte arrays in `hold`.
 it.effect.prop(
-  "M3 the memory host's commits: commit, hold, point, trouble and clear leave the host they were given as it was, hold and point fail BadHost with their reason, a failed write leaves the held commits as they were, and a new id is never a seeded one",
+  "M3 the memory host's commits: commit, hold, point, trouble and clear leave the host they were given as it was, hold and point fail BadHost with their reason, a caller's bytes changed after a write or a hold change nothing held, a failed write leaves the held commits as they were, and a new id is never a seeded one",
   { drawn: commitScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -249,6 +251,54 @@ it.effect.prop(
         ),
         "the fork's id is free in this repository",
       ).toBe("a host");
+
+      // The host keeps bytes of its own: a caller that changes its arrays after a write or a hold changes nothing the host holds.
+      const written = new HostCommit.HostCommit({
+        repository: world.repository,
+        on: world.asks.a.on,
+        changes: new Map([[world.paths.doc, world.contents.main.slice()]]),
+        message: world.message,
+      });
+
+      const afterWrite = MemoryHost.commit(host, written);
+      expect(Result.isSuccess(afterWrite), "the write of the caller's bytes is made").toBe(true);
+      const callers = written.changes.get(world.paths.doc);
+      const seededBytes = world.contents.main.slice();
+
+      const afterHold = MemoryHost.hold(host, world.repository, world.cf, {
+        parents: [world.c1],
+        message: world.message,
+        files: new Map([[world.paths.doc, { mode: "100755", bytes: seededBytes }]]),
+      });
+
+      for (const array of [callers, seededBytes]) {
+        if (array !== undefined && array !== "absent") {
+          array.fill(7);
+        }
+      }
+
+      const heldBytes = (next: Result.Result<MemoryHost.Host, unknown>, id: CommitId) =>
+        Result.isSuccess(next)
+          ? Option.getOrUndefined(
+              Option.flatMap(store(next.success, world.repository), (each) => HashMap.get(each.commits, id)),
+            )?.files.get(world.paths.doc)?.bytes
+          : undefined;
+
+      const writtenId = Result.isSuccess(afterWrite) ? afterWrite.success[1] : world.c0;
+
+      expect(
+        [
+          ...(heldBytes(
+            Result.map(afterWrite, ([next]) => next),
+            writtenId,
+          ) ?? []),
+        ],
+        "a caller's array changed after the write leaves the held commit as written",
+      ).toEqual([...world.contents.main]);
+      expect(
+        [...(heldBytes(afterHold, world.cf) ?? [])],
+        "a seed's array changed after hold leaves the held commit as seeded",
+      ).toEqual([...world.contents.main]);
 
       const seen = yield* Effect.gen(function* () {
         const controls = yield* MemoryHost.MemoryHost;

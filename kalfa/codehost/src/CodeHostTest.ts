@@ -37,6 +37,7 @@ import {
   commitWorld,
   expectedFiles,
   type Held,
+  leakForms,
   plainFiles,
   reachedCommits,
   type Seed,
@@ -531,6 +532,15 @@ export interface CommitSubject<R> {
 /** The ids of the host commit laws every suite holds. */
 export const COMMIT_LAWS: ReadonlyArray<string> = ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10"];
 
+/** The attributes of a `codehost.commit` span, but the new commit, which only a success has. */
+const SPAN_KEYS = [
+  "kalfa.codehost.repository",
+  "vcs.ref.head.name",
+  "vcs.ref.base.revision",
+  "kalfa.codehost.branch.new",
+  "kalfa.codehost.changes",
+] as const;
+
 const commitOf = (ask: HostCommit.HostCommit) =>
   Effect.result(CodeHost.Writer.use((writer) => writer.write(Write.Write.commit(ask))));
 
@@ -723,9 +733,10 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
       run,
     );
 
-    // Plant: make the branch at the parent and not the new commit (k); skip the in-the-way check (m).
+    // Plant: make the branch at the parent and not the new commit (k); skip the in-the-way check (m); name the last branch in the way, not the first by
+    // UTF-8 bytes (m); order the branches in the way by UTF-16 code units (m).
     it.effect.prop(
-      "H3 a new branch: NewBranch on a missing branch makes it at the new commit, whose parent is the one asked, and a branch in the way fails RefInTheWay with both refs and makes no branch",
+      "H3 a new branch: NewBranch on a missing branch makes it at the new commit, whose parent is the one asked, and a branch in the way fails RefInTheWay with its ref and the first branch in the way by UTF-8 bytes, and makes no branch",
       { drawn: commitScene },
       ({ drawn }) =>
         Effect.gen(function* () {
@@ -938,8 +949,8 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
       run,
     );
 
-    // Plant: annotate the message (w); annotate the paths (w); name the span `codehost.write`; annotate the new commit before the answer, so a failure
-    // carries one.
+    // Plant: annotate the message (w); annotate the paths (w); annotate a content as its byte numbers (w); annotate the paths in base64 (w); annotate
+    // one more harmless attribute; name the span `codehost.write`; annotate the new commit before the answer, so a failure carries one.
     it.effect.prop(
       "H10 the span: each write ends one span codehost.commit with its repository, branch, parent, whether the branch is new, how many paths, and the new commit only on success, and no span, attribute or event holds a path, a message or file content",
       { drawn: commitScene },
@@ -947,6 +958,8 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
         Effect.gen(function* () {
           const world = commitWorld(drawn);
           expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
+
+          const needles = leakForms(world);
 
           const cases = [
             { label: "(a) a commit", ask: world.asks.a, trouble: Option.none<Trouble>() },
@@ -986,11 +999,16 @@ export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options:
               Result.getOrUndefined(answer),
             );
 
+            // The span holds these attributes and no other, so nothing else can ride on it in any form.
+            expect(Object.keys(attributes).toSorted(), `${label}: exactly the attributes the rule names`).toEqual(
+              [...SPAN_KEYS, ...(Result.isSuccess(answer) ? ["vcs.ref.head.revision"] : [])].toSorted(),
+            );
+
             for (const span of spans) {
               for (const shownText of shown(span)) {
                 expect(
-                  forms(world.mark).filter((needle) => shownText.includes(needle)),
-                  `${label}: no path, message or content in a span: ${span.name}`,
+                  needles.filter((needle) => shownText.includes(needle)),
+                  `${label}: no path, message or content in a span, as text, JSON, byte numbers, base64 or hex: ${span.name}`,
                 ).toEqual([]);
               }
             }

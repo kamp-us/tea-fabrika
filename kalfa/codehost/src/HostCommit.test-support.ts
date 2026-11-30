@@ -10,6 +10,7 @@ import * as Ref from "@kalfa/git/Ref";
 import { Path } from "@kalfa/git/Tree";
 import type * as Tree from "@kalfa/git/Tree";
 import { Arbitrary, Effect, Schema } from "effect";
+import { Base64, Base64Url, Hex } from "effect/encoding";
 import { between, path as repositoryPath } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
 import * as HostCommit from "./HostCommit.ts";
@@ -201,6 +202,10 @@ export interface CommitWorld {
     readonly belowX: Ref.BranchName;
     /** At `cf` in `fork`. */
     readonly forkOnly: Ref.BranchName;
+    /** No branch of this name, and two below it: `ｚ` comes first by UTF-8 bytes, `😀` first by UTF-16 code units. */
+    readonly above2: Ref.BranchName;
+    readonly firstByBytes: Ref.BranchName;
+    readonly firstByUnits: Ref.BranchName;
   };
   /** The asks that make a commit, (a) to (h) and (r)'s file made a folder. */
   readonly commits: ReadonlyArray<Ask>;
@@ -294,6 +299,9 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
     aboveX: branchName("try"),
     belowX: branchName(`try/${p}/z`),
     forkOnly: branchName(`fork/${p}`),
+    above2: branchName(`w${p}`),
+    firstByBytes: branchName(`w${p}/\u{FF5A}`),
+    firstByUnits: branchName(`w${p}/\u{1F600}`),
   };
 
   const message = ` ${mark} ${wide}\u{1F600}\n\n${drawn.words[1]}\n`;
@@ -310,6 +318,9 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
           [branches.x, c1],
           [branches.back, c0],
           [branches.t, c1],
+          // The one that is not first by bytes is seeded first, so an adapter that takes the first it finds shows.
+          [branches.firstByUnits, c1],
+          [branches.firstByBytes, c0],
         ],
       },
       {
@@ -432,6 +443,11 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
           label: "(m) a new branch below a branch with a slash",
           ask: ask(made(branches.belowX, c1), [[paths.doc, contents.main]]),
           other: branches.x,
+        },
+        {
+          label: "(m) a new branch above two branches: the first by UTF-8 bytes is named",
+          ask: ask(made(branches.above2, c1), [[paths.doc, contents.main]]),
+          other: branches.firstByBytes,
         },
       ],
       unknownParent: ask(on(branches.x, cf), [[paths.doc, contents.main]]),
@@ -649,7 +665,15 @@ export const reachedCommits = (world: CommitWorld): string => {
           (each) =>
             branchIn(world.repository, each.other) !== undefined &&
             branchIn(world.repository, each.ask.on.branch) === undefined,
-        ),
+        ) &&
+        asks.inTheWay.some((each) => {
+          const beside = (seeded(world.repository)?.branches ?? [])
+            .map(([name]) => name)
+            .filter((name) => name.startsWith(`${each.ask.on.branch}/`));
+
+          // Two in the way, and UTF-16 order puts the other one first.
+          return beside.length === 2 && beside.some((name) => name !== each.other && name < each.other);
+        }),
     ],
     ["n", heldIn(world.fork, asks.unknownParent.on.parent) && !heldIn(world.repository, asks.unknownParent.on.parent)],
     [
@@ -695,6 +719,34 @@ export const reachedCommits = (world: CommitWorld): string => {
 
 /** What `reachedCommits` must give for every world. */
 export const COMMIT_REACHED = "abcdefghijklmnopqrstuw";
+
+// ---------------------------------------------------------------------------------------------------------
+// What a span may never hold (w)
+// ---------------------------------------------------------------------------------------------------------
+
+/** Bytes in base64, padded and not, in its URL form and in hex: a span that holds bytes or text that way shows one of them. */
+const encodedForms = (bytes: Uint8Array): ReadonlyArray<string> => {
+  const padded = Base64.encode(bytes);
+
+  return bytes.length === 0 ? [] : [padded, padded.replace(/=+$/u, ""), Base64Url.encode(bytes), Hex.encode(bytes)];
+};
+
+/**
+ * Every form in which a path, the message or a content of a world could leak into a span: the mark as text, in JSON and as byte numbers
+ * (`String([...bytes])` of anything that holds it), and each path, message and content whole in base64 and hex.
+ */
+export const leakForms = (world: CommitWorld): ReadonlyArray<string> => {
+  const mark = encoder.encode(world.mark);
+  const texts = [...Object.values(world.paths), ...world.files1.keys(), world.message];
+
+  return [
+    world.mark,
+    JSON.stringify(world.mark).slice(1, -1),
+    [...mark].join(","),
+    ...texts.flatMap((each) => encodedForms(encoder.encode(each))),
+    ...Object.values(world.contents).flatMap(encodedForms),
+  ];
+};
 
 // ---------------------------------------------------------------------------------------------------------
 // Asks the Schema refuses (v)
