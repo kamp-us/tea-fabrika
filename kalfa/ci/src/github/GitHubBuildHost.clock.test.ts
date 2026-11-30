@@ -40,7 +40,7 @@ const PLACES = ["just after the join", "in the next second", "two or more second
 // the skew's sign on the span: red on the span; take a fixed margin of 5 s more off the join: (ap) before red; throw on a missing date: (ar) none red;
 // put the skew only on the first poll that answered: red on the span.
 it.effect.prop(
-  "G15 GitHub's clock: on a stand-in whose clock is off the host's by any amount, either way, a late reader is told once, as it is now, every change GitHub made after the reader joined, whether its first poll answered at once or after a failure; it is never told a change GitHub dated two or more whole seconds before the join's own second; with no date, or one that does not read, it keeps reading, joins on its own clock and puts no skew on its spans; each poll that answered with a date has kalfa.ci.github.skew, at most the true skew and above it less one second",
+  "G15 GitHub's clock: on a stand-in whose clock is off the host's by any amount, either way, a late reader is told once, as it is now, every change GitHub made after the reader joined, whether its first poll answered at once or after a failure, and however long a request took to reach GitHub; it is never told a change GitHub dated two or more whole seconds before the join's own second; with no date, or one that does not read, it keeps reading, joins on its own clock and puts no skew on its spans; each poll that answered with a date has kalfa.ci.github.skew, at most the true skew and above it less one second",
   { drawn: skewTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -130,7 +130,10 @@ it.effect.prop(
             const changed = (yield* standIn.runs).find((run) => run.head_branch === ciBranch(build))?.updated ?? 0;
 
             return { all: all.filter((each) => each.build === build).map(words), alive, changed, made };
-          }).pipe(Effect.provide(world({ held: [commit], skew, dates: drawn.dates })), Effect.withTracer(watch.tracer));
+          }).pipe(
+            Effect.provide(world({ held: [commit], skew, dates: drawn.dates, network: drawn.network })),
+            Effect.withTracer(watch.tracer),
+          );
 
           // GitHub writes each time to its whole second: an ending is at its change, a running build at its run's creation.
           const told = which.ends
@@ -147,7 +150,7 @@ it.effect.prop(
           );
 
           seen.push({
-            label: `a skew of ${skew} ms, ${drawn.dates} dates, a first poll that ${drawn.first === "answers" ? "answers" : `meets ${drawn.first.kind}`}, ${which.label}, ${place}`,
+            label: `a skew of ${skew} ms, ${drawn.dates} dates, a first poll that ${drawn.first === "answers" ? "answers" : `meets ${drawn.first.kind}`} ${drawn.network} ms away, ${which.label}, ${place}`,
             got: got.all,
             want: place === "two or more seconds before the join's second" ? [] : [words(told)],
             alive: got.alive,

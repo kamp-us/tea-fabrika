@@ -142,6 +142,8 @@ interface StandInOptions {
   readonly skew?: number;
   /** `sent` (the default): each reply's `date` is GitHub's clock as it answers, to the second. `none`: no `date`. `unreadable`: one that is no time. */
   readonly dates?: "sent" | "none" | "unreadable";
+  /** How long, in ms, a request takes on its way to GitHub: GitHub stamps and dates it then, and its reply comes back at once. 0 by default. */
+  readonly network?: number;
 }
 
 /** The stand-in's controls, beside the `GitHub` service it answers through. */
@@ -500,7 +502,6 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
     /** GitHub's `date` for a reply it answered at this time, as the options say: IMF-fixdate, to the whole second. */
     const dateText = (at: number): string =>
       options.dates === "unreadable" ? "not a time" : new Date(Math.floor(at / 1000) * 1000).toUTCString();
-
     const dated = (answer: GitHub.Reply, at: number): GitHub.Reply =>
       options.dates === "none" ? answer : { ...answer, headers: { ...answer.headers, date: dateText(at) } };
 
@@ -510,7 +511,6 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
           // One turn of the scheduler per request, as a network gives, so calls made at once meet each other at GitHub.
           yield* Effect.yieldNow;
           const at = DateTime.toEpochMillis(yield* DateTime.now);
-          now = at + skew;
           sent.push({
             route: request.route,
             params: request.params,
@@ -533,6 +533,11 @@ const standIn = (options: StandInOptions = {}): Effect.Effect<StandIn["Service"]
                   : new GitHub.LoginFailed({ login: "installation", cause: loginCause(head.over) }),
             });
           }
+
+          if ((options.network ?? 0) > 0) {
+            yield* Effect.sleep(`${options.network} millis`);
+          }
+          now = yield* stamp;
 
           const answer = yield* fake.send(request);
 

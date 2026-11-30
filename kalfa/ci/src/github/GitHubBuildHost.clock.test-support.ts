@@ -7,8 +7,9 @@ import type { Trouble } from "./GitHubBuildHost.test-support.ts";
 /**
  * Ticket 2939's classes (ao) to (as). (ao): GitHub's clock minus the host's, in ms, from four bands picked evenly, both signs in each: 0, inside a second,
  * seconds (1,000 itself drawn) and hours. (ap): a millisecond for each place a change lands on GitHub's clock against the true join: just after it, in the
- * next whole second, two or more whole seconds before the join's own second. (aq): what the reader's first poll meets: nothing, or one of G13's troubles.
- * (ar): the `date` GitHub sends. (as): the join's millisecond in its host second; which run changes is each of G15's rows.
+ * next whole second, two or more whole seconds before the join's own second. (aq): what the reader's first poll meets: nothing, or one of G13's
+ * troubles, and how long each request takes to reach GitHub, which stamps and dates it then. (ar): the `date` GitHub sends. (as): the join's millisecond
+ * in its host second; which run changes is each of G15's rows.
  */
 export const skewTexture = Arbitrary.all({
   pool: text(HEX, 40, 40),
@@ -30,6 +31,7 @@ export const skewTexture = Arbitrary.all({
     { kind: "drop" },
     { kind: "login", over: "Unavailable" },
   ]),
+  network: between(0, 900),
   // (ar)
   dates: pick(["sent", "none", "unreadable"] as const),
   // (as)
