@@ -651,12 +651,15 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
-/** Each value a project holds that untyped code could change: the three lists, every key, each key's origin and state, and every agent. */
+/** Each value a project holds that untyped code could change: the three lists, every key, each key's origin and state, and every agent and its key. */
 const holdings = (project: Project): ReadonlyArray<readonly [string, object]> => [
   ["keys", project.keys],
   ["humans", project.humans],
   ["agents", project.agents],
-  ...project.agents.map((agent, index) => [`agent ${index}`, agent] as const),
+  ...project.agents.flatMap((agent, index) => [
+    [`agent ${index}`, agent] as const,
+    [`agent ${index} key`, agent.key] as const,
+  ]),
   ...project.humans.map((human, index) => [`human ${index}`, human] as const),
   ...project.keys.flatMap((key, index) => [
     [`key ${index}`, key] as const,
@@ -677,9 +680,9 @@ const throws = (change: () => void): boolean => {
 };
 
 // A5. Plant: drop the freeze of each `Key` (an assignment to a key's state goes through); drop the token check (the construct line makes a project); drop the freeze of
-// `agents` (a push to the agents goes through).
+// `agents` (a push to the agents goes through); don't freeze an agent's key (an assignment to its value goes through, and the agent's sender is lost).
 it.effect.prop(
-  "A5 frozen: after any accepted history, and in a project with agents in and out, the keys, the humans, the agents, every key, its origin and its state, and every agent are frozen, a push or an assignment from untyped code throws, and the constructor without the module's token throws",
+  "A5 frozen: after any accepted history, and in a project with agents in and out, the keys, the humans, the agents, every key, its origin and its state, and every agent and its key are frozen, a push or an assignment from untyped code throws, and the constructor without the module's token throws",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
@@ -752,7 +755,9 @@ it.effect.prop(
 
       const agents: Array<unknown> = Object(withAgents.agents);
       const agent: Record<string, unknown> = Object(withAgents.agents[0]);
+      const agentKey: Record<string, unknown> = Object(withAgents.agents[0]?.key);
       const agentsBefore = agentsHeld(withAgents);
+      const sendersBefore = withAgents.keys.map((key) => withAgents.sender(key.id));
 
       expect(withAgents.agents.length, "the fixture holds agents").toBeGreaterThan(0);
       expect(
@@ -763,7 +768,15 @@ it.effect.prop(
         throws(() => (agent["name"] = "taken")),
         "an assignment to an agent's name",
       ).toBe(true);
+      expect(
+        throws(() => (agentKey["value"] = stranger.id)),
+        "an assignment to an agent's key",
+      ).toBe(true);
       expect(agentsHeld(withAgents), "and the agents are as they were").toEqual(agentsBefore);
+      expect(
+        withAgents.keys.map((key) => withAgents.sender(key.id)),
+        "and every key's sender is as it was",
+      ).toEqual(sendersBefore);
 
       // No project but those `created` and `apply` make: the constructor takes the module's own token, which no caller holds.
       expect(

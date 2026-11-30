@@ -537,3 +537,32 @@ it.effect.prop(
     }),
   { arbitrary: { runs: 50, seed: SEED } },
 );
+
+const ProofJson = Schema.fromJsonString(SignIn.Proof);
+
+// Q11. Plant: drop the 64-byte check on a Proof's signature (a proof of 63 or 65 bytes decodes).
+it.effect.prop(
+  "Q11 proof on a wire: a proof written as JSON with its signature in base64url decodes back only when the signature is exactly 64 bytes, never 0, 63, 65 or another drawn length",
+  { scene: sceneTexture, challenge: challenges, short: between(1, 62), long: between(66, 130), noise: bytes(130) },
+  ({ scene, challenge, short, long, noise }) =>
+    Effect.sync(() => {
+      const pair = contextFor(scene).world(N.W);
+      const real = pair.signBytes(utf8(signInText(contextFor(scene).project, challenge)));
+      const wire = (signature: Uint8Array) =>
+        JSON.stringify({ key: pair.key, signature: Buffer.from(signature).toString("base64url") });
+
+      const decoded = Schema.decodeUnknownResult(ProofJson)(wire(real));
+
+      expect(Result.isSuccess(decoded) ? decoded.success.signature : decoded.failure, "64 bytes decode").toEqual(real);
+
+      for (const length of [0, 63, 65, short, long]) {
+        const signature =
+          length <= 64 ? real.slice(0, length) : Uint8Array.from([...real, ...noise.slice(0, length - 64)]);
+
+        expect(Result.isFailure(Schema.decodeUnknownResult(ProofJson)(wire(signature))), `${length} bytes do not`).toBe(
+          true,
+        );
+      }
+    }),
+  { arbitrary: { runs: 200, seed: SEED } },
+);
