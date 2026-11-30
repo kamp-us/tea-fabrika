@@ -1,5 +1,6 @@
 // What the laws of the CI service share (`CI.test.ts`): a Ledger around the memory ledger that puts trouble in CI's way and logs what CI did, what a
-// run of CI saw (its spans and log lines), the plays CI is driven by, and the plan's classes (j) to (r) and (x) to (z). Every value goes through its
+// run of CI saw (its spans and log lines), the plays CI is driven by, a host that says what a law tells it, a reader that follows a stream, and the
+// plan's classes (j) to (r), (x) to (z) and (af) to (ak). Every value goes through its
 // schema, so a made id, commit or name is a real one. Each law applies, to each value it draws, one made for every class the plan names, so every
 // class is reached in every run and no run can pass on less.
 import {
@@ -23,11 +24,13 @@ import {
   Context,
   Effect,
   Exit,
+  Fiber,
   Inspectable,
   Layer,
   Logger,
   Option,
   Predicate,
+  Queue,
   Redacted,
   Ref,
   Result,
@@ -36,7 +39,7 @@ import {
   Struct,
   Tracer,
 } from "effect";
-import { buildFor, BuildRequest, JobName, Repository } from "./Build.ts";
+import { type BuildId, buildFor, BuildRequest, JobName, Repository } from "./Build.ts";
 import {
   DIGITS,
   HEX,
@@ -50,6 +53,7 @@ import {
   toCommit,
   verdicts,
 } from "./BuildHost.test-support.ts";
+import { BuildHost, type HostBuild } from "./BuildHost.ts";
 import { type Fact, Seated, fromEntry, Requested, toEntry } from "./Fact.ts";
 import type { RawJob, RawSettings } from "./Settings.test-support.ts";
 import { settingsFrom, settingsTexture } from "./Settings.test-support.ts";
@@ -68,9 +72,9 @@ export const streamFor = (repository: string): string => `ci/${repository}`;
 
 // ---- a Ledger around the memory ledger, which lets a law put trouble in CI's way and see what CI wrote: the plan's classes (n) to (q)
 
-/** One call CI made on the Ledger, as the wrapper saw it: a read and the head it gave, or an append, its expected revision and how it ended. */
+/** One call CI made on the Ledger, as the wrapper saw it: a read and the head it gave, an append, its expected revision and how it ended, or a wait and the revision it waits past (as `head`). */
 interface Logged {
-  readonly kind: "read" | "append";
+  readonly kind: "read" | "append" | "wait";
   readonly stream: string;
   readonly head: number;
   readonly id?: string;
@@ -90,6 +94,7 @@ export interface Trouble {
   readonly rivals?: { readonly times: number; readonly kind: "request" | "seat"; readonly afterwards?: number };
   readonly foreign?: { readonly after: string; readonly id: string; readonly entry: NewEntry };
   readonly read?: Failure;
+  readonly wait?: Failure;
   readonly append?: { readonly type: string; readonly error: Failure | LedgerRefusal };
 }
 
@@ -112,7 +117,7 @@ export const entriesIn = (ledger: RemoteLedger["Service"], stream: string): Effe
 /** The fold of a stream's facts by the law itself, from `Slots.empty`: a broken row is a bug of the law's setup, so it dies. */
 export const foldEntries = (entries: ReadonlyArray<Entry>, values: Settings.Values): Slots =>
   entries.reduce((slots, entry) => {
-    if (!["Requested", "Seated", "Ended"].includes(entry.type)) {
+    if (!["Requested", "Seated", "Ended", "Canceled"].includes(entry.type)) {
       return slots;
     }
 
@@ -192,7 +197,19 @@ export const watchedLedger = <R>(
         });
 
       const ledger = RemoteLedger.of({
-        wait: (name, after) => inner.wait(name, after),
+        wait: (name, after) =>
+          Effect.gen(function* () {
+            const now = yield* Ref.get(trouble);
+
+            yield* note({
+              kind: "wait",
+              stream: name,
+              head: after,
+              outcome: now.wait === undefined ? "wait" : now.wait._tag,
+            });
+
+            return now.wait === undefined ? yield* inner.wait(name, after) : yield* Effect.fail(now.wait);
+          }),
         streams: (prefix) => inner.streams(prefix),
         append: (name, id, entry, options) =>
           Effect.gen(function* () {
@@ -336,7 +353,8 @@ type Play =
       readonly class: string;
       readonly named: ReadonlyArray<string> | undefined;
     }
-  | { readonly kind: "end"; readonly build: string; readonly report: Readonly<Record<string, "passed" | "failed">> };
+  | { readonly kind: "end"; readonly build: string; readonly report: Readonly<Record<string, "passed" | "failed">> }
+  | { readonly kind: "cancel"; readonly build: string };
 
 /** A play and its model: the calls, the settings, and after each call the rows the model holds. */
 export interface Played {
@@ -443,6 +461,20 @@ const player = (raw: RawSettings, rolls: ReadonlyArray<number>, pool: string, st
 
       return true;
     },
+    cancel: (index: number): boolean => {
+      const live = rows.filter((row) => row.state === "running");
+      const row = live[index % Math.max(1, live.length)];
+
+      if (row === undefined) {
+        return false;
+      }
+
+      rows = rows.map((each) => (each === row ? { ...each, state: "canceled" } : each));
+      settle();
+      calls.push({ play: { kind: "cancel", build: row.build }, after: rows });
+
+      return true;
+    },
     played: (): Played => ({ name, raw, calls }),
   };
 };
@@ -462,8 +494,14 @@ export const plays = (texture: HistoryTexture): ReadonlyArray<Played> => {
     }
   }
 
-  while (drawn.end(drawn.roll())) {
-    // Every build that runs ends, so the walk also ends with builds seated after an ending.
+  // A person cancels a running build: one in every drawn play, and one more now and then. With nothing running, one more request runs at once.
+  if (!drawn.cancel(drawn.roll())) {
+    drawn.request(drawn.roll());
+    drawn.cancel(drawn.roll());
+  }
+
+  while (drawn.roll() % 5 === 0 ? drawn.cancel(drawn.roll()) : drawn.end(drawn.roll())) {
+    // Every build that runs ends or is canceled, so the walk also ends with builds seated after an ending.
   }
 
   const freed = player(ranked, texture.rolls, texture.pool, 50, "freed");
@@ -488,16 +526,17 @@ export const playMissed = (played: Played): string | undefined => {
     const waited = played.calls.some((call) => call.after.some((row) => row.state === "waiting"));
     const unnamed = played.calls.some((call) => call.play.kind === "request" && call.play.named === undefined);
     const named = played.calls.some((call) => call.play.kind === "request" && call.play.named !== undefined);
+    const cancels = played.calls.filter((call) => call.play.kind === "cancel").length;
 
-    return ends > 0 && unnamed && named
+    return ends > 0 && cancels > 0 && unnamed && named
       ? undefined
-      : `a drawn play with ${ends} endings, ${waited ? "" : "no "}wait, ${unnamed ? "" : "no "}request that names no jobs, ${named ? "" : "no "}request that names some`;
+      : `a drawn play with ${ends} endings, ${cancels} cancels, ${waited ? "" : "no "}wait, ${unnamed ? "" : "no "}request that names no jobs, ${named ? "" : "no "}request that names some`;
   }
 
   const last = played.calls.at(-1);
   const before = played.calls.at(-2);
 
-  if (last === undefined || before === undefined || last.play.kind !== "end") {
+  if (last === undefined || before === undefined || last.play.kind === "request") {
     return "no ending last";
   }
 
@@ -522,6 +561,8 @@ export const expectedTag = (row: Row): string => {
       return "Running";
     case "ended":
       return passes(row.jobs, row.report) ? "Passed" : "Failed";
+    case "canceled":
+      return "Canceled";
   }
 };
 
@@ -638,3 +679,63 @@ export const nonceLayer: Layer.Layer<Nonce> = Layer.unwrap(
     ),
   ),
 );
+
+// ---- a host that says what a law tells it: the plan's class (ak), a cancel and an end of one build in either order, and a cancel twice
+
+/** The controls of the host wrapper: say one change on the host's `changes`, as the host would. */
+export class Say extends Context.Service<Say, { readonly say: (change: HostBuild) => Effect.Effect<void> }>()(
+  "@kalfa/ci/test/Say",
+) {}
+
+/** A `BuildHost` around the one it is given, whose `changes` also give each change a law says, in the order said. */
+export const sayingHost: Layer.Layer<BuildHost | Say, never, BuildHost> = Layer.effectContext(
+  Effect.gen(function* () {
+    const inner = yield* BuildHost;
+    const said = yield* Queue.unbounded<HostBuild>();
+
+    return Context.make(
+      BuildHost,
+      BuildHost.of({ ...inner, changes: Stream.merge(inner.changes, Stream.fromQueue(said)) }),
+    ).pipe(Context.add(Say, { say: (change) => Effect.asVoid(Queue.offer(said, change)) }));
+  }),
+);
+
+// ---- a reader that follows a stream: what it gave so far, and how it ended
+
+/** A stream read on its own fiber: each item it gave so far, and its exit once it ended. */
+export interface Followed<A, E> {
+  readonly items: ReadonlyArray<A>;
+  readonly ended: Effect.Effect<Option.Option<Exit.Exit<void, E>>>;
+  readonly stop: Effect.Effect<void>;
+}
+
+/** Starts reading a stream on a fiber of its own, in the law's scope. */
+export const follow = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+  Effect.gen(function* () {
+    const items: Array<A> = [];
+    const fiber = yield* Effect.forkScoped(Stream.runForEach(stream, (item) => Effect.sync(() => items.push(item))));
+
+    yield* Effect.yieldNow;
+
+    const followed: Followed<A, E> = {
+      items,
+      ended: Effect.sync(() => Option.fromUndefinedOr(fiber.pollUnsafe())),
+      stop: Fiber.interrupt(fiber),
+    };
+
+    return followed;
+  });
+
+/** Yields until a check holds, at most `tries` times; answers whether it held. No real time passes. */
+export const settled = (check: () => boolean, tries = 100): Effect.Effect<boolean> =>
+  Effect.gen(function* () {
+    for (let each = 0; each < tries && !check(); each += 1) {
+      yield* Effect.yieldNow;
+    }
+
+    return check();
+  });
+
+/** The build ids a played history asked for, in order. */
+export const askedBuilds = (played: Played): ReadonlyArray<BuildId> =>
+  played.calls.flatMap((call) => (call.play.kind === "request" ? [buildFor(toRequest(call.play.id))] : []));

@@ -7,7 +7,7 @@ import { buildFor } from "./Build.ts";
 import { buildText, SEED } from "./BuildHost.test-support.ts";
 import { CiRefused, CiUnavailable, HostError } from "./Errors.ts";
 import { fromEntry, toEntry } from "./Fact.ts";
-import { asks, askTexture } from "./Slots.test-support.ts";
+import { asks, askTexture, cancelFact } from "./Slots.test-support.ts";
 
 const name = Schema.decodeUnknownSync(EntryName);
 
@@ -32,7 +32,7 @@ const kept = (id: string, type: string, body: Schema.Json) =>
     metadata: {},
   });
 
-// A6. Plant: give `Seated` a random id: (i) red; build an id by joining text, so a request id of 255 characters makes no id: (i) red; write the `_tag` into the body; put the type in a
+// A6. Plant: key `Canceled` under `child("canceled", build)`: red. Plant: give `Seated` a random id: (i) red; build an id by joining text, so a request id of 255 characters makes no id: (i) red; write the `_tag` into the body; put the type in a
 // field of the body and give the entry another type; leave `counts` out of a job: the fact read back is no fact; take a Requested, a Seated or an Ended under another id.
 it.effect.prop(
   "A6 facts: fromEntry of toEntry is the fact for every fact, the entry's type is the tag and its body holds no tag, and the ids are the request id, child seated and child ended of the build, which is child build of the request id, short and hashed, and a fact under an id that is not its own is no fact",
@@ -115,6 +115,35 @@ it.effect.prop(
         }
 
         expect(ids.size, `${ask.label}: the three ids differ`).toBe(3);
+
+        // A cancel is kept under the ending's own id, so the Ledger keeps at most one ending of either kind for a build.
+        const cancel = toEntry(cancelFact(build));
+
+        expect(cancel.id, `${ask.label}: a cancel is kept under child ended of the build`).toBe(
+          child(name("ended"), decodeId(build)),
+        );
+        expect(cancel.entry.type, `${ask.label}: its type is Canceled`).toBe("Canceled");
+        expect(Object.keys(fields(cancel.entry.body)).toSorted(), `${ask.label}: its body`).toEqual([
+          "build",
+          "canceler",
+        ]);
+
+        const canceledBack = fromEntry(kept(cancel.id, cancel.entry.type, cancel.entry.body));
+
+        expect(
+          Result.isSuccess(canceledBack) ? canceledBack.success : canceledBack,
+          `${ask.label}: Canceled read back`,
+        ).toEqual(cancelFact(build));
+        expect(
+          Result.isFailure(
+            fromEntry(kept(child(name("canceled"), decodeId(build)), cancel.entry.type, cancel.entry.body)),
+          ),
+          `${ask.label}: a Canceled under another id is no fact`,
+        ).toBe(true);
+        expect(
+          Result.isFailure(fromEntry(kept(cancel.id, cancel.entry.type, { build, canceler: "robot" }))),
+          `${ask.label}: a Canceled by a canceler CI does not know is no fact`,
+        ).toBe(true);
         expect(
           Result.isFailure(fromEntry(kept(ask.id, "Rejected", {}))),
           `${ask.label}: a type CI does not know is no fact`,

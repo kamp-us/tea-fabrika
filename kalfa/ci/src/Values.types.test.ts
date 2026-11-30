@@ -27,6 +27,10 @@ const wantsClass = (_class: Build.PriorityClass) => undefined;
 
 const wantsJob = (_job: Build.JobName) => undefined;
 
+const wantsNumber = (_number: Build.EndingNumber) => undefined;
+
+const wantsCanceler = (_canceler: Build.Canceler) => undefined;
+
 interface Plain {
   readonly text: string;
   readonly entry: EntryId;
@@ -36,11 +40,23 @@ interface Plain {
   readonly slots: Slots;
   readonly fact: Fact;
   readonly read: typeof Read;
+  readonly count: number;
 }
 
 // T1. Plant: type `BuildId` as `EntryId` (the line that hands an `EntryId` where a `BuildId` is asked compiles): red; make `jobs` `Schema.optional` (the `undefined` line compiles): red; type `apply`'s error as
 // `UnknownClass` alone, or as a union with a third error: red; give `RequestId` a brand of its own: red.
-const valueTypes = ({ text, entry, commit, klass, job, slots, fact, read }: Plain) => {
+// T1 amended. Plant: type `Read.slots` as `Read<Slots, NoSuchBuild>`: red; put `Canceled` in `Verdict`: red.
+const valueTypes = ({ text, entry, commit, klass, job, slots, fact, read, count }: Plain) => {
+  expectTypeOf<Build.Build>().toEqualTypeOf<
+    Build.Waiting | Build.Running | Build.Passed | Build.Failed | Build.Canceled
+  >();
+  expectTypeOf<Build.Verdict>().toEqualTypeOf<Build.Passed | Build.Failed>();
+  expectTypeOf<Build.Ending>().toEqualTypeOf<Build.Passed | Build.Failed | Build.Canceled>();
+  expectTypeOf<Build.Canceler>().toEqualTypeOf<"person">();
+  expectTypeOf(read.slots).toEqualTypeOf<Read<Slots, never>>();
+  expectTypeOf<Build.Numbered["ending"]>().toEqualTypeOf<Build.Ending>();
+  expectTypeOf<Build.Numbered["number"]>().toEqualTypeOf<Build.EndingNumber>();
+
   expectTypeOf(slots.apply(fact)).toEqualTypeOf<Result.Result<Applied, Errors.UnknownClass | Errors.NoSuchBuild>>();
   expectTypeOf(read.build(Build.buildFor(entry))).toEqualTypeOf<Read<Build.Build, Errors.NoSuchBuild>>();
   expectTypeOf(Build.buildFor(entry)).toEqualTypeOf<Build.BuildId>();
@@ -67,6 +83,12 @@ const valueTypes = ({ text, entry, commit, klass, job, slots, fact, read }: Plai
     new Build.BuildRequest({ commit, class: klass, jobs: [] }),
     // @ts-expect-error the jobs are left out and never given as undefined (exactOptionalPropertyTypes)
     new Build.BuildRequest({ commit, class: klass, jobs: undefined }),
+    // @ts-expect-error a plain number is no ending number
+    wantsNumber(count),
+    // @ts-expect-error a canceler is only one CI knows
+    wantsCanceler("robot"),
+    // @ts-expect-error a plain string is no canceler
+    wantsCanceler(text),
   ];
 
   expectTypeOf(refused).toBeArray();
@@ -114,6 +136,14 @@ interface Reasons {
 
 // T3. Plant: add `BadEntry` to `CiRefused`'s reason (the exact-union line fails): red; drop `override readonly cause` from either error (the cause line fails): red; name a reason of `CiUnavailable` `Refused`: red.
 const errorTypes = ({ refusal, unavailable }: Reasons) => {
+  // `BuildCanceled` is its own error at the top: not a reason of `CiRefused` or `CiUnavailable`.
+  expectTypeOf<Errors.BuildCanceled["_tag"]>().toEqualTypeOf<"BuildCanceled">();
+  expectTypeOf<Errors.BuildCanceled["canceler"]>().toEqualTypeOf<Build.Canceler>();
+  expectTypeOf<Errors.BuildCanceled["build"]>().toEqualTypeOf<Build.BuildId>();
+  expectTypeOf<
+    Extract<Errors.CiRefused["reason"] | Errors.CiUnavailable["reason"], Errors.BuildCanceled>
+  >().toBeNever();
+
   expectTypeOf<Errors.CiRefused["reason"]>().toEqualTypeOf<AdmissionRefused | TooBig | IdReused>();
   expectTypeOf<Errors.CiUnavailable["reason"]>().toEqualTypeOf<
     Unreachable | StorageFailed | BadRow | Errors.HostError | RevisionConflict
@@ -131,7 +161,7 @@ const errorTypes = ({ refusal, unavailable }: Reasons) => {
   expectTypeOf(handled).toEqualTypeOf<Effect.Effect<string, Errors.CiRefused>>();
 };
 
-it("T1 type: apply answers a Result of UnknownClass or NoSuchBuild, Read.build is a Read of a Build, a request id is an entry id, and a plain string, an entry id, an empty jobs list and an undefined one do not compile", () => {
+it("T1 type: apply answers a Result of UnknownClass or NoSuchBuild, Read.build is a Read of a Build, a request id is an entry id, and a plain string, an entry id, an empty jobs list and an undefined one do not compile; Build is exactly the five states, Verdict is Passed or Failed, Ending adds Canceled, Read.slots is a Read of Slots that never fails, a plain number is no ending number and a canceler is only person", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(valueTypes).toBeFunction();
 });
@@ -141,7 +171,7 @@ it("T2 type: Values has exactly classes, slots, jobs and conflicts, a literal an
   expectTypeOf(settingTypes).toBeFunction();
 });
 
-it("T3 type: the reasons of CiRefused and CiUnavailable are exactly the plan's unions, each cause is typed as its reason, and catchReason of IdReused compiles", () => {
+it("T3 type: the reasons of CiRefused and CiUnavailable are exactly the plan's unions, each cause is typed as its reason, and catchReason of IdReused compiles; BuildCanceled is its own error, never a reason", () => {
   // type: checked by tsc; the helper holds the lines.
   expectTypeOf(errorTypes).toBeFunction();
 });
