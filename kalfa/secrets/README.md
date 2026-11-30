@@ -1,13 +1,17 @@
 # @kalfa/secrets
 
 Secrets by name: a value few may read, known to everyone else only by its name. The package so far holds the words a secret store is
-built from, the laws every store passes, declaring, routing and fetching a secret, signing with a given signing key, and two stores:
-memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets (`@kalfa/secrets/cloudflare`). Making and
+built from, the laws every store passes, declaring, routing and fetching a secret, signing with a given signing key, two stores:
+memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets (`@kalfa/secrets/cloudflare`), and the slots that record each use
+on the ledger (`@kalfa/secrets/ledger`). Making and
 replacing a generated key is https://github.com/kamp-us/tea-fabrika/issues/2101, not built yet. The words
 are in [`GLOSSARY.md`](./GLOSSARY.md).
 
-It imports `@kalfa/config` and `@kalfa/diagnostics` and no other package of this repository, no Node module and no telemetry. Its laws
-also import `@kalfa/permissions`, as a dev dependency only. It never logs and never prints:
+It imports `@kalfa/config`, `@kalfa/diagnostics` and `@kalfa/ledger`, and no other package of this repository, no Node module and no
+telemetry. The core takes from the Ledger only its six error classes, by name
+([decision 0105](../../.kalfa/decisions/0105-secrets-core-may-import-the-ledgers-error-classes.md), a law reads every import);
+`@kalfa/secrets/ledger` takes the Ledger's root, and the stores take nothing of it. Its laws also import `@kalfa/permissions`, as a
+dev dependency only. It never logs and never prints:
 a console line is a place a value could land. Effect's `effect/crypto` is reached in one file only, `src/Signer.ts`.
 
 ## Names
@@ -31,7 +35,7 @@ TurnKey.object; // "secret:transport/turn-key", the text the app's guard checks
 
 // Fetched by yielding it, with the app's guard piped on.
 const value = yield* TurnKey.pipe(MayFetchSecret.guard(subject, TurnKey.object));
-// Redacted<string>; fails SecretMissing | SecretsUnavailable (and Denied | PermissionsUnavailable from the guard)
+// Redacted<string>; fails SecretMissing | SecretsUnavailable | SecretsRefused (and Denied | PermissionsUnavailable from the guard)
 
 // Wired once. `values` is what the app's own settings group gave for `SecretsSettings.all`.
 Secrets.layer({ stores: [SecretsMemory.store], declared: [TurnKey], settings: values });
@@ -59,7 +63,8 @@ item = "turn-key"
   declared is left alone.
 - **A fetch** reads the routed item, records `Fetched` with the name, the store and the store's version, and only then gives the
   value, hidden, labeled with the name. A store that cannot answer, or a recorder that cannot write, is `SecretsUnavailable` with that
-  failure as its reason, and also as its JavaScript `cause`, so a printed error and a failed span's exception name the failure and end at
+  failure as its reason (a ledger's failure is that reason as it is), a ledger that will not keep the record is `SecretsRefused`, and
+  each reason is also the error's JavaScript `cause`, so a printed error and a failed span's exception name the failure and end at
   the placeholder of its hidden cause (`<redacted>`, or `<redacted:label>` for a labeled one). It gives no value. An item with nothing in it is `SecretMissing`, never an empty value. Nothing is kept
   between fetches. A store that throws instead of failing is a defect of the fetch, and it is re-raised as a `StoreFailed` that holds the thrown error as a hidden cause, so the text it quotes shows nowhere. A fetch is one span, `secrets.fetch`, with `kalfa.secrets.name`, `kalfa.secrets.store` and, on success,
   `kalfa.secrets.version`.
@@ -72,7 +77,7 @@ The app opens a fetch with its Permissions guard, piped on, on the secret's own 
 
 ```ts
 const value = yield* TurnKey.pipe(MayFetchSecret.guard("person:ann", TurnKey.object));
-// fails SecretMissing | SecretsUnavailable | Denied | PermissionsUnavailable; needs Secrets | RelationshipStore
+// fails SecretMissing | SecretsUnavailable | SecretsRefused | Denied | PermissionsUnavailable; needs Secrets | RelationshipStore
 ```
 
 Secrets records only what a fetch did: `Fetched`, with the name, the store and the version. It records nothing for a refused check,
@@ -104,7 +109,7 @@ const AppKey = SigningKey.given("github/app-key", {
 
 // Used by yielding its call, with the app's guard piped on.
 const signed = yield* AppKey.sign(bytes).pipe(MaySignWith.guard(subject, AppKey.object));
-// { signature: Uint8Array, version: Version, algorithm: Signature.RsaPkcs1v15 }; fails SecretMissing | SecretsUnavailable
+// { signature: Uint8Array, version: Version, algorithm: Signature.RsaPkcs1v15 }; fails SecretMissing | SecretsUnavailable | SecretsRefused
 
 yield* AppKey.publicKey; // the public key the store holds now: needs no proof, records nothing
 yield* AppKey.publicKeys; // every public key kept for the name, newest first
@@ -118,12 +123,13 @@ yield* AppKey.publicKeys; // every public key kept for the name, newest first
   of the three.
 - **What a sign does, in order.** The store signs. The first sign of a version in the process reads the kept public keys: a version not
   kept is kept now, and `Rotated` is recorded first when older ones are kept. Signs of one name that run at once take that step one at
-  a time, so a process reads, records and keeps a version once; signs of two names never wait on each other. Two processes can still
-  each record `Rotated` for one version, until the ledger answers the second as a resend (ticket 2107). Then `Signed` is recorded, and
+  a time, so a process reads, records and keeps a version once; signs of two names never wait on each other. On the ledger, a second
+  `Rotated` for one version, from another process or after a keep that failed, is a resend the ledger answers once. Then `Signed` is
+  recorded, and
   only then the signature comes back. A store, a keep or a record that fails gives no signature. A key's text and the signed bytes show
   nowhere: not in a fact, a kept key, a span, a log or an error.
 - **A kept public key** holds a version, an algorithm and its SPKI bytes. The `PublicKeys` service is the slot an app fills with its
-  ledger; `SecretsMemory.publicKeys` keeps them in a list for tests. Every version stays readable, so a signature made before a
+  ledger, `@kalfa/secrets/ledger`; `SecretsMemory.publicKeys` keeps them in a list for tests. Every version stays readable, so a signature made before a
   replacement still checks, with `Signer.verify`.
 - **A version is the fingerprint of the public key**, `sha256:` and the SHA-256 of its SPKI in base64url. It is never a hash of the
   key's text, so a ledger holds nothing to test a guess against.
@@ -180,8 +186,42 @@ what its ports need. `Store.Needs` of a store, or of a union of stores, is what 
 
 A use of a secret leaves a fact. `Fetched` holds the name, the store and the version of one fetch, and nothing else; `Signed` is the same
 for one sign, and `Rotated` marks a name that met a version newer than the ones kept. Each is a Schema,
-so a ledger saves exactly those and refuses a name, a store id or a version that is none. The `Recorder` service takes a fact and
-fails with `RecordFailed` when it cannot write, which holds its cause as a `Hidden.Cause`, as `StoreFailed` does.
+so a ledger saves exactly those and refuses a name, a store id or a version that is none. The `Recorder` service takes a fact. A slot of
+its own fails with `RecordFailed` when it cannot write, which holds its cause as a `Hidden.Cause`, as `StoreFailed` does; a slot on the
+ledger fails with the Ledger's own `Unreachable`, `StorageFailed` or `BadRow`, and is refused with its `AdmissionRefused`, `TooBig` or
+`IdReused`. The `PublicKeys` slot fails the same ways, and its read is never refused.
+
+## The ledger
+
+`@kalfa/secrets/ledger` fills both slots from one `RemoteLedger`, so every use is on the ledger before it returns.
+
+```ts
+import * as SecretsLedger from "@kalfa/secrets/ledger";
+
+Secrets.layer({ stores, declared, settings }).pipe(Layer.provide(SecretsLedger.layer));
+// SecretsLedger.layer: Layer<Recorder | PublicKeys, never, RemoteLedger>
+```
+
+- **Two streams for each name.** `secrets/uses/<name>` holds `Fetched` and `Signed`; `secrets/keys/<name>` holds a key's life,
+  `PublicKey` and `Rotated`. Keys live apart so a read of the public keys never scans the uses.
+- **Ids.** A use's id is its kind and 32 random hex digits, drawn once, before the first send, so two uses are two entries and a
+  resent use is one. A key's id is built from its version: `public-key:v:<version>` and `rotated:v:<version>`. A version that is
+  no entry id as it stands (a space, a `/`, a letter past ASCII) is written as `b:` and its UTF-8 bytes in base64url instead. So a
+  second `Rotated` of one version, after a failed keep or from another process, is a resend the ledger answers once.
+- **Entries.** An entry's type is the fact's tag and its body the fact's own encoding: `_tag`, `name`, `store` and `version`. A
+  `PublicKey` body is `name`, `version`, `algorithm` and `spki` in base64url. Secrets sends no metadata, so the stamps fill it.
+- **Errors.** A ledger failure is `SecretsUnavailable` with that failure as its reason, so `Effect.catchReason("SecretsUnavailable",
+  "BadRow", ...)` takes the broken row a retry cannot help. A refusal is `SecretsRefused`, and the use gives no value or signature. A
+  bad entry and a moved head are Secrets' own bugs, so they die. A `PublicKey` entry that does not decode, sits under another id or
+  names another secret is a broken row.
+- **One name, two stores, one version.** `Rotated` names the store, so a second store answering the same version meets the first
+  one's `Rotated` under the same id and is refused, `SecretsRefused` with `IdReused`, on every first sign there. That is a route
+  mistake, and the refusal names it.
+- **The keeping slots**, `SecretsLedger.keeping`, are for the one signing that comes before any ledger connection: a command's own
+  sign-in. Until `Keeping.connect`, they keep each `Signed` and each kept key in memory, under the id each got when kept, and answer
+  reads from memory; any other fact fails `Unreachable`. `connect` makes both slots strict at once, then sends what was kept, in
+  order. A failure stays kept, and the next `connect` sends it again under the same id; a refusal is dropped. `connect` never fails:
+  what went wrong is on its span, `secrets.connect`, as `error.type`. A command that never connects loses what it kept.
 
 ## The memory store
 
