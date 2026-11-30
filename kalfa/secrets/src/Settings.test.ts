@@ -6,7 +6,8 @@ import { SettingGroup } from "@kalfa/config";
 import { Arbitrary, Cause, Effect, Exit, Option, Result, Schema } from "effect";
 import * as EffectJsonSchema from "effect/JsonSchema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
-import { nameTexture, SEED } from "./Secrets.test-support.ts";
+import { settings } from "./Fetch.test-support.ts";
+import { nameTexture, refusedNames, SEED } from "./Secrets.test-support.ts";
 import {
   acceptedRoutes,
   acceptedTables,
@@ -55,6 +56,12 @@ it.effect.prop(
           `${taken.length} routes are read back, each with its name, store and item, in the table's order`,
         ).toEqual(tableOrder(taken));
       }
+
+      const all = yield* decode(toTable(good));
+      const names = Exit.isSuccess(all) ? all.value.map((each) => each.name) : [];
+
+      expect(names[0], "7, an array index, is read first").toBe("7");
+      expect(names.at(-1), "07 is no array index and keeps its written place, last").toBe("07");
 
       for (const each of refusedTables(drawn.texture)) {
         expect(Exit.isFailure(yield* decode(each.value)), `${each.label} is refused`).toBe(true);
@@ -129,9 +136,10 @@ const faultFrom = (exit: Exit.Exit<unknown, SettingGroup.SettingsError>) =>
 const encode = Schema.encodeUnknownResult(SecretsSettings.routes.schema);
 
 // V3. Plants: drop the "one route for each name" check on the list the app reads: (g) encodes, red; drop the title and description of the
-// routes' schema: a refused table says "names no rule", red.
+// routes' schema: a refused table says "names no rule", red. Fix round 1: Fetch.test-support's `settings` with default options: a bad name is
+// dropped, red.
 it.effect.prop(
-  "V3 property: one route for each name, by shape and by name: encoding each list of (g) is refused and each list of (e) encodes to its table, a file that writes one name twice stops the start as no TOML, and a file with each value of (f) stops it invalid, saying secrets.routes is not a table of routes and never that its schema names no rule",
+  "V3 property: one route for each name, by shape and by name: encoding each list of (g) is refused and each list of (e) encodes to its table, a file that writes one name twice stops the start as no TOML, and a file with each value of (f) stops it invalid, saying secrets.routes is not a table of routes and never that its schema names no rule; the fetch laws' stand-in for the values refuses a bad name too",
   { drawn: drawnRoutes },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -156,6 +164,14 @@ it.effect.prop(
         expect(fault?.reason, `(f) ${each.label} is an invalid value`).toBe("invalid");
         expect(fault?.fault, `(f) ${each.label} names the rule`).toContain("secrets.routes is not a table of routes");
         expect(fault?.fault, `(f) ${each.label} names a rule`).not.toContain("Its schema names no rule.");
+      }
+
+      // The fetch laws' stand-in for the group's values decodes as the group does, so a bad name is refused there too, never dropped.
+      for (const each of refusedNames(drawn.texture)) {
+        expect(
+          () => settings([{ name: each.text, store: "memory", item: "x" }]),
+          `the fetch laws' settings refuse a name with ${each.id}`,
+        ).toThrow();
       }
 
       const read = yield* started(toToml(good));

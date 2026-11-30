@@ -51,8 +51,8 @@ const jobName = (index: number, offset: number, tail: string): string =>
   `${Arr.getUnsafe(JOB_FIRST, (index * 13 + offset) % 62)}${tail}`;
 
 /**
- * Jobs in the order a table keeps them: a name that is a whole number first, by its number, then the rest as written. This is JavaScript's
- * own order for an object's keys, and the order `ci.jobs` reads its table back in.
+ * Jobs in the order a table keeps them: a name that is an array index (digits with no leading zero, below 4294967295) first, by its
+ * number, then the rest as written. This is JavaScript's own order for an object's keys, and the order `ci.jobs` reads its table back in.
  */
 export const tableOrder = (jobs: ReadonlyArray<RawJob>): ReadonlyArray<RawJob> =>
   Object.values(Object.fromEntries(jobs.map((each) => [each.name, each])));
@@ -95,6 +95,9 @@ interface Case<A> {
   readonly value: A;
 }
 
+/** The label of the accepted case whose jobs are named constructor, 7, 07 and 4294967295, written last in that order. */
+export const NUMBERED = "jobs named constructor, 7, 07 and 4294967295, written last";
+
 /** Settings the schema takes: one made for each kind of the plan's (a), the edges included. */
 export const acceptedSettings = (texture: SettingsTexture): ReadonlyArray<Case<RawSettings>> => {
   const drawn = settingsFrom(texture);
@@ -125,14 +128,17 @@ export const acceptedSettings = (texture: SettingsTexture): ReadonlyArray<Case<R
     },
     { label: "five slots, the default's count", value: { ...drawn, slots: 5 } },
     {
-      // A key every object inherits, and a whole number written last: the table keeps the number first.
-      label: "a job named constructor and one named 7, written last",
+      // A key every object inherits, and whole numbers written last: the table keeps 7, an array index, first, and 07 and 4294967295,
+      // which are no array index, where they were written.
+      label: NUMBERED,
       value: {
         ...drawn,
         jobs: [
-          ...drawn.jobs.filter((each) => each.name !== "constructor" && each.name !== "7"),
+          ...drawn.jobs.filter((each) => !["constructor", "7", "07", "4294967295"].includes(each.name)),
           { name: "constructor", counts: true },
           { name: "7", counts: false },
+          { name: "07", counts: false },
+          { name: "4294967295", counts: false },
         ],
       },
     },

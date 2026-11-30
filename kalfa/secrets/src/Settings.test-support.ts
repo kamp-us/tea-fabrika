@@ -21,7 +21,10 @@ export const toTable = (
 ): Record<string, { readonly store: string; readonly item: string }> =>
   Object.fromEntries(routes.map(({ name, store, item }) => [name, { store, item }]));
 
-/** Routes in the order a table keeps them: a name that is a whole number first, by its number, then the rest as written. */
+/**
+ * Routes in the order a table keeps them: a name that is an array index (digits with no leading zero, below 4294967295) first, by its
+ * number, then the rest as written.
+ */
 export const tableOrder = (routes: ReadonlyArray<Route>): ReadonlyArray<Route> =>
   Object.values(Object.fromEntries(routes.map((each) => [each.name, each])));
 
@@ -30,12 +33,12 @@ const part = (texture: Texture, length: number): string =>
   `${Arr.getUnsafe(texture.segments, 0)}${"x".repeat(64)}`.slice(0, length);
 
 /**
- * Routes the setting takes, the plan's (e): each accepted name, a name with a 64-character part and a name that is a whole number, written
- * last, to a store id the setting takes. The names are distinct.
+ * Routes the setting takes, the plan's (e): each accepted name, a name with a 64-character part, and 7, an array index, and 07, which is
+ * none, written last, each to a store id the setting takes. The names are distinct.
  */
 export const acceptedRoutes = (texture: Texture): ReadonlyArray<Route> => {
   const stores = acceptedStoreIds(texture);
-  const names = [...new Set([...acceptedNames(texture).map((each) => each.text), part(texture, 64), "7"])];
+  const names = [...new Set([...acceptedNames(texture).map((each) => each.text), part(texture, 64), "7", "07"])];
 
   return names.map((name, index) => ({
     name,

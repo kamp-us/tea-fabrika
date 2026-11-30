@@ -10,6 +10,7 @@ import { SEED } from "./BuildHost.test-support.ts";
 import {
   acceptedJobs,
   acceptedSettings,
+  NUMBERED,
   refusedJobs,
   refusedSettings,
   settingsFrom,
@@ -71,6 +72,19 @@ it.effect.prop(
           ...accepted.value,
           jobs: tableOrder(accepted.value.jobs),
         });
+
+        if (accepted.label === NUMBERED && Exit.isSuccess(exit)) {
+          const names = exit.value.jobs.map((job) => job.name);
+
+          expect(names.indexOf("7"), "7, an array index, comes before the names as written").toBeLessThan(
+            names.indexOf("constructor"),
+          );
+          expect(names.slice(-3), "07 and 4294967295 are no array index and keep their written place").toEqual([
+            "constructor",
+            "07",
+            "4294967295",
+          ]);
+        }
       }
 
       const base = settingsFrom(drawn);
@@ -179,7 +193,8 @@ it.effect.prop(
 
 const NO_RULE = "Its schema names no rule.";
 
-// A13. Plant: drop the title and description of `ci.jobs`' schema: a refused table says "names no rule", red.
+// A13. Plant: drop the title and description of `ci.jobs`' schema: a refused table says "names no rule", red. Fix round 1: a description with
+// no quoted example: a person who writes `lint.fast` bare gets no hint, red.
 it.effect.prop(
   "A13 property: every refusal names its rule: for each setting of the package, each refused value of (b) stops the start with a fault that names the setting and does not say its schema names no rule, and ci.jobs' fault says it is not a table of jobs",
   { drawn: settingsTexture },
@@ -202,6 +217,7 @@ it.effect.prop(
 
         if (refused.key === "ci.jobs") {
           expect(fault, `${refused.label} says what ci.jobs is`).toContain("ci.jobs is not a table of jobs");
+          expect(fault, `${refused.label} shows a name with a dot quoted`).toContain('"lint.fast" = {');
         }
       }
     }),
