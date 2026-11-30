@@ -115,11 +115,13 @@ const badFields = ({
   })),
 ];
 
-// The good things (a sample of the odd good ones first), a spot among them, and what a bad one is made of.
+// The good things (a sample of the odd good ones first), a spot among them, what a bad one is made of, and which
+// bad case a run tries. `which` is its own draw, so the bad case is not tied to the spot.
 const withABadOne = Arbitrary.all({
   list: items,
   odd: oddItems,
   spot: between(0, 1000),
+  which: between(0, 1000000),
   code: goodCode,
   fields: goodFields,
   blanks: blank,
@@ -129,11 +131,31 @@ const withABadOne = Arbitrary.all({
 // D6. Plant: append the report before it is checked, and the bad one is collected; or fail with the error
 // instead of dying, and the exit holds a typed failure; or count only space, tab and line feed as blank, and a
 // hint of a no-break space is collected; or drop the first-part rule from `isRepoPath`, and a repo place that
-// starts with `~/` is collected. A plant of D2, D3, D18, D19 or D20 that refuses a kind of odd good report can
-// make it die before the spot, so the list before the spot is short.
+// starts with `~/` is collected.
 describe("D6, bad fields die and report nothing", () => {
   it.effect.prop(
     "a report with a blank message or hint, or a bad place of any kind, dies with a SchemaError and collects nothing",
+    { bad: Arbitrary.all({ code: goodCode, fields: goodFields, blanks: blank, parts: placeParts }) },
+    ({ bad }) =>
+      Effect.gen(function* () {
+        // Each run tries every kind of bad fields, one after the other, each under its own Layer and with nothing
+        // reported before it: the reports before are the next law's job.
+        for (const { name, fields } of badFields(bad)) {
+          // The exit and what the Layer holds are read in one provide: the Layer is gone after it.
+          const run = yield* observed(bad.code, fields);
+
+          expect(diedOfSchemaError(run.exit), name).toBe(true);
+          expect(run.reported, name).toEqual([]);
+        }
+      }),
+    { arbitrary: { seed: SEED, runs: 100 } },
+  );
+
+  // D6, the reports before. Plant: a plant of D2, D3, D18, D19 or D20 that refuses a kind of odd good report makes
+  // it die before the spot, so the list before the spot is short; or drop what the Layer holds when a report dies,
+  // and the list is empty.
+  it.effect.prop(
+    "the good reports before a bad one stay, in order, and the run dies with a SchemaError",
     { shape: withABadOne },
     ({ shape }) =>
       Effect.gen(function* () {
@@ -141,19 +163,16 @@ describe("D6, bad fields die and report nothing", () => {
         const good = [...shape.odd.filter((_, index) => index % 8 === shape.spot % 8), ...shape.list];
         // The reports before the spot: those up to a drawn spot, and then all of them.
         const befores = [good.slice(0, shape.spot % (good.length + 1)), good];
-
-        // Each run puts every kind of bad fields at the spot, one after the other, each under its own Layer.
+        // One bad case per run, drawn from every kind of bad fields.
         const bads = badFields({ fields: shape.fields, blanks: shape.blanks, parts: shape.parts });
+        const { name, fields } = Arr.getUnsafe(bads, shape.which % bads.length);
 
         for (const before of befores) {
-          for (const { name, fields } of bads) {
-            // The exit and what the Layer holds are read in one provide: the Layer is gone after it.
-            const run = yield* observed(shape.code, fields, before);
+          const run = yield* observed(shape.code, fields, before);
 
-            expect(diedOfSchemaError(run.exit), name).toBe(true);
-            // The reports before the spot stay, and the bad one is not among them.
-            expect(run.reported, name).toEqual(expected(before));
-          }
+          expect(diedOfSchemaError(run.exit), name).toBe(true);
+          // The reports before the spot stay, and the bad one is not among them.
+          expect(run.reported, name).toEqual(expected(before));
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },

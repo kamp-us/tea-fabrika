@@ -2,7 +2,7 @@
 // it by its name and it runs only in a proof run and on main's full run, anonymously, with no token. It reads three things once, then
 // checks them against what the stand-in's replies copy (the vectors are what GitHub sent on 2026-11-23). GitHub counts an anonymous
 // address at 60 reads an hour, and a shared runner may have used them up, so the law asks `GET /rate_limit` first, which GitHub does
-// not count, and skips with a plain reason when too few are left, or when a read answers the limit's own message. Any other failure
+// not count, and skips with a plain reason when too few are left, or when a read fails with `RateLimited`. Any other failure
 // fails. I2 is the same for `pages`: it reads the branches of octocat/Hello-World, one to a page, and checks that the link GitHub writes
 // is followed to the end.
 import { expect, it } from "@effect/vitest";
@@ -35,12 +35,8 @@ const live = GitHubLive.layer({
   settings: liveSettings({}),
 }).pipe(Layer.provide(FetchHttpClient.layer));
 
-/** Whether a failure is GitHub saying the limit is used up. */
-const limited = (error: GitHub.GitHubError | GitHub.RateLimited): boolean =>
-  Predicate.isTagged(error, "GitHubError") &&
-  Predicate.isTagged(error.reason, "ClientError") &&
-  (error.reason.status === 403 || error.reason.status === 429) &&
-  (error.reason.message ?? "").startsWith("API rate limit exceeded");
+/** Whether a failure is GitHub saying the limit is used up: the client reads that from the reply's headers. */
+const limited = (error: GitHub.GitHubError | GitHub.RateLimited): boolean => Predicate.isTagged(error, "RateLimited");
 
 // I1. Plant: drop the `user-agent` header (GitHub answers 403 with HTML); skip on every 403 and not only the rate limit's (the no-user-agent
 // 403 skips); send `X-GitHub-Api-Version: 2026-13-99` (GitHub answers 400).

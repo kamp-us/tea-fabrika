@@ -139,7 +139,14 @@ the `GitHub` service gives.
 
 - `ClientError`: GitHub answered 4xx. It holds the `status`, and a `message`, a `documentationUrl` and `errors` exactly when
   GitHub's body had them, each read on its own, so a field of another kind never hides the others. `errors` is a list of
-  objects or texts, or the one text GitHub sometimes sends. A rate limit answer (403 or 429) is a `ClientError` too.
+  objects or texts, or the one text GitHub sometimes sends. A 403 or 429 that GitHub marks as a rate limit is not one: it is
+  `RateLimited`.
+- `RateLimited`: GitHub said to wait, on a 403 or 429. The live client and the fake read it from the reply. `limit` is
+  `secondary` when the message names a "secondary rate", `primary` when `x-ratelimit-remaining` is `0`, and `secondary` again
+  for a `retry-after` alone or any 429. `until` is, for primary, `x-ratelimit-reset`, else `retry-after`, else one minute from
+  now; for secondary, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply.
+  `resource` is `x-ratelimit-resource`, there only when GitHub sent one. A 403 that only says "API rate limit exceeded" in its
+  message, with no header, stays a `ClientError`. Nothing waits or sends again.
 - `ServerError`: GitHub answered 5xx. `mayHaveApplied` is `true` for a write, which GitHub may have carried out before it
   failed, and `false` for a read.
 - `Unavailable`: the request got no answer at all. It comes from a live client, never from `call` alone. `mayHaveApplied` is as
@@ -161,8 +168,10 @@ wrapper for a cause is told, in the lint config and by name, to leave this class
 ## The span
 
 Each call runs in one span, `github.call`, with `http.request.method`, `kalfa.github.operation` (the route text) and, once a
-reply came, `http.response.status_code`. No path, query, header or value is put in it. The package never logs and never
-prints.
+reply came, `http.response.status_code`. A logged-in call that was sent again also has `kalfa.github.skew`, the whole
+seconds GitHub's clock is ahead of ours that the JWT was signed again with, or `kalfa.github.retries`, how many times a 401
+was sent again; each is there only when it happened. No path, query, header or value is put in it. The package never logs
+and never prints.
 
 ## Call the real GitHub
 
@@ -251,6 +260,14 @@ const live = GitHubLive.layer({ login: bot, settings });
   (`GitHub.Login.Permissions`). An empty list, an empty set, an unknown permission and a level GitHub lacks do not build.
 - **auth-app's one request goes through this client**: the token route is sent with `GitHub.call`, so it gets the same
   address, headers, redirect rules, span and errors as any call, and the fake below can answer it.
+- **Clock skew.** When GitHub refuses a request sent with the App's JWT because the JWT's time is off by its clock (its
+  `iat` and `exp` texts, at any status of 400 or more), the request is signed again on GitHub's clock, read from the reply's
+  `date` header, and sent once more; what comes back then is the answer. With no `date` that reads, the call fails with
+  GitHub's own `ClientError`. The difference is not kept, as in auth-app's own `hook`, which this client does not use.
+- **A new token's first 401.** A request sent with the installation token that gets a 401 is sent again with the same token
+  after 1 s, then 2 s, then 3 s..., while each try starts within 5 seconds of the token's making: a new token may not have
+  reached all of GitHub's servers. After the last try the call fails with GitHub's own 401. A call's own `token` and an
+  `auth: "none"` route are never sent again.
 - **What never shows:** no form of the key, a JWT or an installation token is in an error, a span or a log line.
 
 ### A narrowed token of your own
@@ -303,7 +320,9 @@ const layer = GitHubTest.layer([
   when no body was sent. A route whose only 2xx is not 200 asks for the status: `answer(CancelRun, f, { status: 202 })`. The
   value is part of the description's answer: every key is optional, at any depth, and a key the description lacks does not
   compile. Fields the caller does not read are fine, as GitHub sends them.
-- **`refuse(op, said)`** replies with a 4xx and GitHub's own error body, which `call` reads as it reads GitHub's.
+- **`refuse(op, said)`** replies with a 4xx and GitHub's own error body, which `call` reads as it reads GitHub's. The fake runs
+  the live client's rate-limit rule, so `refuse` with status 429, or a 403 whose message names a secondary rate limit, fails
+  with `RateLimited`.
 - **A login** is not needed: the fake stands where the live Layer goes, so a caller's test never logs in. A request the fake is
   handed says who it would go as in `auth` (`Login`, `App`, `None` or `Token`). This package's own laws log in as the App and as
   an installation over this fake, with throwaway keys, in Node and in workerd.

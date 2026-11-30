@@ -1,9 +1,9 @@
-// R1 to R7 and R9: what a program does when it runs, checked against a plain model that folds the same steps with no tea and no Effect. They run in
+// R1 to R7, R9 and E1 to E3: what a program does when it runs, checked against a plain model that folds the same steps with no tea and no Effect. They run in
 // memory on every pull request: the only journal is memory, and no law starts anything real. Every drawn run applies every class the plan names (see
 // `Program.test-support.ts`), so no run can pass on less.
 import { isDeepStrictEqual } from "node:util";
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Effect, Predicate, Schema, Stream } from "effect";
+import { Arbitrary, Cause, Effect, Exit, Predicate, Schema, Stream } from "effect";
 import { Journal, Program, State } from "./index.ts";
 import {
   argsProgram,
@@ -26,11 +26,13 @@ import {
   Plain,
   processSteps,
   quietProgram,
+  reasons,
   recording,
   SEED,
   stepsProgram,
   twinnings,
   twinSteps,
+  typedSteps,
   usedAlone,
   word,
   writingOutputs,
@@ -54,21 +56,18 @@ const agree = (seen: Observed, want: ReturnType<typeof expected>, label: string)
 
 // R1. Plant: read from the Model and not the step's buffer, and (b) is red; save one result message per write, keeping the first, and (c) is red;
 // let `update` start from the value before the step, and (d) is red; save a state's default at its first read, and (g) is red, the save holds a name
-// never written; skip outputs for a step with no writes, and (l) is red; emit an output at start, and (a) is red; keep a failed step's writes, and (e)
-// is red.
+// never written; skip outputs for a step with no writes, and (l) is red; emit an output at start, and (a) is red. A typed failure's ending, and its
+// plant (keep a failed step's writes), moved to E1.
 it.effect.prop(
-  "R1 property: steps agree with the plain model: one output after each step that ended well and none before the first, a read sees the step's own writes, and a typed failure ends the stream with that error and keeps none of the step's writes",
+  "R1 property: steps agree with the plain model: one output after each step that ended well and none before the first, and a read sees the step's own writes",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
-      const ok = okSteps(draw);
-      const messages = [...ok, ...endingWith(draw, endings(draw).fail, "fail", ok.length)];
+      const messages = okSteps(draw);
       const seen = yield* execute(generator, messages);
 
-      agree(seen, expected("steps", messages), "a run that ends with a typed failure");
-      expect(seen.outputs.length, "one output for each step that ended well, and none for the one that failed").toBe(
-        ok.length,
-      );
+      agree(seen, expected("steps", messages), "a run whose steps all end well");
+      expect(seen.outputs.length, "one output for each step").toBe(messages.length);
 
       // (a) an empty input stream shows nothing and saves nothing
       const none = yield* execute(generator, []);
@@ -78,6 +77,107 @@ it.effect.prop(
       expect(endedAs(none.exit, { kind: "done" }), "and the stream ends well").toBe(true);
     }),
   check(200),
+);
+
+// E1. Plant: emit outputs after a failed step, and (t) is red; fold a failed step's writes, and (w) is red; never clear the kept failure after reading
+// it, and (r) is red, the good step after two failed ones is taken as failed; sort `Cause.hasInterrupts` before `Cause.hasFails`, and (i) is red; fail
+// the stream at its end when a step failed, and (g) is red.
+it.effect.prop(
+  "E1 property: a typed error is reported and the process goes on: the stream ends well, it emits one output after each step that ended well and none after a failed one, each as the plain model says with a failed step's writes skipped, no save holds them, and the reporter hears each failed step's error exactly once, in order, and nothing else",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const messages = typedSteps(draw);
+      const want = expected("steps", messages);
+      const seen = yield* execute(generator, messages);
+
+      agree(seen, want, "a run whose steps end well or fail typed");
+      expect(want.end, "the plain model goes on to the end too").toEqual({ kind: "done" });
+      expect(seen.outputs.length, "one output for each step that ended well, and none for a failed one").toBe(
+        messages.filter((message) => message.ending === "ok").length,
+      );
+      expect(seen.heard, "the reporter hears each failed step's Cause once, in order, and nothing else").toEqual(
+        want.reported,
+      );
+      expect(want.reported.length, "the run has failed steps").toBe(
+        messages.filter((message) => message.ending !== "ok").length,
+      );
+    }),
+  check(200),
+);
+
+/** The reasons of the Cause a run ended with, or none when it ended well. */
+const ended = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
+  Exit.isFailure(exit) ? reasons(exit.cause) : [];
+
+// E2. Plant: sort `Cause.hasFails` before `Cause.hasDies`, and (m) is red, it is reported and the run goes on; report every failure the engine's sink
+// hears, and (d) is red.
+it.effect.prop(
+  "E2 property: a defect ends the process: a step whose Cause holds a defect, alone or beside a typed error, ends the stream with that step's Cause untouched, no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const prefix = beforeEnd(draw);
+      const id = prefix.length;
+      const ops = endings(draw).die;
+
+      const runs = [
+        { ending: "failAndDie", cause: [`fail refused ${id}`, `die defect ${id}`] },
+        { ending: "die", cause: [`die defect ${id}`] },
+        { ending: "throw", cause: [`die Error: defect ${id}`] },
+      ] as const;
+
+      for (const { ending, cause } of runs) {
+        const all = [...prefix, ...endingWith(draw, ops, ending, id)];
+        const seen = yield* execute(generator, all);
+        const label = `a step that ends with ${ending}`;
+
+        agree(seen, expected("steps", all), label);
+        expect(ended(seen.exit), `${label}: the stream ends with the step's own Cause, untouched`).toEqual(cause);
+        expect(seen.outputs.length, `${label}: the steps before it are shown, and it and the one after are not`).toBe(
+          prefix.length,
+        );
+        expect(seen.reads.length, `${label}: no step after it runs`).toBe(ending === "throw" ? id : id + 1);
+        expect(seen.heard, `${label}: the reporter hears nothing`).toEqual([]);
+      }
+    }),
+  check(100),
+);
+
+// E3. Plant: keep 2126's guard, which turns an interrupt-only Cause back into an interrupt, and (s) is red, an output follows; tell a self-interrupt by
+// the step fiber's own id in `Cause.interruptors`, and (c) is red.
+it.effect.prop(
+  "E3 property: a step that interrupts itself is a defect: a step whose Cause is interrupt-only, by its own interrupt or a joined child's, ends the stream with a defect that names the program and holds the step's Cause, no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing",
+  { draw: draws },
+  ({ draw }) =>
+    Effect.gen(function* () {
+      const prefix = beforeEnd(draw);
+      const id = prefix.length;
+
+      for (const ending of ["interrupt", "childInterrupted"] as const) {
+        const all = [...prefix, ...endingWith(draw, endings(draw).die, ending, id)];
+        const seen = yield* execute(generator, all);
+        const label = `a step that ends with ${ending}`;
+
+        agree(seen, expected("steps", all), label);
+        expect(defectMessage(seen.exit), `${label}: the defect names the program`).toBe(
+          "program steps: a step interrupted itself",
+        );
+        expect(ended(seen.exit), `${label}: the stream ends with that one defect`).toEqual([
+          "die Error: program steps: a step interrupted itself",
+        ]);
+        expect(
+          Exit.isFailure(seen.exit) && Cause.hasInterruptsOnly(seen.exit.cause),
+          `${label}: the stream does not end as an interrupt`,
+        ).toBe(false);
+        expect(seen.outputs.length, `${label}: the steps before it are shown, and it and the one after are not`).toBe(
+          prefix.length,
+        );
+        expect(seen.reads.length, `${label}: no step after it runs`).toBe(id + 1);
+        expect(seen.heard, `${label}: the reporter hears nothing`).toEqual([]);
+      }
+    }),
+  check(100),
 );
 
 // R2. Plant: catch a step's defect and go on to the next message, and (f) is red; save the value unencoded when encoding fails, and (i) is red; delete

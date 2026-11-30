@@ -12,6 +12,7 @@ import type { Schema } from "effect";
 import { Duration, Effect, Layer } from "effect";
 import * as GitHub from "./GitHub.ts";
 import type * as Check from "./internal/Check.ts";
+import * as limit from "./internal/limit.ts";
 
 /** The reply's content type: GitHub's JSON. */
 const HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
@@ -161,7 +162,8 @@ export const answer = <
  * **Details**
  *
  * The reply goes through `call`'s real reading, so a test sees the `ClientError` a caller would. Each field given is in the
- * body, and each left out is not.
+ * body, and each left out is not. A 429, or a 403 whose message names a secondary rate limit, fails as `RateLimited`, as the
+ * live client does.
  *
  * @category constructors
  */
@@ -189,6 +191,7 @@ export const refuse = (
  * **Details**
  *
  * The answer is found in the list, in order, never by a record lookup. A request no answer covers dies, naming the route.
+ * A reply that GitHub would mark as a rate limit fails as `RateLimited`, by the live client's own rule, at the Clock's time.
  * `poll` is how often a watch asks again: 30 seconds by default.
  *
  * @category layers
@@ -203,7 +206,7 @@ export const layer = (
 
       return found === undefined
         ? Effect.die(`no fake answer covers ${request.route}: declare one with GitHubTest.answer or GitHubTest.refuse`)
-        : Effect.succeed(found.reply(request));
+        : limit.pass(request.route, found.reply(request));
     },
     poll: Duration.fromInputUnsafe(options?.poll ?? POLL),
   });
