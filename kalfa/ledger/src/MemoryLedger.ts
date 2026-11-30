@@ -82,8 +82,6 @@ const isSettings = Schema.is(Settings);
 
 const isRevision = Schema.is(Revision);
 
-const isNames = Schema.is(Schema.Array(Schema.String));
-
 const isRefusal = Schema.is(Refusal);
 
 /** One append's decision and keep, on the state it read. */
@@ -269,7 +267,7 @@ const run = <A>(
 
       const types = told.success;
 
-      if (types !== undefined && (!isNames(types) || types.length === 0)) {
+      if (types !== undefined && (!Checks.isNames(types) || types.length === 0)) {
         throw new Error(`types must be a list of at least one name: got ${Checks.shown(types)}`);
       }
 
@@ -452,7 +450,7 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Ledger | Remot
         const types = told.success;
 
         if (types !== undefined) {
-          if (!isNames(types)) {
+          if (!Checks.isNames(types)) {
             return yield* Effect.die(new Error(`types must be a list of names: got ${Checks.shown(types)}`));
           }
 

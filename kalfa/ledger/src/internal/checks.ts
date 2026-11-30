@@ -86,6 +86,19 @@ export const isName = (value: string): boolean => isText(value) && value !== "";
  */
 export const isEntryId = (value: EntryId): boolean => isId(value);
 
+const isStrings = Schema.is(Schema.Array(Schema.String));
+
+/**
+ * A list of names a read may be told as its `types`, empty or not. A list whose look throws, a Proxy past the types, is no list of names: this never throws.
+ *
+ * @category checks
+ */
+export const isNames = (value: ReadonlyArray<string>): boolean =>
+  Result.getOrElse(
+    Result.try(() => isStrings(value)),
+    () => false,
+  );
+
 /**
  * The `types` a read was told, read once, as a guard's message shows it on the way out: options whose read throws, a getter or a Proxy, are options that
  * are wrong, and the message names `options`. A plain read and a step's read both ask this, so the two give the same answer. It never throws.
