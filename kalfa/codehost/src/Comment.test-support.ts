@@ -122,11 +122,13 @@ export interface CommentWorld {
     readonly c: ReadonlyArray<Aimed>;
     readonly w: ReadonlyArray<Unheld>;
     readonly m: ReadonlyArray<Unheld>;
+    /** Held in the look-alike `Y` only, as the other kind. */
+    readonly m2: ReadonlyArray<Unheld>;
     readonly n: ReadonlyArray<Unheld>;
   };
   /** The targets a comment posts on: (a), (b) and (c). */
   readonly held: ReadonlyArray<Aimed>;
-  /** The targets a comment is refused on: (w), (m) and (n). */
+  /** The targets a comment is refused on: (w), (m), (m2) and (n). */
   readonly unheld: ReadonlyArray<Unheld>;
   /** (t1) to (t5). */
   readonly texts: ReadonlyArray<Texted>;
@@ -202,6 +204,18 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
         refused: "missing",
       },
     ],
+    m2: [
+      {
+        label: "(m2) an issue held in the look-alike only, as a change request",
+        on: onIssue(here, n + 30),
+        refused: "missing",
+      },
+      {
+        label: "(m2) a change request held in the look-alike only, as an issue",
+        on: onChangeRequest(here, n + 20),
+        refused: "missing",
+      },
+    ],
     n: [
       { label: "(n) an issue held nowhere", on: onIssue(here, n + 99), refused: "missing" },
       { label: "(n) a change request held nowhere", on: onChangeRequest(here, n + 99), refused: "missing" },
@@ -219,7 +233,7 @@ export const commentWorld = (drawn: CommentScene): CommentWorld => {
     mark: world.marker,
     targets,
     held: [...targets.a, targets.b, ...targets.c],
-    unheld: [...targets.w, ...targets.m, ...targets.n],
+    unheld: [...targets.w, ...targets.m, ...targets.m2, ...targets.n],
     texts,
     line: texts[0]?.text ?? commentText(world.marker),
     troubles: [
@@ -275,6 +289,17 @@ export const reachedComments = (world: CommentWorld): string => {
           (each) => !heldAs(each.on, here) && !heldAsOther(each.on, here) && heldAs(each.on, there),
         ),
     ],
+    [
+      "m2",
+      new Set(world.targets.m2.map((each) => each.on._tag)).size === 2 &&
+        world.targets.m2.every(
+          (each) =>
+            !heldAs(each.on, here) &&
+            !heldAsOther(each.on, here) &&
+            !heldAs(each.on, there) &&
+            heldAsOther(each.on, there),
+        ),
+    ],
     ["n", world.targets.n.length === 2 && world.targets.n.every((each) => nowhere(each.on))],
     [
       "w",
@@ -303,7 +328,7 @@ export const reachedComments = (world: CommentWorld): string => {
   return classes.flatMap(([id, yes]) => (yes ? [id] : [])).join(" ");
 };
 
-export const COMMENT_REACHED = "a b c m n w t1 t2 t3 t4 t5 f";
+export const COMMENT_REACHED = "a b c m m2 n w t1 t2 t3 t4 t5 f";
 
 // ---------------------------------------------------------------------------------------------------------
 // Blank texts (k)
