@@ -4,7 +4,7 @@
  * What `serve` keeps in a socket's attachment: the connection's id, whether its frames are traced, whether it is closing, how many frames it handled, and its note.
  */
 import type * as Cloudflare from "@alchemy.run/cloudflare";
-import { Schema } from "effect";
+import { Function, Schema } from "effect";
 import type { Effect } from "effect";
 
 /** The two calls of a held socket that the attachment needs. */
@@ -23,12 +23,7 @@ export const State = Schema.Struct({
   note: Schema.optionalKey(Schema.Json),
 });
 
-/**
- * The attachment with the note under the app's own schema, in its JSON form, so what the platform clones is what the schema writes.
- *
- * @internal
- */
-export const Held = <A, RD, RE>(note: Schema.Codec<A, unknown, RD, RE>) =>
+const held = <A, RD, RE>(note: Schema.Codec<A, unknown, RD, RE>) =>
   Schema.Struct({
     id: Schema.String,
     traceFrames: Schema.Boolean,
@@ -36,6 +31,18 @@ export const Held = <A, RD, RE>(note: Schema.Codec<A, unknown, RD, RE>) =>
     frames: Schema.Int,
     note: Schema.optionalKey(Schema.toCodecJson(note)),
   });
+
+// Each note schema's attachment schema, built on its first use and held only while the app holds its note schema.
+const helds = Function.memoize((note: Schema.Codec<unknown, unknown, unknown, unknown>) => held(note));
+
+/**
+ * The attachment with the note under the app's own schema, in its JSON form, so what the platform clones is what the schema writes.
+ *
+ * @internal
+ */
+export const Held = <A, RD, RE>(note: Schema.Codec<A, unknown, RD, RE>) =>
+  // The one cast: the cache cannot carry each key's type, and the value was built from this very key.
+  helds(note) as ReturnType<typeof held<A, RD, RE>>;
 
 /**
  * Reads the gateway's state from a socket's attachment.
