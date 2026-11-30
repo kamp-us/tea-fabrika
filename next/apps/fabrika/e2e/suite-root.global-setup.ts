@@ -8,7 +8,8 @@
 // after an interruption: main, the process that outlives it, owns the cleanup. Vitest skips a
 // globalSetup's teardown on SIGINT and SIGTERM (it ends main through `process.exit()` without
 // closing), but Node runs `exit` listeners on `process.exit()`, so the sweep is also one of those.
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { join } from "node:path";
 import type { TestProject } from "vitest/node";
 import { sweep } from "./suite-root.sweep.ts";
 
@@ -21,6 +22,8 @@ declare module "vitest" {
 /** Makes this process's suite root, hands it to every worker, and sweeps it on main's `exit` and as teardown. */
 const setup = (project: Pick<TestProject, "provide">) => {
   const root = mkdtempSync("/tmp/e2e.");
+  // Made once, here: a note after the sweep then fails, and never brings a swept root back.
+  mkdirSync(join(root, "pids"));
   project.provide("suiteRoot", root);
   const onExit = () => sweep(root);
   process.on("exit", onExit);
