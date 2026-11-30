@@ -237,7 +237,7 @@
     },
     { "files": ["next/packages/libfabrika/src/runtime/StartChildTest.ts"], "rules": { "max-lines": ["error", 2296] } },
     { "files": ["next/packages/libfabrika/src/settings/TomlEdit.test.ts"], "rules": { "max-lines": ["error", 1049] } },
-    { "files": ["next/packages/libfabrika/src/tasks/TasksTest.ts"], "rules": { "max-lines": ["error", 1338] } },
+    { "files": ["next/packages/libfabrika/src/tasks/TasksTest.ts"], "rules": { "max-lines": ["error", 1261] } },
     {
       "files": ["next/packages/libfabrika/src/telemetry/Sink.integration.test.ts"],
       "rules": { "max-lines": ["error", 1770] }
