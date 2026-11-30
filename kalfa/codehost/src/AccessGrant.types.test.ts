@@ -34,6 +34,19 @@ type KeyHere<V, Path extends string> =
           : never
     : never;
 
+/** A type nothing real has: a return that fits a key of it is `any`, `never` or a key with a `never` or `any` service, so it is no reader. */
+declare const nothing: unique symbol;
+
+/**
+ * `Path()` when some call signature of `V` returns a key whose service is a proof. Read by assignability, which tries every signature: `infer`
+ * reads only the last one, so a reader in an earlier overload would hide.
+ */
+type ReaderHere<V, Path extends string> = V extends (...args: never) => Context.Key<unknown, AccessGrant.Proof>
+  ? V extends (...args: never) => Context.Key<unknown, typeof nothing>
+    ? never
+    : `${Path}()`
+  : never;
+
 /** The path of one key of a value: its name, or `[symbol]`. */
 type Step<Path extends string, K> = K extends string | number ? `${Path}.${K}` : `${Path}.[symbol]`;
 
@@ -43,6 +56,7 @@ type PathsBelow<V, Path extends string, D> =
     ? never
     :
         | KeyHere<V, Path>
+        | ReaderHere<V, Path>
         | ([D] extends [0]
             ? never
             :
