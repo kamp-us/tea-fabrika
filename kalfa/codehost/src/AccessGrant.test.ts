@@ -464,9 +464,9 @@ it.prop(
 );
 
 // V9. Plant: lowercase in `object`; sort `ordered` by name (red: postCheck before push); let `Actions` take a repeat; leave `answered` out of
-// `GrantRefused`.
+// `GrantRefused`; drop the list check from `Actions`' guard (null dies); drop its `toCodecJson` link (its JSON Schema is `{}`).
 it.prop(
-  "V9 the words: ACTIONS is the glossary's eight in order, Actions refuses empty, repeats and another order, ask orders and drops repeats, object is repository: and the path byte for byte, exactly gives the ask back, and Asked, Given and GrantRefused, each with what the host gives, round trip through JSON and are equal by fields",
+  "V9 the words: ACTIONS is the glossary's eight in order, Actions refuses empty, repeats and another order, and anything that is no list of actions with a typed refusal, never a defect, and its JSON Schema is a non-empty array of the eight, ask orders and drops repeats, object is repository: and the path byte for byte, exactly gives the ask back, and Asked, Given and GrantRefused, each with what the host gives, round trip through JSON and are equal by fields",
   { drawn: grantScene },
   ({ drawn }) => {
     const world = grantWorld(drawn);
@@ -511,6 +511,37 @@ it.prop(
     }
 
     expect(decodes([]), "Actions refuses an empty list").toBe(false);
+
+    // What is no list of actions at all is a typed refusal, never a defect.
+    const refusesTyped = (label: string, value: unknown) => {
+      const exit = Schema.decodeUnknownExit(AccessGrant.Actions)(value);
+
+      expect(Exit.isFailure(exit) && !Cause.hasDies(exit.cause), `${label}: a typed refusal, never a defect`).toBe(
+        true,
+      );
+    };
+    const drawnList = world.asks.b.actions;
+
+    for (const [label, value] of [
+      ["null", null],
+      ["a number", 1],
+      ["a string", "read"],
+      ["an unknown action", ["nope"]],
+      ["an action and a number", ["read", 1]],
+      ["an array-like object", { length: 1, 0: "read" }],
+      ["the drawn list and an unknown action", [...drawnList, "nope"]],
+      ["the drawn list and a number", [...drawnList, 1]],
+      ["the drawn list as an array-like object", { ...drawnList, length: drawnList.length }],
+    ] as const) {
+      refusesTyped(label, value);
+    }
+
+    expect(
+      Schema.toJsonSchemaDocument(AccessGrant.Actions),
+      "Actions' JSON Schema: a non-empty array of the eight actions, as before it was a declaration",
+    ).toEqual(
+      Schema.toJsonSchemaDocument(Schema.Array(Schema.Literals(AccessGrant.ACTIONS)).check(Schema.isMinLength(1))),
+    );
     expect(decodes(["push", "postCheck"]), "push comes before postCheck").toBe(true);
     expect(AccessGrant.object(world.repository), "the object, byte for byte").toBe(`repository:${world.repository}`);
     expect(AccessGrant.object(world.folded), "and in the other case, as written").toBe(`repository:${world.folded}`);
