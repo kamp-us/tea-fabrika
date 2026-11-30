@@ -1,7 +1,16 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": ["**/fixtures/**", "**/experiments/results/**", ".claude/**", "vendor/**"],
-  "rules": { "max-lines": ["error", 1000] },
+  "rules": {
+    "max-lines": ["error", 1000],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "mapUnsafe",
+        "message": "An Effect context's mapUnsafe is its live map. Read a service with Context.get, getOption or getOrUndefined."
+      }
+    ]
+  },
   // Files already over 1,000 lines, each capped at its size today: may shrink, never grow. Exact paths, never globs.
   // Kept here, not per package (0098): each entry is a debt to pay down, and lint runs with --disable-nested-config.
   // Delete an entry when its file is split. Regenerate: .kalfa/quests/max-lines-PLAN.md, "How the list is made".
@@ -212,6 +221,9 @@
       "rules": { "max-lines": ["error", 1068] }
     },
     { "files": ["next/programs/pipeline/src/Merger.laws.test.ts"], "rules": { "max-lines": ["error", 1053] } },
-    { "files": ["next/programs/tezgah/src/program.laws.test.ts"], "rules": { "max-lines": ["error", 1270] } }
+    { "files": ["next/programs/tezgah/src/program.laws.test.ts"], "rules": { "max-lines": ["error", 1270] } },
+    // Not a max-lines entry. Tests walk a whole context with no key, to prove a forger finds nothing; Effect 4.1.3
+    // has no public way to list a context's entries. Product code never needs that walk.
+    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } }
   ]
 }
