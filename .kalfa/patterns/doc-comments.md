@@ -9,7 +9,7 @@ when: "Adding or changing a public export of a library, or its module file"
 flowchart TD
   file["a library module file, such as Deferred.ts"] --> moduleBlock["module block: prose, @since"]
   file --> exports["each public export"]
-  exports --> pair["a type right under its same-name schema: shares that block"]
+  exports --> pair["a type right under its same-name schema: its own block"]
   exports --> desc["one description paragraph"]
   desc --> sections["optional, in order: When to use, Details, Gotchas"]
   sections --> example["optional: Example (title), one ts fence"]
@@ -56,8 +56,8 @@ and each one is visible in the installed source:
 - **The module block comes first, above the imports.** Prose about the whole module, then
   `@since`, no `@category` (`node_modules/effect/src/Deferred.ts:1-10`).
   When a file's first statement is not an import (an `export { a }` list, a `const`), one block
-  above it is that statement's own, as Effect's checker reads it, so such a file puts two blocks
-  there and the first is the module's.
+  above it reads as that statement's own, so such a file puts two blocks there and the first is
+  the module's.
 - **The description is one paragraph.** A function starts with a present-tense verb: `Creates`,
   `Returns`, `Converts` (`node_modules/effect/src/Deferred.ts:154`). A value starts with its noun
   family: `Schema for`, `Layer that`, `Service that`.
@@ -85,8 +85,7 @@ and each one is visible in the installed source:
   `export * as Duration from "./Duration.ts"` (`node_modules/effect/src/index.ts:191-195`).
 - **A member's doc is optional.** When present it takes `@since` and `@default`, never
   `@category`.
-- **A type directly under its same-name schema gets its own block,** as Effect gives it. Its
-  description names the schema with `{@link}`:
+- **A type directly under its same-name schema gets its own block,** as Effect gives it:
 
   ```ts
   // next/packages/libfabrika/src/mcp/Tools.ts:27-32
@@ -98,9 +97,7 @@ and each one is visible in the installed source:
   export type Tool = typeof Tool.Type;
   ```
 
-- **One doc block per export.** A doc tool reads only the last block right above the export, so a
-  description in one block and `@internal` in a second loses the description. Put both in one
-  block:
+- **One doc block per export.** Put the description and `@internal` in one block:
 
   ```ts
   // next/packages/libfabrika/src/processes/internal/processTable.ts:100-105
@@ -135,9 +132,11 @@ Not yet, in `next/packages/libfabrika/src`:
 - Doubled blocks: `ledger/internal/ledgerPages.ts:7-8`, `ledger/internal/ledgerTrace.ts:3-4` and
   `processes/internal/processMail.ts:10-15`, each a description block followed by a second
   `/** @internal */` block.
-- Plan codes: a regex count on main `a673f0589` found 79 comment lines in 35 files outside
-  `*.test.ts` and test support, for example `Testing.ts:1` ("Tier 1, P11") and
+- Plan codes: a regex count on main `a673f0589` found 31 comment lines in 16 files outside tests,
+  test support and shared suites, for example `Testing.ts:1` ("Tier 1, P11") and
   `transport/Link.ts:1` ("Tier 1, P14, law p5"). A count, not a list.
+- Shared blocks: 15 types under their same-name schema still share the schema's block, the shape
+  this doc used to ask for, for example `Rev.ts:7-9`.
 - History: `processes/internal/processMail.ts:11` ("Historical mailbox replay stays unchanged").
 
 ## What holds it
