@@ -261,9 +261,11 @@ adapter maps a host answer that came after the branch may have moved, such as a 
 
 `@kalfa/codehost/memory` is a host as a plain value (`Host`), pure functions over it that give a `Result` (`add`, `change`, `fail`, `answer`
 for change requests; `hold`, `point`, `trouble`, `clear` and `commit` for commits; `file` and `comment` for issues and comments) and one
-service, `MemoryHost`, whose `get` reads the host and whose `update` takes one step on it. A step that fails changes nothing. The controls
-sit on `MemoryHost` and never on `CodeHost` or a writer. A program that forges `MemoryHost`'s key string reaches them, and they reach only
-this memory host, never a real one. It answers every change request exactly as held
+service, `MemoryHost`. `MemoryHost.get` reads the host and `MemoryHost.update(step)` takes one step on it. A step that fails changes
+nothing. The controls are those two functions of `/memory`, over `MemoryHost`, and never on `CodeHost` or a writer. The service's value
+holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member; only `/memory`'s functions
+open it, and they reach only this memory host, never a real one. A program that imports `/memory` holds them: that entry point is the test
+tool. It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
 `Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
 

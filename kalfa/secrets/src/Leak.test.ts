@@ -10,6 +10,7 @@
 // replace them.
 import { inspect } from "node:util";
 import { expect, it } from "@effect/vitest";
+import { AdmissionRefused, BadRow, IdReused, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
 import { Cause, Effect, Exit, Formatter, Option, Redacted, Schema } from "effect";
 import * as Errors from "./Errors.ts";
 import { flow, NAME, STORE_ID } from "./Leak.test-support.ts";
@@ -46,7 +47,9 @@ interface Carrier {
 }
 
 /** The carriers the flow leaves: the answer, the contents, the facts, and the hidden value inside the answer. */
-const carriers = (value: Value): Effect.Effect<ReadonlyArray<Carrier>, Errors.StoreFailed | Errors.RecordFailed> =>
+const carriers = (
+  value: Value,
+): Effect.Effect<ReadonlyArray<Carrier>, Errors.StoreFailed | Errors.SlotFailure | Errors.SlotRefusal> =>
   Effect.gen(function* () {
     const { held, contents, facts } = yield* flow(ITEM, value.text);
 
@@ -90,7 +93,17 @@ const writersFrom = (thing: object) => {
 };
 
 /** Both failures of a store side as one schema, as an `Exit` that holds either is written. */
-const Failures = Schema.Union([Errors.StoreFailed, Errors.RecordFailed]);
+// A slot's failure may be the Ledger's too, so the codec is the union of every failure a store or a slot gives; the flows here meet only the first two.
+const Failures = Schema.Union([
+  Errors.StoreFailed,
+  Errors.RecordFailed,
+  Unreachable,
+  StorageFailed,
+  BadRow,
+  AdmissionRefused,
+  TooBig,
+  IdReused,
+]);
 
 // X6. [secrets] Plant: give the answer a `toJSON` that returns the value's text; give it a `toString` that does; give the contents a plain record of
 // the values as an own property; give a fact a `value` field; write the value's base64 in the version; write the `Redacted` into the answer as
@@ -262,7 +275,7 @@ it.effect.prop(
       for (const value of values) {
         const failing: ReadonlyArray<{
           readonly name: string;
-          readonly run: Effect.Effect<unknown, Errors.StoreFailed | Errors.RecordFailed>;
+          readonly run: Effect.Effect<unknown, Errors.StoreFailed | Errors.SlotFailure | Errors.SlotRefusal>;
         }> = [
           { name: "the store", run: holder(failingStore(value.text)).read("app-key", NAME) },
           {

@@ -51,13 +51,14 @@ export class Rotated extends Schema.TaggedClass<Rotated, { readonly brand: uniqu
 export type Fact = Fetched | Signed | Rotated;
 
 /**
- * The slot that takes a fact. An app fills it with a ledger; the memory store fills it with a list, for tests.
+ * The slot that takes a fact. An app fills it with a ledger, `@kalfa/secrets/ledger`; the memory store fills it with a list, for tests.
  *
  * @category services
  */
 export class Recorder extends Context.Service<
   Recorder,
   {
-    readonly record: (fact: Fact) => Effect.Effect<void, Errors.RecordFailed>;
+    /** Writes a fact. It fails with its own failure or the Ledger's, and is refused when the Ledger will not keep it. */
+    readonly record: (fact: Fact) => Effect.Effect<void, Errors.SlotFailure | Errors.SlotRefusal>;
   }
 >()("@kalfa/secrets/Recorder") {}
