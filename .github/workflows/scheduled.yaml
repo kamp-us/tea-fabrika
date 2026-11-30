@@ -94,6 +94,10 @@ jobs:
     env:
       FABRIKA_TEST_DEPTH: full
       TURBO_TELEMETRY_DISABLED: "1"
+      # Turborepo's remote cache, as check.yaml's turbo job reads it (kalfa/turbo-cache).
+      TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
+      TURBO_TEAM: tea-fabrika
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

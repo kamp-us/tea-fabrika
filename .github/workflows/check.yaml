@@ -86,7 +86,8 @@ jobs:
         run: node .github/ci/config.mjs
 
   # Every package a change reaches: its tests and its types, at fast depth (FABRIKA_TEST_DEPTH unset), on
-  # turbo's local cache alone (no remote cache yet, so no secret or variable). TURBO_SCM_BASE is the event's base
+  # turbo's remote cache (kalfa/turbo-cache; its README is the token's runbook). TURBO_API, TURBO_TEAM and TURBO_TOKEN are
+  # Turborepo's own variables; a wrong or missing token gets 401, and turbo then runs every task with no hit. TURBO_SCM_BASE is the event's base
   # commit: a pull request's base, a merge queue group's base, or what main held before a push. The tests run apart from
   # typecheck because turbo hands the arguments after `--` to every task of its run: each package's test run
   # writes its JSON report, which fast-times.ts tables and turbo caches with the task (turbo.json's `outputs`). Then
@@ -100,6 +101,9 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_timeout_minutes) }}
     env:
       TURBO_TELEMETRY_DISABLED: "1"
+      TURBO_API: https://tea-fabrika-turbo-cache.kampusinfra.workers.dev
+      TURBO_TEAM: tea-fabrika
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     steps:
       # Every commit and tree, and only the head's files, so turbo can diff the base. The token stays out of
@@ -111,14 +115,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/pnpm
       - run: pnpm install --frozen-lockfile
-      # Any cache this ref or main saved: turbo replays a task only when its hash matches, so an older one is safe.
-      - name: restore the turbo cache
-        id: turbo-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-${{ runner.os }}-
       - name: turbo
         timeout-minutes: ${{ fromJSON(needs.config.outputs.turbo_run_timeout_minutes) }}
         env:
@@ -132,13 +128,6 @@ jobs:
       - name: check
         if: ${{ !cancelled() }}
         run: pnpm exec turbo run check --summarize
-      # Turbo caches a task only once it passed, so a red run still saves the green ones.
-      - name: save the turbo cache
-        if: ${{ !cancelled() && steps.turbo-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .turbo/cache
-          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
       # The root's own checks (records, skills, workflows, layers, dead exports and the rest), then the dead exports
       # ledger: `pnpm lint` prunes its entries whose finding is gone, and the step fails when a pruned ledger was not
       # committed, so it only shrinks.
