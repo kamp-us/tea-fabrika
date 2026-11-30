@@ -1,6 +1,7 @@
 // The laws of the in-memory adapter: its ids are git's under both digest layers (M1, M3), its store refuses what git
 // refuses (M2, M4), it holds the files it was given (M5), merges a file against a folder as a conflict (M6), and two seeds
-// of one history are two stores (M7), and it passes the shared laws of Repository, at 100 runs.
+// of one history are two stores (M7). Its run of the shared laws of Repository is one file a group,
+// MemoryRepository.<group>.test.ts (K6).
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
@@ -27,7 +28,6 @@ import {
   build,
   commitIdFrom,
   idAt,
-  MEMORY,
   memorySubject,
   pathFrom,
   refNameFrom,
@@ -481,5 +481,3 @@ it.effect.prop(
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 100, seed: 119120 } },
 );
-
-RepositoryTest.suite("memory", memorySubject, MEMORY);
