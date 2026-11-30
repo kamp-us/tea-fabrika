@@ -27,6 +27,7 @@ import {
   build,
   commitIdFrom,
   idAt,
+  MEMORY,
   memorySubject,
   pathFrom,
   refNameFrom,
@@ -481,4 +482,4 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: 119120 } },
 );
 
-RepositoryTest.suite("memory", memorySubject, { runs: 100, timeout: 300_000 });
+RepositoryTest.suite("memory", memorySubject, MEMORY);
