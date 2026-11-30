@@ -17,12 +17,19 @@ export const reply = (
   headers: HeadersInit = { "content-type": "application/json; charset=utf-8" },
 ): Response => new Response(body, { status, headers });
 
-/** The settings values the Layer reads, made through the settings' own Schemas, so only a value that passed reaches it. */
-export const liveSettings = (options: { readonly apiUrl?: string; readonly redirects?: number }): Settings.Values => ({
+/**
+ * The settings values the Layer reads, made through the settings' own Schemas, so only a value that passed reaches it. The longest
+ * wait is `0 seconds` unless given, so a law that is not about waiting sees a rate limit fail at once, as it did before 1949.
+ */
+export const liveSettings = (options: {
+  readonly apiUrl?: string;
+  readonly redirects?: number;
+  readonly longestWait?: string;
+}): Settings.Values => ({
   apiUrl: Schema.decodeUnknownSync(Settings.ApiUrl)(options.apiUrl ?? "https://api.github.com"),
   pollInterval: Schema.decodeUnknownSync(Settings.PollInterval)("30 seconds"),
   redirects: Schema.decodeUnknownSync(Settings.Redirects)(options.redirects ?? 20),
-  longestWait: Schema.decodeUnknownSync(Settings.LongestWait)("0 seconds"),
+  longestWait: Schema.decodeUnknownSync(Settings.LongestWait)(options.longestWait ?? "0 seconds"),
 });
 
 /** A request the service is handed by hand, as `call` would build it. */
@@ -527,5 +534,284 @@ export const secondaryMisses = (marker: string): ReadonlyArray<Limited> => [
     status: 403,
     headers: JSON_TYPE,
     body: JSON.stringify({ message: marker, documentation_url: "https://docs.github.com/secondary rate limits" }),
+  },
+];
+
+// ---- waiting out a rate limit (ticket 1949)
+
+/** What a wait law draws: the clock in whole seconds, two waits in seconds, a longest wait in seconds, a word, and a page. */
+export const waitDraws = Arbitrary.all({
+  now: between(0, 3_000_000_000),
+  wait: between(1, 86_400),
+  other: between(1, 3600),
+  longest: between(0, 3600),
+  marker: word,
+  left: between(1, 4999),
+  pages: between(2, 4),
+  page: between(1, 4),
+});
+
+/** One draw of `waitDraws`. */
+type WaitDraw = typeof waitDraws extends Arbitrary.Arbitrary<infer A> ? A : never;
+
+/** One step of a script: the reply GitHub gives to one request, or an exchange that fails (the live client's only). */
+export type Step = Limited | "fails";
+
+/** How a case's call ends: the repository, a `GitHubError` of this reason, or a `RateLimited` read from one step's reply. */
+export type Ending =
+  | { readonly _tag: "Repo" }
+  | { readonly _tag: "GitHubError"; readonly reason: "ClientError" | "ServerError" | "Unavailable" | "Undecodable" }
+  | {
+      readonly _tag: "RateLimited";
+      readonly limit: "primary" | "secondary";
+      /** GitHub's time, in ms after the drawn now, with no margin. */
+      readonly until: number;
+      readonly resource?: string;
+    };
+
+/**
+ * One case of a wait class: the replies in order, the longest wait (ms, or the setting's default when `undefined`), when each
+ * request is sent (ms after the drawn now), and how the call ends. `liveOnly` marks a case the fake cannot make (a failed exchange,
+ * a token no header carries); `token` is the call's own token, when the case gives one.
+ */
+export interface WaitCase {
+  readonly name: string;
+  readonly steps: ReadonlyArray<Step>;
+  readonly longest: number | undefined;
+  readonly sends: ReadonlyArray<number>;
+  readonly ends: Ending;
+  readonly liveOnly?: true;
+  readonly token?: string;
+}
+
+/** The setting's default, 15 minutes, in ms. */
+export const DEFAULT_LONGEST = 15 * 60 * 1000;
+
+/** The longest wait as the setting's text: whole ms, so any edge can be written. */
+export const longestText = (longest: number): `${number} millis` => `${longest} millis`;
+
+/** The repository every case's call reads. */
+export const REPO_ANSWER = { id: 1296269, full_name: "o/r", private: false } as const;
+
+const answered: Limited = { name: "a 200", status: 200, headers: JSON_TYPE, body: JSON.stringify(REPO_ANSWER) };
+
+const notFound: Limited = { name: "a 404", status: 404, headers: JSON_TYPE, body: said("Not Found") };
+
+/** A secondary limit by `retry-after` alone, in seconds, on a 403 or a 429. */
+export const retryAfter = (seconds: number, status = 429): Limited => ({
+  name: `${status}, retry-after ${seconds}`,
+  status,
+  headers: { ...JSON_TYPE, "retry-after": String(seconds) },
+  body: "{}",
+});
+
+/** A spent primary limit, its reset at `reset` epoch seconds. */
+const spentUntil = (reset: number): Limited => ({
+  name: "403, spent",
+  status: 403,
+  headers: { ...JSON_TYPE, ...spent(reset) },
+  body: "{}",
+});
+
+/** A bare 429: a secondary limit with no time, so its wait is the one-minute fallback. */
+const bare: Limited = { name: "a bare 429", status: 429, headers: {}, body: "" };
+
+/** Seconds from the reply to GitHub's time, for a class's limit: its header's wait, or the one-minute fallback. */
+const untilOf = (each: Limited, wait: number): number =>
+  each.headers["retry-after"] !== undefined || each.headers["x-ratelimit-reset"] !== undefined ? wait : 60;
+
+const SECOND = 1000;
+
+/** (aa) and (ab)'s first limits: each `limits` class with this wait, and a reset already past, with its limit and its wait. */
+const firstLimits = (draw: WaitDraw, wait: number) => [
+  ...limits({ ...draw, wait }).map((each) => ({ reply: each, limit: each.limit, until: untilOf(each, wait) })),
+  {
+    reply: { ...spentUntil(Math.max(0, draw.now - draw.wait)), name: "403, a reset already past" },
+    limit: "primary" as const,
+    until: 0,
+  },
+];
+
+/**
+ * (aa) A limit, then an answer: each first limit, its wait within the longest wait, then a 200 with the repository, a 404, and a
+ * failed exchange; at a drawn longest wait of 61 s or more (so the one-minute fallback fits) and at the setting's default.
+ */
+export const limitThenAnswer = (draw: WaitDraw): ReadonlyArray<WaitCase> =>
+  [61 + draw.longest, undefined].flatMap((seconds) => {
+    const longest = seconds === undefined ? undefined : seconds * SECOND;
+    const room = (seconds ?? DEFAULT_LONGEST / SECOND) - 1;
+    const wait = 1 + ((draw.wait - 1) % room);
+    const at = seconds === undefined ? "the default" : `${seconds} s`;
+
+    return firstLimits(draw, wait).flatMap((first) =>
+      [
+        { answer: answered, ends: { _tag: "Repo" } as const },
+        { answer: notFound, ends: { _tag: "GitHubError", reason: "ClientError" } as const },
+        {
+          answer: "fails" as const,
+          ends: { _tag: "GitHubError", reason: "Unavailable" } as const,
+          liveOnly: true as const,
+        },
+      ].map((next) => ({
+        name: `aa: ${first.reply.name}, then ${next.answer === "fails" ? "a failed exchange" : next.answer.name}, at ${at}`,
+        steps: [first.reply, next.answer],
+        longest,
+        sends: [0, (first.until + 1) * SECOND],
+        ends: next.ends,
+        ...(next.liveOnly === undefined ? {} : { liveOnly: next.liveOnly }),
+      })),
+    );
+  });
+
+/** A case that gives up at its first limit, with the limit it fails with. */
+const givesUp = (
+  name: string,
+  first: Limited,
+  longest: number,
+  limit: "primary" | "secondary",
+  until: number,
+  resource?: string,
+): WaitCase => ({
+  name,
+  steps: [first, answered],
+  longest,
+  sends: [0],
+  ends: { _tag: "RateLimited", limit, until: until * SECOND, ...(resource === undefined ? {} : { resource }) },
+});
+
+/**
+ * (ab) Past the longest wait, so the call fails at once with the first limit: the wake 1 ms, 1 s and an hour past it; GitHub's
+ * time within it and only the margin past it; a primary with its resource; and a longest wait of 0 with each first limit.
+ */
+export const pastTheLimit = (draw: WaitDraw): ReadonlyArray<WaitCase> => {
+  const { wait, longest } = draw;
+  const resourced: Limited = {
+    ...spentUntil(draw.now + wait),
+    headers: { ...spentUntil(draw.now + wait).headers, "x-ratelimit-resource": "core" },
+  };
+
+  return [
+    givesUp("ab: the wake 1 ms past", retryAfter(wait), (wait + 1) * SECOND - 1, "secondary", wait),
+    givesUp("ab: the wake 1 s past", retryAfter(wait), wait * SECOND, "secondary", wait),
+    givesUp("ab: the wake an hour past", retryAfter(longest + 3599), longest * SECOND, "secondary", longest + 3599),
+    givesUp("ab: GitHub's time within, the margin past", retryAfter(wait), wait * SECOND + 500, "secondary", wait),
+    givesUp("ab: a primary with its resource, 1 s past", resourced, wait * SECOND, "primary", wait, "core"),
+    ...firstLimits(draw, wait).map((first) =>
+      givesUp(`ab: a longest wait of 0, ${first.reply.name}`, first.reply, 0, first.limit, first.until),
+    ),
+  ];
+};
+
+/** (ac) The edge: the wake exactly the longest wait away, by `retry-after` and by a reset, waits. */
+export const atTheEdge = (draw: WaitDraw): ReadonlyArray<WaitCase> =>
+  [retryAfter(draw.wait, 403), spentUntil(draw.now + draw.wait)].map((first) => ({
+    name: `ac: the wake exactly at the longest wait, ${first.name}`,
+    steps: [first, answered],
+    longest: (draw.wait + 1) * SECOND,
+    sends: [0, (draw.wait + 1) * SECOND],
+    ends: { _tag: "Repo" },
+  }));
+
+/**
+ * (ad) A chain of limits, the longest wait on all the waiting of one request: two within it; two where the second alone fits and
+ * the total does not; a primary then a secondary; three one-minute secondaries at 3 m 3 s (all wait) and 3 m 2 s (the third fails).
+ */
+export const chains = (draw: WaitDraw): ReadonlyArray<WaitCase> => {
+  const a = draw.wait;
+  const b = draw.other;
+
+  return [
+    {
+      name: "ad: two limits, then an answer, all within",
+      steps: [retryAfter(a), retryAfter(b), answered],
+      longest: (a + b + 2) * SECOND,
+      sends: [0, (a + 1) * SECOND, (a + b + 2) * SECOND],
+      ends: { _tag: "Repo" },
+    },
+    {
+      name: "ad: the second wait alone fits, the total does not",
+      steps: [retryAfter(a), retryAfter(b), answered],
+      longest: (a + b + 1) * SECOND,
+      sends: [0, (a + 1) * SECOND],
+      ends: { _tag: "RateLimited", limit: "secondary", until: (a + 1 + b) * SECOND },
+    },
+    {
+      name: "ad: a primary, then a secondary",
+      steps: [spentUntil(draw.now + a), bare, answered],
+      longest: (a + 1 + 61) * SECOND,
+      sends: [0, (a + 1) * SECOND, (a + 62) * SECOND],
+      ends: { _tag: "Repo" },
+    },
+    {
+      name: "ad: three one-minute secondaries at 3 m 3 s",
+      steps: [bare, bare, bare, answered],
+      longest: 183 * SECOND,
+      sends: [0, 61 * SECOND, 122 * SECOND, 183 * SECOND],
+      ends: { _tag: "Repo" },
+    },
+    {
+      name: "ad: three one-minute secondaries at 3 m 2 s",
+      steps: [bare, bare, bare, answered],
+      longest: 182 * SECOND,
+      sends: [0, 61 * SECOND, 122 * SECOND],
+      ends: { _tag: "RateLimited", limit: "secondary", until: 182 * SECOND },
+    },
+  ];
+};
+
+/**
+ * (ae) Not a limit, so nothing is sent again: a 403 with no limit header, calls left, a 500, a failed exchange, and a call's own
+ * token no header can carry (refused before anything is sent).
+ */
+export const notWaited = (draw: WaitDraw): ReadonlyArray<WaitCase> => [
+  {
+    name: "ae: a 403 with no limit header",
+    steps: [{ name: "403", status: 403, headers: JSON_TYPE, body: said(draw.marker) }, answered],
+    longest: undefined,
+    sends: [0],
+    ends: { _tag: "GitHubError", reason: "ClientError" },
+  },
+  {
+    name: "ae: a 403 with calls left",
+    steps: [
+      {
+        name: "403, calls left",
+        status: 403,
+        headers: {
+          ...JSON_TYPE,
+          "x-ratelimit-remaining": String(draw.left),
+          "x-ratelimit-reset": String(draw.now + 1),
+        },
+        body: said(draw.marker),
+      },
+      answered,
+    ],
+    longest: undefined,
+    sends: [0],
+    ends: { _tag: "GitHubError", reason: "ClientError" },
+  },
+  {
+    name: "ae: a 500",
+    steps: [{ name: "500", status: 500, headers: JSON_TYPE, body: "{}" }, answered],
+    longest: undefined,
+    sends: [0],
+    ends: { _tag: "GitHubError", reason: "ServerError" },
+  },
+  {
+    name: "ae: a failed exchange",
+    steps: ["fails", answered],
+    longest: undefined,
+    sends: [0],
+    ends: { _tag: "GitHubError", reason: "Unavailable" },
+    liveOnly: true,
+  },
+  {
+    name: "ae: a token no header can carry",
+    steps: [retryAfter(draw.other), answered],
+    longest: undefined,
+    sends: [],
+    ends: { _tag: "GitHubError", reason: "Undecodable" },
+    liveOnly: true,
+    token: `ghp_${draw.marker}\nx`,
   },
 ];
