@@ -265,9 +265,10 @@ it.effect.prop(
 
 // G9. Plant: set the baseline at the first poll that answers, and not at the time the reader joined, so a build started, or started and ended, while the
 // first poll failed is never reported: (o2) red; compare GitHub's whole-second updated_at with the join time to the millisecond for a build this host
-// started, so a build started in the second the reader joined is lost: (o2) red; use isGreaterThan for the start time: (o2) red.
+// started, so a build started in the second the reader joined is lost: (o2) red; use isGreaterThan for the start time: (o2) red; drop the start time's
+// check from the baseline, so a start after the join that finds a run ended in an earlier second is never reported: (o2) red.
 it.effect.prop(
-  "G9 a failed first poll: after a 500, a dropped connection, a failed login over an outage, or a rate limit (waited out or past the longest wait) on a reader's first poll, a build started, or started and ended, before the next poll that answers is reported as it is then, and one GitHub answered in between was reported then too",
+  "G9 a failed first poll: after a 500, a dropped connection, a failed login over an outage, or a rate limit (waited out or past the longest wait) on a reader's first poll, a build started, or started and ended, before the next poll that answers is reported as it is then, and one GitHub answered in between was reported then too; a start after the join that finds a run on CI's branch ended in an earlier second reports that ending once",
   { drawn: failTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -302,7 +303,12 @@ it.effect.prop(
         },
       ];
 
-      const patterns = ["a start", "a start and an end", "a start, a poll and an end"] as const;
+      const patterns = [
+        "a start",
+        "a start and an end",
+        "a start, a poll and an end",
+        "a start that finds a run ended in an earlier second",
+      ] as const;
 
       const seen: Array<{
         readonly label: string;
@@ -318,6 +324,25 @@ it.effect.prop(
             const host = yield* BuildHost;
             const standIn = yield* StandIn;
 
+            if (pattern === "a start that finds a run ended in an earlier second") {
+              // A run on CI's branch that ended before the join, as one a process before a restart started; this host's start finds it.
+              const made = DateTime.toEpochMillis(yield* DateTime.now);
+              yield* standIn.add({
+                event: "push",
+                workflow: WORKFLOW,
+                head_branch: ciBranch(build),
+                head_sha: commit,
+                status: "completed",
+                conclusion: "success",
+                created: made,
+                updated: made,
+                started: made,
+                attempt: 1,
+                jobs: jobsFrom(reportFrom([true, true, true])),
+              });
+              yield* tick;
+            }
+
             // The reader joins inside a second, and the build starts in that same second.
             yield* TestClock.adjust(drawn.joinMillis);
             yield* standIn.fail(Routes.ListRuns.route, trouble.give(DateTime.toEpochMillis(yield* DateTime.now)));
@@ -329,7 +354,7 @@ it.effect.prop(
               yield* tick;
             }
 
-            if (pattern !== "a start") {
+            if (pattern === "a start and an end" || pattern === "a start, a poll and an end") {
               yield* standIn.move(ciBranch(build), "completed", {
                 conclusion: "success",
                 jobs: jobsFrom(reportFrom([true, true, true])),
@@ -349,7 +374,7 @@ it.effect.prop(
           const want =
             pattern === "a start"
               ? ["HostRunning"]
-              : pattern === "a start and an end" || trouble.limited
+              : pattern !== "a start, a poll and an end" || trouble.limited
                 ? ["HostEnded"]
                 : ["HostRunning", "HostEnded"];
 
@@ -533,9 +558,10 @@ const WHICHS = [
 
 // G13. Plant: compare updated_at with the join to the millisecond (2164's rule): (z) "after the join" red, and inside a second (z) "before the join" red;
 // floor the instant 1 ms before the join, so a join on a whole second replays the second before: (y) on a whole second with (z) "the second before" red;
-// cut a second earlier: (z) "the second before" red; count every run reported, not only the join second's: (z) "the next second" red on the span.
+// cut a second earlier: (z) "the second before" red; count every run reported, not only the join second's: (z) "the next second" red on the span; put
+// the count on every poll that answers, not only the first: red.
 it.effect.prop(
-  "G13 the join's own second: a reader whose first poll fails is told, once and as it is now, a build changed in its join's second, before or after the join, and in the next second; it is told nothing of one changed in the second before; on a join exactly on a whole second this holds the same, with the join's own millisecond as the only time before it; the first poll that answers counts the runs of the join's second",
+  "G13 the join's own second: a reader whose first poll fails is told, once and as it is now, a build changed in its join's second, before or after the join, and in the next second; it is told nothing of one changed in the second before; on a join exactly on a whole second this holds the same, with the join's own millisecond as the only time before it; the first poll that answers counts the runs of the join's second, and no other poll of the reader does",
   { drawn: joinSecondTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -550,6 +576,7 @@ it.effect.prop(
         readonly want: ReadonlyArray<string>;
         readonly counted: unknown;
         readonly count: number;
+        readonly others: number;
       }> = [];
 
       // (y) Where the reader joins in its second: on a whole second, and inside one.
@@ -645,12 +672,21 @@ it.effect.prop(
               (span) => span.name === "ci.github.list" && ciAttributes(span)["error.type"] === undefined,
             );
 
+            // No other poll of the reader carries the count: only its first that answered.
+            const others = watch.spans.filter(
+              (span) =>
+                span.name === "ci.github.list" &&
+                span !== answered &&
+                ciAttributes(span)["kalfa.ci.github.join_second"] !== undefined,
+            ).length;
+
             seen.push({
               label: `a join ${join === 0 ? "on a whole second" : `at .${join}`}, ${which.label}, ${when}`,
               got: got.all,
               want: when === "the second before" ? [] : [words(told)],
               counted: answered === undefined ? undefined : ciAttributes(answered)["kalfa.ci.github.join_second"],
               count: inSecond ? 1 : 0,
+              others,
             });
           }
         }
@@ -664,6 +700,7 @@ it.effect.prop(
         expect(each.counted, `(z) ${each.label}: the first poll that answered counts the join second's runs`).toBe(
           each.count,
         );
+        expect(each.others, `(z) ${each.label}: and no other poll of the reader carries the count`).toBe(0);
       }
     }),
   RUNS,
