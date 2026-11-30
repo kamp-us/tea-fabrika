@@ -131,8 +131,8 @@ const takes = (value: unknown): boolean =>
 
 const readJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
 
-// A11. Plants: drop `toJsonSchema` from the "at least one counts" filter: `jsonSchema` throws, red; write it as `{ minProperties: 1 }`: ajv takes
-// (b)'s table with none that counts, red; keep today's list with two bare filters: `jsonSchema` throws, red.
+// A11. Plants: make "at least one counts" a bare filter with no form: `jsonSchema` throws, red; write the rule's form as `{ minProperties: 1 }`:
+// ajv takes (b)'s table with none that counts, red; keep today's list with two bare filters: `jsonSchema` throws, red.
 it.effect.prop(
   "A11 property: ci.jobs has an exact JSON Schema: for a group of all the settings, SettingGroup.jsonSchema is written for both files, and ajv's 2020-12 validator compiled from it takes { ci: { jobs } } for each table of (a) and each value of (b) exactly when the setting decodes it",
   { drawn: settingsTexture },

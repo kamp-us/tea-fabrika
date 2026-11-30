@@ -765,6 +765,9 @@ importers:
       '@kalfa/diagnostics':
         specifier: workspace:*
         version: link:../diagnostics
+      ajv:
+        specifier: 'catalog:'
+        version: 8.20.0
       toml-eslint-parser:
         specifier: 'catalog:'
         version: 1.0.3

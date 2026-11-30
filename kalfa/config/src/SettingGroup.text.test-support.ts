@@ -336,9 +336,8 @@ const declare = (spec: Spec): Setting.Any => {
         Setting.make(
           spec.name,
           Schema.Array(Schema.Int).check(
-            Schema.makeFilterGroup([Schema.isMinLength(1), Schema.isMaxLength(3)], {
-              toJsonSchema: () => ({ minItems: 1, maxItems: 3 }),
-            }),
+            // A group with no form of its own: its members write it (ticket 2989).
+            Schema.makeFilterGroup([Schema.isMinLength(1), Schema.isMaxLength(3)]),
           ),
         ).pipe(Setting.withDefault([1]), described(spec), scoped(spec)),
       );
