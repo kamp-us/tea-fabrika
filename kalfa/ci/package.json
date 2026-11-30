@@ -45,6 +45,7 @@
     "@kalfa/quality": "workspace:*",
     "@kampus/vitest": "workspace:*",
     "@types/node": "catalog:",
+    "ajv": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:",
     "typescript": "catalog:",

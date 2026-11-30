@@ -279,6 +279,9 @@ const live = GitHubLive.layer({ login: bot, settings });
 - **The token is auth-app's.** auth-app signs each JWT (ten minutes long), asks for the installation token, keeps it 59
   minutes, and asks again after that, once for any number of calls at the same time. The client keeps no token of its own. A
   token GitHub revokes before then fails its calls with a 401 `ClientError`.
+- **A token whose answer does not read is ended at once.** When GitHub's answer to the token ask holds a token but another field
+  does not read, auth-app will never get the token, so the login sends `DELETE /installation/token` with it, and fails as before:
+  `LoginFailed { cause: Undecodable }`. However that revoke ends, the failure is the same.
 - **Narrowing.** `repositories` takes names and `permissions` takes GitHub's own permissions, each at a level GitHub gives it
   (`GitHub.Login.Permissions`). An empty list, an empty set, an unknown permission and a level GitHub lacks do not build.
 - **auth-app's one request goes through this client**: the token route is sent with `GitHub.call`, so it gets the same
@@ -300,21 +303,28 @@ each narrowing, and GitHub's whole answer, runs it with `GitHub.call` over a ser
 
 ```ts
 import * as GitHub from "@kalfa/github";
-import { AccessToken } from "@kalfa/github/AccessToken";
+import { AccessToken, read } from "@kalfa/github/AccessToken";
+import { Effect } from "effect";
 
 // POST /app/installations/678/access_tokens, sent as the App, with exactly the parts given.
 const token = GitHub.call(AccessToken, {
   params: { installation_id: 678 },
   payload: { repositories: ["hello-world"], permissions: { issues: "write" } },
-});
+}).pipe(Effect.flatMap(read));
 ```
 
 - **What is sent.** `repositories` and `permissions` as given; a part left out is not sent, never as `null`. The call takes no
   per-call token: it goes as the App.
-- **What comes back.** `token` as a `Redacted` from the moment it is read, `expires_at` as an instant, and GitHub's own
-  `permissions`, `repository_selection` and `repositories` when GitHub sends them. `permissions` is read whole, as `unknown`, so a
+- **What comes back.** The call gives `Issued`: `token` as a `Redacted` from the moment it is read, and every other field as
+  GitHub sent it, unread. So the caller holds the token, and can end it, even when the rest does not read. `read` reads the rest:
+  `expires_at` as an instant, and GitHub's own `permissions`, `repository_selection` and `repositories` when GitHub sends them.
+  A field that does not read fails `read` as the call would have: `GitHubError` of the token route, `Undecodable` answer, and the
+  token is in no part of that failure. `permissions` is read whole, as `unknown`, so a
   caller decodes it with its own Schema and a permission GitHub adds later is seen.
 - **The client keeps none of it.** No cache and no renewal: the caller decides what the token means and when it ends.
+- **Ending a token.** `RevokeToken` is `DELETE /installation/token`: call it with the token as the call's own,
+  `GitHub.call(RevokeToken, {}, { token })`, to end a token you will not use. GitHub answers 204, and 401 for a token it takes
+  no more.
 - **Why its own entry point.** The root re-exports `Login`, so a route declared there would load before `route` exists.
 
 The real GitHub is read once per run by `GitHubLive.integration.test.ts`, anonymously: an anonymous read of a repo, `/zen` and

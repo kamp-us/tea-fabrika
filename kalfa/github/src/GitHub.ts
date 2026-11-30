@@ -461,8 +461,21 @@ const refuse = (op: AnyRoute, side: "input" | "answer", message: string, cause?:
     reason: new Undecodable({ side, message, ...(cause === undefined ? {} : { cause }) }),
   });
 
-const refusedBy = (op: AnyRoute, side: "input" | "answer") => (error: Schema.SchemaError) =>
-  refuse(op, side, error.message, error);
+/**
+ * The failure `call` gives when a route's Schema refuses its input or its answer: a `GitHubError` of the route, with an
+ * `Undecodable` reason of that side, the Schema's message, and its `SchemaError` as the cause.
+ *
+ * **Details**
+ *
+ * A route that reads part of its answer in a second step, as `@kalfa/github/AccessToken`'s `read` does, fails with it too, so
+ * that a refusal reads the same whichever step made it.
+ *
+ * @category errors
+ */
+export const refusedBy =
+  (op: AnyRoute, side: "input" | "answer") =>
+  (error: Schema.SchemaError): GitHubError =>
+    refuse(op, side, error.message, error);
 
 // What `call` and `pages` do before they send: the checks of the input, and its encoding into the request.
 const prepare = Effect.fnUntraced(function* (

@@ -3,6 +3,8 @@
 // hook watching every supervised step. Saved letters are seeded and accepted before the open, so the
 // open's catch-up folds them; new letters go through `runner.msg`, which steps a new letter fresh and,
 // once the inbox holds it, folds it as accepted (`Runner.ts`, the catch-up after the append).
+// Ticket 2929 adds L1: a saved letter's fold that answers `refused`, as a worker's program may, fails
+// the open with the saved letter's crash word, not the fresh step's.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
@@ -132,6 +134,21 @@ it.effect.prop(
       }
 
       expect(side, "no hook died, so every letter was accepted").toBe("nowhere");
+    }),
+  options,
+);
+
+it.effect.prop(
+  "T2929 L1: a saved letter whose fold answers refused fails the open with ProgramDown saved_letter, never step",
+  { saved: letters.saved, index: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })) },
+  ({ saved, index }) =>
+    Effect.gen(function* () {
+      const w = yield* world({ refuseFold: index % saved.length });
+      const placed = yield* Effect.forEach(saved, (b, i) => w.seed(delivery(letterId(i + 1), i + 1, b, OWNER)));
+      const down = yield* Effect.flip(w.open(placed));
+
+      expect(Schema.is(ProgramDown)(down), "the open fails with ProgramDown").toBe(true);
+      expect(down).toMatchObject({ reason: "saved_letter" });
     }),
   options,
 );

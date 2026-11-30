@@ -22,11 +22,11 @@ import { RecordManager } from "../telemetry/Records.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
 import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
 import { workerExecution } from "./Execution.ts";
-import { stepper } from "./Program.ts";
+import { Step, stepper } from "./Program.ts";
 import { ProgramRunner } from "./Runner.ts";
 import { type Before, StepFault } from "./StepFault.ts";
 
-/** The key of each Msg and answer these laws write or expect, made by a schema (0569, 0562). */
+/** The key of each Msg and answer these laws write or expect, made by a schema. */
 const Tag = Schema.TaggedUnion({
   save: {},
   put: {},
@@ -103,11 +103,14 @@ const memory = Effect.acquireRelease(
  * How a world is made: `append` is what the door does with a fresh letter, `die` (the default) for
  * laws that send none or `send` to put it in the inbox. `wrap` wraps the runner's own `Sql`, so a law
  * can count what it is sent. `before` is the trusted step hook, run before every supervised step.
+ * `refuseFold` is the 0-based fold call that answers `refused`, as a worker's program may; every
+ * other fold folds.
  */
 type Options = {
   readonly append?: "die" | "send";
   readonly wrap?: (sql: Sql) => Sql;
   readonly before?: (input: Before) => Effect.Effect<void>;
+  readonly refuseFold?: number;
 };
 
 /**
@@ -119,7 +122,7 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
   const managerSql = nodeSql(yield* memory);
   const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
   const pure = yield* Effect.fromResult(stepper(program));
-  const count = { steps: 0 };
+  const count = { steps: 0, folds: 0 };
 
   const execution = workerExecution({
     init: async (saved) => pure.init(saved),
@@ -136,7 +139,8 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
 
       return pure.step(model, msg);
     },
-    fold: async (model, msg) => pure.fold(model, msg),
+    fold: async (model, msg) =>
+      count.folds++ === options.refuseFold ? Step.cases.refused.make({ reason: "planted" }) : pure.fold(model, msg),
     upgrade: async (saved) => ({ saved, ran: [] }),
     reply: async () => null,
   });

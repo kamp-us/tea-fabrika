@@ -34,10 +34,10 @@ import { fixture, git, gitCommandBudget, runs, withReader } from "./Repositories
 const pinnedReadGitCommands = 6 + 12 + 4 * (4 + 2) + 1 + 12;
 
 // Fixture, remove/commit/push, absent open, revert/push, four faulted opens,
-// remove origin, then the final open's four metadata commands.
+// remove origin, then the final open's four metadata commands (pre-2908 counts, see test-support).
 const failedReadGitCommands = 6 + 3 + 12 + 2 + 4 * 11 + 1 + 4;
 
-// Fixture, then add/commit/push and at most twelve open commands for each move.
+// Fixture, then add/commit/push and twelve open commands for each move (pre-2908 count, see test-support).
 const legacyGitCommands = 6 + 4 * (3 + 12);
 
 const text = (bytes: Uint8Array | null) => (bytes === null ? null : new TextDecoder().decode(bytes));
@@ -138,15 +138,31 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                 const real = yield* ChildProcessSpawner.ChildProcessSpawner;
                 const object = Function.pipe("a", Str.repeat(40));
                 const validHead = `ref: refs/heads/release\tHEAD\n${object}\tHEAD\n`;
+                const commonDirectory = yield* git(f.repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+                const settingsListed = yield* git(f.repo, ["ls-tree", "-z", "HEAD", "--", ".fabrika/fabrika.toml"]);
+                const settingsRecord = `${Function.pipe(settingsListed, Str.replace(/\0$/, ""))}\0`;
 
-                const faults = [
-                  { operation: "fetch", flag: "--no-tags", output: "", code: 1 },
+                // A fault with `missing` also answers the commit check with git's miss, so a fetch is due.
+                const faults: ReadonlyArray<{
+                  readonly operation: string;
+                  readonly flag: string;
+                  readonly output: string | Uint8Array;
+                  readonly code: number;
+                  readonly missing?: true;
+                }> = [
+                  { operation: "fetch", flag: "--no-tags", output: "", code: 1, missing: true },
                   { operation: "ls-tree", flag: ".fabrika/fabrika.toml", output: "", code: 1 },
                   { operation: "cat-file", flag: "blob", output: "", code: 1 },
                   { operation: "ls-remote", flag: "--symref", output: "", code: 1 },
                   { operation: "rev-parse", flag: "--verify", output: "", code: 1 },
                   { operation: "rev-parse", flag: "--verify", output: "not-an-object", code: 0 },
-                  { operation: "rev-parse", flag: "--show-object-format", output: "sha999", code: 0 },
+                  // An unknown format with the clone's own common directory, so the format check is what refuses.
+                  {
+                    operation: "rev-parse",
+                    flag: "--show-object-format",
+                    output: `sha999\n${commonDirectory}\n`,
+                    code: 0,
+                  },
                   { operation: "ls-remote", flag: "--symref", output: `${object}\tHEAD\n`, code: 0 },
                   { operation: "ls-remote", flag: "--symref", output: validHead + validHead, code: 0 },
                   { operation: "ls-remote", flag: "--symref", output: "ref: refs/heads/release\tHEAD\n", code: 0 },
@@ -187,6 +203,15 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                     code: 0,
                   },
                   { operation: "cat-file", flag: "blob", output: new Uint8Array([0xc3, 0x28]), code: 0 },
+                  // The same settings path listed twice, each record well formed.
+                  {
+                    operation: "ls-tree",
+                    flag: ".fabrika/fabrika.toml",
+                    output: settingsRecord + settingsRecord,
+                    code: 0,
+                  },
+                  // The object format with no common directory after it.
+                  { operation: "rev-parse", flag: "--show-object-format", output: "sha1\n", code: 0 },
                 ];
 
                 for (const cell of tape) {
@@ -194,21 +219,27 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                   let hits = 0;
 
                   const injected = ChildProcessSpawner.make((command) => {
-                    if (
+                    const faulted =
                       command._tag === "StandardCommand" &&
                       command.args.includes(fault.operation) &&
-                      command.args.includes(fault.flag)
-                    ) {
-                      hits++;
+                      command.args.includes(fault.flag);
 
-                      const bytes = Predicate.isString(fault.output)
-                        ? new TextEncoder().encode(fault.output)
-                        : fault.output;
+                    const missed =
+                      fault.missing === true &&
+                      command._tag === "StandardCommand" &&
+                      command.args.includes("rev-parse") &&
+                      command.args.includes("--verify");
+
+                    if (faulted || missed) {
+                      hits += faulted ? 1 : 0;
+
+                      const output = faulted ? fault.output : "";
+                      const bytes = Predicate.isString(output) ? new TextEncoder().encode(output) : output;
 
                       return Effect.succeed(
                         ChildProcessSpawner.makeHandle({
                           pid: ChildProcessSpawner.ProcessId(1),
-                          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(fault.code)),
+                          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(faulted ? fault.code : 128)),
                           isRunning: Effect.succeed(false),
                           kill: () => Effect.void,
                           stdin: Sink.drain,
@@ -520,10 +551,8 @@ it.effect.prop(
 
             if (args.includes("--show-toplevel")) {
               output = repo;
-            } else if (args.includes("--git-common-dir")) {
-              output = common;
-            } else if (args.includes("--show-object-format")) {
-              output = width === 40 ? "sha1" : "sha256";
+            } else if (args.includes("--show-object-format") && args.includes("--git-common-dir")) {
+              output = `${width === 40 ? "sha1" : "sha256"}\n${common}\n`;
             } else if (args.includes("config")) {
               output = "https://example.invalid/repository.git";
             } else if (args.includes("--get-url")) {
@@ -533,6 +562,8 @@ it.effect.prop(
             } else if (args.includes("fetch")) {
               code = fault === "fetch" ? 1 : 0;
             } else if (args.includes("--verify")) {
+              // The "fetch" fault starts from a clone that lacks the commit, so the fetch runs.
+              code = fault === "fetch" ? 128 : 0;
               output = head;
             } else if (args.includes("ls-tree")) {
               const file = args.at(-1);

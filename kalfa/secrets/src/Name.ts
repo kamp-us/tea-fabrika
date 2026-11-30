@@ -19,7 +19,8 @@ const SEGMENT = "(?=[a-z0-9-]{1,64}(?:/|$))[a-z0-9]+(?:-[a-z0-9]+)*";
  */
 export const SecretName = Schema.String.check(
   Schema.isPattern(new RegExp(`^${SEGMENT}(?:/${SEGMENT})*$`, "u")),
-  Schema.isMaxLength(256),
+  // The pattern takes ASCII only, where a code point is one UTF-16 unit, so JSON Schema's `maxLength` counts as this check does.
+  Schema.isMaxLength(256, { toJsonSchema: () => ({ maxLength: 256 }) }),
 ).pipe(Schema.brand("@kalfa/secrets/SecretName"));
 
 /**
