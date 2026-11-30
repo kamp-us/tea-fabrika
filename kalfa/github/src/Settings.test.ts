@@ -23,14 +23,15 @@ const drawn1 = Arbitrary.all({
 });
 
 // S1. Plant: check only that the text parses as a URL (m's `http:` passes); forget the user check (m's user case passes); put the text into the
-// message (m's marker shows); leave the description out; default the address to another text.
+// message (m's marker shows); leave the description out; default the address to another text. For longest-wait (ticket 1949, class
+// ag): PollInterval's check, which only parses (`-5 seconds` and `Infinity` pass); the text in the message (the marker shows).
 describe("S1, the settings", () => {
   it.effect.prop(
-    "api-url is github.api-url, defaults to GitHub's address, has a description, takes the good addresses and refuses each bad one with a message that holds no part of the text; poll-interval and redirects are named, default, and take and refuse what they should",
+    "api-url is github.api-url, defaults to GitHub's address, has a description, takes the good addresses and refuses each bad one with a message that holds no part of the text; poll-interval, redirects and longest-wait are named, default, and take and refuse what they should; longest-wait takes a length of time from 0 up and refuses a negative one and Infinity",
     { drawn: drawn1 },
     ({ drawn }) =>
       Effect.gen(function* () {
-        const { apiUrl, pollInterval, redirects } = GitHubSettings;
+        const { apiUrl, pollInterval, redirects, longestWait } = GitHubSettings;
 
         // A marker no message of ours could hold by chance, whatever word was drawn.
         const marker = `qz9${drawn.marker.replace(/[^A-Za-z0-9]/gu, "")}`;
@@ -81,6 +82,33 @@ describe("S1, the settings", () => {
         for (const bad of [-1, 21, drawn.beyond, drawn.redirects + 0.5, "20", Number.NaN]) {
           expect(Exit.isFailure(yield* decode(redirects.schema, bad)), `refuses ${String(bad)}`).toBe(true);
         }
+
+        expect(longestWait.name).toBe("github.longest-wait");
+        expect(Option.getOrUndefined(longestWait.default)).toBe("15 minutes");
+        expect(longestWait.description?.length ?? 0, "a description").toBeGreaterThan(0);
+
+        // (ag) the texts a longest wait takes: the default, never waiting, whole and part amounts, and a drawn length.
+        for (const good of ["15 minutes", "0 seconds", "90 seconds", "1.5 minutes", "1 hour", length]) {
+          expect(Exit.isSuccess(yield* decode(longestWait.schema, good)), `takes ${good}`).toBe(true);
+        }
+
+        // (ag) the texts it refuses: a negative length, Infinity either way, no length, a bare number, words, and the marker.
+        for (const bad of [
+          "-5 seconds",
+          `-${length}`,
+          "Infinity",
+          "-Infinity",
+          "soon",
+          "",
+          "15",
+          "fifteen minutes",
+          marker,
+        ]) {
+          const exit = yield* decode(longestWait.schema, bad);
+
+          expect(Exit.isFailure(exit), `refuses ${bad}`).toBe(true);
+          expect(showsAny([refusal(exit)], [marker]), "the message holds no part of the text").toEqual([]);
+        }
       }),
     { arbitrary: { seed: SEED, runs: 200 } },
   );
@@ -126,7 +154,8 @@ const drawn2 = Arbitrary.all({
   marker: word,
 });
 
-// S2. Plant: declare `apiUrl` with a plain `Schema.String` (the `http:` file starts); let the file win over the environment; drop the default.
+// S2. Plant: declare `apiUrl` with a plain `Schema.String` (the `http:` file starts); let the file win over the environment; drop the default;
+// leave `longestWait` out of `all` (the defaults hold no longest wait).
 describe("S2, the start", () => {
   it.effect.prop(
     "a group of the settings starts with their defaults; a value in the repo file is read, the environment variable wins over it, and a file value the check refuses stops the start naming that file and line",
@@ -144,6 +173,7 @@ describe("S2, the start", () => {
           expect(defaults.value.apiUrl).toBe("https://api.github.com");
           expect(defaults.value.pollInterval).toBe("30 seconds");
           expect(defaults.value.redirects).toBe(20);
+          expect(defaults.value.longestWait).toBe("15 minutes");
         }
 
         const fromFile = `https://${drawn.address.host}/api/v3`;
