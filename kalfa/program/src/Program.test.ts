@@ -114,9 +114,9 @@ const ended = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
 // E2. Plant: end with the step's Cause untouched, and (m) and (n) are red, a `fail` is left; drop the Fails in place of electing them, and (m) and
 // (n) are red, a reason short; squash the Cause to one defect, and (m) and (n) are red; rebuild the Cause from its Fails and Dies only, and (n) is
 // red, its interrupt is gone; sort `Cause.hasFails` before `Cause.hasDies`, and (m) is red, it is reported and the run goes on; report every failure
-// the engine's sink hears, and (d) is red.
+// the engine's sink hears, and (d) is red; elect only the first Fail, and (f) is red, the second typed error is left.
 it.effect.prop(
-  "E2 property: a defect ends the process, and a typed error beside it is a defect too: a step whose Cause holds a defect, alone or beside a typed error and an interrupt, ends the stream with that step's reasons in order, each typed error now a defect that holds the same error, no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing",
+  "E2 property: a defect ends the process, and a typed error beside it is a defect too: a step whose Cause holds a defect, alone, beside a typed error and an interrupt, or beside two typed errors, ends the stream with that step's reasons in order, each typed error now a defect that holds the same error, no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing",
   { draw: draws },
   ({ draw }) =>
     Effect.gen(function* () {
@@ -127,6 +127,7 @@ it.effect.prop(
       const runs = [
         { ending: "failAndDie", cause: [`die refused ${id}`, `die defect ${id}`] },
         { ending: "failInterruptAndDie", cause: [`die refused ${id}`, "interrupt", `die defect ${id}`] },
+        { ending: "failFailAndDie", cause: [`die refused ${id}`, `die refused ${id + 1000}`, `die defect ${id}`] },
         { ending: "die", cause: [`die defect ${id}`] },
         { ending: "throw", cause: [`die Error: defect ${id}`] },
       ] as const;

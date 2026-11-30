@@ -88,7 +88,8 @@ type Operation = typeof Operation.Type;
 
 /**
  * How a step ends: well; with a typed error alone (`fail`), beside an interrupt in one Cause (`failAndInterrupt`), beside a defect in one Cause
- * (`failAndDie`), or beside an interrupt and a defect in one Cause (`failInterruptAndDie`); with a defect (`die`), or a throw before its Effect (`throw`); by interrupting itself (`interrupt`), or by joining a
+ * (`failAndDie`), beside an interrupt and a defect in one Cause (`failInterruptAndDie`), or as two different typed errors beside a defect in one
+ * Cause (`failFailAndDie`); with a defect (`die`), or a throw before its Effect (`throw`); by interrupting itself (`interrupt`), or by joining a
  * child fiber that interrupted itself (`childInterrupted`); or by waiting, after its writes, for a stop that comes from outside (`wait`).
  */
 const Ending = Schema.Literals([
@@ -97,6 +98,7 @@ const Ending = Schema.Literals([
   "failAndInterrupt",
   "failAndDie",
   "failInterruptAndDie",
+  "failFailAndDie",
   "die",
   "throw",
   "interrupt",
@@ -124,6 +126,9 @@ type Totals = typeof Totals.Type;
 class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
   id: Schema.Int,
 }) {}
+
+/** The id of the second typed error of a `failFailAndDie` step, so it differs from the first and `Cause.combine` keeps both. */
+const secondFor = (id: number): number => id + 1000;
 
 /** The defect a step dies with, as text, so a law compares it by value. */
 const defectFor = (id: number): string => `defect ${id}`;
@@ -160,6 +165,13 @@ const end = (message: Go, hold: Hold | undefined): Effect.Effect<void, Refused> 
       return Effect.failCause(Cause.combine(Cause.fail(refused), Cause.interrupt()));
     case "failAndDie":
       return Effect.failCause(Cause.combine(Cause.fail(refused), Cause.die(defectFor(message.id))));
+    case "failFailAndDie":
+      return Effect.failCause(
+        Cause.combine(
+          Cause.combine(Cause.fail(refused), Cause.fail(new Refused({ id: secondFor(message.id) }))),
+          Cause.die(defectFor(message.id)),
+        ),
+      );
     case "failInterruptAndDie":
       return Effect.failCause(
         Cause.combine(Cause.combine(Cause.fail(refused), Cause.interrupt()), Cause.die(defectFor(message.id))),
@@ -353,7 +365,12 @@ type Encoded = Readonly<Record<string, unknown>>;
 type End =
   | { readonly kind: "done" }
   | { readonly kind: "die"; readonly defect: string }
-  | { readonly kind: "failAndDie" | "failInterruptAndDie"; readonly id: number; readonly defect: string }
+  | {
+      readonly kind: "failAndDie" | "failInterruptAndDie" | "failFailAndDie";
+      /** The ids of the step's typed errors, in order, each now a defect. */
+      readonly refused: ReadonlyArray<number>;
+      readonly defect: string;
+    }
   | { readonly kind: "interrupted"; readonly message: string }
   | { readonly kind: "cut" }
   | { readonly kind: "unencodable" }
@@ -447,7 +464,15 @@ export const expected = (program: string, messages: ReadonlyArray<Go>): Expected
     }
 
     if (message.ending === "failAndDie" || message.ending === "failInterruptAndDie") {
-      return finish({ kind: message.ending, id: message.id, defect: defectFor(message.id) });
+      return finish({ kind: message.ending, refused: [message.id], defect: defectFor(message.id) });
+    }
+
+    if (message.ending === "failFailAndDie") {
+      return finish({
+        kind: message.ending,
+        refused: [message.id, secondFor(message.id)],
+        defect: defectFor(message.id),
+      });
     }
 
     if (message.ending === "die") {
@@ -717,11 +742,15 @@ export const endedAs = (exit: Exit.Exit<unknown, unknown>, end: End): boolean =>
     case "die":
       return !found.fails && Option.exists(found.defect, (defect) => defect === end.defect);
     case "failAndDie":
-    case "failInterruptAndDie": {
-      const [first, second, ...rest] = found.defects;
+    case "failInterruptAndDie":
+    case "failFailAndDie": {
+      const refused = found.defects.slice(0, -1);
 
       return (
-        !found.fails && Schema.is(Refused)(first) && first.id === end.id && second === end.defect && rest.length === 0
+        !found.fails &&
+        refused.length === end.refused.length &&
+        refused.every((defect, at) => Schema.is(Refused)(defect) && defect.id === end.refused[at]) &&
+        found.defects.at(-1) === end.defect
       );
     }
     case "interrupted":
