@@ -12,6 +12,7 @@ import {
   emptyBook,
   type Expected,
   flipped,
+  fixedAgents,
   flippedAnswer,
   keysFor,
   keysHeld,
@@ -66,6 +67,7 @@ const fixedSceneFor = () => ({
   other: "g5",
   human: "g5",
   picks: Array.from({ length: 300 }, (_, index) => index * 7919),
+  ...fixedAgents,
 });
 
 /** The typed failure of an exit, or undefined. */

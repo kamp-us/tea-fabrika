@@ -60,7 +60,19 @@ const history = (): ReadonlyArray<Signed.Signed> => {
       entries.push(signedBy(signer, Change.Revoked.make({ project, key: key(last).id })));
     } else {
       const kind = index === 1 ? "human" : (kinds[index % 4] ?? "window");
-      entries.push(signedBy(signer, Change.Granted.make({ project, key: key(fresh).id, kind })));
+      entries.push(
+        signedBy(
+          signer,
+          kind === "agent"
+            ? Change.Granted.make({
+                project,
+                key: key(fresh).id,
+                kind,
+                agent: { id: Ids.AgentId.make(`a${fresh}`), name: Ids.AgentName.make(`n${fresh}`) },
+              })
+            : Change.Granted.make({ project, key: key(fresh).id, kind }),
+        ),
+      );
 
       if (index > 1) {
         clients.push(fresh);
