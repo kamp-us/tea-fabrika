@@ -113,6 +113,11 @@ _Avoid_: Version, precondition, lock
 The refusal of an append whose expected revision is not the head's any more.
 _Avoid_: Clash, collision, stale write
 
+**Incoming entry**:
+An entry on its way in: the stream, id, type, body and metadata it will be kept with, before the Ledger gives it a
+place. It is what an admission is asked about.
+_Avoid_: Candidate (Delivery's word), draft, pending entry, proposal
+
 **Refusal** and **failure**:
 An error that says the Ledger will not keep an entry, and one that says it could not answer at all.
 _Avoid_: Rejection, fault, outage
