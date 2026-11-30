@@ -336,9 +336,11 @@ const MAKING: ReadonlyArray<Method> = ["span", "spanId", "traceId"];
 // the span ended by hand under a store whose end() throws gets end twice; drop the store after its first throw, and the
 // spans after it are missing; leave event() or addLinks() unguarded, and the program dies; pass a link's span on as it
 // is, and the store's link points at a span it did not make; map an external parent to none, and the root's parent is
-// missing.
+// missing; give Effect our own ids in place of the store's, and the ids Effect holds differ; keep Effect's sampling in
+// place of the store's, and a span the store marked not sampled is sampled; pass attribute(), event() or addLinks() on
+// after the end, and the store's span gets a call after its end.
 it.effect.prop(
-  "K31 property: under a store whose tracer or spans throw, a program ends with its own value, and the store gets every span it did not throw for, each under the nearest span it made, with every call it did not throw for, links only to spans it made or to outside, and one end",
+  "K31 property: under a store whose tracer or spans throw, a program ends with its own value, and the store gets every span it did not throw for, each under the nearest span it made, with every call it did not throw for, links only to spans it made or to outside, and one end with no call after it, while Effect holds the store's ids and sampling",
   { seed },
   ({ seed: drawn }) =>
     Effect.gen(function* () {
@@ -367,8 +369,10 @@ it.effect.prop(
 
         for (const [name, throws] of classes) {
           const id = `${name}/${rooted}`;
-          const store = storeTracer(throws);
-          const exit = yield* Effect.exit(Effect.withTracer(traced(shape, external, root, value), guard(store.tracer)));
+          // The store says its root is not sampled, so a child's sampling follows the store's own word.
+          const store = storeTracer(throws, [nameOf(0)]);
+          const run = traced(shape, external, root, value);
+          const exit = yield* Effect.exit(Effect.withTracer(run.program, guard(store.tracer)));
 
           reached.add(id);
           expect(exit, `${id}: the program's exit`).toStrictEqual(Exit.succeed(value));
@@ -410,6 +414,41 @@ it.effect.prop(
 
               return dropped(target) ? [] : [nameOf(target)];
             });
+
+          // Whether the span Effect holds is sampled: the store's word for a span it made, else what its parent says.
+          const sampled = (index: number): boolean => {
+            const parent = at(shape.nodes, index).parent;
+            const inherited = parent === undefined ? true : sampled(parent);
+
+            return !dropped(index) && index === 0 ? false : inherited;
+          };
+
+          // The trace a span Effect holds is in: the store's, for a span it made or one under it, or the outside one.
+          const traceOf = (index: number | undefined): string | undefined => {
+            if (index === undefined) {
+              return Option.getOrUndefined(Option.map(root, (span) => span.traceId));
+            }
+
+            return dropped(index) ? traceOf(at(shape.nodes, index).parent) : ofStore(index)?.ownTraceId();
+          };
+
+          for (const node of shape.nodes) {
+            const span = run.held().get(node.index);
+            const own = ofStore(node.index);
+            const trace = traceOf(node.index);
+
+            expect(span?.sampled, `${id}: whether Effect's ${node.name} is sampled`).toBe(sampled(node.index));
+
+            if (own !== undefined) {
+              expect(span?.spanId, `${id}: the span id Effect holds for ${node.name}`).toBe(own.ownSpanId());
+              expect(own.sampled, `${id}: whether the store's ${node.name} is sampled`).toBe(sampled(node.index));
+            }
+
+            if (trace !== undefined) {
+              reached.add(own === undefined ? "trace-of-dropped" : "trace-of-made");
+              expect(span?.traceId, `${id}: the trace id Effect holds for ${node.name}`).toBe(trace);
+            }
+          }
 
           expect(kept.map((span) => span.name).toSorted(), `${id}: the spans the store kept`).toEqual(
             shape.nodes
@@ -463,6 +502,7 @@ it.effect.prop(
             ).toEqual(throwsOn(throws, "event", span.name) ? [] : [`e${index}`]);
 
             expect(span.ends, `${id}: the times ${span.name} got end`).toBe(1);
+            expect(span.received.at(-1), `${id}: the last call ${span.name} got`).toBe("end");
 
             if (index === shape.hand && throwsOn(throws, "end", span.name)) {
               reached.add("hand-ended/end-throws");
@@ -479,6 +519,8 @@ it.effect.prop(
           "parent-after-drop/external",
           "link-to-dropped",
           "hand-ended/end-throws",
+          "trace-of-made",
+          "trace-of-dropped",
         ]),
       ).toEqual([]);
     }),

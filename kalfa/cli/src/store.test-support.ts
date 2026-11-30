@@ -64,17 +64,32 @@ export interface Throws {
 export const throwsOn = (throws: Throws | undefined, method: Method, name: string): boolean =>
   throws !== undefined && throws.method === method && (throws.on === "every" || throws.on.includes(name));
 
-/** A span of a store that throws where `throws` says, before it does anything, and counts each call of `end`. */
+/** A call a span of a store was given. */
+type Received = "end" | "attribute" | "event" | "addLinks";
+
+/**
+ * A span of a store that throws where `throws` says, before it does anything, counts each call of `end`, and logs every
+ * call it is given, even after it has ended. One whose name is in `unsampled` says it is not sampled.
+ */
 export class StoreSpan extends Tracer.NativeSpan {
   readonly throws: Throws | undefined;
   ends = 0;
+  readonly received: Array<Received> = [];
 
-  constructor(options: ConstructorParameters<typeof Tracer.NativeSpan>[0], throws: Throws | undefined) {
-    super(options);
+  constructor(
+    options: ConstructorParameters<typeof Tracer.NativeSpan>[0],
+    throws: Throws | undefined,
+    unsampled: ReadonlyArray<string>,
+  ) {
+    super({ ...options, sampled: unsampled.includes(options.name) ? false : options.sampled });
     this.throws = throws;
   }
 
   private check(method: Method): void {
+    if (method !== "spanId" && method !== "traceId" && method !== "span") {
+      this.received.push(method);
+    }
+
     if (throwsOn(this.throws, method, this.name)) {
       throw new Error(`the store's ${method} threw`);
     }
@@ -95,6 +110,11 @@ export class StoreSpan extends Tracer.NativeSpan {
   /** The span's id as it is, for the law that reads it: never throws. */
   ownSpanId(): string {
     return super.spanId;
+  }
+
+  /** The span's trace id as it is, for the law that reads it: never throws. */
+  ownTraceId(): string {
+    return super.traceId;
   }
 
   override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
@@ -119,8 +139,8 @@ export class StoreSpan extends Tracer.NativeSpan {
   }
 }
 
-/** A store's tracer that keeps every span it makes, and throws where `throws` says. */
-export const storeTracer = (throws?: Throws) => {
+/** A store's tracer that keeps every span it makes, throws where `throws` says, and marks the spans named in `unsampled` not sampled. */
+export const storeTracer = (throws?: Throws, unsampled: ReadonlyArray<string> = []) => {
   const made: Array<StoreSpan> = [];
 
   const tracer = Tracer.make({
@@ -129,7 +149,7 @@ export const storeTracer = (throws?: Throws) => {
         throw new Error("the store's span threw");
       }
 
-      const span = new StoreSpan(options, throws);
+      const span = new StoreSpan(options, throws, unsampled);
 
       made.push(span);
 
@@ -852,15 +872,17 @@ export const opening = (shape: Tree): ReadonlyArray<number> => {
  * A program that opens the spans of a tree with `Effect.withSpan`, each with an attribute and a creation link to the
  * span opened before it and to `external`. Inside each it annotates the span, adds an event and links to every span
  * opened before it and to `external`, then runs its children. The span `hand` is ended by the program, after its
- * children. With `root`, the root's parent is that span. It ends with `value`.
+ * children, and then given an attribute, an event and a link, which come after its end. With `root`, the root's parent
+ * is that span. It ends with `value`; `held` gives the span Effect held for each index, once it has run.
  */
 export const traced = <A>(
   shape: Tree,
   external: Tracer.ExternalSpan,
   root: Option.Option<Tracer.AnySpan>,
   value: A,
-): Effect.Effect<A> => {
+): { readonly program: Effect.Effect<A>; readonly held: () => ReadonlyMap<number, Tracer.Span> } => {
   const opened: Array<Tracer.AnySpan> = [];
+  const held = new Map<number, Tracer.Span>();
 
   const node = (index: number): Effect.Effect<void> =>
     Effect.suspend(() => {
@@ -876,6 +898,7 @@ export const traced = <A>(
         const span = yield* Effect.orDie(Effect.currentSpan);
 
         opened.push(span);
+        held.set(index, span);
         yield* Effect.annotateCurrentSpan(`b${index}`, index);
         yield* Effect.sync(() => span.event(`e${index}`, 0n));
         yield* Effect.sync(() =>
@@ -887,7 +910,12 @@ export const traced = <A>(
         }
 
         if (index === shape.hand) {
-          yield* Effect.sync(() => span.end(0n, Exit.void));
+          yield* Effect.sync(() => {
+            span.end(0n, Exit.void);
+            span.attribute("late", index);
+            span.event("late", 0n);
+            span.addLinks([{ span: external, attributes: { kind: "late" } }]);
+          });
         }
       }).pipe(
         Effect.withSpan(
@@ -903,5 +931,5 @@ export const traced = <A>(
     onSome: (parent) => Effect.withParentSpan(node(0), parent),
   });
 
-  return Effect.as(program, value);
+  return { program: Effect.as(program, value), held: () => held };
 };
