@@ -26,7 +26,7 @@ const Reset = Schema.String.check(Schema.isPattern(/^\d+$/u)).pipe(Schema.decode
 /** A time `millis` from the epoch, or none when `DateTime` cannot hold it. */
 const at = (millis: number): Option.Option<DateTime.Utc> => DateTime.make(millis);
 
-/** The later of a time and now, so `until` is never before the reply. */
+/** The later of a time and now, so a reset already past gives the reply's own time. */
 const notBefore = (now: DateTime.Utc) => (time: DateTime.Utc) => DateTime.max(time, now);
 
 /** Whether a reply is a rate limit, read from its status, headers and message. Pure: `now` is handed in. */
@@ -50,9 +50,9 @@ export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limi
     Option.flatMap((value) => {
       const from = DateTime.toEpochMillis(now);
 
+      // Never before now: Effect's delay is never below zero, and its parser refuses a negative number.
       return at(from + Duration.toMillis(Headers.retryAfterDelay(value, from)));
     }),
-    Option.map(notBefore(now)),
   );
 
   const limit: Option.Option<Limit["limit"]> = secondaryText
