@@ -2,7 +2,7 @@
  * The actions an access grant may open, in the glossary's order. It sits apart from `AccessGrant.ts` so `Errors.ts` can name them with no import
  * cycle: `AccessGrant.ts` imports the errors, and the errors import only this file.
  */
-import { Schema } from "effect";
+import { Schema, SchemaGetter } from "effect";
 
 /**
  * Every action, in the glossary's order: the order an ask and a grant keep their actions in.
@@ -36,3 +36,41 @@ export type Action = typeof Action.Type;
  */
 export const ordered = (actions: ReadonlyArray<Action>): ReadonlyArray<Action> =>
   ACTIONS.filter((action) => actions.includes(action));
+
+const isActionList = Schema.is(Schema.Array(Action));
+
+// At least one action, each in `ACTIONS`, with no repeat and in its order: the list is its own `ordered` form.
+const isActions = (input: unknown): input is ReadonlyArray<Action> => {
+  if (!isActionList(input) || input.length === 0) {
+    return false;
+  }
+
+  const kept = ordered(input);
+
+  return kept.length === input.length && kept.every((action, index) => action === input[index]);
+};
+
+// What a generated list of actions is drawn from: any actions, at least one. `ordered` then drops repeats and puts them in order.
+const DrawnActions = Schema.Array(Action).check(Schema.isMinLength(1));
+
+/**
+ * Schema for the actions of an ask or a grant: at least one, with no repeat, in the order of `ACTIONS`. Two equal lists are then the same bytes.
+ *
+ * **Details**
+ *
+ * A declaration, so it names its own generator: a drawn list put through `ordered`, which every draw passes and which reaches every length 1 to 8.
+ * The check stays the authority: a generated list is checked like any other.
+ *
+ * @category models
+ */
+export const Actions = Schema.declare(isActions, {
+  expected: "actions: at least one, with no repeat, in the glossary's order",
+  // An ordered list is already a drawn one, so encoding passes it through.
+  toCodecArbitrary: () =>
+    Schema.link<ReadonlyArray<Action>>()(DrawnActions, {
+      decode: SchemaGetter.transform(ordered),
+      encode: SchemaGetter.passthrough(),
+    }),
+});
+
+export type Actions = typeof Actions.Type;
