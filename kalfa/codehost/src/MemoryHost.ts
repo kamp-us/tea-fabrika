@@ -712,18 +712,22 @@ export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.
       const controls = yield* MemoryHost;
 
       return AccessGrant.make(
-        (asked) =>
-          Effect.gen(function* () {
-            const host = yield* controls.get;
-            const at = yield* DateTime.now;
-            const secret = yield* newSecret;
-            const answer = yield* Effect.fromResult(give(host, asked, at, secret));
+        {
+          give: (asked) =>
+            Effect.gen(function* () {
+              const host = yield* controls.get;
+              const at = yield* DateTime.now;
+              const secret = yield* newSecret;
+              const answer = yield* Effect.fromResult(give(host, asked, at, secret));
 
-            // Only an answered grant hands out a secret. A step that only appends never fails and loses no other step's secret.
-            yield* Effect.orDie(controls.update((now) => Result.succeed(handOut(now, secret))));
+              // Only an answered grant hands out a secret. A step that only appends never fails and loses no other step's secret.
+              yield* Effect.orDie(controls.update((now) => Result.succeed(handOut(now, secret))));
 
-            return answer;
-          }),
+              return answer;
+            }),
+          // A memory host can give any set of actions exactly.
+          gives: AccessGrant.exactly,
+        },
         settings,
       );
     }),

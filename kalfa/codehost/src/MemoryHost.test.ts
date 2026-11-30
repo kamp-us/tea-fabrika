@@ -474,7 +474,7 @@ it.effect.prop(
   RUNS,
 );
 
-// The access grant laws, N1 to N7. Plant: leave this call out, so no N law runs and the tally below fails.
+// The access grant laws, N0 to N7. Plant: leave this call out, so no N law runs and the tally below fails.
 CodeHostTest.accessGrants(
   "memory",
   {

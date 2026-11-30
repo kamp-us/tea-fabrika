@@ -4,6 +4,7 @@
  */
 import type * as GitHub from "@kalfa/github";
 import { Option, Schema } from "effect";
+import { Actions } from "../AccessGrant.ts";
 import { ACTIONS, type Action } from "../internal/action.ts";
 
 /** The permissions an action needs, by GitHub's names. */
@@ -90,3 +91,12 @@ export const opened = (permissions: unknown): Option.Option<ReadonlyArray<Action
         )
       : Option.none(),
   );
+
+/**
+ * What GitHub gives for an ask: every action the ask's permissions cover, in the order of `ACTIONS`. It holds the ask, and makes no request.
+ *
+ * @category conversions
+ */
+export const gives = (asked: Actions): Actions =>
+  // `needs` names only permissions some action needs, so `opened` always reads it: the ask is only a fallback no answer reaches.
+  Schema.decodeSync(Actions)(Option.getOrElse(opened(needs(asked)), () => asked));

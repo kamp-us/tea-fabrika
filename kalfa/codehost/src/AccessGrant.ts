@@ -5,11 +5,13 @@
  * **Details**
  *
  * An ask names one repository, its actions, and the key of the app's proof. Asking for a grant needs that proof: the key stays in the Effect's
- * needs until the app's permission check gives it, so a program with no check does not run. The grant reads only the proof's `object`, which must
- * be `object(repository)` exactly; a proof for any other object is a fault in the code and dies before the host is asked (decision 0057).
+ * needs until the app's permission check gives it, so a program with no check does not run. What the host gives for an ask (`gives`) is known
+ * before it is asked: the asked actions and every one it cannot give apart from them. The grant reads the proof's `object`, which must be
+ * `object(repository)` exactly, and its `actions`, which must hold every action the host gives; any other proof is a fault in the code and dies
+ * before the host is asked (decision 0057).
  *
  * The host's answer is then checked in a fixed order, the same on every host: it opens exactly the asked repository, every asked action, no action
- * that was not asked unless `codehost.grant.wider` allows it, and it is not already out of time. Its expiry is the sooner of the host's own and
+ * outside what the host gives unless `codehost.grant.wider` allows it, and it is not already out of time. Its expiry is the sooner of the host's own and
  * `codehost.grant.lasts` from the moment the grant was asked. The secret sits beside a Schema of everything else, so no codec can write it.
  */
 import { Context, DateTime, type Duration, Effect, type Redacted, Schema } from "effect";
@@ -49,13 +51,14 @@ export const Actions = Schema.Array(Action).check(
 export type Actions = typeof Actions.Type;
 
 /**
- * What an access grant reads from a proof: the object the app's permission check was for. Any value with this text counts, so a proof is whatever
- * the app's Permissions makes.
+ * What an access grant reads from a proof: the object the app's permission check was for, and the actions it allowed there. The app's guard
+ * builds it after its checks, `{ object, actions: grants.gives(ask.actions) }`.
  *
  * @category models
  */
 export interface Proof {
   readonly object: string;
+  readonly actions: ReadonlyArray<Action>;
 }
 
 /**
@@ -134,14 +137,15 @@ export class Asked extends Schema.Class<Asked, { readonly brand: unique symbol }
 }) {}
 
 /**
- * An access grant as given, everything but its secret: who it acts as, the one repository it opens, the actions it really opens, and the first
- * instant it opens nothing. Plain, a Schema, and safe to record.
+ * An access grant as given, everything but its secret: who it acts as, the one repository it opens, what the host gives for the ask (the set the
+ * app checked), the actions it really opens, and the first instant it opens nothing. Plain, a Schema, and safe to record.
  *
  * @category models
  */
 export class Given extends Schema.Class<Given, { readonly brand: unique symbol }>("@kalfa/codehost/AccessGrant/Given")({
   account: HostAccount.HostAccount,
   repository: RepositoryPath,
+  gives: Actions,
   actions: Actions,
   expires: Schema.DateTimeUtc,
 }) {}
@@ -192,18 +196,37 @@ export interface Answer {
 export type Give = (asked: Asked) => Effect.Effect<Answer, HostUnavailable | HostRefused | HostUnreadable>;
 
 /**
+ * What a host gives for an ask: the asked actions and every one it cannot give apart from them, in the order of `ACTIONS`. Pure and known before the
+ * host is asked, so the app's permission check runs on all of it.
+ *
+ * @category models
+ */
+export type Gives = (asked: Actions) => Actions;
+
+/**
+ * What a host that can give any set of actions exactly gives: the ask itself.
+ *
+ * @category constructors
+ */
+export const exactly: Gives = (asked) => asked;
+
+/**
  * The service that gives access grants. It is its own service, beside `CodeHost` and `Writer`, so a program that only reads or writes cannot ask
- * for one.
+ * for one. `gives` says what this host gives for an ask before it is asked: the set the app's check must allow.
  *
  * @category services
  */
 export class AccessGrants extends Context.Service<
   AccessGrants,
-  { readonly grant: <I>(ask: Ask<I>) => Effect.Effect<AccessGrant, GrantError, I> }
+  {
+    readonly gives: Gives;
+    readonly grant: <I>(ask: Ask<I>) => Effect.Effect<AccessGrant, GrantError, I>;
+  }
 >()("@kalfa/codehost/AccessGrants") {}
 
-/** What the rule reads besides the ask and the answer: when the grant was asked, how long it may last, and whether it may open more than asked. */
+/** What the rule reads besides the ask and the answer: what the host gives, when the grant was asked, how long it may last, and whether it may open more. */
 interface Bounds {
+  readonly gives: Actions;
   readonly asked: DateTime.Utc;
   readonly lasts: Duration.Duration;
   readonly wider: boolean;
@@ -224,6 +247,7 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
         new GrantRefused({
           reason,
           asked: ask.actions,
+          gives: bounds.gives,
           opened,
           answered: new Answered({
             account: answer.account,
@@ -243,7 +267,8 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
     return yield* refuse("narrower");
   }
 
-  const wider = opened.some((action) => !ask.actions.includes(action));
+  // Judged against what the host gives, which the app checked: an action inside it is no wider.
+  const wider = opened.some((action) => !bounds.gives.includes(action));
 
   if (wider && !bounds.wider) {
     return yield* refuse("wider");
@@ -259,6 +284,7 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
   const given = new Given({
     account: answer.account,
     repository: ask.repository,
+    gives: bounds.gives,
     actions: Schema.decodeSync(Actions)(opened),
     expires,
   });
@@ -272,23 +298,41 @@ const check = Effect.fnUntraced(function* <I>(ask: Ask<I>, answer: Answer, bound
   return new AccessGrant({ given, secret: answer.secret });
 });
 
+/** What a host gives for an ask, if it is a host's: every asked action, each once, in the order of `ACTIONS`. */
+const givenFor = (asked: Actions, gives: ReadonlyArray<Action>): boolean =>
+  Schema.is(Actions)(gives) && asked.every((action) => gives.includes(action));
+
 /**
- * Wraps an adapter's `give` into the service: the proof check, the rule, and one `codehost.grant` span for each grant. It hands `give` each ask once
- * and never retries.
+ * Wraps an adapter's `give` and `gives` into the service: what the host gives, the proof check, the rule, and one `codehost.grant` span for each
+ * grant. It hands `give` each ask once and never retries.
  *
  * **Details**
  *
- * The span holds the repository and the asked actions; on success the opened actions, `expires` as ISO text and whether the grant opens more than
- * asked; on a refusal its reason. No span holds the secret or the account.
+ * `gives` must hold every asked action, each once, in the order of `ACTIONS`, and give no request: one that does not is a fault in the adapter, and
+ * the grant dies before the proof is read. The proof must be for the ask's object and allow every action the host gives, else the grant dies and
+ * the host is never asked. The span holds the repository, the asked actions and what the host gives; on success the opened actions, `expires` as ISO
+ * text and whether the grant opens an action outside what the host gives; on a refusal its reason. No span holds the secret or the account.
  *
  * @category constructors
  */
-export const make = (give: Give, settings: Settings.GrantValues): AccessGrants["Service"] => {
+export const make = (
+  host: { readonly give: Give; readonly gives: Gives },
+  settings: Settings.GrantValues,
+): AccessGrants["Service"] => {
   const lasts = Schema.decodeSync(Schema.DurationFromString)(settings.lasts);
 
   return {
+    gives: host.gives,
     grant: Effect.fn("codehost.grant")(function* <I>(ask: Ask<I>) {
-      yield* Effect.annotateCurrentSpan({ ...ask.attributes });
+      const gives = host.gives(ask.actions);
+
+      if (!givenFor(ask.actions, gives)) {
+        return yield* Effect.die(
+          `the host gives [${gives.join(", ")}] for [${ask.actions.join(", ")}]: not every asked action, once, in order`,
+        );
+      }
+
+      yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives });
 
       const proof = yield* ask.proof;
 
@@ -296,11 +340,19 @@ export const make = (give: Give, settings: Settings.GrantValues): AccessGrants["
         return yield* Effect.die(`the proof is for ${proof.object}, not for ${ask.object}`);
       }
 
+      const unchecked = gives.filter((action) => !proof.actions.includes(action));
+
+      if (unchecked.length > 0) {
+        return yield* Effect.die(
+          `the proof for ${ask.object} does not allow ${unchecked.join(", ")}, which the host gives`,
+        );
+      }
+
       // Before the host is asked, so a slow answer never makes a grant last longer.
       const asked = yield* DateTime.now;
-      const answer = yield* give(new Asked({ repository: ask.repository, actions: ask.actions }));
+      const answer = yield* host.give(new Asked({ repository: ask.repository, actions: ask.actions }));
 
-      return yield* check(ask, answer, { asked, lasts, wider: settings.wider });
+      return yield* check(ask, answer, { gives, asked, lasts, wider: settings.wider });
     }),
   };
 };

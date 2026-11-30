@@ -26,7 +26,7 @@ import { Comments } from "../internal/write.ts";
 import type * as Read from "../Read.ts";
 import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
-import { needs, opened } from "./Permissions.ts";
+import { gives, needs, opened } from "./Permissions.ts";
 import { GetIssue, GetPull, ListPulls, PostComment, type Pull, PullNumber, RepoInstallation, User } from "./Routes.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
@@ -350,9 +350,9 @@ const give =
  * **Details**
  *
  * An ask sends `GET /repos/{owner}/{repo}/installation` and `POST /app/installations/{installation_id}/access_tokens` as the App,
- * then `GET /users/<app_slug>[bot]` with the new token, for the account the grant acts as. The actions are the ones GitHub's answer
- * really opens, so an ask GitHub can only give wider (`open` without `close`, `putRefRule` without `putHostSettings`) is refused
- * as wider unless `codehost.grant.wider` allows it. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
+ * then `GET /users/<app_slug>[bot]` with the new token, for the account the grant acts as. What it gives for an ask is what the
+ * ask's permissions cover (`open` brings `close`, `putRefRule` brings `putHostSettings`), and the actions are the ones GitHub's answer
+ * really opens. A permission no action names, other than `metadata: read`, is `HostUnreadable`.
  * Failures read as a read's do: a rate limit, a 5xx and no answer are `HostUnavailable`, any other 4xx (no installation on the
  * repository, a permission the installation lacks) is `HostRefused`, and an unreadable answer is `HostUnreadable`.
  *
@@ -361,7 +361,7 @@ const give =
 export const grants = (settings: Settings.GrantValues): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
   Layer.effect(
     AccessGrant.AccessGrants,
-    GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make(give(github), settings))),
+    GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make({ give: give(github), gives }, settings))),
   );
 
 /** The check before a read or a comment: the grant opens every action on the repository now, or `HostRefused` and nothing is sent. */
