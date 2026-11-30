@@ -4,6 +4,7 @@
 // temporary folder its scope removes; every other law runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import {
+  Arbitrary,
   Array as Arr,
   Cause,
   Context,
@@ -48,6 +49,9 @@ import {
   BAD_ID,
   BAD_STREAM,
   badRows,
+  CAUGHT_QUOTA,
+  Catching,
+  catchingLayer,
   callsTexture,
   CHARGES,
   chargesLayer,
@@ -66,7 +70,9 @@ import {
   historyStream,
   historyTexture,
   type Move,
+  isFull,
   movesOf,
+  NO_PAGE_LIMIT,
   oddTexture,
   opened,
   type Operation,
@@ -74,6 +80,8 @@ import {
   prefixesOf,
   QUOTA_STREAMS,
   recorded,
+  ROLLBACK_CASES,
+  rollbackTexture,
   rowsIn,
   SHARED_STREAMS,
   subject,
@@ -150,9 +158,9 @@ const pastTypes = (inner: SqliteLedger.Database): ReadonlyArray<{ readonly id: s
 /** The SQLite ledger's layer on a port as written, past the types. */
 const layerOn = (port: unknown): Layer.Layer<Ledger, unknown> => Reflect.apply(SqliteLedger.layer, undefined, [port]);
 
-// Q4. Plant: no check of what `run` and `transaction` answer, so the build succeeds.
+// Q4. Plant: no check of what `run` and `transaction` answer, so the build succeeds; no check that a run after the build answered a list, so a call dies.
 it.effect.prop(
-  "Q4 a port past its types: building on a run that answers a Promise or no list, or a transaction that answers a Promise or runs its body twice, dies with a defect that says the database is synchronous, and gives no ledger",
+  "Q4 a port past its types: building on a run that answers a Promise or no list, or a transaction that answers a Promise or runs its body twice, dies with a defect that says the database is synchronous, and gives no ledger, and a run that answers no list after the build fails each call with StorageFailed, never a defect",
   { driver: driverTexture },
   ({ driver }) =>
     Effect.gen(function* () {
@@ -169,6 +177,56 @@ it.effect.prop(
       expect(answerKind(yield* Effect.exit(Effect.scoped(Layer.build(layerOn(db.port))))), "the port builds").toBe(
         "ok",
       );
+
+      // A port that answered lists at the build and then answers no list: every call fails as the storage's failure, and none dies.
+      let bent = false;
+      const turning = {
+        run: (query: string, params: ReadonlyArray<SqliteLedger.Value>) =>
+          bent ? { rows: [] } : db.port.run(query, params),
+        transaction: <A>(body: () => A) => db.port.transaction(body),
+      };
+
+      yield* on(layerOn(turning), (ledger) =>
+        Effect.gen(function* () {
+          yield* send(ledger, "turn/s", "before", { type: "T", body: 0 });
+          bent = true;
+
+          expect(
+            answerKind(yield* Effect.exit(send(ledger, "turn/s", "after", { type: "T", body: 1 }))),
+            "an append",
+          ).toBe("StorageFailed");
+          expect(answerKind(yield* Effect.exit(take(ledger, "turn/s", 0))), "a read").toBe("StorageFailed");
+          expect(answerKind(yield* Effect.exit(ledger.wait("turn/s", asRevision(0)))), "a wait").toBe("StorageFailed");
+          expect(answerKind(yield* Effect.exit(Stream.runCollect(ledger.streams("")))), "a list").toBe("StorageFailed");
+        }),
+      );
+    }),
+  run(20),
+);
+
+// Q13. Plant: no check of the database's text encoding, so a UTF-16 database builds and lists no stream.
+it.effect.prop(
+  "Q13 a database in UTF-16: building on a database whose text encoding is UTF-16 dies with a defect that names UTF-8, since a list compares UTF-8 bytes, and a database set to UTF-8 builds",
+  { driver: driverTexture, encoding: Arbitrary.schema(Schema.Literals(["UTF-16", "UTF-16le", "UTF-16be"])) },
+  ({ driver, encoding }) =>
+    Effect.gen(function* () {
+      const utf16 = yield* opened(driver);
+
+      utf16.port.run(`PRAGMA encoding = '${encoding}'`, []);
+
+      const exit = yield* Effect.exit(Effect.scoped(Layer.build(SqliteLedger.layer(utf16.port))));
+
+      expect(answerKind(exit), `${encoding}: the build dies`).toBe("defect");
+      expect(defectText(exit), `${encoding}: the defect names UTF-8`).toMatch(/UTF-8/u);
+
+      const utf8 = yield* opened(driver);
+
+      utf8.port.run("PRAGMA encoding = 'UTF-8'", []);
+
+      expect(
+        answerKind(yield* Effect.exit(Effect.scoped(Layer.build(SqliteLedger.layer(utf8.port))))),
+        "UTF-8 builds",
+      ).toBe("ok");
     }),
   run(20),
 );
@@ -355,7 +413,7 @@ it.effect.prop(
         }
       }
     }),
-  run(50),
+  run(100),
 );
 
 // Q5, the wait that must grow. Plant: map every throw to `BadRow`, so a failed wait holds no StorageFailed; publish the grown count before the commit, so a
@@ -432,6 +490,91 @@ it.effect.prop(
       }
     }),
   run(100),
+);
+
+// ---- Q12 (h): SQLite rolls back by itself
+
+/** The one page count of a database, as SQLite reports it. */
+const pagesOf = (port: SqliteLedger.Database): number =>
+  Number(port.run("PRAGMA page_count", [])[0]?.["page_count"] ?? 0);
+
+// Q12. Plant: let a Draft call reach the database after a fault was recorded, so the entry is kept in autocommit without its charge; roll back with no look
+// at whether a transaction is still open (node:sqlite), so ROLLBACK's own error replaces the full database's as the hidden cause.
+it.effect.prop(
+  "Q12 SQLite rolls back by itself: when a charge fills the database and its admission swallows the throw, in a plain append and in a step that lets the throw through or catches it, the call fails with StorageFailed holding the full database's own error, the table holds what it held before, and the next append takes the next place",
+  { driver: driverTexture, texture: rollbackTexture },
+  ({ driver, texture }) =>
+    Effect.gen(function* () {
+      for (const shape of ROLLBACK_CASES) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const db = yield* opened(driver);
+            const layer = SqliteLedger.layer(db.port, defaults, [Catching]).pipe(Layer.provide(catchingLayer));
+
+            yield* on(layer, (ledger) =>
+              Effect.gen(function* () {
+                for (const n of Arr.range(1, texture.history + 1)) {
+                  yield* send(ledger, "bot/s", `h-${n}`, { type: "T", body: { pad: 0 } });
+                }
+
+                const before = rowsIn(db.port);
+                const head = before.filter((row) => row.stream === "bot/s").length;
+
+                db.port.run(`PRAGMA max_page_count = ${pagesOf(db.port) + 1}`, []);
+
+                const big = { type: "T", body: { pad: texture.pad } };
+
+                const call: Effect.Effect<unknown, unknown> =
+                  shape === "a plain append"
+                    ? send(ledger, "bot/s", "big", big)
+                    : ledger.transaction((tx) => {
+                        for (const n of Arr.range(1, texture.size)) {
+                          if (shape === "a step that catches") {
+                            try {
+                              tx.append("bot/s", EntryId.make(`big-${n}`), big);
+                            } catch {
+                              // The step swallows what its handle threw, as the admission did.
+                            }
+                          } else {
+                            tx.append("bot/s", EntryId.make(`big-${n}`), big);
+                          }
+                        }
+
+                        return "returned";
+                      });
+
+                const exit = yield* Effect.exit(call);
+
+                db.port.run(`PRAGMA max_page_count = ${NO_PAGE_LIMIT}`, []);
+
+                const error = errorOf(exit);
+
+                expect(answerKind(exit), `${shape}: the answer`).toBe("StorageFailed");
+                expect(
+                  Predicate.hasProperty(error, "cause") &&
+                    Redacted.isRedacted(error.cause) &&
+                    isFull(Redacted.value(error.cause)),
+                  `${shape}: its hidden cause is the full database's own error`,
+                ).toBe(true);
+                expect(rowsIn(db.port), `${shape}: the table holds what it held before`).toEqual(before);
+
+                const next = yield* Effect.exit(send(ledger, "bot/s", "next", { type: "T", body: { pad: 0 } }));
+
+                // The catching admission charges first, so the entry's place is one after its charge.
+                expect(answered(next), `${shape}: the next append takes the next place`).toBe(
+                  `placed ${head + 1} ${before.length + 2}`,
+                );
+                expect(
+                  rowsIn(db.port).filter((row) => row.stream === CAUGHT_QUOTA).length,
+                  `${shape}: every entry kept has its charge`,
+                ).toBe(rowsIn(db.port).filter((row) => row.stream === "bot/s").length);
+              }),
+            );
+          }),
+        );
+      }
+    }),
+  run(30),
 );
 
 // ---- Q6 and Q7 (b): a bad row

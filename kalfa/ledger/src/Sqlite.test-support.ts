@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import BetterSqlite3 from "better-sqlite3";
-import { Arbitrary, Array as Arr, Context, Effect, Layer, Result, Schema } from "effect";
+import { Arbitrary, Array as Arr, Context, Effect, Layer, Predicate, Result, Schema } from "effect";
 import { EntryId } from "./EntryId.ts";
 import type { StorageFailed } from "./Errors.ts";
 import { between, NAME_CHARS, secretTexture, textBetween } from "./Ledger.test-support.ts";
@@ -306,6 +306,58 @@ export const chargesLayer: Layer.Layer<ChargeOne | ChargeTwo | ChargeThree> = La
 
 /** The streams the charges go to. */
 export const QUOTA_STREAMS: ReadonlyArray<string> = [quotaOf(1), quotaOf(2), quotaOf(3)];
+
+// ---- (h) SQLite rolls back by itself
+
+/** The stream a catching admission charges into, and the size of a charge too big for the pages left. */
+export const CAUGHT_QUOTA = "quota/caught";
+
+/** How many characters of padding an entry asks the catching admission to charge: none unless its body says. */
+const padOf = (body: unknown): number =>
+  Predicate.hasProperty(body, "pad") && Predicate.isNumber(body.pad) ? body.pad : 0;
+
+/**
+ * An admission that charges every entry, a charge as large as the entry's `pad` asks, and swallows whatever its handle throws, as a careless admission does:
+ * when the charge fills the database, SQLite rolls the whole transaction back by itself, and the admission lets the entry in anyway.
+ */
+export class Catching extends Context.Service<Catching, LedgerAdmission>()("@kalfa/ledger/test/Catching") {}
+
+export const catchingLayer: Layer.Layer<Catching> = Layer.succeed(
+  Catching,
+  Catching.of({
+    admit: (entry, tx) => {
+      try {
+        const next = tx.head(CAUGHT_QUOTA).revision + 1;
+
+        tx.append(CAUGHT_QUOTA, EntryId.make(`charge-${next}`), {
+          type: CHARGE,
+          body: { pad: "x".repeat(padOf(entry.body)) },
+        });
+      } catch {
+        // Swallowed on purpose: the law is that a swallowed failure of the storage still keeps nothing.
+      }
+
+      return Result.void;
+    },
+  }),
+);
+
+/** The ways (h) reaches the full database: a plain append, and a step whose append's admission catches, letting the throw through or catching it too. */
+export const ROLLBACK_CASES = ["a plain append", "a step that lets the throw through", "a step that catches"] as const;
+
+export const rollbackTexture = Arbitrary.all({
+  history: between(0, 3),
+  pad: between(300_000, 600_000),
+  size: between(1, 3),
+});
+
+/** Whether a thrown value is SQLite's own "database or disk is full", as either driver reports it: node:sqlite by its number, better-sqlite3 by its code. */
+export const isFull = (thrown: unknown): boolean =>
+  (Predicate.hasProperty(thrown, "errcode") && thrown.errcode === 13) ||
+  (Predicate.hasProperty(thrown, "code") && thrown.code === "SQLITE_FULL");
+
+/** The default page limit SQLite has, which lifts a limit a law set. */
+export const NO_PAGE_LIMIT = 1_073_741_823;
 
 // ---- (a) a fault at every call
 
