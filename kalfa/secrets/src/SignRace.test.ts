@@ -143,8 +143,8 @@ const racingStore = (track: Track) =>
     },
   });
 
-/** The classes of a race the plan names: (a) to (f). */
-const CLASSES = ["a", "b", "c", "d", "e", "f"] as const;
+/** The classes of a race the plan names, (a) to (f), and (g): a sign of a kept version while a new version's first sign is held. */
+const CLASSES = ["a", "b", "c", "d", "e", "f", "g"] as const;
 
 type Class = (typeof CLASSES)[number];
 
@@ -212,7 +212,7 @@ const ending = <A>(exit: Exit.Exit<A, Errors.SecretMissing | Errors.SecretsUnava
     : Cause.pretty(exit.cause);
 };
 
-// K9. (d), (e) and (f) are green on the code before the lock too: there is no lock to hold, wait on or leave behind, so they guard the fix, not the bug.
+// K9. (d), (e), (f) and (g) are green on the code before the lock too: there is no lock to hold, wait on or leave behind, so they guard the fix, not the bug.
 it.effect.prop(
   "K9 race: signs at once of a version not yet kept read the kept keys, keep the version and record Rotated once, one name at a time; a racer that fails or is interrupted inside its first sign leaves the next one to do it; and no Signed of a version comes before its keep",
   { drawn },
@@ -246,9 +246,13 @@ it.effect.prop(
       const all = (version: 1 | 2, count = drawn.racers) => Array.from({ length: count }, () => version);
 
       // (a), (e) and (f) start with v1 kept by one sign alone.
-      if (kind === "a" || kind === "e" || kind === "f") {
+      if (kind === "a" || kind === "e" || kind === "f" || kind === "g") {
         yield* sign(1);
-        track.events.length = 0;
+
+        // (g) keeps v1's keep in view, since it signs v1 again and every Signed must follow its version's keep.
+        if (kind !== "g") {
+          track.events.length = 0;
+        }
       }
 
       if (kind === "a" || kind === "b" || kind === "e") {
@@ -318,6 +322,28 @@ it.effect.prop(
         expect(ending(yield* Fiber.join(held)), "d: and the held sign then finishes").toBe("signed");
         expect(keeps(ofName(track.events, secret)), "d: the held name is kept once").toEqual(["v1"]);
         expect(keeps(ofName(track.events, other)), "d: and so is the other").toEqual(["v1"]);
+      }
+
+      if (kind === "g") {
+        const hold: Hold = { name: secret, entered: yield* Deferred.make<void>(), open: yield* Deferred.make<void>() };
+        track.hold = hold;
+
+        const held = yield* Effect.forkChild(Effect.exit(sign(2)));
+
+        yield* Deferred.await(hold.entered);
+
+        const again = yield* settle(yield* Effect.forkChild(sign(1)));
+
+        expect(
+          again === "hung" ? "hung" : ending(again),
+          "g: a sign of the kept version finishes while a new version's first sign is held",
+        ).toBe("signed");
+
+        yield* Deferred.succeed(hold.open, undefined);
+
+        expect(ending(yield* Fiber.join(held)), "g: and the held sign then finishes").toBe("signed");
+        expect(tagged(track.events, "Rotated"), "g: Rotated once, for the new version").toEqual(["v2"]);
+        expect(keeps(track.events), "g: v1 is not kept again, and v2 is kept once").toEqual(["v1", "v2"]);
       }
 
       if (kind === "f") {
