@@ -184,10 +184,6 @@
     { "files": ["next/packages/libfabrika/src/Id.test.ts"], "rules": { "max-lines": ["error", 1163] } },
     { "files": ["next/packages/libfabrika/src/access/Access.test.ts"], "rules": { "max-lines": ["error", 1106] } },
     { "files": ["next/packages/libfabrika/src/client/Tezgah.laws.test.ts"], "rules": { "max-lines": ["error", 1669] } },
-    {
-      "files": ["next/packages/libfabrika/src/client/WindowMachine.laws.test.ts"],
-      "rules": { "max-lines": ["error", 5152] }
-    },
     { "files": ["next/packages/libfabrika/src/client/WindowMachine.ts"], "rules": { "max-lines": ["error", 2274] } },
     {
       "files": ["next/packages/libfabrika/src/client/WindowStart.laws.test.ts"],
@@ -196,10 +192,6 @@
     {
       "files": ["next/packages/libfabrika/src/cloudflare/connection.test.ts"],
       "rules": { "max-lines": ["error", 1562] }
-    },
-    {
-      "files": ["next/packages/libfabrika/src/cloudflare/reload.laws.test.ts"],
-      "rules": { "max-lines": ["error", 1499] }
     },
     { "files": ["next/packages/libfabrika/src/cloudflare/runtime.ts"], "rules": { "max-lines": ["error", 2742] } },
     {
@@ -212,7 +204,6 @@
       "rules": { "max-lines": ["error", 1227] }
     },
     { "files": ["next/packages/libfabrika/src/gateway/TasksTest.ts"], "rules": { "max-lines": ["error", 1659] } },
-    { "files": ["next/packages/libfabrika/src/mcp/Tools.test.ts"], "rules": { "max-lines": ["error", 1488] } },
     {
       "files": ["next/packages/libfabrika/src/node/build/build-assets.integration.test.ts"],
       "rules": { "max-lines": ["error", 1355] }
