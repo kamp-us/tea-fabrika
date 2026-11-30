@@ -121,3 +121,8 @@ _Avoid_: Candidate (Delivery's word), draft, pending entry, proposal
 **Refusal** and **failure**:
 An error that says the Ledger will not keep an entry, and one that says it could not answer at all.
 _Avoid_: Rejection, fault, outage
+
+**Database**:
+A synchronous SQLite as the SQLite ledger reaches it: one call that runs a statement and answers its rows at once, and
+one that runs a body as one transaction. The app owns it and its file; the ledger never opens or closes one.
+_Avoid_: Sql (today's name), connection, driver, store, port
