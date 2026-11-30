@@ -54,6 +54,8 @@ import {
   LOOKS,
   metadataTexture,
   modelAdmit,
+  ODD_KEYS,
+  oddTag,
   orders,
   ordersTexture,
   QUOTAS,
@@ -5134,11 +5136,11 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
     );
 
     // Plant: catch a throw and treat it as a pass (i); treat any truthy answer as a pass (i); drop the stream guard (i), the entry is kept after the admission's own;
-    // drop the duplicate check (j); leave the plain append's admissions outside `gate.during` (i), the inner append is kept and lost; let the gate say only that
+    // drop the duplicate check (j); drop the check that a key is text (j); leave the plain append's admissions outside `gate.during` (i), the inner append is kept and lost; let the gate say only that
     // the ledger was called, not by which admission (i, the catching call); read a failure's reason twice, outside a try (i, the turning
     // reason: it must refuse with its first reading).
     it.effect.prop(
-      "R10 a broken admission fails loudly and keeps nothing: each way of (i) dies with a defect that names the admission's key, on a plain append and on a step's second tx.append (the transaction dies too, also when the step catches), and keeps nothing, an admission that calls the ledger and catches the throw included, while one whose reason turns from text into a number after its first read is refused with that first reading and keeps nothing; the charge before it included; a thrown refusal dies too; and (j) a list holding one tag twice dies when the layer is built, naming the key",
+      "R10 a broken admission fails loudly and keeps nothing: each way of (i) dies with a defect that names the admission's key, on a plain append and on a step's second tx.append (the transaction dies too, also when the step catches), and keeps nothing, an admission that calls the ledger and catches the throw included, while one whose reason turns from text into a number after its first read is refused with that first reading and keeps nothing; the charge before it included; a thrown refusal dies too; and (j) a list holding one tag twice, or a tag whose key is no text, dies when the layer is built, naming the key or showing what it got",
       { texture: brokenTexture },
       ({ texture }) =>
         Effect.gen(function* () {
@@ -5205,6 +5207,26 @@ export const admissions = <E>(name: string, subject: AdmissionSubject<E>, option
 
           expect(answerKind(exit), "(j) a list holding one tag twice: the build dies").toBe("defect");
           expect(defectText(exit), "(j) naming the key").toContain(RuleOne.key);
+
+          // (j) a tag whose key is no text.
+          for (const odd of ODD_KEYS) {
+            const tag = oddTag(odd.key);
+            const exitOdd = yield* Effect.exit(
+              Effect.scoped(
+                Effect.suspend(() =>
+                  Layer.build(
+                    subject
+                      .ledger(settingsWithLimit(ROOMY), [tag])
+                      .pipe(Layer.provide(Layer.succeed(tag, tag.of({ admit: () => Result.void })))),
+                  ),
+                ),
+              ),
+            );
+
+            expect(answerKind(exitOdd), `(j) a key that is ${odd.id}: the build dies`).toBe("defect");
+            expect(defectText(exitOdd), `(j) a key that is ${odd.id}: naming it as no text`).toMatch(/key/u);
+            expect(defectText(exitOdd), `(j) a key that is ${odd.id}: showing what it got`).toContain(odd.shown);
+          }
         }),
       { ...run, arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round((options.runs * 2) / 3)) } },
     );

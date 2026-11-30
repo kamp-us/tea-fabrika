@@ -737,6 +737,18 @@ export const admittedSecretTexture = Arbitrary.all({
 /** The secret of (y). */
 export const admittedSecret = (texture: Drawn<typeof admittedSecretTexture>): string => stampSecret(texture.secret);
 
+/** The keys of (j) that are no text, as a tag made past the types may carry: what the build must refuse, each with what its refusal shows. */
+export const ODD_KEYS: ReadonlyArray<{ readonly id: string; readonly key: unknown; readonly shown: string }> = [
+  { id: "a BigInt", key: 1n, shown: "1n" },
+  { id: "a number", key: 7, shown: "7" },
+  { id: "undefined", key: undefined, shown: "undefined" },
+  { id: "a record", key: { name: "q" }, shown: "name" },
+  { id: "a symbol", key: Symbol("odd"), shown: "odd" },
+];
+
+/** A tag of `RuleOne`'s kind whose key is `key`, made past the types, as a caller from JavaScript can make one. */
+export const oddTag = (key: unknown): typeof RuleOne => Object.assign(Object.create(RuleOne), { key });
+
 /** An admission that scribbles on what it is handed: the body and metadata in place, and the stream, id and type set past the types. It lets every entry in. */
 export const scribbler: LedgerAdmission = {
   admit: (entry) => {
