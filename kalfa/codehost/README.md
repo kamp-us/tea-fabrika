@@ -426,8 +426,8 @@ as `encodeURIComponent` writes it, slashes included, as Octokit does.
 **The race that stays.** GitHub's REST API has no compare-and-swap on a ref, so the lease is a read and then the write. In the one round
 trip between them, a person who moves the branch *back* to an ancestor of the parent loses that move, since the PATCH is then a
 fast-forward. A move anywhere else is refused: GitHub answers 422 "not a fast forward", the branch is read again, and the write fails
-`RefMoved`. GitHub's GraphQL `updateRefs` takes the commit a ref must be at, and would close this window; `@kalfa/github` speaks only
-REST today.
+`RefMoved`. GitHub's GraphQL `updateRefs` takes the commit a ref must be at, and would close this window. It waits on GraphQL in
+`@kalfa/github` (https://github.com/kamp-us/tea-fabrika/issues/1952), then on a ticket that moves the ref step to it.
 
 | Step | Client answer | Code hosting |
 |---|---|---|
@@ -440,6 +440,7 @@ REST today.
 | ref write | any other `ClientError`, `Undecodable` input | `HostRefused` |
 | ref write | `ServerError`; `Unavailable` that left; `Undecodable` answer; an answer at another commit | `WriteMayHaveApplied` |
 | any | `LoginFailed`: nothing was sent | `HostUnavailable` or `HostRefused`, as on a read |
+| commit post or ref write | a 4xx for a file under `.github/workflows/`, with no `workflows` permission | `HostRefused`, nothing moved |
 
 A failure before the ref write changes nothing anyone can reach, so it is never `WriteMayHaveApplied`: a blob, folder or commit no ref
 points at is invisible, and a retry makes the same blobs and folders again. An answer it cannot read before the ref write is
@@ -473,6 +474,9 @@ What each action needs of GitHub, by GitHub's own permission names (a `write` in
 | `postCheck` | `checks`, `statuses`: write |
 | `comment` | `issues`: write |
 | `putRefRule`, `putHostSettings` | `administration`: write |
+
+`contents: write` does not open `.github/workflows/`: GitHub asks an App's token for `workflows: write` there, which no action names. So
+on GitHub, `push` reaches every file but those, and a commit that changes one is refused (`HostRefused`, nothing moved).
 
 What `grants` gives for an ask (`grants.gives`) is every action the ask's permissions cover, and the grant opens what GitHub's answer really
 opens, never the ask. So three kinds of ask give more than they name, and the app's check must allow all of it:
@@ -508,9 +512,10 @@ does not open it, or has expired, fails `HostRefused` and sends nothing. A list 
 **The shared grant laws on GitHub.** `Grants.test.ts` runs the whole suite, N0 to N7, on `grants` over a fake GitHub, and P1 pins
 `grants.gives` to the test's own copy of the table above.
 
-**The shared commit laws on GitHub.** `CodeHostGitHub.test.ts` runs H1 to H10 on `layer` over a fake Git Data API
+**The shared commit laws on GitHub.** `Commit.test.ts` runs H1 to H10 on `layer` over a fake Git Data API
 (`GitData.test-support.ts`), which holds blobs, folders, commits and refs per repository, gives a blob or folder one id per content as
-GitHub does, and refuses a PATCH that is not a fast-forward. GC1 to GC9 pin what a commit sends and how each step fails.
+GitHub does, and refuses a PATCH that is not a fast-forward. GC1 to GC10 pin what a commit sends and how each step fails, a refused
+workflow file among them.
 
 No law reads the real GitHub here: CI's test legs carry no token. The owner's try, `CodeHostGitHub.try.integration.test.ts`, asks three
 grants and makes commits on a throwaway branch with the GitHub App's key, then deletes the branch. It skips with no key set, and nothing
