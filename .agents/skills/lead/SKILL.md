@@ -60,7 +60,7 @@ This quest:
 ### Laws and build brief template
 
 ```text
-Use the tests skill, then the build skill, for ticket <id>, <title>, <today's tooling or next/>.
+Use the laws-and-build skill for ticket <id>, <title>, <today's tooling or next/>.
 Worktree: ../tf-<name>  Branch: fabrikalfa/<name>  PR: <full URL>
 Approved plan: .kalfa/quests/<quest>-PLAN.md
 Already ruled out: <what earlier rounds tried, or none>
@@ -97,8 +97,8 @@ The same test holds for any yes you would ask the owner for: when the answer is 
 call, loosened law, thing a person sees, or decision walked back, act and note it.
 
 ```text
-Fix round for ticket <id>, <title>. Write the law and the fix together, for these faults only, by the tests and
-build skills.
+Fix round for ticket <id>, <title>. Write the law and the fix together, for these faults only, by the laws-and-build
+skill.
 Worktree: ../tf-<name>  Reviewed head: <full SHA>  PR: <full URL>
 Faults:
 1. <path:line>: <what is wrong>. Input that shows it: <the call or the value>.
