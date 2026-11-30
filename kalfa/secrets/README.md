@@ -42,9 +42,8 @@ Secrets.layer({ stores: [SecretsMemory.store], declared: [TurnKey], settings: va
 ```
 
 ```toml
-# A route, in the app's settings file: a name to a store and that store's item.
-[[secrets.routes]]
-name = "transport/turn-key"
+# A route, in the app's settings file: a name to a store and that store's item, one route for each name.
+[secrets.routes."transport/turn-key"]
 store = "memory"
 item = "turn-key"
 ```
@@ -68,7 +67,9 @@ item = "turn-key"
   the placeholder of its hidden cause (`<redacted>`, or `<redacted:label>` for a labeled one). It gives no value. An item with nothing in it is `SecretMissing`, never an empty value. Nothing is kept
   between fetches. A store that throws instead of failing is a defect of the fetch, and it is re-raised as a `StoreFailed` that holds the thrown error as a hidden cause, so the text it quotes shows nowhere. A fetch is one span, `secrets.fetch`, with `kalfa.secrets.name`, `kalfa.secrets.store` and, on success,
   `kalfa.secrets.version`.
-- **`secrets.routes`** is the one setting: the routes, at most one for each name.
+- **`secrets.routes`** is the one setting: a table from each secret name to its store and item, so a name has at most one
+  route. The app reads it as a list of routes, a name that is an array index (such as `7`, not `07`) first. Its JSON Schema is exact, so the editor
+  takes what the start takes.
 
 ### With Permissions
 
