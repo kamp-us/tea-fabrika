@@ -8,7 +8,7 @@ import { Array as Arr, String as Str, Arbitrary, Effect, flow, Option, Schema } 
 import type { Scope } from "effect";
 import type { Open as RunnerOpen } from "./RunnerTest.ts";
 
-/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema (0569, 0562).
+/** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
 const Tag = Schema.TaggedUnion({
   add: {},

@@ -21,8 +21,8 @@ const files = ["a.txt", "dir/b.txt", "dir/sub/c.txt", "space name.txt", "link"] 
 
 const targets = ["a.txt", "dir", "../outside", "/absent/target"] as const;
 
-// Ops 17 to 20 write, add and commit in one cell, so most sessions hold a chain of commits.
-const cell = fc.record({ op: fc.nat({ max: 20 }), pick: fc.nat(), flag: fc.boolean() });
+// Ops 19 to 22 write, add and commit in one cell, so most sessions hold a chain of commits.
+const cell = fc.record({ op: fc.nat({ max: 22 }), pick: fc.nat(), flag: fc.boolean() });
 
 const tape = fc.array(cell, { minLength: 1, maxLength: 24 });
 
@@ -128,7 +128,7 @@ const session = (
         } else if (op === 5) {
           yield* step(repo, flag ? ["commit", "-q", "-m", `c${n}`] : ["commit", "-q", "--allow-empty", "-m", `c${n}`]);
           yield* step(repo, ["rev-parse", "HEAD"], "commits");
-        } else if (op >= 17 && file !== "link") {
+        } else if (op >= 19 && file !== "link") {
           yield* fs.makeDirectory(path.dirname(at), { recursive: true });
           yield* fs.remove(at, { recursive: true, force: true });
           yield* fs.writeFileString(at, `text ${n}`);
@@ -180,6 +180,25 @@ const session = (
           yield* step(
             (yield* fs.exists(linked)) ? linked : repo,
             ["rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir"],
+            "objects",
+          );
+        } else if (op === 17) {
+          // Three paths in the order picked, some absent: git lists what it finds in tree order.
+          yield* step(
+            repo,
+            [
+              "ls-tree",
+              "-z",
+              "HEAD",
+              "--",
+              ...Arr.map([0, 2, 3], (k) => files[(pick + k * (flag ? 1 : 4)) % files.length]!),
+            ],
+            "objects",
+          );
+        } else if (op === 18) {
+          yield* step(
+            repo,
+            ["rev-parse", "--show-object-format", "--path-format=absolute", "--git-common-dir"],
             "objects",
           );
         } else if (op === 16) {

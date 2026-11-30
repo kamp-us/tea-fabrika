@@ -300,19 +300,23 @@ each narrowing, and GitHub's whole answer, runs it with `GitHub.call` over a ser
 
 ```ts
 import * as GitHub from "@kalfa/github";
-import { AccessToken } from "@kalfa/github/AccessToken";
+import { AccessToken, read } from "@kalfa/github/AccessToken";
+import { Effect } from "effect";
 
 // POST /app/installations/678/access_tokens, sent as the App, with exactly the parts given.
 const token = GitHub.call(AccessToken, {
   params: { installation_id: 678 },
   payload: { repositories: ["hello-world"], permissions: { issues: "write" } },
-});
+}).pipe(Effect.flatMap(read));
 ```
 
 - **What is sent.** `repositories` and `permissions` as given; a part left out is not sent, never as `null`. The call takes no
   per-call token: it goes as the App.
-- **What comes back.** `token` as a `Redacted` from the moment it is read, `expires_at` as an instant, and GitHub's own
-  `permissions`, `repository_selection` and `repositories` when GitHub sends them. `permissions` is read whole, as `unknown`, so a
+- **What comes back.** The call gives `Issued`: `token` as a `Redacted` from the moment it is read, and every other field as
+  GitHub sent it, unread. So the caller holds the token, and can end it, even when the rest does not read. `read` reads the rest:
+  `expires_at` as an instant, and GitHub's own `permissions`, `repository_selection` and `repositories` when GitHub sends them.
+  A field that does not read fails `read` as the call would have: `GitHubError` of the token route, `Undecodable` answer, and the
+  token is in no part of that failure. `permissions` is read whole, as `unknown`, so a
   caller decodes it with its own Schema and a permission GitHub adds later is seen.
 - **The client keeps none of it.** No cache and no renewal: the caller decides what the token means and when it ends.
 - **Why its own entry point.** The root re-exports `Login`, so a route declared there would load before `route` exists.

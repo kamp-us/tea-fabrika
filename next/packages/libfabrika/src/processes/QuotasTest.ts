@@ -30,6 +30,7 @@ import { MailFailure, ProgramMail } from "./ProgramMail.ts";
 import * as ProgramMailLedger from "./ProgramMailLedger.ts";
 import { Quotas } from "./Quotas.ts";
 import * as QuotasSql from "./QuotasSql.ts";
+import type { RestartRequest } from "./RestartReason.test-support.ts";
 
 export interface Store {
   readonly sql: Sql;
@@ -472,9 +473,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                       id: `again:${process}`,
                       name,
                       after: process,
-                      reason: "shutdown",
+                      reason: "restart",
                       code: { program: PROGRAM, hash: "test" },
-                    }),
+                    } satisfies RestartRequest),
                     { ...from(), by: BRAIN },
                   ),
                 ),

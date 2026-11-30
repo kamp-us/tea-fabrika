@@ -26,6 +26,7 @@ import { ExitReason } from "../processes/ExitReason.ts";
 import { Mailbox } from "../processes/Mailbox.ts";
 import { Owner, ProcessEvent, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
+import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import { Alarm, CheckedWriter, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
 import { ProcessStore } from "../runtime/ProcessStore.ts";
 import { ProgramRunner } from "../runtime/Runner.ts";
@@ -398,8 +399,8 @@ const open = Effect.fnUntraced(function* () {
               name: NAME,
               code: { program: PROGRAM, hash: "test" },
               after: now.process,
-              reason: "shutdown",
-            }),
+              reason: "restart",
+            } satisfies RestartRequest),
             from(),
           );
         }
@@ -419,8 +420,8 @@ const open = Effect.fnUntraced(function* () {
             name: NAME,
             code: { program: PROGRAM, hash: "test" },
             after: now.process,
-            reason: "shutdown",
-          }),
+            reason: "restart",
+          } satisfies RestartRequest),
           from(),
         );
       }
