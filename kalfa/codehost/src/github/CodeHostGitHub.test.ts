@@ -25,6 +25,7 @@ import * as Write from "../Write.ts";
 import {
   anyTarget,
   badPosts,
+  CLIENT_ERROR_CLASSES,
   clientErrors,
   commentSubject,
   failingWithError,
@@ -575,6 +576,7 @@ it.effect.prop(
       const world = commentWorld(drawn);
       const mark = world.mark;
       const errors = clientErrors(mark, DateTime.makeUnsafe(drawn.base.account * 1000));
+      expect(errors.length, "the generator reaches every class").toBe(CLIENT_ERROR_CLASSES);
       const n = drawn.base.number;
       const id = changeId(world.here, n);
       const text = world.line;

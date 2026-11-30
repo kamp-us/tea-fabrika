@@ -1104,8 +1104,26 @@ export const clientErrors = (
       error: (route) => new GitHub.RateLimited({ operation: route, until, limit: "secondary", resource: mark }),
       none: false,
     },
+    // A login that failed when its token was asked again: a key that cannot sign, and a GitHub outage on the token route.
+    {
+      label: "LoginFailed, KeyRefused",
+      error: github(new GitHub.LoginFailed({ login: "installation", cause: new GitHub.KeyRefused({ message: mark }) })),
+      none: false,
+    },
+    {
+      label: "LoginFailed, ServerError",
+      error: github(
+        new GitHub.LoginFailed({
+          login: "app",
+          cause: new GitHub.ServerError({ status: 502, mayHaveApplied: false }),
+        }),
+      ),
+      none: false,
+    },
   ];
 };
+
+export const CLIENT_ERROR_CLASSES = 14;
 
 /** A `GitHub` service that fails every request with this very error. */
 export const failingWithError = failing;
