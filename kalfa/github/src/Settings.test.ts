@@ -226,7 +226,7 @@ describe("S2, the start", () => {
 const UNITS = ["nano", "micro", "milli", "second", "minute", "hour", "day", "week"] as const;
 
 /** A class of text, as the plan names it, and whether `github.longest-wait` takes it. */
-type Class = "u" | "d" | "z" | "g" | "i" | "n" | "o" | "w" | "q";
+type Class = "u" | "d" | "z" | "g" | "i" | "n" | "o" | "w" | "m" | "q";
 
 interface Case {
   readonly id: Class;
@@ -278,6 +278,17 @@ const lengths = ({ amount, digit, unit, plural, zeros }: DrawnLength): ReadonlyA
     ...UNITS.map((each): Case => ({ id: "w", text: `${zero} ${each}${s}` })),
     { id: "w", text: "0 seconds" },
     { id: "w", text: `0   ${one}` },
+    // (m) near misses of a whole zero, which Effect cannot read: text after the unit, a line break, a capital or unknown
+    // unit, no space, text before the zero (ticket 2733, fix round 1).
+    { id: "m", text: `0 ${one}${s} later` },
+    { id: "m", text: `${zero} ${one}${s}x` },
+    { id: "m", text: `0 ${one}${s}\n` },
+    { id: "m", text: `0 ${one.toUpperCase()}${s}` },
+    { id: "m", text: `0 fortnight${s}` },
+    { id: "m", text: `0${one}${s}` },
+    { id: "m", text: `x0 ${one}${s}` },
+    { id: "m", text: `\n0 ${one}${s}` },
+    { id: "m", text: ` ${zero} ${one}${s}` },
     // (q) texts Effect reads as zero only by rounding or sign.
     { id: "q", text: "0.4 nanos" },
     { id: "q", text: "0.0000000004 seconds" },
@@ -316,7 +327,7 @@ it.effect.prop(
         reached.add(one.id);
       }
 
-      expect(reached.size, "every class").toBe(9);
+      expect(reached.size, "every class").toBe(10);
 
       for (const bad of ["0 seconds", `-${drawn.amount} seconds`, "Infinity"]) {
         expect(poll(bad), `refuses ${bad}`).toBe(false);
@@ -331,7 +342,8 @@ it.effect.prop(
 
 // G2. Plants: keep today's filter over Effect's reading: `0.4 nanos` and `-0 seconds` are taken, and `jsonSchema` throws, red; drop
 // the whole zero from the union: `0 seconds` is refused, (w) red; let the whole zero take a fraction, `^0+(?:\.\d+)?\s+...`:
-// `0.4 nanos` is taken, (q) red.
+// `0.4 nanos` is taken, (q) red. Fix round 1: drop the whole zero's `$`: `0 second later` is taken, (m) red; drop its `^`:
+// `x0 second` is taken, (m) red.
 it.effect.prop(
   "G2 longest-wait is zero or duration text: github.longest-wait takes a generated text exactly when it is a whole zero with a unit or Setting.DurationText takes it; zero by rounding or sign, a negative length and both infinities are refused by name; and the JSON Schema of a group of poll-interval, redirects and longest-wait is written for both files",
   { drawn: drawnLength },
@@ -354,7 +366,7 @@ it.effect.prop(
         reached.add(one.id);
       }
 
-      expect(reached.size, "every class").toBe(9);
+      expect(reached.size, "every class").toBe(10);
 
       for (const bad of ["0.4 nanos", "-0 seconds", `-${drawn.amount} minutes`, "Infinity", "-Infinity"]) {
         expect(wait(bad), `refuses ${bad}`).toBe(false);
@@ -365,4 +377,26 @@ it.effect.prop(
       }
     }),
   { arbitrary: { seed: SEED, runs: 100 } },
+);
+
+// S3 (ticket 2733, fix round 1). Plant: drop longest-wait's `.annotate({ title, description })`: the message says "a valid value", red.
+it.effect(
+  "S3 scenario: a longest wait the check refuses names the rule: a group given 0.4 nanos for github.longest-wait in its repo file stops the start invalid at the key's line, saying it is not a length of time from 0 up and how to write one",
+  () =>
+    Effect.gen(function* () {
+      const exit = yield* started({ [REPO_FILE]: '[github]\nlongest-wait = "0.4 nanos"\n' }, {});
+
+      expect(Exit.isFailure(exit), "0.4 nanos stops the start").toBe(true);
+
+      const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+
+      assert.isTrue(Schema.is(SettingGroup.SettingsError)(error));
+
+      if (Schema.is(SettingGroup.SettingsError)(error)) {
+        expect(error.reason).toBe("invalid");
+        expect(error.place, "at the line of the key").toMatchObject({ path: ".demo/demo.toml", line: 2 });
+        expect(error.message, "names the rule").toContain("github.longest-wait is not a length of time from 0 up.");
+        expect(error.message, "says how to write one").toContain("0 seconds to never wait");
+      }
+    }),
 );
