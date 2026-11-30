@@ -148,7 +148,7 @@ export const APP_ROUTE = "GET /app";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
 
-const json = (value: unknown, status: number): GitHub.Reply => ({
+export const json = (value: unknown, status: number): GitHub.Reply => ({
   status,
   headers: JSON_HEADERS,
   body: JSON.stringify(value),

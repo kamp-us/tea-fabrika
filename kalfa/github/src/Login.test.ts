@@ -22,6 +22,7 @@ import {
   GetRepo,
   installation,
   issuedToken,
+  json,
   keyAt,
   keyForms,
   markerOf,
@@ -807,15 +808,15 @@ interface Place {
   readonly fails: { readonly operation: string; readonly login?: "app" | "installation" };
 }
 
-/** (j) Each place a JWT goes, every run. */
-const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation): ReadonlyArray<Place> => [
+/** (j) Each place a JWT goes, every run, with both clocks `shift` ms after `START` and after the refresh. */
+const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation, shift = 0): ReadonlyArray<Place> => [
   {
     name: "j: GET /app at build",
     login: asApp,
     program: Effect.void,
     route: APP_ROUTE,
     index: 0,
-    signedAt: 0,
+    signedAt: shift,
     fails: { operation: APP_ROUTE, login: "app" },
   },
   {
@@ -824,16 +825,16 @@ const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation): Readon
     program: Effect.void,
     route: TOKEN_ROUTE,
     index: 0,
-    signedAt: 0,
+    signedAt: shift,
     fails: { operation: TOKEN_ROUTE, login: "installation" },
   },
   {
     name: "j: a token ask at a refresh",
     login: asInstallation,
-    program: bothTo(61 * MINUTE).pipe(Effect.andThen(GitHub.call(GetRepo, { params: REPO }))),
+    program: bothTo(61 * MINUTE + shift).pipe(Effect.andThen(GitHub.call(GetRepo, { params: REPO }))),
     route: TOKEN_ROUTE,
     index: 1,
-    signedAt: 61 * MINUTE,
+    signedAt: 61 * MINUTE + shift,
     fails: { operation: GetRepo.route, login: "installation" },
   },
   {
@@ -842,7 +843,7 @@ const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation): Readon
     program: GitHub.call(FindInstallation, { params: REPO }),
     route: FindInstallation.route,
     index: 0,
-    signedAt: 0,
+    signedAt: shift,
     fails: { operation: FindInstallation.route },
   },
   {
@@ -851,7 +852,7 @@ const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation): Readon
     program: GitHub.call(GetRepo, { params: REPO }),
     route: GetRepo.route,
     index: 0,
-    signedAt: 0,
+    signedAt: shift,
     fails: { operation: GetRepo.route },
   },
 ];
@@ -859,7 +860,9 @@ const jwtPlaces = (asApp: Login.App, asInstallation: Login.Installation): Readon
 // L9. Plants: resend on every 401 (the q classes send twice); resend only a login route, not an Auth.App one (the token ask
 // classes send once); sign the resend with plain `jwt()` (refused again); flip the difference's sign, or keep it in ms (refused
 // again); resend while refused (g sees three sends); take a missing date as 0 (d sends twice); resend a token request (the "no
-// JWT" classes send twice); annotate the skew on every JWT request (the within class has one).
+// JWT" classes send twice); annotate the skew on every JWT request (the within class has one); match only a 401 (the 400, 403
+// and 422 classes send once); drop the 400-or-more check (the 2xx class sends twice); round our now instead of flooring it (the
+// 600 ms classes sign a second off).
 describe("L9, a JWT GitHub refuses for its time", () => {
   it.effect.prop(
     "a JWT request GitHub refuses with a skew text and a readable date is sent exactly once more, with a JWT that verifies, whose iss is the App id, whose iat is GitHub's now less 30 and whose exp is iat plus 600, and the call succeeds with kalfa.github.skew on its span; with no or an unreadable date, a 401 not about time, or a request sent with a token, it is sent once and fails with GitHub's 401; a resend refused again is not sent a third time; within the edges, one send",
@@ -883,8 +886,8 @@ describe("L9, a JWT GitHub refuses for its time", () => {
             { name: "c: the edge 569", offset: 569, says: "iat", refused: false },
           ] as const;
 
-          const once = (place: Place, options: Partial<FakeOptions>) =>
-            bothTo(0).pipe(Effect.andThen(observe(place.login, { ...known, ...options }, place.program)));
+          const once = (place: Place, options: Partial<FakeOptions>, from = 0) =>
+            bothTo(from).pipe(Effect.andThen(observe(place.login, { ...known, ...options }, place.program)));
 
           for (const place of places) {
             const sentTo = <A, E>(run: Run<A, E>) =>
@@ -982,6 +985,65 @@ describe("L9, a JWT GitHub refuses for its time", () => {
             expect(Exit.isSuccess(inSentence.exit), `${place.name}, q: in a sentence, succeeds`).toBe(true);
             expect(sentTo(inSentence), `${place.name}, q: in a sentence, sends`).toHaveLength(2);
             expect(attributeOf(inSentence, SKEW), `${place.name}, q: in a sentence, the skew`).toEqual([0]);
+
+            // (q) A skew text at any status of 400 or more is one, as `@octokit/request` throws for each: sent once more.
+            for (const status of [400, 403, 422]) {
+              const run = yield* once(place, { routeReply: answered(refusedWith(SKEW_TEXTS.iat, status)) });
+              const label = `${place.name}, q: a skew text at ${status}`;
+
+              expect(Exit.isSuccess(run.exit), `${label}: succeeds`).toBe(true);
+              expect(sentTo(run), `${label}: sends`).toHaveLength(2);
+              expect(attributeOf(run, SKEW), `${label}: the skew`).toEqual([0]);
+            }
+
+            // (q) A 2xx whose body holds a skew text as its message is an answer, not a refusal: sent once.
+            const answer2xx = yield* once(place, {
+              routeReply: answered(
+                place.route === TOKEN_ROUTE
+                  ? json(
+                      {
+                        token: issuedToken(draw.appId, place.index),
+                        expires_at: "2026-12-01T00:00:00Z",
+                        message: SKEW_TEXTS.iat,
+                      },
+                      201,
+                    )
+                  : json({ id: 1296269, slug: "an-app", message: SKEW_TEXTS.iat }, 200),
+              ),
+            });
+
+            expect(Exit.isSuccess(answer2xx.exit), `${place.name}, q: a 2xx with a skew text, succeeds`).toBe(true);
+            expect(sentTo(answer2xx), `${place.name}, q: a 2xx with a skew text, sends`).toHaveLength(1);
+            expect(attributeOf(answer2xx, SKEW), `${place.name}, q: a 2xx with a skew text, no skew`).toEqual([]);
+          }
+
+          // (c) Both clocks 600 ms past a whole second: the difference is taken between whole seconds, each floored, as auth-app's
+          // `Date.parse(new Date().toString())` drops the milliseconds, and the resend is signed on that floored second.
+          for (const place of jwtPlaces(app(draw, pair.privatePem), installation(draw, pair.privatePem), 600)) {
+            for (const clock of [
+              { name: "c: ours fast, at 600 ms", offset: fast },
+              { name: "c: ours slow, at 600 ms", offset: slow },
+            ]) {
+              const run = yield* once(
+                place,
+                {
+                  github: {
+                    offset: (route, index) => (route === place.route && index >= place.index ? clock.offset : 0),
+                    says: "iat",
+                  },
+                },
+                600,
+              );
+              const label = `${place.name}, ${clock.name}`;
+              const sends = run.seen.filter((request) => request.route === place.route).slice(place.index);
+              const jwt = readJwt(tokenOf(sends[1]) ?? "", pair.publicPem);
+              const iat = Math.floor((START + place.signedAt) / 1000) + clock.offset - 30;
+
+              expect(Exit.isSuccess(run.exit), `${label}: succeeds`).toBe(true);
+              expect(sends, `${label}: sends`).toHaveLength(2);
+              expect(attributeOf(run, SKEW), `${label}: the skew on the span`).toEqual([clock.offset]);
+              expect(jwt?.claims.iat, `${label}: the resend's iat`).toBe(iat);
+            }
           }
 
           // (j) Where no JWT goes: a skew text with a readable date is GitHub's answer to the token, and is sent once.
