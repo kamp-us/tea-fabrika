@@ -1,18 +1,31 @@
-import { globSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Schema } from "effect";
 import { afterAll, expect } from "vitest";
 import { parse } from "yaml";
-import { BUDGET, filesTable, readRun, readTestFiles, runTable, type Task, type TestFile } from "./fast-times.ts";
+import {
+  BUDGET,
+  filesTable,
+  type LeftOut,
+  pick,
+  readRun,
+  readTestFiles,
+  runTable,
+  type Task,
+  type TestFile,
+} from "./fast-times.ts";
 
 // Today's CI, serving both versions. Covers fast-times.ts, the fast-depth time tables of the turbo job: one table per
 // turbo run (each task, its seconds and whether the cache replayed it) and one of plain test files (each file, its
-// package and its seconds, with the files over D3's budget counted). Inputs are shaped as turbo's `--summarize` and
-// Vitest's JSON reporter write them; every other input is broken. Each plant was run once on fast-times.ts and undone,
-// and is named in the commit body.
+// package and its seconds, with the files over D3's budget counted). The files table holds only files this run
+// measured: a report whose test task turbo replayed from its cache is left out, and a line names its task. Inputs are
+// shaped as turbo's `--summarize` and Vitest's JSON reporter write them; every other input is broken. Each plant was
+// run once on fast-times.ts and undone, and is named in the commit body.
 
 const RUNS = runsFor({ fast: 100, full: 200 });
 
@@ -65,11 +78,23 @@ const TaskDrawn = Schema.Struct({
 
 type TaskDrawn = typeof TaskDrawn.Type;
 
+/** A task as a summary lists it; its folder and outputs default to its package's and, for a test, its report. */
+type SummaryTask = {
+  readonly scope: string;
+  readonly name: string;
+  readonly kind: "miss" | "hit" | "none";
+  readonly start: number;
+  readonly ms: number;
+  readonly exit: number;
+  readonly directory?: string;
+  readonly outputs?: readonly string[];
+};
+
 /** Each task once: turbo lists a package's task once per run. */
 const once = (tasks: readonly TaskDrawn[]) =>
   tasks.filter((t, i) => tasks.findIndex((u) => u.scope === t.scope && u.name === t.name) === i);
 
-const summaryOf = (command: string, tasks: readonly TaskDrawn[]) => ({
+const summaryOf = (command: string, tasks: readonly SummaryTask[]) => ({
   id: "3MlX9sARG16PVGHy1fxIXv5hYm0",
   version: "1",
   turboVersion: "2.11.13",
@@ -85,7 +110,8 @@ const summaryOf = (command: string, tasks: readonly TaskDrawn[]) => ({
         ? { local: true, remote: false, status: "HIT", source: "LOCAL", timeSaved: t.ms }
         : { local: false, remote: false, status: "MISS", timeSaved: 0 },
     execution: { startTime: t.start, endTime: t.start + t.ms, exitCode: t.exit },
-    directory: t.scope.slice(1),
+    directory: t.directory ?? t.scope.slice(1),
+    outputs: t.outputs ?? (t.name === "test" ? [".turbo/test-report.json"] : []),
   })),
 });
 
@@ -146,14 +172,53 @@ const pathOf = (f: FileDrawn) => `${f.folder}/src/${f.name}.test.ts`;
 
 const packageOf = (path: string) => `@pkg/${path.split("/src/")[0] ?? ""}`;
 
+/** `n` of a thing, in the singular for one. */
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The sentences under the files table's count that say what was left out of it, as the job summary reads them. */
+const leftOutText = (left: LeftOut): string[] => {
+  const replayed = byName(left.replayed, (row) => row.task);
+  const files = replayed.reduce((sum, row) => sum + row.files, 0);
+
+  return [
+    replayed.length === 0
+      ? "Left out: none; every report was measured this run."
+      : `Left out: the ${count(files, "file", "files")} of ${count(replayed.length, "package", "packages")} whose test task turbo replayed from its cache, so this run did not measure them: ${replayed.map((row) => `${row.task} (${row.files})`).join(", ")}.`,
+    ...(left.unread > 0
+      ? [
+          `${count(left.unread, "run summary", "run summaries")} could not be read, so a file above may be a replayed one.`,
+        ]
+      : []),
+  ];
+};
+
+// What a files table left out: some replayed test tasks, each with its report's file count, and unread summaries.
+const LeftDrawn = Schema.Struct({
+  replayed: Schema.Array(
+    Schema.Struct({
+      task: Schema.Literals(["@kalfa/git#test", "@kalfa/ledger#test", "@kampus/vitest#test", "@tea-fabrika/ci#test"]),
+      files: between(0, 60),
+    }),
+  ).check(Schema.isMaxLength(4)),
+  unread: between(0, 2),
+});
+
 const ft2 = { cases: 0, kinds: new Set<string>() };
 
 it.prop(
-  "FT2: a Vitest report gives one row per test file, its path, its package and its seconds, slowest first, and counts the files over the budget",
-  { files: Schema.Array(FileDrawn).check(Schema.isMaxLength(12)) },
-  ({ files: drawn }) => {
+  "FT2: a Vitest report gives one row per test file, its path, its package and its seconds, slowest first, counts the files measured this run over the budget, and says what was left out",
+  { files: Schema.Array(FileDrawn).check(Schema.isMaxLength(12)), left: LeftDrawn },
+  ({ files: drawn, left: leftDrawn }) => {
     ft2.cases++;
     const files = drawn.filter((f, i) => drawn.findIndex((g) => pathOf(g) === pathOf(f)) === i);
+
+    const left: LeftOut = {
+      replayed: leftDrawn.replayed.filter((r, i) => leftDrawn.replayed.findIndex((q) => q.task === r.task) === i),
+      unread: leftDrawn.unread,
+    };
+
+    ft2.kinds.add(left.replayed.length === 0 ? "none left out" : "some left out");
+    ft2.kinds.add(left.unread === 0 ? "all read" : "some unread");
 
     for (const f of files) {
       ft2.kinds.add(msOf(f) === BUDGET * 1000 ? "on" : msOf(f) > BUDGET * 1000 ? "over" : "under");
@@ -178,8 +243,9 @@ it.prop(
     const read = readTestFiles(input, root, packageOf);
     expect(read._tag === "read" ? byName(read.rows, (row) => row.path) : read).toEqual(byName(want, (row) => row.path));
     // format: the table is the job summary's text, read back cell by cell; its last cell marks a file over budget,
-    // and the line above it counts them.
-    const table = filesTable(read, "fast depth, 3 workers");
+    // the line above it counts them among the files this run measured, and the next says what was left out.
+    // Plant: count over the files plus the replayed ones, or drop the left-out line when nothing was left out.
+    const table = filesTable(read, left, "fast depth, 3 workers");
     expect(table).toContain("fast depth, 3 workers");
     expect(rowsUnder(table, "| File |")).toEqual(
       slowestFirst(want, (row) => row.path).map((row) => [
@@ -189,7 +255,13 @@ it.prop(
         row.seconds > BUDGET ? "yes" : "",
       ]),
     );
-    expect(table).toContain(`${want.filter((row) => row.seconds > BUDGET).length} of ${want.length} files`);
+    expect(table).toContain(
+      `${want.filter((row) => row.seconds > BUDGET).length} of ${want.length} files measured this run whose tests took over ${BUDGET} s`,
+    );
+
+    for (const sentence of leftOutText(left)) {
+      expect(table).toContain(sentence);
+    }
   },
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );
@@ -212,23 +284,299 @@ const BROKEN: readonly unknown[] = [
   },
   { testResults: [{ name: "/a.test.ts", status: "passed", startTime: "0", endTime: 1, assertionResults: [] }] },
   { testResults: "none" },
+  {
+    execution: { command: "turbo run test" },
+    tasks: [
+      {
+        taskId: "@a/b#test",
+        command: "x",
+        directory: "a/b",
+        outputs: [".turbo/test-report.json"],
+        cache: {},
+        execution: { startTime: 0, endTime: 1 },
+      },
+    ],
+  },
 ];
 
 const ft3 = { cases: 0 };
 
 it.prop(
-  "FT3: an input that is not a run summary or a report gives an unavailable table, and the program goes on",
+  "FT3: an input that is not a run summary or a report gives an unavailable table, the pick counts it unread, and the program goes on",
   { at: between(0, BROKEN.length - 1) },
   ({ at }) => {
     ft3.cases++;
-    // Plant: decode a summary's tasks without a schema, so a task with no execution or cache status still reads.
+    // Plant: decode a summary's tasks without a schema, so a task with no execution or cache status still reads; or
+    // decode the pick's summaries without one, so a task with no cache status reads as a miss.
     const input = BROKEN[at];
     const run = readRun(input);
     const files = readTestFiles(input, root, packageOf);
     expect(run.tasks._tag).toBe("unavailable");
     expect(files._tag).toBe("unavailable");
     expect(rowsUnder(runTable(run, "how"), "###")).toEqual([]);
-    expect(rowsUnder(filesTable(files, "how"), "###")).toEqual([]);
+    expect(rowsUnder(filesTable(files, { replayed: [], unread: 0 }, "how"), "###")).toEqual([]);
+    expect(pick([{ path: "a/b/.turbo/test-report.json", input }], [input], root, packageOf)).toEqual({
+      files: [],
+      left: { replayed: [], unread: 1 },
+    });
+  },
+  { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
+);
+
+// FT5. A report's files go in the table only when this run measured them. The test task that writes a report is found
+// by the report's path, its folder and its outputs, never by its files' package; of the tasks across the runs that
+// write it, the one that started last decides, and a tie between a hit and a miss leaves it out. A report no task
+// writes was measured by a run turbo did not make. Each drawn report is one class:
+//   m: one writer, a miss. h: one writer, a hit. f: a hit, then a miss in a later run (the label's `--force` run).
+//   b: a miss, then a hit. t: a hit and a miss that started at once. d: no writer. p: no writer, and its files sit in
+//   a package whose own test task is a hit.
+// Across the reports: n, two packages' reports at the same output name, one kept and one left out; o, a hit task in a
+// report's folder whose outputs do not hold it (none, or a glob), next to the writer; r, a path given absolute; s,
+// summaries listed out of their runs' order; u, unreadable summaries among the rest; x, a report that is not Vitest's.
+const WRITERS = ["kalfa/ledger", "kalfa/git", "next/packages/vitest", "kalfa/identity"] as const;
+
+const PACKAGES: Readonly<Record<string, string>> = {
+  "kalfa/ledger": "@kalfa/ledger",
+  "kalfa/git": "@kalfa/git",
+  "next/packages/vitest": "@kampus/vitest",
+  "kalfa/identity": "@kalfa/identity",
+  ".github/ci": "@tea-fabrika/ci",
+};
+
+const packageIn = (path: string) =>
+  Object.entries(PACKAGES).find(([folder]) => path.startsWith(`${folder}/`))?.[1] ?? "(root)";
+
+const ReportDrawn = Schema.Struct({
+  folder: Schema.Literals(WRITERS),
+  kind: Schema.Literals(["m", "h", "f", "b", "t", "d", "p"]),
+  // The run of a lone writer, or which two runs hold two: 0 and 1, 0 and 2, or 1 and 2.
+  at: between(0, 2),
+  // In a tie, whether the earlier-listed run's writer is the hit.
+  flip: Schema.Boolean,
+  sibling: Schema.Literals(["none", "typecheck", "build"]),
+  absolute: Schema.Boolean,
+  // One report in four is not Vitest's JSON.
+  broken: between(0, 3),
+  files: Schema.Array(
+    Schema.Struct({ name: Schema.Literals(["Entry", "Ref", "Depth", "Time"]), ms: between(0, 60_000) }),
+  ).check(Schema.isMaxLength(3)),
+});
+
+type ReportDrawn = typeof ReportDrawn.Type;
+
+const BASE = 1_790_000_000_000;
+
+/** When a task in `run` of the report in `folder` starts: each run ten minutes after the one before. */
+const startIn = (run: number, folder: string) => BASE + run * 600_000 + WRITERS.findIndex((w) => w === folder) * 1000;
+
+type Writer = { readonly run: number; readonly start: number; readonly hit: boolean };
+
+/** The test task runs that write the drawn report, as its class says. */
+const writersOf = (r: ReportDrawn): Writer[] => {
+  const early = r.at === 2 ? 1 : 0;
+  const late = r.at === 0 ? 1 : 2;
+  const at = (run: number, hit: boolean, start = startIn(run, r.folder)) => ({ run, start, hit });
+
+  switch (r.kind) {
+    case "m":
+      return [at(r.at, false)];
+    case "h":
+      return [at(r.at, true)];
+    case "f":
+      return [at(early, true), at(late, false)];
+    case "b":
+      return [at(early, false), at(late, true)];
+    case "t":
+      return [at(early, r.flip), at(late, !r.flip, startIn(early, r.folder))];
+    default:
+      return [];
+  }
+};
+
+/** Kept when the writer that started last missed, or when no task writes it; a tie keeps it only if all missed. */
+const measured = (writers: readonly Writer[]) => {
+  const latest = Math.max(...writers.map((w) => w.start));
+
+  return writers.filter((w) => w.start === latest).every((w) => !w.hit);
+};
+
+// Summaries that do not decode: one that reads as the latest writer of a report if its missing cache is not caught.
+const UNREADABLE: readonly unknown[] = [
+  {
+    execution: { command: "turbo run test" },
+    tasks: [
+      {
+        taskId: "@kalfa/git#test",
+        command: "run test",
+        directory: "kalfa/git",
+        outputs: [".turbo/test-report.json"],
+        cache: {},
+        execution: { startTime: BASE + 3 * 600_000, endTime: BASE + 3 * 600_000 + 1 },
+      },
+    ],
+  },
+  null,
+];
+
+const FT5_CLASSES = ["b", "d", "f", "h", "m", "n", "o", "p", "r", "s", "t", "u", "x"];
+
+const ft5 = { cases: 0, classes: new Set<string>() };
+
+it.prop(
+  "FT5: the pick keeps the files of each report whose latest writer task missed or that no task writes, and lists each other report's task with its file count and the unread summaries",
+  {
+    drawn: Schema.Array(ReportDrawn).check(Schema.isMaxLength(6)),
+    unread: between(0, 2),
+    rotate: between(0, 4),
+    reverse: Schema.Boolean,
+  },
+  ({ drawn, unread, rotate, reverse }) => {
+    ft5.cases++;
+    const reports = drawn.filter((r, i) => drawn.findIndex((q) => q.folder === r.folder) === i);
+    const tasks: SummaryTask[][] = [[], [], []];
+    const task = (scope: string, name: string, hit: boolean, start: number, directory: string, outputs: string[]) => ({
+      scope,
+      name,
+      kind: hit ? ("hit" as const) : ("miss" as const),
+      start,
+      ms: 500,
+      exit: 0,
+      directory,
+      outputs,
+    });
+
+    for (const r of reports) {
+      const writers = writersOf(r);
+      const pkg = PACKAGES[r.folder] ?? "";
+
+      for (const w of writers) {
+        tasks[w.run]?.push(task(pkg, "test", w.hit, w.start, r.folder, [".turbo/test-report.json"]));
+      }
+
+      const last = writers.at(-1);
+
+      if (last !== undefined && r.sibling !== "none") {
+        const outputs = r.sibling === "typecheck" ? [] : ["dist/**"];
+        tasks[last.run]?.push(task(pkg, r.sibling, true, last.start + 1, r.folder, outputs));
+      }
+    }
+
+    if (reports.some((r) => r.kind === "p")) {
+      tasks[2]?.push(
+        task("@tea-fabrika/ci", "test", true, BASE + 2 * 600_000 + 99_000, ".github/ci", [".turbo/test-report.json"]),
+      );
+    }
+
+    const listed = [
+      ...tasks.map((run, i) => ({ run: i, input: summaryOf(`turbo run test --run ${i}`, run) as unknown })),
+      ...UNREADABLE.slice(0, unread).map((input) => ({ run: -1, input })),
+    ];
+
+    const turned = [...listed.slice(rotate % listed.length), ...listed.slice(0, rotate % listed.length)];
+    const ordered = reverse ? turned.toReversed() : turned;
+    const runOrder = ordered.filter((s) => s.run >= 0).map((s) => s.run);
+
+    const input = reports.map((r) => {
+      const unowned = r.kind === "d" || r.kind === "p";
+      const slug = r.folder.replaceAll("/", "-");
+      const filesIn = r.kind === "p" ? ".github/ci" : r.folder;
+
+      const path = unowned
+        ? r.absolute
+          ? resolve(root, "..", "runner-temp", `${slug}.json`)
+          : `tmp/${slug}.json`
+        : r.absolute
+          ? resolve(root, r.folder, ".turbo/test-report.json")
+          : `${r.folder}/.turbo/test-report.json`;
+
+      const files = r.files
+        .filter((f, i) => r.files.findIndex((g) => g.name === f.name) === i)
+        .map((f) => ({ path: `${filesIn}/src/${f.name}.test.ts`, seconds: f.ms / 1000 }));
+
+      const report =
+        r.broken === 0
+          ? { testResults: "none" }
+          : {
+              testResults: files.map((f) => ({
+                name: resolve(root, f.path),
+                status: "passed",
+                startTime: BASE,
+                endTime: BASE + f.seconds * 1000,
+                assertionResults: [],
+              })),
+            };
+
+      return { r, path, report, files: r.broken === 0 ? [] : files, writers: writersOf(r) };
+    });
+
+    const kept = input.filter((one) => one.writers.length === 0 || measured(one.writers));
+    const replayed = input.filter((one) => !kept.includes(one));
+
+    for (const one of input) {
+      ft5.classes.add(one.r.kind);
+
+      if (one.r.broken === 0) {
+        ft5.classes.add("x");
+      }
+
+      if (one.r.absolute && replayed.includes(one)) {
+        ft5.classes.add("r");
+      }
+
+      if (one.r.sibling !== "none" && one.writers.length > 0 && kept.includes(one)) {
+        ft5.classes.add("o");
+      }
+    }
+
+    if (kept.some((one) => one.writers.length > 0) && replayed.length > 0) {
+      ft5.classes.add("n");
+    }
+
+    if (
+      runOrder.some((run, i) => i > 0 && run < (runOrder[i - 1] ?? 0)) &&
+      reports.some((r) => ["f", "b"].includes(r.kind))
+    ) {
+      ft5.classes.add("s");
+    }
+
+    if (unread > 0 && input.some((one) => one.writers.length > 0)) {
+      ft5.classes.add("u");
+    }
+
+    const picked = pick(
+      input.map((one) => ({ path: one.path, input: one.report })),
+      ordered.map((s) => s.input),
+      root,
+      packageIn,
+    );
+
+    const want: TestFile[] = kept.flatMap((one) =>
+      one.files.map((f) => ({ path: f.path, package: packageIn(f.path), seconds: f.seconds })),
+    );
+
+    const left: LeftOut = {
+      replayed: byName(
+        replayed.map((one) => ({ task: `${PACKAGES[one.r.folder] ?? ""}#test`, files: one.files.length })),
+        (row) => row.task,
+      ),
+      unread,
+    };
+
+    expect(byName(picked.files, (row) => `${row.path} ${row.seconds}`)).toEqual(
+      byName(want, (row) => `${row.path} ${row.seconds}`),
+    );
+    expect({ ...picked.left, replayed: byName(picked.left.replayed, (row) => row.task) }).toEqual(left);
+    // format: the table holds the kept files' rows and says what was left out.
+    const table = filesTable({ _tag: "read", rows: picked.files }, picked.left, "how");
+    expect(
+      rowsUnder(table, "| File |")
+        .map((row) => row[0])
+        .toSorted(),
+    ).toEqual(want.map((row) => row.path).toSorted());
+
+    for (const sentence of leftOutText(left)) {
+      expect(table).toContain(sentence);
+    }
   },
   { arbitrary: { seed: 119120, runs: RUNS, size: 30 } },
 );
@@ -306,11 +654,61 @@ it("FT4: each package with its own config writes a JSON report on every run, whe
   }
 });
 
+// The entry end to end, in a folder of two packages' reports and one run summary: a's test task was replayed, b's ran.
+// The property FT5 covers the classes; this checks only that the entry tables what `pick` keeps.
+it("FT6: the program, run in a folder of reports and a run summary, tables only the files this run measured and names the replayed task", () => {
+  // Plant: the entry keeps flattening every report itself.
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), "fast-times-")));
+
+  try {
+    const write = (path: string, value: unknown) => {
+      mkdirSync(dirname(join(temp, path)), { recursive: true });
+      writeFileSync(join(temp, path), JSON.stringify(value));
+    };
+
+    const reportOf = (path: string) => ({
+      testResults: [
+        { name: join(temp, path), status: "passed", startTime: BASE, endTime: BASE + 1500, assertionResults: [] },
+      ],
+    });
+
+    write("a/package.json", { name: "@a/a" });
+    write("b/package.json", { name: "@b/b" });
+    write("a/.turbo/test-report.json", reportOf("a/src/A.test.ts"));
+    write("b/.turbo/test-report.json", reportOf("b/src/B.test.ts"));
+    write(
+      ".turbo/runs/one.json",
+      summaryOf("turbo run test --affected", [
+        { scope: "@a/a", name: "test", kind: "hit", start: BASE, ms: 1500, exit: 0, directory: "a" },
+        { scope: "@b/b", name: "test", kind: "miss", start: BASE + 1, ms: 1500, exit: 0, directory: "b" },
+      ]),
+    );
+
+    const { GITHUB_STEP_SUMMARY: _summary, ...env } = process.env;
+
+    const done = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, "fast-times.ts"), "--out", join(temp, "out"), "--files", "**/.turbo/test-report.json"],
+      { cwd: temp, env, encoding: "utf8" },
+    );
+
+    expect(done.status, done.stderr).toBe(0);
+    const text = readFileSync(join(temp, "out", "fast-times.md"), "utf8");
+    expect(rowsUnder(text, "| File |").map((row) => row[0])).toEqual(["b/src/B.test.ts"]);
+    expect(text).toContain("@a/a#test (1)");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 afterAll(() => {
   // Each property drew its full count, or the box's cap; only a full count is long enough to reach every class.
   expect(ft1.cases).toBe(capped(RUNS));
   expect(ft2.cases).toBe(capped(RUNS));
   expect(ft3.cases).toBe(capped(RUNS));
+  expect(ft5.cases).toBe(capped(RUNS));
   expect(ft1.cases === RUNS ? [...ft1.kinds].toSorted() : ["hit", "miss", "none"]).toEqual(["hit", "miss", "none"]);
-  expect(ft2.cases === RUNS ? [...ft2.kinds].toSorted() : ["on", "over", "under"]).toEqual(["on", "over", "under"]);
+  const ft2Kinds = ["all read", "none left out", "on", "over", "some left out", "some unread", "under"];
+  expect(ft2.cases === RUNS ? [...ft2.kinds].toSorted() : ft2Kinds).toEqual(ft2Kinds);
+  expect(ft5.cases === RUNS ? [...ft5.classes].toSorted() : FT5_CLASSES).toEqual(FT5_CLASSES);
 });
