@@ -129,10 +129,11 @@ host that holds some commits, and how that host holds one more commit and ends a
   default), and reports each run on CI's branches that changed after the reader joined. GitHub writes its times to the
   whole second, so a reader is also told every run that changed in its join's own second, even just before the join: a
   repeat is a resend CI takes as a no-op, and a lost ending would hold a build running for ever. A run that changed in an
-  earlier second is never told. The ticket's `watch` waits on `@kalfa/github`'s `watch` (ticket 1948); the poll is one
-  call, so the switch is too. A 5xx answer, a lost connection, or a failed login over one of those waits for the next
-  poll. The client waits out a rate limit itself; one past `github.longest-wait` waits until its time. Any other failure
-  ends the stream with `HostError`. `list(since)` reads the push runs created since `since` minus the look-back.
+  earlier second is never told, unless this host started its build since the join. The ticket's `watch` waits on
+  `@kalfa/github`'s `watch` (ticket 1948); the poll is one call, so the switch is too. A 5xx answer, a lost connection,
+  or a failed login over one of those waits for the next poll. The client waits out a rate limit itself; one past
+  `github.longest-wait` waits until its time. Any other failure ends the stream with `HostError`. `list(since)` reads
+  the push runs created since `since` minus the look-back.
 - **Endings.** A run `success` or `failure` is an ending with each asked job's verdict (`skipped` is left out). A run
   `cancelled` is still an ending when the build was red before it was canceled: a job failed before the first cancel, a
   canceled job's own step failed before that job was canceled, or a job hit its time limit, which GitHub writes only as

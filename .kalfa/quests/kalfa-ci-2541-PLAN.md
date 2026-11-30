@@ -110,7 +110,9 @@ Stream.unwrap(
 ```
 
 - `startedSince` keeps comparing the host's own start time with `joinedAt` to the millisecond. Both come from the
-  host's clock, so that comparison is exact, and G9 holds it.
+  host's clock, so that comparison is exact. G9 holds it with its class "a start that finds a run ended in an earlier
+  second" (added in the review's fix round): G9's other classes start the build in the join's own second, which the
+  replay reports anyway.
 - The module doc and the `changes` comment say the rule in one sentence each. The comment at `let joined` changes from
   "a run that changed at or after it is a change the reader must see" to "a run that changed in its second or after".
 - The span attribute is new and is recorded wide (design reference, "Record wide, read later"): how often the first
