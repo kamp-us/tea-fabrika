@@ -14,6 +14,17 @@ A name the host knows, a person's or the bot's, by the host's own numeric id. It
 when their ids are. Identity says which human or agent is behind it.
 _Avoid_: user, account, login, app, installation
 
+**Gone**:
+What a host no longer has, though a change request still names it: the repository its source branch was in, or the
+account that opened it. The host still answers the change request, and the gone part is an empty `Option`: empty
+means gone. Gone is no failure, and not a refusal. The chief of staff's call on ticket 2678, which the owner may
+overturn.
+_Avoid_: deleted, ghost, unknown, missing (a refusal's reason), null, removed
+
+**Author**:
+The host account that opened a change request. It may be gone.
+_Avoid_: creator, opener, owner, user
+
 **Repository path**:
 The name a host knows a repository by, such as `kamp-us/tea-fabrika`.
 _Avoid_: slug, full name, owner/repo
@@ -34,7 +45,7 @@ _Avoid_: query, request, fetch
 
 **Source branch**:
 The branch whose commits a change request wants to bring in. It may sit in another repository than the target
-branch does.
+branch does. Its repository may be gone; the host still names the branch.
 _Avoid_: head, head branch, feature branch
 
 **Target branch**:

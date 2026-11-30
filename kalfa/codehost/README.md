@@ -34,9 +34,12 @@ MemoryHost.layer(MemoryHost.empty, values); // Layer<CodeHost | MemoryHost>
 - **A read is a value** (`Read<A>`), and `get` gives back the type its read carries. Only the constructors of `Read` make one, so a caller cannot
   hand `get` a made-up answer type. A sixth kind of read is one more constructor of the same shape.
 - **A change request** is a `Draft`, `Open`, `Merged` or `Closed`, told apart by `_tag`. Only a `Merged` holds the commit it was merged as. Its
-  `id` is a `ChangeRequestId` (a `RepositoryPath` and a number), its source branch says which repository it is in, its target branch sits in
-  the id's repository, and its author is a `HostAccount`, equal to another by the host's numeric id and never by its name. A `description`
-  the host has none of is the empty text.
+  `id` is a `ChangeRequestId` (a `RepositoryPath` and a number), its source branch says which repository it is in, or that the repository is
+  gone, its target branch sits in the id's repository, and its author is a `HostAccount`, equal to another by the host's numeric id and never
+  by its name, or none when the host no longer has that account. A `description` the host has none of is the empty text.
+- **Gone is an empty `Option`.** `source.repository` and `author` are each an `Option`: none means gone, and it encodes as `null`. A gone
+  part is a fact of the answer, never a failure. A filter may name a gone source: it passes the change requests whose source repository is
+  gone too and whose branch has the same name.
 - **A repository path** such as `kamp-us/tea-fabrika` is two parts or more, kept exactly as written, letter case included: this package does
   not know that a host may read two cases as one repository, so an adapter builds each id from the path it was asked, never from the host's
   own spelling.
@@ -393,7 +396,8 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
   list asks no more pages than it needs before it fails `TooMany`.
 - **What it reads of a pull request:** its number, state, `draft`, `merged_at`, `merge_commit_sha`, title, body, author, and the branch, newest
   commit and repository of its head and base. The id is the path asked, never GitHub's spelling. A pull from the repository itself, told by
-  GitHub's numeric repository id, has the asked path as its source; a fork's has GitHub's `full_name`. A `null` body is the empty description.
+  GitHub's numeric repository id, has the asked path as its source; a fork's has GitHub's `full_name`. A `null` body is the empty description,
+  a `null` `head.repo` (a deleted fork) is a source whose repository is none, and a `null` `user` an author that is none.
   The result is decoded by the core's own Schemas, so every check of a branch name, commit id and path runs.
 
 | GitHub | Change request |
@@ -416,9 +420,9 @@ CodeHostGitHub.granted(grant, values); // Layer<CodeHost | CommitWriter | Commen
 | `LoginFailed` (the login's token could not be asked again) over a `ServerError` or `Unavailable` | `HostUnavailable` |
 | `LoginFailed` over any other cause (a key that cannot sign, a refused key or App id) | `HostRefused` `login` |
 
-**What it cannot read.** A pull request whose fork was deleted (`head.repo: null`) or whose author was deleted (`user: null`) is
-`HostUnreadable`, since the core's source branch must name a repository and its author must be an account. A list that holds one fails whole,
-as any list with an unreadable item does: a list is never cut. The `github.call` child span of `codehost.get` holds
+**What is gone.** A pull request whose fork was deleted (`head.repo: null`) is read with a source whose repository is none, and the branch
+name GitHub still sends. One whose author was deleted (`user: null`) is read with an author that is none. A list that holds either is given
+whole. GitHub's `ghost` stand-in account is read as the account it is. The `github.call` child span of `codehost.get` holds
 `http.response.status_code` and `kalfa.github.operation`.
 
 **A comment** is GitHub's one comment route, `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` with `{ body: text }`, since every
@@ -506,7 +510,7 @@ branch name git refuses, or an answer about another commit or ref.
 **Every error holds its cause.** An error the layer makes from a failure of the client, on a read, a commit or a comment, holds that very
 `GitHubError` or `RateLimited` as its hidden cause (`Redacted.value(error.cause)`); one made from an answer the core's words refuse holds
 its `SchemaError`. JSON writes `"<redacted>"` for it, and no span or render shows it, so GitHub's text and the caller's input never leave
-the process. A guard of the core (another id, a filter it fails, a deleted fork, a check's first answer of another number or kind) has no failure under it and
+the process. A guard of the core (another id, a filter it fails, a check's first answer of another number or kind) has no failure under it and
 no cause.
 
 ### Access grants on GitHub
