@@ -139,7 +139,14 @@ the `GitHub` service gives.
 
 - `ClientError`: GitHub answered 4xx. It holds the `status`, and a `message`, a `documentationUrl` and `errors` exactly when
   GitHub's body had them, each read on its own, so a field of another kind never hides the others. `errors` is a list of
-  objects or texts, or the one text GitHub sometimes sends. A rate limit answer (403 or 429) is a `ClientError` too.
+  objects or texts, or the one text GitHub sometimes sends. A 403 or 429 that GitHub marks as a rate limit is not one: it is
+  `RateLimited`.
+- `RateLimited`: GitHub said to wait, on a 403 or 429. The live client and the fake read it from the reply. `limit` is
+  `secondary` when the message names a "secondary rate", `primary` when `x-ratelimit-remaining` is `0`, and `secondary` again
+  for a `retry-after` alone or any 429. `until` is, for primary, `x-ratelimit-reset`, else `retry-after`, else one minute from
+  now; for secondary, `retry-after`, else the reset when the limit is spent, else one minute. It is never before the reply.
+  `resource` is `x-ratelimit-resource`, there only when GitHub sent one. A 403 that only says "API rate limit exceeded" in its
+  message, with no header, stays a `ClientError`. Nothing waits or sends again.
 - `ServerError`: GitHub answered 5xx. `mayHaveApplied` is `true` for a write, which GitHub may have carried out before it
   failed, and `false` for a read.
 - `Unavailable`: the request got no answer at all. It comes from a live client, never from `call` alone. `mayHaveApplied` is as
@@ -279,7 +286,9 @@ const layer = GitHubTest.layer([
   when no body was sent. A route whose only 2xx is not 200 asks for the status: `answer(CancelRun, f, { status: 202 })`. The
   value is part of the description's answer: every key is optional, at any depth, and a key the description lacks does not
   compile. Fields the caller does not read are fine, as GitHub sends them.
-- **`refuse(op, said)`** replies with a 4xx and GitHub's own error body, which `call` reads as it reads GitHub's.
+- **`refuse(op, said)`** replies with a 4xx and GitHub's own error body, which `call` reads as it reads GitHub's. The fake runs
+  the live client's rate-limit rule, so `refuse` with status 429, or a 403 whose message names a secondary rate limit, fails
+  with `RateLimited`.
 - **A login** is not needed: the fake stands where the live Layer goes, so a caller's test never logs in. A request the fake is
   handed says who it would go as in `auth` (`Login`, `App`, `None` or `Token`). This package's own laws log in as the App and as
   an installation over this fake, with throwaway keys, in Node and in workerd.
