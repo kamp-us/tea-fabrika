@@ -21,7 +21,7 @@
         ],
         "patterns": [
           {
-            "regex": "(^|/)MemoryHost(\\.ts)?$",
+            "regex": "(^|/)MemoryHost(\\.[cm]?[jt]s)?$",
             "message": "This is @kalfa/codehost/memory's file, a test tool. Import it only in a test, test support, *Test.ts or fixture file."
           }
         ]
