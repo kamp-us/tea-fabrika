@@ -490,10 +490,10 @@ it.effect.prop(
   RUNS,
 );
 
-// Plant: put the token in the user step's error (user step (f1) red). Keeping `Undecodable`'s `cause` on the token route stays green on
-// effect 4.1.3: its SchemaError holds only the message there, so the strip guards a failure no case reaches yet.
+// Plant: put the token in the user step's error (user step (f1) red); keep `Undecodable`'s `cause` on the token route (the cause that holds
+// the answer red).
 it.effect.prop(
-  "P5 test: no secret the fake handed out is in the error of an unreadable token answer or of any failure at the user step after a token was given: not in its text, its JSON, Node's inspect, nor the inspect of its hidden cause, in any of the core's needle forms",
+  "P5 test: no secret is in the error of an unreadable token answer, of a token-route Undecodable whose cause holds the answer, or of any failure at the user step after a token was given: not in its text, its JSON, Node's inspect, nor the inspect of its hidden cause, in any of the core's needle forms",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -501,7 +501,22 @@ it.effect.prop(
       const until = DateTime.addDuration(world.start, Duration.minutes(5));
       const ask = askOf(world, world.asks.b);
 
+      // A token the client's failure holds under it, as an Undecodable answer's cause may hold the whole answer.
+      const probe = `ghs_PROBE${drawn.account.toString(36)}x${drawn.add}`;
+      const holding: Broken = {
+        _tag: "Fails",
+        error: new GitHub.GitHubError({
+          operation: TOKEN_ROUTE,
+          reason: new GitHub.Undecodable({
+            side: "answer",
+            message: "Expected a valid UTC DateTime string",
+            cause: { token: probe, expires_at: "soon" },
+          }),
+        }),
+      };
+
       const cases: ReadonlyArray<readonly [string, Parameters<typeof grantWith>[3]]> = [
+        ["(k10) an Undecodable whose cause holds the answer", { broken: [TOKEN_ROUTE, holding] as const }],
         ["(k10) expires soon", { token: (written: TokenJson) => ({ ...written, expires_at: "soon" }) }],
         ["(k10) expires empty", { token: (written: TokenJson) => ({ ...written, expires_at: "" }) }],
         [
@@ -516,8 +531,10 @@ it.effect.prop(
       for (const [label, how] of cases) {
         const { answer, now } = yield* grantWith(world, ask, true, how);
 
+        const held = label.includes("cause holds") ? [probe] : now.handed.map(Redacted.value);
+
         expect(Result.isFailure(answer), `${label}: no grant`).toBe(true);
-        expect(now.handed.length, `${label}: a token was handed out`).toBe(1);
+        expect(held.length, `${label}: a token was handed out`).toBe(1);
 
         if (Result.isSuccess(answer)) {
           continue;
@@ -532,7 +549,7 @@ it.effect.prop(
           ...(cause === undefined ? [] : [inspect(cause, { depth: null }), String(cause)]),
         ];
 
-        for (const secret of now.handed.map(Redacted.value)) {
+        for (const secret of held) {
           expect(
             secretNeedles(secret).filter((needle) => texts.some((text) => text.includes(needle))),
             `${label}: no form of the secret`,
