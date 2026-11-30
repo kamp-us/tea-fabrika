@@ -126,7 +126,8 @@ app's own, recorded one (a write to the context's map can make the lookups after
 [The context is the program's own](#the-context-is-the-programs-own)), and a writer taken from another layer writes only to that layer's own host. Everything a record needs is plain
 and safe to keep: `write.name` and `write.attributes` say what was asked, and `write.answered(answer)` what came back. All three are made
 from the write's own copy of its ask, the one its writer hands the host, and the write, its class and its prototype are frozen, so a
-record says what the host got whatever a program does to the write after. An error is
+record says what the host got whatever a program does to the write after. `Write` and every writer a host gives are frozen too, so no
+program re-points a constructor or a writer for the code after it. An error is
 a Schema value: its `_tag` and fields record as they are, and a hidden cause encodes as `"<redacted>"`.
 
 ```ts
@@ -288,7 +289,8 @@ nothing. The controls are those two functions of `/memory`, over `MemoryHost`, a
 holds nothing a program can call, so a forged key string or a walk of the context gets a value with no member, and a write to the
 context's map changes only what the lookups after it give, never the host; only `/memory`'s functions
 open it, and they reach only this memory host, never a real one. A program that imports `/memory` holds them: that entry point is the test
-tool. It answers every change request exactly as held
+tool, and oxlint refuses that import, and any import of `MemoryHost.ts`, outside test, test support, `*Test.ts` and fixture files (the
+root `.oxlintrc.json`). It answers every change request exactly as held
 and gives an empty list for a repository it holds nothing for. It offers every kind of write: `MemoryHost.layer(host, values)` is a
 `Layer<CodeHost | CommitWriter | CommentWriter | MemoryHost>`.
 
