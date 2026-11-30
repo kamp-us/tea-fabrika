@@ -1,4 +1,4 @@
-// The host commit laws every code host adapter passes, H1 to H10, loaded by the `/test` entry point (`CodeHostTest.hostCommits`). A runner gives a
+// The host commit laws every code host adapter passes, H1 to H11, loaded by the `/test` entry point (`CodeHostTest.hostCommits`). A runner gives a
 // `CommitSubject`: how to make a host that holds some commits and branches, how to read a branch and a commit back, how a person moves a branch,
 // and how the next commit writes fail. Each law draws a scene, makes the world it describes (every class of the plan's Generators section), puts
 // it in a new host for each case and asks the service.
@@ -23,6 +23,7 @@ import {
   type Trouble,
 } from "./HostCommit.test-support.ts";
 import type * as HostCommit from "./HostCommit.ts";
+import { MOVES, tampered } from "./Moves.test-support.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 import * as Write from "./Write.ts";
 
@@ -55,7 +56,7 @@ export interface CommitSuiteOptions {
 }
 
 /** The ids of the host commit laws every suite holds. */
-export const COMMIT_LAWS: ReadonlyArray<string> = ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10"];
+export const COMMIT_LAWS: ReadonlyArray<string> = ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11"];
 
 /** The attributes of a `codehost.commit` span, but the new commit, which only a success has. */
 const SPAN_KEYS = [
@@ -125,23 +126,23 @@ export const hostCommitSuite = <R>(
       }),
     );
 
-  /** A write that must make a commit: the answer, where the asked branch is after, what the host holds at the answer, and the branches before and after. */
-  const made = (world: CommitWorld, ask: HostCommit.HostCommit) =>
-    onHost(
-      world,
-      Effect.gen(function* () {
-        const before = yield* branches(world);
-        const answer = yield* commitOf(ask);
-        const after = yield* branches(world);
-        const at = yield* subject.branch(ask.repository, ask.on.branch);
+  /** A write that must make a commit, on the host in context: the answer, where the asked branch is after, what the host holds at the answer, and the branches before and after. */
+  const madeHere = (world: CommitWorld, ask: HostCommit.HostCommit) =>
+    Effect.gen(function* () {
+      const before = yield* branches(world);
+      const answer = yield* commitOf(ask);
+      const after = yield* branches(world);
+      const at = yield* subject.branch(ask.repository, ask.on.branch);
 
-        const held = Result.isSuccess(answer)
-          ? yield* subject.commit(ask.repository, answer.success)
-          : Option.none<Held>();
+      const held = Result.isSuccess(answer)
+        ? yield* subject.commit(ask.repository, answer.success)
+        : Option.none<Held>();
 
-        return { answer, at, held, before, after };
-      }),
-    );
+      return { answer, at, held, before, after };
+    });
+
+  /** `madeHere` on a new host of the world's seed. */
+  const made = (world: CommitWorld, ask: HostCommit.HostCommit) => onHost(world, madeHere(world, ask));
 
   const refMoved = (branch: Ref.BranchName) => ({ _tag: "RefMoved", ref: Ref.toRef(branch) });
 
@@ -164,7 +165,7 @@ export const hostCommitSuite = <R>(
     world: CommitWorld,
     label: string,
     ask: HostCommit.HostCommit,
-    seen: Effect.Success<ReturnType<typeof made>>,
+    seen: Effect.Success<ReturnType<typeof madeHere>>,
   ): void => {
     expect(outcome(seen.answer), `${label}: a commit`).toBe("a commit");
 
@@ -540,6 +541,46 @@ export const hostCommitSuite = <R>(
           }
 
           yield* done("H10");
+        }),
+      run,
+    );
+
+    // Plant: hand out `{ ...writerOf("commit", ...) }` in the adapter (every move red); `Object.seal` in place of `Object.freeze` in `writerOf`;
+    // hand out a frozen stand-in that answers the ask's parent and writes nothing (the freeze checks green, "a new id" red).
+    it.effect.prop(
+      "H11 the commit writer is frozen: on a new host of the world, each move a program could make on the host's commit writer is refused and leaves every key, its value and its prototype as they were, and each ask H1 makes still makes its commit after it, as H1 says",
+      { drawn: commitScene },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const world = commitWorld(drawn);
+          expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
+
+          // A forger's writer answers as a host would, and asks the host nothing.
+          const forged = { write: () => Effect.succeed(world.c0) };
+
+          // Every ask meets every move, each on a new host, so no class of ask is left out of a move.
+          for (const move of MOVES) {
+            for (const { label, ask } of world.commits) {
+              yield* onHost(
+                world,
+                Effect.gen(function* () {
+                  const writer = yield* CodeHost.CommitWriter;
+
+                  yield* tampered(
+                    `(o8) ${name} commit writer, ${label}`,
+                    writer,
+                    forged,
+                    move,
+                    Effect.map(madeHere(world, ask), (seen) =>
+                      checkMade(world, `(o8) ${label}, ${move.label}`, ask, seen),
+                    ),
+                  );
+                }),
+              );
+            }
+          }
+
+          yield* done("H11");
         }),
       run,
     );

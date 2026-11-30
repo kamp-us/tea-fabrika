@@ -1,11 +1,11 @@
-// The laws every code host adapter passes, exported as `/test`: C1 to C7 for reads, H1 to H10 for host commits, W1 to W6 for comments. For reads a runner gives a `Subject`:
+// The laws every code host adapter passes, exported as `/test`: C1 to C7 for reads, H1 to H11 for host commits, W1 to W7 for comments. For reads a runner gives a `Subject`:
 // how to make a host that holds some change requests, how the host changes one as a person would, and how one kind of read is made to fail. For host
 // commits it gives a `CommitSubject`: how to make a host that holds some commits and branches, how to read a branch and a commit back, how a person moves
 // a branch, and how the next commit writes fail. For comments it gives a `CommentSubject`: how to make a host that holds some change requests and
 // issues, how to read its comments back, and how the next comment writes fail. Each suite draws a scene, makes the world it describes (every class of the plan's Generators section),
 // puts it in a new host for each run and asks the service. A host that passes these answers as every other one does.
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Equal, type Layer, Option, Predicate, Result, type Tracer } from "effect";
+import { Effect, Equal, type Layer, Option, Predicate, Result, Schema, type Tracer } from "effect";
 import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
@@ -42,10 +42,11 @@ import {
   reachedComments,
   targetKey,
 } from "./Comment.test-support.ts";
-import type * as Comment from "./Comment.ts";
+import * as Comment from "./Comment.ts";
 import type * as Errors from "./Errors.ts";
 import type { Trouble } from "./HostCommit.test-support.ts";
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
+import { MOVES, tampered } from "./Moves.test-support.ts";
 import * as Read from "./Read.ts";
 import type * as Settings from "./Settings.ts";
 import * as Write from "./Write.ts";
@@ -85,7 +86,7 @@ export const LAWS: ReadonlyArray<string> = ["C1", "C2", "C3", "C4", "C5", "C6", 
 export { GRANT_LAWS, type GrantSeed, type GrantSubject, type GrantTrouble } from "./AccessGrantTest.ts";
 export { COMMIT_LAWS, type CommitSubject } from "./HostCommitTest.ts";
 
-/** Runs the host commit laws, H1 to H10, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
+/** Runs the host commit laws, H1 to H11, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
 export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options: CommitSuiteOptions): void =>
   hostCommitSuite(name, subject, options, (id) =>
     Effect.sync(() => {
@@ -526,7 +527,7 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 };
 
 // ---------------------------------------------------------------------------------------------------------
-// Comments: W1 to W6
+// Comments: W1 to W7
 // ---------------------------------------------------------------------------------------------------------
 
 /** A kind of code host adapter, as the comment laws reach it: how to seed a host, read its comments back as a test does, and make its comments fail. */
@@ -540,7 +541,7 @@ export interface CommentSubject<R> {
 }
 
 /** The ids of the comment laws every suite holds. */
-export const COMMENT_LAWS: ReadonlyArray<string> = ["W1", "W2", "W3", "W4", "W5", "W6"];
+export const COMMENT_LAWS: ReadonlyArray<string> = ["W1", "W2", "W3", "W4", "W5", "W6", "W7"];
 
 const commentOn = (on: Comment.Target, text: Comment.Text) =>
   Effect.result(CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))));
@@ -882,6 +883,63 @@ export const comments = <R>(name: string, subject: CommentSubject<R>, options: S
           }
 
           yield* done("W6");
+        }),
+      run,
+    );
+
+    // Plant: hand out `{ ...writerOf("comment", ...) }` in the adapter (every move red); hand out a frozen stand-in that answers a made-up
+    // Comment and posts nothing (the freeze checks green, "the host holds it, and only it" red).
+    it.effect.prop(
+      "W7 the comment writer is frozen: on a new host of the world, each move a program could make on the host's comment writer is refused and leaves every key, its value and its prototype as they were, and a comment on each held target after it posts, and the host then holds that one comment with the answer's id, on that target, with the line",
+      { drawn: commentScene },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const world = commentWorld(drawn);
+          expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+
+          // A forger's writer answers as a host would, and posts nothing.
+          const forged = {
+            write: () =>
+              Effect.succeed(
+                new Comment.Comment({
+                  id: Schema.decodeSync(Comment.CommentId)(drawn.id),
+                  link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${world.here}/issues/1#c-${drawn.id}`),
+                }),
+              ),
+          };
+
+          // Every held target meets every move, each on a new host, so no class of target is left out of a move.
+          for (const move of MOVES) {
+            for (const target of world.held) {
+              yield* onHost(
+                world,
+                Effect.gen(function* () {
+                  const writer = yield* CodeHost.CommentWriter;
+                  const label = `(o9) ${target.label}, ${move.label}`;
+
+                  yield* tampered(
+                    `(o9) ${name} comment writer, ${target.label}`,
+                    writer,
+                    forged,
+                    move,
+                    Effect.gen(function* () {
+                      const answer = yield* commentOn(target.on, world.line);
+                      const held = yield* subject.comments;
+
+                      expect(said(answer), `${label}: a comment`).toBe("a comment");
+                      expect(held.map(plainComment), `${label}: the host holds it, and only it`).toEqual(
+                        Result.isSuccess(answer)
+                          ? [{ id: answer.success.id, on: targetKey(target.on), text: world.line }]
+                          : [],
+                      );
+                    }),
+                  );
+                }),
+              );
+            }
+          }
+
+          yield* done("W7");
         }),
       run,
     );
