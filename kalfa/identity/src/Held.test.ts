@@ -2,18 +2,27 @@
 // revision is the count taken. It runs in memory on every pull request, on drawn histories and (r4), a kept value with one signature bit changed.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
-import { bookStep, bytesOf, emptyBook, flipped, sceneTexture, submittedFor } from "./History.test-support.ts";
+import {
+  bookStep,
+  bytesOf,
+  emptyBook,
+  flipped,
+  refusedThenValid,
+  sceneTexture,
+  signedMove,
+  submittedFor,
+} from "./History.test-support.ts";
 import { Held } from "./internal/held.ts";
 import { SEED } from "./Keys.test-support.ts";
 import type { Signed } from "./Signed.ts";
 
-// H1. Plant: push into the index in place; key the index by body only ((r4) is found).
+// H1. Plant: push into the index in place; key the index by body only ((r4) is found); index a refused value too ((r6) is found before it is taken).
 it.effect.prop(
-  "H1 pure: take never changes the value it is called on, find finds every change take accepted at its revision and no other, a changed signature included, and revision is the count taken",
+  "H1 pure: take never changes the value it is called on, find finds every change take accepted at its revision and no other, a changed signature and a value refused before it was valid included, and revision is the count taken",
   { scene: sceneTexture },
   ({ scene }) =>
     Effect.sync(() => {
-      const { items } = submittedFor(scene);
+      const { ctx, items } = submittedFor(scene);
       const values: Array<Held> = [Held.empty];
       const accepted: Array<Signed> = [];
       const refused: Array<Signed> = [];
@@ -63,6 +72,32 @@ it.effect.prop(
 
         expect(Option.isNone(held.find(bent)), `(r4) the change at ${index + 1} with a bit changed`).toBe(true);
       }
+
+      // (r6): a value refused first is not found, nor once the change that makes it valid is taken; it is found only once it is taken itself.
+      const model = book.model;
+
+      if (model === undefined) {
+        return expect.fail("a history keeps its created");
+      }
+
+      const { early, enabler } = refusedThenValid(model, scene.picks[0] ?? 0);
+      const earlySigned = signedMove(ctx, early);
+
+      expect(Result.isFailure(held.take(earlySigned)), "(r6) refused first").toBe(true);
+      expect(Option.isNone(held.find(earlySigned)), "(r6) not found once refused").toBe(true);
+
+      const enabled = Result.getOrUndefined(held.take(signedMove(ctx, enabler))) ?? expect.fail("the enabler is taken");
+
+      expect(
+        Option.isNone(enabled.find(earlySigned)),
+        "(r6) not found once the change that makes it valid is taken",
+      ).toBe(true);
+
+      const late = Result.getOrUndefined(enabled.take(earlySigned)) ?? expect.fail("(r6) the same bytes are taken now");
+
+      expect(late.find(earlySigned), "(r6) found at the next revision once taken").toEqual(
+        Option.some(accepted.length + 2),
+      );
 
       const keptBytes = new Set(accepted.map((signed) => bytesOf(signed)));
 

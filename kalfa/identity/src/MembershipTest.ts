@@ -18,6 +18,7 @@ import {
   type Move,
   RACES,
   raceAt,
+  refusedThenValid,
   sceneTexture,
   signedMove,
   type Submitted,
@@ -464,9 +465,10 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
     );
 
     // M3. Plant: drop the index ((r1) and (r5) answer KeyKnown or AlreadyCreated); look only at the newest kept value ((r2)); build the index only from
-    // submits, not catch-ups ((r3)); index by key and body only ((r4) answers a revision).
+    // submits, not catch-ups ((r3)); index by key and body only ((r4) answers a revision); keep the first refusal of each value's bytes and answer it again
+    // ((r6) answers UnknownKey).
     it.effect.prop(
-      "M3 resend: a kept value sent again at once, after later changes or to a new service over the same log, and the created sent again, each answers its first revision and the log does not grow; one signature bit changed is refused",
+      "M3 resend: a kept value sent again at once, after later changes or to a new service over the same log, and the created sent again, each answers its first revision and the log does not grow; one signature bit changed is refused; and a value refused first, sent again once a change made it valid, is kept at the next revision",
       { scene: sceneTexture },
       ({ scene }) =>
         Effect.gen(function* () {
@@ -530,6 +532,21 @@ export const suite = <E>(name: string, subject: Subject<E>, options: SuiteOption
           );
           expect((yield* keptBytes(log)).length, "no resend grows the log").toBe(kept);
           expect(kept, "the created is kept").toBeGreaterThanOrEqual(1);
+
+          // (r6): a value refused first, then the change that makes it valid, then the same bytes again: kept at the next revision, not refused again.
+          const { early, enabler } = refusedThenValid(book.model, pick);
+          const late: ReadonlyArray<Submitted> = [early, enabler, early].map((move) => ({
+            signed: signedMove(ctx, move),
+            move,
+          }));
+
+          book = yield* submitAll(membership, book, late, "(r6) refused, made valid, sent again");
+
+          expect(
+            book.kept.get(bytesOf(late[0]?.signed ?? fail())),
+            "(r6) the same bytes are kept at the next revision",
+          ).toBe(kept + 2);
+          expect((yield* keptBytes(log)).length, "(r6) the enabler and the value are kept").toBe(kept + 2);
         }).pipe(Effect.provide(subject.log)),
       run,
     );

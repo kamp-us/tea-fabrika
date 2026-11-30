@@ -788,3 +788,17 @@ export const raceAt = (
     }
   }
 };
+
+/**
+ * (r6): a value refused first whose same bytes become valid later. A fresh key grants a fresh key and is refused (`UnknownKey`); then a human key that is in
+ * grants the fresh key as a human; then the first value, byte for byte, is valid.
+ */
+export const refusedThenValid = (model: Model, pick: number): { readonly early: Move; readonly enabler: Move } => {
+  const signer = liveHuman(model, pick);
+  const newcomer = freshAfter(model, 0);
+
+  return {
+    early: { _: "grant", signer: newcomer, target: freshAfter(model, 1), kind: "window" },
+    enabler: { _: "grant", signer, target: newcomer, kind: "human" },
+  };
+};
