@@ -134,9 +134,12 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 - **`Stub`.** `Stub.make(rest, own)` is a stand-in for a platform object: a member of `own` answers as given, every other
   method name answers `rest(name)`, and `then` and symbol keys answer `undefined`, so awaiting a stub never hangs.
 - **`base`, the test base.** `mergeConfig(base, defineConfig({ test: { ... } }))` gives a package's config one time
-  limit for every test and hook, and a setup file that runs before each test file: a fresh empty `HOME`, no XDG
-  folder, and one seed for fast-check and Effect, so a failing case replays the same way everywhere. A law never sets
-  the seed or its own time limit.
+  limit for every test and hook, a global setup, and a setup file that runs before each test file. The global setup
+  runs in main Vitest: it makes one run folder (`vr-*`) in the temp folder for each project and removes it when the run
+  ends, on a plain end and on Ctrl+C or a kill. The setup file gives each test file a fresh empty `HOME` inside that
+  run folder, no XDG folder, and one seed for fast-check and Effect, so a failing case replays the same way
+  everywhere. A config that loses the base's global setup fails every test file with `RunFolderMissing`; one that adds
+  its own keeps the base's, since `mergeConfig` joins the lists. A law never sets the seed or its own time limit.
 - **`TestDatabase`, on its own subpath.** `make(file)` opens a SQLite file the test owns, with its journal in memory and
   no disk sync; `open(file, { readOnly, wait })` opens one that something else owns and changes nothing in it. Both close
   the connection when the scope closes. It is the one file that imports `node:sqlite`, so the root never loads it, and
@@ -149,7 +152,9 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
 | `src/vitest/Recorder.ts` | the call recorder |
 | `src/vitest/Stub.ts` | the platform-object stand-in |
 | `src/vitest/Base.ts` | `base`, the test base a package's Vitest config merges |
-| `src/vitest/Setup.ts` | the base's setup file: a fresh home, then the seed for both engines |
+| `src/vitest/GlobalSetup.ts` | the base's global setup, in main Vitest: makes, provides and removes the run folder |
+| `src/vitest/RunFolder.ts` | `RunFolder`, the run folder's path, and `provided`, which throws `RunFolderMissing` without one |
+| `src/vitest/Setup.ts` | the base's setup file: a fresh home in the run folder, then the seed for both engines |
 | `src/vitest/Home.ts` | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept |
 | `src/vitest/Seed.ts` | the one seed both property engines draw from |
 | `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite` |

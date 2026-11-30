@@ -1,14 +1,15 @@
 // Ticket 1926: reading and writing a Markdown file's frontmatter against a Schema. Laws F2, F11, F12 and F2's anchor check here.
 //
 // The laws run in five files by law group, so each group runs in its own worker (ticket 2813): Frontmatter.test.ts holds F1 under S1
-// over the data, F1 over the long fixed pieces, F9 and F10; Frontmatter.split.test.ts F1 under S1 over the bodies, F3 and F4;
-// Frontmatter.shapes.test.ts F1 under S2 to S5; Frontmatter.form.test.ts F2, F11, F12 and F2's anchor check; Frontmatter.refused.test.ts
-// F5 to F8 and F13. Their shared helpers are in Frontmatter.checks.test-support.ts.
+// over the data, F1 over the long fixed pieces, W1, F9 and F10; Frontmatter.split.test.ts F1 under S1 over the bodies, F3, F3 over the
+// long fixed pieces, and F4; Frontmatter.shapes.test.ts F1 under S2 to S5; Frontmatter.form.test.ts F2 and F11, each also over the long
+// fixed pieces, F12 and F2's anchor check; Frontmatter.refused.test.ts F5 and F6, each also over the long fixed pieces, F7, F8 and F13.
+// Their shared helpers are in Frontmatter.checks.test-support.ts.
 import { expect, it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Result, Schema, Tracer } from "effect";
 import { CST, isAlias, isCollection, isScalar, Lexer, parseDocument, visit } from "yaml";
-import { at, GROUPS, labeled, missing, runs, writeOk } from "./Frontmatter.checks.test-support.ts";
+import { at, GROUPS, labeled, missing, pinnedRun, runs, writeOk } from "./Frontmatter.checks.test-support.ts";
 import * as Support from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
@@ -96,63 +97,81 @@ it("pinned: F2's anchor check finds every anchor and alias yaml's reading makes,
   }
 });
 
+// F2's checks over one run's variants; `wide` takes the long fixed pieces of the pools too.
+const form = (run: Support.Run, wide: boolean): void => {
+  const checked: Array<string> = [];
+
+  for (const variant of [...Support.dataVariants(run.seeds, wide), ...Support.bodyVariants(run.seeds)]) {
+    const data = Support.jsonData(run.json, variant.pools);
+    const text = writeOk(data, variant.body, Support.S1, variant.group);
+    const tail = `---\n${variant.body}`;
+
+    strictEqual(text.startsWith("---\n"), true, `${variant.group}: opens with a fence`);
+    strictEqual(text.endsWith(tail), true, `${variant.group}: ends with a fence and the body`);
+
+    const yaml = text.slice(4, text.length - tail.length);
+
+    for (const line of yaml.split("\n")) {
+      strictEqual(FENCES.has(line), false, `${variant.group}: a written line is ${JSON.stringify(line)}`);
+    }
+
+    strictEqual(anchored(yaml), false, `${variant.group}: an anchor or alias was written`);
+    strictEqual(
+      writeOk({}, variant.body, Support.S1, variant.group),
+      `---\n---\n${variant.body}`,
+      `${variant.group}: the empty map`,
+    );
+    checked.push(variant.group, ...Support.jsonReached(data));
+  }
+
+  deepStrictEqual(missing(checked, GROUPS), [], "groups never checked in this run");
+};
+
 // F2. Plants: leave aliasDuplicateObjects at yaml's default, so (s) writes `&a1`, red; write `{}` for the empty map, red.
 it.prop(
   "F2 the file's form: two fences, YAML with no fence line and no anchor, then the body byte for byte",
   { run: Support.run },
-  ({ run }) => {
-    const checked: Array<string> = [];
-
-    for (const variant of [...Support.dataVariants(run.seeds), ...Support.bodyVariants(run.seeds)]) {
-      const data = Support.jsonData(run.json, variant.pools);
-      const text = writeOk(data, variant.body, Support.S1, variant.group);
-      const tail = `---\n${variant.body}`;
-
-      strictEqual(text.startsWith("---\n"), true, `${variant.group}: opens with a fence`);
-      strictEqual(text.endsWith(tail), true, `${variant.group}: ends with a fence and the body`);
-
-      const yaml = text.slice(4, text.length - tail.length);
-
-      for (const line of yaml.split("\n")) {
-        strictEqual(FENCES.has(line), false, `${variant.group}: a written line is ${JSON.stringify(line)}`);
-      }
-
-      strictEqual(anchored(yaml), false, `${variant.group}: an anchor or alias was written`);
-      strictEqual(
-        writeOk({}, variant.body, Support.S1, variant.group),
-        `---\n---\n${variant.body}`,
-        `${variant.group}: the empty map`,
-      );
-      checked.push(variant.group, ...Support.jsonReached(data));
-    }
-
-    deepStrictEqual(missing(checked, GROUPS), [], "groups never checked in this run");
-  },
+  ({ run }) => form(run, false),
   runs(200),
 );
+
+// F2 on the wide variants. Plant (run once, never kept): `write` anchors a text that holds 5,000 `x`s as `&w`: red here, and the property,
+// whose pieces are 4,999 at most, stays green.
+it.effect("pinned: F2 the file's form over the long fixed pieces of every group", () =>
+  Effect.map(pinnedRun, (run) => form(run, true)),
+);
+
+// F11's checks over one run's variants; `wide` takes the long fixed pieces of the pools too.
+const lineEnds = (run: Support.Run, wide: boolean) =>
+  Effect.gen(function* () {
+    const checked: Array<string> = [];
+
+    for (const variant of [...Support.dataVariants(run.seeds, wide), ...Support.bodyVariants(run.seeds)]) {
+      const data = Support.jsonData(run.json, variant.pools);
+      const text = writeOk(data, variant.body, Support.S1, variant.group);
+      const head = text.slice(0, text.length - variant.body.length).replaceAll("\n", "\r\n");
+      const file = yield* labeled(variant.group, Frontmatter.read(`${head}${variant.body}`, Support.S1));
+
+      deepStrictEqual(file.data, data, `${variant.group}: data`);
+      strictEqual(file.body, variant.body, `${variant.group}: body`);
+      checked.push(variant.group);
+    }
+
+    deepStrictEqual(missing(checked, Support.TEXT_REQUIRED), [], "groups never checked in this run");
+  });
 
 // F11. Plant: take a fence only when the line is exactly `---`, red.
 it.effect.prop(
   "F11 line ends do not change data: the same file with CRLF through the closing fence reads the same",
   { run: Support.run },
-  ({ run }) =>
-    Effect.gen(function* () {
-      const checked: Array<string> = [];
-
-      for (const variant of [...Support.dataVariants(run.seeds), ...Support.bodyVariants(run.seeds)]) {
-        const data = Support.jsonData(run.json, variant.pools);
-        const text = writeOk(data, variant.body, Support.S1, variant.group);
-        const head = text.slice(0, text.length - variant.body.length).replaceAll("\n", "\r\n");
-        const file = yield* labeled(variant.group, Frontmatter.read(`${head}${variant.body}`, Support.S1));
-
-        deepStrictEqual(file.data, data, `${variant.group}: data`);
-        strictEqual(file.body, variant.body, `${variant.group}: body`);
-        checked.push(variant.group);
-      }
-
-      deepStrictEqual(missing(checked, Support.TEXT_REQUIRED), [], "groups never checked in this run");
-    }),
+  ({ run }) => lineEnds(run, false),
   runs(100),
+);
+
+// F11 on the wide variants. Plant (run once, never kept): `read` drops the data when a CRLF frontmatter line holds 5,000 `x`s: red here,
+// and the property, whose pieces are 4,999 at most, stays green.
+it.effect("pinned: F11 line ends over the long fixed pieces of every group", () =>
+  Effect.flatMap(pinnedRun, (run) => lineEnds(run, true)),
 );
 
 // F12. Plants: name the span `Frontmatter.read`, red; annotate the body on it, red. `split` and `write` are plain calls, so a span
