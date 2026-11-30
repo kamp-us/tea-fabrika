@@ -2,8 +2,7 @@
 // from typecheck.sh to TypeScript and Effect (0113, ticket 766). The program is in
 // `typecheck/Typecheck.ts`. This file loads it with one dynamic import, so a worktree whose
 // node_modules cannot load Effect gets one line and exit 1 rather than a stack. The commands sit
-// here, so the cache lint (`.github/ci/workflow-lint/caches.ts`) reads the buildinfo path from this
-// file. Today's tooling, following next/'s rules (0033).
+// here. Today's tooling, following next/'s rules (0033).
 import type { Command } from "./typecheck/Commands.ts";
 
 /** This worktree's own install, from the warm store, with no network; it replaces a linked node_modules. */
