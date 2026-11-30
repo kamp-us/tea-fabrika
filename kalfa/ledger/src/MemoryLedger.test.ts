@@ -1,6 +1,6 @@
-// B3 and M1, and the two suites run on the memory ledger: the memory ledger passes every shared law of a Ledger (A1 to A6, B1, B2, C1 to C3, K1 to K4 and X4 by
-// `LedgerTest.suite`, S1 to S3, X1 and X2 by `LedgerTest.spans`), refuses a bad setting when it is built, holds its default limit exactly, reads the clock the
-// test sets, and starts empty at each build. All of it runs in memory on every pull request.
+// B3 and M1, and the three suites run on the memory ledger: the memory ledger passes every shared law of a Ledger (A1 to A6, B1, B2, C1 to C3, K1 to K4 and X4 by
+// `LedgerTest.suite`, T2 to T7 and T10 by `LedgerTest.transactions`, S1 to S3, T8, T9, X1 and X2 by `LedgerTest.spans`), refuses a bad setting when it is built, holds its
+// default limit exactly, reads the clock the test sets, and starts empty at each build. All of it runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -25,6 +25,10 @@ import * as MemoryLedger from "./MemoryLedger.ts";
 const memory: LedgerTest.Subject<never> = { ledger: (settings) => MemoryLedger.layer(settings) };
 
 LedgerTest.suite("memory", memory, { runs: 200, timeout: 60_000 });
+
+// M1 (amended). Plant: make the memory ledger's `transaction` keep nothing when the step returns, so `transactions` fails through this call (T2).
+// scenario: one call of `transactions` on the memory ledger; the suite carries the generated laws.
+LedgerTest.transactions("memory", memory, { runs: 200, timeout: 60_000 });
 
 LedgerTest.spans("memory", memory, { runs: 100, timeout: 60_000 });
 
