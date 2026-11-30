@@ -294,6 +294,8 @@ it("T2927 L1: a limited outside idle returns the very same model, in every journ
     "writing_exit",
     "waiting_start",
     "checkpointing",
+    "writing_reply",
+    "clearing_attempt",
     ...Arr.filter([...states], (t) => t !== "idle"),
   ]) {
     expect(busy.has(tag), `the walk sends a busy limited in ${tag}`).toBe(true);
