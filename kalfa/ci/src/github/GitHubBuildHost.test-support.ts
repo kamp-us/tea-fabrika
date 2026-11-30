@@ -7,10 +7,40 @@
 // text dies with the fake's "no fake answer covers".
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { Arbitrary, Context, DateTime, type Duration, Effect, Layer, Schema, Struct } from "effect";
+import {
+  Arbitrary,
+  type Array as Arr,
+  Cause,
+  Context,
+  DateTime,
+  type Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  Ref,
+  Result,
+  Schema,
+  Stream,
+  Struct,
+} from "effect";
+import { TestClock } from "effect/testing";
 import type { BuildId, Report } from "../Build.ts";
-import { between, HEX, ID_CHARS, LOWER, pick, text } from "../BuildHost.test-support.ts";
-import type { BuildHost } from "../BuildHost.ts";
+import {
+  asBuildId,
+  between,
+  buildText,
+  eventually,
+  HEX,
+  ID_CHARS,
+  LOWER,
+  pick,
+  SEED,
+  text,
+  toJob,
+} from "../BuildHost.test-support.ts";
+import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import * as Branch from "./Branch.ts";
 import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 import * as Settings from "./Settings.ts";
@@ -572,6 +602,76 @@ export const hostOver = (
 ): Layer.Layer<BuildHost | StandIn | GitHub.GitHub> =>
   GitHubBuildHost.layer({ repository: REPOSITORY, settings }).pipe(Layer.provideMerge(standInLayer(options)));
 
+/** The poll every host law runs on, but the shared suite's: the clock moves by it, and each reader then polls once. */
+const POLL = "10 seconds";
+
+/** One poll of the test's clock. */
+export const tick = TestClock.adjust(POLL);
+
+/** How many runs each host law draws, and how long one may take. */
+export const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
+
+/** The GitHub host over a stand-in on the poll above. */
+export const world = (
+  given: { readonly prefix?: string; readonly pageSize?: number; readonly lookback?: string } & StandInOptions = {},
+) => hostOver(hostSettings(given), { ...given, poll: POLL });
+
+// ---- what the host laws share: a reader of changes, the requests sent, and the builds and jobs a law asks for
+
+/** Whether a request is a poll's list: a list of the workflow's runs with no branch and no `created`. */
+export const isPoll = (sent: Sent): boolean =>
+  sent.route === ROUTES.listRuns && sent.query["branch"] === undefined && sent.query["created"] === undefined;
+
+export const sentTo = (route: string) =>
+  StandIn.use((standIn) => Effect.map(standIn.sent, (all) => all.filter((each) => each.route === route)));
+
+const polls = StandIn.use((standIn) => Effect.map(standIn.sent, (all) => all.filter(isPoll).length));
+
+/** A reader of the host's changes that keeps each one it sees, and has set its baseline when this returns. */
+export const reader = Effect.gen(function* () {
+  const host = yield* BuildHost;
+  const before = yield* polls;
+  const seen = yield* Ref.make<ReadonlyArray<HostBuild>>([]);
+
+  const fiber = yield* Effect.forkChild(
+    Stream.runForEach(host.changes, (change) => Ref.update(seen, (all) => [...all, change])),
+  );
+
+  yield* eventually(
+    Effect.map(polls, (count) => count > before),
+    "the reader set its baseline",
+  );
+
+  return { seen, fiber };
+});
+
+/** A host build as plain words: its tag, its build, its time and, for an ending, each job's verdict. */
+/** The tag of the error a fiber ended with, `still running` while it runs, and `ended` when it ended well. */
+export const ending = (exit: Option.Option<Exit.Exit<unknown, unknown>>): string =>
+  Option.match(exit, {
+    onNone: () => "still running",
+    onSome: (each) =>
+      Exit.isSuccess(each)
+        ? "ended"
+        : Result.match(Cause.findError(each.cause), {
+            onFailure: () => "a defect",
+            onSuccess: (error) => (Predicate.hasProperty(error, "_tag") ? String(error._tag) : "unknown"),
+          }),
+  });
+
+export const buildAt = (word: string, index: number): BuildId => asBuildId(buildText(`${word}.${index}`));
+
+/** The jobs a host law's builds ask for. */
+export const JOBS: Arr.NonEmptyReadonlyArray<ReturnType<typeof toJob>> = [
+  toJob("check"),
+  toJob("lint"),
+  toJob("e2e.0"),
+];
+
+/** The report a step's verdicts make of the jobs asked. */
+export const reportFrom = (verdicts: ReadonlyArray<boolean>): Report =>
+  Object.fromEntries(JOBS.map((job, index) => [job, verdicts[index] === false ? "failed" : "passed"] as const));
+
 /** The jobs of a report, as the stand-in ends a run with them: a job that passed is `success`, one that failed is `failure`. */
 export const jobsFrom = (report: Report): ReadonlyArray<StandJob> =>
   Object.entries(report).map(([name, verdict]) => ({ name, conclusion: verdict === "passed" ? "success" : "failure" }));
@@ -697,6 +797,16 @@ export const failTexture = Arbitrary.all({
   limitPolls: between(2, 5),
   // Where in a second the reader joins: GitHub's times are whole seconds, so a join inside one is the hard case.
   joinMillis: between(1, 999),
+});
+
+/** Builds started before a reader joined, each ended or still running then, and how often CI starts each again after the join. */
+export const repeatTexture = Arbitrary.all({
+  pool: text(HEX, 40, 40),
+  word: text(LOWER, 1, 12),
+  ended: Arbitrary.array(pick([true, false]), { minLength: 1, maxLength: 3 }),
+  repeats: between(1, 3),
+  // What the reader's first poll meets: a 500, a dropped connection, or a failed login over an outage.
+  trouble: pick<Trouble>([{ kind: "status", status: 500 }, { kind: "drop" }, { kind: "login", over: "Unavailable" }]),
 });
 
 /** The plan's class (p): the page size, how many of each kind of run, and where `since` falls. */

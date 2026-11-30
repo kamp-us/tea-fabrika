@@ -21,9 +21,10 @@ const defaultFrom = (name: string): Option.Option<unknown> =>
   Settings.all.find((each) => each.name === name)?.default ?? Option.some("no such setting");
 
 // B2. Plant: refuse a prefix with a `/`, so `a/b-c` fails: (c) red; let `a//b` through: (d) red; give `workflow` a default: red; let a page size of 0 or
-// 101 through: red; take any text as the look-back: red.
+// 101 through: red; take any text as the look-back: red; take any text Effect reads as a duration as the look-back, so `Infinity` and `-6 hours` pass: red;
+// drop the bound of 400 days, so `999999999999999 weeks` passes: red.
 it.effect.prop(
-  "B2 the settings: every prefix of (c), each drawn value and the table's defaults are read back; each prefix of (d), a page size of 0 or 101, a look-back of six and a workflow that is no YAML file stop the start naming the key; ci.github.workflow has no default",
+  "B2 the settings: every prefix of (c), each drawn value and the table's defaults are read back; each prefix of (d), a page size of 0 or 101, a look-back of six, Infinity, a negative length, one past what a date holds or over 400 days, and a workflow that is no YAML file stop the start naming the key; ci.github.workflow has no default",
   { drawn: settingsTexture },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -80,6 +81,14 @@ it.effect.prop(
         { label: "a page size of 0", key: "ci.github.page-size", file: { workflow, "page-size": 0 } },
         { label: "a page size of 101", key: "ci.github.page-size", file: { workflow, "page-size": 101 } },
         { label: "a look-back of six", key: "ci.github.lookback", file: { workflow, lookback: "six" } },
+        // Each of these made list look forward, or die on a date out of range, before the look-back was held to 400 days above zero.
+        ...["Infinity", "-6 hours", "99999999999999999 weeks", "999999999999999 weeks", "401 days", "0 seconds"].map(
+          (lookback) => ({
+            label: `a look-back of ${lookback}`,
+            key: "ci.github.lookback",
+            file: { workflow, lookback },
+          }),
+        ),
         {
           label: "a workflow that is no YAML file",
           key: "ci.github.workflow",
