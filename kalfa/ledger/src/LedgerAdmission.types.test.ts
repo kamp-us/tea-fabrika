@@ -7,7 +7,7 @@ import { Context, Effect, Layer, Result } from "effect";
 import type { Placed } from "./Entry.ts";
 import type { BadEntry, IdReused, TooBig } from "./Errors.ts";
 import { defaults, type Settings } from "./index.ts";
-import { Ledger, type Transaction } from "./Ledger.ts";
+import { Ledger, type RemoteLedger, type Transaction } from "./Ledger.ts";
 import type * as LedgerAdmission from "./LedgerAdmission.ts";
 import * as MemoryLedger from "./MemoryLedger.ts";
 
@@ -45,13 +45,13 @@ const shapes = (settings: Settings) => {
   // @ts-expect-error admit is synchronous: it answers a Result, not a Promise
   const promised = Quota.of({ admit: () => Promise.resolve(Result.void) });
 
-  // The memory ledger's layer needs each admission it is handed, and nothing else, and cannot fail.
+  // The memory ledger's layer gives the Ledger and the RemoteLedger, needs each admission it is handed, and nothing else, and cannot fail.
   expectTypeOf(MemoryLedger.layer(settings, [Quota, Identity])).toEqualTypeOf<
-    Layer.Layer<Ledger, never, Quota | Identity>
+    Layer.Layer<Ledger | RemoteLedger, never, Quota | Identity>
   >();
-  expectTypeOf(MemoryLedger.layer(settings, [])).toEqualTypeOf<Layer.Layer<Ledger>>();
-  expectTypeOf(MemoryLedger.layer(settings)).toEqualTypeOf<Layer.Layer<Ledger>>();
-  expectTypeOf(MemoryLedger.layer()).toEqualTypeOf<Layer.Layer<Ledger>>();
+  expectTypeOf(MemoryLedger.layer(settings, [])).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger>>();
+  expectTypeOf(MemoryLedger.layer(settings)).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger>>();
+  expectTypeOf(MemoryLedger.layer()).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger>>();
 
   // A step's append still answers the three refusals only: an admission's refusal is thrown out of it, never handed back as a value.
   expectTypeOf<ReturnType<Transaction["append"]>>().toEqualTypeOf<
@@ -61,7 +61,7 @@ const shapes = (settings: Settings) => {
   return [effectful, promised];
 };
 
-it("R1 type: admit is exactly (entry: Incoming, tx: Transaction) => Result<void, string>, an incoming entry has exactly stream, id, type, body and metadata, a tag's service is exactly admit, an admit that answers an Effect or a Promise is no admission, layer(settings, [A, B]) is Layer<Ledger, never, A | B> while layer(), layer(settings) and layer(settings, []) are Layer<Ledger>, and tx.append's error is still BadEntry | TooBig | IdReused", () => {
+it("R1 type: admit is exactly (entry: Incoming, tx: Transaction) => Result<void, string>, an incoming entry has exactly stream, id, type, body and metadata, a tag's service is exactly admit, an admit that answers an Effect or a Promise is no admission, layer(settings, [A, B]) is Layer<Ledger | RemoteLedger, never, A | B> while layer(), layer(settings) and layer(settings, []) are Layer<Ledger | RemoteLedger>, and tx.append's error is still BadEntry | TooBig | IdReused", () => {
   // These compile-time laws need tsc, which the lead runs after build.
   expectTypeOf(shapes).toBeFunction();
 });
