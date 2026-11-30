@@ -180,7 +180,7 @@ const tail = (text: string) =>
   );
 
 /** What dev wrote to stderr, as the wait reads it. */
-export interface DevStderr {
+interface DevStderr {
   /** Everything read so far. */
   readonly text: Effect.Effect<string>;
   /** Ends once the reader has read the last byte, or failed. Never ends while any process holds the pipe. */
@@ -192,9 +192,10 @@ export interface DevStderr {
 export const STDERR_GRACE = "1 second";
 
 /** The wait for one of dev's lines. It takes the lines dev printed in order, so a wanted line printed
- *  before the end is always found. Once stdout has ended and every line was taken, it fails at once
- *  with how dev ended, its exit code or why it has none, in place of a timeout that says nothing about why. Both failures name the
- *  tail of dev's stderr. */
+ *  before the end is always found. Once stdout has ended and every line was taken, it fails with how
+ *  dev ended, its exit code or why it has none, in place of a timeout that says nothing about why. It
+ *  fails as soon as stderr's reader ends, or STDERR_GRACE after the exit code, so the tail holds dev's
+ *  last lines. Both failures name the tail of dev's stderr; DevSilent reads it without waiting. */
 export const heard =
   <E>(lines: Queue.Dequeue<string, Cause.Done>, exit: Effect.Effect<number, E>, stderr: DevStderr, ms = 60_000) =>
   (accept: (line: string) => boolean): Effect.Effect<string, DevExited | DevSilent> =>
@@ -215,6 +216,9 @@ export const heard =
               onFailure: (cause) => DevEnd.members[1].make({ cause }),
             }),
           );
+
+          // dev's exit code can arrive before its last stderr bytes are read (Node's `exit` event).
+          yield* stderr.closed.pipe(Effect.timeoutOption(STDERR_GRACE));
 
           return yield* DevExited.make({ end, stderr: tail(yield* stderr.text) });
         }),
