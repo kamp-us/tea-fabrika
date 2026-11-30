@@ -1,5 +1,6 @@
 // The values and generators the access grant laws share: a scene drawn from plain text and numbers, the asks, answers and proofs it makes (every
-// class of the plan's Generators section), a stand-in proof key and its guard, and a stand-in `give` that counts what it was handed.
+// class of the plan's Generators section), a stand-in proof key and its guard, a stand-in `give` that counts what it was handed, and a
+// stand-in revoke that logs each run.
 // `AccessGrantTest.ts` (loaded by the `/test` entry point) and this package's own laws both read them, so a host adapter passes the same laws as
 // `/memory` does.
 //
@@ -296,19 +297,32 @@ export interface GiveCalls {
 /** The secret of a stand-in's answer: marked, so a law finds it in any text. */
 const SECRET = `${MARKS[0]}stand-in-secret${MARKS[1]}`;
 
-/** An answer of a stand-in host: the asked repository, these actions, as this account, until this instant. */
+/** An answer of a stand-in host: the asked repository, these actions, as this account, until this instant, ended by `revoke`. */
 export const answerOf = (
   world: GrantWorld,
   actions: ReadonlyArray<AccessGrant.Action>,
   expires: DateTime.Utc,
   repositories: AccessGrant.Answer["repositories"] = [world.repository],
+  revoke: AccessGrant.Answer["revoke"] = Effect.void,
 ): AccessGrant.Answer => ({
   account: world.account,
   repositories,
   actions,
   expires,
   secret: Redacted.make(SECRET),
+  revoke,
 });
+
+/** A stand-in revoke: writes `revoke` in the log each time it runs, then ends as `ends` does. */
+export const countingRevoke = (
+  log: Array<string>,
+  ends: AccessGrant.Answer["revoke"] = Effect.void,
+): AccessGrant.Answer["revoke"] =>
+  Effect.suspend(() => {
+    log.push("revoke");
+
+    return ends;
+  });
 
 /** A stand-in `give` that keeps what it was handed and answers with `answer`. */
 export const countingGive =

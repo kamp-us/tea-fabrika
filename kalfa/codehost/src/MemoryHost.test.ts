@@ -357,13 +357,14 @@ const shownAccess = (host: MemoryHost.Host) => ({
   lasts: Duration.toMillis(host.access.lasts),
   failing: Option.getOrUndefined(Option.map(host.access.failing, (each) => each._tag)),
   handed: host.access.handed.map(Redacted.value),
+  revoked: host.access.revoked.map(Redacted.value),
 });
 
 // M5. Plant: change `access` in place, so a value read before a control shows the step; give every grant one secret; count secrets from 1 in each
-// build; forget to keep a handed-out secret; look `installed` up
-// case-insensitively.
+// build; forget to keep a handed-out secret; look `installed` up case-insensitively; drop earlier revoked secrets; `give` answers `Effect.void` in
+// place of the revoke it is handed.
 it.effect.prop(
-  "M5 the memory host's access: install, grantAs, failGrants, answerGrants, handOut and give leave the host they were given as it was, give refuses a path not installed by exact text, missing, or letter_case when it is installed in another case, each grant has its own secret, in one build and across builds, the host keeps each secret it handed out, and the layer needs no key",
+  "M5 the memory host's access: install, grantAs, failGrants, answerGrants, handOut, revoke and give leave the host they were given as it was, revoke keeps each secret after the ones before it, a second revoke of one secret too, give answers the revoke it is handed, give refuses a path not installed by exact text, missing, or letter_case when it is installed in another case, each grant has its own secret, in one build and across builds, the host keeps each secret it handed out, and the layer needs no key",
   { drawn: grantScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -388,19 +389,35 @@ it.effect.prop(
       });
       const failing = MemoryHost.failGrants(host, new HostRefused({ reason: "denied" }));
       const answering = MemoryHost.answerGrants(failing);
-      const answered = MemoryHost.give(host, asked(world.repository), world.start, Redacted.make("s1"));
-      const widened = MemoryHost.give(wider, asked(world.repository), world.start, Redacted.make("s2"));
-      const other = MemoryHost.give(host, asked(world.sibling), world.start, Redacted.make("s3"));
-      const folded = MemoryHost.give(host, asked(world.folded), world.start, Redacted.make("s4"));
-      const failed = MemoryHost.give(failing, asked(world.repository), world.start, Redacted.make("s5"));
+      const ending = Effect.void.pipe(Effect.withSpan("a stand-in revoke"));
+      const answered = MemoryHost.give(host, asked(world.repository), world.start, Redacted.make("s1"), ending);
+      const widened = MemoryHost.give(wider, asked(world.repository), world.start, Redacted.make("s2"), Effect.void);
+      const other = MemoryHost.give(host, asked(world.sibling), world.start, Redacted.make("s3"), Effect.void);
+      const folded = MemoryHost.give(host, asked(world.folded), world.start, Redacted.make("s4"), Effect.void);
+      const failed = MemoryHost.give(failing, asked(world.repository), world.start, Redacted.make("s5"), Effect.void);
 
       const handed = MemoryHost.handOut(host, Redacted.make("s6"));
+      const revokedOnce = MemoryHost.revoke(handed, Redacted.make("s6"));
+      const revokedTwice = MemoryHost.revoke(MemoryHost.revoke(revokedOnce, Redacted.make("s7")), Redacted.make("s6"));
 
       expect(shownAccess(host), "every control and give leave the host they were given as it was").toEqual(before);
       expect(shownAccess(handed).handed, "handOut keeps the secret, after the ones before it").toEqual([
         ...before.handed,
         "s6",
       ]);
+      expect(shownAccess(handed), "revoke leaves the host it was given as it was").toEqual({
+        ...before,
+        handed: [...before.handed, "s6"],
+      });
+      expect(shownAccess(revokedOnce).revoked, "revoke keeps the secret").toEqual([...before.revoked, "s6"]);
+      expect(
+        shownAccess(revokedTwice).revoked,
+        "revoke keeps each secret after the ones before it, a second revoke of one secret too",
+      ).toEqual([...before.revoked, "s6", "s7", "s6"]);
+      expect(
+        Result.isSuccess(answered) ? answered.success.revoke : undefined,
+        "give answers the very revoke it is handed",
+      ).toBe(ending);
       expect(
         Result.isSuccess(answered) ? Redacted.value(answered.success.secret) : undefined,
         "give answers the secret it is handed",
@@ -473,7 +490,7 @@ it.effect.prop(
   RUNS,
 );
 
-// The access grant laws, N0 to N7. Plant: leave this call out, so no N law runs and the tally below fails.
+// The access grant laws, N0 to N7 and N9. Plant: leave this call out, so no N law runs and the tally below fails.
 CodeHostTest.accessGrants(
   "memory",
   {
@@ -489,6 +506,7 @@ CodeHostTest.accessGrants(
         ),
       ).pipe(Effect.orDie),
     secrets: Effect.map(MemoryHost.get, (host) => host.access.handed),
+    revoked: Effect.map(MemoryHost.get, (host) => host.access.revoked),
   },
   { runs: 100, timeout: 60_000 },
 );
