@@ -30,6 +30,7 @@ import type { AnyAdmission } from "../LedgerAdmission.ts";
 import { Settings } from "../Settings.ts";
 import * as Admissions from "./admissions.ts";
 import * as Checks from "./checks.ts";
+import * as Pages from "./pages.ts";
 import * as Spans from "./spans.ts";
 
 /**
@@ -69,8 +70,8 @@ export interface Draft {
   readonly get: (stream: string, id: EntryId) => Entry | undefined;
   /** The stream's head, `{ 0, 0 }` when it holds no entry. */
   readonly head: (stream: string) => Head;
-  /** The stream's entries after a revision, oldest first, read back. */
-  readonly entries: (stream: string, after: Revision) => ReadonlyArray<Entry>;
+  /** At most `count` of the stream's entries after a revision, oldest first, read back. `count` is 1 or more. */
+  readonly entries: (stream: string, after: Revision, count: number) => ReadonlyArray<Entry>;
   /** The newest entry of the whole log. */
   readonly last: () => Last;
   /** Keeps one entry, at the place the core gave it. */
@@ -163,7 +164,8 @@ class Watch implements Draft {
 
   head = (stream: string) => this.through(() => this.draft.head(stream));
 
-  entries = (stream: string, after: Revision) => this.through(() => this.draft.entries(stream, after));
+  entries = (stream: string, after: Revision, count: number) =>
+    this.through(() => this.draft.entries(stream, after, count));
 
   last = () => this.through(() => this.draft.last());
 
@@ -183,16 +185,53 @@ const entryOf = (draft: Draft, stream: string, id: EntryId): Entry | undefined =
   // The checks stay: a value past the types whose every look throws would reach the provider without them, and only they read it with `typeof` alone.
   Checks.isName(stream) && Checks.isEntryId(id) ? draft.get(stream, id) : undefined;
 
-/** What a read gives, for a plain read and for a step's: the entries after a revision, kept by type. */
-const slice = (
+/** The entries a read keeps: those of the types asked for, every one when none are. */
+const ofTypes = (entries: ReadonlyArray<Entry>, types: ReadonlyArray<string> | undefined): ReadonlyArray<Entry> =>
+  types === undefined ? entries : entries.filter((each) => types.includes(each.type));
+
+/** What a step's read gives: the whole rest of the stream after a revision, in one call, kept by type. */
+const rest = (
   draft: Draft,
   stream: string,
   after: Revision,
   types: ReadonlyArray<string> | undefined,
-): ReadonlyArray<Entry> =>
-  Checks.isName(stream)
-    ? draft.entries(stream, after).filter((each) => types === undefined || types.includes(each.type))
-    : [];
+): ReadonlyArray<Entry> => {
+  if (!Checks.isName(stream)) {
+    return [];
+  }
+
+  const count = draft.head(stream).revision - after;
+
+  return count > 0 ? ofTypes(draft.entries(stream, after, count), types) : [];
+};
+
+/** Where a read stands: the last revision it took from storage, and, from its second page on, the head it saw with its first. */
+type Cursor =
+  | { readonly _tag: "Start"; readonly at: Revision }
+  | { readonly _tag: "Next"; readonly at: Revision; readonly head: Revision };
+
+/** One page of a read: the rows it took from storage, and where the next page starts, when there is one. */
+interface Page {
+  readonly rows: ReadonlyArray<Entry>;
+  readonly next: Option.Option<Cursor>;
+}
+
+/**
+ * One page of a read, on the draft: at most `size` entries after the cursor, never past the head. The head is read once, with the first page, so a read gives
+ * the stream as it stood then. The read ends at that head, or on a page that took nothing, which only a row removed outside the ledger leads to.
+ */
+const page = (draft: Draft, stream: string, cursor: Cursor, size: number): Page => {
+  const head = cursor._tag === "Start" ? draft.head(stream).revision : cursor.head;
+  const count = Math.min(size, head - cursor.at);
+  const rows = count > 0 ? draft.entries(stream, cursor.at, count) : [];
+  // The cursor moves by the last row taken, never by the last entry given, so a page with no type asked for still moves it.
+  const at = rows.at(-1)?.revision;
+
+  return {
+    rows,
+    next: at === undefined || at >= head ? Option.none() : Option.some({ _tag: "Next", at, head }),
+  };
+};
 
 /** Steps 9 and 10 on the draft: what the stream holds under the id, and its head. */
 const decideOn = (draft: Draft, checked: Checks.Checked) => {
@@ -366,7 +405,7 @@ const handle = (
         throw new Error(`types must be a list of at least one name: got ${Checks.shown(types)}`);
       }
 
-      return slice(draft, stream, after, types);
+      return rest(draft, stream, after, types);
     },
     get: (stream, id) => {
       guard("get");
@@ -665,7 +704,10 @@ export const make = (
     return decided.success.placed;
   });
 
-  const take = Effect.fn("ledger.read")(function* (stream: string, after: Revision, options?: ReadOptions) {
+  const size = Pages.pageSize(settings);
+
+  // A read's guards, then its pages: each pull of the stream takes one page from storage, in its own look, and the span counts what the read gave so far.
+  const paged = Effect.fnUntraced(function* (stream: string, after: Revision, options?: ReadOptions) {
     yield* Effect.annotateCurrentSpan({ ...Spans.readStart, [Spans.Attribute.after]: after });
 
     const wrongAfter = Checks.badAfter(after);
@@ -697,12 +739,30 @@ export const make = (
       }
     }
 
-    const given = yield* look(book, (draft) => slice(draft, stream, after, types));
+    yield* Effect.annotateCurrentSpan(Spans.Attribute.batchCount, 0);
 
-    yield* Effect.annotateCurrentSpan(Spans.Attribute.batchCount, given.length);
+    if (!Checks.isName(stream)) {
+      return Stream.empty;
+    }
 
-    return Stream.fromIterable(given);
+    let given = 0;
+
+    return Stream.paginate<Cursor, Entry, Failure>({ _tag: "Start", at: after }, (cursor) =>
+      look(book, (draft) => page(draft, stream, cursor, size)).pipe(
+        Effect.flatMap(({ rows, next }) => {
+          const kept = ofTypes(rows, types);
+
+          given += kept.length;
+
+          return Effect.as(Effect.annotateCurrentSpan(Spans.Attribute.batchCount, given), [kept, next] as const);
+        }),
+      ),
+    );
   });
+
+  // One span for the read's whole life, whatever its page count: it ends when the stream ends, fails or is stopped.
+  const read = (stream: string, after: Revision, options?: ReadOptions) =>
+    Stream.unwrap(paged(stream, after, options)).pipe(Stream.withSpan("ledger.read"));
 
   const transaction = Effect.fn("ledger.transaction")(function* <A>(step: Step<A>) {
     yield* Effect.annotateCurrentSpan(Spans.transactionStart);
@@ -815,7 +875,7 @@ export const make = (
   const ledger = Ledger.of({
     append,
     transaction,
-    read: (stream, after, options) => Stream.unwrap(take(stream, after, options)),
+    read,
     wait,
     streams: (prefix) => Stream.unwrap(list(prefix)),
   });
