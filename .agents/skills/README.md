@@ -11,7 +11,7 @@ both tools.
 | [laws-and-build](./laws-and-build/SKILL.md) | one agent writes the plan's laws, commits them, then builds until they pass |
 | [mutation](./mutation/SKILL.md) | the hourly StrykerJS run on what merged to main, a ticket per real gap; no step of a pull request |
 | [review](./review/SKILL.md) | the one read-only review of the whole diff |
-| [lead](./lead/SKILL.md) | start the boxes, approve plans, run e2e, push and land |
+| [lead](./lead/SKILL.md) | start each step's agent, approve plans, land on green CI |
 | [guidelines](./guidelines/SKILL.md) | study one design area, show the choices and plan the build |
 | [adr](./adr/SKILL.md) | write one hard-to-reverse owner decision to `.kalfa/decisions/` |
 | [write-pattern](./write-pattern/SKILL.md) | write or re-ground one `.kalfa/patterns/` doc on how the code is shaped now |
@@ -23,7 +23,7 @@ both tools.
 
 ## How a brief uses them
 
-A brief is the step's template in [the lead skill](./lead/SKILL.md#step-briefs), filled in: the
+A brief is the step's template in [the lead skill](./lead/SKILL.md#steps), filled in: the
 ticket's facts as fields, then only what is special about this quest.
 
 The skill holds what every brief used to repeat, in its "Standing rules" section: what to read
@@ -41,7 +41,4 @@ A run that teaches something updates its skill in the same pull request as its f
 hold no machine paths: they find the repo from where they sit, and read the rest from the
 environment.
 
-`pnpm lint` runs `lead/scripts/skillscheck.sh`. Each source folder with `SKILL.md` must have a
-`.claude/skills/<name>` link to that folder. Copies, missing links and wrong targets fail. Unrelated
-Claude-only skills are allowed. The check also requires the standing review, exam, driver and landing
-clauses, each in its one home. Wrapping is free; wording changes need a tests-owned rule update.
+Each source folder with `SKILL.md` has a `.claude/skills/<name>` link to that folder, never a copy.

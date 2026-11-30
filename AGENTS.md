@@ -92,7 +92,7 @@ no local `pnpm typecheck`, and on no local run of more than about five minutes t
 
 | What changed | What to run here |
 |---|---|
-| Markdown that no program reads, or skill prose | `pnpm lint`, which runs `skillscheck.sh`, skill prose's one reader |
+| Markdown that no program reads, or skill prose | `pnpm lint` |
 | Code, a skill script, or Markdown that a program or skill reads | the block above |
 | A dependency's version, a tsconfig, a vitest or oxfmt config, or a file under `fixtures/` | the block above, with the test files of what you touched in place of the turbo run: these reach every package, so leave the full run to CI |
 
@@ -106,12 +106,8 @@ A lint finding is fixed in the code, never by switching its rule off:
 
 ### Go easy on the machine
 
-Everything here runs on a laptop a person is using. Before tests while other code agents run, a typecheck, an Electron
-test app, a Docker box, a wide search or the sandbox runtime, read
-[the lead skill's caps](./.agents/skills/lead/SKILL.md#go-easy-on-the-machine): each came from a laptop that froze.
-Before `claude -p`, a repo-wide `rg` or `pnpm build`, read
-[the tool facts](./.agents/skills/lead/SKILL.md#tool-facts-that-cost-us-time), and before any paid model run,
-[the money rules](./.agents/skills/lead/SKILL.md#money).
+Everything here runs on a laptop a person is using: run one typecheck, one Electron test app and one Docker box at a
+time. Before any paid model run, read [the money rules](./.agents/skills/lead/SKILL.md#money).
 
 ## This repo is public
 
