@@ -462,9 +462,6 @@ importers:
       '@tea-fabrika/skill-plan':
         specifier: workspace:*
         version: link:skills/plan/scripts
-      '@tea-fabrika/skill-step-commit':
-        specifier: workspace:*
-        version: link:skills/step-commit/scripts
 
   .agents/skills/lead/scripts:
     devDependencies:
@@ -510,24 +507,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.3(patch_hash=0bca9e617b753d0b6f5e035eda46ff2b33228477424c311c425f5097f4212b0c)
-      fast-check:
-        specifier: 'catalog:'
-        version: 4.10.2
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(vite@8.3.2(@types/node@26.6.6)(esbuild@0.28.2)(yaml@2.9.1))
-
-  .agents/skills/step-commit/scripts:
-    devDependencies:
-      '@kalfa/quality':
-        specifier: workspace:*
-        version: link:../../../../kalfa/quality
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.6
       fast-check:
         specifier: 'catalog:'
         version: 4.10.2

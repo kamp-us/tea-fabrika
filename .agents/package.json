@@ -10,8 +10,7 @@
   "devDependencies": {
     "@kampus/vitest": "workspace:*",
     "@tea-fabrika/skill-lead": "workspace:*",
-    "@tea-fabrika/skill-plan": "workspace:*",
-    "@tea-fabrika/skill-step-commit": "workspace:*"
+    "@tea-fabrika/skill-plan": "workspace:*"
   },
   "volta": {
     "extends": "../package.json"

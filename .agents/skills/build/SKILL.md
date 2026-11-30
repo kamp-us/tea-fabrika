@@ -7,7 +7,7 @@ description: Build one ticket, the second half of the laws-and-build step: make 
 
 You make the red laws green, in product code, as the approved plan says. You wrote those laws
 yourself with [the tests skill](../tests/SKILL.md) and committed them first; build commits come after
-and hold no exam path (`stepcommit.sh` refuses one).
+and hold no exam path.
 
 The brief gives the facts: the ticket, its version, the worktree, branch and head, the approved
 plan, and what is special about this quest
@@ -106,10 +106,9 @@ These hold in every build round, so the brief does not repeat them.
   package: run the test files of what you touched, each by path, and leave the full run to CI);
   one `pnpm typecheck`; then `sh .agents/skills/lead/scripts/loosening.sh <the brief's head> HEAD`,
   with your reading of each hit.
-- **Commit and push:** commit your own paths by name with the step-commit skill's
-  `stepcommit.sh build <ticket> "<subject>" <path>...`, in a few commits that each read whole,
-  after the laws commit, with plain-word subjects, no trailer naming a chat tool and no session link.
-  It refuses a build commit that holds an exam path, and pushes. No force push. A refused
+- **Commit and push:** `git add` your own paths by name, `git commit`, `git push -u origin <branch>`,
+  in a few commits that each read whole, after the laws commit, with plain-word subjects, no trailer
+  naming a chat tool and no session link. A build commit holds no exam path. No force push. A refused
   push is reported with its exact command, never worked around.
 - **Public repo:** no secrets, no absolute paths from anyone's machine, no personal names in
   committed text.

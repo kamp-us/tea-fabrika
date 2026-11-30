@@ -49,10 +49,6 @@
   "include": ["raw.d.ts", "skills/**/*.ts"],
   "exclude": [
     // Fails on its own: the checks it breaks, with counts. Fix the file, then delete its line.
-    // TS2379
-    "skills/lead/scripts/botpush.test.ts",
-    // newSchemaClass x3
-    "skills/lead/scripts/pr/Publish.test.ts",
     // TS2769 x6
     "skills/plan/scripts/plancheck.draft.test.ts",
     // TS2769 x2

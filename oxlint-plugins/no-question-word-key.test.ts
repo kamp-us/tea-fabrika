@@ -191,7 +191,7 @@ it(
           identifier,
           fc.constantFrom("ts", "tsx"),
           fc.constantFrom(...WORDS),
-          fc.constantFrom("lead", "tests", "plan", "step-commit"),
+          fc.constantFrom("lead", "tests", "plan", "mutation"),
         ),
         async ([name, extension, word, skill]) => {
           const source = (spelling: string) => Arr.join(declarations(spelling, 0), "\n");
