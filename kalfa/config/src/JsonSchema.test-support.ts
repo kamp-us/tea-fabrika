@@ -188,7 +188,18 @@ export const rules = (draw: RuleDraw): ReadonlyArray<Rule> => {
 // (c) hand claims and (d) the places they sit
 // ---------------------------------------------------------------------------------------------
 
-export type ClaimClass = "lie" | "string" | "number" | "array" | "record" | "group-form" | "group-member";
+export type ClaimClass =
+  | "lie"
+  | "string"
+  | "number"
+  | "array"
+  | "record"
+  | "group-form"
+  | "group-member"
+  | "own-id"
+  | "rule-over-encoded-field"
+  | "rule-on-encoded-node"
+  | "rule-on-json-encoded-number";
 
 export const CLAIM_CLASSES: ReadonlyArray<ClaimClass> = [
   "lie",
@@ -198,6 +209,10 @@ export const CLAIM_CLASSES: ReadonlyArray<ClaimClass> = [
   "record",
   "group-form",
   "group-member",
+  "own-id",
+  "rule-over-encoded-field",
+  "rule-on-encoded-node",
+  "rule-on-json-encoded-number",
 ];
 
 const Job = Schema.Struct({ name: Schema.String, counts: Schema.Boolean });
@@ -259,7 +274,66 @@ export const claims = (): ReadonlyArray<{ readonly id: ClaimClass; readonly sche
       ]),
     ),
   },
+  {
+    // A hand claim that gives itself an id of its own, which is not Effect's.
+    id: "own-id",
+    schema: Schema.Array(Job).check(
+      Schema.makeFilter(
+        (jobs: ReadonlyArray<typeof Job.Type>) => new Set(jobs.map((job) => job.name)).size === jobs.length,
+        { representation: { id: "mine", payload: null }, toJsonSchema: () => ({ uniqueItems: true }) },
+      ),
+    ),
+  },
+  {
+    // A rule on a struct one of whose fields is decoded from text: the rule reads the number, the editor the text.
+    id: "rule-over-encoded-field",
+    schema: Schema.Struct({ n: Schema.FiniteFromString }).check(
+      JsonSchema.rule<{ readonly n: number }>(
+        "object",
+        { properties: { n: { type: "string" } } },
+        { expected: "n is text" },
+      ),
+    ),
+  },
+  {
+    // A rule on a node that is itself decoded from text.
+    id: "rule-on-encoded-node",
+    schema: Schema.FiniteFromString.check(
+      JsonSchema.rule<number>("number", { minimum: 0 }, { expected: "not below zero" }),
+    ),
+  },
+  {
+    // A rule on a number, which a file holds as text when it is not finite.
+    id: "rule-on-json-encoded-number",
+    // @effect-diagnostics-next-line schemaNumber:off -- a number that may not be finite is the case: a file holds it as text
+    schema: Schema.Number.check(JsonSchema.rule<number>("number", { multipleOf: 0.5 }, { expected: "a half" })),
+  },
 ];
+
+// ---------------------------------------------------------------------------------------------
+// (g) forms that point at a place in a document
+// ---------------------------------------------------------------------------------------------
+
+export type PointerClass = "$ref" | "$dynamicRef" | "$id" | "$anchor" | "$defs";
+
+export const POINTER_CLASSES: ReadonlyArray<PointerClass> = ["$ref", "$dynamicRef", "$id", "$anchor", "$defs"];
+
+/** Each key of (g) in a text rule's form, at its top (`nested` false) or under `not`. */
+export const pointing = (
+  draw: RuleDraw,
+  nested: boolean,
+): ReadonlyArray<{ readonly id: PointerClass; readonly form: Readonly<Record<string, unknown>> }> => {
+  const at = (form: Readonly<Record<string, unknown>>) => (nested ? { not: { maxLength: 0, ...form } } : form);
+  const anchor = `a${draw.word}`;
+
+  return [
+    { id: "$ref", form: at({ $defs: { s: { maxLength: 2 } }, $ref: "#/$defs/s" }) },
+    { id: "$dynamicRef", form: at({ $dynamicRef: `#${anchor}` }) },
+    { id: "$id", form: at({ $id: `https://example.com/${draw.word}/${pick(draw, 2)}` }) },
+    { id: "$anchor", form: at({ $anchor: anchor }) },
+    { id: "$defs", form: at({ $defs: { [draw.word]: { maxLength: 2 } } }) },
+  ];
+};
 
 export type PlaceClass = "top" | "field" | "items" | "values" | "live" | "beside";
 

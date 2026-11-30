@@ -28,6 +28,9 @@ import {
   misplaced,
   PLACE_CLASSES,
   type PlaceClass,
+  POINTER_CLASSES,
+  type PointerClass,
+  pointing,
   placed,
   pool,
   Reach,
@@ -38,6 +41,7 @@ import {
   startAccepts,
   startedWith,
 } from "./JsonSchema.test-support.ts";
+import * as JsonSchema from "./JsonSchema.ts";
 import { refusal } from "./SettingGroup.snapshot.test-support.ts";
 
 const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }) } };
@@ -91,7 +95,8 @@ it.effect.prop(
 // ---------------------------------------------------------------------------------------------
 
 // Plants: trust any writer that answers an object, as before this ticket: the ticket's lie is written, red; trust a
-// group's own form: (c)'s group with a hand form is written, red.
+// group's own form: (c)'s group with a hand form is written, red. Fix round 1: trust any id, not only Effect's: `own-id`
+// is written, red; write a rule whatever its node encodes: the three encoded rules are written, red.
 it.prop(
   "X6 a hand claim is never written: each hand claim of (c), at each place of (d), makes `jsonSchema` throw for both files, saying the schema cannot be written without loosening it and naming `JsonSchema.rule`",
   { draw: RuleDraw },
@@ -237,4 +242,31 @@ it.effect.prop(
       reach.done();
     }),
   { arbitrary: { runs: runsFor({ fast: 10, full: 50 }) } },
+);
+
+// ---------------------------------------------------------------------------------------------
+// X11, a rule's form points nowhere outside itself (fix round 1)
+// ---------------------------------------------------------------------------------------------
+
+// Plant: let `rule` take any form ajv compiles: a `$ref` to the form's own `$defs` is made, and written into a file
+// ajv cannot resolve, red.
+it.prop(
+  "X11 a rule's form holds no pointer: a form holding any key of (g), `$ref`, `$dynamicRef`, `$id`, `$anchor` or `$defs`, at its top or nested, makes `JsonSchema.rule` throw when the rule is made",
+  { draw: RuleDraw },
+  ({ draw }) => {
+    const reach = new Reach<PointerClass | "top" | "nested">([...POINTER_CLASSES, "top", "nested"]);
+
+    for (const nested of [false, true]) {
+      for (const each of pointing(draw, nested)) {
+        expect(
+          () => JsonSchema.rule<string>("string", each.form, { expected: "a short text" }),
+          `${each.id}, ${nested ? "nested" : "top"}`,
+        ).toThrow();
+        reach.mark(each.id, nested ? "nested" : "top");
+      }
+    }
+
+    reach.done();
+  },
+  check,
 );
