@@ -731,17 +731,23 @@ it.effect.prop(
       const commentWorlds = commentWorld(comments);
       const grantWorlds = grantWorld(grants);
       const handOne = Effect.asVoid(granted(askOf(grantWorlds, grantWorlds.asks.b)));
+      // Each case: its host, what runs on it first, and how many secrets the host has handed out after that.
       const cases: ReadonlyArray<
-        readonly [string, MemoryHost.Host, Effect.Effect<void, never, AccessGrant.AccessGrants>]
+        readonly [string, MemoryHost.Host, Effect.Effect<void, never, AccessGrant.AccessGrants>, number]
       > = [
-        ["(h1) an empty host", MemoryHost.empty, Effect.void],
-        ["(h2) a host of change requests", holding(changes.held), Effect.void],
-        ["(h3) a host of commits", seeded(commitWorlds.seed), Effect.void],
-        ["(h4) a host of comments", commentHost(commentWorlds.seed), Effect.void],
-        ["(h5) a host that handed out a grant", MemoryHost.install(MemoryHost.empty, grantWorlds.repository), handOne],
+        ["(h1) an empty host", MemoryHost.empty, Effect.void, 0],
+        ["(h2) a host of change requests", holding(changes.held), Effect.void, 0],
+        ["(h3) a host of commits", seeded(commitWorlds.seed), Effect.void, 0],
+        ["(h4) a host of comments", commentHost(commentWorlds.seed), Effect.void, 0],
+        [
+          "(h5) a host that handed out a grant",
+          MemoryHost.install(MemoryHost.empty, grantWorlds.repository),
+          handOne,
+          1,
+        ],
       ];
 
-      for (const [label, host, before] of cases) {
+      for (const [label, host, before, handed] of cases) {
         const layer = Layer.provideMerge(
           MemoryHost.grants(grantSettings(grantWorlds, false)),
           MemoryHost.layer(host, withMost(1000)),
@@ -749,6 +755,11 @@ it.effect.prop(
 
         yield* Effect.gen(function* () {
           yield* before;
+
+          // `granted` keeps a refused grant as a result, so a grant that failed would leave (h5) an empty host unseen.
+          expect((yield* MemoryHost.get).access.handed.length, `${label}: the host handed out what the case says`).toBe(
+            handed,
+          );
 
           const own = yield* MemoryHost.MemoryHost;
           const byKey = yield* Effect.serviceOption(ForgedControls);
