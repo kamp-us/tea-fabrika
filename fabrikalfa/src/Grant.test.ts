@@ -227,9 +227,9 @@ it.effect.prop(
   runs(20, 100),
 );
 
-// Plants: keep nothing on a failure; map every failure to `host_refused`.
+// Plants: keep nothing on a failure; map every failure to `host_refused`; skip the revoke of a refused token.
 it.effect.prop(
-  "G4: a host that refuses, fails or answers another grant than asked gives one GrantFailed with its reason, after the decisions; 502",
+  "G4: a host that refuses, fails or answers another grant than asked gives one GrantFailed with its reason, after the decisions, and a token it gave is revoked with that token; 502",
   { drawn: draw, host: Law.pick(Law.HOST.filter((host) => host !== "good")) },
   ({ drawn, host }) =>
     Effect.gen(function* () {
@@ -245,6 +245,13 @@ it.effect.prop(
         "GrantFailed",
       ]);
       expect(last?._tag === "GrantFailed" && last.reason).toBe(Law.REASON[host]);
+
+      // A token nobody will hold is ended at once, with that token and never a JWT; a host that gave none is sent no revoke.
+      const revokes = run.seen.filter((seen) => seen.route === Law.REVOKE_ROUTE);
+
+      expect(revokes.map((seen) => seen.token)).toEqual(
+        Law.REVOKED.includes(host) ? [`ghs_${drawn.installationToken}`] : [],
+      );
     }),
   runs(30, 150),
 );

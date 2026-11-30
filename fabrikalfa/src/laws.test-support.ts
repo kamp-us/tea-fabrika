@@ -312,6 +312,8 @@ export {
   type Host,
   INSTALLATION_ROUTE,
   REASON,
+  REVOKE_ROUTE,
+  REVOKED,
   TOKEN_ROUTE,
   USER_ROUTE,
 } from "./github-answers.test-support.ts";

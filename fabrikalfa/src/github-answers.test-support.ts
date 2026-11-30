@@ -31,6 +31,7 @@ export const APP_ROUTE = "GET /app";
 export const INSTALLATION_ROUTE = "GET /repos/{owner}/{repo}/installation";
 export const TOKEN_ROUTE = "POST /app/installations/{installation_id}/access_tokens";
 export const USER_ROUTE = "GET /users/{username}";
+export const REVOKE_ROUTE = "DELETE /installation/token";
 
 /** The routes a JWT goes on: the App's own. */
 export const APP_ROUTES: ReadonlyArray<string> = [APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE];
@@ -42,6 +43,7 @@ export const HOST = [
   "token-422",
   "token-5xx",
   "narrower",
+  "wider",
   "other-repository",
   "letter-case",
 ] as const;
@@ -54,9 +56,19 @@ export const REASON: { readonly [H in Exclude<Host, "good">]: string } = {
   "token-422": "host_refused",
   "token-5xx": "host_unavailable",
   narrower: "narrower",
+  wider: "wider",
   "other-repository": "repositories",
   "letter-case": "host_refused",
 };
+
+/**
+ * The answers in which GitHub gave a token that nobody will hold: the core refuses the grant, or a step after the token fails. Each ends with
+ * the token's revoke, sent with that token.
+ */
+export const REVOKED: ReadonlyArray<Host> = ["narrower", "wider", "other-repository", "letter-case"];
+
+/** The write permissions an ask can lack: `wider` adds the first one the ask did not name, so the token opens an action outside `gives`. */
+const WRITES = ["administration", "contents", "pull_requests", "issues", "checks", "statuses"] as const;
 
 /** The bot's account. */
 export const BOT = { id: 99, login: "fabrikalfa[bot]" } as const;
@@ -93,8 +105,13 @@ export const answers = (options: {
 
       const body = Predicate.isObject(asked.body) && !Array.isArray(asked.body) ? asked.body : {};
       const permissions = Predicate.isObject(body["permissions"]) ? { ...body["permissions"] } : {};
+      const unasked = WRITES.find((name) => permissions[name] !== "write");
       const narrowed =
-        options.host === "narrower" ? Object.fromEntries(Object.entries(permissions).slice(1)) : permissions;
+        options.host === "narrower"
+          ? Object.fromEntries(Object.entries(permissions).slice(1))
+          : options.host === "wider" && unasked !== undefined
+            ? { ...permissions, [unasked]: "write" }
+            : permissions;
       const repository = answeredRepository(options.host, options.repository);
 
       return json(
@@ -110,6 +127,8 @@ export const answers = (options: {
     },
   },
   { route: USER_ROUTE, reply: () => json(BOT) },
+  // GitHub ends a token with 204 and no body.
+  { route: REVOKE_ROUTE, reply: () => ({ status: 204, headers: {}, body: "" }) },
 ];
 
 // ---- the workerd laws' Worker (grant-worker.test-support.ts), whose module reads its env when it loads: so the test reads these from here
