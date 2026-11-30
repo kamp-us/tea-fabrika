@@ -84,3 +84,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer wrong' "https
 
 With the real token, `/v8/artifacts/status` answers `{"status":"enabled"}`. A cloud session needs the Worker's `workers.dev` host on the
 environment's allowed hosts to reach it.
+
+### A cloud box misses a few
+
+On a cloud box, `turbo run test typecheck --affected` replays all but a handful, and a different handful each run. The Worker is not
+the cause. The box's proxy answers each request with two headers, `Connection: close` and then `Connection: keep-alive`, and closes
+the connection. turbo 2.11.13 builds in hyper 1.8.1, whose client lets the second header win, so it reuses the closed connection. That
+request fails at once, and turbo counts a failed fetch as a miss without logging it, even at `-vvv`. hyper 1.12.0 keeps `close` once
+it has seen it; the fix comes with a turbo release built on it. CI has no proxy and never sees this. The repro and the trace are on
+https://github.com/kamp-us/tea-fabrika/issues/2695.
