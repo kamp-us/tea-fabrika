@@ -1,7 +1,7 @@
 # @kalfa/secrets
 
 Secrets by name: a value few may read, known to everyone else only by its name. The package so far holds the words a secret store is
-built from, the laws every store passes, declaring, routing and fetching a secret, signing with a given signing key, two stores:
+built from, the laws every store passes, a store's port that makes signing keys, declaring, routing and fetching a secret, signing with a given signing key, two stores:
 memory (`@kalfa/secrets/memory`) and a Cloudflare Worker's secrets (`@kalfa/secrets/cloudflare`), and the slots that record each use
 on the ledger (`@kalfa/secrets/ledger`). Making and
 replacing a generated key is https://github.com/kamp-us/tea-fabrika/issues/2101, not built yet. The words
@@ -167,7 +167,7 @@ const store = Store.make({
 ```
 
 `Store.make` gives a store its types from what it is given: its id, the type of its items (as a route's text decodes to them) and
-what its ports need. `Store.Needs` of a store, or of a union of stores, is what they need.
+what its three ports need. `Store.Needs` of a store, or of a union of stores, is what they need.
 
 - **`holds`** reads an item, for the secret `name` that was asked for. It answers `Found`, with the value as a `Redacted` that the store has already labeled with that name, and a `Version`, or `Missing`, with a reason:
   `absent` (nothing is there; an empty text is nothing), `kind` (the other kind of secret is) or `algorithm` (a key of another
@@ -178,6 +178,13 @@ what its ports need. `Store.Needs` of a store, or of a union of stores, is what 
 - **`signs`**, for a signing key, takes `sign(item, name, algorithm, bytes)` and `current(item, name, algorithm)`. A sign answers `Found` with
   the signature, the version that made it and its public key, or `Missing` with `absent`, `kind` or `algorithm`. `current` answers the
   public key now. A store that signs may hold nothing readable.
+- **`generates`**, for a generated signing key, takes `generate(item, name, algorithm)` and `rotate(item, name, algorithm)`. The store makes
+  the key inside itself, or in our process and writes it at once, and gives back only its public key. It saves a mark with each key it
+  makes (`Store.Mark`: made by kalfa, with this algorithm), so a key a person put in by hand is never rotated. A generate on an item that
+  holds anything is `Taken`. A rotate makes a new version only of a key the store made with a mark of the algorithm asked: nothing there
+  is `Missing absent`, a value or a key without a mark `Missing kind`, and a mark of another algorithm `Missing algorithm`. Either call
+  answers `Cannot` when the store will not and a retry will not help: `login` (its own login does not allow it) or `algorithm` (it cannot
+  make a key of that algorithm).
 - **`place`** is where a signing key's private key sits while it signs: `store`, `runtime` or `memory`, tight to loose.
 - **A port runs in the caller's fiber.** Its spans are children of the use's span, and it sees the caller's tracer and references. The
   services it needs come from the start, unless the caller provides its own copy, which wins, as in Effect's `HttpClient.layerMergedContext`.
@@ -235,8 +242,14 @@ import * as SecretsMemory from "@kalfa/secrets/memory";
 const layer = SecretsMemory.layer({ values: { "app-key": "a value" } }); // Layer<Contents>
 ```
 
-Each put makes the next version of its item, counted from 1. A seed is what a person had already put, as version 1. The empty text
-is nothing. Two builds of one layer share nothing. `SecretsMemory.recorder` is a recorder that keeps every fact in order, and
+Each put makes the next version of its item, counted from 1, and so does each key it makes. A seed is what a person had already put,
+as version 1. The empty text is nothing. Two builds of one layer share nothing.
+
+It also makes signing keys, with the `Signer`: `Signer.generate` makes a key in WebCrypto that cannot be exported (`extractable: false`),
+so only its public key ever becomes bytes. An RSA key is 3072 bits with exponent 65537, as Effect's own. So an app that lists
+`SecretsMemory.store` provides `Signer.layer`, as it does for `Store.signingFromHeld`: `Store.Needs<typeof SecretsMemory.store>` is
+`Contents | Signer`. The mark goes with the key: a key put by hand over a made one has none. It never answers `Cannot`: it has no login,
+and it makes keys of both algorithms. `SecretsMemory.recorder` is a recorder that keeps every fact in order, and
 `Recorded` reads them.
 
 ## The Cloudflare store
@@ -280,6 +293,11 @@ a value.
 
 The subject's `versions` says what a version labels: `"each item"`, whose version moves only with its own puts and take-outs, as the
 memory store's does, or `"whole store"`, one version for every item at once, as a Cloudflare Worker version is.
+
+`signsSuite` holds the laws of a store that signs (M2), and `generatesSuite` those of a store that makes keys (M3): a generate on an item
+that holds nothing makes a key that signs and checks, one on an item holding anything is `Taken` and changes nothing, and a rotate gives a
+new version only to a made key of the algorithm asked, refusing nothing, a value, a key put by hand and a made key of another algorithm
+for the reasons above.
 
 ## What never shows a value
 
