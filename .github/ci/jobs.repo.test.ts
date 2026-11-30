@@ -6,14 +6,25 @@ import { parse } from "yaml";
 
 // Today's CI, serving both versions. Covers the job graph of check.yaml, which actionlint and zizmor check for syntax,
 // cycles and permissions but not for shape: the one required check needs every other job (CJ1), and the turbo job
-// waits on one job only, which also holds the sev freeze (CJ2). The input is the one real file, so there is no class of
+// waits on one job only, which also holds the sev freeze (CJ2), and that freeze still fails a frozen run (CJ2b). The input is the one real file, so there is no class of
 // inputs to draw; each plant is an edit to that file, named in the commit body.
 
 const repo = join(import.meta.dirname, "..", "..");
 
-type Step = { readonly name?: string; readonly if?: string; readonly uses?: string; readonly run?: string };
+type Step = {
+  readonly name?: string;
+  readonly if?: string;
+  readonly uses?: string;
+  readonly run?: string;
+  readonly "continue-on-error"?: unknown;
+};
 
-type Job = { readonly needs?: string | readonly string[]; readonly if?: string; readonly steps?: readonly Step[] };
+type Job = {
+  readonly needs?: string | readonly string[];
+  readonly if?: string;
+  readonly permissions?: Readonly<Record<string, string>>;
+  readonly steps?: readonly Step[];
+};
 
 /** check.yaml's jobs, by name, as GitHub reads them. */
 const jobs = (): Record<string, Job> =>
@@ -40,4 +51,18 @@ it("CJ2: turbo needs config alone, config needs nothing, and config's first step
   expect(needsOf(all["turbo"])).toEqual(["config"]);
   expect(needsOf(all["config"])).toEqual([]);
   expect(all["config"]?.steps?.[0]?.if ?? "").toContain("vars.FREEZE");
+});
+
+it("CJ2b: the freeze step still freezes: it fails while FREEZE is true, lets a sev fix through, and may read labels", () => {
+  // Plant: drop config's pull-requests: read, delete `exit 1`, add `continue-on-error: true`, compare FREEZE with
+  // anything but 'true', or drop the sev-fix exemption from the `if` or from the merge queue's label check.
+  const config = jobs()["config"];
+  const step = config?.steps?.[0];
+
+  expect(config?.permissions?.["pull-requests"]).toBe("read");
+  expect(step?.["continue-on-error"]).toBeUndefined();
+  expect(step?.if ?? "").toContain("vars.FREEZE == 'true'");
+  expect(step?.if ?? "").toContain("!contains(github.event.pull_request.labels.*.name, 'sev-fix')");
+  expect(step?.run ?? "").toContain("grep -qx sev-fix");
+  expect((step?.run ?? "").trim().endsWith("exit 1")).toBe(true);
 });
