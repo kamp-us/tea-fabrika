@@ -374,10 +374,6 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
                     output = folder;
                   } else if (args.includes("--show-object-format") && args.includes("--git-common-dir")) {
                     output = `sha1\n${folder}/.git\n`;
-                  } else if (args.includes("--git-common-dir")) {
-                    output = `${folder}/.git`;
-                  } else if (args.includes("--show-object-format")) {
-                    output = "sha1";
                   } else if (args.includes("config") || args.includes("--get-url")) {
                     output = `${url}/${index}`;
                   } else if (args.includes("--symref")) {

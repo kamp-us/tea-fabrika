@@ -14,8 +14,9 @@ export const runs = { seed: 119120, numRuns: 200 };
 
 // CI exhausted 60 s for L5 and both L2 properties. Allow 10 ms per real Git command,
 // including scoped setup/cleanup, and count the longest generated tape of four moves.
-// A fixture runs six commands. A complete open runs twelve; L5 injects the URL lookup,
-// leaving eleven real commands per open. Failed opens stop at or before that twelfth command.
+// A fixture runs six commands. A complete open of a clone that holds the advertised commit runs
+// eight, and ten when it must fetch; L5 injects the URL lookup, leaving seven real commands per
+// open. Failed opens stop at or before the tenth command.
 export const gitCommandBudget = 10;
 
 export const git = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray<string>) {

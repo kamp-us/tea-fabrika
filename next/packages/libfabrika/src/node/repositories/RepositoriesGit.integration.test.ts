@@ -31,14 +31,14 @@ import { fixture, git, gitCommandBudget, runs, withReader } from "./Repositories
 
 // Fixture (init, clone, add, commit, push, rev-parse), initial open, four moves
 // (at most checkout/add/commit/push plus ls-tree/cat-file), worktree add, alias open.
-const pinnedReadGitCommands = 6 + 12 + 4 * (4 + 2) + 1 + 12;
+const pinnedReadGitCommands = 6 + 8 + 4 * (4 + 2) + 1 + 8;
 
-// Fixture, remove/commit/push, absent open, revert/push, four faulted opens,
-// remove origin, then the final open's four metadata commands.
-const failedReadGitCommands = 6 + 3 + 12 + 2 + 4 * 11 + 1 + 4;
+// Fixture, remove/commit/push, absent open, revert/push, two ls-tree and rev-parse reads, four
+// faulted opens of at most ten commands, remove origin, then the final open's three metadata commands.
+const failedReadGitCommands = 6 + 3 + 7 + 2 + 2 + 4 * 10 + 1 + 3;
 
-// Fixture, then add/commit/push and at most twelve open commands for each move.
-const legacyGitCommands = 6 + 4 * (3 + 12);
+// Fixture, then add/commit/push and at most eight open commands for each move.
+const legacyGitCommands = 6 + 4 * (3 + 8);
 
 const text = (bytes: Uint8Array | null) => (bytes === null ? null : new TextDecoder().decode(bytes));
 
@@ -553,10 +553,6 @@ it.effect.prop(
               output = repo;
             } else if (args.includes("--show-object-format") && args.includes("--git-common-dir")) {
               output = `${width === 40 ? "sha1" : "sha256"}\n${common}\n`;
-            } else if (args.includes("--git-common-dir")) {
-              output = common;
-            } else if (args.includes("--show-object-format")) {
-              output = width === 40 ? "sha1" : "sha256";
             } else if (args.includes("config")) {
               output = "https://example.invalid/repository.git";
             } else if (args.includes("--get-url")) {
