@@ -70,7 +70,7 @@ interface RepositoryJson {
 }
 
 /** A pull request as GitHub sends it: the fields Code hosting reads, and a few it does not, which the layer must drop. */
-interface PullJson {
+export interface PullJson {
   readonly number: number;
   readonly state: "open" | "closed";
   readonly draft?: boolean;
@@ -104,10 +104,16 @@ type PullPages = readonly [ReadonlyArray<PullJson>, ...Array<ReadonlyArray<PullJ
 
 const numbers = (page: ReadonlyArray<PullJson>) => page.map((pull) => ({ number: pull.number }));
 
-/** One pull, as JSON text: GitHub sends `null` for a gone fork or account past its own description, which the typed fake checks. */
+/**
+ * One pull, as JSON text. GitHub sends `head.repo: null` for a gone fork past its own description on both pull routes, and `user: null` past it
+ * on this one, where the description's user is never null; the typed fake checks the description. P1 keeps every other field exact.
+ */
 export const onePull = (pull: PullJson): GitHubTest.Answer => raw(OnePull.route, 200, JSON.stringify(pull));
 
-/** Pulls in pages, as JSON text for the same reason: `GitHubTest.pages` writes each page's links, and the body is that page's pulls. */
+/**
+ * Pulls in pages, as JSON text, since a gone fork's `head.repo: null` is past the description here too; a `user: null` is within it on the list.
+ * `GitHubTest.pages` writes each page's links, and the body is that page's pulls.
+ */
 export const pullPages = (list: PullPages): GitHubTest.Answer => {
   const [first, ...rest] = list;
   const paged = GitHubTest.pages(ManyPulls, [numbers(first), ...rest.map(numbers)]);
