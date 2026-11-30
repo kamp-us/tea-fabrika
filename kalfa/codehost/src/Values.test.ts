@@ -1,5 +1,5 @@
-// The laws of the values (V1 to V8, E1): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
-// no field may have, the ask of a host commit, a comment's values, and the hidden cause of an error. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
+// The laws of the values (V1 to V8, E1, E2): a repository path, the two numbers, a host account, a change request and its classes, a filter, the one name
+// no field may have, the ask of a host commit, a comment's values, the hidden cause of an error, and a refusal's reason. They run in memory on every pull request. Every class a generator must reach is applied to each run's drawn value, and the law
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Equal, Hash, HashMap, Option, Predicate, Redacted, Result, Schema } from "effect";
@@ -503,7 +503,20 @@ it.prop(
   RUNS,
 );
 
-const HIDDEN = [Errors.HostUnavailable, Errors.HostRefused, Errors.HostUnreadable, Errors.WriteMayHaveApplied] as const;
+/** The hidden cause an error takes, or none. */
+type Hiding = { readonly cause?: Redacted.Redacted<unknown> };
+
+/** Each error that takes a hidden cause: its Schema, how to make one, and the fields it writes besides its tag and cause. */
+const HIDDEN = [
+  { schema: Errors.HostUnavailable, make: (hiding: Hiding) => new Errors.HostUnavailable(hiding), own: {} },
+  {
+    schema: Errors.HostRefused,
+    make: (hiding: Hiding) => new Errors.HostRefused({ reason: "denied", ...hiding }),
+    own: { reason: "denied" },
+  },
+  { schema: Errors.HostUnreadable, make: (hiding: Hiding) => new Errors.HostUnreadable(hiding), own: {} },
+  { schema: Errors.WriteMayHaveApplied, make: (hiding: Hiding) => new Errors.WriteMayHaveApplied(hiding), own: {} },
+] as const;
 
 // E1. Plant: `cause: Schema.optional(Schema.Defect())` (the mark in JSON, red).
 it.prop(
@@ -512,35 +525,84 @@ it.prop(
   ({ drawn }) => {
     const mark = commentWorld(drawn).mark;
 
-    for (const ErrorClass of HIDDEN) {
-      const codec = Schema.toCodecJson(ErrorClass);
+    for (const { schema, make, own } of HIDDEN) {
+      const codec = Schema.toCodecJson(schema);
       const raw = new Error(`${mark} the failure under it`);
-      const hidden = new ErrorClass({ cause: Redacted.make(raw) });
-      const bare = new ErrorClass({});
+      const hidden = make({ cause: Redacted.make(raw) });
+      const bare = make({});
       const tag = bare._tag;
 
-      expect(Schema.encodeSync(codec)(hidden), `${tag}: a hidden cause is written as <redacted>`).toEqual({
+      expect(Schema.encodeUnknownSync(codec)(hidden), `${tag}: a hidden cause is written as <redacted>`).toEqual({
         _tag: tag,
+        ...own,
         cause: "<redacted>",
       });
-      expect(Schema.encodeSync(codec)(bare), `${tag}: no cause, no key`).toEqual({ _tag: tag });
-      expect(JSON.stringify(Schema.encodeSync(codec)(hidden)), `${tag}: the JSON holds no word of it`).not.toContain(
-        mark,
-      );
+      expect(Schema.encodeUnknownSync(codec)(bare), `${tag}: no cause, no key`).toEqual({ _tag: tag, ...own });
+      expect(
+        JSON.stringify(Schema.encodeUnknownSync(codec)(hidden)),
+        `${tag}: the JSON holds no word of it`,
+      ).not.toContain(mark);
       expect(String(hidden), `${tag}: and its text holds none`).not.toContain(mark);
       expect(hidden.cause === undefined ? undefined : Redacted.value(hidden.cause), `${tag}: read on purpose`).toBe(
         raw,
       );
       expect(
-        Result.isFailure(Schema.decodeUnknownResult(ErrorClass)({ _tag: tag, cause: raw })),
+        Result.isFailure(Schema.decodeUnknownResult(schema)({ _tag: tag, ...own, cause: raw })),
         `${tag}: a raw Error is no cause`,
       ).toBe(true);
       expect(
         // @ts-expect-error a raw Error is no hidden cause: the compiler refuses it, and so does the constructor at run time
-        () => new ErrorClass({ cause: raw }),
+        () => make({ cause: raw }),
         `${tag}: not even in memory: only a hidden one is`,
       ).toThrow();
     }
+  },
+  RUNS,
+);
+
+// E2. Plant: `reason: Schema.String` (an unknown word decodes); write the reason from the cause's text; make `reason` optional (no reason
+// decodes).
+it.prop(
+  "E2 a refusal's reason: each of the eight reasons, with a hidden cause or none, is written to JSON as exactly its tag, its reason and <redacted> or no cause, holds no word of the cause, and reads back with the same reason; JSON with no reason, or a word not in the list, does not read",
+  { drawn: commentScene },
+  ({ drawn }) => {
+    const mark = commentWorld(drawn).mark;
+    const codec = Schema.toCodecJson(Errors.HostRefused);
+    const reads = (json: unknown) => Schema.decodeUnknownResult(codec)(json);
+    // (r): every reason a refusal may give, read off `HostRefused`'s own Schema.
+    const reasons = Errors.HostRefused.fields.reason.literals;
+
+    expect([...reasons].toSorted(), "(r) the eight reasons").toEqual(
+      ["denied", "expired", "grant", "kind", "letter_case", "login", "missing", "moved"].toSorted(),
+    );
+
+    for (const reason of reasons) {
+      const bare = new Errors.HostRefused({ reason });
+      const hidden = new Errors.HostRefused({ reason, cause: Redacted.make(new Error(`${mark} ${reason}`)) });
+
+      for (const [label, error, json] of [
+        ["no cause", bare, { _tag: "HostRefused", reason }],
+        ["a hidden cause", hidden, { _tag: "HostRefused", reason, cause: "<redacted>" }],
+      ] as const) {
+        const written = Schema.encodeSync(codec)(error);
+        const back = reads(JSON.parse(JSON.stringify(written)));
+
+        expect(written, `${reason}, ${label}: exactly its tag, its reason and its cause`).toEqual(json);
+        expect(JSON.stringify(written), `${reason}, ${label}: no word of the cause`).not.toContain(mark);
+        expect(Result.isSuccess(back) ? back.success.reason : "unread", `${reason}, ${label}: reads back`).toBe(reason);
+      }
+
+      expect(
+        Equal.equals(Schema.decodeUnknownSync(codec)({ _tag: "HostRefused", reason }), bare),
+        `${reason}: equal`,
+      ).toBe(true);
+    }
+
+    expect(Result.isFailure(reads({ _tag: "HostRefused" })), "no reason does not read").toBe(true);
+    expect(
+      Result.isFailure(reads({ _tag: "HostRefused", reason: `${drawn.word}-${mark}` })),
+      "a word not in the list does not read",
+    ).toBe(true);
   },
   RUNS,
 );

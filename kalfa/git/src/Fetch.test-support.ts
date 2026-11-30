@@ -21,7 +21,6 @@ import {
   Logger,
   Option,
   Predicate,
-  Redacted,
   References,
   Ref as Cell,
   Result,
@@ -30,6 +29,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import type * as CommitId from "./CommitId.ts";
+import { CREDENTIAL_CLASSES, credentialArb, credentialFrom } from "./Credential.test-support.ts";
 import * as Credentials from "./Credentials.ts";
 import {
   cutShallow,
@@ -37,7 +37,6 @@ import {
   shapes,
   textureArb,
   walkModel,
-  partArb,
   type History,
   type Texture,
 } from "./History.test-support.ts";
@@ -160,61 +159,6 @@ export const NOWHERE = nameFrom("nowhere");
 
 /** The text of a `Url` remote's URL. */
 const remoteText = (remote: Remote.Remote): string => (Predicate.isTagged(remote, "Url") ? remote.url : "");
-
-// ---------------------------------------------------------------------------------------------------------
-// The credential
-// ---------------------------------------------------------------------------------------------------------
-
-/** What the user name and the password of a drawn credential each hold, so a leak of either is seen whole. */
-export const CREDENTIAL_CLASSES = [
-  "twelve characters or more",
-  "a space",
-  "a quote",
-  "$()",
-  "a backtick",
-  "%s",
-  "*",
-  "a backslash",
-  "a dash",
-  "an equals sign",
-  "non-ASCII text",
-];
-
-const credentialTraits = (text: string): ReadonlyArray<string> =>
-  [
-    text.length >= 12 ? "twelve characters or more" : "",
-    text.includes(" ") ? "a space" : "",
-    text.includes('"') && text.includes("'") ? "a quote" : "",
-    text.includes("$(") && text.includes(")") ? "$()" : "",
-    text.includes("`") ? "a backtick" : "",
-    text.includes("%s") ? "%s" : "",
-    text.includes("*") ? "*" : "",
-    text.includes("\\") ? "a backslash" : "",
-    text.includes("-") ? "a dash" : "",
-    text.includes("=") ? "an equals sign" : "",
-    /[^\p{ASCII}]/u.test(text) ? "non-ASCII text" : "",
-  ].filter((trait) => trait !== "");
-
-/** `text` with the character `bad` put into its middle. */
-export const credentialText = (text: string, bad: string): string => `${text.slice(0, 3)}${bad}${text.slice(3)}`;
-
-/** A drawn credential as plain text, and the classes both of its fields hold. */
-export const credentialArb = Arbitrary.all({ one: partArb, two: partArb, three: partArb }).pipe(
-  Arbitrary.map(({ one, two, three }) => {
-    const username = `u-${one} "x" 'y' $(z) \`k\` %s * \\ = é設-${two}`;
-    const password = `p-${three} "x" 'y' $(z) \`k\` %s * \\ = é設-${one}${two}`;
-
-    const classes = CREDENTIAL_CLASSES.filter(
-      (trait) => credentialTraits(username).includes(trait) && credentialTraits(password).includes(trait),
-    );
-
-    return { username, password, classes };
-  }),
-);
-
-/** The credential a drawn text makes. */
-const credentialFrom = (drawn: { readonly username: string; readonly password: string }): Credentials.Credential =>
-  new Credentials.Credential({ username: drawn.username, password: Redacted.make(drawn.password) });
 
 /** A slot that records each URL it is asked about, and then answers with `answer`, or fails. */
 export interface Recorder {

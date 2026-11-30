@@ -120,7 +120,10 @@ export interface GitData {
   readonly ids: ReadonlyMap<string, string>;
   /** How many ids the fake minted. */
   readonly made: number;
-  /** On the two ref writes only, so an ask that fails its own rule fails with its own failure. */
+  /**
+   * On the two ref writes, and for `HostUnreadable` on the read right before each, so an ask that fails its own rule fails with its own
+   * failure.
+   */
   readonly trouble: Option.Option<Trouble>;
   /** A person's move, run once right before the next ref write. */
   readonly before: Option.Option<(data: GitData) => GitData>;
@@ -360,6 +363,10 @@ const isMode = (value: unknown): value is Mode => typeof value === "string" && O
 /** What the fake answers one request, and what it holds after. */
 type Response = readonly [GitHubTest.Answer, GitData];
 
+/** The lease read's answer under a `HostUnreadable` trouble: a 200 whose body is no JSON. Under any other, none. */
+const unreadable = (now: GitData, route: GitHub.RouteName): GitHubTest.Answer | undefined =>
+  Option.isSome(now.trouble) && now.trouble.value._tag === "HostUnreadable" ? raw(route, 200, "{ not json") : undefined;
+
 /** A ref write, done or refused, before trouble is read. */
 const refWrite = (now: GitData, repository: string, request: GitHub.Request, route: GitHub.RouteName): Response => {
   const repo = repoOf(now, repository);
@@ -500,7 +507,8 @@ const own = (now: GitData, request: GitHub.Request): Response => {
       const at = repo.refs.get(name);
 
       return [
-        at === undefined ? notFound(request.route) : json(request.route, 200, refJson(repository, name, at)),
+        unreadable(now, request.route) ??
+          (at === undefined ? notFound(request.route) : json(request.route, 200, refJson(repository, name, at))),
         now,
       ];
     }
@@ -511,7 +519,7 @@ const own = (now: GitData, request: GitHub.Request): Response => {
         .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .map(([name, sha]) => refJson(repository, name, sha));
 
-      return [paged(request.route, request, found), now];
+      return [unreadable(now, request.route) ?? paged(request.route, request, found), now];
     }
     case ROUTES.patch:
     case ROUTES.postRef: {
@@ -530,6 +538,8 @@ const own = (now: GitData, request: GitHub.Request): Response => {
               json(request.route, 403, { message: "Resource not accessible by integration" }),
               moved,
             ],
+            // The lease read answered what cannot be read, so the write is never sent; an arm only so every trouble has one.
+            HostUnreadable: (): Response => [answer, done],
             // GitHub answers 502 though the ref may have moved: it did, exactly when the trouble says it applies.
             Unclear: ({ applies }): Response => [json(request.route, 502, {}), applies ? done : moved],
           }),

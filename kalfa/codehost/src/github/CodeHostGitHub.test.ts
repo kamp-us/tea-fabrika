@@ -8,7 +8,7 @@ import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Cause, DateTime, Effect, Equal, Exit, Layer, Option, Predicate, Redacted, Result, Schema } from "effect";
 import * as ChangeRequest from "../ChangeRequest.ts";
-import { changeId, forms, path, plain, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
+import { changeId, failureWord, forms, path, plain, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import * as CodeHostTest from "../CodeHostTest.ts";
 import {
@@ -19,7 +19,6 @@ import {
   onIssue,
   reachedComments,
 } from "../Comment.test-support.ts";
-import type * as Comment from "../Comment.ts";
 import * as Errors from "../Errors.ts";
 import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
 import * as MemoryHost from "../MemoryHost.ts";
@@ -45,19 +44,11 @@ import {
   posts,
 } from "./Apps.test-support.ts";
 import {
-  anyTarget,
-  badPosts,
   CLIENT_ERROR_CLASSES,
   clientErrors,
-  commentSubject,
   failingWithError,
-  linkOf,
   OneIssue,
   PostAComment,
-  STEP_FAILURE_CLASSES,
-  stepFailures,
-  steppedOver,
-  wrongChecks,
   casesOf,
   CLIENT_FAILURE_CLASSES,
   clientFailures,
@@ -82,6 +73,21 @@ import {
   worlds,
 } from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
+import {
+  anyTarget,
+  badPosts,
+  checkRoute,
+  commentOn,
+  commentOver,
+  fallbacks,
+  linkOf,
+  said,
+  STEP_FAILURE_CLASSES,
+  stepFailures,
+  steppedOver,
+  wrongChecks,
+} from "./CommentSteps.test-support.ts";
+import { commentSubject } from "./CommentSubject.test-support.ts";
 import { held, seededData, stepOf } from "./GitData.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
@@ -94,9 +100,9 @@ const ask = <A>(read: Read.Read<A>) => Effect.result(CodeHost.CodeHost.use((host
 const over = (github: Layer.Layer<GitHub.GitHub>, most = 1000) =>
   CodeHostGitHub.layer(withMost(most)).pipe(Layer.provide(github));
 
-/** What a read gave, as a law compares it: a tag of an error, `none`, or the change requests as plain data. */
+/** What a read gave, as a law compares it: a tag of an error and a refusal's reason, or the word for an answer. */
 const outcome = (answer: Result.Result<unknown, { readonly _tag: string }>) =>
-  Result.isFailure(answer) ? answer.failure._tag : "answers";
+  Result.isFailure(answer) ? failureWord(answer.failure) : "answers";
 
 // H1. Plant: read `draft: true` as `Open` (C1 red, a); use `full_name` for the repository's own source (C1 and C4 red); send
 // `state: "open"` for every filter (C2 and C4 red); leave the suite call out (the tally below red).
@@ -241,9 +247,9 @@ it.effect.prop(
 // H5. Plant: keep the message-text check `isRateLimit` (the 403 with the primary limit's text and no header gives
 // `HostUnavailable`); map 404 on the list to `[]`; map 404 on the one read to `HostRefused`; map
 // `RateLimited` to `HostRefused`; map an `Undecodable` answer to `HostUnavailable`; map every `LoginFailed` to `HostRefused` (its
-// ServerError and Unavailable classes go red).
+// ServerError and Unavailable classes go red); map a read's 404 to `denied` (the list's 404 red).
 it.effect.prop(
-  "H5 the errors: each failure of the client, on each kind of read, gives the error of the plan's table, and 404 gives none on the one read and HostRefused on the list",
+  "H5 the errors: each failure of the client, on each kind of read, gives the error and the refusal's reason of the plan's table, and 404 gives none on the one read and HostRefused missing on the list",
   { drawn: failures },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -260,7 +266,7 @@ it.effect.prop(
         );
 
         expect(
-          Result.isSuccess(one) ? (Option.isNone(one.success) ? "none" : "a change request") : one.failure._tag,
+          Result.isSuccess(one) ? (Option.isNone(one.success) ? "none" : "a change request") : failureWord(one.failure),
           `${failure.label}: the one read`,
         ).toBe(failure.one);
         expect(outcome(list), `${failure.label}: the list`).toBe(failure.list);
@@ -435,24 +441,6 @@ it.effect.prop(
 // Comments: J1 to J3
 // ---------------------------------------------------------------------------------------------------------
 
-const commentOn = (on: Comment.Target, text: Comment.Text) =>
-  Effect.result(CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))));
-
-/** What a comment gave, as a law compares it. */
-const said = (answer: Result.Result<unknown, { readonly _tag: string }>) =>
-  Result.isSuccess(answer) ? "a comment" : answer.failure._tag;
-
-/** A comment over this `GitHub` service, with the requests it sent. */
-const commentOver = (github: Layer.Layer<GitHub.GitHub>, on: Comment.Target, text: Comment.Text) =>
-  Effect.gen(function* () {
-    const answer = yield* commentOn(on, text);
-
-    return { answer, requests: yield* sent };
-  }).pipe(Effect.provide(CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(recorded(github)))));
-
-/** The route a comment's check reads: the pulls route for a change request, the issues route for an issue. */
-const checkRoute = (on: Comment.Target): GitHub.RouteName => (on._tag === "OnIssue" ? OneIssue.route : OnePull.route);
-
 const Body = Schema.Struct({ body: Schema.String });
 
 // J1. Plant: send `body: text.trim()` (t4); check a change request with the issue route; split the path at the last `/`.
@@ -507,9 +495,11 @@ it.effect.prop(
 );
 
 // J2. Plant: keep the message-text check on a post's or a check's `ClientError` (the 403 with the primary limit's text and no header gives
-// `HostUnavailable`); map a post's `ServerError` to `HostUnavailable`; map a post's `Undecodable` answer to `HostUnreadable`; drop the number check (g).
+// `HostUnavailable`); map a post's `ServerError` to `HostUnavailable`; map a post's `Undecodable` answer to `HostUnreadable`; drop the number check (g);
+// map a read's 404 to `denied` ((e3) 404 red); map a write's 404 to `missing` (the post red); swap `moved` and `kind` ((g) red); give `kind`
+// for any 2xx after the pulls route's 404 ((v3) red); drop the 401 line of the reason ((e10) red).
 it.effect.prop(
-  "J2 each failure at each step: every client failure at the check and at the post gives the error of the plan's table, a failure at the check posts nothing, and an answer at the check that is not about the target is HostRefused and posts nothing",
+  "J2 each failure at each step: every client failure at the check and at the post gives the error and the refusal's reason of the plan's table, a failure at the check posts nothing, a 404 at a change request's check reads the issues route and gives kind for an issue there and missing for anything else but a failure, and an answer at the check that is not about the target is HostRefused moved or kind and posts nothing",
   { drawn: commentScene },
   ({ drawn }) =>
     Effect.gen(function* () {
@@ -532,12 +522,21 @@ it.effect.prop(
               text,
             );
             const place = `${on._tag}, ${failure.label} at the ${step}`;
+            // The plain fake holds every number as an issue on the issues route, so a change request's 404 there is the other kind.
+            const fallsBack =
+              on._tag === "OnChangeRequest" && step === "check" && failure.label === "(e3) ClientError 404";
 
-            expect(said(answer), `${place}: the table's error`).toBe(failure[step]);
+            expect(said(answer), `${place}: the table's error`).toBe(fallsBack ? "HostRefused kind" : failure[step]);
             expect(
               requests.map((each) => each.route),
               `${place}: ${step === "check" ? "no post" : "the one post"}`,
-            ).toEqual(step === "check" ? [checkRoute(on)] : [checkRoute(on), PostAComment.route]);
+            ).toEqual(
+              fallsBack
+                ? [OnePull.route, OneIssue.route]
+                : step === "check"
+                  ? [checkRoute(on)]
+                  : [checkRoute(on), PostAComment.route],
+            );
           }
         }
 
@@ -557,7 +556,7 @@ it.effect.prop(
         }
       }
 
-      for (const { label, kind, answer: wrong } of wrongChecks(n + 10)) {
+      for (const { label, kind, answer: wrong, refused } of wrongChecks(n + 10)) {
         const on = kind === "issue" ? onIssue(world.here, n + 10) : onChangeRequest(world.here, n + 10);
         const { answer, requests } = yield* commentOver(
           steppedOver(wrong.route, GitHubTest.layer([wrong]), anyTarget(drawn.id)),
@@ -565,11 +564,30 @@ it.effect.prop(
           text,
         );
 
-        expect(said(answer), `${label}: refused`).toBe("HostRefused");
+        expect(said(answer), `${label}: refused`).toBe(refused);
         expect(
           requests.map((each) => each.route),
           `${label}: no post`,
         ).toEqual([checkRoute(on)]);
+      }
+
+      for (const { label, answer: fallback, gives } of fallbacks(n + 10)) {
+        const on = onChangeRequest(world.here, n + 10);
+        const { answer, requests } = yield* commentOver(
+          steppedOver(
+            OnePull.route,
+            GitHubTest.layer([raw(OnePull.route, 404, JSON.stringify({ message: "Not Found" }))]),
+            steppedOver(OneIssue.route, GitHubTest.layer([fallback]), anyTarget(drawn.id)),
+          ),
+          on,
+          text,
+        );
+
+        expect(said(answer), `${label}: after the pulls route's 404`).toBe(gives);
+        expect(
+          requests.map((each) => each.route),
+          `${label}: the pulls route, then the issues route, and no post`,
+        ).toEqual([OnePull.route, OneIssue.route]);
       }
     }),
   RUNS,
@@ -663,7 +681,11 @@ it.effect.prop(
               ? undefined
               : Schema.encodeSync(Schema.toCodecJson(CoreError))(failure),
             `${place}: JSON writes <redacted>`,
-          ).toEqual({ _tag: failure._tag, cause: "<redacted>" });
+          ).toEqual({
+            _tag: failure._tag,
+            ...(Predicate.isTagged(failure, "HostRefused") ? { reason: failure.reason } : {}),
+            cause: "<redacted>",
+          });
 
           const texts = [String(failure), Cause.pretty(Cause.fail(failure)), ...rendered(spans)];
 

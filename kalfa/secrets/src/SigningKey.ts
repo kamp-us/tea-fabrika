@@ -3,10 +3,11 @@
  *
  * **Details**
  *
- * A declaration is plain data and three calls. `sign` asks the app's proof key for the proof its permission check made, then asks the
- * `Secrets` service to sign. The proof key is the one the app's Permissions makes, and Secrets reads only its `object`, which must be the
- * one `secret:<name>` names, so an allowance for another key gets nothing. A public key is public, so `publicKey` and `publicKeys` take no
- * proof. No call gives the private key.
+ * A declaration is plain data and three calls, five for a generated key. `sign` asks the app's proof key for the proof its permission check
+ * made, then asks the `Secrets` service to sign. The proof key is the one the app's Permissions makes, and Secrets reads only its `object`,
+ * which must be the one `secret:<name>` names, so an allowance for another key gets nothing. A public key is public, so `publicKey` and
+ * `publicKeys` take no proof. A generated key's `generate` and `rotate` ask the proof key of the permission to manage it, which the
+ * declaration holds and does not show. No call gives the private key.
  */
 import { type Context, Effect, Schema } from "effect";
 import type * as Errors from "./Errors.ts";
@@ -80,7 +81,7 @@ export interface Given<N extends string, A extends Signature.Algorithm, I> exten
 }
 
 /**
- * A signing key made by generate. It is the only kind that rotates, and `rotate` is the proof key of that permission.
+ * A signing key made by generate. It is the only kind that rotates. Generate and rotate need the proof key `J` of the permission to manage it.
  *
  * @category models
  */
@@ -88,7 +89,18 @@ export interface Generated<N extends string, A extends Signature.Algorithm, I, J
   readonly kind: "generated";
   readonly name: N;
   readonly object: `secret:${N}`;
-  readonly rotate: Context.Key<J, Name.Proof>;
+  /** Makes the key at its routed item, which must hold nothing. Only the public key comes back. */
+  readonly generate: Effect.Effect<
+    typeof PublicKeys.PublicKey.Type,
+    Errors.NameTaken | Errors.StoreCannot | Errors.SecretsUnavailable | Errors.SecretsRefused,
+    J | Secrets.Secrets
+  >;
+  /** Makes a new version of the key under the same name; the newest signs, and every older one still checks. */
+  readonly rotate: Effect.Effect<
+    typeof PublicKeys.PublicKey.Type,
+    Errors.SecretMissing | Errors.StoreCannot | Errors.SecretsUnavailable | Errors.SecretsRefused,
+    J | Secrets.Secrets
+  >;
 }
 
 const PLACES: ReadonlyArray<Store.Place> = ["store", "runtime", "memory"];
@@ -161,8 +173,8 @@ export const given = <const N extends string, A extends Signature.Algorithm, I>(
 };
 
 /**
- * Declares a signing key that is generated, and later rotated. Only declared here: `generate` and `rotate` come with their own ticket,
- * so `rotate` is the proof key those calls will read.
+ * Declares a signing key that is generated, and later rotated. `sign` is the proof key of the app's permission to sign with it, `rotate` the
+ * proof key of its permission to generate and rotate it, and `place` the loosest place its private key may sit in. The checks are `given`'s.
  *
  * @category constructors
  */
@@ -183,8 +195,19 @@ export const make = <const N extends string, A extends Signature.Algorithm, I, J
     object: Name.object(name),
     algorithm: options.algorithm,
     place: options.place,
-    rotate: options.rotate,
     ...calls(options.sign, () => key),
+    generate: Effect.gen(function* () {
+      const proof = yield* options.rotate;
+      const secrets = yield* Secrets.Secrets;
+
+      return yield* secrets.generate(key, proof);
+    }),
+    rotate: Effect.gen(function* () {
+      const proof = yield* options.rotate;
+      const secrets = yield* Secrets.Secrets;
+
+      return yield* secrets.rotate(key, proof);
+    }),
   };
 
   return key;

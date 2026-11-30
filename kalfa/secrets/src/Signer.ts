@@ -1,8 +1,11 @@
 /**
  * The one file of the package that touches Effect's crypto and opens a held key's text: it reads a private key into one that signs by itself
- * and cannot be exported, takes the SPKI of its public key, and checks a signature.
+ * and cannot be exported, makes a new one that cannot be exported either, takes the SPKI of its public key, and checks a signature.
  *
  * **Details**
+ *
+ * A key `generate` makes is made by WebCrypto as one that cannot be exported, so its private bytes never exist in our heap: only its SPKI
+ * becomes bytes. Effect's own `generateKeyPair` is not used, since it makes keys that can be exported.
  *
  * A held key's PEM text is opened once, by `read`, and handed to Effect's `KeyFormat`. The key it gives holds a WebCrypto key imported as
  * not extractable, so no code of ours, and no later bug, can turn it back into bytes. The PKCS#8 bytes the import took pass through one
@@ -52,6 +55,8 @@ export class KeyRefused extends Schema.TaggedError<KeyRefused, { readonly brand:
 export class Signer extends Context.Service<
   Signer,
   {
+    /** Makes a key of the algorithm that cannot be exported: only its SPKI ever becomes bytes. A fault in the crypto under it is a defect. */
+    readonly generate: (algorithm: Signature.Algorithm) => Effect.Effect<PrivateKey>;
     /** Reads PKCS#8 or PKCS#1 PEM text (RSA) or PKCS#8 PEM text (Ed25519) into a key that cannot be exported. */
     readonly read: (
       algorithm: Signature.Algorithm,
@@ -77,6 +82,17 @@ const effectAlgorithm = {
 /** The algorithm of WebCrypto each of ours is imported as. */
 const importParams = {
   rsaPkcs1v15Sha256: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+  ed25519: { name: "Ed25519" },
+} as const;
+
+/** The algorithm of WebCrypto each of ours is made as: an RSA key has the size and exponent Effect's own `generateKeyPair` gives one. */
+const generateParams = {
+  rsaPkcs1v15Sha256: {
+    name: "RSASSA-PKCS1-v1_5",
+    hash: "SHA-256",
+    modulusLength: 3072,
+    publicExponent: new Uint8Array([1, 0, 1]),
+  },
   ed25519: { name: "Ed25519" },
 } as const;
 
@@ -186,6 +202,33 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const generate = Effect.fnUntraced(function* (algorithm: Signature.Algorithm) {
+    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
+    const made = yield* Effect.tryPromise({
+      // Not extractable: WebCrypto keeps the private key, and no code of ours can turn it into bytes. A public key can always be exported.
+      try: () => crypto.subtle.generateKey(generateParams[algorithm.name], false, ["sign", "verify"]),
+      catch: () => new Broken({ step: "could not be made" }),
+    }).pipe(Effect.orDie);
+
+    if (!("privateKey" in made)) {
+      return yield* broken("was made as one key, not a pair");
+    }
+
+    // oxlint-disable-next-line fabrika/no-promises -- edge: WebCrypto answers only with a Promise
+    const spki = yield* Effect.tryPromise({
+      try: () => crypto.subtle.exportKey("spki", made.publicKey),
+      catch: () => new Broken({ step: "could not show its public key" }),
+    }).pipe(Effect.orDie);
+
+    const held = yield* EffectSignature.privateKeyFromCryptoKey(effectAlgorithm[algorithm.name], made.privateKey).pipe(
+      Effect.catch(() => broken("could not be wrapped")),
+    );
+
+    return privateKey(algorithm, new Uint8Array(spki), (bytes) =>
+      signature.sign(held, bytes).pipe(Effect.catch(() => broken("could not sign"))),
+    );
+  });
+
   const verify = (key: typeof PublicKeys.PublicKey.Type, signed: Uint8Array, bytes: Uint8Array) => {
     const algorithm = Signature.all.find((each) => each.name === key.algorithm) ?? Signature.rsaPkcs1v15Sha256;
 
@@ -200,7 +243,7 @@ const make = Effect.gen(function* () {
       .digest(Digest.sha256, spki)
       .pipe(Effect.map((hash) => Name.Version.make(`sha256:${Base64Url.encode(hash)}`)));
 
-  return Signer.of({ read, verify, fingerprint });
+  return Signer.of({ generate, read, verify, fingerprint });
 });
 
 /** A key that shows its algorithm and its public key and nothing more, under any rendering. */
