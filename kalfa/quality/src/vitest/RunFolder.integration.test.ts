@@ -34,10 +34,22 @@ const Ends = ["exit", "dry", "throw"] as const;
 
 type End = (typeof Ends)[number];
 
-/** One setup in the child: how many homes it makes, each with a nested file, and whether it is torn down first. */
+/**
+ * Where a setup's run folder stands when the child ends: still running, torn down, or torn down and then made again at
+ * the same path by something else, which the `exit` listener must leave alone.
+ */
+const Befores = ["running", "torn", "remade"] as const;
+
+/** One setup in the child: how many homes it makes, each with a nested file, and where its folder stands at the end. */
 interface ChildSetup {
   readonly homes: number;
-  readonly torn: boolean;
+  readonly before: (typeof Befores)[number];
+}
+
+/** What the child printed for one setup: its run folder and the homes made in it. */
+interface ChildFolder {
+  readonly folder: string;
+  readonly homes: ReadonlyArray<string>;
 }
 
 /** The setup and the fresh home, loaded by file URL, so the child runs the real code with Node's own type stripping. */
@@ -45,14 +57,17 @@ const GLOBAL_SETUP = pathToFileURL(join(import.meta.dirname, "GlobalSetup.ts")).
 
 const HOME = pathToFileURL(join(import.meta.dirname, "Home.ts")).href;
 
-/** The child: runs each setup with a stub project, makes its homes, prints every folder, tears some down, then ends. */
+/**
+ * The child: runs each setup with a stub project, makes its homes, prints every folder, tears some down, makes some of
+ * those again with a file of someone else's in them, then ends.
+ */
 const CHILD = `
 const { mkdirSync, writeFileSync } = await import("node:fs");
 const { join } = await import("node:path");
 const { setup } = await import(${JSON.stringify(GLOBAL_SETUP)});
 const { freshHome } = await import(${JSON.stringify(HOME)});
 const { setups, end } = JSON.parse(process.env.RF2_PLAN);
-const made = setups.map(({ homes, torn }) => {
+const made = setups.map(({ homes, before }) => {
   let folder = "";
   const teardown = setup({ provide: (key, value) => { folder = value; } });
   const made = [];
@@ -63,16 +78,22 @@ const made = setups.map(({ homes, torn }) => {
     writeFileSync(join(env.HOME, "a", "b", "file"), "x");
     made.push(env.HOME);
   }
-  return { folder, homes: made, teardown, torn };
+  return { folder, homes: made, teardown, before };
 });
-console.log(JSON.stringify(made.flatMap(({ folder, homes }) => [folder, ...homes])));
-for (const { teardown, torn } of made) if (torn) teardown();
+console.log(JSON.stringify(made.map(({ folder, homes }) => ({ folder, homes }))));
+for (const { teardown, before } of made) if (before !== "running") teardown();
+for (const { folder, before } of made) {
+  if (before === "remade") {
+    mkdirSync(folder);
+    writeFileSync(join(folder, "theirs"), "x");
+  }
+}
 if (end === "exit") process.exit(0);
 if (end === "throw") setTimeout(() => { throw new Error("the run ends with an uncaught error"); });
 `;
 
 /** Runs the child with `temp` as its TMPDIR and answers the folders it printed, however it ended. */
-const runChild = (temp: string, setups: ReadonlyArray<ChildSetup>, end: End): Promise<Array<string>> =>
+const runChild = (temp: string, setups: ReadonlyArray<ChildSetup>, end: End): Promise<Array<ChildFolder>> =>
   new Promise((resolve, reject) => {
     execFile(
       process.execPath,
@@ -90,49 +111,70 @@ const runChild = (temp: string, setups: ReadonlyArray<ChildSetup>, end: End): Pr
     );
   });
 
-it("RF2: a process that ran the real setup ends, each way main Vitest ends, with none of its run folders left", async () => {
+it("RF2: a process that ran the real setup ends, each way main Vitest ends, with none of its run folders left, and leaves a folder made again at a torn-down path", async () => {
   await fc.assert(
     fc.asyncProperty(
-      fc.array(fc.record({ homes: fc.integer({ min: 0, max: 3 }), torn: fc.boolean() }), {
+      fc.array(fc.record({ homes: fc.integer({ min: 0, max: 3 }), before: fc.constantFrom(...Befores) }), {
         minLength: 1,
         maxLength: 4,
       }),
       fc.constantFrom(...Ends),
       (setups, end) =>
         withTemp("rf2-", async (temp) => {
-          const folders = await runChild(temp, setups, end);
-          expect(folders.length).toBe(setups.reduce((sum, { homes }) => sum + 1 + homes, 0));
+          const printed = await runChild(temp, setups, end);
+          expect(printed.length).toBe(setups.length);
+          const remade: Array<string> = [];
 
-          for (const folder of folders) {
-            expect(folder.startsWith(`${temp}/vr-`), `${folder} is in the child's TMPDIR`).toBe(true);
-            expect(existsSync(folder), `${folder} is gone`).toBe(false);
+          for (const [index, { folder, homes }] of printed.entries()) {
+            expect(dirname(folder), `${folder} is in the child's TMPDIR`).toBe(temp);
+            expect(homes.length).toBe(setups[index]?.homes);
+
+            for (const home of homes) {
+              expect(existsSync(home), `${home} is gone`).toBe(false);
+            }
+
+            if (setups[index]?.before === "remade") {
+              expect(existsSync(join(folder, "theirs")), `${folder}, made again, is kept`).toBe(true);
+              remade.push(basename(folder));
+            } else {
+              expect(existsSync(folder), `${folder} is gone`).toBe(false);
+            }
           }
 
-          expect(leftUnder(temp)).toEqual([]);
+          expect(leftUnder(temp).toSorted()).toEqual(remade.toSorted());
         }),
     ),
     {
       seed: SEED,
-      numRuns: runsFor({ fast: 4, full: 12 }),
+      // fast-check counts the pinned examples in numRuns, so fast runs all six and four drawn cases.
+      numRuns: runsFor({ fast: 10, full: 20 }),
       examples: [
         // pinned: each way main ends, once: Vitest's signal path, the loop running dry, an uncaught error.
-        [[{ homes: 2, torn: false }], "exit"],
-        [[{ homes: 1, torn: false }], "dry"],
-        [[{ homes: 1, torn: false }], "throw"],
+        [[{ homes: 2, before: "running" }], "exit"],
+        [[{ homes: 1, before: "running" }], "dry"],
+        [[{ homes: 1, before: "running" }], "throw"],
         // pinned: two projects still running when Vitest's signal path ends main.
         [
           [
-            { homes: 1, torn: false },
-            { homes: 1, torn: false },
+            { homes: 1, before: "running" },
+            { homes: 1, before: "running" },
+          ],
+          "exit",
+        ],
+        // pinned: a torn-down folder made again at the same path by someone else, then Vitest's signal path.
+        [
+          [
+            { homes: 1, before: "remade" },
+            { homes: 1, before: "running" },
           ],
           "exit",
         ],
         // pinned: some projects torn down first, then Vitest's signal path ends the rest.
         [
           [
-            { homes: 1, torn: true },
-            { homes: 2, torn: false },
-            { homes: 0, torn: true },
+            { homes: 1, before: "torn" },
+            { homes: 2, before: "running" },
+            { homes: 0, before: "torn" },
           ],
           "exit",
         ],
