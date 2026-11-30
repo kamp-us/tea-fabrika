@@ -602,3 +602,23 @@ it.prop(
   },
   options(100),
 );
+
+// Fix round 1: which failure `list` reports first. A port's name checks come before its own tool's
+// failure, and an earlier port's failure before a later port's. Plant: check the tool's failure first.
+it.prop(
+  "L1 order: a port that fails both its name check and its tool reports the name check, and the first failing port is reported",
+  { description: Arbitrary.schema(Supported) },
+  ({ description }) => {
+    // Every member port is person-only, so `odd` is the one visible port.
+    const only = { ...description, personOnly: ["a", "b", "c", "d"] as const };
+    const open = makeForm({ ...only, odd: { schema: openLeaf("map"), port: "write" } }).program;
+    const good = makeForm({ ...only, odd: { schema: closedLeaf("string")[0], port: "write" } }).program;
+    const long = `${"x".repeat(60)}_odd`;
+    failure(Tools.list([open]), "unsupported_schema", "drawn_odd");
+    failure(Tools.list([{ ...open, name: `pack/${"x".repeat(60)}` }]), "name_too_long", long);
+    failure(Tools.list([good, { ...open, name: "other/drawn" }]), "name_clash", "drawn_odd");
+    failure(Tools.list([{ ...good, name: `pack/${"x".repeat(60)}` }, open]), "name_too_long", long);
+    failure(Tools.list([open, { ...good, name: `pack/${"x".repeat(60)}` }]), "unsupported_schema", "drawn_odd");
+  },
+  options(100),
+);
