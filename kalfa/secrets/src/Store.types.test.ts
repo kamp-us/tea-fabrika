@@ -19,8 +19,8 @@ class Other extends Context.Service<Other, { readonly label: string }>()("@kalfa
 // D6. Plant: take only the item in a read's parameters, and the parameters line fails; type `Store.Needs` as `never`, and the union line fails; type `Missing`'s reason as `string`, and the refused-reason line compiles;
 // type `Found`'s value as a plain text, and the plain-text line compiles; let `Store.make` keep only `string` as an id, and the literal lines fail;
 // widen `Place` by a word, and the place lines fail; type the read's error as `unknown`, and the read line fails; drop `RSigns` from `Store.make`'s result,
-// and the signs-needs lines fail; give `signingFromHeld` no `Signer` in its needs, and its line fails; give the memory store's `signs` a `yield* Signer`, and
-// the `Contents` line fails; drop `RGenerates` from `Store.make`'s result, and the generates-needs lines fail; leave the memory store's `generates` out, or bundle
+// and the signs-needs lines fail; give `signingFromHeld` no `Signer` in its needs, and its line fails; type the memory store's `read`, `sign` or `current` as
+// needing the `Signer`, and its contents-needs line fails (only its key-making calls need one); drop `RGenerates` from `Store.make`'s result, and the generates-needs lines fail; leave the memory store's `generates` out, or bundle
 // the `Signer` into it, and its `Contents | Signer` line fails; type `Cannot`'s reason as `string`, and the refused-reason line compiles.
 const storeTypes = (
   absent: Store.Missing,
@@ -133,6 +133,14 @@ const storeTypes = (
   expectTypeOf<Store.Needs<typeof needsDep | typeof needsNothing>>().toEqualTypeOf<Dep>();
   expectTypeOf<Store.Needs<typeof needsNothing>>().toEqualTypeOf<never>();
   expectTypeOf<Store.Needs<typeof MemoryStore.store>>().toEqualTypeOf<MemoryStore.Contents | Signer.Signer>();
+
+  // The memory store needs the `Signer` only to make keys: a read, a sign and a current-key read of its contents need nothing.
+  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["read"]>>>().toEqualTypeOf<never>();
+  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["sign"]>>>().toEqualTypeOf<never>();
+  expectTypeOf<Effect.Services<ReturnType<MemoryStore.Contents["Service"]["current"]>>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Effect.Services<ReturnType<MemoryStore.Contents["Service"]["generate"]>>
+  >().toEqualTypeOf<Signer.Signer>();
 
   // A store that makes keys has its third port's needs in its needs, joined with the other two's.
   const allPorts = Store.make({
