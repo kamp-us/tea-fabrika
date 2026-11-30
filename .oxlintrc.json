@@ -263,6 +263,7 @@
     // so no other module can make its own proof key and skip the app's checks. No other module may declare a secret, start Secrets, or
     // reach the Worker's env, where the App's key is. A file that already holds the env (worker.ts, which gives it; Ask.ts and Grant.ts,
     // which read it through the store's WorkerVersion) can read any binding of it: no lint rule stops that, so those three carry edge lines.
+    // A service class forged with WorkerEnvironment's own key string also gets past lint: a deliberate forgery, like a double cast.
     // The root's bans hold here too. Must stay before the test
     // override below, which turns no-restricted-imports off for tests.
     {
@@ -317,6 +318,7 @@
               },
               {
                 "name": "@kalfa/secrets/cloudflare",
+                "importNames": ["WorkerVersion", "layer", "store"],
                 "message": "The Cloudflare store reads the Worker's env, where the App's key is: only Grant.ts, Ask.ts and worker.ts reach it (ticket 2667, X1)."
               },
               {
@@ -406,6 +408,7 @@
               },
               {
                 "name": "@kalfa/secrets/cloudflare",
+                "importNames": ["WorkerVersion", "layer", "store"],
                 "message": "The Cloudflare store reads the Worker's env, where the App's key is: only Grant.ts, Ask.ts and worker.ts reach it (ticket 2667, X1)."
               },
               {
