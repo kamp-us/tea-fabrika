@@ -1,7 +1,7 @@
 // The moves a program could make on a value it holds, to re-point it for the code after it, and `tampered`, the check that each is refused
 // and leaves the value as it was. The freeze laws run them: F9 (`Write.test.ts`) on `Write.Write` and the writers `writerOf` makes, F10
-// (`github/Frozen.test.ts`) on `/github`'s writers over a grant, and H11 and W7 of `/test` on every adapter's commit and comment writers.
-// It loads no adapter, so `/test` may load it.
+// (`github/Frozen.test.ts`) on `/github`'s writers over a grant, H11 and W7 of `/test` on every adapter's commit and comment writers, and V13
+// (`Frozen.test.ts`) on an ask, its actions, its attributes, its class and its prototype. It loads no adapter, so `/test` may load it.
 import { expect } from "@effect/vitest";
 import { Effect } from "effect";
 
@@ -99,8 +99,9 @@ const restore = (target: object, held: Held) =>
   });
 
 /**
- * Makes `move` on `target` with `forged`, checks that each step was refused and the target is as it was, frozen, then runs `after`, the
- * law's check that the write after the move is the real one. What the target held is put back whatever happens.
+ * Makes `move` on `target` with `forged`, checks that each step was refused and the target is frozen, holds its keys and values, and has
+ * `prototype`, a plain object's by default, then runs `after`, the law's check that what comes after the move is the real one. What the target
+ * held is put back whatever happens.
  */
 export const tampered = <E, R>(
   label: string,
@@ -108,6 +109,7 @@ export const tampered = <E, R>(
   forged: Readonly<Record<string, unknown>>,
   move: Move,
   after: Effect.Effect<void, E, R>,
+  prototype: object | null = Object.prototype,
 ) =>
   Effect.acquireUseRelease(
     Effect.sync(() => heldOf(target)),
@@ -129,8 +131,8 @@ export const tampered = <E, R>(
           expect(now?.configurable, `${label}, ${move.label}: ${String(key)} is not configurable`).toBe(false);
         }
 
-        expect(Reflect.getPrototypeOf(target), `${label}, ${move.label}: its prototype is Object.prototype`).toBe(
-          Object.prototype,
+        expect(Reflect.getPrototypeOf(target), `${label}, ${move.label}: its prototype is the expected one`).toBe(
+          prototype,
         );
 
         yield* after;
