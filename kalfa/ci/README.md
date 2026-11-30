@@ -104,7 +104,8 @@ one build only inside that host, so two repositories never share a host.
 | `list(since)` | each build whose last change is at or after `since`, once, as it is now |
 | `changes` | every change after the reader joined, in order |
 
-A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`.
+A host says a build is `HostRunning`, `HostEnded` with its report, or `HostCanceled`, each with the time `at`. A running
+build's `at` is when it started: it does not move while the build runs, and `list` and `changes` give the same one.
 
 The memory host, `MemoryBuildHost.layer(held)`, holds the commits it is given and stamps each change with Effect's
 `Clock`. A `start` of a build it holds under another commit dies, naming the build and both commits, so a host shared by
@@ -113,7 +114,8 @@ mistake fails loudly. Its controls are on their own service, `MemoryBuildHost`, 
 calls asked, in order, each start with the jobs it was asked to run. A failing `changes` also ends every reader that had joined.
 
 `@kalfa/ci/test` holds the laws every host passes: a host's test gives `suite` a `Subject`, which says how to make a
-host that holds some commits, and how that host holds one more commit and ends a build.
+host that holds some commits, and how that host holds one more commit, notes progress on a running build and ends a
+build.
 
 ## The GitHub host
 
