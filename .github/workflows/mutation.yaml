@@ -26,7 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     # A first run has no incremental file. Whole files were slow (3,726 mutants of two changed CI files took about 62
     # minutes), so only changed lines are mutated now. The cache saves only when the job ends well, so the limit keeps
-    # room for a big first run.
+    # room for a big first run. A changed module that most tests import (the shared Vitest settings, PR 2658) makes the
+    # initial test run the whole suite: it ran past Stryker's 5 minute default, so stryker.config.json allows 60.
     timeout-minutes: 120
     steps:
       # The merge commit and its first parent, so the diff is what the pull request changes on today's main.
