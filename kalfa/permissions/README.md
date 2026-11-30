@@ -1,11 +1,12 @@
 # @kalfa/permissions
 
-What a subject may do on an object. This is the package's first slice: declaring a model. Checking a permission and guarding a
-step come in the next slice of the same ticket (https://github.com/kamp-us/tea-fabrika/issues/2092). The words are in
-[`GLOSSARY.md`](./GLOSSARY.md).
+What a subject may do on an object. Declare a model, check a permission against the kept relationships, and guard a step so it
+runs only with the proof of that check. The words are in [`GLOSSARY.md`](./GLOSSARY.md). The store here is in memory; a store over the
+Ledger is a later ticket (https://github.com/kamp-us/tea-fabrika/issues/2097).
 
-It imports no other package of this repository, no Node module and no telemetry, so anything can import it. The model in the
-example is made up: the package names no app's type, relation or permission.
+It imports no other package of this repository but the Ledger's error classes (`Unreachable`, `StorageFailed`, `BadRow` and their union
+`Failure`, by name, from the root of `@kalfa/ledger`; decision 0091), no Node module and no telemetry. `@kalfa/permissions/memory` imports no
+kalfa package at all. The model in the examples is made up: the package names no app's type, relation or permission.
 
 ## Declare a model
 
@@ -57,3 +58,91 @@ A value that got past the types with a cast throws at the `.type` call, so a bad
 | a `change` that is no permission of the type | `model library: <type>.<relation> changes by <change>, which is no permission of <type>` |
 
 The name rule is `^[a-z][A-Za-z0-9_]*$`.
+
+## Make a permission, check it and guard a step
+
+```ts
+import { Effect } from "effect";
+import { Permission } from "@kalfa/permissions";
+import * as PermissionsMemory from "@kalfa/permissions/memory";
+
+// The class is the key of its proof: a slot in an Effect's needs whose value is the proof.
+class MayEdit extends Permission<MayEdit>()("library/MayEdit", { model, on: "book", permission: "edit" }) {}
+
+MayEdit.check("reader:ann", "book:dune");
+// Effect<Proof<MayEdit>, Denied | PermissionsUnavailable, RelationshipStore>
+
+const rename = Effect.gen(function* () {
+  const proof = yield* MayEdit; // the step needs the proof: Effect<string, never, MayEdit>
+  return proof.object; // "book:dune"
+});
+
+rename.pipe(MayEdit.guard("reader:ann", "book:dune"));
+// Effect<string, Denied | PermissionsUnavailable, RelationshipStore>: MayEdit left the needs
+
+PermissionsMemory.layer(model, [{ subject: "reader:ann", relation: "editor", object: "book:dune" }]);
+// Layer<RelationshipStore>
+```
+
+- **`Permission<Self>()(id, { model, on, permission })`** makes a class for one permission of one type. Give it its own class as `Self`:
+  `Permission()` with none does not compile. `on` is one declared type and `permission` one of its permissions, each written as a literal.
+  A value past the types throws when the class is made: a `model` no `Model.make` made, an `on` that is no declared type, a permission none
+  of `on`'s, and an `id` another class already took (the id is the class's slot, so two classes with one id would share it). A class that
+  names another class as its `Self` still compiles: nothing closes that yet.
+- **A reference** is `type:id`: a declared type, a colon and an id that is not empty and holds no whitespace, no `#` and no `:`. A subject may be of
+  any declared type, and an object is of `on`. A text that is no reference is a defect, `"<text>" is no reference of model library`, and no
+  store is read.
+- **`check(subject, object)`** gives a **proof** or fails `Denied`. A store that cannot answer fails `PermissionsUnavailable`.
+- **A proof** is frozen and has three plain public fields, `subject`, `permission` and `object`, kept for good, since other packages read `object`
+  (decision 0057). Only a check of its class makes one: a copy, a literal or the proof of another class is none. Its type, `Proof<MayEdit>`, is
+  invariant in its class, and no object literal can be typed as one. A proof is no Schema.
+- **`guard(subject, object)`** checks, then provides the proof under the class, so the class leaves the step's needs and the store joins them.
+  A denied or unavailable check never runs the step.
+- **`provide(proof)`** runs a step with a proof a check of this class made. Any other value is a defect,
+  `library/MayEdit was handed a proof no check of it made`, and the step never runs.
+
+## Record a decision
+
+The package records nothing (map https://github.com/kamp-us/tea-fabrika/issues/2659, decision 4). Both answers carry the same three plain
+fields, so the app writes one record per decision with check, record, `provide`:
+
+```ts
+const recorded = (subject: `reader:${string}`, object: `book:${string}`) => <A, E, R>(step: Effect.Effect<A, E, R>) =>
+  MayEdit.check(subject, object).pipe(
+    Effect.tap(({ subject, permission, object }) => record({ subject, permission, object, result: "allowed" })),
+    Effect.tapErrorTag("Denied", ({ subject, permission, object }) => record({ subject, permission, object, result: "refused" })),
+    Effect.flatMap((proof) => step.pipe(MayEdit.provide(proof))),
+  );
+```
+
+A store that cannot answer is no decision: it writes no record.
+
+## The relationship store
+
+`RelationshipStore` is the port a check reads, and it gives every kept relationship at once. Its read fails with `PermissionsUnavailable`.
+`@kalfa/permissions/memory` has `layer(model, relationships)`, which keeps the list it is handed in the process and never fails a read. It checks
+the list when `layer` is called and throws there, so a bad seed never loads, on what a real store's admission would refuse:
+
+| Mistake | Message |
+|---|---|
+| a text that is no reference | `memory store: "<text>" is no reference of model library` |
+| a relation the object's type does not declare | `memory store: <type> has no relation <relation>` |
+| a subject of a type the relation does not list | `memory store: <relation> of <type> takes no subject of type <subject type>` |
+| two holders of a one-relation on one object | `memory store: <object> has two holders of <relation>, <first> and <second>` |
+| a model no `Model.make` made | `memory store: the model is no model Model.make made` |
+
+The same fact twice is kept once. A seed written inline is checked by the types too.
+
+## The two errors
+
+- **`Denied`** has `subject`, `permission` and `object`. Its message is `<subject> lacks <permission> on <object>`.
+- **`PermissionsUnavailable`** holds one of the Ledger's failures as its `reason`, which is also its `cause`. Its message is
+  `permissions could not be read: <tag>`. A caller tells them apart with `Effect.catchReason("PermissionsUnavailable", "BadRow", ...)`:
+  `Unreachable` and `StorageFailed` may pass when asked again, and a `BadRow` will not, since the same row is read again.
+
+## Spans
+
+A check makes one span, `permissions.check`. A guard makes one, `permissions.guard`, around its check only: the step runs after it ends, as
+its sibling, and no `permissions.check` span is made under it. Each carries `kalfa.permissions.permission`, `kalfa.permissions.object`,
+`kalfa.permissions.subject` and `kalfa.permissions.id` (the class's id). A denial or a store that cannot answer ends the span failed. The spans
+are Effect's own: the package imports no telemetry.
