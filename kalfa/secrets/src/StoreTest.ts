@@ -282,8 +282,10 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
             answers.rest.map(({ held }) => outcome(held)),
             "taking the first out leaves only it gone",
           ).toEqual(["missing absent", "found", "found"]);
-          expect(reads(answers.rest.slice(1)), "and the others read what they did").toEqual(
-            reads(answers.all.slice(1)),
+          // The values, not the versions: a store whose version labels all its items at once, as a Cloudflare Worker version does, gives the
+          // others a new version when one is taken out, and each put being a new version is M1b's law.
+          expect(reads(answers.rest.slice(1)), "and the others still read what was put in them").toEqual(
+            answers.rest.slice(1).map(() => FOUND),
           );
         }),
       run,
